@@ -1,9 +1,10 @@
 import pytest
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finpanel.core.registry import SettingDescriptor, SettingsRegistry
-from finpanel.modules.settings.models import Setting
+from finpanel.modules.settings.models import DataKey, Setting
 from finpanel.modules.settings.service import (
     DataKeyProvider,
     SettingsService,
@@ -71,3 +72,16 @@ async def test_rotate_master_key_keeps_secrets_readable(
     await rotate_master_key(db, MASTER, new_master)
     new = SettingsService(db, DataKeyProvider(new_master), registry)
     assert await new.get("demo.api_key") == "sk-1"
+
+
+async def test_second_active_data_key_is_rejected(db: AsyncSession) -> None:
+    await DataKeyProvider(MASTER).get(db)  # bootstraps the first active row
+    db.add(DataKey(wrapped_key=b"\x00" * 44, master_key_id="0" * 16, active=True))
+    with pytest.raises(IntegrityError):
+        await db.flush()
+
+
+async def test_two_providers_bootstrap_to_the_same_data_key(db: AsyncSession) -> None:
+    first = DataKeyProvider(MASTER)
+    second = DataKeyProvider(MASTER)
+    assert await first.get(db) == await second.get(db)

@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finpanel.core import crypto
@@ -47,25 +48,40 @@ class DataKeyProvider:
         if self._cached is not None:
             return self._cached
         row = (
-            await session.execute(select(DataKey).where(DataKey.retired_at.is_(None)))
+            await session.execute(select(DataKey).where(DataKey.active.is_(True)))
         ).scalar_one_or_none()
         if row is None:
-            dk = crypto.generate_key()
-            row = DataKey(
-                wrapped_key=crypto.encrypt(self._master, dk, _DATA_KEY_AAD),
-                master_key_id=self.key_id,
+            row = await self._create(session)
+        if row.master_key_id != self.key_id:
+            raise RuntimeError(
+                "FINPANEL_MASTER_KEY does not match the key that wrapped the data key; "
+                "run `make rotate-master-key` with the previous key"
             )
-            session.add(row)
-            await session.flush()
-        else:
-            if row.master_key_id != self.key_id:
-                raise RuntimeError(
-                    "FINPANEL_MASTER_KEY does not match the key that wrapped the data key; "
-                    "run `make rotate-master-key` with the previous key"
-                )
-            dk = crypto.decrypt(self._master, row.wrapped_key, _DATA_KEY_AAD)
+        dk = crypto.decrypt(self._master, row.wrapped_key, _DATA_KEY_AAD)
         self._cached = dk
         return dk
+
+    async def _create(self, session: AsyncSession) -> DataKey:
+        """Insert the first active data key, tolerating a concurrent first-time caller.
+
+        The unique index on `active` means at most one row can win; the loser's INSERT
+        raises IntegrityError inside the savepoint, and it then re-selects the winner's row.
+        """
+        dk = crypto.generate_key()
+        row = DataKey(
+            wrapped_key=crypto.encrypt(self._master, dk, _DATA_KEY_AAD),
+            master_key_id=self.key_id,
+            active=True,
+        )
+        try:
+            async with session.begin_nested():
+                session.add(row)
+                await session.flush()
+        except IntegrityError:
+            row = (
+                await session.execute(select(DataKey).where(DataKey.active.is_(True)))
+            ).scalar_one()
+        return row
 
 
 def _coerce(desc: SettingDescriptor, value: Any) -> Any:
@@ -196,15 +212,20 @@ class SettingsService:
 
 
 async def rotate_master_key(session: AsyncSession, old: bytes, new: bytes) -> None:
-    row = (await session.execute(select(DataKey).where(DataKey.retired_at.is_(None)))).scalar_one()
+    row = (await session.execute(select(DataKey).where(DataKey.active.is_(True)))).scalar_one()
     if row.master_key_id != crypto.key_id(old):
         raise RuntimeError("old master key does not match the active data key")
     dk = crypto.decrypt(old, row.wrapped_key, _DATA_KEY_AAD)
     row.retired_at = datetime.now(UTC)
+    row.active = None
+    # Flush the retirement before adding the new row: the unit of work otherwise emits
+    # INSERTs before UPDATEs, which would collide with the new row on data_key_one_active.
+    await session.flush()
     session.add(
         DataKey(
             wrapped_key=crypto.encrypt(new, dk, _DATA_KEY_AAD),
             master_key_id=crypto.key_id(new),
+            active=True,
         )
     )
     await session.flush()
