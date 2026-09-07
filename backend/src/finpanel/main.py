@@ -12,6 +12,7 @@ from finpanel.core.config import get_settings
 from finpanel.core.db import get_session, make_engine, make_session_factory
 from finpanel.core.errors import install_error_handlers
 from finpanel.core.logging import RequestIdMiddleware, configure_logging
+from finpanel.core.registry import settings_registry
 from finpanel.core.security import (
     RateLimiter,
     RateLimitMiddleware,
@@ -19,7 +20,13 @@ from finpanel.core.security import (
     by_session_or_ip,
     client_ip,
 )
+from finpanel.modules.settings.descriptors import register_all
 from finpanel.modules.settings.service import DataKeyProvider
+
+# Idempotent: the test suite calls create_app() many times, and register() raises on a
+# duplicate key, so only populate the registry the first time this module is imported.
+if not settings_registry.all():
+    register_all(settings_registry)
 
 
 @asynccontextmanager
@@ -89,10 +96,14 @@ def create_app() -> FastAPI:
 
 def _include_module_routers(api: APIRouter) -> None:
     """Each module appends itself here as it is implemented (Tasks 5-9)."""
+    from finpanel.core.audit_router import router as audit_router
     from finpanel.modules.auth.router import router as auth_router
     from finpanel.modules.categories.router import router as categories_router
     from finpanel.modules.household.router import router as household_router
+    from finpanel.modules.settings.router import router as settings_router
 
     api.include_router(auth_router)
     api.include_router(household_router)
     api.include_router(categories_router)
+    api.include_router(settings_router)
+    api.include_router(audit_router)

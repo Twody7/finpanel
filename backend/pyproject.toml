@@ -71,6 +71,7 @@ ignore = ["S101"]  # asserts are fine in tests
 "src/finpanel/main.py" = ["B008"]
 "src/finpanel/core/deps.py" = ["B008"]
 "src/finpanel/modules/*/router.py" = ["B008"]
+"src/finpanel/core/audit_router.py" = ["B008"]
 
 [tool.mypy]
 python_version = "3.12"
