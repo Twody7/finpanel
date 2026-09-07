@@ -1,0 +1,73 @@
+import pytest
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from finpanel.core.registry import SettingDescriptor, SettingsRegistry
+from finpanel.modules.settings.models import Setting
+from finpanel.modules.settings.service import (
+    DataKeyProvider,
+    SettingsService,
+    rotate_master_key,
+)
+
+MASTER = b"\x01" * 32
+
+
+@pytest.fixture
+def registry() -> SettingsRegistry:
+    r = SettingsRegistry()
+    r.register(SettingDescriptor("demo.name", "string", default="anon", group="demo"))
+    r.register(SettingDescriptor("demo.retries", "integer", default=3, group="demo"))
+    r.register(SettingDescriptor("demo.api_key", "string", is_secret=True, group="demo"))
+    return r
+
+
+@pytest.fixture
+def svc(db: AsyncSession, registry: SettingsRegistry) -> SettingsService:
+    return SettingsService(db, DataKeyProvider(MASTER), registry)
+
+
+async def test_default_when_unset(svc: SettingsService) -> None:
+    assert await svc.get("demo.name") == "anon"
+    assert await svc.get("demo.retries") == 3
+
+
+async def test_plain_round_trip_and_type_coercion(svc: SettingsService) -> None:
+    await svc.set("demo.retries", 7, actor_user_id=None)
+    assert await svc.get("demo.retries") == 7
+    with pytest.raises(ValueError):
+        await svc.set("demo.retries", "seven", actor_user_id=None)
+
+
+async def test_secret_is_ciphertext_at_rest(svc: SettingsService, db: AsyncSession) -> None:
+    await svc.set("demo.api_key", "sk-live-ABCD", actor_user_id=None)
+    row = (await db.execute(select(Setting).where(Setting.key == "demo.api_key"))).scalar_one()
+    assert row.value_plain is None
+    assert row.value_encrypted is not None
+    assert b"sk-live" not in row.value_encrypted
+    assert await svc.get("demo.api_key") == "sk-live-ABCD"
+
+
+async def test_describe_hides_secret_values(svc: SettingsService) -> None:
+    await svc.set("demo.api_key", "sk-live-ABCD", actor_user_id=None)
+    view = {v.key: v for v in await svc.describe()}
+    assert view["demo.api_key"].is_set is True
+    assert view["demo.api_key"].value is None
+    assert view["demo.api_key"].hint == "ABCD"
+    assert view["demo.name"].value == "anon" and view["demo.name"].is_set is False
+
+
+async def test_unknown_key_rejected(svc: SettingsService) -> None:
+    with pytest.raises(KeyError):
+        await svc.get("nope")
+
+
+async def test_rotate_master_key_keeps_secrets_readable(
+    db: AsyncSession, registry: SettingsRegistry
+) -> None:
+    old = SettingsService(db, DataKeyProvider(MASTER), registry)
+    await old.set("demo.api_key", "sk-1", actor_user_id=None)
+    new_master = b"\x02" * 32
+    await rotate_master_key(db, MASTER, new_master)
+    new = SettingsService(db, DataKeyProvider(new_master), registry)
+    assert await new.get("demo.api_key") == "sk-1"
