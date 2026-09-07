@@ -14,37 +14,34 @@ from starlette.responses import Response
 from finpanel.core.errors import problem
 
 SECRET_KEY_RE = re.compile(r"(password|secret|token|key|iban|pan|card|authorization|cookie)", re.I)
-# The same keywords, singular or plural (e.g. "tokens", "api_keys"). Matched against a whole
-# "_"-or-non-letter-delimited word of a key, never a substring, so "discard", "japan",
-# "whiskey" and "monkey" don't false-positive just because they end in "card"/"pan"/"key".
-_SECRET_WORDS = {w.lower() for w in SECRET_KEY_RE.pattern.strip("()").split("|")}
 # Matches a "key=value" or "key: value" pair inside free text (e.g. an exception message),
 # so a raw secret can't leak into logs or recorded job errors even when it isn't a
-# structured log field. The value excludes ":" and "=" so a key/value pair doesn't swallow
-# the *next* one on the same line (e.g. "secret=abc password=hunter2" must redact both).
-_KV_RE = re.compile(r"\b([A-Za-z][A-Za-z0-9_]*)\s*[:=]\s*[^\s:=]+")
+# structured log field.
+#
+# The match is anchored on the secret keyword itself (not on any leading identifier), so an
+# unrelated label right before a secret pair - e.g. "RuntimeError: secret=abc" - can never
+# consume the pair and hide it from a later match. The negative lookbehind stops the keyword
+# from being read out of the middle of an unrelated word ("discard", "japan", "whiskey",
+# "monkey" must stay untouched); the optional "(?:[A-Za-z0-9]+[-_])*" prefix allows
+# underscore/hyphen-joined compound keys ("api_key", "x-api-key"); "s?" allows the plural
+# ("tokens", "api_keys"); and the value consumes an auth-scheme word (Bearer/Basic) plus
+# everything up to the next whitespace, so a whole bearer token or a value containing its own
+# "=" (e.g. "token=a=b") is fully redacted rather than just its first fragment.
+_SECRET_WORD_PATTERN = r"(?:password|passwd|secret|token|key|iban|pan|card|authorization|cookie)"  # noqa: S105
+_KV_RE = re.compile(
+    r"((?<![A-Za-z0-9])(?:[A-Za-z0-9]+[-_])*" + _SECRET_WORD_PATTERN + r"s?\s*[:=]\s*)"
+    r"(?:(?:Bearer|Basic)\s+)?\S+",
+    re.I,
+)
 IBAN_RE = re.compile(r"\b[A-Z]{2}\d{2}[A-Z0-9]{11,30}\b")
 CARD_RE = re.compile(r"\b\d{13,19}\b")
 REDACTED = "[REDACTED]"
 _STANDARD = set(vars(logging.LogRecord("", 0, "", 0, "", None, None))) | {"message", "asctime"}
 
 
-def _is_secret_key(key: str) -> bool:
-    for word in re.split(r"[^A-Za-z]+", key):
-        w = word.lower()
-        if w in _SECRET_WORDS or (w.endswith("s") and w[:-1] in _SECRET_WORDS):
-            return True
-    return False
-
-
-def _redact_kv(match: re.Match[str]) -> str:
-    key = match.group(1)
-    return f"{key}={REDACTED}" if _is_secret_key(key) else match.group(0)
-
-
 def redact_text(s: str) -> str:
     s = CARD_RE.sub(REDACTED, IBAN_RE.sub(REDACTED, s))
-    return _KV_RE.sub(_redact_kv, s)
+    return _KV_RE.sub(lambda m: m.group(1) + REDACTED, s)
 
 
 class RedactionFilter(logging.Filter):

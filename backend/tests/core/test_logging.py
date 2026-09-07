@@ -54,7 +54,41 @@ def test_redact_text_hides_secret_key_value_pairs(text: str) -> None:
         "japan=1",
         "whiskey=aged10",
         "monkey=see",
+        "RuntimeError: boom",
     ],
 )
 def test_redact_text_leaves_ordinary_key_value_pairs_untouched(text: str) -> None:
     assert redact_text(text) == text
+
+
+def test_redact_text_does_not_let_a_label_hide_a_secret_pair() -> None:
+    # A non-secret identifier right before a secret pair (the shape
+    # traceback.format_exception_only produces, e.g. "RuntimeError: secret=abc ...") must
+    # never suppress redaction of the pair that follows it.
+    result = redact_text("RuntimeError: secret=abc password=hunter2")
+    assert "abc" not in result
+    assert "hunter2" not in result
+    assert "secret" in result
+    assert "password" in result
+    assert "RuntimeError" in result
+
+
+def test_redact_text_redacts_full_bearer_token() -> None:
+    result = redact_text("Authorization: Bearer abc.def.ghi")
+    assert "abc" not in result
+    assert "Authorization" in result
+
+
+def test_redact_text_redacts_value_containing_equals() -> None:
+    assert redact_text("token=a=b") == "token=[REDACTED]"
+
+
+def test_redact_text_redacts_hyphenated_compound_key() -> None:
+    result = redact_text("x-api-key: abc123")
+    assert "abc123" not in result
+    assert "x-api-key" in result
+
+
+def test_redact_text_redacts_plural_and_passwd_alias() -> None:
+    assert "abc123" not in redact_text("api_keys=abc123")
+    assert "hunter2" not in redact_text("passwd=hunter2")

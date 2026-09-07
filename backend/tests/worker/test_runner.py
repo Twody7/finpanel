@@ -30,7 +30,7 @@ async def test_run_job_records_success_and_failure(app: FastAPI) -> None:
     assert good.status == "success" and good.metadata_ == {"n": 1} and good.finished_at is not None
     bad = await run_job(ctx, "t.boom", registry=reg)
     assert bad.status == "failed" and bad.error is not None
-    assert "hunter2" not in bad.error and "RuntimeError" in bad.error
+    assert "hunter2" not in bad.error and "abc" not in bad.error and "RuntimeError" in bad.error
 
 
 async def test_poll_executes_queued_runs(app: FastAPI) -> None:
