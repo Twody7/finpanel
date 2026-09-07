@@ -35,3 +35,24 @@ class SessionOut(BaseModel):
     user_agent: str | None
     ip: str | None
     current: bool
+
+
+class TotpCode(BaseModel):
+    code: str = Field(min_length=6, max_length=14)
+
+
+class EnrolResponse(BaseModel):
+    otpauth_uri: str
+
+
+class RecoveryCodes(BaseModel):
+    recovery_codes: list[str]
+
+
+class PasswordOnly(BaseModel):
+    password: str = Field(min_length=1, max_length=1024)
+
+
+class ChangePassword(BaseModel):
+    current_password: str = Field(min_length=1, max_length=1024)
+    new_password: str = Field(min_length=12, max_length=1024)

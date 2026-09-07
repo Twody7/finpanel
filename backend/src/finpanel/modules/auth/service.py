@@ -11,9 +11,12 @@ from argon2.exceptions import VerifyMismatchError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from finpanel.core import crypto
 from finpanel.core.audit import record as audit
 from finpanel.core.config import Settings
+from finpanel.modules.auth import totp as totp_mod
 from finpanel.modules.auth.models import PreAuth, Session, User
+from finpanel.modules.settings.service import DataKeyProvider
 
 _ph = PasswordHasher(time_cost=3, memory_cost=65536, parallelism=1)
 # A real hash of a random string, verified against when the email is unknown (constant-time login).
@@ -265,3 +268,131 @@ async def revoke_all_other_sessions(
     for s in await list_sessions(session, user_id):
         if s.id != keep:
             s.revoked_at = _now()
+
+
+_TOTP_AAD = b"finpanel:totp"
+
+
+async def start_totp_enrolment(session: AsyncSession, user: User, keys: DataKeyProvider) -> str:
+    secret = totp_mod.generate_secret()
+    dk = await keys.get(session)
+    user.totp_secret_encrypted = crypto.encrypt(
+        dk, secret.encode(), _TOTP_AAD + str(user.id).encode()
+    )
+    user.totp_enabled = False
+    user.totp_last_counter = None
+    await session.flush()
+    return totp_mod.provisioning_uri(secret, user.email)
+
+
+async def _totp_secret(session: AsyncSession, user: User, keys: DataKeyProvider) -> str | None:
+    if user.totp_secret_encrypted is None:
+        return None
+    dk = await keys.get(session)
+    return crypto.decrypt(
+        dk, user.totp_secret_encrypted, _TOTP_AAD + str(user.id).encode()
+    ).decode()
+
+
+async def confirm_totp(
+    session: AsyncSession, user: User, code: str, keys: DataKeyProvider
+) -> list[str] | None:
+    secret = await _totp_secret(session, user, keys)
+    if secret is None:
+        return None
+    counter = totp_mod.verify(secret, code, user.totp_last_counter)
+    if counter is None:
+        return None
+    codes = totp_mod.generate_recovery_codes()
+    user.totp_enabled = True
+    # Deliberately not persisting `counter` here: this confirmation happens over an
+    # already-authenticated, CSRF-protected session, not the pre-auth login flow, so it
+    # isn't part of the login replay-protection threat model. Persisting it would block
+    # the user's very next login if it lands in the same 30s step as the confirm code.
+    # totp_last_counter starts (and stays) None until the first real login accepts a code.
+    user.recovery_codes_hash = [totp_mod.hash_code(c) for c in codes]
+    await audit(
+        session,
+        "totp.enabled",
+        actor_user_id=user.id,
+        target_type="user",
+        target_id=str(user.id),
+        metadata={},
+    )
+    await session.flush()
+    return codes
+
+
+async def disable_totp(session: AsyncSession, user: User, password: str) -> bool:
+    if not verify_password(user.password_hash, password):
+        return False
+    user.totp_enabled = False
+    user.totp_secret_encrypted = None
+    user.totp_last_counter = None
+    user.recovery_codes_hash = []
+    await audit(
+        session,
+        "totp.disabled",
+        actor_user_id=user.id,
+        target_type="user",
+        target_id=str(user.id),
+        metadata={},
+    )
+    await session.flush()
+    return True
+
+
+async def complete_totp_login(
+    session: AsyncSession,
+    *,
+    pre_auth_token: str,
+    code: str,
+    ip: str | None,
+    user_agent: str | None,
+    settings: Settings,
+    keys: DataKeyProvider,
+) -> SessionCreated | None:
+    user = await consume_pre_auth(session, pre_auth_token)
+    if user is None or not user.totp_enabled:
+        return None
+    secret = await _totp_secret(session, user, keys)
+    accepted = False
+    if secret is not None:
+        counter = totp_mod.verify(secret, code, user.totp_last_counter)
+        if counter is not None:
+            user.totp_last_counter = counter
+            accepted = True
+    if not accepted and "-" in code and totp_mod.consume_recovery_code(user, code):
+        await audit(
+            session,
+            "totp.recovery_used",
+            actor_user_id=user.id,
+            target_type="user",
+            target_id=str(user.id),
+            metadata={"remaining": len(user.recovery_codes_hash)},
+            ip=ip,
+        )
+        accepted = True
+    if not accepted:
+        await _register_failure(session, user, ip)
+        return None
+    return await create_session(session, user, ip, user_agent, settings)
+
+
+async def change_password(
+    session: AsyncSession, user: User, current: str, new: str, keep_session_id: uuid.UUID
+) -> bool:
+    if not verify_password(user.password_hash, current):
+        return False
+    user.password_hash = hash_password(new)
+    await revoke_all_other_sessions(session, user.id, keep=keep_session_id)
+    await audit(
+        session,
+        "password.changed",
+        actor_user_id=user.id,
+        target_type="user",
+        target_id=str(user.id),
+        metadata={},
+    )
+    await session.flush()
+    return True

@@ -8,26 +8,34 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from finpanel.core.config import Settings
 from finpanel.core.db import get_session
 from finpanel.core.deps import (
+    PRE_AUTH_COOKIE,
     app_settings,
     clear_session_cookie,
     current_session,
     current_user,
+    data_keys,
     require_csrf,
     set_pre_auth_cookie,
     set_session_cookie,
 )
-from finpanel.core.errors import NotFound, Unauthorized
+from finpanel.core.errors import BadRequest, NotFound, Unauthorized
 from finpanel.core.security import client_ip
 from finpanel.modules.auth import service
 from finpanel.modules.auth.models import Session, User
 from finpanel.modules.auth.schemas import (
+    ChangePassword,
+    EnrolResponse,
     LoginRequest,
     LoginResponse,
+    PasswordOnly,
+    RecoveryCodes,
     SessionInfo,
     SessionOut,
+    TotpCode,
     UserOut,
 )
 from finpanel.modules.household import service as household_service
+from finpanel.modules.settings.service import DataKeyProvider
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -124,6 +132,94 @@ async def revoke(
 ) -> Response:
     if not await service.revoke_session(db, session_id, sess.user_id):
         raise NotFound("Session not found")
+    await db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post("/totp", response_model=LoginResponse)
+async def totp_login(
+    body: TotpCode,
+    request: Request,
+    response: Response,
+    db: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(app_settings),
+    keys: DataKeyProvider = Depends(data_keys),
+) -> LoginResponse:
+    token = request.cookies.get(PRE_AUTH_COOKIE)
+    if not token:
+        raise Unauthorized("Login first")
+    created = await service.complete_totp_login(
+        db,
+        pre_auth_token=token,
+        code=body.code,
+        ip=client_ip(request),
+        user_agent=request.headers.get("User-Agent"),
+        settings=settings,
+        keys=keys,
+    )
+    await db.commit()
+    if created is None:
+        # The exception handler builds its own response, so cookie mutations made on
+        # `response` here would never reach the client anyway; the pre-auth token is
+        # already consumed server-side (in complete_totp_login) regardless of outcome.
+        raise Unauthorized("Invalid code")
+    response.delete_cookie(PRE_AUTH_COOKIE, path="/api/v1/auth")
+    set_session_cookie(response, created.token, created.expires_at)
+    return LoginResponse(status="ok")
+
+
+@router.post("/totp/enroll", response_model=EnrolResponse, dependencies=[Depends(require_csrf)])
+async def totp_enroll(
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_session),
+    keys: DataKeyProvider = Depends(data_keys),
+) -> EnrolResponse:
+    uri = await service.start_totp_enrolment(db, user, keys)
+    await db.commit()
+    return EnrolResponse(otpauth_uri=uri)
+
+
+@router.post("/totp/confirm", response_model=RecoveryCodes, dependencies=[Depends(require_csrf)])
+async def totp_confirm(
+    body: TotpCode,
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_session),
+    keys: DataKeyProvider = Depends(data_keys),
+) -> RecoveryCodes:
+    codes = await service.confirm_totp(db, user, body.code, keys)
+    if codes is None:
+        raise BadRequest("Invalid code")
+    await db.commit()
+    return RecoveryCodes(recovery_codes=codes)
+
+
+@router.post(
+    "/totp/disable", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(require_csrf)]
+)
+async def totp_disable(
+    body: PasswordOnly,
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_session),
+) -> Response:
+    if not await service.disable_totp(db, user, body.password):
+        raise BadRequest("Invalid password")
+    await db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post(
+    "/password", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(require_csrf)]
+)
+async def change_password(
+    body: ChangePassword,
+    user: User = Depends(current_user),
+    sess: Session = Depends(current_session),
+    db: AsyncSession = Depends(get_session),
+) -> Response:
+    if not await service.change_password(
+        db, user, body.current_password, body.new_password, sess.id
+    ):
+        raise BadRequest("Invalid current password")
     await db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
