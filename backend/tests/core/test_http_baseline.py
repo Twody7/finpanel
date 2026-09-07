@@ -40,6 +40,15 @@ async def test_openapi_hidden_in_production(client_prod: httpx.AsyncClient) -> N
     assert (await client_prod.get("/openapi.json")).status_code == 404
 
 
+async def test_openapi_paths_are_relative_to_the_api_prefix(client: httpx.AsyncClient) -> None:
+    schema = (await client.get("/openapi.json")).json()
+    assert schema["servers"] == [{"url": "/api/v1"}]
+    assert "/auth/login" in schema["paths"]
+    for path in schema["paths"]:
+        assert path.startswith("/")
+        assert not path.startswith("/api/")
+
+
 async def test_429_carries_security_headers_and_request_id(
     monkeypatch: pytest.MonkeyPatch, pg_url: str
 ) -> None:

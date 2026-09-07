@@ -2,8 +2,10 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from typing import Any
 
 from fastapi import APIRouter, Depends, FastAPI
+from fastapi.openapi.utils import get_openapi
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -95,6 +97,26 @@ def create_app() -> FastAPI:
     api.include_router(_system_router())
     _include_module_routers(api)
     app.include_router(api)
+
+    def _openapi() -> dict[str, Any]:
+        if app.openapi_schema:
+            return app.openapi_schema
+        schema = get_openapi(title=app.title, version=app.version, routes=app.routes)
+        prefix = "/api/v1"
+        schema["servers"] = [{"url": prefix}]
+        # The API is mounted under one fixed prefix on a single app (no root_path split),
+        # so FastAPI's default openapi() bakes that prefix into every path. Strip it back
+        # out here and record it as `servers` instead, so the document - and the client
+        # generated from it - describe paths relative to the API root the client already
+        # configures as its baseUrl.
+        schema["paths"] = {
+            (p[len(prefix) :] if p.startswith(prefix + "/") else p): v
+            for p, v in schema["paths"].items()
+        }
+        app.openapi_schema = schema
+        return schema
+
+    app.openapi = _openapi  # type: ignore[method-assign]
     return app
 
 
