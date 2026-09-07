@@ -90,5 +90,7 @@ def create_app() -> FastAPI:
 def _include_module_routers(api: APIRouter) -> None:
     """Each module appends itself here as it is implemented (Tasks 5-9)."""
     from finpanel.modules.auth.router import router as auth_router
+    from finpanel.modules.household.router import router as household_router
 
     api.include_router(auth_router)
+    api.include_router(household_router)

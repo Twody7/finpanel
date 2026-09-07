@@ -1,0 +1,33 @@
+from __future__ import annotations
+
+import uuid
+from typing import Literal
+
+from pydantic import BaseModel, EmailStr, Field
+
+
+class SetupStatus(BaseModel):
+    needs_bootstrap: bool
+    setup_completed: bool
+
+
+class BootstrapRequest(BaseModel):
+    email: EmailStr
+    password: str = Field(min_length=12, max_length=1024)
+    bootstrap_token: str | None = None
+
+
+class HouseholdOut(BaseModel):
+    id: uuid.UUID
+    name: str
+    base_currency: str
+    locale: str
+    number_format: str
+    setup_completed: bool
+
+
+class HouseholdPatch(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    base_currency: str | None = Field(default=None, pattern=r"^[A-Z]{3}$")
+    locale: str | None = Field(default=None, pattern=r"^[a-z]{2}(-[A-Z]{2})?$")
+    number_format: Literal["auto", "pt-PT", "en-US"] | None = None
