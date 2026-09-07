@@ -42,6 +42,11 @@ packages = ["src/finpanel"]
 asyncio_mode = "auto"
 testpaths = ["tests"]
 pythonpath = ["src"]
+filterwarnings = [
+  # testcontainers.postgres emits this from its own module on import; the replacement
+  # module (testcontainers.community.postgres) isn't part of the pinned testcontainers release.
+  "ignore:testcontainers.postgres is deprecated, use testcontainers.community.postgres instead:DeprecationWarning",
+]
 
 [tool.ruff]
 line-length = 100
@@ -54,6 +59,8 @@ ignore = ["S101"]  # asserts are fine in tests
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S105", "S106"]
+"alembic/env.py" = ["I001"]
+"alembic/versions/*.py" = ["F401", "I001"]
 
 [tool.mypy]
 python_version = "3.12"

@@ -16,6 +16,7 @@ def _base() -> dict[str, str]:
 def test_defaults_are_production_and_30_minute_idle(monkeypatch: pytest.MonkeyPatch) -> None:
     for k, v in _base().items():
         monkeypatch.setenv(k, v)
+    monkeypatch.delenv("FINPANEL_ENV", raising=False)
     s = Settings()
     assert s.env == "production"
     assert s.session_idle_minutes == 30
@@ -25,6 +26,7 @@ def test_defaults_are_production_and_30_minute_idle(monkeypatch: pytest.MonkeyPa
 def test_production_rejects_http_public_url(monkeypatch: pytest.MonkeyPatch) -> None:
     for k, v in _base().items():
         monkeypatch.setenv(k, v)
+    monkeypatch.setenv("FINPANEL_ENV", "production")
     monkeypatch.setenv("FINPANEL_PUBLIC_URL", "http://fp.example.com")
     with pytest.raises(ValueError, match="https"):
         Settings()
