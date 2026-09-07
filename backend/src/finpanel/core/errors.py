@@ -92,7 +92,3 @@ def install_error_handlers(app: FastAPI) -> None:
             f"{'.'.join(str(p) for p in e['loc'])}: {e['msg']}" for e in exc.errors()
         )
         return problem(422, "validation-error", "Invalid request", detail, request)
-
-    @app.exception_handler(Exception)
-    async def _unhandled(request: Request, exc: Exception) -> JSONResponse:
-        return problem(500, "internal-error", "Internal server error", "", request)

@@ -1,4 +1,9 @@
 import httpx
+import pytest
+from fastapi import FastAPI
+
+from finpanel.core.config import reset_settings_cache
+from finpanel.main import create_app
 
 
 async def test_health_and_ready(client: httpx.AsyncClient) -> None:
@@ -33,3 +38,45 @@ async def test_request_id_is_echoed(client: httpx.AsyncClient) -> None:
 
 async def test_openapi_hidden_in_production(client_prod: httpx.AsyncClient) -> None:
     assert (await client_prod.get("/openapi.json")).status_code == 404
+
+
+async def test_429_carries_security_headers_and_request_id(
+    monkeypatch: pytest.MonkeyPatch, pg_url: str
+) -> None:
+    monkeypatch.setenv("FINPANEL_RATE_LIMIT_AUTH_PER_MINUTE", "1")
+    reset_settings_cache()
+    application = create_app()
+    async with application.router.lifespan_context(application):
+        transport = httpx.ASGITransport(app=application)
+        async with httpx.AsyncClient(transport=transport, base_url="https://testserver") as c:
+            # 404s under /api/v1/auth/ still count toward the rate limit; no real auth
+            # route is needed to trip it.
+            await c.get("/api/v1/auth/anything")
+            r = await c.get("/api/v1/auth/anything")
+    assert r.status_code == 429
+    assert r.headers["x-content-type-options"] == "nosniff"
+    assert r.headers["referrer-policy"] == "no-referrer"
+    assert "frame-ancestors 'none'" in r.headers["content-security-policy"]
+    assert r.headers["strict-transport-security"].startswith("max-age=63072000")
+    assert "camera=()" in r.headers["permissions-policy"]
+    assert len(r.headers["x-request-id"]) >= 16
+
+
+async def test_500_carries_security_headers_and_hides_detail(
+    app: FastAPI, client: httpx.AsyncClient
+) -> None:
+    async def boom() -> None:
+        raise RuntimeError("secret-detail")
+
+    app.add_api_route("/api/v1/_boom", boom)
+
+    r = await client.get("/api/v1/_boom")
+    assert r.status_code == 500
+    assert r.headers["content-type"].startswith("application/problem+json")
+    assert r.headers["x-content-type-options"] == "nosniff"
+    assert r.headers["referrer-policy"] == "no-referrer"
+    assert "frame-ancestors 'none'" in r.headers["content-security-policy"]
+    assert r.headers["strict-transport-security"].startswith("max-age=63072000")
+    assert "camera=()" in r.headers["permissions-policy"]
+    assert len(r.headers["x-request-id"]) >= 16
+    assert "secret-detail" not in r.text

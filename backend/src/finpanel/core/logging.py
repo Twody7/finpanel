@@ -11,6 +11,8 @@ from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoin
 from starlette.requests import Request
 from starlette.responses import Response
 
+from finpanel.core.errors import problem
+
 SECRET_KEY_RE = re.compile(r"(password|secret|token|key|iban|pan|card|authorization|cookie)", re.I)
 IBAN_RE = re.compile(r"\b[A-Z]{2}\d{2}[A-Z0-9]{11,30}\b")
 CARD_RE = re.compile(r"\b\d{13,19}\b")
@@ -73,7 +75,27 @@ class RequestIdMiddleware(BaseHTTPMiddleware):
         rid = request.headers.get("X-Request-ID") or secrets.token_hex(8)
         request.state.request_id = rid
         start = time.perf_counter()
-        response = await call_next(request)
+        try:
+            response = await call_next(request)
+        except Exception:
+            # Starlette hoists unhandled exceptions into ServerErrorMiddleware, which sits
+            # outside every user middleware, so headers and the access log line would
+            # otherwise be lost. Catch here instead so the 500 gets the same treatment as
+            # any other response.
+            access_log.exception(
+                "unhandled error",
+                extra={
+                    "request_id": rid,
+                    "method": request.method,
+                    "path": request.url.path,
+                    "status": 500,
+                    "duration_ms": round((time.perf_counter() - start) * 1000, 1),
+                    "user_id": getattr(request.state, "user_id", None),
+                },
+            )
+            response = problem(500, "internal-error", "Internal server error", "", request)
+            response.headers["X-Request-ID"] = rid
+            return response
         response.headers["X-Request-ID"] = rid
         access_log.info(
             "request",

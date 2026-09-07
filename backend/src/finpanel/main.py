@@ -61,7 +61,10 @@ def create_app() -> FastAPI:
         openapi_url="/openapi.json" if settings.is_dev else None,
     )
     install_error_handlers(app)
-    app.add_middleware(SecurityHeadersMiddleware)
+    # Starlette applies the last-added middleware first (outermost), so adding in this
+    # order makes the request flow SecurityHeaders -> RequestId -> RateLimit -> routes,
+    # and the response flow the reverse: every response (429s, 500s included) picks up
+    # a request id and security headers before it leaves the app.
     app.add_middleware(
         RateLimitMiddleware,
         rules=[
@@ -75,6 +78,7 @@ def create_app() -> FastAPI:
         ],
     )
     app.add_middleware(RequestIdMiddleware)
+    app.add_middleware(SecurityHeadersMiddleware)
 
     api = APIRouter(prefix="/api/v1")
     api.include_router(_system_router())
