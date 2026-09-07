@@ -5,6 +5,7 @@ import type { SettingView, ProbeResult } from "./useSettings";
 import { Button } from "@/shared/ui/Button";
 import { Input } from "@/shared/ui/Input";
 import { Badge } from "@/shared/ui/Badge";
+import { errorMessage } from "@/shared/api/errorMessage";
 
 type Props = {
   items: SettingView[];
@@ -35,6 +36,8 @@ export function IntegrationsForm({
     {},
   );
   const [probing, setProbing] = useState<Record<string, boolean>>({});
+  const [saving, setSaving] = useState<Record<string, boolean>>({});
+  const [saveErrors, setSaveErrors] = useState<Record<string, string>>({});
 
   const filtered = groups
     ? items.filter((i) => groups.includes(i.group))
@@ -49,23 +52,35 @@ export function IntegrationsForm({
   const setDraft = (key: string, value: string) =>
     setDrafts((d) => ({ ...d, [key]: value }));
 
-  async function saveGroup(groupItems: SettingView[]) {
+  async function saveGroup(group: string, groupItems: SettingView[]) {
     const dirtyKeys = groupItems
       .map((item) => item.key)
       .filter((key) => Object.prototype.hasOwnProperty.call(drafts, key));
-    for (const key of dirtyKeys) {
-      await onSave(key, drafts[key]);
+    setSaving((s) => ({ ...s, [group]: true }));
+    setSaveErrors((e) => {
+      const n = { ...e };
+      delete n[group];
+      return n;
+    });
+    try {
+      for (const key of dirtyKeys) {
+        await onSave(key, drafts[key]);
+      }
+      setDrafts((d) => {
+        const n = { ...d };
+        dirtyKeys.forEach((key) => delete n[key]);
+        return n;
+      });
+      setReplacing((r) => {
+        const n = { ...r };
+        dirtyKeys.forEach((key) => delete n[key]);
+        return n;
+      });
+    } catch (err) {
+      setSaveErrors((e) => ({ ...e, [group]: errorMessage(err, t) }));
+    } finally {
+      setSaving((s) => ({ ...s, [group]: false }));
     }
-    setDrafts((d) => {
-      const n = { ...d };
-      dirtyKeys.forEach((key) => delete n[key]);
-      return n;
-    });
-    setReplacing((r) => {
-      const n = { ...r };
-      dirtyKeys.forEach((key) => delete n[key]);
-      return n;
-    });
   }
 
   async function probeGroup(group: string) {
@@ -73,6 +88,11 @@ export function IntegrationsForm({
     try {
       const result = await onProbe(group);
       setProbeResults((r) => ({ ...r, [group]: result }));
+    } catch (err) {
+      setProbeResults((r) => ({
+        ...r,
+        [group]: { status: "failed", detail: errorMessage(err, t) },
+      }));
     } finally {
       setProbing((p) => ({ ...p, [group]: false }));
     }
@@ -101,7 +121,11 @@ export function IntegrationsForm({
             ))}
           </div>
           <div className="mt-3 flex items-center gap-2">
-            <Button onClick={() => void saveGroup(groupItems)}>
+            <Button
+              disabled={!!saving[group]}
+              loading={!!saving[group]}
+              onClick={() => void saveGroup(group, groupItems)}
+            >
               {t("common.save")}
             </Button>
             <Button
@@ -117,6 +141,11 @@ export function IntegrationsForm({
               </span>
             )}
           </div>
+          {saveErrors[group] && (
+            <p role="alert" className="mt-2 text-sm text-negative">
+              {saveErrors[group]}
+            </p>
+          )}
         </div>
       ))}
     </div>

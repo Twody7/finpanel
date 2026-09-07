@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Input } from "@/shared/ui/Input";
 import { Select } from "@/shared/ui/Select";
 import { Button } from "@/shared/ui/Button";
+import { errorMessage } from "@/shared/api/errorMessage";
 import {
   useHousehold,
   useUpdateHousehold,
@@ -44,6 +45,7 @@ export function HouseholdStep({ onDone, onSkip, onFinishLater }: Props) {
     "auto",
   );
   const [initialised, setInitialised] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!initialised && household.data) {
@@ -59,13 +61,18 @@ export function HouseholdStep({ onDone, onSkip, onFinishLater }: Props) {
 
   async function submit(e: FormEvent) {
     e.preventDefault();
-    await update.mutateAsync({
-      name,
-      base_currency: currency,
-      locale,
-      number_format: numberFormat,
-    });
-    onDone();
+    setError(null);
+    try {
+      await update.mutateAsync({
+        name,
+        base_currency: currency,
+        locale,
+        number_format: numberFormat,
+      });
+      onDone();
+    } catch (err) {
+      setError(errorMessage(err, t));
+    }
   }
 
   return (
@@ -97,6 +104,11 @@ export function HouseholdStep({ onDone, onSkip, onFinishLater }: Props) {
         }
         options={NUMBER_FORMATS.map((f) => ({ value: f, label: f }))}
       />
+      {error && (
+        <p role="alert" className="text-sm text-negative">
+          {error}
+        </p>
+      )}
       <div className="flex items-center gap-2">
         <Button type="submit" loading={update.isPending}>
           {t("common.continue")}

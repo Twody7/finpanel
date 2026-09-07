@@ -1,6 +1,8 @@
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Badge } from "@/shared/ui/Badge";
 import { Button } from "@/shared/ui/Button";
+import { errorMessage } from "@/shared/api/errorMessage";
 import { useCompleteSetup } from "@/features/household/useHousehold";
 import { useNavigateFn } from "@/app/navigate";
 import type { StepKey } from "../SetupWizard";
@@ -15,10 +17,16 @@ export function ReviewStep({ steps, outcome, onEdit }: Props) {
   const { t } = useTranslation();
   const complete = useCompleteSetup();
   const navigate = useNavigateFn();
+  const [error, setError] = useState<string | null>(null);
 
   async function finish() {
-    await complete.mutateAsync();
-    navigate({ to: "/" });
+    setError(null);
+    try {
+      await complete.mutateAsync();
+      navigate({ to: "/" });
+    } catch (err) {
+      setError(errorMessage(err, t));
+    }
   }
 
   return (
@@ -47,6 +55,11 @@ export function ReviewStep({ steps, outcome, onEdit }: Props) {
         {t("setup.review.masterKeyWarning")}
       </p>
       <p className="text-sm text-text-muted">{t("setup.review.totpNote")}</p>
+      {error && (
+        <p role="alert" className="text-sm text-negative">
+          {error}
+        </p>
+      )}
       <Button onClick={() => void finish()} loading={complete.isPending}>
         {t("setup.goToDashboard")}
       </Button>
