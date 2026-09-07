@@ -1,6 +1,8 @@
 import logging
 
-from finpanel.core.logging import RedactionFilter
+import pytest
+
+from finpanel.core.logging import RedactionFilter, redact_text
 
 
 def _rec(msg: str, **extra: object) -> logging.LogRecord:
@@ -23,3 +25,36 @@ def test_redacts_iban_and_card_numbers_in_message() -> None:
     RedactionFilter().filter(rec)
     assert "PT50" not in rec.getMessage() and "4111" not in rec.getMessage()
     assert rec.getMessage().count("[REDACTED]") == 2
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "secret=abc",
+        "password: hunter2",
+        "api_key=abc123",
+        "api_keys=abc123",
+        "tokens=xyz",
+        "Authorization: Bearer x",
+    ],
+)
+def test_redact_text_hides_secret_key_value_pairs(text: str) -> None:
+    result = redact_text(text)
+    assert "[REDACTED]" in result
+    # The secret value itself (whatever followed the separator) must not survive.
+    value = text.split(":" if ":" in text else "=", 1)[1].strip().split()[0]
+    assert value not in result
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "status=ok",
+        "discard=true",
+        "japan=1",
+        "whiskey=aged10",
+        "monkey=see",
+    ],
+)
+def test_redact_text_leaves_ordinary_key_value_pairs_untouched(text: str) -> None:
+    assert redact_text(text) == text

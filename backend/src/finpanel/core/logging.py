@@ -14,19 +14,37 @@ from starlette.responses import Response
 from finpanel.core.errors import problem
 
 SECRET_KEY_RE = re.compile(r"(password|secret|token|key|iban|pan|card|authorization|cookie)", re.I)
-# Same keywords, but matching a "key=value" or "key: value" pair inside free text (e.g. an
-# exception message), so a raw secret can't leak into logs or recorded job errors even when
-# it isn't a structured log field.
-SECRET_KV_RE = re.compile(SECRET_KEY_RE.pattern + r"\s*[:=]\s*\S+", re.I)
+# The same keywords, singular or plural (e.g. "tokens", "api_keys"). Matched against a whole
+# "_"-or-non-letter-delimited word of a key, never a substring, so "discard", "japan",
+# "whiskey" and "monkey" don't false-positive just because they end in "card"/"pan"/"key".
+_SECRET_WORDS = {w.lower() for w in SECRET_KEY_RE.pattern.strip("()").split("|")}
+# Matches a "key=value" or "key: value" pair inside free text (e.g. an exception message),
+# so a raw secret can't leak into logs or recorded job errors even when it isn't a
+# structured log field. The value excludes ":" and "=" so a key/value pair doesn't swallow
+# the *next* one on the same line (e.g. "secret=abc password=hunter2" must redact both).
+_KV_RE = re.compile(r"\b([A-Za-z][A-Za-z0-9_]*)\s*[:=]\s*[^\s:=]+")
 IBAN_RE = re.compile(r"\b[A-Z]{2}\d{2}[A-Z0-9]{11,30}\b")
 CARD_RE = re.compile(r"\b\d{13,19}\b")
 REDACTED = "[REDACTED]"
 _STANDARD = set(vars(logging.LogRecord("", 0, "", 0, "", None, None))) | {"message", "asctime"}
 
 
+def _is_secret_key(key: str) -> bool:
+    for word in re.split(r"[^A-Za-z]+", key):
+        w = word.lower()
+        if w in _SECRET_WORDS or (w.endswith("s") and w[:-1] in _SECRET_WORDS):
+            return True
+    return False
+
+
+def _redact_kv(match: re.Match[str]) -> str:
+    key = match.group(1)
+    return f"{key}={REDACTED}" if _is_secret_key(key) else match.group(0)
+
+
 def redact_text(s: str) -> str:
     s = CARD_RE.sub(REDACTED, IBAN_RE.sub(REDACTED, s))
-    return SECRET_KV_RE.sub(lambda m: f"{m.group(1)}={REDACTED}", s)
+    return _KV_RE.sub(_redact_kv, s)
 
 
 class RedactionFilter(logging.Filter):
