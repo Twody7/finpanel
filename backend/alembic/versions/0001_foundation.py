@@ -239,7 +239,7 @@ def upgrade() -> None:
     op.execute("CREATE RULE audit_log_no_delete AS ON DELETE TO audit_log DO INSTEAD NOTHING")
     op.execute("""
     CREATE FUNCTION prune_audit_log(retention_days int) RETURNS int
-    LANGUAGE plpgsql SECURITY DEFINER AS $$
+    LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $$
     DECLARE n int;
     BEGIN
       ALTER TABLE audit_log DISABLE RULE audit_log_no_delete;
