@@ -42,3 +42,15 @@ test("non-2xx becomes ApiError with problem details", async () => {
     detail: "gone",
   });
 });
+
+test("non-2xx with no type falls back to 'error'", async () => {
+  server.use(
+    http.get("/api/v1/household", () =>
+      HttpResponse.json({ status: 500 }, { status: 500 }),
+    ),
+  );
+  await expect(api.GET("/household")).rejects.toMatchObject<Partial<ApiError>>({
+    status: 500,
+    type: "error",
+  });
+});

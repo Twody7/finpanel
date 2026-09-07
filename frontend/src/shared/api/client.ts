@@ -25,7 +25,7 @@ const csrfAndErrors: Middleware = {
     }
     throw new ApiError(
       response.status,
-      (body.type ?? "").split("/").pop() ?? "error",
+      (body.type ?? "").split("/").pop() || "error",
       body.title ?? response.statusText,
       body.detail ?? "",
     );
