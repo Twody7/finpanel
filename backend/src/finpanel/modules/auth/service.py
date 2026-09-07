@@ -192,6 +192,19 @@ async def authenticate(
     # time as a wrong password: the lock state itself must not leak through timing.
     ok = verify_password(user.password_hash, password)
     if user.locked_until is not None and user.locked_until > _now():
+        # Count the attempt (so the next lock, once this one expires, escalates further)
+        # but never extend or recompute locked_until here: doing so on every attempt
+        # would let an attacker keep the real user locked out indefinitely.
+        user.failed_login_count += 1
+        await audit(
+            session,
+            "login.blocked",
+            actor_user_id=user.id,
+            target_type="user",
+            target_id=str(user.id),
+            metadata={"locked_until": user.locked_until.isoformat()},
+            ip=ip,
+        )
         return LoginFailed()
     if not ok:
         await _register_failure(session, user, ip)

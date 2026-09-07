@@ -38,12 +38,22 @@ async def test_lockout_after_five_failures(
 ) -> None:
     for _ in range(5):
         await client.post("/api/v1/auth/login", json={"email": user.email, "password": "nope"})
+    locked_until_after_five = (
+        await db.execute(select(User.locked_until).where(User.id == user.id))
+    ).scalar_one()
     good = await client.post(
         "/api/v1/auth/login", json={"email": user.email, "password": "Pa55word!x"}
     )
     assert good.status_code == 401  # locked accounts fail like a bad password
     actions = [a for (a,) in await db.execute(select(AuditLog.action))]
     assert actions.count("login.failure") == 5 and "login.locked" in actions
+    # The sixth (correct-password) attempt hits the still-active lock: it is audited
+    # distinctly, counted towards the next lock's escalation, but must not extend or
+    # recompute the current lock (that would let an attacker keep the user locked out).
+    assert actions.count("login.blocked") == 1
+    row = (await db.execute(select(User).where(User.id == user.id))).scalar_one()
+    assert row.failed_login_count == 6
+    assert row.locked_until == locked_until_after_five
 
 
 async def test_rate_limit_on_auth_routes(monkeypatch: pytest.MonkeyPatch, user: User) -> None:
