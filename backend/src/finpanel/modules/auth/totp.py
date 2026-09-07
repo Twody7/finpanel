@@ -11,7 +11,9 @@ from argon2.exceptions import VerifyMismatchError
 from finpanel.modules.auth.models import User
 
 ISSUER = "finpanel"
-_ph = PasswordHasher(time_cost=2, memory_cost=32768, parallelism=1)
+# Same Argon2id parameters as finpanel.modules.auth.service._ph (kept as a separate
+# instance to avoid a circular import: service.py imports this module).
+_ph = PasswordHasher(time_cost=3, memory_cost=65536, parallelism=1)
 _ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789"  # no ambiguous glyphs
 
 

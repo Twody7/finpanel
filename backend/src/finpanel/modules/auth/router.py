@@ -14,6 +14,7 @@ from finpanel.core.deps import (
     current_session,
     current_user,
     data_keys,
+    pre_auth_delete_header,
     require_csrf,
     set_pre_auth_cookie,
     set_session_cookie,
@@ -160,9 +161,10 @@ async def totp_login(
     await db.commit()
     if created is None:
         # The exception handler builds its own response, so cookie mutations made on
-        # `response` here would never reach the client anyway; the pre-auth token is
-        # already consumed server-side (in complete_totp_login) regardless of outcome.
-        raise Unauthorized("Invalid code")
+        # `response` here would never reach the client; attach the delete-cookie header
+        # directly to the error so the pre-auth cookie is still cleared on failure (the
+        # pre-auth token itself is already consumed server-side either way).
+        raise Unauthorized("Invalid code", headers=pre_auth_delete_header())
     response.delete_cookie(PRE_AUTH_COOKIE, path="/api/v1/auth")
     set_session_cookie(response, created.token, created.expires_at)
     return LoginResponse(status="ok")

@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from finpanel.core import crypto
 from finpanel.core.audit import record as audit
 from finpanel.core.config import Settings
+from finpanel.core.errors import Conflict
 from finpanel.modules.auth import totp as totp_mod
 from finpanel.modules.auth.models import PreAuth, Session, User
 from finpanel.modules.settings.service import DataKeyProvider
@@ -274,6 +275,8 @@ _TOTP_AAD = b"finpanel:totp"
 
 
 async def start_totp_enrolment(session: AsyncSession, user: User, keys: DataKeyProvider) -> str:
+    if user.totp_enabled:
+        raise Conflict("Two-factor authentication is already enabled; disable it first")
     secret = totp_mod.generate_secret()
     dk = await keys.get(session)
     user.totp_secret_encrypted = crypto.encrypt(

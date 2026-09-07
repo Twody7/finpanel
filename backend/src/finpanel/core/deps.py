@@ -62,6 +62,21 @@ def set_pre_auth_cookie(response: Response, token: str) -> None:
     )
 
 
+def pre_auth_delete_header() -> dict[str, str]:
+    """A Set-Cookie header that deletes the pre-auth cookie.
+
+    `AppError`s are turned into a fresh `JSONResponse` by the global exception handler,
+    which discards any cookie mutations made on the endpoint's injected `response` object.
+    Building the header directly lets callers attach it via `AppError(headers=...)` so the
+    cookie is still cleared on a failed request, not just a successful one.
+    """
+    resp = Response()
+    resp.delete_cookie(
+        PRE_AUTH_COOKIE, path="/api/v1/auth", httponly=True, secure=True, samesite="strict"
+    )
+    return {"Set-Cookie": resp.headers["set-cookie"]}
+
+
 async def current_session(
     request: Request,
     db: AsyncSession = Depends(get_session),
