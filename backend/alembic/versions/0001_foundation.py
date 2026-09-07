@@ -116,6 +116,40 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint("key"),
     )
     op.create_table(
+        "category",
+        sa.Column("household_id", sa.Uuid(), nullable=False),
+        sa.Column("name", sa.String(length=60), nullable=False),
+        sa.Column("emoji", sa.String(length=16), nullable=False),
+        sa.Column("kind", sa.String(length=10), nullable=False),
+        sa.Column("is_utility", sa.Boolean(), nullable=False),
+        sa.Column("sort_order", sa.Integer(), nullable=False),
+        sa.Column("archived_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("id", sa.Uuid(), nullable=False),
+        sa.Column(
+            "created_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
+        sa.Column(
+            "updated_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
+        sa.ForeignKeyConstraint(
+            ["household_id"],
+            ["household.id"],
+        ),
+        sa.PrimaryKeyConstraint("id"),
+    )
+    op.create_index(
+        "category_household_name_uq",
+        "category",
+        ["household_id", sa.text("lower(name)")],
+        unique=True,
+    )
+    op.create_table(
         "user",
         sa.Column("household_id", sa.Uuid(), nullable=False),
         sa.Column("email", sa.String(length=254), nullable=False),
@@ -205,6 +239,8 @@ def downgrade() -> None:
     op.drop_table("session")
     op.drop_table("pre_auth")
     op.drop_table("user")
+    op.drop_index("category_household_name_uq", table_name="category")
+    op.drop_table("category")
     op.drop_table("setting")
     op.drop_table("household")
     op.drop_index("data_key_one_active", table_name="data_key")

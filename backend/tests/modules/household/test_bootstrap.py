@@ -39,7 +39,10 @@ async def test_bootstrap_creates_household_user_and_session(
         from sqlalchemy import text
 
         await s.execute(
-            text('truncate audit_log, session, pre_auth, setting, "user", household cascade')
+            text(
+                'truncate audit_log, session, pre_auth, setting, category, "user", '
+                "household cascade"
+            )
         )
         await s.commit()
 
@@ -81,7 +84,8 @@ async def test_bootstrap_token_required_when_configured(
 
                 await s.execute(
                     text(
-                        'truncate audit_log, session, pre_auth, setting, "user", household cascade'
+                        'truncate audit_log, session, pre_auth, setting, category, "user", '
+                        "household cascade"
                     )
                 )
                 await s.commit()
