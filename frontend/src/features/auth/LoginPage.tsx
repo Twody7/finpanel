@@ -1,0 +1,89 @@
+import { useState, type FormEvent } from "react";
+import { useTranslation } from "react-i18next";
+import { Button } from "@/shared/ui/Button";
+import { Input } from "@/shared/ui/Input";
+import { isApiError } from "@/shared/api/errors";
+import { useLogin, useTotpLogin } from "./useSession";
+import { useNavigateFn } from "@/app/navigate";
+
+export function LoginPage() {
+  const { t } = useTranslation();
+  const navigate = useNavigateFn();
+  const login = useLogin();
+  const totp = useTotpLogin();
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [code, setCode] = useState("");
+  const [stage, setStage] = useState<"password" | "totp">("password");
+  const [error, setError] = useState<string | null>(null);
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    try {
+      if (stage === "password") {
+        const r = await login.mutateAsync({ email, password });
+        if (r.status === "totp_required") setStage("totp");
+        else navigate({ to: "/" });
+      } else {
+        await totp.mutateAsync(code);
+        navigate({ to: "/" });
+      }
+    } catch (err) {
+      setError(isApiError(err) ? err.detail || err.title : t("common.error"));
+      if (stage === "totp") setStage("password");
+    }
+  }
+
+  return (
+    <main className="mx-auto mt-24 max-w-sm rounded-lg bg-surface-muted p-6">
+      <h1 className="mb-4 text-xl font-semibold">{t("login.title")}</h1>
+      <form onSubmit={submit} className="flex flex-col gap-3">
+        {stage === "password" ? (
+          <>
+            <Input
+              label={t("login.email")}
+              type="email"
+              autoComplete="username"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              required
+            />
+            <Input
+              label={t("login.password")}
+              type="password"
+              autoComplete="current-password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              required
+            />
+            <Button type="submit" loading={login.isPending}>
+              {t("login.submit")}
+            </Button>
+          </>
+        ) : (
+          <>
+            <Input
+              label={t("login.totp")}
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              hint={t("login.totpHint")}
+              value={code}
+              onChange={(e) => setCode(e.target.value)}
+              required
+              autoFocus
+            />
+            <Button type="submit" loading={totp.isPending}>
+              {t("login.verify")}
+            </Button>
+          </>
+        )}
+        {error && (
+          <p role="alert" className="text-sm text-negative">
+            {error}
+          </p>
+        )}
+      </form>
+    </main>
+  );
+}

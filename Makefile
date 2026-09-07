@@ -44,5 +44,10 @@ check-secrets:
 	gitleaks detect --source . --no-banner
 
 gen-client:
-	$(BACKEND) python -c "import json,finpanel.main as m; print(json.dumps(m.create_app().openapi()))" > frontend/openapi.json
+	cd backend && FINPANEL_ENV=development FINPANEL_PUBLIC_URL=http://x FINPANEL_MASTER_KEY=$$(openssl rand -base64 32) DATABASE_URL=postgresql+asyncpg://x:y@localhost/z uv run python -c "\
+import json, finpanel.main as m; \
+doc = m.create_app().openapi(); \
+prefix = '/api/v1'; \
+doc['paths'] = {(k[len(prefix):] or '/') if k.startswith(prefix) else k: v for k, v in doc['paths'].items()}; \
+print(json.dumps(doc))" > ../frontend/openapi.json
 	$(FRONTEND) exec openapi-typescript openapi.json -o src/shared/api/schema.d.ts

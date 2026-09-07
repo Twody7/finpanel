@@ -1,0 +1,39 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --surface: 255 255 255;
+  --surface-muted: 244 244 245;
+  --text: 24 24 27;
+  --text-muted: 113 113 122;
+  --accent: 37 99 235;
+  --positive: 22 163 74;
+  --negative: 220 38 38;
+  --warning: 217 119 6;
+}
+:root[data-theme="dark"] {
+  --surface: 24 24 27;
+  --surface-muted: 39 39 42;
+  --text: 244 244 245;
+  --text-muted: 161 161 170;
+  --accent: 96 165 250;
+  --positive: 74 222 128;
+  --negative: 248 113 113;
+  --warning: 251 191 36;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --surface: 24 24 27;
+    --surface-muted: 39 39 42;
+    --text: 244 244 245;
+    --text-muted: 161 161 170;
+    --accent: 96 165 250;
+    --positive: 74 222 128;
+    --negative: 248 113 113;
+    --warning: 251 191 36;
+  }
+}
+body {
+  @apply bg-surface text-text antialiased;
+}

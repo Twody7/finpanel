@@ -1,0 +1,42 @@
+{
+  "app": { "name": "finpanel" },
+  "nav": {
+    "home": "Home",
+    "expenses": "Expenses",
+    "transfers": "Transfers",
+    "investments": "Investments",
+    "admin": "Admin",
+    "logout": "Log out",
+    "toggleTheme": "Toggle theme"
+  },
+  "login": {
+    "title": "Sign in",
+    "email": "Email",
+    "password": "Password",
+    "submit": "Sign in",
+    "totp": "Authentication code",
+    "totpHint": "Enter the 6-digit code from your authenticator app, or a recovery code.",
+    "verify": "Verify"
+  },
+  "home": {
+    "title": "Welcome to finpanel",
+    "body": "Your household's finances will show up here once there is data to display."
+  },
+  "setup": {
+    "title": "Setup"
+  },
+  "admin": {
+    "title": "Admin"
+  },
+  "common": {
+    "save": "Save",
+    "cancel": "Cancel",
+    "continue": "Save & continue",
+    "skip": "Skip",
+    "finishLater": "Finish later",
+    "loading": "Loading…",
+    "error": "Something went wrong",
+    "comingSoon": "Coming soon",
+    "comingSoonBody": "This page arrives with a later release."
+  }
+}
