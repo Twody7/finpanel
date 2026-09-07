@@ -1,0 +1,79 @@
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { SetupWizard } from "./SetupWizard";
+import { TestProviders } from "@/test/providers";
+import { server, http, HttpResponse } from "@/test/server";
+
+test("fresh instance starts at Account, bootstrap then moves to Household; skipping reaches Review", async () => {
+  let bootstrapped = false;
+  server.use(
+    http.get("/api/v1/setup/status", () =>
+      HttpResponse.json({
+        needs_bootstrap: !bootstrapped,
+        setup_completed: false,
+      }),
+    ),
+    http.post("/api/v1/setup/bootstrap", () => {
+      bootstrapped = true;
+      return HttpResponse.json({ status: "ok" });
+    }),
+    http.get("/api/v1/auth/session", () =>
+      bootstrapped
+        ? HttpResponse.json({
+            user: {
+              id: "1",
+              email: "a@b.c",
+              totp_enabled: false,
+              setup_completed: false,
+            },
+            csrf_token: "t",
+          })
+        : HttpResponse.json({ status: 401 }, { status: 401 }),
+    ),
+    http.get("/api/v1/household", () =>
+      HttpResponse.json({
+        id: "h",
+        name: "My household",
+        base_currency: "EUR",
+        locale: "en-GB",
+        number_format: "auto",
+        setup_completed: false,
+      }),
+    ),
+    http.get("/api/v1/settings/schema", () => HttpResponse.json([])),
+    http.get("/api/v1/categories", () => HttpResponse.json([])),
+    http.post("/api/v1/setup/complete", () =>
+      HttpResponse.json({ setup_completed: true }),
+    ),
+  );
+  const navigate = vi.fn();
+  render(
+    <TestProviders navigate={navigate}>
+      <SetupWizard />
+    </TestProviders>,
+  );
+  const user = userEvent.setup();
+  expect(
+    await screen.findByRole("heading", { name: /create your account/i }),
+  ).toBeInTheDocument();
+  await user.type(screen.getByLabelText(/^email/i), "a@b.c");
+  await user.type(
+    screen.getByLabelText(/^password/i),
+    "correct-horse-battery-staple",
+  );
+  await user.type(
+    screen.getByLabelText(/confirm password/i),
+    "correct-horse-battery-staple",
+  );
+  await user.click(screen.getByRole("button", { name: /create account/i }));
+  expect(
+    await screen.findByRole("heading", { name: /household/i }),
+  ).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: /finish later/i }));
+  expect(
+    await screen.findByRole("heading", { name: /review/i }),
+  ).toBeInTheDocument();
+  expect(screen.getAllByText(/skipped/i).length).toBeGreaterThanOrEqual(3);
+  await user.click(screen.getByRole("button", { name: /go to dashboard/i }));
+  await vi.waitFor(() => expect(navigate).toHaveBeenCalledWith({ to: "/" }));
+});

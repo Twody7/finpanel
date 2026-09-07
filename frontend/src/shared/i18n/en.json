@@ -23,7 +23,90 @@
     "body": "Your household's finances will show up here once there is data to display."
   },
   "setup": {
-    "title": "Setup"
+    "title": "Setup",
+    "goToDashboard": "Go to dashboard",
+    "done": "Done",
+    "skipped": "Skipped",
+    "edit": "Edit",
+    "steps": {
+      "account": "Account",
+      "household": "Household",
+      "integrations": "Integrations",
+      "categories": "Categories",
+      "review": "Review"
+    },
+    "account": {
+      "title": "Create your account",
+      "email": "Email",
+      "password": "Password",
+      "confirmPassword": "Confirm password",
+      "tooWeak": "Choose a stronger password.",
+      "mismatch": "Passwords don't match.",
+      "bootstrapToken": "Bootstrap token",
+      "tokenRequired": "A bootstrap token is required to create the first account.",
+      "submit": "Create account"
+    },
+    "household": {
+      "title": "Household",
+      "name": "Household name",
+      "currency": "Base currency",
+      "locale": "Locale",
+      "numberFormat": "Number format"
+    },
+    "integrations": {
+      "title": "Integrations"
+    },
+    "categories": {
+      "title": "Categories"
+    },
+    "review": {
+      "title": "Review",
+      "masterKeyWarning": "Keep FINPANEL_MASTER_KEY safe and separate from your backups. Losing it makes every stored secret unreadable.",
+      "totpNote": "You can set up two-factor authentication any time from Admin → Security."
+    }
+  },
+  "categories": {
+    "emoji": "Emoji",
+    "name": "Name",
+    "kind": "Kind",
+    "utility": "Utility",
+    "expense": "Expense",
+    "income": "Income",
+    "moveUp": "Move up",
+    "moveDown": "Move down",
+    "archive": "Archive",
+    "add": "Add category",
+    "newName": "New category name",
+    "newEmoji": "New category emoji",
+    "changeEmoji": "Change emoji for {{name}}",
+    "pickEmoji": "Choose an emoji",
+    "searchEmoji": "Search emoji"
+  },
+  "settings": {
+    "eb": {
+      "app_id": "Application ID",
+      "private_key": "Private key (PEM)"
+    },
+    "pricing": {
+      "coingecko": "CoinGecko API key",
+      "alpha_vantage": "Alpha Vantage API key"
+    },
+    "groups": {
+      "enable_banking": "Enable Banking",
+      "pricing": "Price providers",
+      "security": "Security",
+      "general": "General"
+    },
+    "configured": "Configured",
+    "replace": "Replace",
+    "clear": "Clear",
+    "test": "Test connection",
+    "uploadFile": "Upload file",
+    "probe": {
+      "ok": "Connected",
+      "failed": "Failed: {{detail}}",
+      "not_implemented": "Not implemented yet"
+    }
   },
   "admin": {
     "title": "Admin"
