@@ -17,6 +17,7 @@ dependencies = [
   "uuid6>=2024.7",
   "apscheduler>=3.10,<4",
   "python-multipart>=0.0.9",
+  "psycopg[binary]>=3.2",
 ]
 
 [project.optional-dependencies]
@@ -25,7 +26,6 @@ dev = [
   "pytest-asyncio>=0.24",
   "httpx>=0.27",
   "testcontainers[postgres]>=4.8",
-  "psycopg[binary]>=3.2",
   "ruff>=0.6",
   "mypy>=1.11",
   "coverage[toml]>=7.6",
@@ -60,6 +60,8 @@ ignore = ["S101"]  # asserts are fine in tests
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S105", "S106"]
 "alembic/env.py" = ["I001"]
+# Alembic's revision template always imports `sa`/`op`, which are unused whenever a
+# generated revision (like the empty 0001_foundation) has no operations.
 "alembic/versions/*.py" = ["F401", "I001"]
 
 [tool.mypy]
