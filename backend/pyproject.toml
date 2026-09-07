@@ -12,6 +12,7 @@ dependencies = [
   "pydantic>=2.9",
   "pydantic-settings>=2.5",
   "argon2-cffi>=23.1",
+  "email-validator>=2.2",
   "pyotp>=2.9",
   "cryptography>=43",
   "uuid6>=2024.7",
@@ -68,6 +69,8 @@ ignore = ["S101"]  # asserts are fine in tests
 "src/finpanel/core/errors.py" = ["N818"]
 # FastAPI's `Depends(...)` default-argument pattern is the documented idiom, not a bug.
 "src/finpanel/main.py" = ["B008"]
+"src/finpanel/core/deps.py" = ["B008"]
+"src/finpanel/modules/*/router.py" = ["B008"]
 
 [tool.mypy]
 python_version = "3.12"

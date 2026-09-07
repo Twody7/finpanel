@@ -1,0 +1,94 @@
+from __future__ import annotations
+
+import secrets
+from datetime import datetime
+
+from fastapi import Depends, Request, Response
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from finpanel.core.config import Settings
+from finpanel.core.db import get_session
+from finpanel.core.errors import Forbidden, Unauthorized
+from finpanel.modules.auth.models import Session, User
+from finpanel.modules.auth.service import resolve_session
+from finpanel.modules.settings.service import DataKeyProvider, SettingsService
+
+SESSION_COOKIE = "finpanel_session"
+PRE_AUTH_COOKIE = "finpanel_preauth"
+
+
+def app_settings(request: Request) -> Settings:
+    settings: Settings = request.app.state.settings
+    return settings
+
+
+def data_keys(request: Request) -> DataKeyProvider:
+    keys: DataKeyProvider = request.app.state.data_keys
+    return keys
+
+
+def settings_service(
+    db: AsyncSession = Depends(get_session),
+    keys: DataKeyProvider = Depends(data_keys),
+) -> SettingsService:
+    return SettingsService(db, keys)
+
+
+def set_session_cookie(response: Response, token: str, expires_at: datetime) -> None:
+    response.set_cookie(
+        SESSION_COOKIE,
+        token,
+        expires=expires_at,
+        httponly=True,
+        secure=True,
+        samesite="strict",
+        path="/",
+    )
+
+
+def clear_session_cookie(response: Response) -> None:
+    response.delete_cookie(SESSION_COOKIE, path="/", httponly=True, secure=True, samesite="strict")
+
+
+def set_pre_auth_cookie(response: Response, token: str) -> None:
+    response.set_cookie(
+        PRE_AUTH_COOKIE,
+        token,
+        max_age=300,
+        httponly=True,
+        secure=True,
+        samesite="strict",
+        path="/api/v1/auth",
+    )
+
+
+async def current_session(
+    request: Request,
+    db: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(app_settings),
+) -> Session:
+    token = request.cookies.get(SESSION_COOKIE)
+    if not token:
+        raise Unauthorized("Authentication required")
+    sess = await resolve_session(db, token, settings)
+    if sess is None:
+        raise Unauthorized("Authentication required")
+    await db.commit()  # persist the slid idle window
+    request.state.user_id = str(sess.user_id)
+    return sess
+
+
+async def current_user(
+    sess: Session = Depends(current_session),
+    db: AsyncSession = Depends(get_session),
+) -> User:
+    user = await db.get(User, sess.user_id)
+    if user is None:
+        raise Unauthorized("Authentication required")
+    return user
+
+
+async def require_csrf(request: Request, sess: Session = Depends(current_session)) -> None:
+    header = request.headers.get("X-CSRF-Token", "")
+    if not header or not secrets.compare_digest(header, sess.csrf_token):
+        raise Forbidden("Missing or invalid CSRF token")

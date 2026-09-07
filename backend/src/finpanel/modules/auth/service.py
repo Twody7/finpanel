@@ -1,0 +1,254 @@
+from __future__ import annotations
+
+import hashlib
+import secrets
+import uuid
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+
+from argon2 import PasswordHasher
+from argon2.exceptions import VerifyMismatchError
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from finpanel.core.audit import record as audit
+from finpanel.core.config import Settings
+from finpanel.modules.auth.models import PreAuth, Session, User
+
+_ph = PasswordHasher(time_cost=3, memory_cost=65536, parallelism=1)
+# A real hash of a random string, verified against when the email is unknown (constant-time login).
+_DUMMY_HASH = _ph.hash(secrets.token_urlsafe(16))
+MAX_FAILURES = 5
+LOCK_BASE = timedelta(minutes=15)
+LOCK_CAP = timedelta(hours=24)
+PRE_AUTH_TTL = timedelta(minutes=5)
+
+
+def hash_password(pw: str) -> str:
+    return _ph.hash(pw)
+
+
+def verify_password(hash_: str, pw: str) -> bool:
+    try:
+        return _ph.verify(hash_, pw)
+    except VerifyMismatchError:
+        return False
+    except Exception:  # noqa: BLE001 - malformed hash behaves like a mismatch
+        return False
+
+
+def needs_rehash(hash_: str) -> bool:
+    return _ph.check_needs_rehash(hash_)
+
+
+def _hash_token(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def _now() -> datetime:
+    return datetime.now(UTC)
+
+
+@dataclass(frozen=True)
+class SessionCreated:
+    token: str
+    csrf_token: str
+    expires_at: datetime
+
+
+@dataclass(frozen=True)
+class TotpRequired:
+    pre_auth_token: str
+
+
+@dataclass(frozen=True)
+class LoginFailed:
+    pass
+
+
+LoginOutcome = SessionCreated | TotpRequired | LoginFailed
+
+
+async def get_user_by_email(session: AsyncSession, email: str) -> User | None:
+    return (
+        await session.execute(select(User).where(User.email == email.lower()))
+    ).scalar_one_or_none()
+
+
+async def create_user(
+    session: AsyncSession, household_id: uuid.UUID, email: str, password: str
+) -> User:
+    user = User(
+        household_id=household_id,
+        email=email.lower().strip(),
+        password_hash=hash_password(password),
+    )
+    session.add(user)
+    await session.flush()
+    await audit(
+        session,
+        "user.created",
+        actor_user_id=user.id,
+        target_type="user",
+        target_id=str(user.id),
+        metadata={},
+    )
+    return user
+
+
+async def create_session(
+    session: AsyncSession, user: User, ip: str | None, user_agent: str | None, settings: Settings
+) -> SessionCreated:
+    token = secrets.token_urlsafe(32)
+    now = _now()
+    row = Session(
+        user_id=user.id,
+        token_hash=_hash_token(token),
+        csrf_token=secrets.token_urlsafe(32),
+        expires_at=now + timedelta(hours=settings.session_max_hours),
+        idle_expires_at=now + timedelta(minutes=settings.session_idle_minutes),
+        last_seen_at=now,
+        user_agent=(user_agent or "")[:512],
+        ip=ip,
+    )
+    session.add(row)
+    user.last_login_at = now
+    user.failed_login_count = 0
+    user.locked_until = None
+    await audit(
+        session,
+        "login.success",
+        actor_user_id=user.id,
+        target_type="user",
+        target_id=str(user.id),
+        metadata={"session_id": str(row.id)},
+        ip=ip,
+    )
+    await session.flush()
+    return SessionCreated(token=token, csrf_token=row.csrf_token, expires_at=row.expires_at)
+
+
+async def create_pre_auth(session: AsyncSession, user: User) -> TotpRequired:
+    token = secrets.token_urlsafe(32)
+    session.add(
+        PreAuth(user_id=user.id, token_hash=_hash_token(token), expires_at=_now() + PRE_AUTH_TTL)
+    )
+    await session.flush()
+    return TotpRequired(pre_auth_token=token)
+
+
+async def consume_pre_auth(session: AsyncSession, token: str) -> User | None:
+    row = (
+        await session.execute(select(PreAuth).where(PreAuth.token_hash == _hash_token(token)))
+    ).scalar_one_or_none()
+    if row is None:
+        return None
+    await session.delete(row)
+    if row.expires_at < _now():
+        return None
+    return await session.get(User, row.user_id)
+
+
+async def _register_failure(session: AsyncSession, user: User, ip: str | None) -> None:
+    user.failed_login_count += 1
+    await audit(
+        session,
+        "login.failure",
+        actor_user_id=user.id,
+        target_type="user",
+        target_id=str(user.id),
+        metadata={"count": user.failed_login_count},
+        ip=ip,
+    )
+    if user.failed_login_count >= MAX_FAILURES:
+        exp = user.failed_login_count - MAX_FAILURES
+        lock = min(LOCK_BASE * (2**exp), LOCK_CAP)
+        user.locked_until = _now() + lock
+        await audit(
+            session,
+            "login.locked",
+            actor_user_id=user.id,
+            target_type="user",
+            target_id=str(user.id),
+            metadata={"until": user.locked_until.isoformat()},
+            ip=ip,
+        )
+
+
+async def authenticate(
+    session: AsyncSession,
+    *,
+    email: str,
+    password: str,
+    ip: str | None,
+    user_agent: str | None,
+    settings: Settings,
+) -> LoginOutcome:
+    user = await get_user_by_email(session, email)
+    if user is None:
+        verify_password(_DUMMY_HASH, password)  # burn the same time as a real check
+        return LoginFailed()
+    # Verify unconditionally (even while locked) so a locked account fails in the same
+    # time as a wrong password: the lock state itself must not leak through timing.
+    ok = verify_password(user.password_hash, password)
+    if user.locked_until is not None and user.locked_until > _now():
+        return LoginFailed()
+    if not ok:
+        await _register_failure(session, user, ip)
+        return LoginFailed()
+    if needs_rehash(user.password_hash):
+        user.password_hash = hash_password(password)
+    if user.totp_enabled:
+        return await create_pre_auth(session, user)
+    return await create_session(session, user, ip, user_agent, settings)
+
+
+async def resolve_session(session: AsyncSession, token: str, settings: Settings) -> Session | None:
+    row = (
+        await session.execute(select(Session).where(Session.token_hash == _hash_token(token)))
+    ).scalar_one_or_none()
+    now = _now()
+    if (
+        row is None
+        or row.revoked_at is not None
+        or row.expires_at < now
+        or row.idle_expires_at < now
+    ):
+        return None
+    row.last_seen_at = now
+    row.idle_expires_at = now + timedelta(minutes=settings.session_idle_minutes)
+    return row
+
+
+async def list_sessions(session: AsyncSession, user_id: uuid.UUID) -> list[Session]:
+    q = select(Session).where(
+        Session.user_id == user_id,
+        Session.revoked_at.is_(None),
+        Session.expires_at > _now(),
+        Session.idle_expires_at > _now(),
+    )
+    return list((await session.execute(q.order_by(Session.created_at))).scalars())
+
+
+async def revoke_session(session: AsyncSession, session_id: uuid.UUID, user_id: uuid.UUID) -> bool:
+    row = await session.get(Session, session_id)
+    if row is None or row.user_id != user_id:
+        return False
+    row.revoked_at = _now()
+    await audit(
+        session,
+        "session.revoked",
+        actor_user_id=user_id,
+        target_type="session",
+        target_id=str(session_id),
+        metadata={},
+    )
+    return True
+
+
+async def revoke_all_other_sessions(
+    session: AsyncSession, user_id: uuid.UUID, keep: uuid.UUID
+) -> None:
+    for s in await list_sessions(session, user_id):
+        if s.id != keep:
+            s.revoked_at = _now()

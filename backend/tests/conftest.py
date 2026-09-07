@@ -6,6 +6,7 @@ from collections.abc import AsyncIterator, Iterator
 import httpx
 import pytest
 from fastapi import FastAPI
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 from testcontainers.postgres import PostgresContainer
 
@@ -13,8 +14,12 @@ from finpanel.core.config import reset_settings_cache
 from finpanel.core.db import make_engine, make_session_factory
 from finpanel.core.migrations import run_migrations
 from finpanel.main import create_app
+from finpanel.modules.auth.models import User
+from finpanel.modules.auth.service import create_user
+from finpanel.modules.household.models import Household
 
 MASTER_KEY = base64.b64encode(b"\x01" * 32).decode()
+PASSWORD = "Pa55word!x"
 
 
 @pytest.fixture(scope="session")
@@ -84,3 +89,36 @@ async def client_prod(
         transport = httpx.ASGITransport(app=application)
         async with httpx.AsyncClient(transport=transport, base_url="https://testserver") as c:
             yield c
+
+
+@pytest.fixture
+async def household(app: FastAPI) -> AsyncIterator[Household]:
+    """A committed household; removed after the test so the DB is clean between tests."""
+    factory = app.state.session_factory
+    async with factory() as s:
+        h = Household(name="Test household")
+        s.add(h)
+        await s.commit()
+        await s.refresh(h)
+    yield h
+    async with factory() as s:
+        await s.execute(
+            text('truncate audit_log, session, pre_auth, setting, "user", household cascade')
+        )
+        await s.commit()
+
+
+@pytest.fixture
+async def user(app: FastAPI, household: Household) -> User:
+    async with app.state.session_factory() as s:
+        u = await create_user(s, household.id, "ana@example.com", PASSWORD)
+        await s.commit()
+        await s.refresh(u)
+        return u
+
+
+@pytest.fixture
+async def logged_in(client: httpx.AsyncClient, user: User) -> httpx.AsyncClient:
+    r = await client.post("/api/v1/auth/login", json={"email": user.email, "password": PASSWORD})
+    assert r.status_code == 200
+    return client
