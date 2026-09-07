@@ -1,0 +1,89 @@
+from __future__ import annotations
+
+import json
+import logging
+import re
+import secrets
+import time
+from typing import Any
+
+from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
+from starlette.requests import Request
+from starlette.responses import Response
+
+SECRET_KEY_RE = re.compile(r"(password|secret|token|key|iban|pan|card|authorization|cookie)", re.I)
+IBAN_RE = re.compile(r"\b[A-Z]{2}\d{2}[A-Z0-9]{11,30}\b")
+CARD_RE = re.compile(r"\b\d{13,19}\b")
+REDACTED = "[REDACTED]"
+_STANDARD = set(vars(logging.LogRecord("", 0, "", 0, "", None, None))) | {"message", "asctime"}
+
+
+def redact_text(s: str) -> str:
+    return CARD_RE.sub(REDACTED, IBAN_RE.sub(REDACTED, s))
+
+
+class RedactionFilter(logging.Filter):
+    def filter(self, record: logging.LogRecord) -> bool:
+        record.msg = redact_text(str(record.msg))
+        if record.args:
+            # Only touch string args: other loggers (e.g. httpx's) format with typed
+            # directives like %d, and stringifying every arg would break those.
+            record.args = tuple(redact_text(a) if isinstance(a, str) else a for a in record.args)
+        for k in list(vars(record)):
+            if k in _STANDARD:
+                continue
+            if SECRET_KEY_RE.search(k):
+                setattr(record, k, REDACTED)
+            elif isinstance(getattr(record, k), str):
+                setattr(record, k, redact_text(getattr(record, k)))
+        return True
+
+
+class JsonFormatter(logging.Formatter):
+    def format(self, record: logging.LogRecord) -> str:
+        payload: dict[str, Any] = {
+            "ts": self.formatTime(record, "%Y-%m-%dT%H:%M:%S%z"),
+            "level": record.levelname,
+            "logger": record.name,
+            "msg": record.getMessage(),
+        }
+        for k, v in vars(record).items():
+            if k not in _STANDARD:
+                payload[k] = v
+        if record.exc_info:
+            payload["exc"] = self.formatException(record.exc_info)
+        return json.dumps(payload, default=str)
+
+
+def configure_logging(level: str) -> None:
+    handler = logging.StreamHandler()
+    handler.setFormatter(JsonFormatter())
+    handler.addFilter(RedactionFilter())
+    root = logging.getLogger()
+    root.handlers[:] = [handler]
+    root.setLevel(level.upper())
+    logging.getLogger("uvicorn.access").disabled = True
+
+
+access_log = logging.getLogger("finpanel.access")
+
+
+class RequestIdMiddleware(BaseHTTPMiddleware):
+    async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> Response:
+        rid = request.headers.get("X-Request-ID") or secrets.token_hex(8)
+        request.state.request_id = rid
+        start = time.perf_counter()
+        response = await call_next(request)
+        response.headers["X-Request-ID"] = rid
+        access_log.info(
+            "request",
+            extra={
+                "request_id": rid,
+                "method": request.method,
+                "path": request.url.path,
+                "status": response.status_code,
+                "duration_ms": round((time.perf_counter() - start) * 1000, 1),
+                "user_id": getattr(request.state, "user_id", None),
+            },
+        )
+        return response

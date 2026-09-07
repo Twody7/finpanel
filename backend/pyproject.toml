@@ -63,6 +63,11 @@ ignore = ["S101"]  # asserts are fine in tests
 # Alembic's revision template always imports `sa`/`op`, which are unused whenever a
 # generated revision (like the empty 0001_foundation) has no operations.
 "alembic/versions/*.py" = ["F401", "I001"]
+# Problem-details error names mirror RFC 9457 "title" vocabulary (NotFound, Forbidden, ...);
+# an Error suffix would fight the interface these are specified against.
+"src/finpanel/core/errors.py" = ["N818"]
+# FastAPI's `Depends(...)` default-argument pattern is the documented idiom, not a bug.
+"src/finpanel/main.py" = ["B008"]
 
 [tool.mypy]
 python_version = "3.12"

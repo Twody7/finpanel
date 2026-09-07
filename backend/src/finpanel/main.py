@@ -1,0 +1,88 @@
+from __future__ import annotations
+
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
+from fastapi import APIRouter, Depends, FastAPI
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from finpanel import __version__
+from finpanel.core.config import get_settings
+from finpanel.core.db import get_session, make_engine, make_session_factory
+from finpanel.core.errors import install_error_handlers
+from finpanel.core.logging import RequestIdMiddleware, configure_logging
+from finpanel.core.security import (
+    RateLimiter,
+    RateLimitMiddleware,
+    SecurityHeadersMiddleware,
+    by_session_or_ip,
+    client_ip,
+)
+from finpanel.modules.settings.service import DataKeyProvider
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    settings = get_settings()
+    configure_logging(settings.log_level)
+    engine = make_engine(settings.database_url.get_secret_value())
+    app.state.settings = settings
+    app.state.engine = engine
+    app.state.session_factory = make_session_factory(engine)
+    app.state.data_keys = DataKeyProvider(settings.master_key_bytes())
+    yield
+    await engine.dispose()
+
+
+def _system_router() -> APIRouter:
+    r = APIRouter(tags=["system"])
+
+    @r.get("/health")
+    async def health() -> dict[str, str]:
+        return {"status": "ok"}
+
+    @r.get("/ready")
+    async def ready(session: AsyncSession = Depends(get_session)) -> dict[str, str]:
+        await session.execute(text("select 1"))
+        return {"status": "ok", "database": "ok", "version": __version__}
+
+    return r
+
+
+def create_app() -> FastAPI:
+    settings = get_settings()
+    app = FastAPI(
+        title="finpanel",
+        version=__version__,
+        lifespan=lifespan,
+        docs_url="/docs" if settings.is_dev else None,
+        redoc_url=None,
+        openapi_url="/openapi.json" if settings.is_dev else None,
+    )
+    install_error_handlers(app)
+    app.add_middleware(SecurityHeadersMiddleware)
+    app.add_middleware(
+        RateLimitMiddleware,
+        rules=[
+            (
+                lambda r: r.url.path.startswith("/api/v1/auth/"),
+                client_ip,
+                RateLimiter(settings.rate_limit_auth_per_minute),
+            ),
+            (lambda r: r.url.path == "/api/v1/setup/bootstrap", client_ip, RateLimiter(5)),
+            (lambda r: r.url.path.startswith("/api/v1/"), by_session_or_ip, RateLimiter(300)),
+        ],
+    )
+    app.add_middleware(RequestIdMiddleware)
+
+    api = APIRouter(prefix="/api/v1")
+    api.include_router(_system_router())
+    _include_module_routers(api)
+    app.include_router(api)
+    return app
+
+
+def _include_module_routers(api: APIRouter) -> None:
+    """Each module appends itself here as it is implemented (Tasks 5-9)."""
+    return None

@@ -64,3 +64,10 @@ def test_missing_master_key_is_an_error(monkeypatch: pytest.MonkeyPatch) -> None
     monkeypatch.delenv("FINPANEL_MASTER_KEY")
     with pytest.raises(ValueError, match="FINPANEL_MASTER_KEY"):
         Settings().master_key_bytes()
+
+
+def test_default_auth_rate_limit_is_10_per_minute(monkeypatch: pytest.MonkeyPatch) -> None:
+    for k, v in _base().items():
+        monkeypatch.setenv(k, v)
+    monkeypatch.delenv("FINPANEL_RATE_LIMIT_AUTH_PER_MINUTE", raising=False)
+    assert Settings().rate_limit_auth_per_minute == 10
