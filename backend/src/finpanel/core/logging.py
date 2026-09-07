@@ -22,14 +22,22 @@ SECRET_KEY_RE = re.compile(r"(password|secret|token|key|iban|pan|card|authorizat
 # unrelated label right before a secret pair - e.g. "RuntimeError: secret=abc" - can never
 # consume the pair and hide it from a later match. The negative lookbehind stops the keyword
 # from being read out of the middle of an unrelated word ("discard", "japan", "whiskey",
-# "monkey" must stay untouched); the optional "(?:[A-Za-z0-9]+[-_])*" prefix allows
-# underscore/hyphen-joined compound keys ("api_key", "x-api-key"); "s?" allows the plural
-# ("tokens", "api_keys"); and the value consumes an auth-scheme word (Bearer/Basic) plus
-# everything up to the next whitespace, so a whole bearer token or a value containing its own
-# "=" (e.g. "token=a=b") is fully redacted rather than just its first fragment.
+# "monkey" must stay untouched); the "(?:[A-Za-z0-9]{1,32}[-_]){0,4}" prefix allows
+# underscore/hyphen-joined compound keys ("api_key", "x-api-key", "enable_banking_private_key")
+# while bounding the backtracking to a constant amount of work per position - an *unbounded*
+# "(?:[A-Za-z0-9]+[-_])*" here made a long hyphen/underscore-heavy non-matching string (e.g. a
+# URL path or slug) quadratic, since every position retried every possible repeat count.
+# The lookbehind only excludes a preceding letter/digit, not "-"/"_": excluding those too would
+# also block the scanner from re-anchoring on a *later* segment of a compound key that has more
+# than 4 leading segments (e.g. "very-long-very-long-very-long-api_key=..." has 7 segments
+# before "key"), which must still redact via the last 4 segments ("long-api_key=").
+# "s?" allows the plural ("tokens", "api_keys"); and the value consumes an auth-scheme word
+# (Bearer/Basic) plus everything up to the next whitespace, so a whole bearer token or a value
+# containing its own "=" (e.g. "token=a=b") is fully redacted rather than just its first
+# fragment.
 _SECRET_WORD_PATTERN = r"(?:password|passwd|secret|token|key|iban|pan|card|authorization|cookie)"  # noqa: S105
 _KV_RE = re.compile(
-    r"((?<![A-Za-z0-9])(?:[A-Za-z0-9]+[-_])*" + _SECRET_WORD_PATTERN + r"s?\s*[:=]\s*)"
+    r"((?<![A-Za-z0-9])(?:[A-Za-z0-9]{1,32}[-_]){0,4}" + _SECRET_WORD_PATTERN + r"s?\s*[:=]\s*)"
     r"(?:(?:Bearer|Basic)\s+)?\S+",
     re.I,
 )

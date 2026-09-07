@@ -1,4 +1,5 @@
 import logging
+import time
 
 import pytest
 
@@ -92,3 +93,23 @@ def test_redact_text_redacts_hyphenated_compound_key() -> None:
 def test_redact_text_redacts_plural_and_passwd_alias() -> None:
     assert "abc123" not in redact_text("api_keys=abc123")
     assert "hunter2" not in redact_text("passwd=hunter2")
+
+
+def test_redact_text_does_not_blow_up_on_long_hyphenated_text() -> None:
+    # A long hyphen/underscore-heavy string with no secret in it (e.g. a slug-heavy URL
+    # path) must not make the key/value regex's backtracking quadratic.
+    text = "ab-" * 16000
+    start = time.perf_counter()
+    result = redact_text(text)
+    elapsed = time.perf_counter() - start
+    assert result == text
+    assert elapsed < 0.5
+
+
+def test_redact_text_still_redacts_past_a_long_compound_key() -> None:
+    # The key has 7 "-"/"_"-joined segments before "key", more than the 4-segment cap used
+    # to bound backtracking - the match must still be found by anchoring on a later segment
+    # boundary rather than missing the secret entirely.
+    result = redact_text("very-long-" * 3 + "api_key=abc")
+    assert result.endswith("api_key=[REDACTED]")
+    assert "abc" not in result
