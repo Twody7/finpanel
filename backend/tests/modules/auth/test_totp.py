@@ -1,3 +1,5 @@
+import time
+
 import httpx
 import pyotp
 from fastapi import FastAPI
@@ -17,8 +19,11 @@ async def test_enrol_confirm_and_login_with_totp(
     r = await logged_in.post("/api/v1/auth/totp/enroll", headers={"X-CSRF-Token": csrf})
     assert r.status_code == 200
     uri = r.json()["otpauth_uri"]
-    secret = pyotp.parse_uri(uri).secret
-    assert "issuer=finpanel" in uri and user.email in uri
+    parsed = pyotp.parse_uri(uri)
+    secret = parsed.secret
+    # pyotp percent-encodes "@" in the account name (ana@example.com -> dave%40example.com),
+    # so compare the parsed name rather than substring-matching the raw email in the URI.
+    assert "issuer=finpanel" in uri and parsed.name == user.email
     # wrong code does not enable
     bad = await logged_in.post(
         "/api/v1/auth/totp/confirm", json={"code": "000000"}, headers={"X-CSRF-Token": csrf}
@@ -46,7 +51,12 @@ async def test_enrol_confirm_and_login_with_totp(
     assert r.status_code == 401
     # pre-auth cookie was consumed by the failed attempt; log in again
     await fresh.post("/api/v1/auth/login", json={"email": user.email, "password": "Pa55word!x"})
-    r = await fresh.post("/api/v1/auth/totp", json={"code": pyotp.TOTP(secret).now()})
+    # The confirmation code's counter was already accepted and persisted, so a code from
+    # the *same* 30s window (the common case, given how fast this test runs) would be
+    # rejected as a replay. Step forward a whole time-step so the counter is strictly
+    # greater than the one accepted at confirmation; `verify()`'s +/-1 window accepts it.
+    login_code = pyotp.TOTP(secret).at(int(time.time()) + 30)
+    r = await fresh.post("/api/v1/auth/totp", json={"code": login_code})
     assert r.status_code == 200 and r.json() == {"status": "ok"}
     assert (await fresh.get("/api/v1/auth/session")).status_code == 200
 
@@ -55,7 +65,7 @@ async def test_enrol_confirm_and_login_with_totp(
         transport=httpx.ASGITransport(app=app), base_url="https://testserver"
     )
     await replay.post("/api/v1/auth/login", json={"email": user.email, "password": "Pa55word!x"})
-    r = await replay.post("/api/v1/auth/totp", json={"code": pyotp.TOTP(secret).now()})
+    r = await replay.post("/api/v1/auth/totp", json={"code": login_code})
     assert r.status_code == 401
 
     # recovery code works exactly once
@@ -67,6 +77,29 @@ async def test_enrol_confirm_and_login_with_totp(
     assert (await rc2.post("/api/v1/auth/totp", json={"code": codes[0]})).status_code == 401
     for c in (fresh, replay, rc, rc2):
         await c.aclose()
+
+
+async def test_totp_login_rejects_the_confirmation_code(
+    logged_in: httpx.AsyncClient, user: User, app: FastAPI
+) -> None:
+    """The code accepted at /totp/confirm is a valid TOTP an observer could try to replay
+    as the first login code; it must be rejected just like any other reused counter."""
+    csrf = await _csrf(logged_in)
+    r = await logged_in.post("/api/v1/auth/totp/enroll", headers={"X-CSRF-Token": csrf})
+    secret = pyotp.parse_uri(r.json()["otpauth_uri"]).secret
+    confirm_code = pyotp.TOTP(secret).now()
+    good = await logged_in.post(
+        "/api/v1/auth/totp/confirm",
+        json={"code": confirm_code},
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert good.status_code == 200
+
+    fresh = httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="https://testserver")
+    await fresh.post("/api/v1/auth/login", json={"email": user.email, "password": "Pa55word!x"})
+    r = await fresh.post("/api/v1/auth/totp", json={"code": confirm_code})
+    assert r.status_code == 401
+    await fresh.aclose()
 
 
 async def test_disable_requires_password(logged_in: httpx.AsyncClient, user: User) -> None:

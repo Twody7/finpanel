@@ -20,10 +20,7 @@ def generate_secret() -> str:
 
 
 def provisioning_uri(secret: str, email: str) -> str:
-    # pyotp percent-encodes the account name (ana@example.com -> dave%40example.com);
-    # "@" is safe unencoded in this position and callers/tests expect the plain email.
-    uri = pyotp.TOTP(secret).provisioning_uri(name=email, issuer_name=ISSUER)
-    return uri.replace("%40", "@")
+    return pyotp.TOTP(secret).provisioning_uri(name=email, issuer_name=ISSUER)
 
 
 def verify(secret: str, code: str, last_counter: int | None) -> int | None:

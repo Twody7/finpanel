@@ -305,11 +305,10 @@ async def confirm_totp(
         return None
     codes = totp_mod.generate_recovery_codes()
     user.totp_enabled = True
-    # Deliberately not persisting `counter` here: this confirmation happens over an
-    # already-authenticated, CSRF-protected session, not the pre-auth login flow, so it
-    # isn't part of the login replay-protection threat model. Persisting it would block
-    # the user's very next login if it lands in the same 30s step as the confirm code.
-    # totp_last_counter starts (and stays) None until the first real login accepts a code.
+    # Persist the accepted counter: the confirmation code is a valid TOTP that an observer
+    # could otherwise replay as the first login code. Strict replay protection applies from
+    # the moment a code is accepted, including at confirmation time.
+    user.totp_last_counter = counter
     user.recovery_codes_hash = [totp_mod.hash_code(c) for c in codes]
     await audit(
         session,
