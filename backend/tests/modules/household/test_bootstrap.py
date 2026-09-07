@@ -4,11 +4,23 @@ from fastapi import FastAPI
 
 from finpanel.core.config import reset_settings_cache
 from finpanel.modules.auth.models import User
+from finpanel.modules.household.models import Household
 
 
 async def test_status_reports_bootstrap_needed(client: httpx.AsyncClient) -> None:
     r = await client.get("/api/v1/setup/status")
     assert r.json() == {"needs_bootstrap": True, "setup_completed": False}
+
+
+async def test_bootstrap_uses_existing_household_with_no_user(
+    client: httpx.AsyncClient, household: Household
+) -> None:
+    r = await client.post(
+        "/api/v1/setup/bootstrap", json={"email": "new@example.com", "password": "Pa55word!x-long"}
+    )
+    assert r.status_code == 200
+    me = await client.get("/api/v1/auth/session")
+    assert me.json()["user"]["email"] == "new@example.com"
 
 
 async def test_bootstrap_creates_household_user_and_session(

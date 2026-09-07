@@ -74,8 +74,7 @@ async def bootstrap(
 async def get_household_route(
     _: User = Depends(current_user), db: AsyncSession = Depends(get_session)
 ) -> HouseholdOut:
-    h = await service.get_household(db)
-    assert h is not None
+    h = await service.require_household(db)
     return _out(h)
 
 
