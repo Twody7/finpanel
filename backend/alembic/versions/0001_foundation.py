@@ -90,6 +90,31 @@ def upgrade() -> None:
         sa.UniqueConstraint("singleton"),
     )
     op.create_table(
+        "job_run",
+        sa.Column("job_name", sa.String(length=100), nullable=False),
+        sa.Column("status", sa.String(length=10), nullable=False),
+        sa.Column("started_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("finished_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("error", sa.Text(), nullable=True),
+        sa.Column("metadata", postgresql.JSONB(astext_type=sa.Text()), nullable=False),
+        sa.Column("id", sa.Uuid(), nullable=False),
+        sa.Column(
+            "created_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
+        sa.Column(
+            "updated_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
+        sa.PrimaryKeyConstraint("id"),
+    )
+    op.create_index(op.f("ix_job_run_job_name"), "job_run", ["job_name"], unique=False)
+    op.create_index(op.f("ix_job_run_status"), "job_run", ["status"], unique=False)
+    op.create_table(
         "setting",
         sa.Column("key", sa.Text(), nullable=False),
         sa.Column(
@@ -146,7 +171,7 @@ def upgrade() -> None:
     op.create_index(
         "category_household_name_uq",
         "category",
-        ["household_id", sa.text("lower(name)")],
+        ["household_id", sa.literal_column("lower(name)")],
         unique=True,
     )
     op.create_table(
@@ -263,6 +288,9 @@ def downgrade() -> None:
     op.drop_index("category_household_name_uq", table_name="category")
     op.drop_table("category")
     op.drop_table("setting")
+    op.drop_index(op.f("ix_job_run_status"), table_name="job_run")
+    op.drop_index(op.f("ix_job_run_job_name"), table_name="job_run")
+    op.drop_table("job_run")
     op.drop_table("household")
     op.drop_index("data_key_one_active", table_name="data_key")
     op.drop_table("data_key")

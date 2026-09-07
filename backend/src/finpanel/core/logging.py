@@ -14,6 +14,10 @@ from starlette.responses import Response
 from finpanel.core.errors import problem
 
 SECRET_KEY_RE = re.compile(r"(password|secret|token|key|iban|pan|card|authorization|cookie)", re.I)
+# Same keywords, but matching a "key=value" or "key: value" pair inside free text (e.g. an
+# exception message), so a raw secret can't leak into logs or recorded job errors even when
+# it isn't a structured log field.
+SECRET_KV_RE = re.compile(SECRET_KEY_RE.pattern + r"\s*[:=]\s*\S+", re.I)
 IBAN_RE = re.compile(r"\b[A-Z]{2}\d{2}[A-Z0-9]{11,30}\b")
 CARD_RE = re.compile(r"\b\d{13,19}\b")
 REDACTED = "[REDACTED]"
@@ -21,7 +25,8 @@ _STANDARD = set(vars(logging.LogRecord("", 0, "", 0, "", None, None))) | {"messa
 
 
 def redact_text(s: str) -> str:
-    return CARD_RE.sub(REDACTED, IBAN_RE.sub(REDACTED, s))
+    s = CARD_RE.sub(REDACTED, IBAN_RE.sub(REDACTED, s))
+    return SECRET_KV_RE.sub(lambda m: f"{m.group(1)}={REDACTED}", s)
 
 
 class RedactionFilter(logging.Filter):

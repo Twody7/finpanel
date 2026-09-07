@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 if TYPE_CHECKING:
     from finpanel.modules.settings.service import SettingsService
+    from finpanel.worker.runner import JobContext
 
 SettingType = Literal["string", "integer", "boolean", "json", "pem"]
 
@@ -58,7 +59,7 @@ class SettingsRegistry:
 
 settings_registry = SettingsRegistry()
 
-JobFunc = Callable[[], Awaitable[dict[str, Any]]]
+JobFunc = Callable[["JobContext"], Awaitable[dict[str, Any]]]
 
 
 @dataclass(frozen=True)

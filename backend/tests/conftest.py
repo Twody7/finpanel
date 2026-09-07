@@ -105,7 +105,7 @@ async def household(app: FastAPI) -> AsyncIterator[Household]:
         await s.execute(
             text(
                 'truncate audit_log, session, pre_auth, setting, category, "user", '
-                "household cascade"
+                "household, job_run cascade"
             )
         )
         await s.commit()
