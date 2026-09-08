@@ -116,6 +116,10 @@
       "ok": "Connected",
       "failed": "Failed: {{detail}}",
       "not_implemented": "Not implemented yet"
+    },
+    "errors": {
+      "integer": "Enter a whole number.",
+      "json": "Enter valid JSON."
     }
   },
   "admin": {

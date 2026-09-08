@@ -1,8 +1,19 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { SecurityTab } from "./SecurityTab";
 import { TestProviders } from "@/test/providers";
 import { server, http, HttpResponse } from "@/test/server";
+
+const idleMinutesSetting = {
+  key: "security.session_idle_minutes",
+  type: "integer",
+  is_secret: false,
+  group: "security",
+  label_key: "settings.security.idle",
+  is_set: true,
+  hint: null,
+  value: 30,
+};
 
 test("lists sessions, revokes one, enrols TOTP and shows recovery codes", async () => {
   let sessions = [
@@ -73,4 +84,46 @@ test("lists sessions, revokes one, enrols TOTP and shows recovery codes", async 
     screen.getByRole("checkbox", { name: /saved these codes/i }),
   );
   expect(screen.getByRole("button", { name: /^done$/i })).toBeEnabled();
+});
+
+test("Timeouts card shows the idle minutes setting and saves an edit as a number", async () => {
+  let putBody: unknown = null;
+  server.use(
+    http.get("/api/v1/auth/session", () =>
+      HttpResponse.json({
+        user: {
+          id: "1",
+          email: "a@b.c",
+          totp_enabled: false,
+          setup_completed: true,
+        },
+        csrf_token: "t",
+      }),
+    ),
+    http.get("/api/v1/auth/sessions", () => HttpResponse.json([])),
+    http.get("/api/v1/settings/schema", () =>
+      HttpResponse.json([idleMinutesSetting]),
+    ),
+    http.put("/api/v1/settings/:key", async ({ request }) => {
+      putBody = await request.json();
+      return HttpResponse.json({ ...idleMinutesSetting, value: 45 });
+    }),
+  );
+  render(
+    <TestProviders>
+      <SecurityTab />
+    </TestProviders>,
+  );
+  const user = userEvent.setup();
+  const timeouts = within(
+    (await screen.findByRole("heading", { name: /session timeouts/i })).closest(
+      "div",
+    )!,
+  );
+  const input = await timeouts.findByLabelText(/idle session timeout/i);
+  expect(input).toHaveValue(30);
+  await user.clear(input);
+  await user.type(input, "45");
+  await user.click(timeouts.getByRole("button", { name: /^save$/i }));
+  await vi.waitFor(() => expect(putBody).toEqual({ value: 45 }));
 });

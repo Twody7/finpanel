@@ -2,9 +2,8 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import type { SettingView, ProbeResult } from "./useSettings";
+import { SettingField } from "./SettingField";
 import { Button } from "@/shared/ui/Button";
-import { Input } from "@/shared/ui/Input";
-import { Badge } from "@/shared/ui/Badge";
 import { errorMessage } from "@/shared/api/errorMessage";
 
 type Props = {
@@ -20,6 +19,40 @@ function probeResultText(t: TFunction, result: ProbeResult): string {
   if (result.status === "not_implemented")
     return t("settings.probe.not_implemented");
   return t("settings.probe.failed", { detail: result.detail });
+}
+
+type CoerceOutcome =
+  { ok: true; value: unknown } | { ok: false; error: string };
+
+// Drafts are always kept as strings (every input, including the Switch, stringifies its
+// value via onDraft), so saving must coerce each dirty key back to the type its descriptor
+// expects - otherwise an integer setting would PUT a string and 400, and a boolean would
+// never round-trip at all.
+function coerceDraft(
+  item: SettingView,
+  draft: string,
+  t: TFunction,
+): CoerceOutcome {
+  switch (item.type) {
+    case "integer": {
+      const trimmed = draft.trim();
+      const n = Number(trimmed);
+      if (trimmed === "" || !Number.isInteger(n)) {
+        return { ok: false, error: t("settings.errors.integer") };
+      }
+      return { ok: true, value: n };
+    }
+    case "boolean":
+      return { ok: true, value: draft === "true" };
+    case "json":
+      try {
+        return { ok: true, value: JSON.parse(draft) };
+      } catch {
+        return { ok: false, error: t("settings.errors.json") };
+      }
+    default:
+      return { ok: true, value: draft };
+  }
 }
 
 export function IntegrationsForm({
@@ -38,6 +71,7 @@ export function IntegrationsForm({
   const [probing, setProbing] = useState<Record<string, boolean>>({});
   const [saving, setSaving] = useState<Record<string, boolean>>({});
   const [saveErrors, setSaveErrors] = useState<Record<string, string>>({});
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
   const filtered = groups
     ? items.filter((i) => groups.includes(i.group))
@@ -49,13 +83,39 @@ export function IntegrationsForm({
     byGroup.set(item.group, list);
   }
 
-  const setDraft = (key: string, value: string) =>
+  const setDraft = (key: string, value: string) => {
     setDrafts((d) => ({ ...d, [key]: value }));
+    setFieldErrors((e) => {
+      if (!(key in e)) return e;
+      const n = { ...e };
+      delete n[key];
+      return n;
+    });
+  };
 
   async function saveGroup(group: string, groupItems: SettingView[]) {
     const dirtyKeys = groupItems
       .map((item) => item.key)
       .filter((key) => Object.prototype.hasOwnProperty.call(drafts, key));
+    const byKey = new Map(groupItems.map((item) => [item.key, item]));
+
+    const toSave: { key: string; value: unknown }[] = [];
+    const newFieldErrors: Record<string, string> = {};
+    for (const key of dirtyKeys) {
+      const item = byKey.get(key);
+      if (!item) continue;
+      const outcome = coerceDraft(item, drafts[key]!, t);
+      if (outcome.ok) {
+        toSave.push({ key, value: outcome.value });
+      } else {
+        newFieldErrors[key] = outcome.error;
+      }
+    }
+    if (Object.keys(newFieldErrors).length > 0) {
+      setFieldErrors((e) => ({ ...e, ...newFieldErrors }));
+      return;
+    }
+
     setSaving((s) => ({ ...s, [group]: true }));
     setSaveErrors((e) => {
       const n = { ...e };
@@ -63,8 +123,8 @@ export function IntegrationsForm({
       return n;
     });
     try {
-      for (const key of dirtyKeys) {
-        await onSave(key, drafts[key]);
+      for (const { key, value } of toSave) {
+        await onSave(key, value);
       }
       setDrafts((d) => {
         const n = { ...d };
@@ -112,6 +172,7 @@ export function IntegrationsForm({
                 item={item}
                 draft={drafts[item.key]}
                 replacing={!!replacing[item.key]}
+                error={fieldErrors[item.key]}
                 onDraft={(v) => setDraft(item.key, v)}
                 onReplace={() =>
                   setReplacing((r) => ({ ...r, [item.key]: true }))
@@ -149,86 +210,5 @@ export function IntegrationsForm({
         </div>
       ))}
     </div>
-  );
-}
-
-function SettingField({
-  item,
-  draft,
-  replacing,
-  onDraft,
-  onReplace,
-  onClear,
-}: {
-  item: SettingView;
-  draft: string | undefined;
-  replacing: boolean;
-  onDraft: (v: string) => void;
-  onReplace: () => void;
-  onClear: () => void;
-}) {
-  const { t } = useTranslation();
-  const label = t(item.label_key);
-  const fieldId = `setting-${item.key}`;
-
-  if (item.is_secret) {
-    if (item.is_set && !replacing) {
-      return (
-        <div className="flex flex-wrap items-center gap-3">
-          <span className="text-sm font-medium">{label}</span>
-          <Badge tone="positive">{t("settings.configured")}</Badge>
-          <span className="text-xs text-text-muted">{`•••• ${item.hint ?? ""}`}</span>
-          <Button variant="ghost" onClick={onReplace}>
-            {t("settings.replace")}
-          </Button>
-          <Button variant="ghost" onClick={onClear}>
-            {t("settings.clear")}
-          </Button>
-        </div>
-      );
-    }
-    if (item.type === "pem") {
-      return (
-        <div className="flex flex-col gap-1">
-          <label htmlFor={fieldId} className="text-sm font-medium">
-            {label}
-          </label>
-          <textarea
-            id={fieldId}
-            value={draft ?? ""}
-            onChange={(e) => onDraft(e.target.value)}
-            className="min-h-24 rounded border border-text-muted/30 bg-surface px-3 py-2 text-sm outline-none focus:border-accent"
-          />
-          <input
-            type="file"
-            accept=".pem,.key"
-            aria-label={t("settings.uploadFile")}
-            onChange={(e) => {
-              const file = e.target.files?.[0];
-              if (!file) return;
-              const reader = new FileReader();
-              reader.onload = () => onDraft(String(reader.result ?? ""));
-              reader.readAsText(file);
-            }}
-          />
-        </div>
-      );
-    }
-    return (
-      <Input
-        label={label}
-        type="password"
-        value={draft ?? ""}
-        onChange={(e) => onDraft(e.target.value)}
-      />
-    );
-  }
-
-  return (
-    <Input
-      label={label}
-      value={draft ?? (typeof item.value === "string" ? item.value : "")}
-      onChange={(e) => onDraft(e.target.value)}
-    />
   );
 }
