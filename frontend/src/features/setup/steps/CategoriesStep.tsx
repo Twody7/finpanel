@@ -1,6 +1,7 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/shared/ui/Button";
+import { errorMessage } from "@/shared/api/errorMessage";
 import {
   useCategories,
   useCategoryMutations,
@@ -18,24 +19,37 @@ export function CategoriesStep({ onDone, onSkip, onFinishLater }: Props) {
   const categories = useCategories();
   const { create, update, archive, reorder, seed } = useCategoryMutations();
   const seeded = useRef(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const onSuccess = () => setError(null);
+  const onError = (err: unknown) => setError(errorMessage(err, t));
 
   useEffect(() => {
     if (!seeded.current && categories.data && categories.data.length === 0) {
       seeded.current = true;
-      seed.mutate();
+      seed.mutate(undefined, {
+        onError: (err) => setError(errorMessage(err, t)),
+      });
     }
-  }, [categories.data, seed]);
+  }, [categories.data, seed, t]);
 
   return (
     <div className="flex flex-col gap-4">
       <h2 className="text-lg font-semibold">{t("setup.categories.title")}</h2>
       <CategoryEditor
         categories={categories.data ?? []}
-        onCreate={(c) => create.mutate(c)}
-        onUpdate={(id, patch) => update.mutate({ id, patch })}
-        onArchive={(id) => archive.mutate(id)}
-        onReorder={(ids) => reorder.mutate(ids)}
+        onCreate={(c) => create.mutate(c, { onSuccess, onError })}
+        onUpdate={(id, patch) =>
+          update.mutate({ id, patch }, { onSuccess, onError })
+        }
+        onArchive={(id) => archive.mutate(id, { onSuccess, onError })}
+        onReorder={(ids) => reorder.mutate(ids, { onSuccess, onError })}
       />
+      {error && (
+        <p role="alert" className="text-sm text-negative">
+          {error}
+        </p>
+      )}
       <div className="flex items-center gap-2">
         <Button type="button" onClick={onDone}>
           {t("common.continue")}

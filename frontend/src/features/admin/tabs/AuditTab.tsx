@@ -17,8 +17,11 @@ export function AuditTab() {
 
   const audit = useAudit({
     action: action || undefined,
-    from: from || undefined,
-    to: to || undefined,
+    // `datetime-local` inputs give a naive local wall-clock string (no timezone); convert to
+    // a timezone-aware ISO instant before it's sent, while keeping the raw value in state so
+    // the controlled input round-trips correctly.
+    from: from ? new Date(from).toISOString() : undefined,
+    to: to ? new Date(to).toISOString() : undefined,
     limit: LIMIT,
     offset,
   });

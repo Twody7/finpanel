@@ -16,14 +16,8 @@ export function CategoriesTab() {
   const { create, update, archive, reorder, seed } = useCategoryMutations();
   const [error, setError] = useState<string | null>(null);
 
-  async function seedDefaults() {
-    setError(null);
-    try {
-      await seed.mutateAsync();
-    } catch (err) {
-      setError(errorMessage(err, t));
-    }
-  }
+  const onSuccess = () => setError(null);
+  const onError = (err: unknown) => setError(errorMessage(err, t));
 
   return (
     <div className="flex flex-col gap-4">
@@ -34,13 +28,18 @@ export function CategoriesTab() {
       />
       <CategoryEditor
         categories={categories.data ?? []}
-        onCreate={(c) => create.mutate(c)}
-        onUpdate={(id, patch) => update.mutate({ id, patch })}
-        onArchive={(id) => archive.mutate(id)}
-        onReorder={(ids) => reorder.mutate(ids)}
+        onCreate={(c) => create.mutate(c, { onSuccess, onError })}
+        onUpdate={(id, patch) =>
+          update.mutate({ id, patch }, { onSuccess, onError })
+        }
+        onArchive={(id) => archive.mutate(id, { onSuccess, onError })}
+        onReorder={(ids) => reorder.mutate(ids, { onSuccess, onError })}
       />
       {categories.data && categories.data.length === 0 && (
-        <Button variant="secondary" onClick={() => void seedDefaults()}>
+        <Button
+          variant="secondary"
+          onClick={() => seed.mutate(undefined, { onSuccess, onError })}
+        >
           {t("admin.categories.seedDefaults")}
         </Button>
       )}
