@@ -108,16 +108,10 @@ jobs:
         with: { node-version: 22, cache: pnpm, cache-dependency-path: frontend/pnpm-lock.yaml }
       - run: cd frontend && pnpm install --frozen-lockfile && pnpm exec playwright install --with-deps chromium
       - run: ./scripts/smoke.sh
-      - run: |
-          cp .env.example .env
-          sed -i "s|^FINPANEL_MASTER_KEY=.*|FINPANEL_MASTER_KEY=$(openssl rand -base64 32)|; s|^FINPANEL_ENV=.*|FINPANEL_ENV=development|; s|^FINPANEL_PUBLIC_URL=.*|FINPANEL_PUBLIC_URL=http://localhost:8080|" .env
-          docker compose up -d --build
-          # Task 16 adds frontend/e2e/*.spec.ts; --pass-with-no-tests keeps this green until
-          # then, and the explicit "e2e" path keeps Playwright from also picking up the
-          # frontend's own *.test.ts vitest files when no playwright.config.ts exists yet.
-          cd frontend && E2E_BASE_URL=http://localhost:8080 pnpm exec playwright test e2e --pass-with-no-tests
-      - if: always()
-        run: docker compose down -v
+      # scripts/e2e.sh brings its own fresh stack up (a throwaway .env.e2e, never the
+      # developer/CI .env) since smoke.sh already tore its stack down; it tears its own
+      # stack down again on exit via trap, success or failure.
+      - run: ./scripts/e2e.sh
 
   claude-review:
     runs-on: ubuntu-latest

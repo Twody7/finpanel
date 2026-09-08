@@ -25,7 +25,11 @@ export function useCompleteSetup() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async () => unwrap(await api.POST("/setup/complete")),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: ["session"] }),
+    // Not `void`-ed: ReviewStep awaits this mutation and then immediately navigates to "/",
+    // which AuthGuard guards on the session's `setup_completed` flag. Returning the
+    // invalidateQueries promise here makes mutateAsync() wait for the session refetch to land
+    // before that navigation happens, instead of racing it with a still-stale cached session.
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["session"] }),
   });
 }
 
