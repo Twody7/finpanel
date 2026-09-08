@@ -17,7 +17,7 @@ from finpanel.core.config import Settings
 from finpanel.core.errors import Conflict
 from finpanel.modules.auth import totp as totp_mod
 from finpanel.modules.auth.models import PreAuth, Session, User
-from finpanel.modules.settings.service import DataKeyProvider
+from finpanel.modules.settings.service import DataKeyProvider, SettingsService
 
 _ph = PasswordHasher(time_cost=3, memory_cost=65536, parallelism=1)
 # A real hash of a random string, verified against when the email is unknown (constant-time login).
@@ -100,17 +100,44 @@ async def create_user(
     return user
 
 
+async def _session_lifetimes(
+    session: AsyncSession, settings: Settings, keys: DataKeyProvider
+) -> tuple[int, int]:
+    """(idle_minutes, max_hours) - the admin-configurable setting when set, else the
+    env-configured default. `security.session_idle_minutes`/`security.session_max_hours`
+    are registered, editable in the Security tab and audited, but were previously never
+    actually consulted here."""
+    svc = SettingsService(session, keys)
+    idle = (
+        await svc.get("security.session_idle_minutes")
+        if await svc.is_set("security.session_idle_minutes")
+        else settings.session_idle_minutes
+    )
+    max_hours = (
+        await svc.get("security.session_max_hours")
+        if await svc.is_set("security.session_max_hours")
+        else settings.session_max_hours
+    )
+    return idle, max_hours
+
+
 async def create_session(
-    session: AsyncSession, user: User, ip: str | None, user_agent: str | None, settings: Settings
+    session: AsyncSession,
+    user: User,
+    ip: str | None,
+    user_agent: str | None,
+    settings: Settings,
+    keys: DataKeyProvider,
 ) -> SessionCreated:
+    idle_minutes, max_hours = await _session_lifetimes(session, settings, keys)
     token = secrets.token_urlsafe(32)
     now = _now()
     row = Session(
         user_id=user.id,
         token_hash=_hash_token(token),
         csrf_token=secrets.token_urlsafe(32),
-        expires_at=now + timedelta(hours=settings.session_max_hours),
-        idle_expires_at=now + timedelta(minutes=settings.session_idle_minutes),
+        expires_at=now + timedelta(hours=max_hours),
+        idle_expires_at=now + timedelta(minutes=idle_minutes),
         last_seen_at=now,
         user_agent=(user_agent or "")[:512],
         ip=ip,
@@ -187,6 +214,7 @@ async def authenticate(
     ip: str | None,
     user_agent: str | None,
     settings: Settings,
+    keys: DataKeyProvider,
 ) -> LoginOutcome:
     user = await get_user_by_email(session, email)
     if user is None:
@@ -217,10 +245,12 @@ async def authenticate(
         user.password_hash = hash_password(password)
     if user.totp_enabled:
         return await create_pre_auth(session, user)
-    return await create_session(session, user, ip, user_agent, settings)
+    return await create_session(session, user, ip, user_agent, settings, keys)
 
 
-async def resolve_session(session: AsyncSession, token: str, settings: Settings) -> Session | None:
+async def resolve_session(
+    session: AsyncSession, token: str, settings: Settings, keys: DataKeyProvider
+) -> Session | None:
     row = (
         await session.execute(select(Session).where(Session.token_hash == _hash_token(token)))
     ).scalar_one_or_none()
@@ -232,8 +262,9 @@ async def resolve_session(session: AsyncSession, token: str, settings: Settings)
         or row.idle_expires_at < now
     ):
         return None
+    idle_minutes, _ = await _session_lifetimes(session, settings, keys)
     row.last_seen_at = now
-    row.idle_expires_at = now + timedelta(minutes=settings.session_idle_minutes)
+    row.idle_expires_at = now + timedelta(minutes=idle_minutes)
     return row
 
 
@@ -378,7 +409,7 @@ async def complete_totp_login(
     if not accepted:
         await _register_failure(session, user, ip)
         return None
-    return await create_session(session, user, ip, user_agent, settings)
+    return await create_session(session, user, ip, user_agent, settings, keys)
 
 
 async def change_password(

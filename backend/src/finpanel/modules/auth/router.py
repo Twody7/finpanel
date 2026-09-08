@@ -48,6 +48,7 @@ async def login(
     response: Response,
     db: AsyncSession = Depends(get_session),
     settings: Settings = Depends(app_settings),
+    keys: DataKeyProvider = Depends(data_keys),
 ) -> LoginResponse:
     outcome = await service.authenticate(
         db,
@@ -56,6 +57,7 @@ async def login(
         ip=client_ip(request),
         user_agent=request.headers.get("User-Agent"),
         settings=settings,
+        keys=keys,
     )
     await db.commit()
     match outcome:

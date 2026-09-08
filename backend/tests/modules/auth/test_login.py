@@ -1,11 +1,14 @@
+from datetime import timedelta
+
 import httpx
 import pytest
+from fastapi import FastAPI
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finpanel.core.audit import AuditLog
 from finpanel.core.config import reset_settings_cache
-from finpanel.modules.auth.models import User
+from finpanel.modules.auth.models import Session, User
 
 
 async def test_login_sets_secure_cookie_and_returns_ok(
@@ -95,3 +98,38 @@ async def test_unknown_email_still_runs_a_password_verification(
 @pytest.mark.parametrize("path", ["/api/v1/auth/session", "/api/v1/auth/sessions"])
 async def test_protected_routes_require_session(client: httpx.AsyncClient, path: str) -> None:
     assert (await client.get(path)).status_code == 401
+
+
+async def test_session_idle_minutes_setting_overrides_env_default(
+    logged_in: httpx.AsyncClient, user: User, app: FastAPI
+) -> None:
+    """`security.session_idle_minutes` is registered, editable and audited, but was never
+    actually read when creating a session - only the env-configured default was used. Once
+    set via the settings API, a freshly created session must use it."""
+    csrf = (await logged_in.get("/api/v1/auth/session")).json()["csrf_token"]
+    r = await logged_in.put(
+        "/api/v1/settings/security.session_idle_minutes",
+        json={"value": 5},
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert r.status_code == 200
+
+    login = await logged_in.post(
+        "/api/v1/auth/login", json={"email": user.email, "password": "Pa55word!x"}
+    )
+    assert login.status_code == 200
+
+    async with app.state.session_factory() as s:
+        row = (
+            (
+                await s.execute(
+                    select(Session)
+                    .where(Session.user_id == user.id)
+                    .order_by(Session.created_at.desc())
+                )
+            )
+            .scalars()
+            .first()
+        )
+        assert row is not None
+        assert row.idle_expires_at - row.last_seen_at == timedelta(minutes=5)

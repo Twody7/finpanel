@@ -1,9 +1,14 @@
+import asyncio
+
 import httpx
 import pytest
 from fastapi import FastAPI
+from sqlalchemy import func, select, text
 
 from finpanel.core.config import reset_settings_cache
+from finpanel.core.errors import Conflict
 from finpanel.modules.auth.models import User
+from finpanel.modules.household import service as household_service
 from finpanel.modules.household.models import Household
 
 
@@ -52,6 +57,87 @@ async def test_bootstrap_disabled_once_a_user_exists(client: httpx.AsyncClient, 
         "/api/v1/setup/bootstrap", json={"email": "x@y.z", "password": "Pa55word!x-long"}
     )
     assert r.status_code == 409
+
+
+async def test_bootstrap_serialises_concurrent_callers_via_advisory_lock(
+    app: FastAPI, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """TOCTOU guard: without the advisory lock, a second caller's `has_users()` can read
+    False in the gap between a first caller's own check and its commit; by the time the
+    second caller reaches its own household lookup, the first caller's household may already
+    be committed, so it finds it, skips the singleton insert (no unique-constraint conflict
+    to catch the race), and silently creates a second user + session instead of raising
+    Conflict. This forces that exact interleaving: the first caller's `has_users()` call is
+    gated so it returns only after a concurrent second caller has had a chance to run (and,
+    with the fix, to block on the advisory lock the first caller is holding)."""
+    factory = app.state.session_factory
+    settings = app.state.settings
+    keys = app.state.data_keys
+
+    real_has_users = household_service.has_users
+    reached_gate = asyncio.Event()
+    release_gate = asyncio.Event()
+    gated_once = False
+
+    async def gated_has_users(session: object) -> bool:
+        nonlocal gated_once
+        result = await real_has_users(session)  # type: ignore[arg-type]
+        if not gated_once:
+            gated_once = True
+            reached_gate.set()
+            await release_gate.wait()
+        return result
+
+    monkeypatch.setattr(household_service, "has_users", gated_has_users)
+
+    results: dict[str, BaseException | None] = {}
+
+    async def run(label: str, email: str) -> None:
+        async with factory() as s:
+            try:
+                await household_service.bootstrap(
+                    s,
+                    email=email,
+                    password="Pa55word!x-long",
+                    ip=None,
+                    user_agent=None,
+                    settings=settings,
+                    keys=keys,
+                )
+                await s.commit()
+                results[label] = None
+            except BaseException as exc:  # noqa: BLE001 - recorded for the assertion below
+                results[label] = exc
+
+    async def orchestrate() -> None:
+        task1 = asyncio.create_task(run("first", "first@example.com"))
+        await reached_gate.wait()  # the first caller has checked has_users() and is gated
+        task2 = asyncio.create_task(run("second", "second@example.com"))
+        # Give the second caller a real chance to run: either it completes entirely
+        # (pre-fix bug) or it blocks on the advisory lock the first caller holds (fixed).
+        await asyncio.sleep(0.2)
+        release_gate.set()
+        await asyncio.gather(task1, task2)
+
+    await asyncio.wait_for(orchestrate(), timeout=10)
+
+    outcomes = sorted(
+        ("conflict" if isinstance(exc, Conflict) else "ok") for exc in results.values()
+    )
+    assert outcomes == ["conflict", "ok"], (
+        "exactly one concurrent bootstrap() call must succeed and the other must raise "
+        f"Conflict; got {results}"
+    )
+
+    async with factory() as s:
+        assert (await s.execute(select(func.count()).select_from(User))).scalar_one() == 1
+        await s.execute(
+            text(
+                'truncate audit_log, session, pre_auth, setting, category, "user", '
+                "household, job_run cascade"
+            )
+        )
+        await s.commit()
 
 
 async def test_bootstrap_token_required_when_configured(

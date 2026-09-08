@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import uuid
 
-from sqlalchemy import exists, select
+from sqlalchemy import exists, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -12,6 +12,11 @@ from finpanel.core.errors import Conflict, NotFound
 from finpanel.modules.auth.models import User
 from finpanel.modules.auth.service import SessionCreated, create_session, create_user
 from finpanel.modules.household.models import Household
+from finpanel.modules.settings.service import DataKeyProvider
+
+# Arbitrary constant identifying the transaction-scoped advisory lock bootstrap() takes to
+# serialise concurrent callers (see bootstrap() for why).
+_BOOTSTRAP_LOCK_ID = 727_002
 
 
 async def get_household(session: AsyncSession) -> Household | None:
@@ -37,7 +42,16 @@ async def bootstrap(
     ip: str | None,
     user_agent: str | None,
     settings: Settings,
+    keys: DataKeyProvider,
 ) -> SessionCreated:
+    # Serialise concurrent bootstrap attempts on a transaction-scoped advisory lock. Without
+    # it, a second caller's has_users() could read False in the gap between a first caller's
+    # own has_users() check and its commit; by the time the second caller reached its own
+    # household lookup, the first caller's household could already be committed, so the
+    # second caller would find it, skip the singleton insert entirely (no unique-constraint
+    # conflict to catch the race), and silently create a second user + session. The lock is
+    # released automatically when this transaction commits or rolls back.
+    await session.execute(text("select pg_advisory_xact_lock(:id)"), {"id": _BOOTSTRAP_LOCK_ID})
     if await has_users(session):
         raise Conflict("This instance has already been set up")
     try:
@@ -57,7 +71,7 @@ async def bootstrap(
                 metadata={},
                 ip=ip,
             )
-            created = await create_session(session, user, ip, user_agent, settings)
+            created = await create_session(session, user, ip, user_agent, settings, keys)
     except IntegrityError:
         # Lost the race to a concurrent bootstrap request (duplicate household singleton
         # or duplicate email): treat it the same as the up-front has_users check.

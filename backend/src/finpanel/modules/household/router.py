@@ -7,7 +7,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from finpanel.core.config import Settings
 from finpanel.core.db import get_session
-from finpanel.core.deps import app_settings, current_user, require_csrf, set_session_cookie
+from finpanel.core.deps import (
+    app_settings,
+    current_user,
+    data_keys,
+    require_csrf,
+    set_session_cookie,
+)
 from finpanel.core.errors import Forbidden
 from finpanel.core.security import client_ip
 from finpanel.modules.auth.models import User
@@ -20,6 +26,7 @@ from finpanel.modules.household.schemas import (
     HouseholdPatch,
     SetupStatus,
 )
+from finpanel.modules.settings.service import DataKeyProvider
 
 router = APIRouter(tags=["household"])
 
@@ -51,6 +58,7 @@ async def bootstrap(
     response: Response,
     db: AsyncSession = Depends(get_session),
     settings: Settings = Depends(app_settings),
+    keys: DataKeyProvider = Depends(data_keys),
 ) -> LoginResponse:
     expected = settings.bootstrap_token.get_secret_value() if settings.bootstrap_token else None
     if expected and not (
@@ -64,6 +72,7 @@ async def bootstrap(
         ip=client_ip(request),
         user_agent=request.headers.get("User-Agent"),
         settings=settings,
+        keys=keys,
     )
     await db.commit()
     set_session_cookie(response, created.token, created.expires_at)

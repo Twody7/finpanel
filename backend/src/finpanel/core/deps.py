@@ -81,11 +81,12 @@ async def current_session(
     request: Request,
     db: AsyncSession = Depends(get_session),
     settings: Settings = Depends(app_settings),
+    keys: DataKeyProvider = Depends(data_keys),
 ) -> Session:
     token = request.cookies.get(SESSION_COOKIE)
     if not token:
         raise Unauthorized("Authentication required")
-    sess = await resolve_session(db, token, settings)
+    sess = await resolve_session(db, token, settings, keys)
     if sess is None:
         raise Unauthorized("Authentication required")
     await db.commit()  # persist the slid idle window

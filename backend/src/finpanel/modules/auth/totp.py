@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import secrets
 import time
-from datetime import datetime
+from datetime import UTC, datetime
 
 import pyotp
 from argon2 import PasswordHasher
@@ -35,7 +35,8 @@ def verify(secret: str, code: str, last_counter: int | None) -> int | None:
     for counter in (now, now - 1, now + 1):
         if last_counter is not None and counter <= last_counter:
             continue
-        if totp.verify(code, for_time=datetime.fromtimestamp(counter * 30), valid_window=0):
+        for_time = datetime.fromtimestamp(counter * 30, tz=UTC)
+        if totp.verify(code, for_time=for_time, valid_window=0):
             return counter
     return None
 
