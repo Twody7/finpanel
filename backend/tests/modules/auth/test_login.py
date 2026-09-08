@@ -133,3 +133,24 @@ async def test_session_idle_minutes_setting_overrides_env_default(
         )
         assert row is not None
         assert row.idle_expires_at - row.last_seen_at == timedelta(minutes=5)
+
+
+async def test_junk_x_forwarded_for_does_not_crash_login(
+    client: httpx.AsyncClient, user: User, db: AsyncSession
+) -> None:
+    """A client-supplied X-Forwarded-For must never be trusted (nginx only overwrites
+    X-Real-IP), and a malformed value must not reach the INET `ip` column and 500 the
+    request - it must fail the same way as any other bad login."""
+    r = await client.post(
+        "/api/v1/auth/login",
+        json={"email": user.email, "password": "wrong"},
+        headers={"X-Forwarded-For": "hello"},
+    )
+    assert r.status_code == 401
+    row = (
+        await db.execute(select(AuditLog).where(AuditLog.action == "login.failure"))
+    ).scalar_one()
+    # With X-Forwarded-For ignored, the resolved ip falls back to the ASGI-reported client
+    # address (httpx's ASGITransport default) - never the spoofed "hello" value, which would
+    # otherwise 500 the request against the INET column.
+    assert str(row.ip) == "127.0.0.1"

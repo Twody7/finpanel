@@ -83,10 +83,14 @@ def create_app() -> FastAPI:
         rules=[
             (
                 lambda r: r.url.path.startswith("/api/v1/auth/"),
-                client_ip,
+                lambda r: client_ip(r) or "unknown",
                 RateLimiter(settings.rate_limit_auth_per_minute),
             ),
-            (lambda r: r.url.path == "/api/v1/setup/bootstrap", client_ip, RateLimiter(5)),
+            (
+                lambda r: r.url.path == "/api/v1/setup/bootstrap",
+                lambda r: client_ip(r) or "unknown",
+                RateLimiter(5),
+            ),
             (lambda r: r.url.path.startswith("/api/v1/"), by_session_or_ip, RateLimiter(300)),
         ],
     )

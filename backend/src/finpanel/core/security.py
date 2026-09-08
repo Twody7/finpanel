@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ipaddress
 import time
 from collections.abc import Callable
 
@@ -73,12 +74,29 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         return await call_next(request)
 
 
-def client_ip(request: Request) -> str:
-    fwd = request.headers.get("X-Forwarded-For")
-    if fwd:
-        return fwd.split(",")[0].strip()
-    return request.client.host if request.client else "unknown"
+def client_ip(request: Request) -> str | None:
+    """The request's real client address, or None when it can't be determined safely.
+
+    `X-Forwarded-For` is set by nginx as `$proxy_add_x_forwarded_for`, which *appends* to
+    whatever the client already sent - so its first hop is attacker-controlled and must
+    never be trusted for rate-limit keys or audit trails. `X-Real-IP` is set by nginx from
+    `$remote_addr` (`proxy_set_header` overwrites any client-supplied value), so it can be
+    trusted; fall back to the ASGI-reported client address when it's absent or malformed,
+    and to None (never a client-controlled string) when neither is a valid address.
+    """
+    real_ip = request.headers.get("X-Real-IP")
+    if real_ip:
+        try:
+            return str(ipaddress.ip_address(real_ip.strip()))
+        except ValueError:
+            pass
+    if request.client:
+        try:
+            return str(ipaddress.ip_address(request.client.host))
+        except ValueError:
+            pass
+    return None
 
 
 def by_session_or_ip(request: Request) -> str:
-    return request.cookies.get("finpanel_session") or client_ip(request)
+    return request.cookies.get("finpanel_session") or client_ip(request) or "unknown"
