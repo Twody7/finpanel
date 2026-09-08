@@ -1,4 +1,5 @@
 .env
+.env.smoke
 backups/
 __pycache__/
 *.pyc

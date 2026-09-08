@@ -16,7 +16,7 @@ services:
   api:
     build: { context: ./backend }
     image: finpanel-api
-    env_file: .env
+    env_file: ${FINPANEL_ENV_FILE:-.env}
     depends_on: { db: { condition: service_healthy } }
     read_only: true
     tmpfs: [/tmp]
@@ -26,11 +26,12 @@ services:
   worker:
     image: finpanel-api
     command: ["worker"]
-    env_file: .env
+    env_file: ${FINPANEL_ENV_FILE:-.env}
     depends_on: { api: { condition: service_healthy } }
     read_only: true
     tmpfs: [/tmp]
     security_opt: [no-new-privileges:true]
+    healthcheck: { disable: true }
     restart: unless-stopped
 
   web:

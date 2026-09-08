@@ -2,13 +2,20 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+# Never touch a developer's real .env: generate a throwaway .env.smoke instead and point
+# every compose invocation (interpolation source via --env-file, and the api/worker
+# services' env_file: via FINPANEL_ENV_FILE) at it.
+export FINPANEL_ENV_FILE=.env.smoke
+compose() { docker compose --env-file .env.smoke "$@"; }
+
 cleanup() {
-  docker compose down -v --remove-orphans >/dev/null 2>&1 || true
+  compose down -v --remove-orphans >/dev/null 2>&1 || true
+  rm -f .env.smoke
 }
 trap cleanup EXIT
 
-# Build a throwaway .env from .env.example, overriding the values smoke needs, without
-# relying on GNU-only `sed -i` semantics (macOS's BSD sed requires a suffix argument).
+# Build .env.smoke from .env.example, overriding the values smoke needs, without relying
+# on GNU-only `sed -i` semantics (macOS's BSD sed requires a suffix argument).
 master_key=$(openssl rand -base64 32)
 {
   while IFS= read -r line; do
@@ -19,9 +26,9 @@ master_key=$(openssl rand -base64 32)
       *) echo "$line" ;;
     esac
   done < .env.example
-} > .env
+} > .env.smoke
 
-docker compose up -d --build
+compose up -d --build
 
 ready=0
 for _ in $(seq 1 60); do
@@ -34,7 +41,7 @@ done
 
 if [ "$ready" -ne 1 ]; then
   echo "smoke failed: api never became ready" >&2
-  docker compose logs api >&2 || true
+  compose logs api >&2 || true
   exit 1
 fi
 
