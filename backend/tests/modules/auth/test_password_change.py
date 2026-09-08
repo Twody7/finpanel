@@ -8,7 +8,9 @@ async def test_change_password_revokes_other_sessions(
     logged_in: httpx.AsyncClient, user: User, app: FastAPI
 ) -> None:
     other = httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="https://testserver")
-    await other.post("/api/v1/auth/login", json={"email": user.email, "password": "Pa55word!x"})
+    await other.post(
+        "/api/v1/auth/login", json={"username": user.username, "password": "Pa55word!x"}
+    )
     csrf = (await logged_in.get("/api/v1/auth/session")).json()["csrf_token"]
     r = await logged_in.post(
         "/api/v1/auth/password",
@@ -22,7 +24,7 @@ async def test_change_password_revokes_other_sessions(
     assert (
         await fresh.post(
             "/api/v1/auth/login",
-            json={"email": user.email, "password": "N3w-Passw0rd!!"},
+            json={"username": user.username, "password": "N3w-Passw0rd!!"},
         )
     ).status_code == 200
     await other.aclose()

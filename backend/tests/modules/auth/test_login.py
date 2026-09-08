@@ -15,22 +15,29 @@ async def test_login_sets_secure_cookie_and_returns_ok(
     client: httpx.AsyncClient, user: User
 ) -> None:
     r = await client.post(
-        "/api/v1/auth/login", json={"email": user.email, "password": "Pa55word!x"}
+        "/api/v1/auth/login", json={"username": user.username, "password": "Pa55word!x"}
     )
     assert r.status_code == 200 and r.json() == {"status": "ok"}
     cookie = r.headers["set-cookie"]
     assert "finpanel_session=" in cookie and "HttpOnly" in cookie and "Secure" in cookie
     assert "samesite=strict" in cookie.lower()
     me = await client.get("/api/v1/auth/session")
-    assert me.status_code == 200 and me.json()["user"]["email"] == user.email
+    assert me.status_code == 200 and me.json()["user"]["username"] == user.username
     assert len(me.json()["csrf_token"]) >= 32
 
 
-async def test_wrong_password_and_unknown_email_look_identical(
+async def test_login_rejects_invalid_username_shape(client: httpx.AsyncClient) -> None:
+    r = await client.post("/api/v1/auth/login", json={"username": "Not Valid!", "password": "x"})
+    assert r.status_code == 422
+
+
+async def test_wrong_password_and_unknown_username_look_identical(
     client: httpx.AsyncClient, user: User
 ) -> None:
-    a = await client.post("/api/v1/auth/login", json={"email": user.email, "password": "nope"})
-    b = await client.post("/api/v1/auth/login", json={"email": "ghost@x.io", "password": "nope"})
+    a = await client.post(
+        "/api/v1/auth/login", json={"username": user.username, "password": "nope"}
+    )
+    b = await client.post("/api/v1/auth/login", json={"username": "ghost", "password": "nope"})
     assert a.status_code == b.status_code == 401
     assert a.json()["detail"] == b.json()["detail"]
     assert "set-cookie" not in a.headers
@@ -40,12 +47,14 @@ async def test_lockout_after_five_failures(
     client: httpx.AsyncClient, user: User, db: AsyncSession
 ) -> None:
     for _ in range(5):
-        await client.post("/api/v1/auth/login", json={"email": user.email, "password": "nope"})
+        await client.post(
+            "/api/v1/auth/login", json={"username": user.username, "password": "nope"}
+        )
     locked_until_after_five = (
         await db.execute(select(User.locked_until).where(User.id == user.id))
     ).scalar_one()
     good = await client.post(
-        "/api/v1/auth/login", json={"email": user.email, "password": "Pa55word!x"}
+        "/api/v1/auth/login", json={"username": user.username, "password": "Pa55word!x"}
     )
     assert good.status_code == 401  # locked accounts fail like a bad password
     actions = [a for (a,) in await db.execute(select(AuditLog.action))]
@@ -73,14 +82,17 @@ async def test_rate_limit_on_auth_routes(monkeypatch: pytest.MonkeyPatch, user: 
         async with httpx.AsyncClient(transport=transport, base_url="https://testserver") as c:
             last = None
             for _ in range(11):
-                last = await c.post("/api/v1/auth/login", json={"email": "a@b.c", "password": "x"})
+                last = await c.post(
+                    "/api/v1/auth/login", json={"username": "someone", "password": "x"}
+                )
     assert last is not None and last.status_code == 429 and "retry-after" in last.headers
 
 
-async def test_unknown_email_still_runs_a_password_verification(
+async def test_unknown_username_still_runs_a_password_verification(
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Enumeration defence: an unknown email costs the same argon2 work as a wrong password."""
+    """Enumeration defence: an unknown username costs the same argon2 work as a wrong
+    password."""
     from finpanel.modules.auth import service
 
     calls: list[str] = []
@@ -91,7 +103,7 @@ async def test_unknown_email_still_runs_a_password_verification(
         return real(h, pw)
 
     monkeypatch.setattr(service, "verify_password", spy)
-    await client.post("/api/v1/auth/login", json={"email": "ghost@x.io", "password": "nope"})
+    await client.post("/api/v1/auth/login", json={"username": "ghost", "password": "nope"})
     assert len(calls) == 1 and calls[0].startswith("$argon2id$")
 
 
@@ -115,7 +127,7 @@ async def test_session_idle_minutes_setting_overrides_env_default(
     assert r.status_code == 200
 
     login = await logged_in.post(
-        "/api/v1/auth/login", json={"email": user.email, "password": "Pa55word!x"}
+        "/api/v1/auth/login", json={"username": user.username, "password": "Pa55word!x"}
     )
     assert login.status_code == 200
 
@@ -143,7 +155,7 @@ async def test_junk_x_forwarded_for_does_not_crash_login(
     request - it must fail the same way as any other bad login."""
     r = await client.post(
         "/api/v1/auth/login",
-        json={"email": user.email, "password": "wrong"},
+        json={"username": user.username, "password": "wrong"},
         headers={"X-Forwarded-For": "hello"},
     )
     assert r.status_code == 401

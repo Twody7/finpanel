@@ -21,22 +21,22 @@ async def test_bootstrap_uses_existing_household_with_no_user(
     client: httpx.AsyncClient, household: Household
 ) -> None:
     r = await client.post(
-        "/api/v1/setup/bootstrap", json={"email": "new@example.com", "password": "Pa55word!x-long"}
+        "/api/v1/setup/bootstrap", json={"username": "newuser", "password": "Pa55word!x-long"}
     )
     assert r.status_code == 200
     me = await client.get("/api/v1/auth/session")
-    assert me.json()["user"]["email"] == "new@example.com"
+    assert me.json()["user"]["username"] == "newuser"
 
 
 async def test_bootstrap_creates_household_user_and_session(
     client: httpx.AsyncClient, app: FastAPI
 ) -> None:
     r = await client.post(
-        "/api/v1/setup/bootstrap", json={"email": "Ana@Example.com", "password": "Pa55word!x-long"}
+        "/api/v1/setup/bootstrap", json={"username": "dave", "password": "Pa55word!x-long"}
     )
     assert r.status_code == 200 and "finpanel_session=" in r.headers["set-cookie"]
     me = await client.get("/api/v1/auth/session")
-    assert me.json()["user"]["email"] == "ana@example.com"
+    assert me.json()["user"]["username"] == "dave"
     assert me.json()["user"]["setup_completed"] is False
     assert (await client.get("/api/v1/setup/status")).json()["needs_bootstrap"] is False
     # cleanup for other tests
@@ -52,9 +52,38 @@ async def test_bootstrap_creates_household_user_and_session(
         await s.commit()
 
 
+async def test_bootstrap_normalises_username(app: FastAPI, household: Household) -> None:
+    """The service layer normalises the username defensively, independent of the strict
+    schema pattern enforced at the API boundary."""
+    async with app.state.session_factory() as s:
+        await household_service.bootstrap(
+            s,
+            username="  Dave  ",
+            password="Pa55word!x-long",
+            ip=None,
+            user_agent=None,
+            settings=app.state.settings,
+            keys=app.state.data_keys,
+        )
+        await s.commit()
+
+    async with app.state.session_factory() as s:
+        from sqlalchemy import text as _text
+
+        stored = (await s.execute(select(User))).scalar_one()
+        assert stored.username == "dave"
+        await s.execute(
+            _text(
+                'truncate audit_log, session, pre_auth, setting, category, "user", '
+                "household, job_run cascade"
+            )
+        )
+        await s.commit()
+
+
 async def test_bootstrap_disabled_once_a_user_exists(client: httpx.AsyncClient, user: User) -> None:
     r = await client.post(
-        "/api/v1/setup/bootstrap", json={"email": "x@y.z", "password": "Pa55word!x-long"}
+        "/api/v1/setup/bootstrap", json={"username": "xyz", "password": "Pa55word!x-long"}
     )
     assert r.status_code == 409
 
@@ -92,12 +121,12 @@ async def test_bootstrap_serialises_concurrent_callers_via_advisory_lock(
 
     results: dict[str, BaseException | None] = {}
 
-    async def run(label: str, email: str) -> None:
+    async def run(label: str, username: str) -> None:
         async with factory() as s:
             try:
                 await household_service.bootstrap(
                     s,
-                    email=email,
+                    username=username,
                     password="Pa55word!x-long",
                     ip=None,
                     user_agent=None,
@@ -110,9 +139,9 @@ async def test_bootstrap_serialises_concurrent_callers_via_advisory_lock(
                 results[label] = exc
 
     async def orchestrate() -> None:
-        task1 = asyncio.create_task(run("first", "first@example.com"))
+        task1 = asyncio.create_task(run("first", "first"))
         await reached_gate.wait()  # the first caller has checked has_users() and is gated
-        task2 = asyncio.create_task(run("second", "second@example.com"))
+        task2 = asyncio.create_task(run("second", "second"))
         # Give the second caller a real chance to run: either it completes entirely
         # (pre-fix bug) or it blocks on the advisory lock the first caller holds (fixed).
         await asyncio.sleep(0.2)
@@ -153,13 +182,13 @@ async def test_bootstrap_token_required_when_configured(
             transport=httpx.ASGITransport(app=application), base_url="https://testserver"
         ) as c:
             r = await c.post(
-                "/api/v1/setup/bootstrap", json={"email": "x@y.z", "password": "Pa55word!x-long"}
+                "/api/v1/setup/bootstrap", json={"username": "xyz", "password": "Pa55word!x-long"}
             )
             assert r.status_code == 403
             r = await c.post(
                 "/api/v1/setup/bootstrap",
                 json={
-                    "email": "x@y.z",
+                    "username": "xyz",
                     "password": "Pa55word!x-long",
                     "bootstrap_token": "join-me",
                 },

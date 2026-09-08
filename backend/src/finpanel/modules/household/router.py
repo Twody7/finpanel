@@ -67,7 +67,7 @@ async def bootstrap(
         raise Forbidden("Bootstrap token required")
     created = await service.bootstrap(
         db,
-        email=body.email,
+        username=body.username,
         password=body.password,
         ip=client_ip(request),
         user_agent=request.headers.get("User-Agent"),

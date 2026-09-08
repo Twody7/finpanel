@@ -4,11 +4,11 @@ import uuid
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, Field
 
 
 class LoginRequest(BaseModel):
-    email: EmailStr
+    username: str = Field(min_length=3, max_length=64, pattern=r"^[a-z0-9._-]+$")
     password: str = Field(min_length=1, max_length=1024)
 
 
@@ -18,7 +18,7 @@ class LoginResponse(BaseModel):
 
 class UserOut(BaseModel):
     id: uuid.UUID
-    email: str
+    username: str
     totp_enabled: bool
     setup_completed: bool
 

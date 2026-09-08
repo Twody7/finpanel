@@ -37,7 +37,7 @@ async def has_users(session: AsyncSession) -> bool:
 async def bootstrap(
     session: AsyncSession,
     *,
-    email: str,
+    username: str,
     password: str,
     ip: str | None,
     user_agent: str | None,
@@ -61,7 +61,7 @@ async def bootstrap(
                 household = Household()
                 session.add(household)
                 await session.flush()
-            user = await create_user(session, household.id, email, password)
+            user = await create_user(session, household.id, username, password)
             await audit(
                 session,
                 "household.bootstrapped",
@@ -74,7 +74,7 @@ async def bootstrap(
             created = await create_session(session, user, ip, user_agent, settings, keys)
     except IntegrityError:
         # Lost the race to a concurrent bootstrap request (duplicate household singleton
-        # or duplicate email): treat it the same as the up-front has_users check.
+        # or duplicate username): treat it the same as the up-front has_users check.
         raise Conflict("This instance has already been set up") from None
     return created
 

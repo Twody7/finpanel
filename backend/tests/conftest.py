@@ -114,7 +114,7 @@ async def household(app: FastAPI) -> AsyncIterator[Household]:
 @pytest.fixture
 async def user(app: FastAPI, household: Household) -> User:
     async with app.state.session_factory() as s:
-        u = await create_user(s, household.id, "ana@example.com", PASSWORD)
+        u = await create_user(s, household.id, "dave", PASSWORD)
         await s.commit()
         await s.refresh(u)
         return u
@@ -122,6 +122,8 @@ async def user(app: FastAPI, household: Household) -> User:
 
 @pytest.fixture
 async def logged_in(client: httpx.AsyncClient, user: User) -> httpx.AsyncClient:
-    r = await client.post("/api/v1/auth/login", json={"email": user.email, "password": PASSWORD})
+    r = await client.post(
+        "/api/v1/auth/login", json={"username": user.username, "password": PASSWORD}
+    )
     assert r.status_code == 200
     return client

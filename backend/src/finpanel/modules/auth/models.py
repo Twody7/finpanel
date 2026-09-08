@@ -13,7 +13,7 @@ from finpanel.core.db import Base, TimestampMixin, UUIDPrimaryKeyMixin
 class User(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "user"
     household_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("household.id"), nullable=False)
-    email: Mapped[str] = mapped_column(String(254), nullable=False, unique=True)
+    username: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
     password_hash: Mapped[str] = mapped_column(Text, nullable=False)
     totp_secret_encrypted: Mapped[bytes | None] = mapped_column(LargeBinary)
     totp_enabled: Mapped[bool] = mapped_column(nullable=False, default=False)

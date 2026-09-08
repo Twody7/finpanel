@@ -23,7 +23,7 @@ async def test_list_and_revoke_other_session(
     other = httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="https://testserver")
     await other.post(
         "/api/v1/auth/login",
-        json={"email": user.email, "password": "Pa55word!x"},
+        json={"username": user.username, "password": "Pa55word!x"},
         headers={"User-Agent": "other-device"},
     )
     me = (await logged_in.get("/api/v1/auth/session")).json()

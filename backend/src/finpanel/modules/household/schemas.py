@@ -3,7 +3,7 @@ from __future__ import annotations
 import uuid
 from typing import Literal
 
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, Field
 
 
 class SetupStatus(BaseModel):
@@ -12,7 +12,7 @@ class SetupStatus(BaseModel):
 
 
 class BootstrapRequest(BaseModel):
-    email: EmailStr
+    username: str = Field(min_length=3, max_length=64, pattern=r"^[a-z0-9._-]+$")
     password: str = Field(min_length=12, max_length=1024)
     bootstrap_token: str | None = None
 

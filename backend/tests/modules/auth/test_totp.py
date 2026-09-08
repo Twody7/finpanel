@@ -21,9 +21,7 @@ async def test_enrol_confirm_and_login_with_totp(
     uri = r.json()["otpauth_uri"]
     parsed = pyotp.parse_uri(uri)
     secret = parsed.secret
-    # pyotp percent-encodes "@" in the account name (ana@example.com -> dave%40example.com),
-    # so compare the parsed name rather than substring-matching the raw email in the URI.
-    assert "issuer=finpanel" in uri and parsed.name == user.email
+    assert "issuer=finpanel" in uri and parsed.name == user.username
     # wrong code does not enable
     bad = await logged_in.post(
         "/api/v1/auth/totp/confirm", json={"code": "000000"}, headers={"X-CSRF-Token": csrf}
@@ -46,7 +44,9 @@ async def test_enrol_confirm_and_login_with_totp(
 
     # new login now requires TOTP
     fresh = httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="https://testserver")
-    r = await fresh.post("/api/v1/auth/login", json={"email": user.email, "password": "Pa55word!x"})
+    r = await fresh.post(
+        "/api/v1/auth/login", json={"username": user.username, "password": "Pa55word!x"}
+    )
     assert r.json() == {"status": "totp_required"}
     assert (await fresh.get("/api/v1/auth/session")).status_code == 401
     r = await fresh.post("/api/v1/auth/totp", json={"code": "123456"})
@@ -55,7 +55,9 @@ async def test_enrol_confirm_and_login_with_totp(
     set_cookie = r.headers.get("set-cookie", "")
     assert "finpanel_preauth=" in set_cookie and "Max-Age=0" in set_cookie
     # pre-auth cookie was consumed by the failed attempt; log in again
-    await fresh.post("/api/v1/auth/login", json={"email": user.email, "password": "Pa55word!x"})
+    await fresh.post(
+        "/api/v1/auth/login", json={"username": user.username, "password": "Pa55word!x"}
+    )
     # The confirmation code's counter was already accepted and persisted, so a code from
     # the *same* 30s window (the common case, given how fast this test runs) would be
     # rejected as a replay. Step forward a whole time-step so the counter is strictly
@@ -69,16 +71,18 @@ async def test_enrol_confirm_and_login_with_totp(
     replay = httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="https://testserver"
     )
-    await replay.post("/api/v1/auth/login", json={"email": user.email, "password": "Pa55word!x"})
+    await replay.post(
+        "/api/v1/auth/login", json={"username": user.username, "password": "Pa55word!x"}
+    )
     r = await replay.post("/api/v1/auth/totp", json={"code": login_code})
     assert r.status_code == 401
 
     # recovery code works exactly once
     rc = httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="https://testserver")
-    await rc.post("/api/v1/auth/login", json={"email": user.email, "password": "Pa55word!x"})
+    await rc.post("/api/v1/auth/login", json={"username": user.username, "password": "Pa55word!x"})
     assert (await rc.post("/api/v1/auth/totp", json={"code": codes[0]})).status_code == 200
     rc2 = httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="https://testserver")
-    await rc2.post("/api/v1/auth/login", json={"email": user.email, "password": "Pa55word!x"})
+    await rc2.post("/api/v1/auth/login", json={"username": user.username, "password": "Pa55word!x"})
     assert (await rc2.post("/api/v1/auth/totp", json={"code": codes[0]})).status_code == 401
     for c in (fresh, replay, rc, rc2):
         await c.aclose()
@@ -101,7 +105,9 @@ async def test_totp_login_rejects_the_confirmation_code(
     assert good.status_code == 200
 
     fresh = httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="https://testserver")
-    await fresh.post("/api/v1/auth/login", json={"email": user.email, "password": "Pa55word!x"})
+    await fresh.post(
+        "/api/v1/auth/login", json={"username": user.username, "password": "Pa55word!x"}
+    )
     r = await fresh.post("/api/v1/auth/totp", json={"code": confirm_code})
     assert r.status_code == 401
     await fresh.aclose()
@@ -129,7 +135,9 @@ async def test_reenroll_when_already_enabled_conflicts(
 
     # the original secret still works for login: enrolment changed nothing
     fresh = httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="https://testserver")
-    await fresh.post("/api/v1/auth/login", json={"email": user.email, "password": "Pa55word!x"})
+    await fresh.post(
+        "/api/v1/auth/login", json={"username": user.username, "password": "Pa55word!x"}
+    )
     login_code = pyotp.TOTP(secret).at(int(time.time()) + 30)
     r = await fresh.post("/api/v1/auth/totp", json={"code": login_code})
     assert r.status_code == 200

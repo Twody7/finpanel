@@ -52,7 +52,7 @@ async def login(
 ) -> LoginResponse:
     outcome = await service.authenticate(
         db,
-        email=body.email,
+        username=body.username,
         password=body.password,
         ip=client_ip(request),
         user_agent=request.headers.get("User-Agent"),
@@ -68,7 +68,7 @@ async def login(
             set_pre_auth_cookie(response, t)
             return LoginResponse(status="totp_required")
         case service.LoginFailed():
-            raise Unauthorized("Invalid email or password")
+            raise Unauthorized("Invalid username or password")
 
 
 @router.get("/session", response_model=SessionInfo)
@@ -81,7 +81,7 @@ async def session_info(
     return SessionInfo(
         user=UserOut(
             id=user.id,
-            email=user.email,
+            username=user.username,
             totp_enabled=user.totp_enabled,
             setup_completed=bool(household and household.setup_completed),
         ),

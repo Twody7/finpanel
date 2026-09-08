@@ -20,7 +20,8 @@ from finpanel.modules.auth.models import PreAuth, Session, User
 from finpanel.modules.settings.service import DataKeyProvider, SettingsService
 
 _ph = PasswordHasher(time_cost=3, memory_cost=65536, parallelism=1)
-# A real hash of a random string, verified against when the email is unknown (constant-time login).
+# A real hash of a random string, verified against when the username is unknown
+# (constant-time login).
 _DUMMY_HASH = _ph.hash(secrets.token_urlsafe(16))
 MAX_FAILURES = 5
 LOCK_BASE = timedelta(minutes=15)
@@ -73,18 +74,18 @@ class LoginFailed:
 LoginOutcome = SessionCreated | TotpRequired | LoginFailed
 
 
-async def get_user_by_email(session: AsyncSession, email: str) -> User | None:
+async def get_user_by_username(session: AsyncSession, username: str) -> User | None:
     return (
-        await session.execute(select(User).where(User.email == email.lower()))
+        await session.execute(select(User).where(User.username == username.strip().lower()))
     ).scalar_one_or_none()
 
 
 async def create_user(
-    session: AsyncSession, household_id: uuid.UUID, email: str, password: str
+    session: AsyncSession, household_id: uuid.UUID, username: str, password: str
 ) -> User:
     user = User(
         household_id=household_id,
-        email=email.lower().strip(),
+        username=username.strip().lower(),
         password_hash=hash_password(password),
     )
     session.add(user)
@@ -209,14 +210,14 @@ async def _register_failure(session: AsyncSession, user: User, ip: str | None) -
 async def authenticate(
     session: AsyncSession,
     *,
-    email: str,
+    username: str,
     password: str,
     ip: str | None,
     user_agent: str | None,
     settings: Settings,
     keys: DataKeyProvider,
 ) -> LoginOutcome:
-    user = await get_user_by_email(session, email)
+    user = await get_user_by_username(session, username)
     if user is None:
         verify_password(_DUMMY_HASH, password)  # burn the same time as a real check
         return LoginFailed()
@@ -316,7 +317,7 @@ async def start_totp_enrolment(session: AsyncSession, user: User, keys: DataKeyP
     user.totp_enabled = False
     user.totp_last_counter = None
     await session.flush()
-    return totp_mod.provisioning_uri(secret, user.email)
+    return totp_mod.provisioning_uri(secret, user.username)
 
 
 async def _totp_secret(session: AsyncSession, user: User, keys: DataKeyProvider) -> str | None:
