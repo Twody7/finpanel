@@ -88,9 +88,9 @@ jobs:
       - uses: actions/checkout@v4
       - run: docker build -t finpanel-api backend && docker build -t finpanel-web -f frontend/Dockerfile .
       - uses: aquasecurity/trivy-action@0.24.0
-        with: { image-ref: finpanel-api, severity: HIGH,CRITICAL, exit-code: "1", ignore-unfixed: true }
+        with: { image-ref: finpanel-api, severity: "HIGH,CRITICAL", exit-code: "1", ignore-unfixed: true }
       - uses: aquasecurity/trivy-action@0.24.0
-        with: { image-ref: finpanel-web, severity: HIGH,CRITICAL, exit-code: "1", ignore-unfixed: true }
+        with: { image-ref: finpanel-web, severity: "HIGH,CRITICAL", exit-code: "1", ignore-unfixed: true }
       - uses: anchore/sbom-action@v0
         if: startsWith(github.ref, 'refs/tags/')
         with: { image: finpanel-api, format: cyclonedx-json, artifact-name: sbom-api.cdx.json }
