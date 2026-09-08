@@ -81,7 +81,10 @@ class JsonFormatter(logging.Formatter):
             if k not in _STANDARD:
                 payload[k] = v
         if record.exc_info:
-            payload["exc"] = self.formatException(record.exc_info)
+            # RedactionFilter deliberately skips exc_info/exc_text (they aren't plain string
+            # fields), so a secret in an exception's message - e.g. a raised
+            # RuntimeError("token=abc") - would otherwise reach the log verbatim here.
+            payload["exc"] = redact_text(self.formatException(record.exc_info))
         return json.dumps(payload, default=str)
 
 

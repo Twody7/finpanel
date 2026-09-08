@@ -1,9 +1,11 @@
+import json
 import logging
+import sys
 import time
 
 import pytest
 
-from finpanel.core.logging import RedactionFilter, redact_text
+from finpanel.core.logging import JsonFormatter, RedactionFilter, redact_text
 
 
 def _rec(msg: str, **extra: object) -> logging.LogRecord:
@@ -104,6 +106,20 @@ def test_redact_text_does_not_blow_up_on_long_hyphenated_text() -> None:
     elapsed = time.perf_counter() - start
     assert result == text
     assert elapsed < 0.5
+
+
+def test_json_formatter_redacts_the_exception_traceback() -> None:
+    # RedactionFilter skips exc_info/exc_text entirely, and JsonFormatter emits the raw
+    # traceback text as payload["exc"] - a secret in a raised exception's message must not
+    # bypass redaction just because it travels via exc_info instead of a log field.
+    try:
+        raise RuntimeError("token=abc")
+    except RuntimeError:
+        rec = logging.LogRecord("t", logging.ERROR, "f", 1, "boom", None, sys.exc_info())
+    RedactionFilter().filter(rec)
+    payload = json.loads(JsonFormatter().format(rec))
+    assert "abc" not in payload["exc"]
+    assert "token=[REDACTED]" in payload["exc"]
 
 
 def test_redact_text_still_redacts_past_a_long_compound_key() -> None:
