@@ -66,6 +66,7 @@ test("fresh instance starts at Account, bootstrap then moves to Household; skipp
     "correct-horse-battery-staple",
   );
   await user.click(screen.getByRole("button", { name: /create account/i }));
+  await user.click(await screen.findByRole("button", { name: /^continue$/i }));
   expect(
     await screen.findByRole("heading", { name: /household/i }),
   ).toBeInTheDocument();

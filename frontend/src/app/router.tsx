@@ -48,7 +48,7 @@ const homeRoute = protectedRoute("/", HomePage);
 const expensesRoute = protectedRoute("/expenses", ComingSoon);
 const transfersRoute = protectedRoute("/transfers", ComingSoon);
 const investmentsRoute = protectedRoute("/investments", ComingSoon);
-const adminRoute = protectedRoute("/admin", AdminPage);
+const adminRoute = protectedRoute("/admin/{-$tab}", AdminPage);
 
 const routeTree = rootRoute.addChildren([
   loginRoute,

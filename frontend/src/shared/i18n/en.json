@@ -44,7 +44,9 @@
       "mismatch": "Passwords don't match.",
       "bootstrapToken": "Bootstrap token",
       "tokenRequired": "A bootstrap token is required to create the first account.",
-      "submit": "Create account"
+      "submit": "Create account",
+      "totpPrompt": "Set up two-factor authentication now (optional)",
+      "continue": "Continue"
     },
     "household": {
       "title": "Household",
@@ -97,6 +99,14 @@
       "security": "Security",
       "general": "General"
     },
+    "security": {
+      "idle": "Idle session timeout (minutes)",
+      "max": "Maximum session duration (hours)",
+      "audit_retention": "Audit log retention (days)"
+    },
+    "navigation": {
+      "pages": "Visible pages"
+    },
     "configured": "Configured",
     "replace": "Replace",
     "clear": "Clear",
@@ -109,7 +119,88 @@
     }
   },
   "admin": {
-    "title": "Admin"
+    "title": "Admin",
+    "tabs": {
+      "general": "General",
+      "security": "Security",
+      "integrations": "Integrations",
+      "categories": "Categories",
+      "jobs": "Jobs",
+      "audit": "Audit"
+    },
+    "general": {
+      "household": "Household",
+      "menu": "Menu entries"
+    },
+    "categories": {
+      "includeArchived": "Include archived",
+      "seedDefaults": "Seed defaults"
+    }
+  },
+  "security": {
+    "password": {
+      "title": "Change password",
+      "current": "Current password",
+      "new": "New password",
+      "confirm": "Confirm new password",
+      "success": "Password changed."
+    },
+    "totp": {
+      "title": "Two-factor authentication",
+      "enable": "Enable two-factor authentication",
+      "manualSecret": "Manual entry secret",
+      "code": "Authentication code",
+      "confirm": "Confirm",
+      "recoveryIntro": "Save these recovery codes somewhere safe. Each one can be used once if you lose access to your authenticator app.",
+      "copyCodes": "Copy codes",
+      "savedCodes": "I have saved these codes",
+      "done": "Done",
+      "disable": "Disable two-factor authentication",
+      "password": "Password",
+      "confirmDisable": "Disable"
+    },
+    "sessions": {
+      "title": "Active sessions",
+      "userAgent": "Device",
+      "ip": "IP address",
+      "created": "Created",
+      "lastSeen": "Last seen",
+      "current": "Current",
+      "unknown": "Unknown device",
+      "revoke": "Revoke {{agent}}"
+    },
+    "timeouts": {
+      "title": "Session timeouts"
+    }
+  },
+  "jobs": {
+    "name": "Job",
+    "description": "Description",
+    "trigger": "Trigger",
+    "lastRun": "Last run",
+    "never": "Never run",
+    "runNow": "Run now",
+    "durationMs": "{{ms}} ms",
+    "status": {
+      "success": "Success",
+      "failed": "Failed",
+      "error": "Error",
+      "running": "Running",
+      "queued": "Queued"
+    }
+  },
+  "audit": {
+    "action": "Action",
+    "from": "From",
+    "to": "To",
+    "time": "Time",
+    "actor": "Actor",
+    "system": "System",
+    "target": "Target",
+    "ip": "IP address",
+    "prev": "Previous",
+    "next": "Next",
+    "pageInfo": "{{from}}–{{to}} of {{total}}"
   },
   "common": {
     "save": "Save",

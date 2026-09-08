@@ -1,0 +1,224 @@
+import { useMemo, useState, type FormEvent } from "react";
+import { useTranslation } from "react-i18next";
+import { ZxcvbnFactory } from "@zxcvbn-ts/core";
+import * as zxcvbnCommonPackage from "@zxcvbn-ts/language-common";
+import * as zxcvbnEnPackage from "@zxcvbn-ts/language-en";
+import { Input } from "@/shared/ui/Input";
+import { Button } from "@/shared/ui/Button";
+import { Badge } from "@/shared/ui/Badge";
+import { Table } from "@/shared/ui/Table";
+import { errorMessage } from "@/shared/api/errorMessage";
+import { useToast } from "@/shared/ui/Toast";
+import { useSession } from "@/features/auth/useSession";
+import { TotpEnrolment } from "@/features/auth/TotpEnrolment";
+import {
+  useChangePassword,
+  useRevokeSession,
+  useSessions,
+  type Session,
+} from "@/features/auth/useSecurity";
+import { IntegrationsForm } from "@/features/settings/IntegrationsForm";
+import {
+  useProbe,
+  useSetSetting,
+  useSettingsSchema,
+  useUnsetSetting,
+} from "@/features/settings/useSettings";
+
+// Built once at module scope: see AccountStep for why this isn't constructed per-render.
+const zxcvbn = new ZxcvbnFactory({
+  translations: zxcvbnEnPackage.translations,
+  graphs: zxcvbnCommonPackage.adjacencyGraphs,
+  dictionary: {
+    ...zxcvbnCommonPackage.dictionary,
+    ...zxcvbnEnPackage.dictionary,
+  },
+});
+const MIN_SCORE = 3;
+
+function ChangePasswordForm() {
+  const { t } = useTranslation();
+  const toast = useToast();
+  const changePassword = useChangePassword();
+  const [current, setCurrent] = useState("");
+  const [next, setNext] = useState("");
+  const [confirm, setConfirm] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  const score = useMemo(() => (next ? zxcvbn.check(next).score : 0), [next]);
+  const tooWeak = next.length > 0 && score < MIN_SCORE;
+  const mismatch = confirm.length > 0 && confirm !== next;
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    if (tooWeak || mismatch) return;
+    try {
+      await changePassword.mutateAsync({
+        current_password: current,
+        new_password: next,
+      });
+      toast.push({ kind: "success", message: t("security.password.success") });
+      setCurrent("");
+      setNext("");
+      setConfirm("");
+    } catch (err) {
+      setError(errorMessage(err, t));
+    }
+  }
+
+  return (
+    <form onSubmit={submit} className="flex flex-col gap-3">
+      <h3 className="text-sm font-semibold">{t("security.password.title")}</h3>
+      <Input
+        label={t("security.password.current")}
+        type="password"
+        autoComplete="current-password"
+        value={current}
+        onChange={(e) => setCurrent(e.target.value)}
+        required
+      />
+      <Input
+        label={t("security.password.new")}
+        type="password"
+        autoComplete="new-password"
+        value={next}
+        onChange={(e) => setNext(e.target.value)}
+        required
+        error={tooWeak ? t("setup.account.tooWeak") : undefined}
+      />
+      <Input
+        label={t("security.password.confirm")}
+        type="password"
+        autoComplete="new-password"
+        value={confirm}
+        onChange={(e) => setConfirm(e.target.value)}
+        required
+        error={mismatch ? t("setup.account.mismatch") : undefined}
+      />
+      {error && (
+        <p role="alert" className="text-sm text-negative">
+          {error}
+        </p>
+      )}
+      <Button type="submit" loading={changePassword.isPending}>
+        {t("common.save")}
+      </Button>
+    </form>
+  );
+}
+
+function SessionsCard() {
+  const { t } = useTranslation();
+  const sessions = useSessions();
+  const revoke = useRevokeSession();
+  const [error, setError] = useState<string | null>(null);
+
+  async function handleRevoke(id: string) {
+    setError(null);
+    try {
+      await revoke.mutateAsync(id);
+    } catch (err) {
+      setError(errorMessage(err, t));
+    }
+  }
+
+  return (
+    <div className="rounded-lg bg-surface-muted p-4">
+      <h3 className="mb-3 text-sm font-semibold">
+        {t("security.sessions.title")}
+      </h3>
+      <Table<Session>
+        columns={[
+          {
+            key: "agent",
+            header: t("security.sessions.userAgent"),
+            render: (s) => (
+              <span className="flex items-center gap-2">
+                {s.user_agent ?? t("security.sessions.unknown")}
+                {s.current && (
+                  <Badge tone="positive">
+                    {t("security.sessions.current")}
+                  </Badge>
+                )}
+              </span>
+            ),
+          },
+          {
+            key: "ip",
+            header: t("security.sessions.ip"),
+            render: (s) => s.ip ?? "—",
+          },
+          {
+            key: "created",
+            header: t("security.sessions.created"),
+            render: (s) => new Date(s.created_at).toLocaleString(),
+          },
+          {
+            key: "lastSeen",
+            header: t("security.sessions.lastSeen"),
+            render: (s) => new Date(s.last_seen_at).toLocaleString(),
+          },
+          {
+            key: "actions",
+            header: "",
+            render: (s) =>
+              !s.current && (
+                <Button
+                  variant="ghost"
+                  loading={revoke.isPending && revoke.variables === s.id}
+                  onClick={() => void handleRevoke(s.id)}
+                >
+                  {t("security.sessions.revoke", {
+                    agent: s.user_agent ?? t("security.sessions.unknown"),
+                  })}
+                </Button>
+              ),
+          },
+        ]}
+        rows={sessions.data ?? []}
+      />
+      {error && (
+        <p role="alert" className="mt-2 text-sm text-negative">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
+export function SecurityTab() {
+  const { t } = useTranslation();
+  const session = useSession();
+  const schema = useSettingsSchema();
+  const setSetting = useSetSetting();
+  const unsetSetting = useUnsetSetting();
+  const probe = useProbe();
+
+  return (
+    <div className="flex flex-col gap-6">
+      <div className="rounded-lg bg-surface-muted p-4">
+        <ChangePasswordForm />
+      </div>
+      <div className="rounded-lg bg-surface-muted p-4">
+        <h3 className="mb-3 text-sm font-semibold">
+          {t("security.totp.title")}
+        </h3>
+        <TotpEnrolment enabled={session.data?.user.totp_enabled ?? false} />
+      </div>
+      <SessionsCard />
+      <div className="rounded-lg bg-surface-muted p-4">
+        <h3 className="mb-3 text-sm font-semibold">
+          {t("security.timeouts.title")}
+        </h3>
+        <IntegrationsForm
+          items={schema.data ?? []}
+          groups={["security"]}
+          onSave={(key, value) => setSetting.mutateAsync({ key, value })}
+          onClear={(key) => unsetSetting.mutate(key)}
+          onProbe={(group) => probe.mutateAsync(group)}
+        />
+      </div>
+    </div>
+  );
+}

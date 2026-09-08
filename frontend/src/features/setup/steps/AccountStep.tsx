@@ -7,6 +7,7 @@ import { Input } from "@/shared/ui/Input";
 import { Button } from "@/shared/ui/Button";
 import { isApiError } from "@/shared/api/errors";
 import { useBootstrap } from "@/features/household/useHousehold";
+import { TotpEnrolment } from "@/features/auth/TotpEnrolment";
 
 // Built once at module scope: loading the dictionaries and constructing the matcher is
 // relatively expensive, and the options never change between renders.
@@ -32,6 +33,7 @@ export function AccountStep({ onDone }: Props) {
   const [bootstrapToken, setBootstrapToken] = useState("");
   const [needsToken, setNeedsToken] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [bootstrapped, setBootstrapped] = useState(false);
 
   const score = useMemo(
     () => (password ? zxcvbn.check(password).score : 0),
@@ -50,7 +52,7 @@ export function AccountStep({ onDone }: Props) {
         password,
         ...(needsToken ? { bootstrap_token: bootstrapToken } : {}),
       });
-      onDone();
+      setBootstrapped(true);
     } catch (err) {
       if (isApiError(err) && err.status === 403 && err.type === "forbidden") {
         setNeedsToken(true);
@@ -59,6 +61,25 @@ export function AccountStep({ onDone }: Props) {
         setError(isApiError(err) ? err.detail || err.title : t("common.error"));
       }
     }
+  }
+
+  if (bootstrapped) {
+    return (
+      <div className="flex flex-col gap-4">
+        <h2 className="text-lg font-semibold">{t("setup.account.title")}</h2>
+        <details className="rounded border border-text-muted/20 p-3">
+          <summary className="cursor-pointer text-sm font-medium">
+            {t("setup.account.totpPrompt")}
+          </summary>
+          <div className="mt-3">
+            <TotpEnrolment enabled={false} />
+          </div>
+        </details>
+        <Button type="button" onClick={onDone}>
+          {t("setup.account.continue")}
+        </Button>
+      </div>
+    );
   }
 
   return (

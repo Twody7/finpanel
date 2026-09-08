@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Link } from "@tanstack/react-router";
 import { PAGES } from "./navigation";
 import { useSession, useLogout } from "@/features/auth/useSession";
+import { useSetting } from "@/features/settings/useSettings";
 import { Button } from "@/shared/ui/Button";
 
 function readStoredTheme(): "light" | "dark" | null {
@@ -26,6 +27,11 @@ export function Layout({ children }: { children: ReactNode }) {
   const { t } = useTranslation();
   const { data } = useSession();
   const logout = useLogout();
+  const enabledPages = useSetting<string[]>(
+    "navigation.enabled_pages",
+    PAGES.map((p) => p.key),
+  );
+  const visiblePages = PAGES.filter((p) => enabledPages.includes(p.key));
   const [theme, setTheme] = useState<"light" | "dark" | null>(() =>
     readStoredTheme(),
   );
@@ -49,7 +55,7 @@ export function Layout({ children }: { children: ReactNode }) {
     <div className="flex min-h-screen">
       <nav className="flex w-56 flex-col gap-1 border-r border-text-muted/10 bg-surface-muted p-4">
         <span className="mb-4 text-lg font-semibold">{t("app.name")}</span>
-        {PAGES.map((p) => (
+        {visiblePages.map((p) => (
           <Link
             key={p.key}
             to={p.path}
@@ -59,7 +65,7 @@ export function Layout({ children }: { children: ReactNode }) {
           </Link>
         ))}
         <Link
-          to="/admin"
+          to="/admin/{-$tab}"
           className="rounded px-3 py-2 text-sm hover:bg-surface [&.active]:bg-surface [&.active]:font-medium"
         >
           {t("nav.admin")}
