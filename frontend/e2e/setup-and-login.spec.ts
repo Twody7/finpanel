@@ -84,4 +84,10 @@ test("fresh instance: bootstrap -> wizard -> TOTP -> login -> admin", async ({
     "frame-ancestors 'none'",
   );
   expect(res.headers()["x-content-type-options"]).toBe("nosniff");
+
+  const spaRes = await page.request.get("/");
+  expect(spaRes.headers()["content-security-policy"]).toContain(
+    "frame-ancestors 'none'",
+  );
+  expect(spaRes.headers()["x-content-type-options"]).toBe("nosniff");
 });

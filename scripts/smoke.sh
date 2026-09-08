@@ -47,7 +47,11 @@ fi
 
 curl -fsS -D - "http://localhost:${FINPANEL_HTTP_PORT:-8080}/api/v1/health" -o /dev/null \
   | grep -i "content-security-policy" >/dev/null \
-  || { echo "smoke failed: missing CSP header" >&2; exit 1; }
+  || { echo "smoke failed: missing CSP header on /api/v1/health" >&2; exit 1; }
+
+curl -fsS -D - "http://localhost:${FINPANEL_HTTP_PORT:-8080}/" -o /dev/null \
+  | grep -i "content-security-policy" >/dev/null \
+  || { echo "smoke failed: missing CSP header on the SPA" >&2; exit 1; }
 
 curl -fsS "http://localhost:${FINPANEL_HTTP_PORT:-8080}/api/v1/setup/status" \
   | grep -q '"needs_bootstrap":true' \
