@@ -27,7 +27,7 @@ type Props = { onDone: () => void };
 export function AccountStep({ onDone }: Props) {
   const { t } = useTranslation();
   const bootstrap = useBootstrap();
-  const [email, setEmail] = useState("");
+  const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [bootstrapToken, setBootstrapToken] = useState("");
@@ -48,7 +48,7 @@ export function AccountStep({ onDone }: Props) {
     if (tooWeak || mismatch) return;
     try {
       await bootstrap.mutateAsync({
-        email,
+        username,
         password,
         ...(needsToken ? { bootstrap_token: bootstrapToken } : {}),
       });
@@ -85,12 +85,13 @@ export function AccountStep({ onDone }: Props) {
   return (
     <form onSubmit={submit} className="flex flex-col gap-4">
       <h2 className="text-lg font-semibold">{t("setup.account.title")}</h2>
+      <p className="text-sm text-text-muted">{t("setup.account.intro")}</p>
       <Input
-        label={t("setup.account.email")}
-        type="email"
+        label={t("setup.account.username")}
+        type="text"
         autoComplete="username"
-        value={email}
-        onChange={(e) => setEmail(e.target.value)}
+        value={username}
+        onChange={(e) => setUsername(e.target.value)}
         required
       />
       <div className="flex flex-col gap-1">

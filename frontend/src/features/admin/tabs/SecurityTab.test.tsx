@@ -39,7 +39,7 @@ test("lists sessions, revokes one, enrols TOTP and shows recovery codes", async 
       HttpResponse.json({
         user: {
           id: "1",
-          email: "a@b.c",
+          username: "dave",
           totp_enabled: false,
           setup_completed: true,
         },
@@ -93,7 +93,7 @@ test("Timeouts card shows the idle minutes setting and saves an edit as a number
       HttpResponse.json({
         user: {
           id: "1",
-          email: "a@b.c",
+          username: "dave",
           totp_enabled: false,
           setup_completed: true,
         },

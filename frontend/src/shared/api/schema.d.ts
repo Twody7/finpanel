@@ -507,11 +507,8 @@ export interface components {
     };
     /** BootstrapRequest */
     BootstrapRequest: {
-      /**
-       * Email
-       * Format: email
-       */
-      email: string;
+      /** Username */
+      username: string;
       /** Password */
       password: string;
       /** Bootstrap Token */
@@ -653,11 +650,8 @@ export interface components {
     };
     /** LoginRequest */
     LoginRequest: {
-      /**
-       * Email
-       * Format: email
-       */
-      email: string;
+      /** Username */
+      username: string;
       /** Password */
       password: string;
     };
@@ -764,8 +758,8 @@ export interface components {
        * Format: uuid
        */
       id: string;
-      /** Email */
-      email: string;
+      /** Username */
+      username: string;
       /** Totp Enabled */
       totp_enabled: boolean;
       /** Setup Completed */

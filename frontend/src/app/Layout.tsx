@@ -83,8 +83,10 @@ export function Layout({ children }: { children: ReactNode }) {
             >
               {theme === "dark" ? "🌙" : "☀️"}
             </button>
-            {data?.user.email && (
-              <span className="text-sm text-text-muted">{data.user.email}</span>
+            {data?.user.username && (
+              <span className="text-sm text-text-muted">
+                {data.user.username}
+              </span>
             )}
             <Button variant="ghost" onClick={() => logout.mutate()}>
               {t("nav.logout")}

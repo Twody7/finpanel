@@ -9,7 +9,7 @@ test("shows error on bad credentials and TOTP step when required", async () => {
     http.post("/api/v1/auth/login", async ({ request }) => {
       const body = (await request.json()) as { password: string };
       return body.password === "bad"
-        ? problem(401, "unauthorized", "Invalid email or password")
+        ? problem(401, "unauthorized", "Invalid username or password")
         : HttpResponse.json({ status: "totp_required" });
     }),
   );
@@ -19,11 +19,11 @@ test("shows error on bad credentials and TOTP step when required", async () => {
     </TestProviders>,
   );
   const user = userEvent.setup();
-  await user.type(screen.getByLabelText(/email/i), "a@b.c");
+  await user.type(screen.getByLabelText(/username/i), "dave");
   await user.type(screen.getByLabelText(/password/i), "bad");
   await user.click(screen.getByRole("button", { name: /sign in/i }));
   expect(
-    await screen.findByText(/invalid email or password/i),
+    await screen.findByText(/invalid username or password/i),
   ).toBeInTheDocument();
   await user.clear(screen.getByLabelText(/password/i));
   await user.type(screen.getByLabelText(/password/i), "good");

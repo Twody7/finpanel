@@ -11,7 +11,7 @@
   },
   "login": {
     "title": "Sign in",
-    "email": "Email",
+    "username": "Username",
     "password": "Password",
     "submit": "Sign in",
     "totp": "Authentication code",
@@ -29,22 +29,23 @@
     "skipped": "Skipped",
     "edit": "Edit",
     "steps": {
-      "account": "Account",
+      "account": "Password",
       "household": "Household",
       "integrations": "Integrations",
       "categories": "Categories",
       "review": "Review"
     },
     "account": {
-      "title": "Create your account",
-      "email": "Email",
+      "title": "Set a password for this instance",
+      "intro": "This password protects everything stored here. You can add two-factor authentication afterwards.",
+      "username": "Username",
       "password": "Password",
       "confirmPassword": "Confirm password",
       "tooWeak": "Choose a stronger password.",
       "mismatch": "Passwords don't match.",
       "bootstrapToken": "Bootstrap token",
       "tokenRequired": "A bootstrap token is required to create the first account.",
-      "submit": "Create account",
+      "submit": "Set password",
       "totpPrompt": "Set up two-factor authentication now (optional)",
       "continue": "Continue"
     },

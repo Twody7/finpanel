@@ -11,7 +11,7 @@ export function LoginPage() {
   const navigate = useNavigateFn();
   const login = useLogin();
   const totp = useTotpLogin();
-  const [email, setEmail] = useState("");
+  const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
   const [stage, setStage] = useState<"password" | "totp">("password");
@@ -22,7 +22,7 @@ export function LoginPage() {
     setError(null);
     try {
       if (stage === "password") {
-        const r = await login.mutateAsync({ email, password });
+        const r = await login.mutateAsync({ username, password });
         if (r.status === "totp_required") setStage("totp");
         else navigate({ to: "/" });
       } else {
@@ -42,11 +42,11 @@ export function LoginPage() {
         {stage === "password" ? (
           <>
             <Input
-              label={t("login.email")}
-              type="email"
+              label={t("login.username")}
+              type="text"
               autoComplete="username"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
               required
             />
             <Input

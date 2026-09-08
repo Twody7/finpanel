@@ -1,7 +1,7 @@
 import { test, expect } from "@playwright/test";
 import { TOTP } from "otpauth";
 
-const email = "e2e@example.com";
+const username = "e2e";
 const password = "correct-horse-battery-staple-2026";
 
 test("fresh instance: bootstrap -> wizard -> TOTP -> login -> admin", async ({
@@ -11,12 +11,12 @@ test("fresh instance: bootstrap -> wizard -> TOTP -> login -> admin", async ({
   await page.goto("/");
   await expect(page).toHaveURL(/\/setup/);
   await expect(
-    page.getByRole("heading", { name: /create your account/i }),
+    page.getByRole("heading", { name: /set a password for this instance/i }),
   ).toBeVisible();
-  await page.getByLabel(/^email/i).fill(email);
+  await page.getByLabel(/^username/i).fill(username);
   await page.getByLabel(/^password/i).fill(password);
   await page.getByLabel(/confirm password/i).fill(password);
-  await page.getByRole("button", { name: /create account/i }).click();
+  await page.getByRole("button", { name: /set password/i }).click();
 
   // Account created: success state with a collapsed optional TOTP prompt and a Continue button.
   await page.getByRole("button", { name: /^continue$/i }).click();
@@ -60,7 +60,7 @@ test("fresh instance: bootstrap -> wizard -> TOTP -> login -> admin", async ({
   const other = await context.browser()!.newContext();
   const p2 = await other.newPage();
   await p2.goto("/login");
-  await p2.getByLabel(/^email/i).fill(email);
+  await p2.getByLabel(/^username/i).fill(username);
   await p2.getByLabel(/^password/i).fill(password);
   await p2.getByRole("button", { name: /sign in/i }).click();
   await p2

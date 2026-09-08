@@ -9,7 +9,7 @@ test("redirects to /setup when setup is incomplete", async () => {
       HttpResponse.json({
         user: {
           id: "1",
-          email: "a@b.c",
+          username: "dave",
           totp_enabled: false,
           setup_completed: false,
         },

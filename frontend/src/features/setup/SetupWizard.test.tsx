@@ -22,7 +22,7 @@ test("fresh instance starts at Account, bootstrap then moves to Household; skipp
         ? HttpResponse.json({
             user: {
               id: "1",
-              email: "a@b.c",
+              username: "dave",
               totp_enabled: false,
               setup_completed: false,
             },
@@ -54,9 +54,11 @@ test("fresh instance starts at Account, bootstrap then moves to Household; skipp
   );
   const user = userEvent.setup();
   expect(
-    await screen.findByRole("heading", { name: /create your account/i }),
+    await screen.findByRole("heading", {
+      name: /set a password for this instance/i,
+    }),
   ).toBeInTheDocument();
-  await user.type(screen.getByLabelText(/^email/i), "a@b.c");
+  await user.type(screen.getByLabelText(/^username/i), "dave");
   await user.type(
     screen.getByLabelText(/^password/i),
     "correct-horse-battery-staple",
@@ -65,7 +67,7 @@ test("fresh instance starts at Account, bootstrap then moves to Household; skipp
     screen.getByLabelText(/confirm password/i),
     "correct-horse-battery-staple",
   );
-  await user.click(screen.getByRole("button", { name: /create account/i }));
+  await user.click(screen.getByRole("button", { name: /set password/i }));
   await user.click(await screen.findByRole("button", { name: /^continue$/i }));
   expect(
     await screen.findByRole("heading", { name: /household/i }),

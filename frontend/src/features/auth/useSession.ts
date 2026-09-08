@@ -5,7 +5,7 @@ import { isApiError } from "@/shared/api/errors";
 export type SessionInfo = {
   user: {
     id: string;
-    email: string;
+    username: string;
     totp_enabled: boolean;
     setup_completed: boolean;
   };
@@ -42,7 +42,7 @@ export function useSetupStatus() {
 export function useLogin() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (body: { email: string; password: string }) =>
+    mutationFn: async (body: { username: string; password: string }) =>
       unwrap(await api.POST("/auth/login", { body })),
     onSuccess: (r) => {
       if (r.status === "ok")
