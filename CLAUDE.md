@@ -1,0 +1,41 @@
+# finpanel — agent guide
+
+Self-hosted household finance control panel. Backend: FastAPI (`backend/src/finpanel`), managed with `uv`. Frontend: React + TypeScript + Vite (`frontend/`), managed with `pnpm` 9. PostgreSQL 16. Docker Compose ties `db`, `api`, `worker` and `web` together. Specs and plans live in `docs/superpowers/`.
+
+## Commands
+- `make test` — all backend (pytest, needs Docker for testcontainers) and frontend (vitest) tests. Run before claiming anything works.
+- `make lint`, `make typecheck` — ruff check/format and mypy strict on the backend; eslint, prettier and tsc on the frontend.
+- `make gen-client` — regenerate `frontend/openapi.json` and `frontend/src/shared/api/schema.d.ts` from the backend's OpenAPI schema after changing any route or schema. CI's `contract` job fails if either file is stale.
+- `make dev` — `docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build` (hot-reloading API + worker + db); run `pnpm dev` in `frontend/` alongside it for the SPA (Vite proxies `/api` to `:8000`).
+- `make backup` / `make restore FILE=backups/<name>.sql.enc` — see `scripts/backup.sh` / `scripts/restore.sh`.
+- `cd backend && uv run alembic revision --autogenerate -m "<msg>"` — after model changes; review the generated file by hand. One migration per PR.
+
+## Architecture rules
+- `core/` holds cross-cutting primitives only (config, db, security, crypto, logging, errors, the settings/job registries, audit). Each domain lives in `modules/<name>/` with `models.py`, `schemas.py`, `service.py`, `router.py`, `tests/`. Current modules: `auth`, `household`, `settings`, `categories`, `jobs`.
+- Never import another module's `models`; call its `service` functions instead.
+- Register new settings in a module's `descriptors.py` via `settings_registry` (`core/registry.py`); register new scheduled jobs via `job_registry`; register new frontend pages in `frontend/src/app/navigation.ts` and in `PAGES` in `modules/settings/descriptors.py`.
+- Every mutating endpoint depends on `require_csrf`. Every endpoint except `/health`, `/ready`, `/setup/status`, `/setup/bootstrap`, `/auth/login`, `/auth/totp` depends on `current_user` (see `core/deps.py`).
+- `main.py` mounts every module router under a single `/api/v1` prefix on one app (no `root_path` split); `create_app()` strips that prefix back out of the generated OpenAPI document and records it as `servers: [{url: "/api/v1"}]` instead, so the document — and the client generated from it — describe paths relative to the API root the frontend already configures as its base URL. Don't "fix" the missing prefix in `openapi.json`; it's intentional.
+- Household fields (`name`, `base_currency`, `locale`, `number_format`) are served by their own `GET`/`PATCH /household` endpoints, not mirrored as `household.*` settings keys. One source of truth, no duplication.
+- The scheduler has no persistent job store: APScheduler runs in-memory and jobs are re-registered from code (`worker/maintenance.py`, `job_registry`) on every worker start. "Run now" inserts a `job_run` row with `status="queued"`, and `worker/runner.py`'s `poll_queued()` polls for queued rows every 10s and executes them; the same backend image runs as `api` and (via `command: ["worker"]`) as `worker`.
+- Money is `Numeric(18,4)` + `currency`; never `float`.
+- IDs are UUID v7; tables use `UUIDPrimaryKeyMixin` + `TimestampMixin`.
+- Errors: raise `finpanel.core.errors.*`; never return raw exceptions.
+
+## Security rules (non-negotiable)
+- Secrets go through `SettingsService` with `is_secret=True`. Never log, return, or put them in OpenAPI examples.
+- Never log request bodies from auth or banking endpoints. Use `extra=` fields; the redaction filter runs on all logs.
+- Cookies: `HttpOnly; Secure; SameSite=Strict`. Do not add token-in-localStorage auth.
+- Any change under `modules/auth`, `modules/settings`, `core/security.py`, `core/crypto.py`, `core/deps.py`, `deploy/nginx/` must follow `.claude/skills/security-review/SKILL.md`.
+
+## Testing conventions
+- TDD: failing test first. Backend API tests use the `logged_in` fixture and a real Postgres (via testcontainers). Frontend tests mock the API with MSW handlers in `src/test/server.ts`.
+- Security behaviours have explicit tests (cookie flags, CSRF, lockout, redaction, encryption at rest). Keep them green.
+
+## Common mistakes
+- Forgetting `await db.commit()` in a router after a service call.
+- Adding a table without adding it to the truncate list in the `household` fixture in `backend/tests/conftest.py` — a test using a new table will bleed state into the next test until that table is added there.
+- Regenerating the OpenAPI client (`make gen-client`) and forgetting to commit both `frontend/openapi.json` and `frontend/src/shared/api/schema.d.ts`.
+
+## Commit convention
+Plain conventional commits (`type(scope): summary`). No trailers, no co-author lines, no mention of AI assistance — in commit messages or PR descriptions.

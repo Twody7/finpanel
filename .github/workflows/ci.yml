@@ -1,0 +1,131 @@
+name: ci
+on:
+  pull_request:
+  push: { branches: [main] }
+permissions: { contents: read, pull-requests: write, security-events: write }
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v3
+      - uses: pnpm/action-setup@v4
+        with: { version: 9 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm, cache-dependency-path: frontend/pnpm-lock.yaml }
+      - run: cd backend && uv sync --frozen --extra dev && uv run ruff check . && uv run ruff format --check . && uv run mypy src
+      - run: cd frontend && pnpm install --frozen-lockfile && pnpm lint && pnpm exec prettier --check src && pnpm exec tsc --noEmit
+
+  test-backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v3
+      # ubuntu-latest runners ship Docker, which is all pytest's testcontainers fixtures
+      # need for a throwaway Postgres 16 - no service container required here.
+      - run: cd backend && uv sync --frozen --extra dev && uv run pytest -q
+
+  test-frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with: { version: 9 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm, cache-dependency-path: frontend/pnpm-lock.yaml }
+      - run: cd frontend && pnpm install --frozen-lockfile && pnpm test -- --run
+
+  contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v3
+      - uses: pnpm/action-setup@v4
+        with: { version: 9 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm, cache-dependency-path: frontend/pnpm-lock.yaml }
+      - run: cd backend && uv sync --frozen --extra dev
+      - run: cd frontend && pnpm install --frozen-lockfile
+      # `make gen-client` already sets the dummy FINPANEL_ENV/PUBLIC_URL/MASTER_KEY/DATABASE_URL
+      # values it needs inline (see the Makefile's gen-client target) - reuse it rather than
+      # re-deriving a second set of dummy values here.
+      - run: make gen-client && git diff --exit-code -- frontend/openapi.json frontend/src/shared/api/schema.d.ts
+
+  security:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: gitleaks/gitleaks-action@v2
+        env: { GITHUB_TOKEN: "${{ secrets.GITHUB_TOKEN }}" }
+      - uses: astral-sh/setup-uv@v3
+      - run: cd backend && uv sync --frozen --extra dev
+      # pip-audit isn't a project dependency, so it runs via `uvx` in its own throwaway tool
+      # environment rather than `uv run`; that environment can't see backend/uv.lock directly
+      # (pip-audit's project-path/--locked mode doesn't understand the uv.lock format), so
+      # export the locked dependencies to a plain requirements file first and audit that.
+      - run: |
+          cd backend
+          uv export --frozen --no-hashes --no-emit-project -o /tmp/requirements-audit.txt
+          uvx pip-audit -r /tmp/requirements-audit.txt
+      - uses: pnpm/action-setup@v4
+        with: { version: 9 }
+      - run: cd frontend && pnpm install --frozen-lockfile && pnpm audit --audit-level high
+
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    needs: [lint]
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t finpanel-api backend && docker build -t finpanel-web -f frontend/Dockerfile .
+      - uses: aquasecurity/trivy-action@0.24.0
+        with: { image-ref: finpanel-api, severity: HIGH,CRITICAL, exit-code: "1", ignore-unfixed: true }
+      - uses: aquasecurity/trivy-action@0.24.0
+        with: { image-ref: finpanel-web, severity: HIGH,CRITICAL, exit-code: "1", ignore-unfixed: true }
+      - uses: anchore/sbom-action@v0
+        if: startsWith(github.ref, 'refs/tags/')
+        with: { image: finpanel-api, format: cyclonedx-json, artifact-name: sbom-api.cdx.json }
+
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    needs: [build]
+    if: github.event_name == 'pull_request'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with: { version: 9 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm, cache-dependency-path: frontend/pnpm-lock.yaml }
+      - run: cd frontend && pnpm install --frozen-lockfile && pnpm exec playwright install --with-deps chromium
+      - run: ./scripts/smoke.sh
+      - run: |
+          cp .env.example .env
+          sed -i "s|^FINPANEL_MASTER_KEY=.*|FINPANEL_MASTER_KEY=$(openssl rand -base64 32)|; s|^FINPANEL_ENV=.*|FINPANEL_ENV=development|; s|^FINPANEL_PUBLIC_URL=.*|FINPANEL_PUBLIC_URL=http://localhost:8080|" .env
+          docker compose up -d --build
+          # Task 16 adds frontend/e2e/*.spec.ts; --pass-with-no-tests keeps this green until
+          # then, and the explicit "e2e" path keeps Playwright from also picking up the
+          # frontend's own *.test.ts vitest files when no playwright.config.ts exists yet.
+          cd frontend && E2E_BASE_URL=http://localhost:8080 pnpm exec playwright test e2e --pass-with-no-tests
+      - if: always()
+        run: docker compose down -v
+
+  claude-review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    if: github.event_name == 'pull_request'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: anthropics/claude-code-action@v1
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          prompt: "Review this PR against REVIEW.md. Post findings as review comments; be specific about security issues."

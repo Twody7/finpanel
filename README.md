@@ -1,2 +1,90 @@
 # finpanel
-A financial control panel to track monthly expenses, financial assets, monthly recurring payments and savings.
+
+## What it is
+
+A self-hosted household finance control panel. It automates the monthly ritual of pulling
+bank transactions, categorizing them, working out what's available to save or invest,
+tracking trades and net worth, and keeping utility costs in one place — for one household,
+running entirely on infrastructure you control.
+
+Backend: FastAPI + PostgreSQL 16. Frontend: React + TypeScript SPA served by nginx. The
+whole stack — database, API, background worker and web — runs from one `docker compose up`.
+
+## Quick start
+
+```bash
+cp .env.example .env
+# Generate the master key that encrypts secrets at rest (settings, TOTP secrets, etc.):
+openssl rand -base64 32
+# Paste the result into FINPANEL_MASTER_KEY in .env, then:
+docker compose up -d
+```
+
+Open `http://localhost:8080` and complete the first-run setup wizard **immediately** —
+until a household and user exist, `/setup/bootstrap` is open to anyone who can reach the
+server. If the instance is reachable before you're ready to finish setup, set
+`FINPANEL_BOOTSTRAP_TOKEN` in `.env` first and require it as part of bootstrapping.
+
+`FINPANEL_ENV` must stay `production` (the default) for any deployment reachable over the
+network; it relaxes only the HTTPS requirement, and only for local/dev use.
+
+## Reverse proxy and TLS
+
+finpanel doesn't terminate TLS itself — put a reverse proxy in front and point
+`FINPANEL_PUBLIC_URL` at its public `https://` address. With [Caddy](https://caddyserver.com),
+that's:
+
+```
+finpanel.example.com {
+    reverse_proxy localhost:8080
+}
+```
+
+Caddy obtains and renews the certificate automatically. Any proxy that forwards
+`X-Forwarded-Proto` works equally well.
+
+## Backups and the master key
+
+```bash
+make backup                    # writes backups/finpanel-<timestamp>.sql.enc
+make restore FILE=backups/finpanel-20260101-120000.sql.enc
+```
+
+A backup is a `pg_dump` encrypted with `openssl enc` using a key derived from
+`FINPANEL_MASTER_KEY`. **Losing the master key does not lose your data** — but it does mean
+you can no longer decrypt existing backups, and the running instance can no longer decrypt
+whatever it had encrypted at rest (stored secrets, TOTP seeds, etc.). Keep the master key
+backed up somewhere other than the database backups themselves.
+
+## Development
+
+```bash
+make dev                        # docker compose stack with hot reload for api + worker + db
+cd frontend && pnpm dev         # Vite dev server, proxies /api to the compose api on :8000
+make test                       # backend (pytest) + frontend (vitest)
+```
+
+See `CLAUDE.md` for architecture rules and conventions.
+
+## Roadmap
+
+finpanel is built as six sub-projects, each with its own spec and plan under
+`docs/superpowers/`:
+
+1. **Foundation** — scaffold, compose, auth, encrypted settings, wizard, admin shell, CI, security baseline.
+2. **Accounts & bank sync** — Enable Banking consents, sessions, accounts, balances, transactions, manual accounts.
+3. **Expenses triage** — categories, rule engine, triage UI, income/internal-transfer classification, recurring flag, charts, history import.
+4. **Monthly cycle & transfers** — cycle state machine, recurring-bill detection, available balance, allocation buckets, transfer checklist, month-close snapshots.
+5. **Investments & pricing** — trade ledger, price providers, FX, valuation, variation, holdings import.
+6. **Net worth dashboard & utilities** — manual assets/liabilities, home dashboard, utilities module, balances import.
+
+## Security
+
+This application handles bank data and is held to a high security bar. Every PR is checked
+against [`REVIEW.md`](REVIEW.md) before merge. If you find a security issue, please report
+it responsibly by email to `security@finpanel.example.com` (replace with your own instance's
+contact) rather than opening a public issue.
+
+## License
+
+MIT — see [`LICENSE`](LICENSE).

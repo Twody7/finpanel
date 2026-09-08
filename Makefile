@@ -18,8 +18,8 @@ e2e:
 	$(FRONTEND) exec playwright test
 
 lint:
-	$(BACKEND) ruff check . && $(BACKEND) ruff format --check .
-	$(FRONTEND) lint && $(FRONTEND) exec prettier --check src
+	cd backend && uv run ruff check . && uv run ruff format --check .
+	cd frontend && pnpm lint && pnpm exec prettier --check src
 
 typecheck:
 	$(BACKEND) mypy src
@@ -46,3 +46,4 @@ check-secrets:
 gen-client:
 	cd backend && FINPANEL_ENV=development FINPANEL_PUBLIC_URL=http://x FINPANEL_MASTER_KEY=$$(openssl rand -base64 32) DATABASE_URL=postgresql+asyncpg://x:y@localhost/z uv run python -c "import json,finpanel.main as m; print(json.dumps(m.create_app().openapi()))" > ../frontend/openapi.json
 	$(FRONTEND) exec openapi-typescript openapi.json -o src/shared/api/schema.d.ts
+	$(FRONTEND) exec prettier --write src/shared/api/schema.d.ts
