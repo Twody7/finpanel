@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+cleanup() {
+  docker compose down -v --remove-orphans >/dev/null 2>&1 || true
+}
+trap cleanup EXIT
+
+# Build a throwaway .env from .env.example, overriding the values smoke needs, without
+# relying on GNU-only `sed -i` semantics (macOS's BSD sed requires a suffix argument).
+master_key=$(openssl rand -base64 32)
+{
+  while IFS= read -r line; do
+    case "$line" in
+      FINPANEL_ENV=*) echo "FINPANEL_ENV=development" ;;
+      FINPANEL_PUBLIC_URL=*) echo "FINPANEL_PUBLIC_URL=http://localhost:${FINPANEL_HTTP_PORT:-8080}" ;;
+      FINPANEL_MASTER_KEY=*) echo "FINPANEL_MASTER_KEY=${master_key}" ;;
+      *) echo "$line" ;;
+    esac
+  done < .env.example
+} > .env
+
+docker compose up -d --build
+
+ready=0
+for _ in $(seq 1 60); do
+  if curl -fsS "http://localhost:${FINPANEL_HTTP_PORT:-8080}/api/v1/ready" >/dev/null 2>&1; then
+    ready=1
+    break
+  fi
+  sleep 2
+done
+
+if [ "$ready" -ne 1 ]; then
+  echo "smoke failed: api never became ready" >&2
+  docker compose logs api >&2 || true
+  exit 1
+fi
+
+curl -fsS -D - "http://localhost:${FINPANEL_HTTP_PORT:-8080}/api/v1/health" -o /dev/null \
+  | grep -i "content-security-policy" >/dev/null \
+  || { echo "smoke failed: missing CSP header" >&2; exit 1; }
+
+curl -fsS "http://localhost:${FINPANEL_HTTP_PORT:-8080}/api/v1/setup/status" \
+  | grep -q '"needs_bootstrap":true' \
+  || { echo "smoke failed: unexpected setup/status body" >&2; exit 1; }
+
+curl -fsS "http://localhost:${FINPANEL_HTTP_PORT:-8080}/" \
+  | grep -q '<div id="root">' \
+  || { echo "smoke failed: unexpected index.html body" >&2; exit 1; }
+
+echo "smoke ok"
