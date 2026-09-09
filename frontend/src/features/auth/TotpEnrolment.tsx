@@ -159,7 +159,9 @@ export function TotpEnrolment({ enabled }: Props) {
     const secret = new URL(otpauthUri).searchParams.get("secret") ?? "";
     return (
       <div className="flex flex-col gap-3">
-        <QRCodeSVG value={otpauthUri} />
+        {/* Quiet zone (4 modules) and a generous size: without them authenticator cameras
+            cannot lock onto the code against the dark card. */}
+        <QRCodeSVG value={otpauthUri} size={224} marginSize={4} />
         <p className="text-sm">
           {t("security.totp.manualSecret")}:{" "}
           <code data-testid="totp-secret">{secret}</code>

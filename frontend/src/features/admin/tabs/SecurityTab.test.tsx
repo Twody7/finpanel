@@ -76,6 +76,13 @@ test("lists sessions, revokes one, enrols TOTP and shows recovery codes", async 
   );
   await user.click(screen.getByRole("button", { name: /enable two-factor/i }));
   expect(await screen.findByText(/JBSWY3DPEHPK3PXP/)).toBeInTheDocument();
+  // Scannable QR: at least 192px and a 4-module quiet zone (the dark modules start at 4,4
+  // in the viewBox rather than hugging the edge), otherwise phone cameras cannot lock on.
+  const qr = document.querySelector('svg[role="img"]');
+  expect(qr).not.toBeNull();
+  expect(Number(qr!.getAttribute("width"))).toBeGreaterThanOrEqual(192);
+  const modules = qr!.querySelector('path[fill="#000000"]');
+  expect(modules!.getAttribute("d")!.startsWith("M4 4")).toBe(true);
   await user.type(screen.getByLabelText(/authentication code/i), "123456");
   await user.click(screen.getByRole("button", { name: /confirm/i }));
   expect(await screen.findByText("aaaa-bbbb-cccc")).toBeInTheDocument();
