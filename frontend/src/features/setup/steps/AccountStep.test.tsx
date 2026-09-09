@@ -32,11 +32,20 @@ test("client-side rules render under their own fields and block the request", as
 
   expect(fieldError(/^username/i)).toHaveTextContent(/at least 3 characters/i);
   expect(fieldError(/^password/i)).toHaveTextContent(/at least 12 characters/i);
+
+  // Long enough but missing an uppercase letter: the specific rule is named.
+  await user.clear(screen.getByLabelText(/^password/i));
+  await user.type(
+    screen.getByLabelText(/^password/i),
+    "correct-horse-battery-2026",
+  );
+  await user.click(screen.getByRole("button", { name: /set password/i }));
+  expect(fieldError(/^password/i)).toHaveTextContent(/uppercase letter/i);
   expect(fieldError(/confirm password/i)).toHaveTextContent(/do not match/i);
   expect(called).toBe(false);
 });
 
-test("username is lowercased as you type and invalid characters are reported", async () => {
+test("username keeps its case and invalid characters are reported", async () => {
   render(
     <TestProviders>
       <AccountStep onDone={() => {}} />
@@ -45,15 +54,15 @@ test("username is lowercased as you type and invalid characters are reported", a
   const user = userEvent.setup();
   const username = screen.getByLabelText(/^username/i);
   await user.type(username, "Dave Smith");
-  expect(username).toHaveValue("dave smith");
+  expect(username).toHaveValue("Dave Smith");
   // Fill the other fields validly so only the username rule can fail.
   await user.type(
     screen.getByLabelText(/^password/i),
-    "correct-horse-battery-staple",
+    "Correct-horse-battery-2026",
   );
   await user.type(
     screen.getByLabelText(/confirm password/i),
-    "correct-horse-battery-staple",
+    "Correct-horse-battery-2026",
   );
   await user.click(screen.getByRole("button", { name: /set password/i }));
   expect(fieldError(/^username/i)).toHaveTextContent(/letters, digits/i);
@@ -85,11 +94,11 @@ test("server-side field errors are placed under the matching field", async () =>
   await user.type(screen.getByLabelText(/^username/i), "valid.name");
   await user.type(
     screen.getByLabelText(/^password/i),
-    "correct-horse-battery-staple",
+    "Correct-horse-battery-2026",
   );
   await user.type(
     screen.getByLabelText(/confirm password/i),
-    "correct-horse-battery-staple",
+    "Correct-horse-battery-2026",
   );
   await user.click(screen.getByRole("button", { name: /set password/i }));
 

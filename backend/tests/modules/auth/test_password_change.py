@@ -43,7 +43,7 @@ async def test_change_password_rejects_wrong_current_and_weak_new(
     assert r.status_code == 400
     r = await logged_in.post(
         "/api/v1/auth/password",
-        json={"current_password": "Pa55word!x", "new_password": "short"},
+        json={"current_password": "Pa55word!x", "new_password": "alllowercaseandlong1"},
         headers={"X-CSRF-Token": csrf},
     )
     assert r.status_code == 422

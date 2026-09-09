@@ -61,11 +61,11 @@ test("fresh instance starts at Account, bootstrap then moves to Household; skipp
   await user.type(screen.getByLabelText(/^username/i), "dave");
   await user.type(
     screen.getByLabelText(/^password/i),
-    "correct-horse-battery-staple",
+    "Correct-horse-battery-2026",
   );
   await user.type(
     screen.getByLabelText(/confirm password/i),
-    "correct-horse-battery-staple",
+    "Correct-horse-battery-2026",
   );
   await user.click(screen.getByRole("button", { name: /set password/i }));
   await user.click(await screen.findByRole("button", { name: /^continue$/i }));

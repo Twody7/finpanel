@@ -4,11 +4,13 @@ import uuid
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
+
+from finpanel.modules.auth.passwords import PASSWORD_MAX_LENGTH, check_password_complexity
 
 
 class LoginRequest(BaseModel):
-    username: str = Field(min_length=3, max_length=64, pattern=r"^[a-z0-9._-]+$")
+    username: str = Field(min_length=3, max_length=64, pattern=r"^[A-Za-z0-9._-]+$")
     password: str = Field(min_length=1, max_length=1024)
 
 
@@ -55,4 +57,9 @@ class PasswordOnly(BaseModel):
 
 class ChangePassword(BaseModel):
     current_password: str = Field(min_length=1, max_length=1024)
-    new_password: str = Field(min_length=12, max_length=1024)
+    new_password: str = Field(min_length=1, max_length=PASSWORD_MAX_LENGTH)
+
+    @field_validator("new_password")
+    @classmethod
+    def _complexity(cls, v: str) -> str:
+        return check_password_complexity(v)

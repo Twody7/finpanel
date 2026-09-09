@@ -166,3 +166,22 @@ async def test_junk_x_forwarded_for_does_not_crash_login(
     # address (httpx's ASGITransport default) - never the spoofed "hello" value, which would
     # otherwise 500 the request against the INET column.
     assert str(row.ip) == "127.0.0.1"
+
+
+async def test_login_username_is_case_insensitive(client: httpx.AsyncClient, user: User) -> None:
+    r = await client.post(
+        "/api/v1/auth/login", json={"username": user.username.upper(), "password": "Pa55word!x"}
+    )
+    assert r.status_code == 200 and r.json() == {"status": "ok"}
+    me = await client.get("/api/v1/auth/session")
+    assert me.json()["user"]["username"] == user.username  # stored case is preserved
+
+
+async def test_usernames_that_differ_only_by_case_collide(app: FastAPI, user: User) -> None:
+    from sqlalchemy.exc import IntegrityError
+
+    from finpanel.modules.auth.service import create_user
+
+    async with app.state.session_factory() as s:
+        with pytest.raises(IntegrityError):
+            await create_user(s, user.household_id, user.username.upper(), "Pa55word!x-long")

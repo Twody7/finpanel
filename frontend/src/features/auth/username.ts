@@ -1,10 +1,7 @@
-/** Mirrors the backend rule: 3–64 chars of lowercase letters, digits, dot, underscore, hyphen. */
+/** Mirrors the backend rule: 3–64 chars of letters (any case), digits, dot, underscore, hyphen. */
 export const USERNAME_MIN = 3;
 export const USERNAME_MAX = 64;
-const USERNAME_RE = /^[a-z0-9._-]+$/;
-
-/** Normalise as the user types so what they see is what the server stores. */
-export const normaliseUsername = (raw: string) => raw.toLowerCase();
+const USERNAME_RE = /^[A-Za-z0-9._-]+$/;
 
 export type UsernameProblem = "tooShort" | "tooLong" | "chars" | null;
 

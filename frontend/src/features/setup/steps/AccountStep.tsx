@@ -8,7 +8,8 @@ import { Button } from "@/shared/ui/Button";
 import { isApiError, splitFieldErrors } from "@/shared/api/errors";
 import { useBootstrap } from "@/features/household/useHousehold";
 import { TotpEnrolment } from "@/features/auth/TotpEnrolment";
-import { normaliseUsername, usernameProblem } from "@/features/auth/username";
+import { usernameProblem } from "@/features/auth/username";
+import { passwordProblem, passwordProblemKey } from "@/features/auth/password";
 
 // Built once at module scope: loading the dictionaries and constructing the matcher is
 // relatively expensive, and the options never change between renders.
@@ -22,7 +23,6 @@ const zxcvbn = new ZxcvbnFactory({
 });
 
 const MIN_SCORE = 3;
-const MIN_PASSWORD_LENGTH = 12;
 const FIELDS = ["username", "password", "bootstrap_token"] as const;
 type Field = (typeof FIELDS)[number] | "confirm";
 type FieldErrors = Partial<Record<Field, string>>;
@@ -56,8 +56,8 @@ export function AccountStep({ onDone }: Props) {
       errors.username = t("setup.account.usernameTooLong");
     else if (problem === "chars")
       errors.username = t("setup.account.usernameChars");
-    if (password.length < MIN_PASSWORD_LENGTH)
-      errors.password = t("setup.account.tooShort");
+    const pw = passwordProblem(password);
+    if (pw) errors.password = t(passwordProblemKey[pw]);
     else if (score < MIN_SCORE) errors.password = t("setup.account.tooWeak");
     if (confirm !== password) errors.confirm = t("setup.account.mismatch");
     return errors;
@@ -119,7 +119,7 @@ export function AccountStep({ onDone }: Props) {
         type="text"
         autoComplete="username"
         value={username}
-        onChange={(e) => setUsername(normaliseUsername(e.target.value))}
+        onChange={(e) => setUsername(e.target.value)}
         required
         error={fieldErrors.username}
       />

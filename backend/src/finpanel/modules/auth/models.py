@@ -3,7 +3,7 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Integer, LargeBinary, String, Text
+from sqlalchemy import DateTime, ForeignKey, Index, Integer, LargeBinary, String, Text, func
 from sqlalchemy.dialects.postgresql import ARRAY, INET
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -13,7 +13,7 @@ from finpanel.core.db import Base, TimestampMixin, UUIDPrimaryKeyMixin
 class User(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "user"
     household_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("household.id"), nullable=False)
-    username: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    username: Mapped[str] = mapped_column(String(64), nullable=False)
     password_hash: Mapped[str] = mapped_column(Text, nullable=False)
     totp_secret_encrypted: Mapped[bytes | None] = mapped_column(LargeBinary)
     totp_enabled: Mapped[bool] = mapped_column(nullable=False, default=False)
@@ -24,6 +24,10 @@ class User(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     failed_login_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+# Usernames keep the case they were typed with, but "Dave" and "dave" are the same account.
+Index("user_username_lower_uq", func.lower(User.username), unique=True)
 
 
 class Session(UUIDPrimaryKeyMixin, TimestampMixin, Base):

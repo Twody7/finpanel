@@ -7,6 +7,7 @@ import { Input } from "@/shared/ui/Input";
 import { Button } from "@/shared/ui/Button";
 import { Badge } from "@/shared/ui/Badge";
 import { Table } from "@/shared/ui/Table";
+import { passwordProblem, passwordProblemKey } from "@/features/auth/password";
 import { errorMessage } from "@/shared/api/errorMessage";
 import { useToast } from "@/shared/ui/Toast";
 import { useSession } from "@/features/auth/useSession";
@@ -45,14 +46,24 @@ function ChangePasswordForm() {
   const [confirm, setConfirm] = useState("");
   const [error, setError] = useState<string | null>(null);
 
+  const [newError, setNewError] = useState<string | null>(null);
+  const [confirmError, setConfirmError] = useState<string | null>(null);
   const score = useMemo(() => (next ? zxcvbn.check(next).score : 0), [next]);
-  const tooWeak = next.length > 0 && score < MIN_SCORE;
-  const mismatch = confirm.length > 0 && confirm !== next;
 
   async function submit(e: FormEvent) {
     e.preventDefault();
     setError(null);
-    if (tooWeak || mismatch) return;
+    // Same rules as the first-run step, reported under the field they concern.
+    const problem = passwordProblem(next);
+    const nextErr = problem
+      ? t(passwordProblemKey[problem])
+      : score < MIN_SCORE
+        ? t("setup.account.tooWeak")
+        : null;
+    const confirmErr = confirm !== next ? t("setup.account.mismatch") : null;
+    setNewError(nextErr);
+    setConfirmError(confirmErr);
+    if (nextErr || confirmErr) return;
     try {
       await changePassword.mutateAsync({
         current_password: current,
@@ -85,7 +96,7 @@ function ChangePasswordForm() {
         value={next}
         onChange={(e) => setNext(e.target.value)}
         required
-        error={tooWeak ? t("setup.account.tooWeak") : undefined}
+        error={newError ?? undefined}
       />
       <Input
         label={t("security.password.confirm")}
@@ -94,7 +105,7 @@ function ChangePasswordForm() {
         value={confirm}
         onChange={(e) => setConfirm(e.target.value)}
         required
-        error={mismatch ? t("setup.account.mismatch") : undefined}
+        error={confirmError ?? undefined}
       />
       {error && (
         <p role="alert" className="text-sm text-negative">

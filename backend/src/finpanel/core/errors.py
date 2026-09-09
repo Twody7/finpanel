@@ -59,6 +59,11 @@ def _field_name(loc: Sequence[object]) -> str:
     return ".".join(parts) or "request"
 
 
+def _message(msg: str) -> str:
+    # pydantic prefixes custom validator failures with "Value error, "; users don't need it.
+    return msg.removeprefix("Value error, ")
+
+
 def problem(
     status: int,
     type_: str,
@@ -105,7 +110,10 @@ def install_error_handlers(app: FastAPI) -> None:
         # RFC 9457 extension member: one entry per offending field so clients can place
         # messages next to the right input. The pydantic location prefix ("body", "query")
         # means nothing to users, so it is dropped from both the field name and the summary.
-        errors = [{"field": _field_name(e["loc"]), "message": str(e["msg"])} for e in exc.errors()]
+        errors = [
+            {"field": _field_name(e["loc"]), "message": _message(str(e["msg"]))}
+            for e in exc.errors()
+        ]
         detail = "; ".join(f"{e['field']}: {e['message']}" for e in errors)
         return problem(
             422, "validation-error", "Invalid request", detail, request, extra={"errors": errors}

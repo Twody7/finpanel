@@ -8,7 +8,7 @@ from datetime import UTC, datetime, timedelta
 
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finpanel.core import crypto
@@ -76,7 +76,9 @@ LoginOutcome = SessionCreated | TotpRequired | LoginFailed
 
 async def get_user_by_username(session: AsyncSession, username: str) -> User | None:
     return (
-        await session.execute(select(User).where(User.username == username.strip().lower()))
+        await session.execute(
+            select(User).where(func.lower(User.username) == username.strip().lower())
+        )
     ).scalar_one_or_none()
 
 
@@ -85,7 +87,7 @@ async def create_user(
 ) -> User:
     user = User(
         household_id=household_id,
-        username=username.strip().lower(),
+        username=username.strip(),
         password_hash=hash_password(password),
     )
     session.add(user)

@@ -2,7 +2,7 @@ import { test, expect } from "@playwright/test";
 import { TOTP } from "otpauth";
 
 const username = "e2e";
-const password = "correct-horse-battery-staple-2026";
+const password = "Correct-horse-battery-2026";
 
 test("fresh instance: bootstrap -> wizard -> TOTP -> login -> admin", async ({
   page,

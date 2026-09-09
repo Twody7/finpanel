@@ -53,8 +53,7 @@ async def test_bootstrap_creates_household_user_and_session(
 
 
 async def test_bootstrap_normalises_username(app: FastAPI, household: Household) -> None:
-    """The service layer normalises the username defensively, independent of the strict
-    schema pattern enforced at the API boundary."""
+    """The service layer trims the username but keeps its case; uniqueness is case-insensitive."""
     async with app.state.session_factory() as s:
         await household_service.bootstrap(
             s,
@@ -71,7 +70,7 @@ async def test_bootstrap_normalises_username(app: FastAPI, household: Household)
         from sqlalchemy import text as _text
 
         stored = (await s.execute(select(User))).scalar_one()
-        assert stored.username == "dave"
+        assert stored.username == "Dave"
         await s.execute(
             _text(
                 'truncate audit_log, session, pre_auth, setting, category, "user", '
@@ -204,3 +203,15 @@ async def test_bootstrap_token_required_when_configured(
                     )
                 )
                 await s.commit()
+
+
+async def test_bootstrap_rejects_weak_password_with_field_error(client: httpx.AsyncClient) -> None:
+    r = await client.post(
+        "/api/v1/setup/bootstrap",
+        json={"username": "Dave", "password": "correcthorsebatterystaple"},
+    )
+    assert r.status_code == 422
+    errors = {e["field"]: e["message"] for e in r.json()["errors"]}
+    assert set(errors) == {"password"}
+    assert errors["password"].startswith("Use at least 12 characters, including")
+    assert "Value error" not in r.text
