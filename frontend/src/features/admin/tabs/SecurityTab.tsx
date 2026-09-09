@@ -46,23 +46,26 @@ function ChangePasswordForm() {
   const [confirm, setConfirm] = useState("");
   const [error, setError] = useState<string | null>(null);
 
-  const [newError, setNewError] = useState<string | null>(null);
-  const [confirmError, setConfirmError] = useState<string | null>(null);
+  const [touched, setTouched] = useState({ next: false, confirm: false });
+  const [submitted, setSubmitted] = useState(false);
   const score = useMemo(() => (next ? zxcvbn.check(next).score : 0), [next]);
+
+  // Same rules as the first-run step, reported under the field they concern, shown as soon
+  // as the field is left or the form is submitted.
+  const problem = passwordProblem(next);
+  const nextErr = problem
+    ? t(passwordProblemKey[problem])
+    : score < MIN_SCORE
+      ? t("setup.account.tooWeak")
+      : null;
+  const confirmErr = confirm !== next ? t("setup.account.mismatch") : null;
+  const newError = touched.next || submitted ? nextErr : null;
+  const confirmError = touched.confirm || submitted ? confirmErr : null;
 
   async function submit(e: FormEvent) {
     e.preventDefault();
     setError(null);
-    // Same rules as the first-run step, reported under the field they concern.
-    const problem = passwordProblem(next);
-    const nextErr = problem
-      ? t(passwordProblemKey[problem])
-      : score < MIN_SCORE
-        ? t("setup.account.tooWeak")
-        : null;
-    const confirmErr = confirm !== next ? t("setup.account.mismatch") : null;
-    setNewError(nextErr);
-    setConfirmError(confirmErr);
+    setSubmitted(true);
     if (nextErr || confirmErr) return;
     try {
       await changePassword.mutateAsync({
@@ -73,6 +76,8 @@ function ChangePasswordForm() {
       setCurrent("");
       setNext("");
       setConfirm("");
+      setTouched({ next: false, confirm: false });
+      setSubmitted(false);
     } catch (err) {
       setError(errorMessage(err, t));
     }
@@ -95,6 +100,7 @@ function ChangePasswordForm() {
         autoComplete="new-password"
         value={next}
         onChange={(e) => setNext(e.target.value)}
+        onBlur={() => setTouched((p) => ({ ...p, next: true }))}
         required
         error={newError ?? undefined}
       />
@@ -104,6 +110,7 @@ function ChangePasswordForm() {
         autoComplete="new-password"
         value={confirm}
         onChange={(e) => setConfirm(e.target.value)}
+        onBlur={() => setTouched((p) => ({ ...p, confirm: true }))}
         required
         error={confirmError ?? undefined}
       />

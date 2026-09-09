@@ -127,3 +127,34 @@ test("Timeouts card shows the idle minutes setting and saves an edit as a number
   await user.click(timeouts.getByRole("button", { name: /^save$/i }));
   await vi.waitFor(() => expect(putBody).toEqual({ value: 45 }));
 });
+
+test("change-password form reports the password rule when the field is left", async () => {
+  server.use(
+    http.get("/api/v1/auth/session", () =>
+      HttpResponse.json({
+        user: {
+          id: "1",
+          username: "dave",
+          totp_enabled: false,
+          setup_completed: true,
+        },
+        csrf_token: "t",
+      }),
+    ),
+    http.get("/api/v1/auth/sessions", () => HttpResponse.json([])),
+  );
+  render(
+    <TestProviders>
+      <SecurityTab />
+    </TestProviders>,
+  );
+  const user = userEvent.setup();
+  const next = await screen.findByLabelText(/^new password/i);
+  await user.type(next, "nouppercase-2026");
+  await user.tab();
+  const described = next.getAttribute("aria-describedby");
+  expect(described).not.toBeNull();
+  expect(document.getElementById(described!)).toHaveTextContent(
+    /uppercase letter/i,
+  );
+});

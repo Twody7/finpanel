@@ -111,3 +111,23 @@ test("server-side field errors are placed under the matching field", async () =>
     within(document.body).queryByText(/body\.username/),
   ).not.toBeInTheDocument();
 });
+
+test("rules are checked as soon as a field is left, before any submit", async () => {
+  render(
+    <TestProviders>
+      <AccountStep onDone={() => {}} />
+    </TestProviders>,
+  );
+  const user = userEvent.setup();
+  await user.type(screen.getByLabelText(/^username/i), "2D");
+  await user.tab(); // leave the username field
+  expect(fieldError(/^username/i)).toHaveTextContent(/at least 3 characters/i);
+
+  await user.type(screen.getByLabelText(/^password/i), "Correct-horse-battery");
+  await user.tab(); // leave the password field
+  expect(fieldError(/^password/i)).toHaveTextContent(/digit/i);
+
+  // Fixing the value clears the message live once the field has been touched.
+  await user.type(screen.getByLabelText(/^username/i), "ave");
+  expect(fieldError(/^username/i)).toBeNull();
+});

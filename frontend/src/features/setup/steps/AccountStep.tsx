@@ -38,7 +38,9 @@ export function AccountStep({ onDone }: Props) {
   const [bootstrapToken, setBootstrapToken] = useState("");
   const [needsToken, setNeedsToken] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
+  const [serverErrors, setServerErrors] = useState<FieldErrors>({});
+  const [touched, setTouched] = useState<Partial<Record<Field, boolean>>>({});
+  const [submitted, setSubmitted] = useState(false);
   const [bootstrapped, setBootstrapped] = useState(false);
 
   const score = useMemo(
@@ -63,11 +65,27 @@ export function AccountStep({ onDone }: Props) {
     return errors;
   }
 
+  // Validation runs on every render from the current values; a message is shown as soon as
+  // its field has been left (blur) or the form was submitted. A server-side message for the
+  // field takes precedence until the value changes.
+  const clientErrors = validate();
+  const shownError = (field: Field): string | undefined =>
+    serverErrors[field] ??
+    (touched[field] || submitted ? clientErrors[field] : undefined);
+  const touch = (field: Field) => () =>
+    setTouched((prev) => ({ ...prev, [field]: true }));
+  const edit =
+    (field: Field, set: (v: string) => void) =>
+    (e: { target: { value: string } }) => {
+      set(e.target.value);
+      if (serverErrors[field])
+        setServerErrors((prev) => ({ ...prev, [field]: undefined }));
+    };
+
   async function submit(e: FormEvent) {
     e.preventDefault();
     setError(null);
-    const clientErrors = validate();
-    setFieldErrors(clientErrors);
+    setSubmitted(true);
     if (Object.keys(clientErrors).length > 0) return;
     try {
       await bootstrap.mutateAsync({
@@ -84,7 +102,7 @@ export function AccountStep({ onDone }: Props) {
       }
       // Server-side validation lands under the matching field; anything else shows once below.
       const { fields, rest } = splitFieldErrors(err, FIELDS);
-      setFieldErrors(fields);
+      setServerErrors(fields);
       if (rest.length > 0) setError(rest.map((r) => r.message).join(" "));
       else if (Object.keys(fields).length === 0)
         setError(isApiError(err) ? err.detail || err.title : t("common.error"));
@@ -119,9 +137,10 @@ export function AccountStep({ onDone }: Props) {
         type="text"
         autoComplete="username"
         value={username}
-        onChange={(e) => setUsername(e.target.value)}
+        onChange={edit("username", setUsername)}
+        onBlur={touch("username")}
         required
-        error={fieldErrors.username}
+        error={shownError("username")}
       />
       <div className="flex flex-col gap-1">
         <Input
@@ -129,9 +148,10 @@ export function AccountStep({ onDone }: Props) {
           type="password"
           autoComplete="new-password"
           value={password}
-          onChange={(e) => setPassword(e.target.value)}
+          onChange={edit("password", setPassword)}
+          onBlur={touch("password")}
           required
-          error={fieldErrors.password}
+          error={shownError("password")}
         />
         <div
           aria-hidden="true"
@@ -157,17 +177,19 @@ export function AccountStep({ onDone }: Props) {
         type="password"
         autoComplete="new-password"
         value={confirm}
-        onChange={(e) => setConfirm(e.target.value)}
+        onChange={edit("confirm", setConfirm)}
+        onBlur={touch("confirm")}
         required
-        error={fieldErrors.confirm}
+        error={shownError("confirm")}
       />
       {needsToken && (
         <Input
           label={t("setup.account.bootstrapToken")}
           value={bootstrapToken}
-          onChange={(e) => setBootstrapToken(e.target.value)}
+          onChange={edit("bootstrap_token", setBootstrapToken)}
+          onBlur={touch("bootstrap_token")}
           required
-          error={fieldErrors.bootstrap_token}
+          error={shownError("bootstrap_token")}
         />
       )}
       {error && (
