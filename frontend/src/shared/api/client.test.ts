@@ -54,3 +54,26 @@ test("non-2xx with no type falls back to 'error'", async () => {
     type: "error",
   });
 });
+
+test("field-level errors from a 422 are exposed on ApiError", async () => {
+  server.use(
+    http.post("/api/v1/auth/login", () =>
+      HttpResponse.json(
+        {
+          type: "https://finpanel.dev/problems/validation-error",
+          title: "Invalid request",
+          status: 422,
+          detail: "username: too short",
+          errors: [{ field: "username", message: "too short" }],
+        },
+        { status: 422 },
+      ),
+    ),
+  );
+  await expect(
+    api.POST("/auth/login", { body: { username: "ab", password: "x" } }),
+  ).rejects.toMatchObject<Partial<ApiError>>({
+    status: 422,
+    errors: [{ field: "username", message: "too short" }],
+  });
+});

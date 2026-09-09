@@ -17,7 +17,12 @@ const csrfAndErrors: Middleware = {
   },
   async onResponse({ response }) {
     if (response.ok) return response;
-    let body: { type?: string; title?: string; detail?: string } = {};
+    let body: {
+      type?: string;
+      title?: string;
+      detail?: string;
+      errors?: { field: string; message: string }[];
+    } = {};
     try {
       body = await response.clone().json();
     } catch {
@@ -28,6 +33,7 @@ const csrfAndErrors: Middleware = {
       (body.type ?? "").split("/").pop() || "error",
       body.title ?? response.statusText,
       body.detail ?? "",
+      Array.isArray(body.errors) ? body.errors : [],
     );
   },
 };

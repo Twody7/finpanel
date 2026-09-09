@@ -5,9 +5,10 @@ import * as zxcvbnCommonPackage from "@zxcvbn-ts/language-common";
 import * as zxcvbnEnPackage from "@zxcvbn-ts/language-en";
 import { Input } from "@/shared/ui/Input";
 import { Button } from "@/shared/ui/Button";
-import { isApiError } from "@/shared/api/errors";
+import { isApiError, splitFieldErrors } from "@/shared/api/errors";
 import { useBootstrap } from "@/features/household/useHousehold";
 import { TotpEnrolment } from "@/features/auth/TotpEnrolment";
+import { normaliseUsername, usernameProblem } from "@/features/auth/username";
 
 // Built once at module scope: loading the dictionaries and constructing the matcher is
 // relatively expensive, and the options never change between renders.
@@ -21,6 +22,10 @@ const zxcvbn = new ZxcvbnFactory({
 });
 
 const MIN_SCORE = 3;
+const MIN_PASSWORD_LENGTH = 12;
+const FIELDS = ["username", "password", "bootstrap_token"] as const;
+type Field = (typeof FIELDS)[number] | "confirm";
+type FieldErrors = Partial<Record<Field, string>>;
 
 type Props = { onDone: () => void };
 
@@ -33,22 +38,40 @@ export function AccountStep({ onDone }: Props) {
   const [bootstrapToken, setBootstrapToken] = useState("");
   const [needsToken, setNeedsToken] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [bootstrapped, setBootstrapped] = useState(false);
 
   const score = useMemo(
     () => (password ? zxcvbn.check(password).score : 0),
     [password],
   );
-  const tooWeak = password.length > 0 && score < MIN_SCORE;
-  const mismatch = confirm.length > 0 && confirm !== password;
+
+  /** Client-side rules, mirrored from the API, so obvious mistakes never leave the browser. */
+  function validate(): FieldErrors {
+    const errors: FieldErrors = {};
+    const problem = usernameProblem(username);
+    if (problem === "tooShort")
+      errors.username = t("setup.account.usernameTooShort");
+    else if (problem === "tooLong")
+      errors.username = t("setup.account.usernameTooLong");
+    else if (problem === "chars")
+      errors.username = t("setup.account.usernameChars");
+    if (password.length < MIN_PASSWORD_LENGTH)
+      errors.password = t("setup.account.tooShort");
+    else if (score < MIN_SCORE) errors.password = t("setup.account.tooWeak");
+    if (confirm !== password) errors.confirm = t("setup.account.mismatch");
+    return errors;
+  }
 
   async function submit(e: FormEvent) {
     e.preventDefault();
     setError(null);
-    if (tooWeak || mismatch) return;
+    const clientErrors = validate();
+    setFieldErrors(clientErrors);
+    if (Object.keys(clientErrors).length > 0) return;
     try {
       await bootstrap.mutateAsync({
-        username,
+        username: username.trim(),
         password,
         ...(needsToken ? { bootstrap_token: bootstrapToken } : {}),
       });
@@ -57,9 +80,14 @@ export function AccountStep({ onDone }: Props) {
       if (isApiError(err) && err.status === 403 && err.type === "forbidden") {
         setNeedsToken(true);
         setError(t("setup.account.tokenRequired"));
-      } else {
-        setError(isApiError(err) ? err.detail || err.title : t("common.error"));
+        return;
       }
+      // Server-side validation lands under the matching field; anything else shows once below.
+      const { fields, rest } = splitFieldErrors(err, FIELDS);
+      setFieldErrors(fields);
+      if (rest.length > 0) setError(rest.map((r) => r.message).join(" "));
+      else if (Object.keys(fields).length === 0)
+        setError(isApiError(err) ? err.detail || err.title : t("common.error"));
     }
   }
 
@@ -91,8 +119,9 @@ export function AccountStep({ onDone }: Props) {
         type="text"
         autoComplete="username"
         value={username}
-        onChange={(e) => setUsername(e.target.value)}
+        onChange={(e) => setUsername(normaliseUsername(e.target.value))}
         required
+        error={fieldErrors.username}
       />
       <div className="flex flex-col gap-1">
         <Input
@@ -102,7 +131,7 @@ export function AccountStep({ onDone }: Props) {
           value={password}
           onChange={(e) => setPassword(e.target.value)}
           required
-          error={tooWeak ? t("setup.account.tooWeak") : undefined}
+          error={fieldErrors.password}
         />
         <div
           aria-hidden="true"
@@ -130,7 +159,7 @@ export function AccountStep({ onDone }: Props) {
         value={confirm}
         onChange={(e) => setConfirm(e.target.value)}
         required
-        error={mismatch ? t("setup.account.mismatch") : undefined}
+        error={fieldErrors.confirm}
       />
       {needsToken && (
         <Input
@@ -138,6 +167,7 @@ export function AccountStep({ onDone }: Props) {
           value={bootstrapToken}
           onChange={(e) => setBootstrapToken(e.target.value)}
           required
+          error={fieldErrors.bootstrap_token}
         />
       )}
       {error && (

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
+from typing import Any
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -48,6 +49,16 @@ class RateLimited(AppError):
         super().__init__("Slow down", headers={"Retry-After": str(retry_after)})
 
 
+_LOCATION_PREFIXES = {"body", "query", "path", "header", "cookie"}
+
+
+def _field_name(loc: Sequence[object]) -> str:
+    parts = [str(p) for p in loc]
+    if parts and parts[0] in _LOCATION_PREFIXES:
+        parts = parts[1:]
+    return ".".join(parts) or "request"
+
+
 def problem(
     status: int,
     type_: str,
@@ -55,8 +66,9 @@ def problem(
     detail: str,
     request: Request,
     headers: Mapping[str, str] | None = None,
+    extra: Mapping[str, Any] | None = None,
 ) -> JSONResponse:
-    body = {
+    body: dict[str, Any] = {
         "type": f"{TYPE_BASE}/{type_}",
         "title": title,
         "status": status,
@@ -64,6 +76,8 @@ def problem(
         "instance": str(request.url.path),
         "request_id": getattr(request.state, "request_id", None),
     }
+    if extra:
+        body.update(extra)
     return JSONResponse(
         body, status_code=status, media_type="application/problem+json", headers=headers
     )
@@ -88,7 +102,11 @@ def install_error_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(RequestValidationError)
     async def _validation(request: Request, exc: RequestValidationError) -> JSONResponse:
-        detail = "; ".join(
-            f"{'.'.join(str(p) for p in e['loc'])}: {e['msg']}" for e in exc.errors()
+        # RFC 9457 extension member: one entry per offending field so clients can place
+        # messages next to the right input. The pydantic location prefix ("body", "query")
+        # means nothing to users, so it is dropped from both the field name and the summary.
+        errors = [{"field": _field_name(e["loc"]), "message": str(e["msg"])} for e in exc.errors()]
+        detail = "; ".join(f"{e['field']}: {e['message']}" for e in errors)
+        return problem(
+            422, "validation-error", "Invalid request", detail, request, extra={"errors": errors}
         )
-        return problem(422, "validation-error", "Invalid request", detail, request)

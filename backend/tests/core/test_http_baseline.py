@@ -89,3 +89,17 @@ async def test_500_carries_security_headers_and_hides_detail(
     assert "camera=()" in r.headers["permissions-policy"]
     assert len(r.headers["x-request-id"]) >= 16
     assert "secret-detail" not in r.text
+
+
+async def test_422_carries_field_level_errors(client: httpx.AsyncClient) -> None:
+    r = await client.post("/api/v1/auth/login", json={"username": "ab", "password": ""})
+    assert r.status_code == 422
+    body = r.json()
+    assert body["type"].endswith("/validation-error")
+    fields = {e["field"]: e["message"] for e in body["errors"]}
+    assert set(fields) == {"username", "password"}
+    assert "3 characters" in fields["username"]
+    assert "1 character" in fields["password"]
+    # Human-readable summary without pydantic's "body." location prefix.
+    assert "body." not in body["detail"]
+    assert body["detail"].startswith("username: ")
