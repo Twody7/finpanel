@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/shared/ui/Button";
 import { Input } from "@/shared/ui/Input";
+import { PasswordInput } from "@/shared/ui/PasswordInput";
 import { isApiError } from "@/shared/api/errors";
 import { useLogin, useTotpLogin } from "./useSession";
 import { useNavigateFn } from "@/app/navigate";
@@ -49,9 +50,8 @@ export function LoginPage() {
               onChange={(e) => setUsername(e.target.value)}
               required
             />
-            <Input
+            <PasswordInput
               label={t("login.password")}
-              type="password"
               autoComplete="current-password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}

@@ -216,6 +216,8 @@
     "pageInfo": "{{from}}–{{to}} of {{total}}"
   },
   "common": {
+    "showPassword": "Show password",
+    "hidePassword": "Hide password",
     "save": "Save",
     "cancel": "Cancel",
     "continue": "Save & continue",

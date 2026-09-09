@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { QRCodeSVG } from "qrcode.react";
 import { Button } from "@/shared/ui/Button";
 import { Input } from "@/shared/ui/Input";
+import { PasswordInput } from "@/shared/ui/PasswordInput";
 import { errorMessage } from "@/shared/api/errorMessage";
 import { useTotpConfirm, useTotpDisable, useTotpEnrol } from "./useSecurity";
 
@@ -120,9 +121,8 @@ export function TotpEnrolment({ enabled }: Props) {
           </Button>
         ) : (
           <div className="flex flex-col gap-2">
-            <Input
+            <PasswordInput
               label={t("security.totp.password")}
-              type="password"
               autoComplete="current-password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}

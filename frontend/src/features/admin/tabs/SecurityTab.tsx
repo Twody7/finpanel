@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { ZxcvbnFactory } from "@zxcvbn-ts/core";
 import * as zxcvbnCommonPackage from "@zxcvbn-ts/language-common";
 import * as zxcvbnEnPackage from "@zxcvbn-ts/language-en";
-import { Input } from "@/shared/ui/Input";
+import { PasswordInput } from "@/shared/ui/PasswordInput";
 import { Button } from "@/shared/ui/Button";
 import { Badge } from "@/shared/ui/Badge";
 import { Table } from "@/shared/ui/Table";
@@ -86,17 +86,15 @@ function ChangePasswordForm() {
   return (
     <form onSubmit={submit} className="flex flex-col gap-3">
       <h3 className="text-sm font-semibold">{t("security.password.title")}</h3>
-      <Input
+      <PasswordInput
         label={t("security.password.current")}
-        type="password"
         autoComplete="current-password"
         value={current}
         onChange={(e) => setCurrent(e.target.value)}
         required
       />
-      <Input
+      <PasswordInput
         label={t("security.password.new")}
-        type="password"
         autoComplete="new-password"
         value={next}
         onChange={(e) => setNext(e.target.value)}
@@ -104,9 +102,8 @@ function ChangePasswordForm() {
         required
         error={newError ?? undefined}
       />
-      <Input
+      <PasswordInput
         label={t("security.password.confirm")}
-        type="password"
         autoComplete="new-password"
         value={confirm}
         onChange={(e) => setConfirm(e.target.value)}

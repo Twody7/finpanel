@@ -20,13 +20,13 @@ test("shows error on bad credentials and TOTP step when required", async () => {
   );
   const user = userEvent.setup();
   await user.type(screen.getByLabelText(/username/i), "dave");
-  await user.type(screen.getByLabelText(/password/i), "bad");
+  await user.type(screen.getByLabelText(/^password/i), "bad");
   await user.click(screen.getByRole("button", { name: /sign in/i }));
   expect(
     await screen.findByText(/invalid username or password/i),
   ).toBeInTheDocument();
-  await user.clear(screen.getByLabelText(/password/i));
-  await user.type(screen.getByLabelText(/password/i), "good");
+  await user.clear(screen.getByLabelText(/^password/i));
+  await user.type(screen.getByLabelText(/^password/i), "good");
   await user.click(screen.getByRole("button", { name: /sign in/i }));
   expect(
     await screen.findByLabelText(/authentication code/i),

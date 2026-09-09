@@ -4,6 +4,7 @@ import { ZxcvbnFactory } from "@zxcvbn-ts/core";
 import * as zxcvbnCommonPackage from "@zxcvbn-ts/language-common";
 import * as zxcvbnEnPackage from "@zxcvbn-ts/language-en";
 import { Input } from "@/shared/ui/Input";
+import { PasswordInput } from "@/shared/ui/PasswordInput";
 import { Button } from "@/shared/ui/Button";
 import { isApiError, splitFieldErrors } from "@/shared/api/errors";
 import { useBootstrap } from "@/features/household/useHousehold";
@@ -143,9 +144,8 @@ export function AccountStep({ onDone }: Props) {
         error={shownError("username")}
       />
       <div className="flex flex-col gap-1">
-        <Input
+        <PasswordInput
           label={t("setup.account.password")}
-          type="password"
           autoComplete="new-password"
           value={password}
           onChange={edit("password", setPassword)}
@@ -172,9 +172,8 @@ export function AccountStep({ onDone }: Props) {
           ))}
         </div>
       </div>
-      <Input
+      <PasswordInput
         label={t("setup.account.confirmPassword")}
-        type="password"
         autoComplete="new-password"
         value={confirm}
         onChange={edit("confirm", setConfirm)}
