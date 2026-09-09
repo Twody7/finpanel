@@ -80,3 +80,46 @@ test("fresh instance starts at Account, bootstrap then moves to Household; skipp
   await user.click(screen.getByRole("button", { name: /go to dashboard/i }));
   await vi.waitFor(() => expect(navigate).toHaveBeenCalledWith({ to: "/" }));
 });
+
+test("existing account: all five steps are shown, Password is done and the wizard opens on Household", async () => {
+  server.use(
+    http.get("/api/v1/setup/status", () =>
+      HttpResponse.json({ needs_bootstrap: false, setup_completed: false }),
+    ),
+    http.get("/api/v1/auth/session", () =>
+      HttpResponse.json({
+        user: {
+          id: "1",
+          username: "dave",
+          totp_enabled: false,
+          setup_completed: false,
+        },
+        csrf_token: "t",
+      }),
+    ),
+    http.get("/api/v1/household", () =>
+      HttpResponse.json({
+        id: "h",
+        name: "My household",
+        base_currency: "EUR",
+        locale: "en-GB",
+        number_format: "auto",
+        setup_completed: false,
+      }),
+    ),
+  );
+  render(
+    <TestProviders>
+      <SetupWizard />
+    </TestProviders>,
+  );
+  expect(
+    await screen.findByRole("heading", { name: /household/i }),
+  ).toBeInTheDocument();
+  const steps = screen.getAllByRole("listitem");
+  expect(steps).toHaveLength(5);
+  expect(steps[0]).toHaveTextContent(/password/i);
+  expect(steps[0]).toHaveTextContent("✓"); // completed, not renumbered away
+  expect(steps[1]).toHaveAttribute("aria-current", "step");
+  expect(steps[1]).toHaveTextContent("2");
+});

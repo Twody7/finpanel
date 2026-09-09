@@ -11,9 +11,11 @@ type Props = {
   steps: StepKey[];
   outcome: Partial<Record<StepKey, "done" | "skipped">>;
   onEdit: (step: StepKey) => void;
+  /** Steps whose Edit action is hidden (already final, e.g. the created account). */
+  locked?: StepKey[];
 };
 
-export function ReviewStep({ steps, outcome, onEdit }: Props) {
+export function ReviewStep({ steps, outcome, onEdit, locked = [] }: Props) {
   const { t } = useTranslation();
   const complete = useCompleteSetup();
   const navigate = useNavigateFn();
@@ -43,9 +45,11 @@ export function ReviewStep({ steps, outcome, onEdit }: Props) {
                 </Badge>
               </td>
               <td className="py-2 text-right">
-                <Button variant="ghost" onClick={() => onEdit(s)}>
-                  {t("setup.edit")}
-                </Button>
+                {!locked.includes(s) && (
+                  <Button variant="ghost" onClick={() => onEdit(s)}>
+                    {t("setup.edit")}
+                  </Button>
+                )}
               </td>
             </tr>
           ))}

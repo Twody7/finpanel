@@ -1,6 +1,10 @@
 import { forwardRef, useId, type SelectHTMLAttributes } from "react";
 
 type Option = { value: string; label: string };
+
+// currentColor is not available in a data URI, so use a mid grey that reads on both themes.
+const CHEVRON =
+  "url(\"data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23888' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><polyline points='6 9 12 15 18 9'/></svg>\")";
 type Props = SelectHTMLAttributes<HTMLSelectElement> & {
   label: string;
   options: Option[];
@@ -22,7 +26,9 @@ export const Select = forwardRef<HTMLSelectElement, Props>(function Select(
         ref={ref}
         id={selectId}
         aria-invalid={!!error}
-        className={`rounded border border-text-muted/30 bg-surface px-3 py-2 text-sm outline-none focus:border-accent ${className}`}
+        // Native arrows sit flush against the edge; draw our own chevron inset like the text.
+        className={`appearance-none rounded border border-text-muted/30 bg-surface bg-[length:1rem_1rem] bg-[right_0.75rem_center] bg-no-repeat py-2 pl-3 pr-9 text-sm outline-none focus:border-accent ${className}`}
+        style={{ backgroundImage: CHEVRON }}
         {...rest}
       >
         {options.map((o) => (

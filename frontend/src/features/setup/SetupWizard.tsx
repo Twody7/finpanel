@@ -28,18 +28,24 @@ export function SetupWizard() {
     }
   }, [mode, status.data]);
 
+  // The step list never changes: on an instance whose account already exists, the Password
+  // step is simply shown as completed and the wizard opens on Household, so numbering stays
+  // stable across refreshes.
   const steps = useMemo<StepKey[]>(
-    () =>
-      mode === "bootstrap"
-        ? ["account", "household", "integrations", "categories", "review"]
-        : ["household", "integrations", "categories", "review"],
-    [mode],
+    () => ["account", "household", "integrations", "categories", "review"],
+    [],
   );
 
   const [index, setIndex] = useState(0);
   const [outcome, setOutcome] = useState<
     Partial<Record<StepKey, "done" | "skipped">>
   >({});
+  useEffect(() => {
+    if (mode === "normal") {
+      setOutcome((o) => ({ ...o, account: "done" }));
+      setIndex((i) => Math.max(i, 1));
+    }
+  }, [mode]);
 
   // A normal (already-bootstrapped) instance requires a session to run the rest of the wizard;
   // redirect to /login rather than rendering steps the visitor can't complete.
@@ -92,6 +98,8 @@ export function SetupWizard() {
           <ReviewStep
             steps={steps.filter((s) => s !== "review")}
             outcome={outcome}
+            // The account cannot be re-created once it exists, so it is not editable here.
+            locked={["account"]}
             onEdit={(s) => setIndex(steps.indexOf(s))}
           />
         )}
