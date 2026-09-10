@@ -5,12 +5,25 @@ import type { components } from "@/shared/api/schema";
 export type Household = components["schemas"]["HouseholdOut"];
 export type HouseholdPatch = components["schemas"]["HouseholdPatch"];
 export type BootstrapRequest = components["schemas"]["BootstrapRequest"];
+export type SetupProgress = components["schemas"]["SetupProgressIn"]["steps"];
 
-export const useHousehold = () =>
+/** `enabled: false` while there is no session yet (the wizard before bootstrap): /household is 401. */
+export const useHousehold = (enabled = true) =>
   useQuery({
     queryKey: ["household"],
     queryFn: async () => unwrap(await api.GET("/household")),
+    enabled,
   });
+
+/** Persist the wizard's per-step outcome so it reopens where the user left off. */
+export function useSetSetupProgress() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (steps: SetupProgress) =>
+      unwrap(await api.PUT("/setup/progress", { body: { steps } })),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ["household"] }),
+  });
+}
 
 export function useUpdateHousehold() {
   const qc = useQueryClient();

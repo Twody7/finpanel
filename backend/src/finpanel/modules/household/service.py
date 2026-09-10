@@ -96,6 +96,23 @@ async def update_household(session: AsyncSession, actor_id: uuid.UUID, **fields:
     return household
 
 
+async def set_setup_progress(
+    session: AsyncSession, actor_id: uuid.UUID, steps: dict[str, str]
+) -> Household:
+    household = await require_household(session)
+    household.setup_progress = dict(steps)
+    await audit(
+        session,
+        "setup.progress",
+        actor_user_id=actor_id,
+        target_type="household",
+        target_id=str(household.id),
+        metadata={"steps": dict(steps)},
+    )
+    await session.flush()
+    return household
+
+
 async def complete_setup(session: AsyncSession, actor_id: uuid.UUID) -> Household:
     household = await require_household(session)
     household.setup_completed = True

@@ -25,6 +25,18 @@ export const handlers = [
   http.get("/api/v1/settings/enable-banking/certificate", () =>
     problem(404, "not_found"),
   ),
+  // The wizard saves its progress after every step; tests that inspect it override this.
+  http.put("/api/v1/setup/progress", async ({ request }) =>
+    HttpResponse.json({
+      id: "h",
+      name: "My household",
+      base_currency: "EUR",
+      locale: "en-GB",
+      number_format: "auto",
+      setup_completed: false,
+      setup_progress: ((await request.json()) as { steps: unknown }).steps,
+    }),
+  ),
   // No connection tests registered by default; tests that care override this.
   http.get("/api/v1/settings/probes", () => HttpResponse.json({ groups: [] })),
 ];

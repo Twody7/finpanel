@@ -38,6 +38,7 @@ test("fresh instance starts at Account, bootstrap then moves to Household; skipp
         locale: "en-GB",
         number_format: "auto",
         setup_completed: false,
+        setup_progress: {},
       }),
     ),
     http.get("/api/v1/settings/schema", () => HttpResponse.json([])),
@@ -105,6 +106,7 @@ test("existing account: all five steps are shown, Password is done and the wizar
         locale: "en-GB",
         number_format: "auto",
         setup_completed: false,
+        setup_progress: {},
       }),
     ),
   );
@@ -122,4 +124,76 @@ test("existing account: all five steps are shown, Password is done and the wizar
   expect(steps[0]).toHaveTextContent("✓"); // completed, not renumbered away
   expect(steps[1]).toHaveAttribute("aria-current", "step");
   expect(steps[1]).toHaveTextContent("2");
+});
+
+test("existing account: reopens on the first unfinished step and saves progress after each step", async () => {
+  const saved: unknown[] = [];
+  server.use(
+    http.get("/api/v1/setup/status", () =>
+      HttpResponse.json({ needs_bootstrap: false, setup_completed: false }),
+    ),
+    http.get("/api/v1/auth/session", () =>
+      HttpResponse.json({
+        user: {
+          id: "1",
+          username: "dave",
+          totp_enabled: false,
+          setup_completed: false,
+        },
+        csrf_token: "t",
+      }),
+    ),
+    http.get("/api/v1/household", () =>
+      HttpResponse.json({
+        id: "h",
+        name: "My household",
+        base_currency: "EUR",
+        locale: "en-GB",
+        number_format: "auto",
+        setup_completed: false,
+        setup_progress: { household: "done", integrations: "skipped" },
+      }),
+    ),
+    http.put("/api/v1/setup/progress", async ({ request }) => {
+      saved.push(((await request.json()) as { steps: unknown }).steps);
+      return HttpResponse.json({});
+    }),
+    http.get("/api/v1/categories", () =>
+      HttpResponse.json([
+        {
+          id: "c1",
+          name: "Rent",
+          emoji: "🏠",
+          kind: "expense",
+          is_utility: false,
+          sort_order: 0,
+          archived_at: null,
+        },
+      ]),
+    ),
+  );
+  render(
+    <TestProviders>
+      <SetupWizard />
+    </TestProviders>,
+  );
+  // Household was done and Integrations skipped last time, so Categories is up.
+  expect(
+    await screen.findByRole("heading", { name: /^categories$/i }),
+  ).toBeInTheDocument();
+  const steps = screen.getAllByRole("listitem");
+  expect(steps[1]).toHaveTextContent("✓");
+  expect(steps[3]).toHaveAttribute("aria-current", "step");
+
+  await userEvent
+    .setup()
+    .click(screen.getByRole("button", { name: /save & continue/i }));
+  expect(
+    await screen.findByRole("heading", { name: /review/i }),
+  ).toBeInTheDocument();
+  await vi.waitFor(() =>
+    expect(saved).toEqual([
+      { household: "done", integrations: "skipped", categories: "done" },
+    ]),
+  );
 });

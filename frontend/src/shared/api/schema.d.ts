@@ -260,6 +260,23 @@ export interface paths {
     patch: operations["patch_household_api_v1_household_patch"];
     trace?: never;
   };
+  "/setup/progress": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** Set Setup Progress Route */
+    put: operations["set_setup_progress_route_api_v1_setup_progress_put"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/setup/complete": {
     parameters: {
       query?: never;
@@ -671,6 +688,10 @@ export interface components {
       number_format: string;
       /** Setup Completed */
       setup_completed: boolean;
+      /** Setup Progress */
+      setup_progress: {
+        [key: string]: "done" | "skipped";
+      };
     };
     /** HouseholdPatch */
     HouseholdPatch: {
@@ -824,6 +845,16 @@ export interface components {
       hint: string | null;
       /** Value */
       value: unknown | null;
+    };
+    /**
+     * SetupProgressIn
+     * @description Replaces the stored map wholesale; a step absent from it is back to "to do".
+     */
+    SetupProgressIn: {
+      /** Steps */
+      steps: {
+        [key: string]: "done" | "skipped";
+      };
     };
     /** SetupStatus */
     SetupStatus: {
@@ -1268,6 +1299,39 @@ export interface operations {
     requestBody: {
       content: {
         "application/json": components["schemas"]["HouseholdPatch"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HouseholdOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  set_setup_progress_route_api_v1_setup_progress_put: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SetupProgressIn"];
       };
     };
     responses: {

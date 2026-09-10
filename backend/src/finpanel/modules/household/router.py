@@ -24,6 +24,7 @@ from finpanel.modules.household.schemas import (
     BootstrapRequest,
     HouseholdOut,
     HouseholdPatch,
+    SetupProgressIn,
     SetupStatus,
 )
 from finpanel.modules.settings.service import DataKeyProvider
@@ -39,6 +40,7 @@ def _out(h: Household) -> HouseholdOut:
         locale=h.locale,
         number_format=h.number_format,
         setup_completed=h.setup_completed,
+        setup_progress=h.setup_progress,
     )
 
 
@@ -94,6 +96,17 @@ async def patch_household(
     db: AsyncSession = Depends(get_session),
 ) -> HouseholdOut:
     h = await service.update_household(db, user.id, **body.model_dump(exclude_none=True))
+    await db.commit()
+    return _out(h)
+
+
+@router.put("/setup/progress", response_model=HouseholdOut, dependencies=[Depends(require_csrf)])
+async def set_setup_progress_route(
+    body: SetupProgressIn,
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_session),
+) -> HouseholdOut:
+    h = await service.set_setup_progress(db, user.id, {k: v for k, v in body.steps.items()})
     await db.commit()
     return _out(h)
 

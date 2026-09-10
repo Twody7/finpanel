@@ -24,6 +24,10 @@ class BootstrapRequest(BaseModel):
         return check_password_complexity(v)
 
 
+SetupStep = Literal["household", "integrations", "categories"]
+StepOutcome = Literal["done", "skipped"]
+
+
 class HouseholdOut(BaseModel):
     id: uuid.UUID
     name: str
@@ -31,6 +35,13 @@ class HouseholdOut(BaseModel):
     locale: str
     number_format: str
     setup_completed: bool
+    setup_progress: dict[SetupStep, StepOutcome]
+
+
+class SetupProgressIn(BaseModel):
+    """Replaces the stored map wholesale; a step absent from it is back to "to do"."""
+
+    steps: dict[SetupStep, StepOutcome]
 
 
 class HouseholdPatch(BaseModel):

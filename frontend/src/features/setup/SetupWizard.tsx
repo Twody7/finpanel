@@ -3,6 +3,11 @@ import { useTranslation } from "react-i18next";
 import { Stepper } from "@/shared/ui/Stepper";
 import { useSetupStatus, useSession } from "@/features/auth/useSession";
 import { useNavigateFn } from "@/app/navigate";
+import {
+  useHousehold,
+  useSetSetupProgress,
+  type SetupProgress,
+} from "@/features/household/useHousehold";
 import { AccountStep } from "./steps/AccountStep";
 import { HouseholdStep } from "./steps/HouseholdStep";
 import { IntegrationsStep } from "./steps/IntegrationsStep";
@@ -12,6 +17,16 @@ import { ReviewStep } from "./steps/ReviewStep";
 export type StepKey =
   "account" | "household" | "integrations" | "categories" | "review";
 export type StepState = "done" | "skipped" | "current" | "todo";
+
+/** The steps whose outcome is stored on the household (account and review are implicit). */
+const SAVED_STEPS = ["household", "integrations", "categories"] as const;
+type SavedStep = (typeof SAVED_STEPS)[number];
+type Outcome = Partial<Record<StepKey, "done" | "skipped">>;
+
+const toSaved = (o: Outcome): SetupProgress =>
+  Object.fromEntries(
+    SAVED_STEPS.flatMap((s) => (o[s] ? [[s, o[s]]] : [])),
+  ) as SetupProgress;
 
 export function SetupWizard() {
   const { t } = useTranslation();
@@ -37,15 +52,26 @@ export function SetupWizard() {
   );
 
   const [index, setIndex] = useState(0);
-  const [outcome, setOutcome] = useState<
-    Partial<Record<StepKey, "done" | "skipped">>
-  >({});
+  const [outcome, setOutcome] = useState<Outcome>({});
+  const saveProgress = useSetSetupProgress();
+
+  // On an instance that already has its account, pick up where the user left off: the
+  // per-step outcome is stored on the household, and the wizard opens on the first step
+  // without one (or on Review when every step has one).
+  const household = useHousehold(mode === "normal" && session.data != null);
+  const [restored, setRestored] = useState(false);
   useEffect(() => {
-    if (mode === "normal") {
-      setOutcome((o) => ({ ...o, account: "done" }));
-      setIndex((i) => Math.max(i, 1));
-    }
-  }, [mode]);
+    if (mode !== "normal" || restored || !household.data) return;
+    const saved: Outcome = household.data.setup_progress ?? {};
+    setOutcome({ ...saved, account: "done" });
+    const firstOpen = SAVED_STEPS.findIndex((s: SavedStep) => !saved[s]);
+    setIndex(
+      firstOpen === -1
+        ? steps.length - 1
+        : steps.indexOf(SAVED_STEPS[firstOpen]!),
+    );
+    setRestored(true);
+  }, [mode, restored, household.data, steps]);
 
   // A normal (already-bootstrapped) instance requires a session to run the rest of the wizard;
   // redirect to /login rather than rendering steps the visitor can't complete.
@@ -56,22 +82,22 @@ export function SetupWizard() {
   }, [mode, session.isPending, session.data, navigate]);
 
   if (mode === null || (mode === "normal" && session.isPending)) return null;
-  if (mode === "normal" && session.data === null) return null;
+  if (mode === "normal" && (session.data === null || !restored)) return null;
 
   const current = steps[Math.min(index, steps.length - 1)]!;
-  const advance = (result: "done" | "skipped") => {
-    setOutcome((o) => ({ ...o, [current]: result }));
-    setIndex((i) => i + 1);
+  const commit = (next: Outcome, nextIndex: number) => {
+    setOutcome(next);
+    setIndex(nextIndex);
+    saveProgress.mutate(toSaved(next));
   };
+  const advance = (result: "done" | "skipped") =>
+    commit({ ...outcome, [current]: result }, index + 1);
   const finishLater = () => {
-    setOutcome((o) => {
-      const n = { ...o };
-      steps.slice(index, -1).forEach((s) => {
-        n[s] ??= "skipped";
-      });
-      return n;
+    const next = { ...outcome };
+    steps.slice(index, -1).forEach((s) => {
+      next[s] ??= "skipped";
     });
-    setIndex(steps.length - 1);
+    commit(next, steps.length - 1);
   };
   const stepperItems = steps.map((s) => ({
     key: s,

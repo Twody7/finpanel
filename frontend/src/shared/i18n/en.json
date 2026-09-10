@@ -304,6 +304,7 @@
     "loading": "Loading…",
     "error": "Something went wrong",
     "comingSoon": "Coming soon",
-    "comingSoonBody": "This page arrives with a later release."
+    "comingSoonBody": "This page arrives with a later release.",
+    "close": "Close"
   }
 }
