@@ -157,12 +157,19 @@ async def archive_category(session: AsyncSession, actor_id: uuid.UUID, id_: uuid
 
 
 async def restore_category(session: AsyncSession, actor_id: uuid.UUID, id_: uuid.UUID) -> Category:
-    """Bring an archived category back, appended after the active ones. No-op when active."""
+    """Bring an archived category back to the position it had when archived. No-op when active.
+
+    Archiving leaves sort_order untouched, so it still says where the category sat; the active
+    ones are renumbered around it (clamped to the end if the list has since shrunk).
+    """
     cat = await _get(session, id_)
     if cat.archived_at is None:
         return cat
+    active = await list_categories(session)
+    active.insert(min(cat.sort_order, len(active)), cat)
+    for i, c in enumerate(active):
+        c.sort_order = i
     cat.archived_at = None
-    cat.sort_order = await _next_sort_order(session)
     await audit(
         session,
         "category.restored",

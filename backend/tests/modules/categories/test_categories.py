@@ -63,12 +63,15 @@ async def test_invalid_emoji_rejected(logged_in: httpx.AsyncClient) -> None:
 
 async def test_archived_name_conflict_points_at_restore(logged_in: httpx.AsyncClient) -> None:
     h = await _csrf(logged_in)
-    r = await logged_in.post(
-        "/api/v1/categories",
-        headers=h,
-        json={"name": "Rent", "emoji": "🏠", "kind": "expense", "is_utility": False},
-    )
-    rent = r.json()["id"]
+    ids = {}
+    for name, emoji in (("Food", "🍽️"), ("Rent", "🏠"), ("Taxes", "🧾")):
+        r = await logged_in.post(
+            "/api/v1/categories",
+            headers=h,
+            json={"name": name, "emoji": emoji, "kind": "expense", "is_utility": False},
+        )
+        ids[name] = r.json()["id"]
+    rent = ids["Rent"]
     assert (await logged_in.delete(f"/api/v1/categories/{rent}", headers=h)).status_code == 204
 
     dup = await logged_in.post(
@@ -82,8 +85,10 @@ async def test_archived_name_conflict_points_at_restore(logged_in: httpx.AsyncCl
     r = await logged_in.post(f"/api/v1/categories/{rent}/restore", headers=h)
     assert r.status_code == 200
     assert r.json()["archived_at"] is None
+    # Back in the middle, where it was archived from, with the neighbours renumbered around it.
     active = (await logged_in.get("/api/v1/categories")).json()
-    assert [c["id"] for c in active][-1] == rent  # restored categories go last
+    assert [c["name"] for c in active] == ["Food", "Rent", "Taxes"]
+    assert [c["sort_order"] for c in active] == [0, 1, 2]
     # restoring an active category is a no-op, not an error
     again = await logged_in.post(f"/api/v1/categories/{rent}/restore", headers=h)
     assert again.status_code == 200
