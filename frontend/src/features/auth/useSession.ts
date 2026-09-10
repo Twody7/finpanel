@@ -1,4 +1,9 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+} from "@tanstack/react-query";
 import { api, setCsrfToken, unwrap } from "@/shared/api/client";
 import { isApiError } from "@/shared/api/errors";
 
@@ -39,6 +44,11 @@ export function useSetupStatus() {
   });
 }
 
+/** Refetch the session even when no component observes it (see useLogin). */
+function refetchSession(qc: QueryClient) {
+  return qc.invalidateQueries({ queryKey: ["session"], refetchType: "all" });
+}
+
 export function useLogin() {
   const qc = useQueryClient();
   return useMutation({
@@ -46,9 +56,10 @@ export function useLogin() {
       unwrap(await api.POST("/auth/login", { body })),
     // Returning the promise makes mutateAsync wait for the session refetch, so callers can
     // navigate knowing the guard already sees the new session (no bounce back to /login).
+    // refetchType "all": on /login nothing observes the session query, and the default
+    // ("active") would leave the cached "no session" in place and resolve immediately.
     onSuccess: async (r) => {
-      if (r.status === "ok")
-        await qc.invalidateQueries({ queryKey: ["session"] });
+      if (r.status === "ok") await refetchSession(qc);
     },
   });
 }
@@ -59,7 +70,7 @@ export function useTotpLogin() {
     mutationFn: async (code: string) =>
       unwrap(await api.POST("/auth/totp", { body: { code } })),
     onSuccess: async () => {
-      await qc.invalidateQueries({ queryKey: ["session"] });
+      await refetchSession(qc);
     },
   });
 }

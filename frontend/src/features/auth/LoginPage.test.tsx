@@ -36,8 +36,12 @@ test("shows error on bad credentials and TOTP step when required", async () => {
 });
 
 test("a successful login resolves only after the session query has been refetched", async () => {
-  // Regression: the guard used to bounce back to /login because navigation happened while the
-  // session refetch was still in flight and the cached value was still "no session".
+  // Regression: the guard used to bounce back to /login on the first attempt. Visiting a
+  // protected page first leaves "no session" in the cache, and on /login nothing observes that
+  // query, so an invalidate that only refetches *active* queries resolved at once with the
+  // stale null still cached; the guard then mounted, saw null and redirected before the
+  // background refetch landed. The second attempt "worked" because that refetch had since
+  // completed. Hence: no observer in this test, and the cache pre-seeded like the guard leaves it.
   let loggedIn = false;
   server.use(
     http.post("/api/v1/auth/login", () => {
@@ -62,16 +66,20 @@ test("a successful login resolves only after the session query has been refetche
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
-  render(
+  const page = (probe: boolean) => (
     <TestProviders navigate={navigate} queryClient={queryClient}>
-      <SessionProbe />
+      {probe ? <SessionProbe /> : null}
       <LoginPage />
-    </TestProviders>,
+    </TestProviders>
   );
-  // Prime the cache with "no session", as visiting a protected page first would.
+  // Prime the cache with "no session" the way the guard on a protected page does, then
+  // unmount the observer: on /login (rendered outside the Layout) nothing watches the query.
+  const { rerender } = render(page(true));
   await vi.waitFor(() =>
     expect(screen.getByTestId("session-state")).toHaveTextContent("anonymous"),
   );
+  rerender(page(false));
+  expect(screen.queryByTestId("session-state")).toBeNull();
   const user = userEvent.setup();
   await user.type(screen.getByLabelText(/^username/i), "dave");
   await user.type(
