@@ -16,8 +16,10 @@ type Props = {
 
 export function CategoriesStep({ onDone, onSkip, onFinishLater }: Props) {
   const { t } = useTranslation();
-  const categories = useCategories();
-  const { create, update, archive, reorder, seed } = useCategoryMutations();
+  // Archived ones included: the editor lists them in its own section with a Restore button.
+  const categories = useCategories(true);
+  const { create, update, archive, restore, reorder, seed } =
+    useCategoryMutations();
   const seeded = useRef(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -43,6 +45,7 @@ export function CategoriesStep({ onDone, onSkip, onFinishLater }: Props) {
           update.mutate({ id, patch }, { onSuccess, onError })
         }
         onArchive={(id) => archive.mutate(id, { onSuccess, onError })}
+        onRestore={(id) => restore.mutate(id, { onSuccess, onError })}
         onReorder={(ids) => reorder.mutate(ids, { onSuccess, onError })}
       />
       {error && (

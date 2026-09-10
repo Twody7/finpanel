@@ -44,6 +44,15 @@ export function useCategoryMutations() {
       },
       onSuccess: done,
     }),
+    restore: useMutation({
+      mutationFn: async (id: string) =>
+        unwrap(
+          await api.POST("/categories/{category_id}/restore", {
+            params: { path: { category_id: id } },
+          }),
+        ),
+      onSuccess: done,
+    }),
     reorder: useMutation({
       mutationFn: async (ids: string[]) => {
         await api.PUT("/categories/order", { body: { ids } });

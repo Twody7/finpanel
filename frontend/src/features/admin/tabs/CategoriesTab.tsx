@@ -1,6 +1,5 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Switch } from "@/shared/ui/Switch";
 import { Button } from "@/shared/ui/Button";
 import { errorMessage } from "@/shared/api/errorMessage";
 import { CategoryEditor } from "@/features/categories/CategoryEditor";
@@ -11,9 +10,10 @@ import {
 
 export function CategoriesTab() {
   const { t } = useTranslation();
-  const [includeArchived, setIncludeArchived] = useState(false);
-  const categories = useCategories(includeArchived);
-  const { create, update, archive, reorder, seed } = useCategoryMutations();
+  // Archived ones included: the editor lists them in its own section with a Restore button.
+  const categories = useCategories(true);
+  const { create, update, archive, restore, reorder, seed } =
+    useCategoryMutations();
   const [error, setError] = useState<string | null>(null);
 
   const onSuccess = () => setError(null);
@@ -21,11 +21,6 @@ export function CategoriesTab() {
 
   return (
     <div className="flex flex-col gap-4">
-      <Switch
-        label={t("admin.categories.includeArchived")}
-        checked={includeArchived}
-        onChange={setIncludeArchived}
-      />
       <CategoryEditor
         categories={categories.data ?? []}
         onCreate={(c) => create.mutate(c, { onSuccess, onError })}
@@ -33,6 +28,7 @@ export function CategoriesTab() {
           update.mutate({ id, patch }, { onSuccess, onError })
         }
         onArchive={(id) => archive.mutate(id, { onSuccess, onError })}
+        onRestore={(id) => restore.mutate(id, { onSuccess, onError })}
         onReorder={(ids) => reorder.mutate(ids, { onSuccess, onError })}
       />
       {categories.data && categories.data.length === 0 && (

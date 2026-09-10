@@ -85,15 +85,23 @@
     "utility": "Utility",
     "expense": "Expense",
     "income": "Income",
-    "moveUp": "Move up",
-    "moveDown": "Move down",
     "archive": "Archive",
     "add": "Add category",
     "newName": "New category name",
     "newEmoji": "New category emoji",
     "changeEmoji": "Change emoji for {{name}}",
     "pickEmoji": "Choose an emoji",
-    "searchEmoji": "Search emoji"
+    "searchEmoji": "Search emoji",
+    "order": "Order",
+    "dragHandle": "Drag to reorder {{name}}",
+    "dragHint": "Drag to reorder, or focus and press Space, then the arrow keys",
+    "archiveNamed": "Archive {{name}}",
+    "archiveHint": "Hide this category. It keeps its history and can be restored below.",
+    "archivedCount_one": "{{count}} archived category",
+    "archivedCount_other": "{{count}} archived categories",
+    "archivedHint": "Archived categories keep their history and their name. Restore one instead of creating it again.",
+    "restore": "Restore",
+    "restoreNamed": "Restore {{name}}"
   },
   "settings": {
     "eb": {
@@ -215,7 +223,6 @@
       "menu": "Menu entries"
     },
     "categories": {
-      "includeArchived": "Include archived",
       "seedDefaults": "Seed defaults"
     }
   },
