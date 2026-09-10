@@ -96,6 +96,7 @@ export function SettingField({
     }
     return (
       <Input
+        autoComplete="off"
         label={label}
         type="password"
         value={draft ?? ""}
@@ -126,6 +127,7 @@ export function SettingField({
   if (item.type === "integer") {
     return (
       <Input
+        autoComplete="off"
         label={label}
         type="number"
         inputMode="numeric"
@@ -138,6 +140,7 @@ export function SettingField({
 
   return (
     <Input
+      autoComplete="off"
       label={label}
       value={draft ?? String(item.value ?? "")}
       onChange={(e) => onDraft(e.target.value)}
