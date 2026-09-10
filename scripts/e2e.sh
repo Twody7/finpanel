@@ -6,7 +6,10 @@ cd "$(dirname "$0")/.."
 # every compose invocation (interpolation source via --env-file, and the api/worker
 # services' env_file: via FINPANEL_ENV_FILE) at it.
 export FINPANEL_ENV_FILE=.env.e2e
-compose() { docker compose --env-file .env.e2e "$@"; }
+# Own compose project and host port: never touch a developer's running `docker compose up` stack
+# (which shares the default project name and port 8080).
+export FINPANEL_HTTP_PORT="${FINPANEL_HTTP_PORT:-8081}"
+compose() { docker compose -p finpanel-e2e --env-file .env.e2e "$@"; }
 
 cleanup() {
   compose down -v --remove-orphans >/dev/null 2>&1 || true
