@@ -18,7 +18,9 @@
     "submit": "Sign in",
     "totp": "Authentication code",
     "totpHint": "Enter the 6-digit code from your authenticator app, or a recovery code.",
-    "verify": "Verify"
+    "verify": "Verify",
+    "noAccount": "This instance has no login yet.",
+    "createAccount": "Create it in the setup wizard"
   },
   "home": {
     "title": "Welcome to finpanel",

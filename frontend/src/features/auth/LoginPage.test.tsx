@@ -102,3 +102,24 @@ function SessionProbe() {
     </span>
   );
 }
+
+test("points at the setup wizard when the instance has no login", async () => {
+  server.use(
+    http.get("/api/v1/setup/status", () =>
+      HttpResponse.json({ needs_bootstrap: true, setup_completed: false }),
+    ),
+  );
+  const navigate = vi.fn();
+  render(
+    <TestProviders navigate={navigate}>
+      <LoginPage />
+    </TestProviders>,
+  );
+  const user = userEvent.setup();
+  await user.click(
+    await screen.findByRole("button", {
+      name: /create it in the setup wizard/i,
+    }),
+  );
+  expect(navigate).toHaveBeenCalledWith({ to: "/setup" });
+});

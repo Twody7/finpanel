@@ -8,7 +8,7 @@ from datetime import UTC, datetime, timedelta
 
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finpanel.core import crypto
@@ -432,3 +432,28 @@ async def change_password(
     )
     await session.flush()
     return True
+
+
+async def reset_account(session: AsyncSession) -> list[str]:
+    """Delete every user (sessions and pre-auth rows cascade) so the wizard can create a new one.
+
+    Host-side only (see `finpanel.cli`): nothing reachable over HTTP may call this, because an
+    instance with no user accepts `/setup/bootstrap` from anyone. Household data, settings and
+    categories are untouched. Returns the removed usernames.
+    """
+    usernames = list(
+        (await session.execute(select(User.username).order_by(User.username))).scalars()
+    )
+    if not usernames:
+        return []
+    await session.execute(delete(User))
+    await audit(
+        session,
+        "auth.account_reset",
+        actor_user_id=None,
+        target_type="user",
+        target_id=None,
+        metadata={"usernames": usernames},
+    )
+    await session.flush()
+    return usernames

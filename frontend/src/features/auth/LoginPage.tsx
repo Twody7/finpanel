@@ -4,7 +4,7 @@ import { Button } from "@/shared/ui/Button";
 import { Input } from "@/shared/ui/Input";
 import { PasswordInput } from "@/shared/ui/PasswordInput";
 import { isApiError } from "@/shared/api/errors";
-import { useLogin, useTotpLogin } from "./useSession";
+import { useLogin, useSetupStatus, useTotpLogin } from "./useSession";
 import { useNavigateFn } from "@/app/navigate";
 
 export function LoginPage() {
@@ -12,6 +12,9 @@ export function LoginPage() {
   const navigate = useNavigateFn();
   const login = useLogin();
   const totp = useTotpLogin();
+  // After `reset-account` (or on a fresh install) there is nothing to sign in to: say so and
+  // point at the wizard instead of letting every attempt fail with "invalid credentials".
+  const noAccount = useSetupStatus().data?.needs_bootstrap === true;
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
@@ -39,6 +42,18 @@ export function LoginPage() {
   return (
     <main className="mx-auto mt-24 max-w-sm rounded-lg bg-surface-muted p-6">
       <h1 className="mb-4 text-xl font-semibold">{t("login.title")}</h1>
+      {noAccount && (
+        <p role="status" className="mb-4 text-sm">
+          {t("login.noAccount")}{" "}
+          <button
+            type="button"
+            className="underline"
+            onClick={() => navigate({ to: "/setup" })}
+          >
+            {t("login.createAccount")}
+          </button>
+        </p>
+      )}
       <form onSubmit={submit} className="flex flex-col gap-3">
         {stage === "password" ? (
           <>

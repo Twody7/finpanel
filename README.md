@@ -56,6 +56,21 @@ you can no longer decrypt existing backups, and the running instance can no long
 whatever it had encrypted at rest (stored secrets, TOTP seeds, etc.). Keep the master key
 backed up somewhere other than the database backups themselves.
 
+## Starting over with a new login
+
+The login is meant to be the only one on the instance, so there is no "create account" on
+the sign-in page: anyone who could reach it could otherwise claim your data. To replace the
+login without losing anything else, run this on the host:
+
+```bash
+docker compose exec api python -m finpanel.cli reset-account
+```
+
+It deletes the user (and its two-factor setup) and keeps the household, settings and
+categories. Open `/setup` afterwards to create the new login — do it right away, since the
+instance accepts the first bootstrap from anyone until then (or set `FINPANEL_BOOTSTRAP_TOKEN`
+first). The reset is recorded in the audit log.
+
 ## Development
 
 ```bash
