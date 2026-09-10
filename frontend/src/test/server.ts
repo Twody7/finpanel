@@ -25,6 +25,8 @@ export const handlers = [
   http.get("/api/v1/settings/enable-banking/certificate", () =>
     problem(404, "not_found"),
   ),
+  // No connection tests registered by default; tests that care override this.
+  http.get("/api/v1/settings/probes", () => HttpResponse.json({ groups: [] })),
 ];
 export const server = setupServer(...handlers);
 export { http, HttpResponse };

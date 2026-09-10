@@ -2,8 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from finpanel.core.registry import ProbeResult, SettingDescriptor, SettingsRegistry
-from finpanel.modules.settings.service import SettingsService
+from finpanel.core.registry import SettingDescriptor, SettingsRegistry
 
 PAGES = ["home", "expenses", "transfers", "investments"]
 
@@ -19,10 +18,6 @@ def _range(lo: int, hi: int):  # type: ignore[no-untyped-def]
 def _pages(v: Any) -> None:
     if not isinstance(v, list) or any(p not in PAGES for p in v):
         raise ValueError(f"must be a list drawn from {PAGES}")
-
-
-async def _not_implemented(_: SettingsService) -> ProbeResult:
-    return ProbeResult("not_implemented", "Available once the integration sub-project ships")
 
 
 def register_all(reg: SettingsRegistry) -> None:
@@ -101,5 +96,3 @@ def register_all(reg: SettingsRegistry) -> None:
             group="pricing",
         )
     )
-    reg.register_probe("enable_banking", _not_implemented)
-    reg.register_probe("pricing", _not_implemented)

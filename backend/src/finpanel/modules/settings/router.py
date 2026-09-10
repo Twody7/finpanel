@@ -13,7 +13,13 @@ from finpanel.modules.settings.keypair import (
     fingerprint,
     generate_rsa_private_key_pem,
 )
-from finpanel.modules.settings.schemas import KeypairOut, ProbeOut, SettingValueIn, SettingViewOut
+from finpanel.modules.settings.schemas import (
+    KeypairOut,
+    ProbeGroupsOut,
+    ProbeOut,
+    SettingValueIn,
+    SettingViewOut,
+)
 from finpanel.modules.settings.service import SettingsService, SettingView
 
 ENABLE_BANKING_PRIVATE_KEY = "enable_banking.private_key"
@@ -65,6 +71,11 @@ async def delete(
         raise NotFound("Unknown setting") from None
     await db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get("/probes", response_model=ProbeGroupsOut)
+async def probes(_: User = Depends(current_user)) -> ProbeGroupsOut:
+    return ProbeGroupsOut(groups=settings_registry.probe_groups())
 
 
 @router.post("/probe/{group}", response_model=ProbeOut, dependencies=[Depends(require_csrf)])

@@ -382,6 +382,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/settings/probes": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Probes */
+    get: operations["probes_api_v1_settings_probes_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/settings/probe/{group}": {
     parameters: {
       query?: never;
@@ -719,6 +736,11 @@ export interface components {
     PasswordOnly: {
       /** Password */
       password: string;
+    };
+    /** ProbeGroupsOut */
+    ProbeGroupsOut: {
+      /** Groups */
+      groups: string[];
     };
     /** ProbeOut */
     ProbeOut: {
@@ -1531,6 +1553,26 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  probes_api_v1_settings_probes_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ProbeGroupsOut"];
         };
       };
     };

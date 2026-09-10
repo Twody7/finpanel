@@ -25,6 +25,10 @@ class ProbeOut(BaseModel):
     detail: str
 
 
+class ProbeGroupsOut(BaseModel):
+    groups: list[str]
+
+
 class KeypairOut(BaseModel):
     certificate_pem: str
     fingerprint: str

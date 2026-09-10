@@ -39,6 +39,14 @@ export function useUnsetSetting() {
   });
 }
 
+/** Groups that have a connection test registered server-side; drives whether a group's
+ * "Test connection" button renders at all. */
+export const useProbeGroups = () =>
+  useQuery({
+    queryKey: ["settings-probes"],
+    queryFn: async () => unwrap(await api.GET("/settings/probes")).groups,
+  });
+
 export function useProbe() {
   return useMutation({
     mutationFn: async (group: string) =>
