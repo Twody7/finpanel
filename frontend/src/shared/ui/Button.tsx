@@ -9,7 +9,8 @@ const styles = {
   primary: "bg-accent text-white hover:opacity-90",
   secondary: "bg-surface-muted text-text hover:opacity-90",
   danger: "bg-negative text-white hover:opacity-90",
-  ghost: "bg-transparent text-text hover:bg-surface-muted",
+  ghost:
+    "bg-transparent text-text border border-text-muted/30 hover:bg-surface-muted",
 };
 
 export function Button({
