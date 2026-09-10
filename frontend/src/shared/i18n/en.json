@@ -192,6 +192,11 @@
           ]
         }
       }
+    },
+    "providers": {
+      "enable_banking": "Enable Banking",
+      "alpha_vantage": "Alpha Vantage",
+      "coingecko": "CoinGecko"
     }
   },
   "admin": {

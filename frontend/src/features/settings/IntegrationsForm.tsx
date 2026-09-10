@@ -5,6 +5,7 @@ import type { SettingView, ProbeResult } from "./useSettings";
 import { useProbeGroups } from "./useSettings";
 import { SettingField } from "./SettingField";
 import { SettingGuide } from "./SettingGuide";
+import { ProviderIcon, type ProviderId } from "./ProviderIcon";
 import { EnableBankingCard } from "./EnableBankingCard";
 import { Button } from "@/shared/ui/Button";
 import { errorMessage } from "@/shared/api/errorMessage";
@@ -13,10 +14,17 @@ import { errorMessage } from "@/shared/api/errorMessage";
 // The two price-provider keys share a "pricing" group but each gets its own guide.
 // Enable Banking's whole card (guide, certificate, callback URL, App ID, private key) is
 // owned by EnableBankingCard instead - see the group === "enable_banking" branch below.
-const FIELD_GUIDES: Record<string, string> = {
-  "pricing.alpha_vantage.api_key": "settings.guide.pricing.alpha_vantage",
-  "pricing.coingecko.api_key": "settings.guide.pricing.coingecko",
-};
+const FIELD_GUIDES: Record<string, { i18nKey: string; provider: ProviderId }> =
+  {
+    "pricing.alpha_vantage.api_key": {
+      i18nKey: "settings.guide.pricing.alpha_vantage",
+      provider: "alpha_vantage",
+    },
+    "pricing.coingecko.api_key": {
+      i18nKey: "settings.guide.pricing.coingecko",
+      provider: "coingecko",
+    },
+  };
 
 type Props = {
   items: SettingView[];
@@ -190,7 +198,10 @@ export function IntegrationsForm({
         const canProbe = (probeGroups.data ?? []).includes(group);
         return (
           <div key={group} className="rounded-lg bg-surface-muted p-4">
-            <h3 className="mb-3 text-sm font-semibold">
+            <h3 className="mb-3 flex items-center gap-2 text-sm font-semibold">
+              {group === "enable_banking" && (
+                <ProviderIcon provider="enable_banking" />
+              )}
               {t(`settings.groups.${group}`)}
             </h3>
             {group === "enable_banking" ? (
@@ -217,7 +228,12 @@ export function IntegrationsForm({
                   const fieldGuide = FIELD_GUIDES[item.key];
                   return (
                     <div key={item.key} className="flex flex-col gap-2">
-                      {fieldGuide && <SettingGuide i18nKey={fieldGuide} />}
+                      {fieldGuide && (
+                        <SettingGuide
+                          i18nKey={fieldGuide.i18nKey}
+                          provider={fieldGuide.provider}
+                        />
+                      )}
                       {renderField(item)}
                     </div>
                   );
