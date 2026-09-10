@@ -25,8 +25,9 @@ test("fresh instance: bootstrap -> wizard -> TOTP -> login -> admin", async ({
   await expect(
     page.getByRole("heading", { name: /save your encryption key/i }),
   ).toBeVisible();
+  await page.getByRole("button", { name: /reveal key/i }).click();
   const key = await page.getByTestId("encryption-key").innerText();
-  expect(key.trim()).toMatch(/^[A-Za-z0-9+/]{43}=$/);
+  expect(key.replace(/\s/g, "")).toMatch(/^[A-Za-z0-9+/]{43}=$/);
   await page.getByRole("checkbox", { name: /i have saved this key/i }).check();
   await page.getByRole("button", { name: /^continue$/i }).click();
 

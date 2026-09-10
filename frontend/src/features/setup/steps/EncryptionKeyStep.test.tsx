@@ -6,7 +6,10 @@ import { server, http, HttpResponse } from "@/test/server";
 
 const KEY = "9xK2vQ8pR4mL7nT1sW5yB0cF3dH6jZ+aE9gU2iO4kM=";
 
-test("shows a generated key once, and continues only after the owner confirms saving it", async () => {
+const shown = () =>
+  screen.getByTestId("encryption-key").textContent?.replace(/\s/g, "") ?? "";
+
+test("masks a generated key until revealed, and continues only after the owner confirms saving it", async () => {
   let acknowledged = false;
   server.use(
     http.get("/api/v1/setup/encryption-key", () =>
@@ -32,16 +35,35 @@ test("shows a generated key once, and continues only after the owner confirms sa
     </TestProviders>,
   );
   const user = userEvent.setup();
-  expect(await screen.findByTestId("encryption-key")).toHaveTextContent(KEY);
+  await screen.findByTestId("encryption-key");
+  // Masked: dots of the same length, and the confirmation is gated until seen or copied.
+  expect(shown()).not.toContain(KEY);
+  expect(screen.getByText("Key hidden.")).toBeInTheDocument();
+  const box = screen.getByRole("checkbox", { name: /i have saved this key/i });
+  expect(box).toBeDisabled();
+  expect(screen.getByText(/reveal or copy the key first/i)).toBeInTheDocument();
   const next = screen.getByRole("button", { name: /^continue$/i });
   expect(next).toBeDisabled();
 
+  const reveal = screen.getByRole("button", { name: /reveal key/i });
+  expect(reveal).toHaveAttribute("aria-pressed", "false");
+  await user.click(reveal);
+  expect(shown()).toBe(KEY);
+  expect(screen.getByRole("button", { name: /hide key/i })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  expect(box).toBeEnabled();
+  // Toggling back hides it again without un-gating the confirmation.
+  await user.click(screen.getByRole("button", { name: /hide key/i }));
+  expect(shown()).not.toContain(KEY);
+  expect(box).toBeEnabled();
+
+  // Copy always copies the raw key, never the display grouping.
   await user.click(screen.getByRole("button", { name: /copy key/i }));
   expect(await navigator.clipboard.readText()).toBe(KEY);
 
-  await user.click(
-    screen.getByRole("checkbox", { name: /i have saved this key/i }),
-  );
+  await user.click(box);
   expect(next).toBeEnabled();
   await user.click(next);
   await vi.waitFor(() => expect(onDone).toHaveBeenCalled());
@@ -73,4 +95,25 @@ test("an operator-provided key is not shown, only confirmed", async () => {
   ).toBeInTheDocument();
   // Mandatory step: no skip affordances at all.
   expect(screen.queryByRole("button", { name: /skip/i })).toBeNull();
+});
+
+test("copying without revealing also unlocks the confirmation", async () => {
+  server.use(
+    http.get("/api/v1/setup/encryption-key", () =>
+      HttpResponse.json({ source: "generated", acknowledged: false, key: KEY }),
+    ),
+  );
+  render(
+    <TestProviders>
+      <EncryptionKeyStep onDone={vi.fn()} />
+    </TestProviders>,
+  );
+  const user = userEvent.setup();
+  const box = await screen.findByRole("checkbox", {
+    name: /i have saved this key/i,
+  });
+  expect(box).toBeDisabled();
+  await user.click(screen.getByRole("button", { name: /copy key/i }));
+  expect(box).toBeEnabled();
+  expect(shown()).not.toContain(KEY); // still masked
 });
