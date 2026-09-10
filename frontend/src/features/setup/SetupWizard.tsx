@@ -115,10 +115,13 @@ export function SetupWizard() {
     selectable:
       s !== "account" && s !== current && steps.indexOf(s) <= furthest,
   }));
+  // No Back on Household: the step before it is the account, which cannot be redone.
+  const onBack = index > 1 ? () => goTo(index - 1) : undefined;
   const common = {
     onDone: () => advance("done"),
     onSkip: () => advance("skipped"),
     onFinishLater: finishLater,
+    onBack,
   };
 
   return (
@@ -141,6 +144,7 @@ export function SetupWizard() {
             // The account cannot be re-created once it exists, so it is not editable here.
             locked={["account"]}
             onEdit={(s) => goTo(steps.indexOf(s))}
+            onBack={onBack}
           />
         )}
       </section>

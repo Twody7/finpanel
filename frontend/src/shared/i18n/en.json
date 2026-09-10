@@ -307,6 +307,7 @@
     "comingSoonBody": "This page arrives with a later release.",
     "close": "Close",
     "skipped": "Skipped",
-    "goToStep": "Go back to {{step}}"
+    "goToStep": "Go back to {{step}}",
+    "back": "Back"
   }
 }

@@ -13,9 +13,16 @@ type Props = {
   onEdit: (step: StepKey) => void;
   /** Steps whose Edit action is hidden (already final, e.g. the created account). */
   locked?: StepKey[];
+  onBack?: () => void;
 };
 
-export function ReviewStep({ steps, outcome, onEdit, locked = [] }: Props) {
+export function ReviewStep({
+  steps,
+  outcome,
+  onEdit,
+  locked = [],
+  onBack,
+}: Props) {
   const { t } = useTranslation();
   const complete = useCompleteSetup();
   const navigate = useNavigateFn();
@@ -64,9 +71,21 @@ export function ReviewStep({ steps, outcome, onEdit, locked = [] }: Props) {
           {error}
         </p>
       )}
-      <Button onClick={() => void finish()} loading={complete.isPending}>
-        {t("setup.goToDashboard")}
-      </Button>
+      <div className="flex items-center gap-2">
+        <Button onClick={() => void finish()} loading={complete.isPending}>
+          {t("setup.goToDashboard")}
+        </Button>
+        {onBack && (
+          <Button
+            type="button"
+            variant="ghost"
+            onClick={onBack}
+            className="ml-auto"
+          >
+            ← {t("common.back")}
+          </Button>
+        )}
+      </div>
     </div>
   );
 }

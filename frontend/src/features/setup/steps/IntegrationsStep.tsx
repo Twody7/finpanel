@@ -14,9 +14,16 @@ type Props = {
   onDone: () => void;
   onSkip: () => void;
   onFinishLater: () => void;
+  /** Absent on the first editable step (the account step before it cannot be redone). */
+  onBack?: () => void;
 };
 
-export function IntegrationsStep({ onDone, onSkip, onFinishLater }: Props) {
+export function IntegrationsStep({
+  onDone,
+  onSkip,
+  onFinishLater,
+  onBack,
+}: Props) {
   const { t } = useTranslation();
   const schema = useSettingsSchema();
   const setSetting = useSetSetting();
@@ -43,6 +50,16 @@ export function IntegrationsStep({ onDone, onSkip, onFinishLater }: Props) {
         <Button type="button" variant="ghost" onClick={onFinishLater}>
           {t("common.finishLater")}
         </Button>
+        {onBack && (
+          <Button
+            type="button"
+            variant="ghost"
+            onClick={onBack}
+            className="ml-auto"
+          >
+            ← {t("common.back")}
+          </Button>
+        )}
       </div>
     </div>
   );
