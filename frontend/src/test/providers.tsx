@@ -8,13 +8,21 @@ import { ToastProvider } from "@/shared/ui/Toast";
 export function TestProviders({
   children,
   navigate,
+  queryClient: injected,
 }: {
   children: ReactNode;
   navigate?: NavigateFn;
+  /** Supply a client to inspect or pre-seed the cache from a test. */
+  queryClient?: QueryClient;
 }) {
-  const queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-  });
+  const queryClient =
+    injected ??
+    new QueryClient({
+      defaultOptions: {
+        queries: { retry: false },
+        mutations: { retry: false },
+      },
+    });
   return (
     <QueryClientProvider client={queryClient}>
       <I18nextProvider i18n={i18n}>

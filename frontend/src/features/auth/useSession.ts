@@ -44,9 +44,11 @@ export function useLogin() {
   return useMutation({
     mutationFn: async (body: { username: string; password: string }) =>
       unwrap(await api.POST("/auth/login", { body })),
-    onSuccess: (r) => {
+    // Returning the promise makes mutateAsync wait for the session refetch, so callers can
+    // navigate knowing the guard already sees the new session (no bounce back to /login).
+    onSuccess: async (r) => {
       if (r.status === "ok")
-        void qc.invalidateQueries({ queryKey: ["session"] });
+        await qc.invalidateQueries({ queryKey: ["session"] });
     },
   });
 }
@@ -56,7 +58,9 @@ export function useTotpLogin() {
   return useMutation({
     mutationFn: async (code: string) =>
       unwrap(await api.POST("/auth/totp", { body: { code } })),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: ["session"] }),
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: ["session"] });
+    },
   });
 }
 
