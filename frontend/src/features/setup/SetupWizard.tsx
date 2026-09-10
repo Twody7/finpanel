@@ -9,19 +9,32 @@ import {
   type SetupProgress,
 } from "@/features/household/useHousehold";
 import { AccountStep } from "./steps/AccountStep";
+import { EncryptionKeyStep } from "./steps/EncryptionKeyStep";
 import { HouseholdStep } from "./steps/HouseholdStep";
 import { IntegrationsStep } from "./steps/IntegrationsStep";
 import { CategoriesStep } from "./steps/CategoriesStep";
 import { ReviewStep } from "./steps/ReviewStep";
 
 export type StepKey =
-  "account" | "household" | "integrations" | "categories" | "review";
+  | "account"
+  | "encryption"
+  | "household"
+  | "integrations"
+  | "categories"
+  | "review";
 export type StepState = "done" | "skipped" | "current" | "todo";
 
 /** The steps whose outcome is stored on the household (account and review are implicit). */
-const SAVED_STEPS = ["household", "integrations", "categories"] as const;
+const SAVED_STEPS = [
+  "encryption",
+  "household",
+  "integrations",
+  "categories",
+] as const;
 type SavedStep = (typeof SAVED_STEPS)[number];
 type Outcome = Partial<Record<StepKey, "done" | "skipped">>;
+/** Steps that cannot be revisited once done. */
+const FINAL_STEPS: StepKey[] = ["account", "encryption"];
 
 const toSaved = (o: Outcome): SetupProgress =>
   Object.fromEntries(
@@ -47,7 +60,14 @@ export function SetupWizard() {
   // step is simply shown as completed and the wizard opens on Household, so numbering stays
   // stable across refreshes.
   const steps = useMemo<StepKey[]>(
-    () => ["account", "household", "integrations", "categories", "review"],
+    () => [
+      "account",
+      "encryption",
+      "household",
+      "integrations",
+      "categories",
+      "review",
+    ],
     [],
   );
 
@@ -110,13 +130,13 @@ export function SetupWizard() {
     key: s,
     label: t(`setup.steps.${s}`),
     state: (s === current ? "current" : (outcome[s] ?? "todo")) as StepState,
-    // Any step already reached can be revisited, except the account, which cannot be
-    // re-created once it exists. Saving a revisited step records it as done.
+    // Any step already reached can be revisited, except the two that cannot be redone: the
+    // account, and the encryption key, which is shown only once.
     selectable:
-      s !== "account" && s !== current && steps.indexOf(s) <= furthest,
+      !FINAL_STEPS.includes(s) && s !== current && steps.indexOf(s) <= furthest,
   }));
-  // No Back on Household: the step before it is the account, which cannot be redone.
-  const onBack = index > 1 ? () => goTo(index - 1) : undefined;
+  // No Back on Household: the steps before it (account, encryption key) cannot be redone.
+  const onBack = index > 2 ? () => goTo(index - 1) : undefined;
   const common = {
     onDone: () => advance("done"),
     onSkip: () => advance("skipped"),
@@ -134,6 +154,9 @@ export function SetupWizard() {
         {current === "account" && (
           <AccountStep onDone={() => advance("done")} />
         )}
+        {current === "encryption" && (
+          <EncryptionKeyStep onDone={() => advance("done")} />
+        )}
         {current === "household" && <HouseholdStep {...common} />}
         {current === "integrations" && <IntegrationsStep {...common} />}
         {current === "categories" && <CategoriesStep {...common} />}
@@ -141,8 +164,8 @@ export function SetupWizard() {
           <ReviewStep
             steps={steps.filter((s) => s !== "review")}
             outcome={outcome}
-            // The account cannot be re-created once it exists, so it is not editable here.
-            locked={["account"]}
+            // Neither can be redone: the account exists, and the key was shown once.
+            locked={FINAL_STEPS}
             onEdit={(s) => goTo(steps.indexOf(s))}
             onBack={onBack}
           />

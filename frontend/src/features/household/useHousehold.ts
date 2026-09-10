@@ -6,6 +6,7 @@ export type Household = components["schemas"]["HouseholdOut"];
 export type HouseholdPatch = components["schemas"]["HouseholdPatch"];
 export type BootstrapRequest = components["schemas"]["BootstrapRequest"];
 export type SetupProgress = components["schemas"]["SetupProgressIn"]["steps"];
+export type EncryptionKey = components["schemas"]["EncryptionKeyOut"];
 
 /** `enabled: false` while there is no session yet (the wizard before bootstrap): /household is 401. */
 export const useHousehold = (enabled = true) =>
@@ -54,6 +55,24 @@ export function useBootstrap() {
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["session"] });
       void qc.invalidateQueries({ queryKey: ["setup-status"] });
+    },
+  });
+}
+
+/** The wizard's Encryption step: a generated key is included only until it is acknowledged. */
+export const useEncryptionKey = () =>
+  useQuery({
+    queryKey: ["encryption-key"],
+    queryFn: async () => unwrap(await api.GET("/setup/encryption-key")),
+  });
+
+export function useAcknowledgeEncryptionKey() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async () => unwrap(await api.POST("/setup/encryption-key/ack")),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["encryption-key"] });
+      void qc.invalidateQueries({ queryKey: ["household"] });
     },
   });
 }

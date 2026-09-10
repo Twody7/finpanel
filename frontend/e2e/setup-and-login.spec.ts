@@ -21,16 +21,25 @@ test("fresh instance: bootstrap -> wizard -> TOTP -> login -> admin", async ({
   // Account created: success state with a collapsed optional TOTP prompt and a Continue button.
   await page.getByRole("button", { name: /^continue$/i }).click();
 
+  // The e2e stack sets no FINPANEL_MASTER_KEY, so the api generated one: shown once here.
+  await expect(
+    page.getByRole("heading", { name: /save your encryption key/i }),
+  ).toBeVisible();
+  const key = await page.getByTestId("encryption-key").innerText();
+  expect(key.trim()).toMatch(/^[A-Za-z0-9+/]{43}=$/);
+  await page.getByRole("checkbox", { name: /i have saved this key/i }).check();
+  await page.getByRole("button", { name: /^continue$/i }).click();
+
   await expect(page.getByRole("heading", { name: /household/i })).toBeVisible();
   await page.getByLabel(/household name/i).fill("E2E household");
   await page.getByRole("button", { name: /save & continue/i }).click();
 
-  await page.getByRole("button", { name: /^skip$/i }).click(); // integrations
+  await page.getByRole("button", { name: /skip this step/i }).click(); // integrations
   await expect(page.getByRole("row", { name: /rent/i })).toBeVisible(); // categories seeded
-  await page.getByRole("button", { name: /save & continue/i }).click();
+  await page.getByRole("button", { name: /^continue$/i }).click();
 
   await expect(page.getByRole("heading", { name: /^review$/i })).toBeVisible();
-  await page.getByRole("button", { name: /go to dashboard/i }).click();
+  await page.getByRole("button", { name: /finish setup/i }).click();
   await expect(page).toHaveURL(/\/$/);
 
   // enable TOTP in admin

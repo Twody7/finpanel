@@ -38,7 +38,7 @@ test("fresh instance starts at Account, bootstrap then moves to Household; skipp
         locale: "en-GB",
         number_format: "auto",
         setup_completed: false,
-        setup_progress: {},
+        setup_progress: { encryption: "done" },
       }),
     ),
     http.get("/api/v1/settings/schema", () => HttpResponse.json([])),
@@ -70,6 +70,13 @@ test("fresh instance starts at Account, bootstrap then moves to Household; skipp
   );
   await user.click(screen.getByRole("button", { name: /set password/i }));
   await user.click(await screen.findByRole("button", { name: /^continue$/i }));
+  // The encryption key comes right after the account and cannot be skipped.
+  expect(
+    await screen.findByRole("heading", { name: /save your encryption key/i }),
+  ).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /skip/i })).toBeNull();
+  await user.click(screen.getByRole("checkbox"));
+  await user.click(screen.getByRole("button", { name: /^continue$/i }));
   expect(
     await screen.findByRole("heading", { name: /household/i }),
   ).toBeInTheDocument();
@@ -108,7 +115,7 @@ test("existing account: all five steps are shown, Password is done and the wizar
         locale: "en-GB",
         number_format: "auto",
         setup_completed: false,
-        setup_progress: {},
+        setup_progress: { encryption: "done" },
       }),
     ),
   );
@@ -121,11 +128,13 @@ test("existing account: all five steps are shown, Password is done and the wizar
     await screen.findByRole("heading", { name: /household/i }),
   ).toBeInTheDocument();
   const steps = screen.getAllByRole("listitem");
-  expect(steps).toHaveLength(5);
+  expect(steps).toHaveLength(6);
   expect(steps[0]).toHaveTextContent(/password/i);
   expect(steps[0]).toHaveTextContent("✓"); // completed, not renumbered away
-  expect(steps[1]).toHaveAttribute("aria-current", "step");
-  expect(steps[1]).toHaveTextContent("2");
+  expect(steps[1]).toHaveTextContent(/encryption/i);
+  expect(steps[1]).toHaveTextContent("✓");
+  expect(steps[2]).toHaveAttribute("aria-current", "step");
+  expect(steps[2]).toHaveTextContent("3");
 });
 
 test("existing account: reopens on the first unfinished step and saves progress after each step", async () => {
@@ -153,7 +162,11 @@ test("existing account: reopens on the first unfinished step and saves progress 
         locale: "en-GB",
         number_format: "auto",
         setup_completed: false,
-        setup_progress: { household: "done", integrations: "skipped" },
+        setup_progress: {
+          encryption: "done",
+          household: "done",
+          integrations: "skipped",
+        },
       }),
     ),
     http.put("/api/v1/setup/progress", async ({ request }) => {
@@ -184,8 +197,8 @@ test("existing account: reopens on the first unfinished step and saves progress 
     await screen.findByRole("heading", { name: /^categories$/i }),
   ).toBeInTheDocument();
   const steps = screen.getAllByRole("listitem");
-  expect(steps[1]).toHaveTextContent("✓");
-  expect(steps[3]).toHaveAttribute("aria-current", "step");
+  expect(steps[2]).toHaveTextContent("✓");
+  expect(steps[4]).toHaveAttribute("aria-current", "step");
 
   // Visited steps are clickable to go back; the account and future steps are not.
   const user = userEvent.setup();
@@ -197,6 +210,9 @@ test("existing account: reopens on the first unfinished step and saves progress 
   ).toBeInTheDocument();
   expect(
     screen.queryByRole("button", { name: /^go to password$/i }),
+  ).toBeNull();
+  expect(
+    screen.queryByRole("button", { name: /^go to encryption$/i }),
   ).toBeNull();
   expect(screen.queryByRole("button", { name: /^go to review$/i })).toBeNull();
   await user.click(screen.getByRole("button", { name: /^go to categories$/i }));
@@ -211,7 +227,12 @@ test("existing account: reopens on the first unfinished step and saves progress 
   ).toBeInTheDocument();
   await vi.waitFor(() =>
     expect(saved).toEqual([
-      { household: "done", integrations: "skipped", categories: "done" },
+      {
+        encryption: "done",
+        household: "done",
+        integrations: "skipped",
+        categories: "done",
+      },
     ]),
   );
 });

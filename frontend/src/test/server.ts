@@ -25,6 +25,13 @@ export const handlers = [
   http.get("/api/v1/settings/enable-banking/certificate", () =>
     problem(404, "not_found"),
   ),
+  // Operator-provided key by default: nothing to reveal in the wizard's Encryption step.
+  http.get("/api/v1/setup/encryption-key", () =>
+    HttpResponse.json({ source: "env", acknowledged: false, key: null }),
+  ),
+  http.post("/api/v1/setup/encryption-key/ack", () =>
+    HttpResponse.json({ source: "env", acknowledged: true, key: null }),
+  ),
   // The wizard saves its progress after every step; tests that inspect it override this.
   http.put("/api/v1/setup/progress", async ({ request }) =>
     HttpResponse.json({

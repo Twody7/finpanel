@@ -33,6 +33,7 @@
     "edit": "Edit",
     "steps": {
       "account": "Password",
+      "encryption": "Encryption",
       "household": "Household",
       "integrations": "Integrations",
       "categories": "Categories",
@@ -75,11 +76,24 @@
     },
     "review": {
       "title": "Review",
-      "masterKeyWarning": "Keep FINPANEL_MASTER_KEY safe and separate from your backups. Losing it makes every stored secret unreadable.",
+      "masterKeyWarning": "Keep your copy of the encryption key safe and separate from your backups — without it, saved secrets and encrypted backups can't be recovered.",
       "totpNote": "You can set up two-factor authentication any time from Admin → Security.",
       "caption": "What each setup step ended up as"
     },
-    "finish": "Finish setup"
+    "finish": "Finish setup",
+    "encryption": {
+      "title": "Save your encryption key",
+      "intro1": "finpanel created a key that scrambles the sensitive things it stores for you: bank connection credentials, price-provider API keys, and your two-factor secrets and recovery codes. It is also required to restore an encrypted backup.",
+      "intro2": "The key lives in a single file on this server. If that disk is lost and you have no copy, those secrets are gone for good — the rest of your data survives. This is the only time the key is shown, so this step can't be skipped.",
+      "envIntro1": "This server's encryption key was supplied by you, through the FINPANEL_MASTER_KEY environment variable, so there is nothing to show here.",
+      "envIntro2": "It scrambles your bank connection credentials, price-provider API keys, and your two-factor secrets and recovery codes, and is required to restore an encrypted backup. Keep your copy somewhere safe and separate from your backups — without it, none of those can be read again.",
+      "keyLabel": "Encryption key",
+      "copy": "Copy key",
+      "copied": "Key copied",
+      "confirm": "I have saved this key somewhere safe, such as a password manager.",
+      "envConfirm": "I have a copy of FINPANEL_MASTER_KEY stored safely.",
+      "alreadySaved": "You already confirmed saving this key, so it is not shown again."
+    }
   },
   "categories": {
     "emoji": "Emoji",
