@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { IntegrationsForm } from "./IntegrationsForm";
 import { TestProviders } from "@/test/providers";
 import { ApiError } from "@/shared/api/errors";
+import { server, http, HttpResponse } from "@/test/server";
 
 const items = [
   {
@@ -27,30 +28,29 @@ const items = [
   },
 ];
 
-test("secret shows badge and hint, saving sends only the changed key, probe shows result", async () => {
+test("secret shows badge and hint, saving sends only the changed key", async () => {
   const onSave = vi.fn().mockResolvedValue(undefined);
-  const onProbe = vi
-    .fn()
-    .mockResolvedValue({ status: "not_implemented", detail: "later" });
   render(
     <TestProviders>
       <IntegrationsForm
         items={items}
         onSave={onSave}
         onClear={vi.fn()}
-        onProbe={onProbe}
+        onProbe={vi.fn()}
       />
     </TestProviders>,
   );
+  const user = userEvent.setup();
+  // The private key row now lives inside the guide's advanced, "bring your own key"
+  // section rather than on the card face - open both disclosures to reach it.
+  await user.click(screen.getByText(/set up step by step/i));
+  await user.click(screen.getByText(/bring your own private key/i));
   expect(screen.getByText(/configured/i)).toBeInTheDocument();
   expect(screen.getByText(/•••• ----/)).toBeInTheDocument();
-  const user = userEvent.setup();
   await user.type(screen.getByLabelText(/application id/i), "app-123");
   await user.click(screen.getByRole("button", { name: /^save$/i }));
   expect(onSave).toHaveBeenCalledTimes(1);
   expect(onSave).toHaveBeenCalledWith("enable_banking.app_id", "app-123");
-  await user.click(screen.getByRole("button", { name: /test connection/i }));
-  expect(await screen.findByText(/not implemented/i)).toBeInTheDocument();
 });
 
 test("shows the save error detail when onSave rejects", async () => {
@@ -75,4 +75,49 @@ test("shows the save error detail when onSave rejects", async () => {
   expect(await screen.findByRole("alert")).toHaveTextContent(
     /must be a pem block/i,
   );
+});
+
+test("Test connection is hidden for a group with no registered probe", () => {
+  server.use(
+    http.get("/api/v1/settings/probes", () =>
+      HttpResponse.json({ groups: [] }),
+    ),
+  );
+  render(
+    <TestProviders>
+      <IntegrationsForm
+        items={items}
+        onSave={vi.fn()}
+        onClear={vi.fn()}
+        onProbe={vi.fn()}
+      />
+    </TestProviders>,
+  );
+  expect(
+    screen.queryByRole("button", { name: /test connection/i }),
+  ).not.toBeInTheDocument();
+});
+
+test("Test connection shows and reports the result once a probe is registered for the group", async () => {
+  server.use(
+    http.get("/api/v1/settings/probes", () =>
+      HttpResponse.json({ groups: ["enable_banking"] }),
+    ),
+  );
+  const onProbe = vi.fn().mockResolvedValue({ status: "ok", detail: "" });
+  render(
+    <TestProviders>
+      <IntegrationsForm
+        items={items}
+        onSave={vi.fn()}
+        onClear={vi.fn()}
+        onProbe={onProbe}
+      />
+    </TestProviders>,
+  );
+  const user = userEvent.setup();
+  await user.click(
+    await screen.findByRole("button", { name: /test connection/i }),
+  );
+  expect(await screen.findByText(/^connected$/i)).toBeInTheDocument();
 });

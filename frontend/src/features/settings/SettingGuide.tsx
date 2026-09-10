@@ -7,7 +7,7 @@ type Props = {
 
 /**
  * Per-integration guidance: a one-paragraph explanation, an external link to the
- * provider's site, and a collapsed "How to get it" list of numbered steps.
+ * provider's site, and a collapsed "Set up step by step" list of numbered steps.
  */
 export function SettingGuide({ i18nKey }: Props) {
   const { t } = useTranslation();
@@ -26,7 +26,7 @@ export function SettingGuide({ i18nKey }: Props) {
       </a>
       <details>
         <summary className="cursor-pointer font-medium">
-          {t("settings.guide.howToGetIt")}
+          {t("settings.guide.title")}
         </summary>
         <ol className="mt-2 list-decimal gap-1 pl-5">
           {steps.map((step, i) => (

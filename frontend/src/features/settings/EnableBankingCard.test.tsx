@@ -1,85 +1,94 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { EnableBankingCard } from "./EnableBankingCard";
 import { TestProviders } from "@/test/providers";
 import { server, http, HttpResponse } from "@/test/server";
+import type { SettingView } from "./useSettings";
 
-const certificate = {
-  certificate_pem:
-    "-----BEGIN CERTIFICATE-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8A\n-----END CERTIFICATE-----",
-  fingerprint: "aa:bb:cc:dd:ee:ff:00:11:22:33:44:55:66:77:88:99",
+const appId: SettingView = {
+  key: "enable_banking.app_id",
+  type: "string",
+  is_secret: false,
+  group: "enable_banking",
+  label_key: "settings.eb.app_id",
+  is_set: true,
+  hint: null,
+  value: "app-123",
 };
 
-test("clicking Generate calls the endpoint and renders the returned public key and fingerprint", async () => {
-  server.use(
-    http.post("/api/v1/settings/enable-banking/keypair", () =>
-      HttpResponse.json(certificate),
-    ),
-    http.get("/api/v1/settings/enable-banking/certificate", () =>
-      HttpResponse.json(certificate),
-    ),
-  );
-  render(
+function renderCard(item: SettingView = appId) {
+  return render(
     <TestProviders>
-      <EnableBankingCard />
+      <EnableBankingCard
+        appId={item}
+        appIdField={<div>app-id-field</div>}
+        privateKeyField={<div>private-key-field</div>}
+      />
     </TestProviders>,
   );
+}
+
+test("the certificate section only renders once the guide is opened", async () => {
+  renderCard();
+  expect(
+    screen.queryByRole("button", { name: /generate key pair/i }),
+  ).not.toBeInTheDocument();
   const user = userEvent.setup();
-  await user.click(
+  await user.click(screen.getByText(/set up step by step/i));
+  expect(
     await screen.findByRole("button", { name: /generate key pair/i }),
-  );
-  expect(
-    await screen.findByDisplayValue(/BEGIN CERTIFICATE/),
   ).toBeInTheDocument();
-  expect(screen.getByText(certificate.fingerprint)).toBeInTheDocument();
 });
 
-test("the copy button writes the public key PEM to the clipboard", async () => {
-  server.use(
-    http.get("/api/v1/settings/enable-banking/certificate", () =>
-      HttpResponse.json(certificate),
-    ),
-  );
-  render(
-    <TestProviders>
-      <EnableBankingCard />
-    </TestProviders>,
-  );
-  // userEvent.setup() installs its own in-memory Clipboard stub on navigator.clipboard
-  // (replacing anything already there), so spy on it only after setup() runs.
+test("step 4 shows this install's concrete callback URL", async () => {
+  renderCard();
   const user = userEvent.setup();
-  const writeText = vi.spyOn(navigator.clipboard, "writeText");
-  await user.click(await screen.findByRole("button", { name: /^copy$/i }));
-  expect(writeText).toHaveBeenCalledWith(certificate.certificate_pem);
+  await user.click(screen.getByText(/set up step by step/i));
+  const expected = `${window.location.origin}/api/v1/banking/callback`;
+  expect(await screen.findByText(expected)).toBeInTheDocument();
 });
 
-test("regenerating asks for confirmation before calling the endpoint again", async () => {
-  let calls = 0;
+test("the private key field is absent from the card face and only appears inside the advanced section", async () => {
+  renderCard();
+  expect(screen.queryByText("private-key-field")).not.toBeInTheDocument();
+  const user = userEvent.setup();
+  await user.click(screen.getByText(/set up step by step/i));
+  expect(screen.queryByText("private-key-field")).not.toBeInTheDocument();
+  await user.click(screen.getByText(/bring your own private key/i));
+  expect(screen.getByText("private-key-field")).toBeInTheDocument();
+});
+
+test("the application ID field and connected badge are always visible below the guide", () => {
+  renderCard();
+  expect(screen.getByText("app-id-field")).toBeInTheDocument();
+  expect(
+    screen.getByText(/connected to application app-123/i),
+  ).toBeInTheDocument();
+});
+
+test("no connected badge when the application ID is not set", () => {
+  renderCard({ ...appId, is_set: false, value: null });
+  expect(
+    screen.queryByText(/connected to application/i),
+  ).not.toBeInTheDocument();
+});
+
+test("shows a signing key status line once a certificate exists", async () => {
   server.use(
     http.get("/api/v1/settings/enable-banking/certificate", () =>
-      HttpResponse.json(certificate),
+      HttpResponse.json({
+        certificate_pem:
+          "-----BEGIN CERTIFICATE-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8A\n-----END CERTIFICATE-----",
+        fingerprint: "aa:bb:cc:dd",
+      }),
     ),
-    http.post("/api/v1/settings/enable-banking/keypair", () => {
-      calls += 1;
-      return HttpResponse.json(certificate);
-    }),
   );
-  render(
-    <TestProviders>
-      <EnableBankingCard />
-    </TestProviders>,
-  );
+  renderCard();
   const user = userEvent.setup();
-  await user.click(
-    await screen.findByRole("button", { name: /^regenerate$/i }),
-  );
+  await user.click(screen.getByText(/set up step by step/i));
   expect(
-    screen.getByText(/regenerating invalidates the application/i),
+    await screen.findByText(
+      /signing key: configured \(fingerprint aa:bb:cc:dd\)/i,
+    ),
   ).toBeInTheDocument();
-  expect(calls).toBe(0);
-  const dialog = screen.getByRole("dialog");
-  await user.click(
-    within(dialog).getByRole("button", { name: /^regenerate$/i }),
-  );
-  await vi.waitFor(() => expect(calls).toBe(1));
 });

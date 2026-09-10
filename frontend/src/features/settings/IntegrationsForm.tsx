@@ -2,18 +2,17 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import type { SettingView, ProbeResult } from "./useSettings";
+import { useProbeGroups } from "./useSettings";
 import { SettingField } from "./SettingField";
 import { SettingGuide } from "./SettingGuide";
 import { EnableBankingCard } from "./EnableBankingCard";
 import { Button } from "@/shared/ui/Button";
 import { errorMessage } from "@/shared/api/errorMessage";
 
-// Which group/field gets an above-the-field SettingGuide, and under which i18n prefix.
-// Enable Banking's guidance covers the whole card (one key pair serves both its fields);
-// the two price-provider keys share a "pricing" group but each gets its own guide.
-const GROUP_GUIDES: Record<string, string> = {
-  enable_banking: "settings.guide.enable_banking",
-};
+// Which field gets an above-the-field SettingGuide, and under which i18n prefix.
+// The two price-provider keys share a "pricing" group but each gets its own guide.
+// Enable Banking's whole card (guide, certificate, callback URL, App ID, private key) is
+// owned by EnableBankingCard instead - see the group === "enable_banking" branch below.
 const FIELD_GUIDES: Record<string, string> = {
   "pricing.alpha_vantage.api_key": "settings.guide.pricing.alpha_vantage",
   "pricing.coingecko.api_key": "settings.guide.pricing.coingecko",
@@ -29,8 +28,6 @@ type Props = {
 
 function probeResultText(t: TFunction, result: ProbeResult): string {
   if (result.status === "ok") return t("settings.probe.ok");
-  if (result.status === "not_implemented")
-    return t("settings.probe.not_implemented");
   return t("settings.probe.failed", { detail: result.detail });
 }
 
@@ -76,6 +73,7 @@ export function IntegrationsForm({
   groups,
 }: Props) {
   const { t } = useTranslation();
+  const probeGroups = useProbeGroups();
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [replacing, setReplacing] = useState<Record<string, boolean>>({});
   const [probeResults, setProbeResults] = useState<Record<string, ProbeResult>>(
@@ -105,6 +103,21 @@ export function IntegrationsForm({
       return n;
     });
   };
+
+  function renderField(item: SettingView) {
+    return (
+      <SettingField
+        key={item.key}
+        item={item}
+        draft={drafts[item.key]}
+        replacing={!!replacing[item.key]}
+        error={fieldErrors[item.key]}
+        onDraft={(v) => setDraft(item.key, v)}
+        onReplace={() => setReplacing((r) => ({ ...r, [item.key]: true }))}
+        onClear={() => onClear(item.key)}
+      />
+    );
+  }
 
   async function saveGroup(group: string, groupItems: SettingView[]) {
     const dirtyKeys = groupItems
@@ -174,43 +187,43 @@ export function IntegrationsForm({
   return (
     <div className="flex flex-col gap-6">
       {[...byGroup.entries()].map(([group, groupItems]) => {
-        const groupGuide = GROUP_GUIDES[group];
+        const canProbe = (probeGroups.data ?? []).includes(group);
         return (
           <div key={group} className="rounded-lg bg-surface-muted p-4">
             <h3 className="mb-3 text-sm font-semibold">
               {t(`settings.groups.${group}`)}
             </h3>
-            {groupGuide && (
-              <div className="mb-3">
-                <SettingGuide i18nKey={groupGuide} />
-              </div>
-            )}
-            {group === "enable_banking" && (
-              <div className="mb-3">
-                <EnableBankingCard />
-              </div>
-            )}
-            <div className="flex flex-col gap-3">
-              {groupItems.map((item) => {
-                const fieldGuide = FIELD_GUIDES[item.key];
+            {group === "enable_banking" ? (
+              (() => {
+                const appId = groupItems.find(
+                  (i) => i.key === "enable_banking.app_id",
+                )!;
+                const privateKey = groupItems.find(
+                  (i) => i.key === "enable_banking.private_key",
+                )!;
                 return (
-                  <div key={item.key} className="flex flex-col gap-2">
-                    {fieldGuide && <SettingGuide i18nKey={fieldGuide} />}
-                    <SettingField
-                      item={item}
-                      draft={drafts[item.key]}
-                      replacing={!!replacing[item.key]}
-                      error={fieldErrors[item.key]}
-                      onDraft={(v) => setDraft(item.key, v)}
-                      onReplace={() =>
-                        setReplacing((r) => ({ ...r, [item.key]: true }))
-                      }
-                      onClear={() => onClear(item.key)}
+                  <div className="mb-3">
+                    <EnableBankingCard
+                      appId={appId}
+                      appIdField={renderField(appId)}
+                      privateKeyField={renderField(privateKey)}
                     />
                   </div>
                 );
-              })}
-            </div>
+              })()
+            ) : (
+              <div className="flex flex-col gap-3">
+                {groupItems.map((item) => {
+                  const fieldGuide = FIELD_GUIDES[item.key];
+                  return (
+                    <div key={item.key} className="flex flex-col gap-2">
+                      {fieldGuide && <SettingGuide i18nKey={fieldGuide} />}
+                      {renderField(item)}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
             <div className="mt-3 flex items-center gap-2">
               <Button
                 disabled={!!saving[group]}
@@ -219,13 +232,15 @@ export function IntegrationsForm({
               >
                 {t("common.save")}
               </Button>
-              <Button
-                variant="secondary"
-                loading={!!probing[group]}
-                onClick={() => void probeGroup(group)}
-              >
-                {t("settings.test")}
-              </Button>
+              {canProbe && (
+                <Button
+                  variant="secondary"
+                  loading={!!probing[group]}
+                  onClick={() => void probeGroup(group)}
+                >
+                  {t("settings.test")}
+                </Button>
+              )}
               {probeResults[group] && (
                 <span className="text-sm text-text-muted">
                   {probeResultText(t, probeResults[group]!)}

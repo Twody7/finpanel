@@ -1,123 +1,100 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { Button } from "@/shared/ui/Button";
-import { Dialog } from "@/shared/ui/Dialog";
-import { useToast } from "@/shared/ui/Toast";
-import { errorMessage } from "@/shared/api/errorMessage";
-import { useEnableBankingCertificate, useGenerateKeypair } from "./useSettings";
+import { Badge } from "@/shared/ui/Badge";
+import type { SettingView } from "./useSettings";
+import { useEnableBankingCertificate } from "./useSettings";
+import { CertificateSection } from "./CertificateSection";
+import { CallbackUrl } from "./CallbackUrl";
+import { PrivateKeyAdvanced } from "./PrivateKeyAdvanced";
+
+const GUIDE_KEY = "settings.guide.enable_banking";
+
+type Props = {
+  /** The Application ID setting, used only to render the "Connected" badge. */
+  appId: SettingView;
+  /** The Application ID SettingField, rendered by the caller so it shares the group's draft state. */
+  appIdField: ReactNode;
+  /** The private key SettingField, rendered by the caller and placed inside the advanced section. */
+  privateKeyField: ReactNode;
+};
 
 /**
- * The "generate a key pair for me" half of the Enable Banking card: a button that
- * generates a 2048-bit RSA key pair server-side and shows the resulting public key,
- * plus copy/regenerate actions once one exists. The private key itself is never sent
- * to, or held by, this component - only the derived self-signed certificate and its fingerprint.
+ * The whole Enable Banking settings card: intro, external link, a "Set up step by step"
+ * guide (with the certificate generator inline after step 1 and this install's callback
+ * URL inline at step 4), and - always visible below the guide - the Application ID field.
+ *
+ * The guide is a controlled <details> so its contents (including the certificate textarea
+ * and the advanced "bring your own private key" section) are not mounted until opened.
  */
-export function EnableBankingCard() {
+export function EnableBankingCard({
+  appId,
+  appIdField,
+  privateKeyField,
+}: Props) {
   const { t } = useTranslation();
-  const toast = useToast();
   const certificate = useEnableBankingCertificate();
-  const generate = useGenerateKeypair();
-  const [confirmOpen, setConfirmOpen] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  async function doGenerate() {
-    setError(null);
-    try {
-      await generate.mutateAsync();
-      setConfirmOpen(false);
-    } catch (err) {
-      setError(errorMessage(err, t));
-    }
-  }
-
-  async function copy() {
-    if (!certificate.data) return;
-    try {
-      await navigator.clipboard.writeText(certificate.data.certificate_pem);
-      toast.push({ kind: "success", message: t("settings.eb.copied") });
-    } catch {
-      /* clipboard unavailable; the key remains visible to copy by hand */
-    }
-  }
+  const [guideOpen, setGuideOpen] = useState(false);
+  const steps = t(`${GUIDE_KEY}.steps`, { returnObjects: true }) as string[];
 
   return (
-    <div className="flex flex-col gap-3">
-      {!certificate.data && (
-        <div>
-          <Button
-            type="button"
-            loading={generate.isPending}
-            onClick={() => void doGenerate()}
-          >
-            {t("settings.eb.generate")}
-          </Button>
-          <p className="text-xs text-text-muted">
-            {t("settings.eb.alternative")}
-          </p>
-        </div>
-      )}
-      {certificate.data && (
-        <div className="flex flex-col gap-2 rounded border border-text-muted/20 p-3">
-          <label htmlFor="eb-certificate-pem" className="text-sm font-medium">
-            {t("settings.eb.certificate")}
-          </label>
-          <textarea
-            id="eb-certificate-pem"
-            readOnly
-            value={certificate.data.certificate_pem}
-            className="min-h-24 rounded border border-text-muted/30 bg-surface-muted px-3 py-2 font-mono text-xs outline-none"
-          />
-          <div className="flex items-center gap-2 text-xs text-text-muted">
-            <span>{t("settings.eb.fingerprint")}</span>
-            <code>{certificate.data.fingerprint}</code>
-          </div>
-          <div className="flex items-center gap-2">
-            <Button
-              type="button"
-              variant="secondary"
-              onClick={() => void copy()}
-            >
-              {t("settings.eb.copy")}
-            </Button>
-            <Button
-              type="button"
-              variant="secondary"
-              onClick={() => setConfirmOpen(true)}
-            >
-              {t("settings.eb.regenerate")}
-            </Button>
-          </div>
-        </div>
-      )}
-      {error && (
-        <p role="alert" className="text-sm text-negative">
-          {error}
-        </p>
-      )}
-      <Dialog
-        open={confirmOpen}
-        onClose={() => setConfirmOpen(false)}
-        title={t("settings.eb.regenerateTitle")}
+    <div className="flex flex-col gap-3 text-sm">
+      <p className="text-text-muted">{t(`${GUIDE_KEY}.intro`)}</p>
+      <a
+        href={t(`${GUIDE_KEY}.link.href`)}
+        target="_blank"
+        rel="noreferrer noopener"
+        className="text-accent underline"
       >
-        <p className="text-sm">{t("settings.eb.regenerateWarning")}</p>
-        <div className="flex justify-end gap-2">
-          <Button
-            type="button"
-            variant="secondary"
-            onClick={() => setConfirmOpen(false)}
-          >
-            {t("common.cancel")}
-          </Button>
-          <Button
-            type="button"
-            variant="danger"
-            loading={generate.isPending}
-            onClick={() => void doGenerate()}
-          >
-            {t("settings.eb.regenerate")}
-          </Button>
-        </div>
-      </Dialog>
+        {t(`${GUIDE_KEY}.link.text`)}
+      </a>
+      <details
+        open={guideOpen}
+        onToggle={(e) => setGuideOpen(e.currentTarget.open)}
+        className="rounded border border-text-muted/20 bg-surface p-3"
+      >
+        <summary className="cursor-pointer font-medium">
+          {t("settings.guide.title")}
+        </summary>
+        {guideOpen && (
+          <>
+            <ol className="mt-2 flex flex-col gap-3 list-decimal pl-5">
+              {steps.map((step, i) => (
+                <li key={i}>
+                  {step}
+                  {i === 0 && (
+                    <div className="mt-2">
+                      <CertificateSection />
+                    </div>
+                  )}
+                  {i === 3 && (
+                    <div className="mt-2">
+                      <CallbackUrl />
+                    </div>
+                  )}
+                </li>
+              ))}
+            </ol>
+            {certificate.data && (
+              <p className="mt-3 text-xs text-text-muted">
+                {t("settings.eb.keyStatus", {
+                  fingerprint: certificate.data.fingerprint,
+                })}
+              </p>
+            )}
+            <div className="mt-3">
+              <PrivateKeyAdvanced>{privateKeyField}</PrivateKeyAdvanced>
+            </div>
+          </>
+        )}
+      </details>
+      <div className="flex flex-col gap-2">
+        {appIdField}
+        {appId.is_set && appId.value != null && (
+          <Badge tone="positive">
+            {t("settings.eb.connected", { id: String(appId.value) })}
+          </Badge>
+        )}
+      </div>
     </div>
   );
 }

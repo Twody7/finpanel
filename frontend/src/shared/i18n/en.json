@@ -104,11 +104,18 @@
       "fingerprint": "Fingerprint",
       "copy": "Copy",
       "copied": "Certificate copied to clipboard.",
+      "callbackCopied": "Callback URL copied to clipboard.",
       "regenerate": "Regenerate",
       "regenerateTitle": "Regenerate key pair?",
       "regenerateWarning": "Regenerating invalidates the application registered with the old key. You will need to register a new application in the Enable Banking control panel with the new certificate.",
       "certificate": "Public certificate",
-      "alternative": "Prefer to let Enable Banking create the key? Choose \"Generate in the browser and export private key\" in the control panel, download the private key, and upload it under \"I already have a private key\"."
+      "alternative": "Prefer to let Enable Banking create the key? Choose \"Generate in the browser and export private key\" in the control panel, download the private key, and upload it under \"I already have a private key\".",
+      "keyStatus": "Signing key: configured (fingerprint {{fingerprint}})",
+      "connected": "Connected to application {{id}}",
+      "advancedTitle": "Advanced: bring your own private key",
+      "advancedIntro": "finpanel signs Enable Banking requests with this RSA private key. Generate key pair above creates it for you. Use this section only if Enable Banking generated the key for you (\"Generate in the browser and export private key\") or you manage keys yourself.",
+      "advancedReplaceHelp": "Store a different private key; the certificate above changes with it.",
+      "advancedClearHelp": "Remove the stored key; Enable Banking calls stop working until a new one is set."
     },
     "pricing": {
       "coingecko": "CoinGecko API key (optional)",
@@ -136,15 +143,14 @@
     "noFile": "No file selected",
     "probe": {
       "ok": "Connected",
-      "failed": "Failed: {{detail}}",
-      "not_implemented": "Not implemented yet"
+      "failed": "Failed: {{detail}}"
     },
     "errors": {
       "integer": "Enter a whole number.",
       "json": "Enter valid JSON."
     },
     "guide": {
-      "howToGetIt": "How to get it",
+      "title": "Set up step by step",
       "enable_banking": {
         "intro": "Enable Banking connects finpanel to your bank accounts through the PSD2 open-banking APIs, so transactions and balances sync automatically. finpanel signs every request with a private key that never leaves this server; Enable Banking only needs a certificate containing the matching public key.",
         "link": {
@@ -155,7 +161,7 @@
           "Click Generate key pair below and copy the public certificate.",
           "In the control panel, open API applications and use \"Add a new application\". Choose Sandbox to test or Production for real accounts.",
           "Under step 2 choose \"Generate outside the browser and import public certificate\".",
-          "Fill in an application name and, in \"Allowed redirect URLs\", enter <your finpanel URL>/api/v1/banking/callback.",
+          "Fill in an application name and, in \"Allowed redirect URLs\", enter the callback URL below.",
           "In step 5 paste the certificate into \"Public certificate in PEM format\" and click Register.",
           "Copy the application ID shown for the new application, paste it into Application ID here, and Save."
         ]
