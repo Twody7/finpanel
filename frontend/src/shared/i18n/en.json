@@ -115,7 +115,8 @@
       "advancedTitle": "Advanced: bring your own private key",
       "advancedIntro": "finpanel signs Enable Banking requests with this RSA private key. Generate key pair above creates it for you. Use this section only if Enable Banking generated the key for you (\"Generate in the browser and export private key\") or you manage keys yourself.",
       "advancedReplaceHelp": "Store a different private key; the certificate above changes with it.",
-      "advancedClearHelp": "Remove the stored key; Enable Banking calls stop working until a new one is set."
+      "advancedClearHelp": "Remove the stored key; Enable Banking calls stop working until a new one is set.",
+      "step1Existing": "A key pair already exists for this instance. Copy the public certificate below."
     },
     "pricing": {
       "coingecko": "CoinGecko API key (optional)",

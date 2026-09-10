@@ -92,3 +92,23 @@ test("shows a signing key status line once a certificate exists", async () => {
     ),
   ).toBeInTheDocument();
 });
+
+test("step 1 tells the user to copy the existing certificate when a key already exists", async () => {
+  server.use(
+    http.get("/api/v1/settings/enable-banking/certificate", () =>
+      HttpResponse.json({
+        certificate_pem:
+          "-----BEGIN CERTIFICATE-----\nabc\n-----END CERTIFICATE-----",
+        fingerprint: "aa:bb",
+      }),
+    ),
+  );
+  renderCard();
+  await userEvent.setup().click(screen.getByText(/set up step by step/i));
+  expect(
+    await screen.findByText(/a key pair already exists for this instance/i),
+  ).toBeInTheDocument();
+  expect(
+    screen.queryByText(/click generate key pair below/i),
+  ).not.toBeInTheDocument();
+});

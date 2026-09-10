@@ -60,7 +60,10 @@ export function EnableBankingCard({
             <ol className="mt-2 flex flex-col gap-3 list-decimal pl-5">
               {steps.map((step, i) => (
                 <li key={i}>
-                  {step}
+                  {/* Step 1 depends on state: a fresh install generates, an existing one copies. */}
+                  {i === 0 && certificate.data
+                    ? t("settings.eb.step1Existing")
+                    : step}
                   {i === 0 && (
                     <div className="mt-2">
                       <CertificateSection />
