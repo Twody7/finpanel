@@ -185,9 +185,28 @@ test("existing account: reopens on the first unfinished step and saves progress 
   expect(steps[1]).toHaveTextContent("✓");
   expect(steps[3]).toHaveAttribute("aria-current", "step");
 
-  await userEvent
-    .setup()
-    .click(screen.getByRole("button", { name: /save & continue/i }));
+  // Visited steps are clickable to go back; the account and future steps are not.
+  const user = userEvent.setup();
+  await user.click(
+    screen.getByRole("button", { name: /go back to integrations/i }),
+  );
+  expect(
+    await screen.findByRole("heading", { name: /^integrations$/i }),
+  ).toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: /go back to password/i }),
+  ).toBeNull();
+  expect(
+    screen.queryByRole("button", { name: /go back to review/i }),
+  ).toBeNull();
+  await user.click(
+    screen.getByRole("button", { name: /go back to categories/i }),
+  );
+  expect(
+    await screen.findByRole("heading", { name: /^categories$/i }),
+  ).toBeInTheDocument();
+
+  await user.click(screen.getByRole("button", { name: /save & continue/i }));
   expect(
     await screen.findByRole("heading", { name: /review/i }),
   ).toBeInTheDocument();

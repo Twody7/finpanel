@@ -1,4 +1,5 @@
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { Stepper } from "./Stepper";
 import { TestProviders } from "@/test/providers";
 
@@ -31,4 +32,25 @@ test("renders a horizontal, numbered list with the current step marked", () => {
   expect(items[2]).toHaveAttribute("aria-current", "step");
   expect(items[0]).not.toHaveAttribute("aria-current");
   expect(screen.getByText("Integrations")).toBeInTheDocument();
+});
+
+test("visited steps can be clicked to go back; the others cannot", async () => {
+  const onSelect = vi.fn();
+  render(
+    <TestProviders>
+      <Stepper
+        steps={[
+          { ...steps[0]!, selectable: false },
+          { ...steps[1]!, selectable: true },
+          steps[2]!,
+          steps[3]!,
+        ]}
+        onSelect={onSelect}
+      />
+    </TestProviders>,
+  );
+  const buttons = screen.getAllByRole("button");
+  expect(buttons).toHaveLength(1);
+  await userEvent.setup().click(buttons[0]!);
+  expect(onSelect).toHaveBeenCalledWith("household");
 });

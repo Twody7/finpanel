@@ -306,6 +306,7 @@
     "comingSoon": "Coming soon",
     "comingSoonBody": "This page arrives with a later release.",
     "close": "Close",
-    "skipped": "Skipped"
+    "skipped": "Skipped",
+    "goToStep": "Go back to {{step}}"
   }
 }

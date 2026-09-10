@@ -52,6 +52,12 @@ export function SetupWizard() {
   );
 
   const [index, setIndex] = useState(0);
+  // Furthest step reached, so going back never hides the steps ahead of you.
+  const [furthest, setFurthest] = useState(0);
+  const goTo = (i: number) => {
+    setIndex(i);
+    setFurthest((f) => Math.max(f, i));
+  };
   const [outcome, setOutcome] = useState<Outcome>({});
   const saveProgress = useSetSetupProgress();
 
@@ -65,11 +71,12 @@ export function SetupWizard() {
     const saved: Outcome = household.data.setup_progress ?? {};
     setOutcome({ ...saved, account: "done" });
     const firstOpen = SAVED_STEPS.findIndex((s: SavedStep) => !saved[s]);
-    setIndex(
+    const target =
       firstOpen === -1
         ? steps.length - 1
-        : steps.indexOf(SAVED_STEPS[firstOpen]!),
-    );
+        : steps.indexOf(SAVED_STEPS[firstOpen]!);
+    setIndex(target);
+    setFurthest(target);
     setRestored(true);
   }, [mode, restored, household.data, steps]);
 
@@ -87,7 +94,7 @@ export function SetupWizard() {
   const current = steps[Math.min(index, steps.length - 1)]!;
   const commit = (next: Outcome, nextIndex: number) => {
     setOutcome(next);
-    setIndex(nextIndex);
+    goTo(nextIndex);
     saveProgress.mutate(toSaved(next));
   };
   const advance = (result: "done" | "skipped") =>
@@ -103,6 +110,10 @@ export function SetupWizard() {
     key: s,
     label: t(`setup.steps.${s}`),
     state: (s === current ? "current" : (outcome[s] ?? "todo")) as StepState,
+    // Any step already reached can be revisited, except the account, which cannot be
+    // re-created once it exists. Saving a revisited step records it as done.
+    selectable:
+      s !== "account" && s !== current && steps.indexOf(s) <= furthest,
   }));
   const common = {
     onDone: () => advance("done"),
@@ -112,7 +123,10 @@ export function SetupWizard() {
 
   return (
     <main className="mx-auto mt-10 max-w-3xl p-4">
-      <Stepper steps={stepperItems} />
+      <Stepper
+        steps={stepperItems}
+        onSelect={(key) => goTo(steps.indexOf(key as StepKey))}
+      />
       <section className="mt-6 rounded-lg bg-surface-muted p-6">
         {current === "account" && (
           <AccountStep onDone={() => advance("done")} />
@@ -126,7 +140,7 @@ export function SetupWizard() {
             outcome={outcome}
             // The account cannot be re-created once it exists, so it is not editable here.
             locked={["account"]}
-            onEdit={(s) => setIndex(steps.indexOf(s))}
+            onEdit={(s) => goTo(steps.indexOf(s))}
           />
         )}
       </section>
