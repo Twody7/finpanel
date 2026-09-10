@@ -1,14 +1,21 @@
 import { useTranslation } from "react-i18next";
-import { Button } from "@/shared/ui/Button";
 import { HouseholdForm } from "@/features/household/HouseholdForm";
+import { WizardActions } from "../WizardActions";
 
 type Props = {
   onDone: () => void;
   onSkip: () => void;
   onFinishLater: () => void;
+  /** Never set in practice: the step before Household is the account, which cannot be redone. */
+  onBack?: () => void;
 };
 
-export function HouseholdStep({ onDone, onSkip, onFinishLater }: Props) {
+export function HouseholdStep({
+  onDone,
+  onSkip,
+  onFinishLater,
+  onBack,
+}: Props) {
   const { t } = useTranslation();
 
   return (
@@ -17,16 +24,14 @@ export function HouseholdStep({ onDone, onSkip, onFinishLater }: Props) {
       <HouseholdForm
         submitLabel={t("common.continue")}
         onSaved={onDone}
-        actions={
-          <>
-            <Button type="button" variant="ghost" onClick={onSkip}>
-              {t("common.skip")}
-            </Button>
-            <Button type="button" variant="ghost" onClick={onFinishLater}>
-              {t("common.finishLater")}
-            </Button>
-          </>
-        }
+        renderActions={(submit) => (
+          <WizardActions
+            onBack={onBack}
+            onSkip={onSkip}
+            onFinishLater={onFinishLater}
+            primary={submit}
+          />
+        )}
       />
     </div>
   );

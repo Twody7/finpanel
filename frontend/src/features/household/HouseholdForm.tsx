@@ -28,12 +28,12 @@ const NUMBER_FORMATS: ("auto" | "pt-PT" | "en-US")[] = [
 type Props = {
   submitLabel: string;
   onSaved?: () => void;
-  /** Extra buttons rendered alongside the submit button, e.g. Skip / Finish later. */
-  actions?: ReactNode;
+  /** Lets a host lay out the whole action row around the submit button (the wizard does). */
+  renderActions?: (submit: ReactNode) => ReactNode;
 };
 
 /** The household fields shared by the setup wizard's HouseholdStep and the admin GeneralTab. */
-export function HouseholdForm({ submitLabel, onSaved, actions }: Props) {
+export function HouseholdForm({ submitLabel, onSaved, renderActions }: Props) {
   const { t } = useTranslation();
   const household = useHousehold();
   const update = useUpdateHousehold();
@@ -107,12 +107,11 @@ export function HouseholdForm({ submitLabel, onSaved, actions }: Props) {
           {error}
         </p>
       )}
-      <div className="flex items-center gap-2">
+      {(renderActions ?? ((submit) => submit))(
         <Button type="submit" loading={update.isPending}>
           {submitLabel}
-        </Button>
-        {actions}
-      </div>
+        </Button>,
+      )}
     </form>
   );
 }

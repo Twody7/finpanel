@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Badge } from "@/shared/ui/Badge";
 import { Button } from "@/shared/ui/Button";
+import { WizardActions } from "../WizardActions";
 import { errorMessage } from "@/shared/api/errorMessage";
 import { useCompleteSetup } from "@/features/household/useHousehold";
 import { useNavigateFn } from "@/app/navigate";
@@ -42,6 +43,7 @@ export function ReviewStep({
     <div className="flex flex-col gap-4">
       <h2 className="text-lg font-semibold">{t("setup.review.title")}</h2>
       <table className="w-full text-sm">
+        <caption className="sr-only">{t("setup.review.caption")}</caption>
         <tbody>
           {steps.map((s) => (
             <tr key={s} className="border-t border-text-muted/10">
@@ -71,21 +73,18 @@ export function ReviewStep({
           {error}
         </p>
       )}
-      <div className="flex items-center gap-2">
-        <Button onClick={() => void finish()} loading={complete.isPending}>
-          {t("setup.goToDashboard")}
-        </Button>
-        {onBack && (
+      <WizardActions
+        onBack={onBack}
+        primary={
           <Button
             type="button"
-            variant="ghost"
-            onClick={onBack}
-            className="ml-auto"
+            onClick={() => void finish()}
+            loading={complete.isPending}
           >
-            ← {t("common.back")}
+            {t("setup.finish")}
           </Button>
-        )}
-      </div>
+        }
+      />
     </div>
   );
 }

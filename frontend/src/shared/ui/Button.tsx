@@ -14,6 +14,8 @@ const styles = {
 };
 
 export function Button({
+  // Buttons submit forms by default in HTML; almost none of ours should, so opt in explicitly.
+  type = "button",
   variant = "primary",
   loading,
   className = "",
@@ -23,7 +25,8 @@ export function Button({
 }: Props) {
   return (
     <button
-      className={`rounded px-3 py-2 text-sm font-medium disabled:opacity-50 ${styles[variant]} ${className}`}
+      type={type}
+      className={`rounded px-3 py-2 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60 disabled:opacity-50 ${styles[variant]} ${className}`}
       disabled={disabled || loading}
       aria-busy={loading}
       {...rest}

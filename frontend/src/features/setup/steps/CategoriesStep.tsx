@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/shared/ui/Button";
+import { WizardActions } from "../WizardActions";
 import { errorMessage } from "@/shared/api/errorMessage";
 import {
   useCategories,
@@ -60,27 +61,16 @@ export function CategoriesStep({
           {error}
         </p>
       )}
-      <div className="flex items-center gap-2">
-        <Button type="button" onClick={onDone}>
-          {t("common.continue")}
-        </Button>
-        <Button type="button" variant="ghost" onClick={onSkip}>
-          {t("common.skip")}
-        </Button>
-        <Button type="button" variant="ghost" onClick={onFinishLater}>
-          {t("common.finishLater")}
-        </Button>
-        {onBack && (
-          <Button
-            type="button"
-            variant="ghost"
-            onClick={onBack}
-            className="ml-auto"
-          >
-            ← {t("common.back")}
+      <WizardActions
+        onBack={onBack}
+        onSkip={onSkip}
+        onFinishLater={onFinishLater}
+        primary={
+          <Button type="button" onClick={onDone}>
+            {t("common.continueOnly")}
           </Button>
-        )}
-      </div>
+        }
+      />
     </div>
   );
 }

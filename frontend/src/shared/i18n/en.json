@@ -28,7 +28,6 @@
   },
   "setup": {
     "title": "Setup",
-    "goToDashboard": "Go to dashboard",
     "done": "Done",
     "skipped": "Skipped",
     "edit": "Edit",
@@ -77,8 +76,10 @@
     "review": {
       "title": "Review",
       "masterKeyWarning": "Keep FINPANEL_MASTER_KEY safe and separate from your backups. Losing it makes every stored secret unreadable.",
-      "totpNote": "You can set up two-factor authentication any time from Admin → Security."
-    }
+      "totpNote": "You can set up two-factor authentication any time from Admin → Security.",
+      "caption": "What each setup step ended up as"
+    },
+    "finish": "Finish setup"
   },
   "categories": {
     "emoji": "Emoji",
@@ -299,15 +300,16 @@
     "save": "Save",
     "cancel": "Cancel",
     "continue": "Save & continue",
-    "skip": "Skip",
-    "finishLater": "Finish later",
     "loading": "Loading…",
     "error": "Something went wrong",
     "comingSoon": "Coming soon",
     "comingSoonBody": "This page arrives with a later release.",
     "close": "Close",
     "skipped": "Skipped",
-    "goToStep": "Go back to {{step}}",
-    "back": "Back"
+    "goToStep": "Go to {{step}}",
+    "back": "Back",
+    "continueOnly": "Continue",
+    "skipStep": "Skip this step",
+    "skipRest": "Skip the rest and review"
   }
 }

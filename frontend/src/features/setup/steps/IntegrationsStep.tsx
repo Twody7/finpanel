@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { Button } from "@/shared/ui/Button";
+import { WizardActions } from "../WizardActions";
 import { IntegrationsForm } from "@/features/settings/IntegrationsForm";
 import {
   useProbe,
@@ -40,27 +41,16 @@ export function IntegrationsStep({
         onClear={(key) => unsetSetting.mutate(key)}
         onProbe={(group) => probe.mutateAsync(group)}
       />
-      <div className="flex items-center gap-2">
-        <Button type="button" onClick={onDone}>
-          {t("common.continue")}
-        </Button>
-        <Button type="button" variant="ghost" onClick={onSkip}>
-          {t("common.skip")}
-        </Button>
-        <Button type="button" variant="ghost" onClick={onFinishLater}>
-          {t("common.finishLater")}
-        </Button>
-        {onBack && (
-          <Button
-            type="button"
-            variant="ghost"
-            onClick={onBack}
-            className="ml-auto"
-          >
-            ← {t("common.back")}
+      <WizardActions
+        onBack={onBack}
+        onSkip={onSkip}
+        onFinishLater={onFinishLater}
+        primary={
+          <Button type="button" onClick={onDone}>
+            {t("common.continueOnly")}
           </Button>
-        )}
-      </div>
+        }
+      />
     </div>
   );
 }

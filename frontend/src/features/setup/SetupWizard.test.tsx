@@ -73,12 +73,14 @@ test("fresh instance starts at Account, bootstrap then moves to Household; skipp
   expect(
     await screen.findByRole("heading", { name: /household/i }),
   ).toBeInTheDocument();
-  await user.click(screen.getByRole("button", { name: /finish later/i }));
+  await user.click(
+    screen.getByRole("button", { name: /skip the rest and review/i }),
+  );
   expect(
     await screen.findByRole("heading", { name: /review/i }),
   ).toBeInTheDocument();
   expect(screen.getAllByText(/skipped/i).length).toBeGreaterThanOrEqual(3);
-  await user.click(screen.getByRole("button", { name: /go to dashboard/i }));
+  await user.click(screen.getByRole("button", { name: /finish setup/i }));
   await vi.waitFor(() => expect(navigate).toHaveBeenCalledWith({ to: "/" }));
 });
 
@@ -188,25 +190,22 @@ test("existing account: reopens on the first unfinished step and saves progress 
   // Visited steps are clickable to go back; the account and future steps are not.
   const user = userEvent.setup();
   await user.click(
-    screen.getByRole("button", { name: /go back to integrations/i }),
+    screen.getByRole("button", { name: /^go to integrations$/i }),
   );
   expect(
     await screen.findByRole("heading", { name: /^integrations$/i }),
   ).toBeInTheDocument();
   expect(
-    screen.queryByRole("button", { name: /go back to password/i }),
+    screen.queryByRole("button", { name: /^go to password$/i }),
   ).toBeNull();
-  expect(
-    screen.queryByRole("button", { name: /go back to review/i }),
-  ).toBeNull();
-  await user.click(
-    screen.getByRole("button", { name: /go back to categories/i }),
-  );
+  expect(screen.queryByRole("button", { name: /^go to review$/i })).toBeNull();
+  await user.click(screen.getByRole("button", { name: /^go to categories$/i }));
   expect(
     await screen.findByRole("heading", { name: /^categories$/i }),
   ).toBeInTheDocument();
 
-  await user.click(screen.getByRole("button", { name: /save & continue/i }));
+  // Categories saves inline as you edit, so its forward button is a plain Continue.
+  await user.click(screen.getByRole("button", { name: /^continue$/i }));
   expect(
     await screen.findByRole("heading", { name: /review/i }),
   ).toBeInTheDocument();

@@ -50,25 +50,27 @@ export function Stepper({ steps, onSelect }: Props) {
                     "aria-label": t("common.goToStep", { step: s.label }),
                   }
                 : {})}
-              className={`flex w-full flex-col items-center gap-2 ${clickable ? "cursor-pointer rounded hover:opacity-80" : ""}`}
+              className={`group flex w-full flex-col items-center gap-2 focus-visible:outline-none ${clickable ? "cursor-pointer" : ""}`}
             >
               <div className="flex w-full items-center">
+                {/* The connector into the current step is tinted so progress reads at a glance. */}
                 <span
                   aria-hidden="true"
-                  className={`h-px flex-1 ${i === 0 ? "invisible" : "bg-text-muted/30"}`}
+                  className={`h-px flex-1 ${i === 0 ? "invisible" : s.state === "current" ? "bg-accent/40" : "bg-text-muted/30"}`}
                 />
                 <span
-                  className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-sm font-medium ${circle[s.state]}`}
+                  className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-sm font-medium ${circle[s.state]} ${clickable ? "group-hover:ring-2 group-hover:ring-accent/40 group-focus-visible:ring-2 group-focus-visible:ring-accent/60" : ""}`}
                 >
                   {s.state === "done" ? "✓" : i + 1}
                 </span>
                 <span
                   aria-hidden="true"
-                  className={`h-px flex-1 ${i === steps.length - 1 ? "invisible" : "bg-text-muted/30"}`}
+                  className={`h-px flex-1 ${i === steps.length - 1 ? "invisible" : steps[i + 1]?.state === "current" ? "bg-accent/40" : "bg-text-muted/30"}`}
                 />
               </div>
+              {/* Labels collapse on narrow screens, except the current step's, which stays. */}
               <span
-                className={`hidden text-center text-xs sm:block ${label[s.state]}`}
+                className={`text-center text-xs ${s.state === "current" ? "block" : "hidden sm:block"} ${label[s.state]}`}
               >
                 {s.label}
                 {s.state === "skipped" && (
