@@ -1,10 +1,14 @@
+import { useTranslation } from "react-i18next";
+
 type StepState = "done" | "skipped" | "current" | "todo";
 type Step = { key: string; label: string; state: StepState };
 type Props = { steps: Step[] };
 
 const circle: Record<StepState, string> = {
   done: "bg-positive text-white",
-  skipped: "bg-surface-muted text-text-muted line-through",
+  // Dashed outline plus a "Skipped" caption: a struck-through number read as a rendering glitch.
+  skipped:
+    "border border-dashed border-text-muted/60 bg-transparent text-text-muted",
   current: "bg-accent text-white ring-4 ring-accent/25",
   todo: "bg-surface-muted text-text-muted",
 };
@@ -18,6 +22,7 @@ const label: Record<StepState, string> = {
 
 /** Horizontal, numbered progress indicator. Labels collapse below the circles on narrow screens. */
 export function Stepper({ steps }: Props) {
+  const { t } = useTranslation();
   return (
     <ol className="flex flex-row items-start">
       {steps.map((s, i) => (
@@ -45,6 +50,9 @@ export function Stepper({ steps }: Props) {
             className={`hidden text-center text-xs sm:block ${label[s.state]}`}
           >
             {s.label}
+            {s.state === "skipped" && (
+              <span className="block italic">{t("common.skipped")}</span>
+            )}
           </span>
         </li>
       ))}
