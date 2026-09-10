@@ -40,15 +40,25 @@ async def list_categories(session: AsyncSession, include_archived: bool = False)
     )
 
 
-async def _exists_name(
+async def _check_name_free(
     session: AsyncSession, household_id: uuid.UUID, name: str, exclude: uuid.UUID | None
-) -> bool:
-    q = select(Category.id).where(
-        Category.household_id == household_id, func.lower(Category.name) == name.lower()
+) -> None:
+    """Raise Conflict when another category (active or archived) already uses `name`.
+
+    Archived categories vanish from the default list, so a plain "already exists" left users
+    staring at a name they could not see; the message says where it went instead.
+    """
+    q = select(Category).where(
+        Category.household_id == household_id, func.lower(Category.name) == name.strip().lower()
     )
     if exclude is not None:
         q = q.where(Category.id != exclude)
-    return (await session.execute(q)).first() is not None
+    other = (await session.execute(q)).scalars().first()
+    if other is None:
+        return
+    if other.archived_at is not None:
+        raise Conflict(f"A category named '{other.name}' is archived; restore it instead")
+    raise Conflict(f"A category named '{other.name}' already exists")
 
 
 async def create_category(
@@ -61,18 +71,14 @@ async def create_category(
     kind: str,
     is_utility: bool,
 ) -> Category:
-    if await _exists_name(session, household_id, name, None):
-        raise Conflict(f"A category named '{name}' already exists")
-    max_order = (
-        await session.execute(select(func.coalesce(func.max(Category.sort_order), -1)))
-    ).scalar_one()
+    await _check_name_free(session, household_id, name, None)
     cat = Category(
         household_id=household_id,
         name=name.strip(),
         emoji=emoji,
         kind=kind,
         is_utility=is_utility,
-        sort_order=max_order + 1,
+        sort_order=await _next_sort_order(session),
     )
     session.add(cat)
     await audit(
@@ -85,6 +91,13 @@ async def create_category(
     )
     await session.flush()
     return cat
+
+
+async def _next_sort_order(session: AsyncSession) -> int:
+    max_order = (
+        await session.execute(select(func.coalesce(func.max(Category.sort_order), -1)))
+    ).scalar_one()
+    return int(max_order) + 1
 
 
 async def seed_defaults(
@@ -112,10 +125,8 @@ async def update_category(
 ) -> Category:
     cat = await _get(session, id_)
     name = fields.get("name")
-    if isinstance(name, str) and await _exists_name(
-        session, cat.household_id, name, exclude=cat.id
-    ):
-        raise Conflict(f"A category named '{name}' already exists")
+    if isinstance(name, str):
+        await _check_name_free(session, cat.household_id, name, exclude=cat.id)
     for k, v in fields.items():
         if v is not None:
             setattr(cat, k, v.strip() if isinstance(v, str) and k == "name" else v)
@@ -143,6 +154,25 @@ async def archive_category(session: AsyncSession, actor_id: uuid.UUID, id_: uuid
         metadata={},
     )
     await session.flush()
+
+
+async def restore_category(session: AsyncSession, actor_id: uuid.UUID, id_: uuid.UUID) -> Category:
+    """Bring an archived category back, appended after the active ones. No-op when active."""
+    cat = await _get(session, id_)
+    if cat.archived_at is None:
+        return cat
+    cat.archived_at = None
+    cat.sort_order = await _next_sort_order(session)
+    await audit(
+        session,
+        "category.restored",
+        actor_user_id=actor_id,
+        target_type="category",
+        target_id=str(cat.id),
+        metadata={},
+    )
+    await session.flush()
+    return cat
 
 
 async def reorder(session: AsyncSession, actor_id: uuid.UUID, ordered_ids: list[uuid.UUID]) -> None:

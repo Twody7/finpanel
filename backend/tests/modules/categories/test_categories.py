@@ -59,3 +59,39 @@ async def test_invalid_emoji_rejected(logged_in: httpx.AsyncClient) -> None:
         json={"name": "X", "emoji": "not-an-emoji", "kind": "expense", "is_utility": False},
     )
     assert r.status_code == 422
+
+
+async def test_archived_name_conflict_points_at_restore(logged_in: httpx.AsyncClient) -> None:
+    h = await _csrf(logged_in)
+    r = await logged_in.post(
+        "/api/v1/categories",
+        headers=h,
+        json={"name": "Rent", "emoji": "🏠", "kind": "expense", "is_utility": False},
+    )
+    rent = r.json()["id"]
+    assert (await logged_in.delete(f"/api/v1/categories/{rent}", headers=h)).status_code == 204
+
+    dup = await logged_in.post(
+        "/api/v1/categories",
+        headers=h,
+        json={"name": "rent", "emoji": "🏠", "kind": "expense", "is_utility": False},
+    )
+    assert dup.status_code == 409
+    assert dup.json()["detail"] == "A category named 'Rent' is archived; restore it instead"
+
+    r = await logged_in.post(f"/api/v1/categories/{rent}/restore", headers=h)
+    assert r.status_code == 200
+    assert r.json()["archived_at"] is None
+    active = (await logged_in.get("/api/v1/categories")).json()
+    assert [c["id"] for c in active][-1] == rent  # restored categories go last
+    # restoring an active category is a no-op, not an error
+    again = await logged_in.post(f"/api/v1/categories/{rent}/restore", headers=h)
+    assert again.status_code == 200
+
+
+async def test_restore_unknown_category_is_404(logged_in: httpx.AsyncClient) -> None:
+    h = await _csrf(logged_in)
+    r = await logged_in.post(
+        "/api/v1/categories/00000000-0000-7000-8000-000000000000/restore", headers=h
+    )
+    assert r.status_code == 404

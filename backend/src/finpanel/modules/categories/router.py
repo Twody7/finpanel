@@ -82,6 +82,19 @@ async def patch(
     return _out(cat)
 
 
+@router.post(
+    "/{category_id}/restore", response_model=CategoryOut, dependencies=[Depends(require_csrf)]
+)
+async def restore(
+    category_id: uuid.UUID,
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_session),
+) -> CategoryOut:
+    cat = await service.restore_category(db, user.id, category_id)
+    await db.commit()
+    return _out(cat)
+
+
 @router.delete(
     "/{category_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(require_csrf)]
 )
