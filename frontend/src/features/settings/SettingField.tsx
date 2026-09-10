@@ -96,7 +96,8 @@ export function SettingField({
     }
     return (
       <Input
-        autoComplete="off"
+        autoComplete="new-password"
+        name={`setting-${item.key}`}
         label={label}
         type="password"
         value={draft ?? ""}
@@ -128,6 +129,7 @@ export function SettingField({
     return (
       <Input
         autoComplete="off"
+        name={`setting-${item.key}`}
         label={label}
         type="number"
         inputMode="numeric"
@@ -141,6 +143,7 @@ export function SettingField({
   return (
     <Input
       autoComplete="off"
+      name={`setting-${item.key}`}
       label={label}
       value={draft ?? String(item.value ?? "")}
       onChange={(e) => onDraft(e.target.value)}
