@@ -4,6 +4,7 @@ import asyncio
 import logging
 import signal
 
+from finpanel.core import master_key
 from finpanel.core.config import get_settings
 from finpanel.core.db import make_engine, make_session_factory
 from finpanel.core.logging import configure_logging
@@ -17,7 +18,7 @@ async def main() -> None:
     configure_logging(settings.log_level)
     maintenance.register()
     engine = make_engine(settings.database_url.get_secret_value())
-    data_keys = DataKeyProvider(settings.master_key_bytes())
+    data_keys = DataKeyProvider(master_key.resolve(settings, create=True).key)
     ctx = JobContext(make_session_factory(engine), settings, data_keys)
     sched = build_scheduler(ctx)
     sched.start()

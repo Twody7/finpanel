@@ -15,6 +15,7 @@ from finpanel.core.deps import (
     set_session_cookie,
 )
 from finpanel.core.errors import Forbidden
+from finpanel.core.master_key import MasterKey
 from finpanel.core.security import client_ip
 from finpanel.modules.auth.models import User
 from finpanel.modules.auth.schemas import LoginResponse
@@ -22,6 +23,7 @@ from finpanel.modules.household import service
 from finpanel.modules.household.models import Household
 from finpanel.modules.household.schemas import (
     BootstrapRequest,
+    EncryptionKeyOut,
     HouseholdOut,
     HouseholdPatch,
     SetupProgressIn,
@@ -98,6 +100,45 @@ async def patch_household(
     h = await service.update_household(db, user.id, **body.model_dump(exclude_none=True))
     await db.commit()
     return _out(h)
+
+
+def _master_key(request: Request) -> MasterKey:
+    mk: MasterKey = request.app.state.master_key
+    return mk
+
+
+def _encryption_key_out(mk: MasterKey, h: Household) -> EncryptionKeyOut:
+    acknowledged = h.master_key_acknowledged_at is not None
+    # Only a key finpanel generated is ever sent to the browser, and only until the owner has
+    # confirmed saving a copy. Keys the operator provided are theirs to keep already.
+    reveal = mk.source == "generated" and not acknowledged
+    return EncryptionKeyOut(
+        source=mk.source, acknowledged=acknowledged, key=mk.encoded if reveal else None
+    )
+
+
+@router.get("/setup/encryption-key", response_model=EncryptionKeyOut)
+async def encryption_key(
+    mk: MasterKey = Depends(_master_key),
+    _: User = Depends(current_user),
+    db: AsyncSession = Depends(get_session),
+) -> EncryptionKeyOut:
+    return _encryption_key_out(mk, await service.require_household(db))
+
+
+@router.post(
+    "/setup/encryption-key/ack",
+    response_model=EncryptionKeyOut,
+    dependencies=[Depends(require_csrf)],
+)
+async def acknowledge_encryption_key(
+    mk: MasterKey = Depends(_master_key),
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_session),
+) -> EncryptionKeyOut:
+    h = await service.acknowledge_master_key(db, user.id)
+    await db.commit()
+    return _encryption_key_out(mk, h)
 
 
 @router.put("/setup/progress", response_model=HouseholdOut, dependencies=[Depends(require_csrf)])

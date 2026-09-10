@@ -10,6 +10,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finpanel import __version__
+from finpanel.core import master_key
 from finpanel.core.config import get_settings
 from finpanel.core.db import get_session, make_engine, make_session_factory
 from finpanel.core.errors import install_error_handlers
@@ -43,7 +44,11 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.settings = settings
     app.state.engine = engine
     app.state.session_factory = make_session_factory(engine)
-    app.state.data_keys = DataKeyProvider(settings.master_key_bytes())
+    # First start with nothing configured generates the key (see core/master_key.py); the
+    # setup wizard then shows it once, which is why its source is kept on app.state.
+    mk = master_key.resolve(settings, create=True)
+    app.state.master_key = mk
+    app.state.data_keys = DataKeyProvider(mk.key)
     yield
     await engine.dispose()
 

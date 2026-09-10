@@ -24,7 +24,7 @@ class BootstrapRequest(BaseModel):
         return check_password_complexity(v)
 
 
-SetupStep = Literal["household", "integrations", "categories"]
+SetupStep = Literal["encryption", "household", "integrations", "categories"]
 StepOutcome = Literal["done", "skipped"]
 
 
@@ -49,3 +49,13 @@ class HouseholdPatch(BaseModel):
     base_currency: str | None = Field(default=None, pattern=r"^[A-Z]{3}$")
     locale: str | None = Field(default=None, pattern=r"^[a-z]{2}(-[A-Z]{2})?$")
     number_format: Literal["auto", "pt-PT", "en-US"] | None = None
+
+
+class EncryptionKeyOut(BaseModel):
+    """The wizard's Encryption step. `key` is present only for a key finpanel generated itself
+    and only until the owner acknowledges having saved it; operator-provided keys are never
+    sent back."""
+
+    source: Literal["env", "file", "generated"]
+    acknowledged: bool
+    key: str | None

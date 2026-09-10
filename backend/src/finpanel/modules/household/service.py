@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import uuid
+from datetime import UTC, datetime
 
 from sqlalchemy import exists, select, text
 from sqlalchemy.exc import IntegrityError
@@ -100,7 +101,13 @@ async def set_setup_progress(
     session: AsyncSession, actor_id: uuid.UUID, steps: dict[str, str]
 ) -> Household:
     household = await require_household(session)
-    household.setup_progress = dict(steps)
+    steps = dict(steps)
+    # The Encryption step is settled server-side by the acknowledgement; the client cannot
+    # undo it (nor mark it done without acknowledging).
+    steps.pop("encryption", None)
+    if household.master_key_acknowledged_at is not None:
+        steps["encryption"] = "done"
+    household.setup_progress = steps
     await audit(
         session,
         "setup.progress",
@@ -110,6 +117,24 @@ async def set_setup_progress(
         metadata={"steps": dict(steps)},
     )
     await session.flush()
+    return household
+
+
+async def acknowledge_master_key(session: AsyncSession, actor_id: uuid.UUID) -> Household:
+    """Record that the owner saved a copy of the master key; idempotent."""
+    household = await require_household(session)
+    if household.master_key_acknowledged_at is None:
+        household.master_key_acknowledged_at = datetime.now(UTC)
+        household.setup_progress = {**household.setup_progress, "encryption": "done"}
+        await audit(
+            session,
+            "setup.master_key_acknowledged",
+            actor_user_id=actor_id,
+            target_type="household",
+            target_id=str(household.id),
+            metadata={},
+        )
+        await session.flush()
     return household
 
 

@@ -260,6 +260,40 @@ export interface paths {
     patch: operations["patch_household_api_v1_household_patch"];
     trace?: never;
   };
+  "/setup/encryption-key": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Encryption Key */
+    get: operations["encryption_key_api_v1_setup_encryption_key_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/setup/encryption-key/ack": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Acknowledge Encryption Key */
+    post: operations["acknowledge_encryption_key_api_v1_setup_encryption_key_ack_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/setup/progress": {
     parameters: {
       query?: never;
@@ -660,6 +694,23 @@ export interface components {
       current_password: string;
       /** New Password */
       new_password: string;
+    };
+    /**
+     * EncryptionKeyOut
+     * @description The wizard's Encryption step. `key` is present only for a key finpanel generated itself
+     *     and only until the owner acknowledges having saved it; operator-provided keys are never
+     *     sent back.
+     */
+    EncryptionKeyOut: {
+      /**
+       * Source
+       * @enum {string}
+       */
+      source: "env" | "file" | "generated";
+      /** Acknowledged */
+      acknowledged: boolean;
+      /** Key */
+      key: string | null;
     };
     /** EnrolResponse */
     EnrolResponse: {
@@ -1318,6 +1369,46 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  encryption_key_api_v1_setup_encryption_key_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["EncryptionKeyOut"];
+        };
+      };
+    };
+  };
+  acknowledge_encryption_key_api_v1_setup_encryption_key_ack_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["EncryptionKeyOut"];
         };
       };
     };

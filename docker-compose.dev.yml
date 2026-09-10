@@ -7,14 +7,19 @@ services:
     environment:
       FINPANEL_ENV: development
       FINPANEL_PUBLIC_URL: http://localhost:5173
-    volumes: ["./backend/src:/app/src:ro", "./backend/alembic:/app/alembic:ro"]
+    volumes:
+      - "./backend/src:/app/src:ro"
+      - "./backend/alembic:/app/alembic:ro"
+      - key-data:/data
     ports: ["8000:8000"]
     read_only: false
   worker:
     environment:
       FINPANEL_ENV: development
       FINPANEL_PUBLIC_URL: http://localhost:5173
-    volumes: ["./backend/src:/app/src:ro"]
+    volumes:
+      - "./backend/src:/app/src:ro"
+      - key-data:/data
     read_only: false
   web:
     profiles: ["prod-web"]   # in dev, run `pnpm dev` on the host (Vite proxies /api to :8000)

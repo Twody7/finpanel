@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import base64
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
@@ -16,6 +15,8 @@ class Settings(BaseSettings):
     public_url: str
     master_key: SecretStr | None = None
     master_key_file: Path | None = None
+    # Where finpanel keeps a master key it generated itself (see core/master_key.py).
+    data_dir: Path = Path("/data")
     database_url: SecretStr = Field(validation_alias="DATABASE_URL")
     session_idle_minutes: int = 30
     session_max_hours: int = 12
@@ -40,17 +41,14 @@ class Settings(BaseSettings):
         return self.env == "development"
 
     def master_key_bytes(self) -> bytes:
-        raw: str | None = None
-        if self.master_key is not None and self.master_key.get_secret_value():
-            raw = self.master_key.get_secret_value()
-        elif self.master_key_file is not None:
-            raw = self.master_key_file.read_text().strip()
-        if not raw:
-            raise ValueError("FINPANEL_MASTER_KEY or FINPANEL_MASTER_KEY_FILE is required")
-        key = base64.b64decode(raw)
-        if len(key) != 32:
-            raise ValueError("master key must decode to exactly 32 bytes")
-        return key
+        """The master key from the environment, a provided file, or an already generated file.
+
+        Never generates one: tools that run outside the api/worker (key rotation) must not
+        mint a key by accident. The api and worker use `master_key.resolve(create=True)`.
+        """
+        from finpanel.core import master_key  # local import: master_key imports Settings
+
+        return master_key.resolve(self, create=False).key
 
 
 @lru_cache(maxsize=1)

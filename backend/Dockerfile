@@ -11,6 +11,9 @@ FROM python:3.12-slim
 RUN groupadd -r finpanel && useradd -r -g finpanel -d /app finpanel
 WORKDIR /app
 COPY --from=builder --chown=finpanel:finpanel /app /app
+# Home of the generated encryption key (mounted as the key-data volume). Created here, owned
+# by the runtime user, so Docker seeds a fresh volume with ownership the process can write to.
+RUN mkdir -p /data && chown finpanel:finpanel /data && chmod 700 /data
 ENV PATH="/app/.venv/bin:$PATH" PYTHONUNBUFFERED=1
 USER finpanel
 EXPOSE 8000

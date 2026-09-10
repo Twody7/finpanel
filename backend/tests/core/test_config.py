@@ -58,10 +58,11 @@ def test_master_key_from_file(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None
     assert Settings().master_key_bytes() == b"z" * 32
 
 
-def test_missing_master_key_is_an_error(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_missing_master_key_is_an_error(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:  # type: ignore[no-untyped-def]
     for k, v in _base().items():
         monkeypatch.setenv(k, v)
     monkeypatch.delenv("FINPANEL_MASTER_KEY")
+    monkeypatch.setenv("FINPANEL_DATA_DIR", str(tmp_path))  # nothing generated there yet
     with pytest.raises(ValueError, match="FINPANEL_MASTER_KEY"):
         Settings().master_key_bytes()
 

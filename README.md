@@ -13,10 +13,7 @@ whole stack — database, API, background worker and web — runs from one `dock
 ## Quick start
 
 ```bash
-cp .env.example .env
-# Generate the master key that encrypts secrets at rest (settings, TOTP secrets, etc.):
-openssl rand -base64 32
-# Paste the result into FINPANEL_MASTER_KEY in .env, then:
+cp .env.example .env   # set the Postgres password, then:
 docker compose up -d
 ```
 
@@ -50,11 +47,19 @@ make backup                    # writes backups/finpanel-<timestamp>.sql.enc
 make restore FILE=backups/finpanel-20260101-120000.sql.enc
 ```
 
-A backup is a `pg_dump` encrypted with `openssl enc` using a key derived from
-`FINPANEL_MASTER_KEY`. **Losing the master key does not lose your data** — but it does mean
-you can no longer decrypt existing backups, and the running instance can no longer decrypt
-whatever it had encrypted at rest (stored secrets, TOTP seeds, etc.). Keep the master key
-backed up somewhere other than the database backups themselves.
+finpanel encrypts every secret it stores (bank private key, provider API keys, two-factor
+secrets and recovery codes) with an **encryption key**, also called the master key. On first
+start it generates one and keeps it in `/data/master.key` on the `key-data` volume — separate
+from the database volume, so a copy of the database alone reveals nothing. The setup wizard
+shows the key once and asks you to save it, for example in a password manager. If you would
+rather manage it yourself, set `FINPANEL_MASTER_KEY` (or `FINPANEL_MASTER_KEY_FILE`) before
+the first start; it then takes precedence and is never displayed.
+
+A backup is a `pg_dump` encrypted with `openssl enc` using a password derived from that key.
+**Losing the key does not lose your data** — but it does mean you can no longer decrypt
+existing backups, and the running instance can no longer decrypt whatever it had encrypted.
+Keep the key backed up somewhere other than the database backups themselves. If you still
+have the server, `docker compose exec api cat /data/master.key` prints a generated key.
 
 ## Starting over with a new login
 

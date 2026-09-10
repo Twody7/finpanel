@@ -19,13 +19,11 @@ trap cleanup EXIT
 
 # Build .env.smoke from .env.example, overriding the values smoke needs, without relying
 # on GNU-only `sed -i` semantics (macOS's BSD sed requires a suffix argument).
-master_key=$(openssl rand -base64 32)
 {
   while IFS= read -r line; do
     case "$line" in
       FINPANEL_ENV=*) echo "FINPANEL_ENV=development" ;;
       FINPANEL_PUBLIC_URL=*) echo "FINPANEL_PUBLIC_URL=http://localhost:${FINPANEL_HTTP_PORT:-8080}" ;;
-      FINPANEL_MASTER_KEY=*) echo "FINPANEL_MASTER_KEY=${master_key}" ;;
       *) echo "$line" ;;
     esac
   done < .env.example

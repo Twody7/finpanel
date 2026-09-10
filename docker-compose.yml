@@ -18,6 +18,9 @@ services:
     image: finpanel-api
     env_file: ${FINPANEL_ENV_FILE:-.env}
     depends_on: { db: { condition: service_healthy } }
+    # The encryption (master) key finpanel generates on first start lives here, on its own
+    # volume, deliberately apart from the database volume.
+    volumes: [key-data:/data]
     read_only: true
     tmpfs: [/tmp]
     security_opt: [no-new-privileges:true]
@@ -28,6 +31,7 @@ services:
     command: ["worker"]
     env_file: ${FINPANEL_ENV_FILE:-.env}
     depends_on: { api: { condition: service_healthy } }
+    volumes: [key-data:/data]
     read_only: true
     tmpfs: [/tmp]
     security_opt: [no-new-privileges:true]
@@ -46,3 +50,4 @@ services:
 
 volumes:
   db-data:
+  key-data:
