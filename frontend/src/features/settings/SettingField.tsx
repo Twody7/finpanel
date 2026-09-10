@@ -1,3 +1,4 @@
+import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { SettingView } from "./useSettings";
 import { Button } from "@/shared/ui/Button";
@@ -27,6 +28,8 @@ export function SettingField({
   const { t } = useTranslation();
   const label = t(item.label_key);
   const fieldId = `setting-${item.key}`;
+  const [fileName, setFileName] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   if (item.is_secret) {
     if (item.is_set && !replacing) {
@@ -46,29 +49,49 @@ export function SettingField({
     }
     if (item.type === "pem") {
       return (
-        <div className="flex flex-col gap-1">
-          <label htmlFor={fieldId} className="text-sm font-medium">
-            {label}
-          </label>
-          <textarea
-            id={fieldId}
-            value={draft ?? ""}
-            onChange={(e) => onDraft(e.target.value)}
-            className="min-h-24 rounded border border-text-muted/30 bg-surface px-3 py-2 text-sm outline-none focus:border-accent"
-          />
-          <input
-            type="file"
-            accept=".pem,.key"
-            aria-label={t("settings.uploadFile")}
-            onChange={(e) => {
-              const file = e.target.files?.[0];
-              if (!file) return;
-              const reader = new FileReader();
-              reader.onload = () => onDraft(String(reader.result ?? ""));
-              reader.readAsText(file);
-            }}
-          />
-        </div>
+        <details className="rounded border border-text-muted/20 p-3">
+          <summary className="cursor-pointer text-sm font-medium">
+            {t("settings.eb.manualEntry")}
+          </summary>
+          <div className="mt-3 flex flex-col gap-2">
+            <label htmlFor={fieldId} className="text-sm font-medium">
+              {label}
+            </label>
+            <textarea
+              id={fieldId}
+              value={draft ?? ""}
+              onChange={(e) => onDraft(e.target.value)}
+              className="min-h-24 rounded border border-text-muted/30 bg-surface px-3 py-2 text-sm outline-none focus:border-accent"
+            />
+            <div className="flex items-center gap-2">
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".pem,.key,.txt"
+                className="hidden"
+                aria-label={t("settings.uploadPem")}
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (!file) return;
+                  setFileName(file.name);
+                  const reader = new FileReader();
+                  reader.onload = () => onDraft(String(reader.result ?? ""));
+                  reader.readAsText(file);
+                }}
+              />
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => fileInputRef.current?.click()}
+              >
+                {t("settings.uploadPem")}
+              </Button>
+              <span className="text-xs text-text-muted">
+                {fileName ?? t("settings.noFile")}
+              </span>
+            </div>
+          </div>
+        </details>
       );
     }
     return (

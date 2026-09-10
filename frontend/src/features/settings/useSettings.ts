@@ -1,9 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, unwrap } from "@/shared/api/client";
+import { ApiError } from "@/shared/api/errors";
 import type { components } from "@/shared/api/schema";
 
 export type SettingView = components["schemas"]["SettingViewOut"];
 export type ProbeResult = components["schemas"]["ProbeOut"];
+export type KeypairView = components["schemas"]["KeypairOut"];
 
 export const useSettingsSchema = () =>
   useQuery({
@@ -45,6 +47,32 @@ export function useProbe() {
           params: { path: { group } },
         }),
       ),
+  });
+}
+
+/** The stored Enable Banking public key, or null if none has been generated yet. */
+export const useEnableBankingPublicKey = () =>
+  useQuery({
+    queryKey: ["eb-public-key"],
+    queryFn: async (): Promise<KeypairView | null> => {
+      try {
+        return unwrap(await api.GET("/settings/enable-banking/public-key"));
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 404) return null;
+        throw err;
+      }
+    },
+  });
+
+export function useGenerateKeypair() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async () =>
+      unwrap(await api.POST("/settings/enable-banking/keypair")),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["settings-schema"] });
+      void qc.invalidateQueries({ queryKey: ["eb-public-key"] });
+    },
   });
 }
 

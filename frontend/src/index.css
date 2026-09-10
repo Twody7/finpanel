@@ -37,3 +37,14 @@
 body {
   @apply bg-surface text-text antialiased;
 }
+/* Chrome paints autofilled inputs with its own light background regardless of theme;
+   this keeps them on the surface colour instead, delaying the "yellow flash" indefinitely
+   via a very long background-color transition (there is no direct way to disable it). */
+input:-webkit-autofill,
+input:-webkit-autofill:hover,
+input:-webkit-autofill:focus {
+  -webkit-text-fill-color: rgb(var(--text));
+  -webkit-box-shadow: 0 0 0 1000px rgb(var(--surface)) inset;
+  transition: background-color 9999s ease-in-out 0s;
+  caret-color: rgb(var(--text));
+}

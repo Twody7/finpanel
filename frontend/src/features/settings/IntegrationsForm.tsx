@@ -3,8 +3,21 @@ import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import type { SettingView, ProbeResult } from "./useSettings";
 import { SettingField } from "./SettingField";
+import { SettingGuide } from "./SettingGuide";
+import { EnableBankingCard } from "./EnableBankingCard";
 import { Button } from "@/shared/ui/Button";
 import { errorMessage } from "@/shared/api/errorMessage";
+
+// Which group/field gets an above-the-field SettingGuide, and under which i18n prefix.
+// Enable Banking's guidance covers the whole card (one key pair serves both its fields);
+// the two price-provider keys share a "pricing" group but each gets its own guide.
+const GROUP_GUIDES: Record<string, string> = {
+  enable_banking: "settings.guide.enable_banking",
+};
+const FIELD_GUIDES: Record<string, string> = {
+  "pricing.alpha_vantage.api_key": "settings.guide.pricing.alpha_vantage",
+  "pricing.coingecko.api_key": "settings.guide.pricing.coingecko",
+};
 
 type Props = {
   items: SettingView[];
@@ -160,55 +173,73 @@ export function IntegrationsForm({
 
   return (
     <div className="flex flex-col gap-6">
-      {[...byGroup.entries()].map(([group, groupItems]) => (
-        <div key={group} className="rounded-lg bg-surface-muted p-4">
-          <h3 className="mb-3 text-sm font-semibold">
-            {t(`settings.groups.${group}`)}
-          </h3>
-          <div className="flex flex-col gap-3">
-            {groupItems.map((item) => (
-              <SettingField
-                key={item.key}
-                item={item}
-                draft={drafts[item.key]}
-                replacing={!!replacing[item.key]}
-                error={fieldErrors[item.key]}
-                onDraft={(v) => setDraft(item.key, v)}
-                onReplace={() =>
-                  setReplacing((r) => ({ ...r, [item.key]: true }))
-                }
-                onClear={() => onClear(item.key)}
-              />
-            ))}
-          </div>
-          <div className="mt-3 flex items-center gap-2">
-            <Button
-              disabled={!!saving[group]}
-              loading={!!saving[group]}
-              onClick={() => void saveGroup(group, groupItems)}
-            >
-              {t("common.save")}
-            </Button>
-            <Button
-              variant="secondary"
-              loading={!!probing[group]}
-              onClick={() => void probeGroup(group)}
-            >
-              {t("settings.test")}
-            </Button>
-            {probeResults[group] && (
-              <span className="text-sm text-text-muted">
-                {probeResultText(t, probeResults[group]!)}
-              </span>
+      {[...byGroup.entries()].map(([group, groupItems]) => {
+        const groupGuide = GROUP_GUIDES[group];
+        return (
+          <div key={group} className="rounded-lg bg-surface-muted p-4">
+            <h3 className="mb-3 text-sm font-semibold">
+              {t(`settings.groups.${group}`)}
+            </h3>
+            {groupGuide && (
+              <div className="mb-3">
+                <SettingGuide i18nKey={groupGuide} />
+              </div>
+            )}
+            {group === "enable_banking" && (
+              <div className="mb-3">
+                <EnableBankingCard />
+              </div>
+            )}
+            <div className="flex flex-col gap-3">
+              {groupItems.map((item) => {
+                const fieldGuide = FIELD_GUIDES[item.key];
+                return (
+                  <div key={item.key} className="flex flex-col gap-2">
+                    {fieldGuide && <SettingGuide i18nKey={fieldGuide} />}
+                    <SettingField
+                      item={item}
+                      draft={drafts[item.key]}
+                      replacing={!!replacing[item.key]}
+                      error={fieldErrors[item.key]}
+                      onDraft={(v) => setDraft(item.key, v)}
+                      onReplace={() =>
+                        setReplacing((r) => ({ ...r, [item.key]: true }))
+                      }
+                      onClear={() => onClear(item.key)}
+                    />
+                  </div>
+                );
+              })}
+            </div>
+            <div className="mt-3 flex items-center gap-2">
+              <Button
+                disabled={!!saving[group]}
+                loading={!!saving[group]}
+                onClick={() => void saveGroup(group, groupItems)}
+              >
+                {t("common.save")}
+              </Button>
+              <Button
+                variant="secondary"
+                loading={!!probing[group]}
+                onClick={() => void probeGroup(group)}
+              >
+                {t("settings.test")}
+              </Button>
+              {probeResults[group] && (
+                <span className="text-sm text-text-muted">
+                  {probeResultText(t, probeResults[group]!)}
+                </span>
+              )}
+            </div>
+            {saveErrors[group] && (
+              <p role="alert" className="mt-2 text-sm text-negative">
+                {saveErrors[group]}
+              </p>
             )}
           </div>
-          {saveErrors[group] && (
-            <p role="alert" className="mt-2 text-sm text-negative">
-              {saveErrors[group]}
-            </p>
-          )}
-        </div>
-      ))}
+        );
+      })}
     </div>
   );
 }
