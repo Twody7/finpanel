@@ -1,4 +1,8 @@
 import httpx
+from fastapi import FastAPI
+from sqlalchemy import select
+
+from finpanel.modules.settings.models import Setting
 
 
 async def _h(c: httpx.AsyncClient) -> dict[str, str]:
@@ -53,3 +57,35 @@ async def test_probe_not_implemented(logged_in: httpx.AsyncClient) -> None:
     assert (
         await logged_in.post("/api/v1/settings/probe/nothing", headers=await _h(logged_in))
     ).status_code == 404
+
+
+async def test_enable_banking_keypair_requires_csrf(logged_in: httpx.AsyncClient) -> None:
+    r = await logged_in.post("/api/v1/settings/enable-banking/keypair")
+    assert r.status_code == 403
+
+
+async def test_enable_banking_public_key_404_before_any_key(logged_in: httpx.AsyncClient) -> None:
+    r = await logged_in.get("/api/v1/settings/enable-banking/public-key")
+    assert r.status_code == 404
+
+
+async def test_generate_enable_banking_keypair(logged_in: httpx.AsyncClient, app: FastAPI) -> None:
+    r = await logged_in.post("/api/v1/settings/enable-banking/keypair", headers=await _h(logged_in))
+    assert r.status_code == 200
+    body = r.json()
+    assert body["public_key_pem"].startswith("-----BEGIN PUBLIC KEY-----")
+    assert len(body["fingerprint"]) == 47
+    assert "PRIVATE KEY" not in r.text
+
+    # the private key is stored only through SettingsService, which envelope-encrypts it
+    async with app.state.session_factory() as s:
+        row = (
+            await s.execute(select(Setting).where(Setting.key == "enable_banking.private_key"))
+        ).scalar_one()
+        assert row.value_plain is None
+        assert row.value_encrypted is not None
+        assert b"PRIVATE KEY" not in row.value_encrypted
+
+    get_r = await logged_in.get("/api/v1/settings/enable-banking/public-key")
+    assert get_r.status_code == 200
+    assert get_r.json() == body

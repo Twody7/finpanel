@@ -8,8 +8,15 @@ from finpanel.core.deps import current_user, require_csrf, settings_service
 from finpanel.core.errors import BadRequest, NotFound
 from finpanel.core.registry import settings_registry
 from finpanel.modules.auth.models import User
-from finpanel.modules.settings.schemas import ProbeOut, SettingValueIn, SettingViewOut
+from finpanel.modules.settings.keypair import (
+    fingerprint,
+    generate_rsa_private_key_pem,
+    public_key_pem_from_private,
+)
+from finpanel.modules.settings.schemas import KeypairOut, ProbeOut, SettingValueIn, SettingViewOut
 from finpanel.modules.settings.service import SettingsService, SettingView
+
+ENABLE_BANKING_PRIVATE_KEY = "enable_banking.private_key"
 
 router = APIRouter(prefix="/settings", tags=["settings"])
 
@@ -71,3 +78,35 @@ async def probe(
         raise NotFound("Unknown integration")
     res = await fn(svc)
     return ProbeOut(status=res.status, detail=res.detail)
+
+
+@router.post(
+    "/enable-banking/keypair", response_model=KeypairOut, dependencies=[Depends(require_csrf)]
+)
+async def generate_enable_banking_keypair(
+    user: User = Depends(current_user),
+    svc: SettingsService = Depends(settings_service),
+    db: AsyncSession = Depends(get_session),
+) -> KeypairOut:
+    """Generate a fresh RSA key pair for Enable Banking, store the private key (which
+    `SettingsService.set` envelope-encrypts, since the descriptor marks it secret), and
+    return only the derived public key and its fingerprint. The private key never leaves
+    this function.
+    """
+    private_key_pem = generate_rsa_private_key_pem()
+    await svc.set(ENABLE_BANKING_PRIVATE_KEY, private_key_pem, user.id)
+    await db.commit()
+    public_key_pem = public_key_pem_from_private(private_key_pem)
+    return KeypairOut(public_key_pem=public_key_pem, fingerprint=fingerprint(public_key_pem))
+
+
+@router.get("/enable-banking/public-key", response_model=KeypairOut)
+async def get_enable_banking_public_key(
+    _: User = Depends(current_user),
+    svc: SettingsService = Depends(settings_service),
+) -> KeypairOut:
+    private_key_pem = await svc.get(ENABLE_BANKING_PRIVATE_KEY)
+    if not private_key_pem:
+        raise NotFound("No Enable Banking key pair stored")
+    public_key_pem = public_key_pem_from_private(private_key_pem)
+    return KeypairOut(public_key_pem=public_key_pem, fingerprint=fingerprint(public_key_pem))

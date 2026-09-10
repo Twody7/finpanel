@@ -399,6 +399,46 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/settings/enable-banking/keypair": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Generate Enable Banking Keypair
+     * @description Generate a fresh RSA key pair for Enable Banking, store the private key (which
+     *     `SettingsService.set` envelope-encrypts, since the descriptor marks it secret), and
+     *     return only the derived public key and its fingerprint. The private key never leaves
+     *     this function.
+     */
+    post: operations["generate_enable_banking_keypair_api_v1_settings_enable_banking_keypair_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/settings/enable-banking/public-key": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get Enable Banking Public Key */
+    get: operations["get_enable_banking_public_key_api_v1_settings_enable_banking_public_key_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/audit": {
     parameters: {
       query?: never;
@@ -647,6 +687,13 @@ export interface components {
       metadata: {
         [key: string]: unknown;
       };
+    };
+    /** KeypairOut */
+    KeypairOut: {
+      /** Public Key Pem */
+      public_key_pem: string;
+      /** Fingerprint */
+      fingerprint: string;
     };
     /** LoginRequest */
     LoginRequest: {
@@ -1515,6 +1562,46 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  generate_enable_banking_keypair_api_v1_settings_enable_banking_keypair_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["KeypairOut"];
+        };
+      };
+    };
+  };
+  get_enable_banking_public_key_api_v1_settings_enable_banking_public_key_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["KeypairOut"];
         };
       };
     };

@@ -23,3 +23,8 @@ class SettingValueIn(BaseModel):
 class ProbeOut(BaseModel):
     status: str
     detail: str
+
+
+class KeypairOut(BaseModel):
+    public_key_pem: str
+    fingerprint: str
