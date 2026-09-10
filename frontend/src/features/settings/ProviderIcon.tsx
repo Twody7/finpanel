@@ -1,35 +1,17 @@
 import { useTranslation } from "react-i18next";
+import {
+  ALPHA_VANTAGE_PNG,
+  COINGECKO_PNG,
+  ENABLE_BANKING_MASK_PNG,
+} from "./providerLogos";
 
 export type ProviderId = "enable_banking" | "alpha_vantage" | "coingecko";
 
 /**
- * Neutral glyphs standing in for the providers' marks. Vendor logos are trademarks and
- * would need each vendor's permission to ship in an open-source repo, so these are generic
- * "bank", "stocks" and "coin" symbols that inherit the current text colour.
+ * The providers' own marks (see providerLogos.ts for sources and the trademark note).
+ * Enable Banking's is a monochrome mask, so it follows the current text colour; the other
+ * two are bitmap marks embedded as data URIs.
  */
-const GLYPHS: Record<ProviderId, JSX.Element> = {
-  enable_banking: (
-    <>
-      <path d="M3 10 12 4l9 6" />
-      <path d="M5 10v9M9.5 10v9M14.5 10v9M19 10v9" />
-      <path d="M3 19h18" />
-    </>
-  ),
-  alpha_vantage: (
-    <>
-      <path d="M3 20h18" />
-      <path d="M4 16l5-6 4 3 7-8" />
-      <path d="M16 5h4v4" />
-    </>
-  ),
-  coingecko: (
-    <>
-      <circle cx="12" cy="12" r="8" />
-      <path d="M12 7v10M9.5 9.5h3.5a1.75 1.75 0 0 1 0 3.5H10a1.75 1.75 0 0 0 0 3.5h4" />
-    </>
-  ),
-};
-
 export function ProviderIcon({
   provider,
   size = 20,
@@ -37,22 +19,39 @@ export function ProviderIcon({
   provider: ProviderId;
   size?: number;
 }) {
+  const testId = `provider-icon-${provider}`;
+  if (provider === "enable_banking") {
+    // Rendered through a CSS mask so the mark takes the current text colour in both themes.
+    const mask = `url("${ENABLE_BANKING_MASK_PNG}")`;
+    return (
+      <span
+        data-testid={testId}
+        aria-hidden="true"
+        className="inline-block shrink-0 bg-current text-text"
+        style={{
+          width: size,
+          height: size,
+          WebkitMaskImage: mask,
+          maskImage: mask,
+          WebkitMaskSize: "contain",
+          maskSize: "contain",
+          WebkitMaskRepeat: "no-repeat",
+          maskRepeat: "no-repeat",
+        }}
+      />
+    );
+  }
+  const src = provider === "coingecko" ? COINGECKO_PNG : ALPHA_VANTAGE_PNG;
   return (
-    <svg
-      data-testid={`provider-icon-${provider}`}
+    <img
+      data-testid={testId}
+      alt=""
       aria-hidden="true"
+      src={src}
       width={size}
       height={size}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.8"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className="shrink-0 text-text"
-    >
-      {GLYPHS[provider]}
-    </svg>
+      className="shrink-0 rounded-sm"
+    />
   );
 }
 

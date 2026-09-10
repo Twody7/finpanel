@@ -85,6 +85,13 @@ against [`REVIEW.md`](REVIEW.md) before merge. If you find a security issue, ple
 it responsibly by email to `security@finpanel.example.com` (replace with your own instance's
 contact) rather than opening a public issue.
 
+## Trademarks
+
+Enable Banking, Alpha Vantage and CoinGecko are trademarks of their respective owners. Their
+logos appear in the integrations screens only to identify the services being configured; this
+project is not affiliated with or endorsed by them. Sources are listed in
+`frontend/src/features/settings/providerLogos.ts`.
+
 ## License
 
 MIT — see [`LICENSE`](LICENSE).
