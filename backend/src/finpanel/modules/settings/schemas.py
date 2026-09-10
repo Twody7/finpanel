@@ -26,5 +26,5 @@ class ProbeOut(BaseModel):
 
 
 class KeypairOut(BaseModel):
-    public_key_pem: str
+    certificate_pem: str
     fingerprint: str

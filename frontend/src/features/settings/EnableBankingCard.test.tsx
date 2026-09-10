@@ -4,19 +4,19 @@ import { EnableBankingCard } from "./EnableBankingCard";
 import { TestProviders } from "@/test/providers";
 import { server, http, HttpResponse } from "@/test/server";
 
-const publicKey = {
-  public_key_pem:
-    "-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8A\n-----END PUBLIC KEY-----",
+const certificate = {
+  certificate_pem:
+    "-----BEGIN CERTIFICATE-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8A\n-----END CERTIFICATE-----",
   fingerprint: "aa:bb:cc:dd:ee:ff:00:11:22:33:44:55:66:77:88:99",
 };
 
 test("clicking Generate calls the endpoint and renders the returned public key and fingerprint", async () => {
   server.use(
     http.post("/api/v1/settings/enable-banking/keypair", () =>
-      HttpResponse.json(publicKey),
+      HttpResponse.json(certificate),
     ),
-    http.get("/api/v1/settings/enable-banking/public-key", () =>
-      HttpResponse.json(publicKey),
+    http.get("/api/v1/settings/enable-banking/certificate", () =>
+      HttpResponse.json(certificate),
     ),
   );
   render(
@@ -29,15 +29,15 @@ test("clicking Generate calls the endpoint and renders the returned public key a
     await screen.findByRole("button", { name: /generate key pair/i }),
   );
   expect(
-    await screen.findByDisplayValue(/BEGIN PUBLIC KEY/),
+    await screen.findByDisplayValue(/BEGIN CERTIFICATE/),
   ).toBeInTheDocument();
-  expect(screen.getByText(publicKey.fingerprint)).toBeInTheDocument();
+  expect(screen.getByText(certificate.fingerprint)).toBeInTheDocument();
 });
 
 test("the copy button writes the public key PEM to the clipboard", async () => {
   server.use(
-    http.get("/api/v1/settings/enable-banking/public-key", () =>
-      HttpResponse.json(publicKey),
+    http.get("/api/v1/settings/enable-banking/certificate", () =>
+      HttpResponse.json(certificate),
     ),
   );
   render(
@@ -50,18 +50,18 @@ test("the copy button writes the public key PEM to the clipboard", async () => {
   const user = userEvent.setup();
   const writeText = vi.spyOn(navigator.clipboard, "writeText");
   await user.click(await screen.findByRole("button", { name: /^copy$/i }));
-  expect(writeText).toHaveBeenCalledWith(publicKey.public_key_pem);
+  expect(writeText).toHaveBeenCalledWith(certificate.certificate_pem);
 });
 
 test("regenerating asks for confirmation before calling the endpoint again", async () => {
   let calls = 0;
   server.use(
-    http.get("/api/v1/settings/enable-banking/public-key", () =>
-      HttpResponse.json(publicKey),
+    http.get("/api/v1/settings/enable-banking/certificate", () =>
+      HttpResponse.json(certificate),
     ),
     http.post("/api/v1/settings/enable-banking/keypair", () => {
       calls += 1;
-      return HttpResponse.json(publicKey);
+      return HttpResponse.json(certificate);
     }),
   );
   render(

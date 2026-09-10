@@ -64,8 +64,8 @@ async def test_enable_banking_keypair_requires_csrf(logged_in: httpx.AsyncClient
     assert r.status_code == 403
 
 
-async def test_enable_banking_public_key_404_before_any_key(logged_in: httpx.AsyncClient) -> None:
-    r = await logged_in.get("/api/v1/settings/enable-banking/public-key")
+async def test_enable_banking_certificate_404_before_any_key(logged_in: httpx.AsyncClient) -> None:
+    r = await logged_in.get("/api/v1/settings/enable-banking/certificate")
     assert r.status_code == 404
 
 
@@ -73,7 +73,7 @@ async def test_generate_enable_banking_keypair(logged_in: httpx.AsyncClient, app
     r = await logged_in.post("/api/v1/settings/enable-banking/keypair", headers=await _h(logged_in))
     assert r.status_code == 200
     body = r.json()
-    assert body["public_key_pem"].startswith("-----BEGIN PUBLIC KEY-----")
+    assert body["certificate_pem"].startswith("-----BEGIN CERTIFICATE-----")
     assert len(body["fingerprint"]) == 47
     assert "PRIVATE KEY" not in r.text
 
@@ -86,6 +86,6 @@ async def test_generate_enable_banking_keypair(logged_in: httpx.AsyncClient, app
         assert row.value_encrypted is not None
         assert b"PRIVATE KEY" not in row.value_encrypted
 
-    get_r = await logged_in.get("/api/v1/settings/enable-banking/public-key")
+    get_r = await logged_in.get("/api/v1/settings/enable-banking/certificate")
     assert get_r.status_code == 200
     assert get_r.json() == body

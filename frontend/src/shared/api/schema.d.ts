@@ -412,8 +412,8 @@ export interface paths {
      * Generate Enable Banking Keypair
      * @description Generate a fresh RSA key pair for Enable Banking, store the private key (which
      *     `SettingsService.set` envelope-encrypts, since the descriptor marks it secret), and
-     *     return only the derived public key and its fingerprint. The private key never leaves
-     *     this function.
+     *     return only the derived self-signed certificate and its fingerprint. The private key
+     *     never leaves this function.
      */
     post: operations["generate_enable_banking_keypair_api_v1_settings_enable_banking_keypair_post"];
     delete?: never;
@@ -422,15 +422,15 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  "/settings/enable-banking/public-key": {
+  "/settings/enable-banking/certificate": {
     parameters: {
       query?: never;
       header?: never;
       path?: never;
       cookie?: never;
     };
-    /** Get Enable Banking Public Key */
-    get: operations["get_enable_banking_public_key_api_v1_settings_enable_banking_public_key_get"];
+    /** Get Enable Banking Certificate */
+    get: operations["get_enable_banking_certificate_api_v1_settings_enable_banking_certificate_get"];
     put?: never;
     post?: never;
     delete?: never;
@@ -690,8 +690,8 @@ export interface components {
     };
     /** KeypairOut */
     KeypairOut: {
-      /** Public Key Pem */
-      public_key_pem: string;
+      /** Certificate Pem */
+      certificate_pem: string;
       /** Fingerprint */
       fingerprint: string;
     };
@@ -1586,7 +1586,7 @@ export interface operations {
       };
     };
   };
-  get_enable_banking_public_key_api_v1_settings_enable_banking_public_key_get: {
+  get_enable_banking_certificate_api_v1_settings_enable_banking_certificate_get: {
     parameters: {
       query?: never;
       header?: never;

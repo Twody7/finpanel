@@ -9,9 +9,9 @@ from finpanel.core.errors import BadRequest, NotFound
 from finpanel.core.registry import settings_registry
 from finpanel.modules.auth.models import User
 from finpanel.modules.settings.keypair import (
+    certificate_pem_from_private,
     fingerprint,
     generate_rsa_private_key_pem,
-    public_key_pem_from_private,
 )
 from finpanel.modules.settings.schemas import KeypairOut, ProbeOut, SettingValueIn, SettingViewOut
 from finpanel.modules.settings.service import SettingsService, SettingView
@@ -90,23 +90,23 @@ async def generate_enable_banking_keypair(
 ) -> KeypairOut:
     """Generate a fresh RSA key pair for Enable Banking, store the private key (which
     `SettingsService.set` envelope-encrypts, since the descriptor marks it secret), and
-    return only the derived public key and its fingerprint. The private key never leaves
-    this function.
+    return only the derived self-signed certificate and its fingerprint. The private key
+    never leaves this function.
     """
     private_key_pem = generate_rsa_private_key_pem()
     await svc.set(ENABLE_BANKING_PRIVATE_KEY, private_key_pem, user.id)
     await db.commit()
-    public_key_pem = public_key_pem_from_private(private_key_pem)
-    return KeypairOut(public_key_pem=public_key_pem, fingerprint=fingerprint(public_key_pem))
+    certificate_pem = certificate_pem_from_private(private_key_pem)
+    return KeypairOut(certificate_pem=certificate_pem, fingerprint=fingerprint(certificate_pem))
 
 
-@router.get("/enable-banking/public-key", response_model=KeypairOut)
-async def get_enable_banking_public_key(
+@router.get("/enable-banking/certificate", response_model=KeypairOut)
+async def get_enable_banking_certificate(
     _: User = Depends(current_user),
     svc: SettingsService = Depends(settings_service),
 ) -> KeypairOut:
     private_key_pem = await svc.get(ENABLE_BANKING_PRIVATE_KEY)
     if not private_key_pem:
         raise NotFound("No Enable Banking key pair stored")
-    public_key_pem = public_key_pem_from_private(private_key_pem)
-    return KeypairOut(public_key_pem=public_key_pem, fingerprint=fingerprint(public_key_pem))
+    certificate_pem = certificate_pem_from_private(private_key_pem)
+    return KeypairOut(certificate_pem=certificate_pem, fingerprint=fingerprint(certificate_pem))

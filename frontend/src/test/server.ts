@@ -22,7 +22,7 @@ export const handlers = [
   // tests that care about specific settings override this with server.use().
   http.get("/api/v1/settings/schema", () => HttpResponse.json([])),
   // Ditto for the Enable Banking public key: no key stored by default.
-  http.get("/api/v1/settings/enable-banking/public-key", () =>
+  http.get("/api/v1/settings/enable-banking/certificate", () =>
     problem(404, "not_found"),
   ),
 ];

@@ -4,18 +4,18 @@ import { Button } from "@/shared/ui/Button";
 import { Dialog } from "@/shared/ui/Dialog";
 import { useToast } from "@/shared/ui/Toast";
 import { errorMessage } from "@/shared/api/errorMessage";
-import { useEnableBankingPublicKey, useGenerateKeypair } from "./useSettings";
+import { useEnableBankingCertificate, useGenerateKeypair } from "./useSettings";
 
 /**
  * The "generate a key pair for me" half of the Enable Banking card: a button that
  * generates a 2048-bit RSA key pair server-side and shows the resulting public key,
  * plus copy/regenerate actions once one exists. The private key itself is never sent
- * to, or held by, this component - only the derived public key and its fingerprint.
+ * to, or held by, this component - only the derived self-signed certificate and its fingerprint.
  */
 export function EnableBankingCard() {
   const { t } = useTranslation();
   const toast = useToast();
-  const publicKey = useEnableBankingPublicKey();
+  const certificate = useEnableBankingCertificate();
   const generate = useGenerateKeypair();
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -31,9 +31,9 @@ export function EnableBankingCard() {
   }
 
   async function copy() {
-    if (!publicKey.data) return;
+    if (!certificate.data) return;
     try {
-      await navigator.clipboard.writeText(publicKey.data.public_key_pem);
+      await navigator.clipboard.writeText(certificate.data.certificate_pem);
       toast.push({ kind: "success", message: t("settings.eb.copied") });
     } catch {
       /* clipboard unavailable; the key remains visible to copy by hand */
@@ -42,7 +42,7 @@ export function EnableBankingCard() {
 
   return (
     <div className="flex flex-col gap-3">
-      {!publicKey.data && (
+      {!certificate.data && (
         <div>
           <Button
             type="button"
@@ -51,22 +51,25 @@ export function EnableBankingCard() {
           >
             {t("settings.eb.generate")}
           </Button>
+          <p className="text-xs text-text-muted">
+            {t("settings.eb.alternative")}
+          </p>
         </div>
       )}
-      {publicKey.data && (
+      {certificate.data && (
         <div className="flex flex-col gap-2 rounded border border-text-muted/20 p-3">
-          <label htmlFor="eb-public-key-pem" className="text-sm font-medium">
-            {t("settings.eb.publicKey")}
+          <label htmlFor="eb-certificate-pem" className="text-sm font-medium">
+            {t("settings.eb.certificate")}
           </label>
           <textarea
-            id="eb-public-key-pem"
+            id="eb-certificate-pem"
             readOnly
-            value={publicKey.data.public_key_pem}
+            value={certificate.data.certificate_pem}
             className="min-h-24 rounded border border-text-muted/30 bg-surface-muted px-3 py-2 font-mono text-xs outline-none"
           />
           <div className="flex items-center gap-2 text-xs text-text-muted">
             <span>{t("settings.eb.fingerprint")}</span>
-            <code>{publicKey.data.fingerprint}</code>
+            <code>{certificate.data.fingerprint}</code>
           </div>
           <div className="flex items-center gap-2">
             <Button

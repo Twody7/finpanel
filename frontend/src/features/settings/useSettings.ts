@@ -51,12 +51,12 @@ export function useProbe() {
 }
 
 /** The stored Enable Banking public key, or null if none has been generated yet. */
-export const useEnableBankingPublicKey = () =>
+export const useEnableBankingCertificate = () =>
   useQuery({
-    queryKey: ["eb-public-key"],
+    queryKey: ["eb-certificate"],
     queryFn: async (): Promise<KeypairView | null> => {
       try {
-        return unwrap(await api.GET("/settings/enable-banking/public-key"));
+        return unwrap(await api.GET("/settings/enable-banking/certificate"));
       } catch (err) {
         if (err instanceof ApiError && err.status === 404) return null;
         throw err;
@@ -71,7 +71,7 @@ export function useGenerateKeypair() {
       unwrap(await api.POST("/settings/enable-banking/keypair")),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["settings-schema"] });
-      void qc.invalidateQueries({ queryKey: ["eb-public-key"] });
+      void qc.invalidateQueries({ queryKey: ["eb-certificate"] });
     },
   });
 }
