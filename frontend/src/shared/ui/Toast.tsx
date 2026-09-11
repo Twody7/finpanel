@@ -23,7 +23,14 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
   const push = useCallback((t: { kind: ToastKind; message: string }) => {
     const id = Date.now() + Math.random();
-    setToasts((prev) => [...prev, { id, ...t }]);
+    // Saving a settings group issues one request per dirty field; showing "Saved" once per
+    // request would stack three identical toasts, so an identical one already on screen wins.
+    // (A timer for a toast that was deduped away simply finds nothing to remove.)
+    setToasts((prev) =>
+      prev.some((x) => x.kind === t.kind && x.message === t.message)
+        ? prev
+        : [...prev, { id, ...t }],
+    );
     setTimeout(
       () => setToasts((prev) => prev.filter((x) => x.id !== id)),
       5000,

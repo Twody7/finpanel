@@ -1,5 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useTranslation } from "react-i18next";
 import { api, unwrap } from "@/shared/api/client";
+import { useToast } from "@/shared/ui/Toast";
 import type { components } from "@/shared/api/schema";
 
 export type Household = components["schemas"]["HouseholdOut"];
@@ -28,10 +30,15 @@ export function useSetSetupProgress() {
 
 export function useUpdateHousehold() {
   const qc = useQueryClient();
+  const { t } = useTranslation();
+  const toast = useToast();
   return useMutation({
     mutationFn: async (patch: HouseholdPatch) =>
       unwrap(await api.PATCH("/household", { body: patch })),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: ["household"] }),
+    onSuccess: () => {
+      toast.push({ kind: "success", message: t("common.saved") });
+      void qc.invalidateQueries({ queryKey: ["household"] });
+    },
   });
 }
 

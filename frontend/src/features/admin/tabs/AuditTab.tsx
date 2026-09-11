@@ -77,6 +77,8 @@ export function AuditTab() {
           { key: "ip", header: t("audit.ip"), render: (a) => a.ip ?? "—" },
         ]}
         rows={items}
+        loading={audit.isPending}
+        empty={t("audit.empty")}
       />
       <div className="flex items-center justify-between text-sm text-text-muted">
         <span>

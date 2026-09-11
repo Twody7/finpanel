@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/shared/ui/Button";
+import { TableSkeleton } from "@/shared/ui/TableSkeleton";
 import { useToast } from "@/shared/ui/Toast";
 import { errorMessage } from "@/shared/api/errorMessage";
 import {
@@ -28,7 +29,14 @@ export function EncryptionKeyStep({ onDone }: Props) {
   const [handled, setHandled] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  if (!info.data) return null;
+  // A blank card while the key loads reads as a broken wizard; show its shape instead.
+  if (!info.data)
+    return (
+      <div className="flex flex-col gap-4">
+        <h2 className="text-lg font-semibold">{t("setup.encryption.title")}</h2>
+        <TableSkeleton rows={3} />
+      </div>
+    );
   const generated = info.data.source === "generated";
   const key = info.data.key;
   const canContinue = saved || info.data.acknowledged;

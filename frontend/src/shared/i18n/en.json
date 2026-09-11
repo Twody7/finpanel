@@ -191,7 +191,8 @@
     "noFile": "No file selected",
     "probe": {
       "ok": "Connected",
-      "failed": "Failed: {{detail}}"
+      "failed": "Failed: {{detail}}",
+      "notImplemented": "Not testable yet — this check arrives with bank sync"
     },
     "errors": {
       "integer": "Enter a whole number.",
@@ -295,10 +296,11 @@
       "lastSeen": "Last seen",
       "current": "Current",
       "unknown": "Unknown device",
-      "revoke": "Revoke {{agent}}"
+      "revoke": "Revoke {{agent}}",
+      "empty": "No other devices are signed in."
     },
-    "timeouts": {
-      "title": "Session timeouts"
+    "settings": {
+      "title": "Sessions & retention"
     }
   },
   "jobs": {
@@ -309,6 +311,8 @@
     "never": "Never run",
     "runNow": "Run now",
     "history": "History",
+    "queued": "Queued — it will start within a few seconds.",
+    "empty": "No scheduled jobs are registered.",
     "durationMs": "{{ms}} ms",
     "status": {
       "success": "Success",
@@ -329,12 +333,14 @@
     "ip": "IP address",
     "prev": "Previous",
     "next": "Next",
+    "empty": "No events match these filters.",
     "pageInfo": "{{from}}–{{to}} of {{total}}"
   },
   "common": {
     "showPassword": "Show password",
     "hidePassword": "Hide password",
     "save": "Save",
+    "saved": "Saved",
     "cancel": "Cancel",
     "continue": "Save & continue",
     "loading": "Loading…",

@@ -1,5 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useTranslation } from "react-i18next";
 import { api, unwrap } from "@/shared/api/client";
+import { useToast } from "@/shared/ui/Toast";
 import type { components } from "@/shared/api/schema";
 
 export type Category = components["schemas"]["CategoryOut"];
@@ -19,7 +21,15 @@ export const useCategories = (includeArchived = false) =>
 
 export function useCategoryMutations() {
   const qc = useQueryClient();
-  const done = () => void qc.invalidateQueries({ queryKey: ["categories"] });
+  const { t } = useTranslation();
+  const toast = useToast();
+  const refresh = () => void qc.invalidateQueries({ queryKey: ["categories"] });
+  // Every edit here is a silent PATCH/POST otherwise: say "Saved" once per change. Archive
+  // is the exception and gets its own toast, with an Undo that restores the category.
+  const done = () => {
+    toast.push({ kind: "success", message: t("common.saved") });
+    refresh();
+  };
   return {
     create: useMutation({
       mutationFn: async (b: CategoryIn) =>
@@ -42,7 +52,7 @@ export function useCategoryMutations() {
           params: { path: { category_id: id } },
         });
       },
-      onSuccess: done,
+      onSuccess: refresh,
     }),
     restore: useMutation({
       mutationFn: async (id: string) =>

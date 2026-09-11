@@ -5,6 +5,7 @@ import { Table } from "@/shared/ui/Table";
 import { Badge } from "@/shared/ui/Badge";
 import { Button } from "@/shared/ui/Button";
 import { Dialog } from "@/shared/ui/Dialog";
+import { useToast } from "@/shared/ui/Toast";
 import { errorMessage } from "@/shared/api/errorMessage";
 import {
   useJobRuns,
@@ -78,9 +79,14 @@ function JobRunsDialog({
   );
 }
 
+/** How long after a manual run the jobs table polls quickly (see useJobs). */
+const BOOST_MS = 30_000;
+
 export function JobsTab() {
   const { t } = useTranslation();
-  const jobs = useJobs();
+  const toast = useToast();
+  const [fastUntil, setFastUntil] = useState(0);
+  const jobs = useJobs(fastUntil);
   const runJob = useRunJob();
   const [openJob, setOpenJob] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -89,6 +95,9 @@ export function JobsTab() {
     setError(null);
     try {
       await runJob.mutateAsync(name);
+      // "Run now" only enqueues; say so, because nothing on screen changes for a few seconds.
+      toast.push({ kind: "success", message: t("jobs.queued") });
+      setFastUntil(Date.now() + BOOST_MS);
     } catch (err) {
       setError(errorMessage(err, t));
     }
@@ -134,6 +143,8 @@ export function JobsTab() {
           },
         ]}
         rows={jobs.data ?? []}
+        loading={jobs.isPending}
+        empty={t("jobs.empty")}
       />
       {error && (
         <p role="alert" className="text-sm text-negative">

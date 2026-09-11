@@ -5,11 +5,20 @@ import type { components } from "@/shared/api/schema";
 export type Job = components["schemas"]["JobOut"];
 export type JobRun = components["schemas"]["JobRunOut"];
 
-export const useJobs = () =>
+const IDLE_POLL_MS = 15000;
+const BUSY_POLL_MS = 3000;
+
+/**
+ * `fastUntil` is a timestamp: until it passes, poll every 3s instead of every 15s. A manual
+ * run only enqueues, and the worker picks queued rows up every 10s, so the default interval
+ * can leave the table looking untouched for 25 seconds after the button was pressed.
+ */
+export const useJobs = (fastUntil = 0) =>
   useQuery({
     queryKey: ["jobs"],
     queryFn: async () => unwrap(await api.GET("/jobs")),
-    refetchInterval: 15000,
+    refetchInterval: () =>
+      Date.now() < fastUntil ? BUSY_POLL_MS : IDLE_POLL_MS,
   });
 
 export const useJobRuns = (name: string) =>

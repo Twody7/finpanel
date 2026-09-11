@@ -7,6 +7,7 @@ import { SettingField } from "./SettingField";
 import { SettingGuide } from "./SettingGuide";
 import { ProviderIcon, type ProviderId } from "./ProviderIcon";
 import { EnableBankingCard } from "./EnableBankingCard";
+import { Badge } from "@/shared/ui/Badge";
 import { Button } from "@/shared/ui/Button";
 import { errorMessage } from "@/shared/api/errorMessage";
 
@@ -32,10 +33,21 @@ type Props = {
   onClear: (key: string) => unknown;
   onProbe: (group: string) => Promise<ProbeResult>;
   groups?: string[];
+  /** False when a host card already supplies the heading and the card chrome. */
+  renderHeading?: boolean;
 };
+
+/** A probe that isn't implemented yet is not a failure: reporting one during setup reads as
+ *  a broken integration exactly when the user is deciding whether to trust the thing. */
+function probeTone(result: ProbeResult): "positive" | "negative" | "neutral" {
+  if (result.status === "ok") return "positive";
+  return result.status === "not_implemented" ? "neutral" : "negative";
+}
 
 function probeResultText(t: TFunction, result: ProbeResult): string {
   if (result.status === "ok") return t("settings.probe.ok");
+  if (result.status === "not_implemented")
+    return t("settings.probe.notImplemented");
   return t("settings.probe.failed", { detail: result.detail });
 }
 
@@ -79,6 +91,7 @@ export function IntegrationsForm({
   onClear,
   onProbe,
   groups,
+  renderHeading = true,
 }: Props) {
   const { t } = useTranslation();
   const probeGroups = useProbeGroups();
@@ -196,14 +209,22 @@ export function IntegrationsForm({
     <div className="flex flex-col gap-6">
       {[...byGroup.entries()].map(([group, groupItems]) => {
         const canProbe = (probeGroups.data ?? []).includes(group);
+        const dirty = groupItems.some((item) =>
+          Object.prototype.hasOwnProperty.call(drafts, item.key),
+        );
         return (
-          <div key={group} className="rounded-lg bg-surface-muted p-4">
-            <h3 className="mb-3 flex items-center gap-2 text-sm font-semibold">
-              {group === "enable_banking" && (
-                <ProviderIcon provider="enable_banking" />
-              )}
-              {t(`settings.groups.${group}`)}
-            </h3>
+          <div
+            key={group}
+            className={renderHeading ? "rounded-lg bg-surface-muted p-4" : ""}
+          >
+            {renderHeading && (
+              <h3 className="mb-3 flex items-center gap-2 text-sm font-semibold">
+                {group === "enable_banking" && (
+                  <ProviderIcon provider="enable_banking" />
+                )}
+                {t(`settings.groups.${group}`)}
+              </h3>
+            )}
             {group === "enable_banking" ? (
               (() => {
                 const appId = groupItems.find(
@@ -242,7 +263,8 @@ export function IntegrationsForm({
             )}
             <div className="mt-3 flex items-center gap-2">
               <Button
-                disabled={!!saving[group]}
+                // Pressing Save with nothing edited used to do nothing at all, silently.
+                disabled={!!saving[group] || !dirty}
                 loading={!!saving[group]}
                 onClick={() => void saveGroup(group, groupItems)}
               >
@@ -258,9 +280,9 @@ export function IntegrationsForm({
                 </Button>
               )}
               {probeResults[group] && (
-                <span className="text-sm text-text-muted">
+                <Badge tone={probeTone(probeResults[group]!)}>
                   {probeResultText(t, probeResults[group]!)}
-                </span>
+                </Badge>
               )}
             </div>
             {saveErrors[group] && (

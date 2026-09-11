@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/shared/ui/Button";
+import { TableSkeleton } from "@/shared/ui/TableSkeleton";
 import { errorMessage } from "@/shared/api/errorMessage";
 import { CategoryEditor } from "@/features/categories/CategoryEditor";
 import {
@@ -18,6 +19,10 @@ export function CategoriesTab() {
 
   const onSuccess = () => setError(null);
   const onError = (err: unknown) => setError(errorMessage(err, t));
+
+  // Without this the first paint is a bare header row over nothing, identical to a household
+  // that genuinely has no categories.
+  if (categories.isPending) return <TableSkeleton />;
 
   return (
     <div className="flex flex-col gap-4">

@@ -192,6 +192,8 @@ function SessionsCard() {
           },
         ]}
         rows={sessions.data ?? []}
+        loading={sessions.isPending}
+        empty={t("security.sessions.empty")}
       />
       {error && (
         <p role="alert" className="mt-2 text-sm text-negative">
@@ -223,14 +225,18 @@ export function SecurityTab() {
       </div>
       <SessionsCard />
       <div className="rounded-lg bg-surface-muted p-4">
+        {/* The group also holds audit retention, so the card is not just "Session timeouts";
+            renderHeading={false} stops the embedded form emitting a second heading and a
+            card inside this one. */}
         <h3 className="mb-3 text-sm font-semibold">
-          {t("security.timeouts.title")}
+          {t("security.settings.title")}
         </h3>
         <IntegrationsForm
           items={schema.data ?? []}
           groups={["security"]}
+          renderHeading={false}
           onSave={(key, value) => setSetting.mutateAsync({ key, value })}
-          onClear={(key) => unsetSetting.mutate(key)}
+          onClear={(key) => unsetSetting.mutateAsync(key)}
           onProbe={(group) => probe.mutateAsync(group)}
         />
       </div>

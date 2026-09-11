@@ -93,7 +93,7 @@ test("lists sessions, revokes one, enrols TOTP and shows recovery codes", async 
   expect(screen.getByRole("button", { name: /^done$/i })).toBeEnabled();
 });
 
-test("Timeouts card shows the idle minutes setting and saves an edit as a number", async () => {
+test("Sessions & retention card shows the idle minutes setting and saves an edit as a number", async () => {
   let putBody: unknown = null;
   server.use(
     http.get("/api/v1/auth/session", () =>
@@ -122,17 +122,23 @@ test("Timeouts card shows the idle minutes setting and saves an edit as a number
     </TestProviders>,
   );
   const user = userEvent.setup();
-  const timeouts = within(
-    (await screen.findByRole("heading", { name: /session timeouts/i })).closest(
-      "div",
-    )!,
+  const card = within(
+    (
+      await screen.findByRole("heading", { name: /sessions & retention/i })
+    ).closest("div")!,
   );
-  const input = await timeouts.findByLabelText(/idle session timeout/i);
+  // The embedded settings form no longer emits a second "Security" heading or a card
+  // inside this card.
+  expect(card.queryByRole("heading", { name: /^security$/i })).toBeNull();
+  const input = await card.findByLabelText(/idle session timeout/i);
   expect(input).toHaveValue(30);
+  // Nothing edited yet: Save must say so rather than silently doing nothing.
+  expect(card.getByRole("button", { name: /^save$/i })).toBeDisabled();
   await user.clear(input);
   await user.type(input, "45");
-  await user.click(timeouts.getByRole("button", { name: /^save$/i }));
+  await user.click(card.getByRole("button", { name: /^save$/i }));
   await vi.waitFor(() => expect(putBody).toEqual({ value: 45 }));
+  expect(await screen.findByText("Saved")).toBeInTheDocument();
 });
 
 test("change-password form reports the password rule when the field is left", async () => {

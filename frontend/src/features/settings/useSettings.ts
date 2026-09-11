@@ -1,6 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useTranslation } from "react-i18next";
 import { api, unwrap } from "@/shared/api/client";
 import { ApiError } from "@/shared/api/errors";
+import { useToast } from "@/shared/ui/Toast";
 import type { components } from "@/shared/api/schema";
 
 export type SettingView = components["schemas"]["SettingViewOut"];
@@ -15,6 +17,8 @@ export const useSettingsSchema = () =>
 
 export function useSetSetting() {
   const qc = useQueryClient();
+  const { t } = useTranslation();
+  const toast = useToast();
   return useMutation({
     mutationFn: async ({ key, value }: { key: string; value: unknown }) =>
       unwrap(
@@ -23,8 +27,10 @@ export function useSetSetting() {
           body: { value },
         }),
       ),
-    onSuccess: () =>
-      void qc.invalidateQueries({ queryKey: ["settings-schema"] }),
+    onSuccess: () => {
+      toast.push({ kind: "success", message: t("common.saved") });
+      void qc.invalidateQueries({ queryKey: ["settings-schema"] });
+    },
   });
 }
 
