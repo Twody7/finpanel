@@ -11,6 +11,7 @@
     "logout": "Log out",
     "toggleTheme": "Toggle theme",
     "main": "Main",
+    "menu": "Menu",
     "skipToContent": "Skip to content"
   },
   "errors": {
@@ -41,7 +42,8 @@
     "body": "Your household's finances will show up here once there is data to display."
   },
   "setup": {
-    "title": "Setup",
+    "title": "Set up finpanel",
+    "progress": "Setup progress",
     "done": "Done",
     "skipped": "Skipped",
     "edit": "Edit",
@@ -361,6 +363,7 @@
     "undo": "Undo",
     "skipped": "Skipped",
     "goToStep": "Go to {{step}}",
+    "stepOf": "Step {{current}} of {{total}} — {{step}}",
     "back": "Back",
     "continueOnly": "Continue",
     "skipStep": "Skip this step",

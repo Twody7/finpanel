@@ -1,4 +1,10 @@
-import { useEffect, useRef, type MouseEvent, type ReactNode } from "react";
+import {
+  useEffect,
+  useId,
+  useRef,
+  type MouseEvent,
+  type ReactNode,
+} from "react";
 import { useTranslation } from "react-i18next";
 
 type Props = {
@@ -11,6 +17,7 @@ type Props = {
 export function Dialog({ open, onClose, title, children }: Props) {
   const { t } = useTranslation();
   const ref = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
 
   useEffect(() => {
     const el = ref.current;
@@ -31,11 +38,15 @@ export function Dialog({ open, onClose, title, children }: Props) {
       onClose={onClose}
       onCancel={onClose}
       onClick={onBackdropClick}
-      className="rounded-lg bg-surface p-0 text-text backdrop:bg-black/40"
+      // Named by its own heading, and bounded so a long run history cannot outgrow a phone.
+      aria-labelledby={titleId}
+      className="max-h-[85vh] max-w-[min(40rem,92vw)] overflow-y-auto rounded-lg bg-surface p-0 text-text backdrop:bg-black/40"
     >
-      <div className="flex min-w-[20rem] flex-col gap-4 p-6">
+      <div className="flex min-w-[min(20rem,88vw)] flex-col gap-4 p-6">
         <div className="flex items-start justify-between gap-4">
-          <h2 className="text-lg font-semibold">{title}</h2>
+          <h2 id={titleId} className="text-lg font-semibold">
+            {title}
+          </h2>
           <button
             type="button"
             aria-label={t("common.close")}

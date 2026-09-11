@@ -75,32 +75,35 @@ export function CategoryEditor({
         collisionDetection={closestCenter}
         onDragEnd={onDragEnd}
       >
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="text-left text-text-muted">
-              <th className="w-8">
-                <span className="sr-only">{t("categories.order")}</span>
-              </th>
-              <th>{t("categories.emoji")}</th>
-              <th>{t("categories.name")}</th>
-              <th>{t("categories.kind")}</th>
-              <th>{t("categories.utility")}</th>
-              <th />
-            </tr>
-          </thead>
-          <SortableContext items={ids} strategy={verticalListSortingStrategy}>
-            <tbody>
-              {active.map((c) => (
-                <SortableRow
-                  key={c.id}
-                  category={c}
-                  onUpdate={onUpdate}
-                  onArchive={onArchive}
-                />
-              ))}
-            </tbody>
-          </SortableContext>
-        </table>
+        {/* Six columns do not fit a phone; scroll the table rather than the page body. */}
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="text-left text-text-muted">
+                <th className="w-8">
+                  <span className="sr-only">{t("categories.order")}</span>
+                </th>
+                <th>{t("categories.emoji")}</th>
+                <th className="min-w-[10rem]">{t("categories.name")}</th>
+                <th>{t("categories.kind")}</th>
+                <th>{t("categories.utility")}</th>
+                <th />
+              </tr>
+            </thead>
+            <SortableContext items={ids} strategy={verticalListSortingStrategy}>
+              <tbody>
+                {active.map((c) => (
+                  <SortableRow
+                    key={c.id}
+                    category={c}
+                    onUpdate={onUpdate}
+                    onArchive={onArchive}
+                  />
+                ))}
+              </tbody>
+            </SortableContext>
+          </table>
+        </div>
       </DndContext>
       {adding ? (
         <form
@@ -247,7 +250,8 @@ function SortableRow({
           className="inline-flex items-center gap-1"
         >
           <ArchiveIcon />
-          {t("categories.archive")}
+          {/* The icon keeps the aria-label above; the word costs width a phone hasn't got. */}
+          <span className="hidden sm:inline">{t("categories.archive")}</span>
         </Button>
       </td>
     </tr>

@@ -8,7 +8,12 @@ type Step = {
   /** Whether the step can be revisited by clicking it (needs `onSelect`). */
   selectable?: boolean;
 };
-type Props = { steps: Step[]; onSelect?: (key: string) => void };
+type Props = {
+  steps: Step[];
+  onSelect?: (key: string) => void;
+  /** Names the <ol> for screen readers, e.g. "Setup progress". */
+  label?: string;
+};
 
 const circle: Record<StepState, string> = {
   done: "bg-positive text-on-positive",
@@ -19,18 +24,22 @@ const circle: Record<StepState, string> = {
   todo: "bg-surface-muted text-text-muted",
 };
 
-const label: Record<StepState, string> = {
+const labelTone: Record<StepState, string> = {
   done: "text-text",
   skipped: "text-text-muted",
   current: "font-semibold text-text",
   todo: "text-text-muted",
 };
 
-/** Horizontal, numbered progress indicator. Labels collapse below the circles on narrow screens. */
-export function Stepper({ steps, onSelect }: Props) {
+/**
+ * Horizontal, numbered progress indicator. Below `sm` the circles are hidden entirely — six
+ * anonymous dots on a phone say nothing — and the host's "Step 3 of 6 — Categories" line
+ * carries the progress instead.
+ */
+export function Stepper({ steps, onSelect, label }: Props) {
   const { t } = useTranslation();
   return (
-    <ol className="flex flex-row items-start">
+    <ol aria-label={label} className="hidden flex-row items-start sm:flex">
       {steps.map((s, i) => {
         const clickable = !!onSelect && !!s.selectable;
         // A visited step is a button so the user can go back to it; the rest are inert.
@@ -68,9 +77,8 @@ export function Stepper({ steps, onSelect }: Props) {
                   className={`h-px flex-1 ${i === steps.length - 1 ? "invisible" : steps[i + 1]?.state === "current" ? "bg-accent/40" : "bg-text-muted/30"}`}
                 />
               </div>
-              {/* Labels collapse on narrow screens, except the current step's, which stays. */}
               <span
-                className={`text-center text-xs ${s.state === "current" ? "block" : "hidden sm:block"} ${label[s.state]}`}
+                className={`block text-center text-xs ${labelTone[s.state]}`}
               >
                 {s.label}
                 {s.state === "skipped" && (

@@ -146,8 +146,18 @@ export function SetupWizard() {
 
   return (
     <main className="mx-auto mt-10 max-w-3xl p-4">
+      <h1 className="text-xl font-semibold">{t("setup.title")}</h1>
+      {/* Carries the progress on its own below sm, where the stepper's circles are hidden. */}
+      <p className="mb-4 mt-1 text-sm text-text-muted">
+        {t("common.stepOf", {
+          current: index + 1,
+          total: steps.length,
+          step: t(`setup.steps.${current}`),
+        })}
+      </p>
       <Stepper
         steps={stepperItems}
+        label={t("setup.progress")}
         onSelect={(key) => goTo(steps.indexOf(key as StepKey))}
       />
       <section className="mt-6 rounded-lg bg-surface-muted p-6">

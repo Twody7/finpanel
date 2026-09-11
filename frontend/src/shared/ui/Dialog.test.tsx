@@ -15,6 +15,14 @@ function setup() {
   return onClose;
 }
 
+test("the dialog is named by its own heading", () => {
+  setup();
+  // It used to be announced as an unnamed dialog.
+  expect(
+    screen.getByRole("dialog", { name: "Pick something" }),
+  ).toBeInTheDocument();
+});
+
 test("the close button closes the dialog", async () => {
   const onClose = setup();
   await userEvent.setup().click(screen.getByRole("button", { name: "Close" }));

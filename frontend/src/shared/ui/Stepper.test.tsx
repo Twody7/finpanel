@@ -34,6 +34,18 @@ test("renders a horizontal, numbered list with the current step marked", () => {
   expect(screen.getByText("Integrations")).toBeInTheDocument();
 });
 
+test("the list takes an accessible name and collapses below sm", () => {
+  render(
+    <TestProviders>
+      <Stepper steps={steps} label="Setup progress" />
+    </TestProviders>,
+  );
+  const list = screen.getByRole("list", { name: "Setup progress" });
+  // Six anonymous circles say nothing on a phone; the host's "Step 3 of 6" line does.
+  expect(list.className).toContain("hidden");
+  expect(list.className).toContain("sm:flex");
+});
+
 test("visited steps can be clicked to go back; the others cannot", async () => {
   const onSelect = vi.fn();
   render(
