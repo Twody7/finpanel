@@ -12,6 +12,7 @@ import asyncio
 import sys
 from collections.abc import Sequence
 
+from finpanel.core import bootstrap_token
 from finpanel.core.config import get_settings
 from finpanel.core.db import make_engine, make_session_factory
 from finpanel.modules.auth.service import reset_account
@@ -43,17 +44,17 @@ def cmd_reset_account(args: argparse.Namespace) -> int:
         print("Aborted. Pass --yes to skip the prompt.", file=sys.stderr)
         return 2
     removed = asyncio.run(_reset_account())
-    public_url = get_settings().public_url.rstrip("/")
+    settings = get_settings()
+    public_url = settings.public_url.rstrip("/")
+    # Bootstrap is open again, so it gets a fresh token; the running api picks it up on its
+    # next restart, which the message asks for.
+    token = bootstrap_token.rotate(settings)
     if not removed:
         print(f"No account to remove. Open {public_url}/setup to create one.")
-        return 0
-    print(f"Removed account(s): {', '.join(removed)}.")
-    print(f"Open {public_url}/setup to create a new one. Household data was kept.")
-    print(
-        "Until you do, anyone who can reach the server can claim the instance; "
-        "set FINPANEL_BOOTSTRAP_TOKEN in .env if it is exposed.",
-        file=sys.stderr,
-    )
+    else:
+        print(f"Removed account(s): {', '.join(removed)}. Household data was kept.")
+    print(bootstrap_token.announce(token, public_url))
+    print("Restart the api (docker compose restart api) so it uses this token.", file=sys.stderr)
     return 0
 
 

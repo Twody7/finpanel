@@ -11,6 +11,8 @@ from finpanel.modules.auth.passwords import PASSWORD_MAX_LENGTH, check_password_
 class SetupStatus(BaseModel):
     needs_bootstrap: bool
     setup_completed: bool
+    # Always true today; kept explicit so the wizard can ask for the token up front.
+    bootstrap_token_required: bool
 
 
 class BootstrapRequest(BaseModel):
@@ -59,3 +61,6 @@ class EncryptionKeyOut(BaseModel):
     source: Literal["env", "file", "generated"]
     acknowledged: bool
     key: str | None
+    # True when a generated key can no longer be shown here (setup finished, or the reveal
+    # window after account creation has passed) and the owner should read it on the server.
+    expired: bool

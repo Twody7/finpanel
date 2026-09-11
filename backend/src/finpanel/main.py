@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import sys
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
@@ -10,7 +11,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finpanel import __version__
-from finpanel.core import master_key
+from finpanel.core import bootstrap_token, master_key
 from finpanel.core.config import get_settings
 from finpanel.core.db import get_session, make_engine, make_session_factory
 from finpanel.core.errors import install_error_handlers
@@ -49,6 +50,17 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     mk = master_key.resolve(settings, create=True)
     app.state.master_key = mk
     app.state.data_keys = DataKeyProvider(mk.key)
+    # Bootstrap is gated by a token so the first visitor cannot claim the instance. The token
+    # is generated here when the operator did not choose one, and shown in the api log for as
+    # long as there is no login (bypassing the redaction filter on purpose: this is the one
+    # secret the operator must read from the log).
+    from finpanel.modules.household.service import has_users
+
+    token = bootstrap_token.resolve(settings)
+    app.state.bootstrap_token = token
+    async with app.state.session_factory() as session:
+        if not await has_users(session):
+            print(bootstrap_token.announce(token, settings.public_url), file=sys.stderr, flush=True)
     yield
     await engine.dispose()
 

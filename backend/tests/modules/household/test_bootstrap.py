@@ -1,27 +1,38 @@
 import asyncio
+from pathlib import Path
 
 import httpx
 import pytest
 from fastapi import FastAPI
 from sqlalchemy import func, select, text
 
-from finpanel.core.config import reset_settings_cache
+from finpanel.core.config import get_settings, reset_settings_cache
 from finpanel.core.errors import Conflict
 from finpanel.modules.auth.models import User
 from finpanel.modules.household import service as household_service
 from finpanel.modules.household.models import Household
+from tests.conftest import BOOTSTRAP_TOKEN
 
 
 async def test_status_reports_bootstrap_needed(client: httpx.AsyncClient) -> None:
     r = await client.get("/api/v1/setup/status")
-    assert r.json() == {"needs_bootstrap": True, "setup_completed": False}
+    assert r.json() == {
+        "needs_bootstrap": True,
+        "setup_completed": False,
+        "bootstrap_token_required": True,
+    }
 
 
 async def test_bootstrap_uses_existing_household_with_no_user(
     client: httpx.AsyncClient, household: Household
 ) -> None:
     r = await client.post(
-        "/api/v1/setup/bootstrap", json={"username": "newuser", "password": "Pa55word!x-long"}
+        "/api/v1/setup/bootstrap",
+        json={
+            "username": "newuser",
+            "password": "Pa55word!x-long",
+            "bootstrap_token": BOOTSTRAP_TOKEN,
+        },
     )
     assert r.status_code == 200
     me = await client.get("/api/v1/auth/session")
@@ -32,7 +43,12 @@ async def test_bootstrap_creates_household_user_and_session(
     client: httpx.AsyncClient, app: FastAPI
 ) -> None:
     r = await client.post(
-        "/api/v1/setup/bootstrap", json={"username": "dave", "password": "Pa55word!x-long"}
+        "/api/v1/setup/bootstrap",
+        json={
+            "username": "dave",
+            "password": "Pa55word!x-long",
+            "bootstrap_token": BOOTSTRAP_TOKEN,
+        },
     )
     assert r.status_code == 200 and "finpanel_session=" in r.headers["set-cookie"]
     me = await client.get("/api/v1/auth/session")
@@ -82,7 +98,8 @@ async def test_bootstrap_normalises_username(app: FastAPI, household: Household)
 
 async def test_bootstrap_disabled_once_a_user_exists(client: httpx.AsyncClient, user: User) -> None:
     r = await client.post(
-        "/api/v1/setup/bootstrap", json={"username": "xyz", "password": "Pa55word!x-long"}
+        "/api/v1/setup/bootstrap",
+        json={"username": "xyz", "password": "Pa55word!x-long", "bootstrap_token": BOOTSTRAP_TOKEN},
     )
     assert r.status_code == 409
 
@@ -181,7 +198,12 @@ async def test_bootstrap_token_required_when_configured(
             transport=httpx.ASGITransport(app=application), base_url="https://testserver"
         ) as c:
             r = await c.post(
-                "/api/v1/setup/bootstrap", json={"username": "xyz", "password": "Pa55word!x-long"}
+                "/api/v1/setup/bootstrap",
+                json={
+                    "username": "xyz",
+                    "password": "Pa55word!x-long",
+                    "bootstrap_token": BOOTSTRAP_TOKEN,
+                },
             )
             assert r.status_code == 403
             r = await c.post(
@@ -208,10 +230,58 @@ async def test_bootstrap_token_required_when_configured(
 async def test_bootstrap_rejects_weak_password_with_field_error(client: httpx.AsyncClient) -> None:
     r = await client.post(
         "/api/v1/setup/bootstrap",
-        json={"username": "Dave", "password": "correcthorsebatterystaple"},
+        json={
+            "username": "Dave",
+            "password": "correcthorsebatterystaple",
+            "bootstrap_token": BOOTSTRAP_TOKEN,
+        },
     )
     assert r.status_code == 422
     errors = {e["field"]: e["message"] for e in r.json()["errors"]}
     assert set(errors) == {"password"}
     assert errors["password"].startswith("Use at least 12 characters, including")
     assert "Value error" not in r.text
+
+
+async def test_bootstrap_needs_the_generated_token_when_none_is_configured(
+    monkeypatch: pytest.MonkeyPatch, pg_url: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """No FINPANEL_BOOTSTRAP_TOKEN: the api mints one at start-up, stores it under the data dir,
+    prints it, and refuses bootstrap without it. This is what closes the first-visitor race."""
+    from finpanel.core import bootstrap_token
+    from finpanel.main import create_app
+
+    monkeypatch.delenv("FINPANEL_BOOTSTRAP_TOKEN")
+    monkeypatch.setenv("FINPANEL_DATA_DIR", str(tmp_path))
+    reset_settings_cache()
+    application = create_app()
+    async with application.router.lifespan_context(application):
+        token = bootstrap_token.token_path(get_settings()).read_text().strip()
+        assert token and token in capsys.readouterr().err
+        status = (await client_for(application).get("/api/v1/setup/status")).json()
+        assert status["bootstrap_token_required"] is True
+        r = await client_for(application).post(
+            "/api/v1/setup/bootstrap", json={"username": "xyz", "password": "Pa55word!x-long"}
+        )
+        assert r.status_code == 403
+        r = await client_for(application).post(
+            "/api/v1/setup/bootstrap",
+            json={"username": "xyz", "password": "Pa55word!x-long", "bootstrap_token": token},
+        )
+        assert r.status_code == 200
+        async with application.state.session_factory() as s:
+            from sqlalchemy import text
+
+            await s.execute(
+                text(
+                    'truncate audit_log, session, pre_auth, setting, category, "user", '
+                    "household, job_run cascade"
+                )
+            )
+            await s.commit()
+
+
+def client_for(application: FastAPI) -> httpx.AsyncClient:
+    return httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=application), base_url="https://testserver"
+    )

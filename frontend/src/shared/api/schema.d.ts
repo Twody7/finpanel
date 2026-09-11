@@ -711,6 +711,8 @@ export interface components {
       acknowledged: boolean;
       /** Key */
       key: string | null;
+      /** Expired */
+      expired: boolean;
     };
     /** EnrolResponse */
     EnrolResponse: {
@@ -913,6 +915,8 @@ export interface components {
       needs_bootstrap: boolean;
       /** Setup Completed */
       setup_completed: boolean;
+      /** Bootstrap Token Required */
+      bootstrap_token_required: boolean;
     };
     /** TotpCode */
     TotpCode: {

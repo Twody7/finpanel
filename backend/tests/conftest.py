@@ -20,6 +20,8 @@ from finpanel.modules.household.models import Household
 
 MASTER_KEY = base64.b64encode(b"\x01" * 32).decode()
 PASSWORD = "Pa55word!x"
+# Bootstrap always needs a token; the suite fixes it through the environment.
+BOOTSTRAP_TOKEN = "test-setup-token"
 
 
 @pytest.fixture(scope="session")
@@ -35,6 +37,7 @@ def _env(monkeypatch: pytest.MonkeyPatch, pg_url: str) -> None:
     monkeypatch.setenv("FINPANEL_ENV", "development")
     monkeypatch.setenv("FINPANEL_PUBLIC_URL", "http://testserver")
     monkeypatch.setenv("FINPANEL_MASTER_KEY", MASTER_KEY)
+    monkeypatch.setenv("FINPANEL_BOOTSTRAP_TOKEN", BOOTSTRAP_TOKEN)
     monkeypatch.setenv("DATABASE_URL", pg_url)
     # High enough that multi-login tests in this suite don't trip the auth rate limit;
     # later tasks monkeypatch this back down to exercise the real limit.

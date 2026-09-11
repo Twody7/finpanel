@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import secrets
+from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, Depends, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from finpanel.core.audit import record as audit
 from finpanel.core.config import Settings
 from finpanel.core.db import get_session
 from finpanel.core.deps import (
@@ -52,6 +54,7 @@ async def setup_status(db: AsyncSession = Depends(get_session)) -> SetupStatus:
     return SetupStatus(
         needs_bootstrap=not await service.has_users(db),
         setup_completed=bool(h and h.setup_completed),
+        bootstrap_token_required=True,
     )
 
 
@@ -64,11 +67,11 @@ async def bootstrap(
     settings: Settings = Depends(app_settings),
     keys: DataKeyProvider = Depends(data_keys),
 ) -> LoginResponse:
-    expected = settings.bootstrap_token.get_secret_value() if settings.bootstrap_token else None
-    if expected and not (
-        body.bootstrap_token and secrets.compare_digest(body.bootstrap_token, expected)
-    ):
-        raise Forbidden("Bootstrap token required")
+    # Always required: generated on first start when the operator set none (see
+    # core/bootstrap_token.py), so the first visitor cannot claim the instance.
+    expected: str = request.app.state.bootstrap_token
+    if not (body.bootstrap_token and secrets.compare_digest(body.bootstrap_token, expected)):
+        raise Forbidden("Setup token required")
     created = await service.bootstrap(
         db,
         username=body.username,
@@ -107,23 +110,52 @@ def _master_key(request: Request) -> MasterKey:
     return mk
 
 
-def _encryption_key_out(mk: MasterKey, h: Household) -> EncryptionKeyOut:
+# A generated key is shown only during the wizard: not after setup is finished, and not more
+# than this long after the account was created. Past that, the owner reads it on the server.
+REVEAL_WINDOW = timedelta(hours=24)
+
+
+def _reveal_expired(h: Household, user: User) -> bool:
+    return h.setup_completed or user.created_at < datetime.now(UTC) - REVEAL_WINDOW
+
+
+def _encryption_key_out(mk: MasterKey, h: Household, user: User) -> EncryptionKeyOut:
     acknowledged = h.master_key_acknowledged_at is not None
-    # Only a key finpanel generated is ever sent to the browser, and only until the owner has
-    # confirmed saving a copy. Keys the operator provided are theirs to keep already.
-    reveal = mk.source == "generated" and not acknowledged
+    expired = mk.source == "generated" and not acknowledged and _reveal_expired(h, user)
+    # Only a key finpanel generated is ever sent to the browser, only until the owner has
+    # confirmed saving a copy, and only inside the reveal window. Keys the operator provided
+    # are theirs to keep already.
+    reveal = mk.source == "generated" and not acknowledged and not expired
     return EncryptionKeyOut(
-        source=mk.source, acknowledged=acknowledged, key=mk.encoded if reveal else None
+        source=mk.source,
+        acknowledged=acknowledged,
+        key=mk.encoded if reveal else None,
+        expired=expired,
     )
 
 
 @router.get("/setup/encryption-key", response_model=EncryptionKeyOut)
 async def encryption_key(
+    request: Request,
     mk: MasterKey = Depends(_master_key),
-    _: User = Depends(current_user),
+    user: User = Depends(current_user),
     db: AsyncSession = Depends(get_session),
 ) -> EncryptionKeyOut:
-    return _encryption_key_out(mk, await service.require_household(db))
+    h = await service.require_household(db)
+    out = _encryption_key_out(mk, h, user)
+    if out.key is not None:
+        # The key is the root of every secret: each time it leaves the server is on record.
+        await audit(
+            db,
+            "setup.master_key_revealed",
+            actor_user_id=user.id,
+            target_type="household",
+            target_id=str(h.id),
+            metadata={},
+            ip=client_ip(request),
+        )
+        await db.commit()
+    return out
 
 
 @router.post(
@@ -138,7 +170,7 @@ async def acknowledge_encryption_key(
 ) -> EncryptionKeyOut:
     h = await service.acknowledge_master_key(db, user.id)
     await db.commit()
-    return _encryption_key_out(mk, h)
+    return _encryption_key_out(mk, h, user)
 
 
 @router.put("/setup/progress", response_model=HouseholdOut, dependencies=[Depends(require_csrf)])

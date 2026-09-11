@@ -18,11 +18,11 @@ async def test_env_provided_key_is_never_returned(logged_in: httpx.AsyncClient) 
     # The test app runs with FINPANEL_MASTER_KEY set: nothing to reveal, only to confirm.
     r = await logged_in.get("/api/v1/setup/encryption-key")
     assert r.status_code == 200
-    assert r.json() == {"source": "env", "acknowledged": False, "key": None}
+    assert r.json() == {"source": "env", "acknowledged": False, "key": None, "expired": False}
 
     r = await logged_in.post("/api/v1/setup/encryption-key/ack", headers=await _csrf(logged_in))
     assert r.status_code == 200
-    assert r.json() == {"source": "env", "acknowledged": True, "key": None}
+    assert r.json() == {"source": "env", "acknowledged": True, "key": None, "expired": False}
     # Acknowledging records the wizard step as done, so the wizard reopens past it.
     assert (await logged_in.get("/api/v1/household")).json()["setup_progress"] == {
         "encryption": "done"
@@ -39,6 +39,7 @@ async def test_generated_key_is_shown_until_acknowledged(
         "source": "generated",
         "acknowledged": False,
         "key": base64.b64encode(raw).decode(),
+        "expired": False,
     }
     h = await _csrf(logged_in)
     assert (await logged_in.post("/api/v1/setup/encryption-key/ack", headers=h)).json()[
@@ -65,3 +66,51 @@ async def test_encryption_step_cannot_be_unset_through_progress(
 async def test_encryption_key_requires_a_session(client: httpx.AsyncClient) -> None:
     assert (await client.get("/api/v1/setup/encryption-key")).status_code == 401
     assert (await client.post("/api/v1/setup/encryption-key/ack")).status_code in (401, 403)
+
+
+async def test_every_reveal_is_audited(app: FastAPI, logged_in: httpx.AsyncClient) -> None:
+    from sqlalchemy import func, select
+
+    from finpanel.core.audit import AuditLog
+
+    app.state.master_key = MasterKey(b"a" * 32, "generated")
+    for _ in range(2):
+        assert (await logged_in.get("/api/v1/setup/encryption-key")).json()["key"] is not None
+    async with app.state.session_factory() as s:
+        n = (
+            await s.execute(
+                select(func.count())
+                .select_from(AuditLog)
+                .where(AuditLog.action == "setup.master_key_revealed")
+            )
+        ).scalar_one()
+    assert n == 2
+
+
+async def test_reveal_window_closes_with_setup_or_after_24h(
+    app: FastAPI, logged_in: httpx.AsyncClient
+) -> None:
+    from datetime import UTC, datetime, timedelta
+
+    from sqlalchemy import update
+
+    from finpanel.modules.auth.models import User
+
+    app.state.master_key = MasterKey(b"w" * 32, "generated")
+    h = await _csrf(logged_in)
+    # Account older than the window: no key, flagged expired, still confirmable.
+    async with app.state.session_factory() as s:
+        await s.execute(update(User).values(created_at=datetime.now(UTC) - timedelta(hours=25)))
+        await s.commit()
+    r = (await logged_in.get("/api/v1/setup/encryption-key")).json()
+    assert r["key"] is None and r["expired"] is True and r["acknowledged"] is False
+    # Fresh account but setup already completed: same.
+    async with app.state.session_factory() as s:
+        await s.execute(update(User).values(created_at=datetime.now(UTC)))
+        await s.commit()
+    assert (await logged_in.post("/api/v1/setup/complete", headers=h)).status_code == 200
+    r = (await logged_in.get("/api/v1/setup/encryption-key")).json()
+    assert r["key"] is None and r["expired"] is True
+    # Acknowledging still works and is what the wizard does after the owner read it elsewhere.
+    r = (await logged_in.post("/api/v1/setup/encryption-key/ack", headers=h)).json()
+    assert r["acknowledged"] is True and r["expired"] is False

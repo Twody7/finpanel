@@ -12,6 +12,7 @@ from finpanel.core.audit import AuditLog
 from finpanel.modules.auth.models import User
 from finpanel.modules.auth.service import reset_account
 from finpanel.modules.household.models import Household
+from tests.conftest import BOOTSTRAP_TOKEN
 
 
 async def test_reset_removes_users_and_sessions_but_keeps_household(
@@ -37,7 +38,12 @@ async def test_reset_removes_users_and_sessions_but_keeps_household(
     status = (await logged_in.get("/api/v1/setup/status")).json()
     assert status["needs_bootstrap"] is True
     r = await logged_in.post(
-        "/api/v1/setup/bootstrap", json={"username": "newuser", "password": "Pa55word!x-long"}
+        "/api/v1/setup/bootstrap",
+        json={
+            "username": "newuser",
+            "password": "Pa55word!x-long",
+            "bootstrap_token": BOOTSTRAP_TOKEN,
+        },
     )
     assert r.status_code == 200
 
