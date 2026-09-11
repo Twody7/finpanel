@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/shared/ui/Button";
 import { Input } from "@/shared/ui/Input";
@@ -20,6 +20,7 @@ export function LoginPage() {
   const [code, setCode] = useState("");
   const [stage, setStage] = useState<"password" | "totp">("password");
   const [error, setError] = useState<string | null>(null);
+  const codeRef = useRef<HTMLInputElement>(null);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -34,8 +35,23 @@ export function LoginPage() {
         navigate({ to: "/" });
       }
     } catch (err) {
+      // A rejected code is not a reason to throw the user back to the password form: only an
+      // expired or missing pre-auth window (401) forces the password step again.
+      if (stage === "totp") {
+        setCode("");
+        const expired = isApiError(err) && err.status === 401;
+        if (expired) {
+          setStage("password");
+          setError(t("login.totpExpired"));
+          return;
+        }
+        setError(
+          isApiError(err) ? err.detail || err.title : t("login.totpInvalid"),
+        );
+        codeRef.current?.focus();
+        return;
+      }
       setError(isApiError(err) ? err.detail || err.title : t("common.error"));
-      if (stage === "totp") setStage("password");
     }
   }
 
@@ -79,6 +95,7 @@ export function LoginPage() {
         ) : (
           <>
             <Input
+              ref={codeRef}
               label={t("login.totp")}
               inputMode="numeric"
               autoComplete="one-time-code"

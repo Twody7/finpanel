@@ -6,9 +6,9 @@ type Props = ButtonHTMLAttributes<HTMLButtonElement> & {
 };
 
 const styles = {
-  primary: "bg-accent text-white hover:opacity-90",
+  primary: "bg-accent text-on-accent hover:opacity-90",
   secondary: "bg-surface-muted text-text hover:opacity-90",
-  danger: "bg-negative text-white hover:opacity-90",
+  danger: "bg-negative text-on-negative hover:opacity-90",
   ghost:
     "bg-transparent text-text border border-text-muted/30 hover:bg-surface-muted",
 };

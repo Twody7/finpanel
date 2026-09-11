@@ -11,6 +11,7 @@ import { ComingSoon } from "@/features/placeholder/ComingSoon";
 import { AdminPage } from "@/features/admin/AdminPage";
 import { Layout } from "./Layout";
 import { AuthGuard } from "./AuthGuard";
+import { NotFoundPage, RouteErrorPage } from "./ErrorPages";
 
 const rootRoute = createRootRoute({ component: () => <Outlet /> });
 
@@ -60,7 +61,13 @@ const routeTree = rootRoute.addChildren([
   adminRoute,
 ]);
 
-export const router = createRouter({ routeTree });
+// Both render inside Layout when the failing route is a protected one, so the user keeps
+// the nav; an unmatched URL or a throw in Layout itself still gets a page with a way out.
+export const router = createRouter({
+  routeTree,
+  defaultErrorComponent: RouteErrorPage,
+  defaultNotFoundComponent: NotFoundPage,
+});
 
 declare module "@tanstack/react-router" {
   interface Register {

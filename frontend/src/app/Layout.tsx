@@ -53,7 +53,16 @@ export function Layout({ children }: { children: ReactNode }) {
 
   return (
     <div className="flex min-h-screen">
-      <nav className="flex w-56 flex-col gap-1 border-r border-text-muted/10 bg-surface-muted p-4">
+      <a
+        href="#content"
+        className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-50 focus:rounded focus:bg-accent focus:px-3 focus:py-2 focus:text-sm focus:text-on-accent"
+      >
+        {t("nav.skipToContent")}
+      </a>
+      <nav
+        aria-label={t("nav.main")}
+        className="flex w-56 flex-col gap-1 border-r border-text-muted/10 bg-surface-muted p-4"
+      >
         <span className="mb-4 text-lg font-semibold">{t("app.name")}</span>
         {visiblePages.map((p) => (
           <Link
@@ -93,7 +102,10 @@ export function Layout({ children }: { children: ReactNode }) {
             </Button>
           </div>
         </header>
-        <main className="flex-1">{children}</main>
+        {/* The only <main> in the app: pages render plain sections inside it. */}
+        <main id="content" tabIndex={-1} className="flex-1 outline-none">
+          {children}
+        </main>
       </div>
     </div>
   );

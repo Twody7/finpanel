@@ -103,6 +103,63 @@ function SessionProbe() {
   );
 }
 
+test("a rejected TOTP code keeps the user on the code step", async () => {
+  server.use(
+    http.post("/api/v1/auth/login", () =>
+      HttpResponse.json({ status: "totp_required" }),
+    ),
+    http.post("/api/v1/auth/totp", () =>
+      problem(400, "invalid_code", "That code is not valid"),
+    ),
+  );
+  render(
+    <TestProviders>
+      <LoginPage />
+    </TestProviders>,
+  );
+  const user = userEvent.setup();
+  await user.type(screen.getByLabelText(/^username/i), "dave");
+  await user.type(screen.getByLabelText(/^password/i), "good");
+  await user.click(screen.getByRole("button", { name: /sign in/i }));
+  const code = await screen.findByLabelText(/authentication code/i);
+  await user.type(code, "000000");
+  await user.click(screen.getByRole("button", { name: /verify/i }));
+  expect(
+    await screen.findByText(/that code is not valid/i),
+  ).toBeInTheDocument();
+  // Still on the code step, with the field cleared and focused.
+  expect(screen.getByLabelText(/authentication code/i)).toHaveValue("");
+  expect(screen.getByLabelText(/authentication code/i)).toHaveFocus();
+  expect(screen.queryByLabelText(/^password/i)).not.toBeInTheDocument();
+});
+
+test("an expired pre-auth window sends the user back to the password step", async () => {
+  server.use(
+    http.post("/api/v1/auth/login", () =>
+      HttpResponse.json({ status: "totp_required" }),
+    ),
+    http.post("/api/v1/auth/totp", () => problem(401, "unauthorized")),
+  );
+  render(
+    <TestProviders>
+      <LoginPage />
+    </TestProviders>,
+  );
+  const user = userEvent.setup();
+  await user.type(screen.getByLabelText(/^username/i), "dave");
+  await user.type(screen.getByLabelText(/^password/i), "good");
+  await user.click(screen.getByRole("button", { name: /sign in/i }));
+  await user.type(
+    await screen.findByLabelText(/authentication code/i),
+    "000000",
+  );
+  await user.click(screen.getByRole("button", { name: /verify/i }));
+  expect(
+    await screen.findByText(/your sign-in timed out/i),
+  ).toBeInTheDocument();
+  expect(screen.getByLabelText(/^password/i)).toBeInTheDocument();
+});
+
 test("points at the setup wizard when the instance has no login", async () => {
   server.use(
     http.get("/api/v1/setup/status", () =>

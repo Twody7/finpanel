@@ -11,11 +11,11 @@ type Step = {
 type Props = { steps: Step[]; onSelect?: (key: string) => void };
 
 const circle: Record<StepState, string> = {
-  done: "bg-positive text-white",
+  done: "bg-positive text-on-positive",
   // Dashed outline plus a "Skipped" caption: a struck-through number read as a rendering glitch.
   skipped:
     "border border-dashed border-text-muted/60 bg-transparent text-text-muted",
-  current: "bg-accent text-white ring-4 ring-accent/25",
+  current: "bg-accent text-on-accent ring-4 ring-accent/25",
   todo: "bg-surface-muted text-text-muted",
 };
 

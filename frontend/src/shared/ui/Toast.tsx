@@ -14,8 +14,8 @@ type ToastApi = { push: (t: { kind: ToastKind; message: string }) => void };
 const ToastContext = createContext<ToastApi | null>(null);
 
 const tone: Record<ToastKind, string> = {
-  success: "bg-positive text-white",
-  error: "bg-negative text-white",
+  success: "bg-positive text-on-positive",
+  error: "bg-negative text-on-negative",
   info: "bg-surface-muted text-text",
 };
 

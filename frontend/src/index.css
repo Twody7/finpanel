@@ -2,6 +2,12 @@
 @tailwind components;
 @tailwind utilities;
 
+/* The --on-* tokens are the foreground colour for text sitting ON a filled --accent,
+   --positive or --negative surface. Each one is whichever of white / near-black clears
+   WCAG AA (4.5:1) against that fill in that theme, measured rather than assumed:
+   light accent #2563eb→white 5.2:1, light negative #dc2626→white 4.8:1, but light
+   positive #16a34a→white is only 3.3:1, so it takes near-black (5.4:1). Every dark-theme
+   fill is a 400-weight colour and takes near-black (7.0:1, 10.2:1 and 6.4:1). */
 :root {
   --surface: 255 255 255;
   --surface-muted: 244 244 245;
@@ -11,6 +17,9 @@
   --positive: 22 163 74;
   --negative: 220 38 38;
   --warning: 217 119 6;
+  --on-accent: 255 255 255;
+  --on-positive: 24 24 27;
+  --on-negative: 255 255 255;
 }
 :root[data-theme="dark"] {
   --surface: 24 24 27;
@@ -21,6 +30,9 @@
   --positive: 74 222 128;
   --negative: 248 113 113;
   --warning: 251 191 36;
+  --on-accent: 24 24 27;
+  --on-positive: 24 24 27;
+  --on-negative: 24 24 27;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
@@ -32,6 +44,9 @@
     --positive: 74 222 128;
     --negative: 248 113 113;
     --warning: 251 191 36;
+    --on-accent: 24 24 27;
+    --on-positive: 24 24 27;
+    --on-negative: 24 24 27;
   }
 }
 body {

@@ -9,7 +9,19 @@
     "investments": "Investments",
     "admin": "Admin",
     "logout": "Log out",
-    "toggleTheme": "Toggle theme"
+    "toggleTheme": "Toggle theme",
+    "main": "Main",
+    "skipToContent": "Skip to content"
+  },
+  "errors": {
+    "title": "Something went wrong",
+    "body": "This page stopped unexpectedly. Going back to the home page usually clears it.",
+    "backHome": "Back to home",
+    "notFoundTitle": "Page not found",
+    "notFoundBody": "There is no page at this address.",
+    "offlineTitle": "Can't reach the server",
+    "offlineBody": "finpanel could not load your session. Check that the server is running, then try again.",
+    "retry": "Retry"
   },
   "login": {
     "title": "Sign in",
@@ -19,6 +31,8 @@
     "totp": "Authentication code",
     "totpHint": "Enter the 6-digit code from your authenticator app, or a recovery code.",
     "verify": "Verify",
+    "totpInvalid": "That code was not accepted. Check your authenticator app and try again.",
+    "totpExpired": "Your sign-in timed out, please enter your password again.",
     "noAccount": "This instance has no login yet.",
     "createAccount": "Create it in the setup wizard"
   },
