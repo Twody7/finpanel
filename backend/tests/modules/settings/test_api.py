@@ -16,15 +16,26 @@ async def test_schema_lists_registered_keys_with_defaults(logged_in: httpx.Async
     assert items["enable_banking.private_key"]["is_set"] is False
 
 
+def _rsa_pem(bits: int = 2048) -> str:
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import rsa
+
+    key = rsa.generate_private_key(public_exponent=65537, key_size=bits)
+    return (
+        key.private_bytes(
+            serialization.Encoding.PEM,
+            serialization.PrivateFormat.PKCS8,
+            serialization.NoEncryption(),
+        )
+        .decode()
+        .strip()
+    )
+
+
 async def test_set_secret_never_returned(logged_in: httpx.AsyncClient) -> None:
     h = await _h(logged_in)
-    pem = (
-        "-----BEGIN PRIVATE KEY-----\n"
-        "MIIBVwIBADANBgkqhkiG9w0BAQEFAASCAUEwggE9AgEAAkEA\n"
-        "-----END PRIVATE KEY-----"
-    )
     r = await logged_in.put(
-        "/api/v1/settings/enable_banking.private_key", json={"value": pem}, headers=h
+        "/api/v1/settings/enable_banking.private_key", json={"value": _rsa_pem()}, headers=h
     )
     assert r.status_code == 200
     body = r.json()
@@ -34,6 +45,27 @@ async def test_set_secret_never_returned(logged_in: httpx.AsyncClient) -> None:
         "/api/v1/settings/enable_banking.private_key", json={"value": "not pem"}, headers=h
     )
     assert r.status_code == 400
+
+
+async def test_private_key_is_validated_at_write_time(logged_in: httpx.AsyncClient) -> None:
+    """A PEM-looking string used to be accepted as long as it contained -----BEGIN; the
+    certificate endpoint then blew up with a 500 on the unusable key."""
+    h = await _h(logged_in)
+    truncated = (
+        "-----BEGIN PRIVATE KEY-----\n"
+        "MIIBVwIBADANBgkqhkiG9w0BAQEFAASCAUEwggE9AgEAAkEA\n"
+        "-----END PRIVATE KEY-----"
+    )
+    r = await logged_in.put(
+        "/api/v1/settings/enable_banking.private_key", json={"value": truncated}, headers=h
+    )
+    assert r.status_code == 400 and "valid private key" in r.json()["detail"]
+    small = await logged_in.put(
+        "/api/v1/settings/enable_banking.private_key", json={"value": _rsa_pem(1024)}, headers=h
+    )
+    assert small.status_code == 400 and "2048" in small.json()["detail"]
+    # Nothing was stored by the rejected writes.
+    assert (await logged_in.get("/api/v1/settings/enable-banking/certificate")).status_code == 404
 
 
 async def test_validator_and_unknown_key(logged_in: httpx.AsyncClient) -> None:

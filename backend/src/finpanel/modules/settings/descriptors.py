@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import Any
 
 from finpanel.core.registry import SettingDescriptor, SettingsRegistry
+from finpanel.modules.settings.keypair import validate_private_key_pem
 
 PAGES = ["home", "expenses", "transfers", "investments"]
 
@@ -76,6 +77,7 @@ def register_all(reg: SettingsRegistry) -> None:
             is_secret=True,
             label_key="settings.eb.private_key",
             group="enable_banking",
+            validator=validate_private_key_pem,
         )
     )
     reg.register(

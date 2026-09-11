@@ -16,6 +16,7 @@ import hashlib
 from datetime import UTC, datetime
 
 from cryptography import x509
+from cryptography.exceptions import UnsupportedAlgorithm
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.x509.oid import NameOID
@@ -42,11 +43,34 @@ def generate_rsa_private_key_pem() -> str:
     return pem.decode()
 
 
-def certificate_pem_from_private(pem: str) -> str:
-    """Derive the self-signed X.509 certificate (PEM) Enable Banking asks for."""
-    key = serialization.load_pem_private_key(pem.encode(), password=None)
+MIN_KEY_SIZE = 2048
+
+
+def load_rsa_private_key(pem: str) -> rsa.RSAPrivateKey:
+    """Parse an unencrypted RSA private key PEM, or raise ValueError with a user-facing reason."""
+    try:
+        key = serialization.load_pem_private_key(pem.encode(), password=None)
+    except TypeError as exc:  # the PEM is passphrase-protected
+        raise ValueError("The private key must not be passphrase-protected") from exc
+    except (ValueError, UnsupportedAlgorithm) as exc:
+        raise ValueError("Enter a valid private key in PEM format") from exc
     if not isinstance(key, rsa.RSAPrivateKey):
         raise ValueError("Enable Banking requires an RSA private key")
+    if key.key_size < MIN_KEY_SIZE:
+        raise ValueError(f"The RSA key must be at least {MIN_KEY_SIZE} bits")
+    return key
+
+
+def validate_private_key_pem(value: object) -> None:
+    """Settings-registry validator for the Enable Banking private key."""
+    if not isinstance(value, str):
+        raise ValueError("Enter a private key in PEM format")
+    load_rsa_private_key(value)
+
+
+def certificate_pem_from_private(pem: str) -> str:
+    """Derive the self-signed X.509 certificate (PEM) Enable Banking asks for."""
+    key = load_rsa_private_key(pem)
     public_der = key.public_key().public_bytes(
         encoding=serialization.Encoding.DER,
         format=serialization.PublicFormat.SubjectPublicKeyInfo,
