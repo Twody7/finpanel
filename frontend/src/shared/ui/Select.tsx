@@ -9,10 +9,11 @@ type Props = SelectHTMLAttributes<HTMLSelectElement> & {
   label: string;
   options: Option[];
   error?: string;
+  hint?: string;
 };
 
 export const Select = forwardRef<HTMLSelectElement, Props>(function Select(
-  { label, options, error, id, className = "", ...rest },
+  { label, options, error, hint, id, className = "", ...rest },
   ref,
 ) {
   const auto = useId();
@@ -37,6 +38,7 @@ export const Select = forwardRef<HTMLSelectElement, Props>(function Select(
           </option>
         ))}
       </select>
+      {hint && !error && <p className="text-xs text-text-muted">{hint}</p>}
       {error && (
         <p role="alert" className="text-xs text-negative">
           {error}

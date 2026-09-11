@@ -4,6 +4,7 @@ import { isApiError } from "@/shared/api/errors";
 import { ToastProvider } from "@/shared/ui/Toast";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { AppCrashPage } from "./ErrorPages";
+import { ThemeProvider } from "./theme";
 
 export function Providers({ children }: { children: ReactNode }) {
   const [queryClient] = useState(
@@ -18,9 +19,11 @@ export function Providers({ children }: { children: ReactNode }) {
   );
   return (
     <QueryClientProvider client={queryClient}>
-      <ToastProvider>
-        <ErrorBoundary fallback={<AppCrashPage />}>{children}</ErrorBoundary>
-      </ToastProvider>
+      <ThemeProvider>
+        <ToastProvider>
+          <ErrorBoundary fallback={<AppCrashPage />}>{children}</ErrorBoundary>
+        </ToastProvider>
+      </ThemeProvider>
     </QueryClientProvider>
   );
 }

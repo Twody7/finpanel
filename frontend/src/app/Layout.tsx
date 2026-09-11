@@ -5,15 +5,7 @@ import { PAGES } from "./navigation";
 import { useSession, useLogout } from "@/features/auth/useSession";
 import { useSetting } from "@/features/settings/useSettings";
 import { Button } from "@/shared/ui/Button";
-
-function readStoredTheme(): "light" | "dark" | null {
-  try {
-    const v = localStorage.getItem("theme");
-    return v === "light" || v === "dark" ? v : null;
-  } catch {
-    return null;
-  }
-}
+import { ThemeToggle } from "@/shared/ui/ThemeToggle";
 
 function MonthCyclePlaceholder() {
   const label = new Intl.DateTimeFormat(undefined, {
@@ -32,24 +24,6 @@ export function Layout({ children }: { children: ReactNode }) {
     PAGES.map((p) => p.key),
   );
   const visiblePages = PAGES.filter((p) => enabledPages.includes(p.key));
-  const [theme, setTheme] = useState<"light" | "dark" | null>(() =>
-    readStoredTheme(),
-  );
-
-  useEffect(() => {
-    if (theme) document.documentElement.setAttribute("data-theme", theme);
-    else document.documentElement.removeAttribute("data-theme");
-  }, [theme]);
-
-  function toggleTheme() {
-    const next = theme === "dark" ? "light" : "dark";
-    setTheme(next);
-    try {
-      localStorage.setItem("theme", next);
-    } catch {
-      /* storage unavailable */
-    }
-  }
 
   // Below md the sidebar is a drawer over the content; above it, a permanent column.
   const [menuOpen, setMenuOpen] = useState(false);
@@ -126,14 +100,7 @@ export function Layout({ children }: { children: ReactNode }) {
             <MonthCyclePlaceholder />
           </div>
           <div className="flex items-center gap-3">
-            <button
-              type="button"
-              onClick={toggleTheme}
-              aria-label={t("nav.toggleTheme")}
-              className="rounded px-2 py-1 text-sm hover:bg-surface-muted"
-            >
-              {theme === "dark" ? "🌙" : "☀️"}
-            </button>
+            <ThemeToggle />
             {data?.user.username && (
               <span className="text-sm text-text-muted">
                 {data.user.username}

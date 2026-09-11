@@ -46,6 +46,8 @@ export function CategoriesStep({
   return (
     <div className="flex flex-col gap-4">
       <h2 className="text-lg font-semibold">{t("setup.categories.title")}</h2>
+      {/* Sixteen categories appearing by themselves need explaining. */}
+      <p className="text-sm text-text-muted">{t("setup.categories.intro")}</p>
       <CategoryEditor
         categories={categories.data ?? []}
         onCreate={(c) => create.mutate(c, { onSuccess, onError })}

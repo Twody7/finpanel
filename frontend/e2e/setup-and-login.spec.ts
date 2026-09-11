@@ -11,7 +11,7 @@ test("fresh instance: bootstrap -> wizard -> TOTP -> login -> admin", async ({
   await page.goto("/");
   await expect(page).toHaveURL(/\/setup/);
   await expect(
-    page.getByRole("heading", { name: /set a password for this instance/i }),
+    page.getByRole("heading", { name: /create your account/i }),
   ).toBeVisible();
   await page.getByLabel(/^username/i).fill(username);
   await page.getByLabel(/^password/i).fill(password);

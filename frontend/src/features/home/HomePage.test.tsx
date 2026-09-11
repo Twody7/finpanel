@@ -1,8 +1,24 @@
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { HomePage } from "./HomePage";
 import { TestProviders } from "@/test/providers";
+import { server, http, HttpResponse } from "@/test/server";
 
-test("has an h1 and no <main> of its own (Layout owns the landmark)", () => {
+const household = (setup_progress: Record<string, string>) =>
+  http.get("/api/v1/household", () =>
+    HttpResponse.json({
+      id: "h",
+      name: "My household",
+      base_currency: "EUR",
+      locale: "en-GB",
+      number_format: "auto",
+      setup_completed: true,
+      setup_progress,
+    }),
+  );
+
+test("has an h1 and no <main> of its own (Layout owns the landmark)", async () => {
+  server.use(household({}));
   const { container } = render(
     <TestProviders>
       <HomePage />
@@ -10,4 +26,40 @@ test("has an h1 and no <main> of its own (Layout owns the landmark)", () => {
   );
   expect(screen.getByRole("heading", { level: 1 })).toBeInTheDocument();
   expect(container.querySelector("main")).toBeNull();
+});
+
+test("offers the steps skipped during setup as a way back in", async () => {
+  server.use(
+    household({
+      household: "done",
+      integrations: "skipped",
+      categories: "skipped",
+    }),
+  );
+  const navigate = vi.fn();
+  render(
+    <TestProviders navigate={navigate}>
+      <HomePage />
+    </TestProviders>,
+  );
+  // Setup used to end on a dead end that never mentioned what had been skipped.
+  expect(await screen.findByText(/finish setting up/i)).toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: /^household$/i }),
+  ).not.toBeInTheDocument();
+  await userEvent
+    .setup()
+    .click(screen.getByRole("button", { name: /^integrations$/i }));
+  expect(navigate).toHaveBeenCalledWith({ to: "/admin/integrations" });
+});
+
+test("says nothing about setup when nothing was skipped", async () => {
+  server.use(household({ household: "done", categories: "done" }));
+  render(
+    <TestProviders>
+      <HomePage />
+    </TestProviders>,
+  );
+  expect(await screen.findByText(/welcome to finpanel/i)).toBeInTheDocument();
+  expect(screen.queryByText(/finish setting up/i)).not.toBeInTheDocument();
 });

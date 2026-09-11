@@ -39,7 +39,9 @@
   },
   "home": {
     "title": "Welcome to finpanel",
-    "body": "Your household's finances will show up here once there is data to display."
+    "body": "Your household's finances will show up here once there is data to display.",
+    "finishSetup": "Finish setting up",
+    "finishSetupBody": "You skipped these during setup. You can pick them up whenever you like."
   },
   "setup": {
     "title": "Set up finpanel",
@@ -48,15 +50,17 @@
     "skipped": "Skipped",
     "edit": "Edit",
     "steps": {
-      "account": "Password",
+      "account": "Account",
       "encryption": "Encryption",
       "household": "Household",
       "integrations": "Integrations",
       "categories": "Categories",
       "review": "Review"
     },
+    "accountReset": "Your household data is still here — only the login was reset.",
     "account": {
-      "title": "Set a password for this instance",
+      "title": "Create your account",
+      "created": "Account created — you're signed in as {{username}}",
       "intro": "This password protects everything stored here. You can add two-factor authentication afterwards.",
       "username": "Username",
       "password": "Password",
@@ -87,14 +91,16 @@
       "title": "Household",
       "name": "Household name",
       "currency": "Base currency",
-      "locale": "Locale",
+      "locale": "Region (date and number formats)",
+      "localeHint": "The interface is English for now; this only affects how dates and amounts are shown.",
       "numberFormat": "Number format"
     },
     "integrations": {
       "title": "Integrations"
     },
     "categories": {
-      "title": "Categories"
+      "title": "Categories",
+      "intro": "We've added a starter set. Rename, remove or add your own — you can change these any time in Admin."
     },
     "review": {
       "title": "Review",
@@ -267,7 +273,8 @@
     },
     "general": {
       "household": "Household",
-      "menu": "Menu entries"
+      "menu": "Menu entries",
+      "alwaysVisible": "Always visible"
     },
     "categories": {
       "seedDefaults": "Seed defaults"

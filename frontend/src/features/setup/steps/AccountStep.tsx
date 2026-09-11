@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { ZxcvbnFactory } from "@zxcvbn-ts/core";
 import * as zxcvbnCommonPackage from "@zxcvbn-ts/language-common";
 import * as zxcvbnEnPackage from "@zxcvbn-ts/language-en";
+import { Badge } from "@/shared/ui/Badge";
 import { Input } from "@/shared/ui/Input";
 import { PasswordInput } from "@/shared/ui/PasswordInput";
 import { Button } from "@/shared/ui/Button";
@@ -120,7 +121,14 @@ export function AccountStep({ onDone }: Props) {
   if (bootstrapped) {
     return (
       <div className="flex flex-col gap-4">
-        <h2 className="text-lg font-semibold">{t("setup.account.title")}</h2>
+        {/* Re-rendering under the same heading read as "the form vanished"; say what
+            happened instead. */}
+        <div className="flex items-center gap-2">
+          <Badge tone="positive">✓</Badge>
+          <h2 className="text-lg font-semibold">
+            {t("setup.account.created", { username: username.trim() })}
+          </h2>
+        </div>
         <details className="rounded border border-text-muted/20 p-3">
           <summary className="cursor-pointer text-sm font-medium">
             {t("setup.account.totpPrompt")}

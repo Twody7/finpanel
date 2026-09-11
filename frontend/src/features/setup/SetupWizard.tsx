@@ -1,7 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Button } from "@/shared/ui/Button";
 import { Stepper } from "@/shared/ui/Stepper";
-import { useSetupStatus, useSession } from "@/features/auth/useSession";
+import { ThemeToggle } from "@/shared/ui/ThemeToggle";
+import {
+  useSetupStatus,
+  useSession,
+  useLogout,
+} from "@/features/auth/useSession";
 import { useNavigateFn } from "@/app/navigate";
 import {
   useHousehold,
@@ -45,6 +51,7 @@ export function SetupWizard() {
   const { t } = useTranslation();
   const status = useSetupStatus();
   const session = useSession();
+  const logout = useLogout();
   const navigate = useNavigateFn();
 
   // Freeze the mode on first load: after bootstrap succeeds, needs_bootstrap flips to false and
@@ -84,20 +91,27 @@ export function SetupWizard() {
   // On an instance that already has its account, pick up where the user left off: the
   // per-step outcome is stored on the household, and the wizard opens on the first step
   // without one (or on Review when every step has one).
-  const household = useHousehold(mode === "normal" && session.data != null);
+  const household = useHousehold(session.data != null);
   const [restored, setRestored] = useState(false);
+  // After `reset-account` the instance needs bootstrapping again but every other setting
+  // survived. Without this the wizard would replay all six steps on top of a configured
+  // household, and say nothing about the data still being there.
+  const [reusedExisting, setReusedExisting] = useState(false);
   useEffect(() => {
-    if (mode !== "normal" || restored || !household.data) return;
+    if (restored || !household.data) return;
+    const alreadySetUp = household.data.setup_completed;
+    if (mode !== "normal" && !alreadySetUp) return;
     const saved: Outcome = household.data.setup_progress ?? {};
     setOutcome({ ...saved, account: "done" });
     const firstOpen = SAVED_STEPS.findIndex((s: SavedStep) => !saved[s]);
     const target =
-      firstOpen === -1
+      mode !== "normal" || firstOpen === -1
         ? steps.length - 1
         : steps.indexOf(SAVED_STEPS[firstOpen]!);
     setIndex(target);
     setFurthest(target);
     setRestored(true);
+    if (mode !== "normal") setReusedExisting(true);
   }, [mode, restored, household.data, steps]);
 
   // A normal (already-bootstrapped) instance requires a session to run the rest of the wizard;
@@ -145,42 +159,65 @@ export function SetupWizard() {
   };
 
   return (
-    <main className="mx-auto mt-10 max-w-3xl p-4">
-      <h1 className="text-xl font-semibold">{t("setup.title")}</h1>
-      {/* Carries the progress on its own below sm, where the stepper's circles are hidden. */}
-      <p className="mb-4 mt-1 text-sm text-text-muted">
-        {t("common.stepOf", {
-          current: index + 1,
-          total: steps.length,
-          step: t(`setup.steps.${current}`),
-        })}
-      </p>
-      <Stepper
-        steps={stepperItems}
-        label={t("setup.progress")}
-        onSelect={(key) => goTo(steps.indexOf(key as StepKey))}
-      />
-      <section className="mt-6 rounded-lg bg-surface-muted p-6">
-        {current === "account" && (
-          <AccountStep onDone={() => advance("done")} />
+    <>
+      {/* The wizard renders outside Layout, so it carries its own way out and its own
+          theme toggle: stopping halfway used to leave closing the tab as the only exit. */}
+      <header className="flex items-center justify-between gap-3 border-b border-text-muted/10 px-4 py-3">
+        <span className="text-lg font-semibold">{t("app.name")}</span>
+        <div className="flex items-center gap-3">
+          <ThemeToggle />
+          {session.data && (
+            <Button variant="ghost" onClick={() => logout.mutate()}>
+              {t("nav.logout")}
+            </Button>
+          )}
+        </div>
+      </header>
+      <main className="mx-auto mt-10 max-w-3xl p-4">
+        <h1 className="text-xl font-semibold">{t("setup.title")}</h1>
+        {reusedExisting && (
+          <p
+            role="status"
+            className="mt-3 rounded border border-text-muted/20 bg-surface p-3 text-sm"
+          >
+            {t("setup.accountReset")}
+          </p>
         )}
-        {current === "encryption" && (
-          <EncryptionKeyStep onDone={() => advance("done")} />
-        )}
-        {current === "household" && <HouseholdStep {...common} />}
-        {current === "integrations" && <IntegrationsStep {...common} />}
-        {current === "categories" && <CategoriesStep {...common} />}
-        {current === "review" && (
-          <ReviewStep
-            steps={steps.filter((s) => s !== "review")}
-            outcome={outcome}
-            // Neither can be redone: the account exists, and the key was shown once.
-            locked={FINAL_STEPS}
-            onEdit={(s) => goTo(steps.indexOf(s))}
-            onBack={onBack}
-          />
-        )}
-      </section>
-    </main>
+        {/* Carries the progress on its own below sm, where the circles are hidden. */}
+        <p className="mb-4 mt-1 text-sm text-text-muted">
+          {t("common.stepOf", {
+            current: index + 1,
+            total: steps.length,
+            step: t(`setup.steps.${current}`),
+          })}
+        </p>
+        <Stepper
+          steps={stepperItems}
+          label={t("setup.progress")}
+          onSelect={(key) => goTo(steps.indexOf(key as StepKey))}
+        />
+        <section className="mt-6 rounded-lg bg-surface-muted p-6">
+          {current === "account" && (
+            <AccountStep onDone={() => advance("done")} />
+          )}
+          {current === "encryption" && (
+            <EncryptionKeyStep onDone={() => advance("done")} />
+          )}
+          {current === "household" && <HouseholdStep {...common} />}
+          {current === "integrations" && <IntegrationsStep {...common} />}
+          {current === "categories" && <CategoriesStep {...common} />}
+          {current === "review" && (
+            <ReviewStep
+              steps={steps.filter((s) => s !== "review")}
+              outcome={outcome}
+              // Neither can be redone: the account exists, and the key was shown once.
+              locked={FINAL_STEPS}
+              onEdit={(s) => goTo(steps.indexOf(s))}
+              onBack={onBack}
+            />
+          )}
+        </section>
+      </main>
+    </>
   );
 }

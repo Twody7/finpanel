@@ -25,6 +25,19 @@ const NUMBER_FORMATS: ("auto" | "pt-PT" | "en-US")[] = [
   "en-US",
 ];
 
+/** "en-GB" is developer vocabulary; show the region it means, with the tag after it. */
+function localeLabel(tag: string): string {
+  try {
+    const region = new Intl.Locale(tag).region;
+    const name = region
+      ? new Intl.DisplayNames([tag], { type: "region" }).of(region)
+      : undefined;
+    return name ? `${name} — ${tag}` : tag;
+  } catch {
+    return tag;
+  }
+}
+
 type Props = {
   submitLabel: string;
   onSaved?: () => void;
@@ -90,9 +103,10 @@ export function HouseholdForm({ submitLabel, onSaved, renderActions }: Props) {
       />
       <Select
         label={t("setup.household.locale")}
+        hint={t("setup.household.localeHint")}
         value={locale}
         onChange={(e) => setLocale(e.target.value)}
-        options={LOCALES.map((l) => ({ value: l, label: l }))}
+        options={LOCALES.map((l) => ({ value: l, label: localeLabel(l) }))}
       />
       <Select
         label={t("setup.household.numberFormat")}
