@@ -16,5 +16,11 @@ FINPANEL_BACKUP_PASS=$(printf '%s' "$master_key" | sha256sum | cut -c1-64)
 
 echo "note: the encryption key must match the one in use at backup time to decrypt this file"
 
-openssl enc -d -aes-256-cbc -pbkdf2 -salt -pass env:FINPANEL_BACKUP_PASS -in "$1" \
-  | docker compose exec -T db psql -U "$POSTGRES_USER" "$POSTGRES_DB"
+# Verify the HMAC before a single byte reaches psql.
+[ -f "$1.hmac" ] || { echo "missing $1.hmac: refusing to restore an unauthenticated backup" >&2; exit 1; }
+expected=$(tr -d '[:space:]' < "$1.hmac")
+actual=$(openssl dgst -sha256 -hmac "$FINPANEL_BACKUP_PASS" -r "$1" | cut -d' ' -f1)
+[ "$expected" = "$actual" ] || { echo "HMAC mismatch: the backup was modified or the key is wrong" >&2; exit 1; }
+
+openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -salt -pass env:FINPANEL_BACKUP_PASS -in "$1" \
+  | docker compose exec -T db psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" "$POSTGRES_DB"

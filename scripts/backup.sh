@@ -17,6 +17,10 @@ export FINPANEL_BACKUP_PASS
 FINPANEL_BACKUP_PASS=$(printf '%s' "$master_key" | sha256sum | cut -c1-64)
 
 docker compose exec -T db pg_dump -U "$POSTGRES_USER" "$POSTGRES_DB" \
-  | openssl enc -aes-256-cbc -pbkdf2 -salt -pass env:FINPANEL_BACKUP_PASS -out "$out"
+  | openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -salt -pass env:FINPANEL_BACKUP_PASS -out "$out"
 
-echo "wrote $out (the encryption key is required to restore this backup; see scripts/restore.sh)"
+# AES-CBC gives confidentiality only. The HMAC sidecar lets restore.sh refuse a file that was
+# tampered with (or corrupted) instead of piping altered SQL into psql.
+openssl dgst -sha256 -hmac "$FINPANEL_BACKUP_PASS" -r "$out" | cut -d' ' -f1 > "$out.hmac"
+
+echo "wrote $out and $out.hmac (keep both; the encryption key is required to restore, see scripts/restore.sh)"
