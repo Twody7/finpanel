@@ -6,7 +6,7 @@ RUN pnpm install --frozen-lockfile
 COPY frontend/ .
 RUN pnpm build
 
-FROM nginxinc/nginx-unprivileged:1.27-alpine@sha256:65e3e85dbaed8ba248841d9d58a899b6197106c23cb0ff1a132b7bfe0547e4c0
+FROM nginxinc/nginx-unprivileged:1.29-alpine@sha256:0c79d56aee561a1d81c63f00eee5fb5fe29279560cdc55e91425133104c7fbe6
 COPY --from=builder /app/dist /usr/share/nginx/html
 # The image renders /etc/nginx/templates/*.template with envsubst at start-up (only for
 # variables that exist in the environment, so nginx's own $variables are left alone).
