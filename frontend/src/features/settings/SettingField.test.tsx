@@ -25,6 +25,7 @@ function Wrapper() {
       replacing={false}
       onDraft={setDraft}
       onReplace={() => {}}
+      onCancelReplace={() => {}}
       onClear={() => {}}
     />
   );

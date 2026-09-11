@@ -4,6 +4,7 @@ import type { SettingView } from "./useSettings";
 import { Button } from "@/shared/ui/Button";
 import { Input } from "@/shared/ui/Input";
 import { Badge } from "@/shared/ui/Badge";
+import { ConfirmDialog } from "@/shared/ui/ConfirmDialog";
 import { Switch } from "@/shared/ui/Switch";
 
 type Props = {
@@ -13,6 +14,7 @@ type Props = {
   error?: string;
   onDraft: (v: string) => void;
   onReplace: () => void;
+  onCancelReplace: () => void;
   onClear: () => void;
 };
 
@@ -23,12 +25,14 @@ export function SettingField({
   error,
   onDraft,
   onReplace,
+  onCancelReplace,
   onClear,
 }: Props) {
   const { t } = useTranslation();
   const label = t(item.label_key);
   const fieldId = `setting-${item.key}`;
   const [fileName, setFileName] = useState<string | null>(null);
+  const [confirmClear, setConfirmClear] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   if (item.is_secret) {
@@ -37,19 +41,39 @@ export function SettingField({
         <div className="flex flex-wrap items-center gap-3">
           <span className="text-sm font-medium">{label}</span>
           <Badge tone="positive">{t("settings.configured")}</Badge>
-          <span className="text-xs text-text-muted">{`•••• ${item.hint ?? ""}`}</span>
+          <span className="text-xs text-text-muted">
+            {t("settings.secretHint", { hint: item.hint ?? "" })}
+          </span>
           <Button variant="ghost" onClick={onReplace}>
             {t("settings.replace")}
           </Button>
-          <Button variant="ghost" onClick={onClear}>
+          {/* Clearing deletes the stored secret for good: confirm it, and style it as what
+              it is rather than as another quiet ghost button. */}
+          <Button variant="danger" onClick={() => setConfirmClear(true)}>
             {t("settings.clear")}
           </Button>
+          <ConfirmDialog
+            open={confirmClear}
+            title={t("settings.clearTitle", { label })}
+            body={t("settings.clearWarning")}
+            confirmLabel={t("settings.clear")}
+            onCancel={() => setConfirmClear(false)}
+            onConfirm={() => {
+              setConfirmClear(false);
+              onClear();
+            }}
+          />
         </div>
       );
     }
     if (item.type === "pem") {
+      // In replace mode the editor is what the Replace button promised: opening it collapsed
+      // made that button look like it had done nothing.
       return (
-        <details className="rounded border border-text-muted/20 p-3">
+        <details
+          open={replacing || undefined}
+          className="rounded border border-text-muted/20 p-3"
+        >
           <summary className="cursor-pointer text-sm font-medium">
             {t("settings.eb.manualEntry")}
           </summary>
@@ -89,20 +113,32 @@ export function SettingField({
               <span className="text-xs text-text-muted">
                 {fileName ?? t("settings.noFile")}
               </span>
+              {replacing && (
+                <Button type="button" variant="ghost" onClick={onCancelReplace}>
+                  {t("common.cancel")}
+                </Button>
+              )}
             </div>
           </div>
         </details>
       );
     }
     return (
-      <Input
-        autoComplete="new-password"
-        name={`setting-${item.key}`}
-        label={label}
-        type="password"
-        value={draft ?? ""}
-        onChange={(e) => onDraft(e.target.value)}
-      />
+      <div className="flex flex-col items-start gap-2">
+        <Input
+          autoComplete="new-password"
+          name={`setting-${item.key}`}
+          label={label}
+          type="password"
+          value={draft ?? ""}
+          onChange={(e) => onDraft(e.target.value)}
+        />
+        {replacing && (
+          <Button type="button" variant="ghost" onClick={onCancelReplace}>
+            {t("common.cancel")}
+          </Button>
+        )}
+      </div>
     );
   }
 

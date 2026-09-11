@@ -71,6 +71,13 @@ test("lists sessions, revokes one, enrols TOTP and shows recovery codes", async 
   const user = userEvent.setup();
   expect(await screen.findByText("Safari")).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: /revoke safari/i }));
+  // Signing a device out is confirmed first, and does not happen until it is.
+  expect(screen.getByText("Safari")).toBeInTheDocument();
+  await user.click(
+    within(screen.getByRole("dialog")).getByRole("button", {
+      name: /^revoke$/i,
+    }),
+  );
   await vi.waitFor(() =>
     expect(screen.queryByText("Safari")).not.toBeInTheDocument(),
   );

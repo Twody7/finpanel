@@ -140,7 +140,8 @@
     "archivedCount_other": "{{count}} archived categories",
     "archivedHint": "Archived categories keep their history and their name. Restore one instead of creating it again.",
     "restore": "Restore",
-    "restoreNamed": "Restore {{name}}"
+    "restoreNamed": "Restore {{name}}",
+    "archived": "Category archived"
   },
   "settings": {
     "eb": {
@@ -184,8 +185,12 @@
       "pages": "Visible pages"
     },
     "configured": "Configured",
+    "secretHint": "•••• {{hint}}",
     "replace": "Replace",
     "clear": "Clear",
+    "clearTitle": "Clear {{label}}?",
+    "clearWarning": "The stored key is deleted; Enable Banking calls stop working until you set a new one.",
+    "cleared": "Cleared",
     "test": "Test connection",
     "uploadPem": "Upload PEM file",
     "noFile": "No file selected",
@@ -272,6 +277,7 @@
       "current": "Current password",
       "new": "New password",
       "confirm": "Confirm new password",
+      "revokesOthers": "Changing your password signs out every other device.",
       "success": "Password changed."
     },
     "totp": {
@@ -297,6 +303,9 @@
       "current": "Current",
       "unknown": "Unknown device",
       "revoke": "Revoke {{agent}}",
+      "revokeTitle": "Sign this device out?",
+      "revokeWarning": "{{agent}} is signed out immediately and has to sign in again.",
+      "revokeConfirm": "Revoke",
       "empty": "No other devices are signed in."
     },
     "settings": {
@@ -348,6 +357,8 @@
     "comingSoon": "Coming soon",
     "comingSoonBody": "This page arrives with a later release.",
     "close": "Close",
+    "dismiss": "Dismiss",
+    "undo": "Undo",
     "skipped": "Skipped",
     "goToStep": "Go to {{step}}",
     "back": "Back",

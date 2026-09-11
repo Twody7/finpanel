@@ -23,6 +23,7 @@ export function useRevokeSession() {
 }
 
 export function useChangePassword() {
+  const qc = useQueryClient();
   return useMutation({
     mutationFn: async (body: {
       current_password: string;
@@ -30,6 +31,9 @@ export function useChangePassword() {
     }) => {
       await api.POST("/auth/password", { body });
     },
+    // The server revokes every other session as part of the change; without this the table
+    // keeps listing devices that were signed out seconds ago.
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ["sessions"] }),
   });
 }
 

@@ -2,16 +2,24 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
+import { useTranslation } from "react-i18next";
 
 type ToastKind = "success" | "error" | "info";
-type Toast = { id: number; kind: ToastKind; message: string };
-type ToastApi = { push: (t: { kind: ToastKind; message: string }) => void };
+/** An optional single action, e.g. the Undo that restores a category just archived. */
+type ToastAction = { label: string; onClick: () => void };
+type ToastInput = { kind: ToastKind; message: string; action?: ToastAction };
+type Toast = ToastInput & { id: number };
+type ToastApi = { push: (t: ToastInput) => void };
 
 const ToastContext = createContext<ToastApi | null>(null);
+
+const TIMEOUT_MS = 5000;
 
 const tone: Record<ToastKind, string> = {
   success: "bg-positive text-on-positive",
@@ -21,40 +29,110 @@ const tone: Record<ToastKind, string> = {
 
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
-  const push = useCallback((t: { kind: ToastKind; message: string }) => {
+  const dismiss = useCallback(
+    (id: number) => setToasts((prev) => prev.filter((x) => x.id !== id)),
+    [],
+  );
+  const push = useCallback((t: ToastInput) => {
     const id = Date.now() + Math.random();
     // Saving a settings group issues one request per dirty field; showing "Saved" once per
     // request would stack three identical toasts, so an identical one already on screen wins.
-    // (A timer for a toast that was deduped away simply finds nothing to remove.)
     setToasts((prev) =>
       prev.some((x) => x.kind === t.kind && x.message === t.message)
         ? prev
         : [...prev, { id, ...t }],
     );
-    setTimeout(
-      () => setToasts((prev) => prev.filter((x) => x.id !== id)),
-      5000,
-    );
   }, []);
   const api = useMemo(() => ({ push }), [push]);
+  const polite = toasts.filter((t) => t.kind !== "error");
+  const errors = toasts.filter((t) => t.kind === "error");
   return (
     <ToastContext.Provider value={api}>
       {children}
-      <div
-        role="status"
-        aria-live="polite"
-        className="fixed bottom-4 right-4 flex flex-col gap-2"
-      >
-        {toasts.map((t) => (
-          <div
-            key={t.id}
-            className={`rounded px-4 py-2 text-sm shadow ${tone[t.kind]}`}
-          >
-            {t.message}
-          </div>
-        ))}
+      <div className="fixed bottom-4 right-4 flex flex-col gap-2">
+        {/* Errors interrupt; everything else waits its turn. */}
+        <div role="status" aria-live="polite" className="flex flex-col gap-2">
+          {polite.map((t) => (
+            <ToastItem key={t.id} toast={t} onDismiss={dismiss} />
+          ))}
+        </div>
+        {/* aria-live rather than role="alert": an always-mounted alert region would claim
+            the "alert" role in every page's accessibility tree even while empty. */}
+        <div aria-live="assertive" className="flex flex-col gap-2">
+          {errors.map((t) => (
+            <ToastItem key={t.id} toast={t} onDismiss={dismiss} />
+          ))}
+        </div>
       </div>
     </ToastContext.Provider>
+  );
+}
+
+function ToastItem({
+  toast,
+  onDismiss,
+}: {
+  toast: Toast;
+  onDismiss: (id: number) => void;
+}) {
+  const { t } = useTranslation();
+  const [paused, setPaused] = useState(false);
+  // Hovering or focusing a toast holds it open, and what is left of the five seconds
+  // resumes afterwards rather than starting again.
+  const remaining = useRef(TIMEOUT_MS);
+  const latest = useRef(onDismiss);
+  latest.current = onDismiss;
+  useEffect(() => {
+    if (paused) return;
+    const startedAt = Date.now();
+    const timer = setTimeout(() => latest.current(toast.id), remaining.current);
+    return () => {
+      clearTimeout(timer);
+      remaining.current -= Date.now() - startedAt;
+    };
+  }, [paused, toast.id]);
+
+  return (
+    <div
+      onMouseEnter={() => setPaused(true)}
+      onMouseLeave={() => setPaused(false)}
+      onFocusCapture={() => setPaused(true)}
+      onBlurCapture={() => setPaused(false)}
+      className={`flex items-center gap-3 rounded px-4 py-2 text-sm shadow ${tone[toast.kind]}`}
+    >
+      <span>{toast.message}</span>
+      {toast.action && (
+        <button
+          type="button"
+          onClick={() => {
+            toast.action?.onClick();
+            onDismiss(toast.id);
+          }}
+          className="shrink-0 font-semibold underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-current"
+        >
+          {toast.action.label}
+        </button>
+      )}
+      <button
+        type="button"
+        aria-label={t("common.dismiss")}
+        onClick={() => onDismiss(toast.id)}
+        className="-mr-1 shrink-0 rounded p-1 opacity-70 hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-current"
+      >
+        <svg
+          aria-hidden="true"
+          width="14"
+          height="14"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2.5"
+          strokeLinecap="round"
+        >
+          <path d="M6 6l12 12M18 6L6 18" />
+        </svg>
+      </button>
+    </div>
   );
 }
 

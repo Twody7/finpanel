@@ -84,6 +84,11 @@ test("fresh instance: bootstrap -> wizard -> TOTP -> login -> admin", async ({
     .getByRole("button", { name: /^revoke/i })
     .first()
     .click();
+  // Revoking is confirmed in a dialog before it happens.
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: /^revoke$/i })
+    .click();
   await p2.reload();
   await expect(p2).toHaveURL(/\/login/);
   await other.close();

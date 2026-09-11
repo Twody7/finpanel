@@ -38,7 +38,7 @@ export function IntegrationsStep({
         items={schema.data ?? []}
         groups={GROUPS}
         onSave={(key, value) => setSetting.mutateAsync({ key, value })}
-        onClear={(key) => unsetSetting.mutate(key)}
+        onClear={(key) => unsetSetting.mutateAsync(key)}
         onProbe={(group) => probe.mutateAsync(group)}
       />
       <WizardActions

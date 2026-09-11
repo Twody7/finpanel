@@ -9,6 +9,7 @@ import { ProviderIcon, type ProviderId } from "./ProviderIcon";
 import { EnableBankingCard } from "./EnableBankingCard";
 import { Badge } from "@/shared/ui/Badge";
 import { Button } from "@/shared/ui/Button";
+import { useToast } from "@/shared/ui/Toast";
 import { errorMessage } from "@/shared/api/errorMessage";
 
 // Which field gets an above-the-field SettingGuide, and under which i18n prefix.
@@ -30,7 +31,8 @@ const FIELD_GUIDES: Record<string, { i18nKey: string; provider: ProviderId }> =
 type Props = {
   items: SettingView[];
   onSave: (key: string, value: unknown) => unknown;
-  onClear: (key: string) => unknown;
+  /** Must resolve (or reject) so a failed delete can be reported instead of swallowed. */
+  onClear: (key: string) => Promise<unknown>;
   onProbe: (group: string) => Promise<ProbeResult>;
   groups?: string[];
   /** False when a host card already supplies the heading and the card chrome. */
@@ -94,6 +96,7 @@ export function IntegrationsForm({
   renderHeading = true,
 }: Props) {
   const { t } = useTranslation();
+  const toast = useToast();
   const probeGroups = useProbeGroups();
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [replacing, setReplacing] = useState<Record<string, boolean>>({});
@@ -135,9 +138,39 @@ export function IntegrationsForm({
         error={fieldErrors[item.key]}
         onDraft={(v) => setDraft(item.key, v)}
         onReplace={() => setReplacing((r) => ({ ...r, [item.key]: true }))}
-        onClear={() => onClear(item.key)}
+        onCancelReplace={() => cancelReplace(item.key)}
+        onClear={() => void clearKey(item.group, item.key)}
       />
     );
+  }
+
+  function cancelReplace(key: string) {
+    setReplacing((r) => {
+      const n = { ...r };
+      delete n[key];
+      return n;
+    });
+    setDrafts((d) => {
+      const n = { ...d };
+      delete n[key];
+      return n;
+    });
+  }
+
+  // Clearing a secret used to be fire-and-forget: a failed delete showed nothing at all and
+  // the field still read "Configured", so the user believed a secret was gone when it wasn't.
+  async function clearKey(group: string, key: string) {
+    setSaveErrors((e) => {
+      const n = { ...e };
+      delete n[group];
+      return n;
+    });
+    try {
+      await onClear(key);
+      toast.push({ kind: "success", message: t("settings.cleared") });
+    } catch (err) {
+      setSaveErrors((e) => ({ ...e, [group]: errorMessage(err, t) }));
+    }
   }
 
   async function saveGroup(group: string, groupItems: SettingView[]) {

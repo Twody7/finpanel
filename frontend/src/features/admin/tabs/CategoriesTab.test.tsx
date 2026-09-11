@@ -25,3 +25,43 @@ test("shows the create-conflict detail in an alert", async () => {
     /a category named 'pets' already exists/i,
   );
 });
+
+test("archiving offers an Undo that restores the category", async () => {
+  let archived = false;
+  let restored = false;
+  const rent = {
+    id: "c1",
+    name: "Rent",
+    emoji: "🏠",
+    kind: "expense",
+    is_utility: false,
+    position: 0,
+    archived_at: null,
+  };
+  server.use(
+    http.get("/api/v1/categories", () =>
+      HttpResponse.json(archived && !restored ? [] : [rent]),
+    ),
+    http.delete("/api/v1/categories/:id", () => {
+      archived = true;
+      return new HttpResponse(null, { status: 204 });
+    }),
+    http.post("/api/v1/categories/:id/restore", () => {
+      restored = true;
+      return HttpResponse.json(rent);
+    }),
+  );
+  render(
+    <TestProviders>
+      <CategoriesTab />
+    </TestProviders>,
+  );
+  const user = userEvent.setup();
+  await user.click(
+    await screen.findByRole("button", { name: /archive rent/i }),
+  );
+  await vi.waitFor(() => expect(archived).toBe(true));
+  // Reversible, so an Undo in the toast rather than a confirm dialog in front of it.
+  await user.click(await screen.findByRole("button", { name: /^undo$/i }));
+  await vi.waitFor(() => expect(restored).toBe(true));
+});

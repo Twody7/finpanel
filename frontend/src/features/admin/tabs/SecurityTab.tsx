@@ -6,6 +6,7 @@ import * as zxcvbnEnPackage from "@zxcvbn-ts/language-en";
 import { PasswordInput } from "@/shared/ui/PasswordInput";
 import { Button } from "@/shared/ui/Button";
 import { Badge } from "@/shared/ui/Badge";
+import { ConfirmDialog } from "@/shared/ui/ConfirmDialog";
 import { Table } from "@/shared/ui/Table";
 import { passwordProblem, passwordProblemKey } from "@/features/auth/password";
 import { errorMessage } from "@/shared/api/errorMessage";
@@ -116,6 +117,9 @@ function ChangePasswordForm() {
           {error}
         </p>
       )}
+      <p className="text-xs text-text-muted">
+        {t("security.password.revokesOthers")}
+      </p>
       <Button type="submit" loading={changePassword.isPending}>
         {t("common.save")}
       </Button>
@@ -128,9 +132,12 @@ function SessionsCard() {
   const sessions = useSessions();
   const revoke = useRevokeSession();
   const [error, setError] = useState<string | null>(null);
+  // Revoking signs a device out for good; confirm before doing it.
+  const [confirming, setConfirming] = useState<Session | null>(null);
 
   async function handleRevoke(id: string) {
     setError(null);
+    setConfirming(null);
     try {
       await revoke.mutateAsync(id);
     } catch (err) {
@@ -180,9 +187,9 @@ function SessionsCard() {
             render: (s) =>
               !s.current && (
                 <Button
-                  variant="ghost"
+                  variant="danger"
                   loading={revoke.isPending && revoke.variables === s.id}
-                  onClick={() => void handleRevoke(s.id)}
+                  onClick={() => setConfirming(s)}
                 >
                   {t("security.sessions.revoke", {
                     agent: s.user_agent ?? t("security.sessions.unknown"),
@@ -200,6 +207,17 @@ function SessionsCard() {
           {error}
         </p>
       )}
+      <ConfirmDialog
+        open={confirming !== null}
+        title={t("security.sessions.revokeTitle")}
+        body={t("security.sessions.revokeWarning", {
+          agent: confirming?.user_agent ?? t("security.sessions.unknown"),
+        })}
+        confirmLabel={t("security.sessions.revokeConfirm")}
+        loading={revoke.isPending}
+        onCancel={() => setConfirming(null)}
+        onConfirm={() => confirming && void handleRevoke(confirming.id)}
+      />
     </div>
   );
 }

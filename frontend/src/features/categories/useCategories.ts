@@ -30,7 +30,17 @@ export function useCategoryMutations() {
     toast.push({ kind: "success", message: t("common.saved") });
     refresh();
   };
+  const restore = useMutation({
+    mutationFn: async (id: string) =>
+      unwrap(
+        await api.POST("/categories/{category_id}/restore", {
+          params: { path: { category_id: id } },
+        }),
+      ),
+    onSuccess: done,
+  });
   return {
+    restore,
     create: useMutation({
       mutationFn: async (b: CategoryIn) =>
         unwrap(await api.POST("/categories", { body: b })),
@@ -52,16 +62,19 @@ export function useCategoryMutations() {
           params: { path: { category_id: id } },
         });
       },
-      onSuccess: refresh,
-    }),
-    restore: useMutation({
-      mutationFn: async (id: string) =>
-        unwrap(
-          await api.POST("/categories/{category_id}/restore", {
-            params: { path: { category_id: id } },
-          }),
-        ),
-      onSuccess: done,
+      // Archiving is reversible, so an Undo in the toast beats a confirm dialog in front
+      // of every click.
+      onSuccess: (_data, id) => {
+        toast.push({
+          kind: "success",
+          message: t("categories.archived"),
+          action: {
+            label: t("common.undo"),
+            onClick: () => restore.mutate(id),
+          },
+        });
+        refresh();
+      },
     }),
     reorder: useMutation({
       mutationFn: async (ids: string[]) => {

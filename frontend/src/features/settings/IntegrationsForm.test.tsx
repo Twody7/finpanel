@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { IntegrationsForm } from "./IntegrationsForm";
 import { TestProviders } from "@/test/providers";
@@ -35,7 +35,7 @@ test("secret shows badge and hint, saving sends only the changed key", async () 
       <IntegrationsForm
         items={items}
         onSave={onSave}
-        onClear={vi.fn()}
+        onClear={vi.fn().mockResolvedValue(undefined)}
         onProbe={vi.fn()}
       />
     </TestProviders>,
@@ -64,7 +64,7 @@ test("shows the save error detail when onSave rejects", async () => {
       <IntegrationsForm
         items={items}
         onSave={onSave}
-        onClear={vi.fn()}
+        onClear={vi.fn().mockResolvedValue(undefined)}
         onProbe={vi.fn()}
       />
     </TestProviders>,
@@ -74,6 +74,38 @@ test("shows the save error detail when onSave rejects", async () => {
   await user.click(screen.getByRole("button", { name: /^save$/i }));
   expect(await screen.findByRole("alert")).toHaveTextContent(
     /must be a pem block/i,
+  );
+});
+
+test("clearing a secret is confirmed first and reports a failure", async () => {
+  const onClear = vi
+    .fn()
+    .mockRejectedValueOnce(
+      new ApiError(500, "server-error", "Server error", "Storage unavailable"),
+    );
+  render(
+    <TestProviders>
+      <IntegrationsForm
+        items={items}
+        onSave={vi.fn()}
+        onClear={onClear}
+        onProbe={vi.fn()}
+      />
+    </TestProviders>,
+  );
+  const user = userEvent.setup();
+  await user.click(screen.getByText(/set up step by step/i));
+  await user.click(screen.getByText(/bring your own private key/i));
+  await user.click(screen.getByRole("button", { name: /^clear$/i }));
+  expect(onClear).not.toHaveBeenCalled();
+  await user.click(
+    within(screen.getByRole("dialog")).getByRole("button", {
+      name: /^clear$/i,
+    }),
+  );
+  // A failed delete used to show nothing at all while the field still read "Configured".
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    /storage unavailable/i,
   );
 });
 
@@ -88,7 +120,7 @@ test("Test connection is hidden for a group with no registered probe", () => {
       <IntegrationsForm
         items={items}
         onSave={vi.fn()}
-        onClear={vi.fn()}
+        onClear={vi.fn().mockResolvedValue(undefined)}
         onProbe={vi.fn()}
       />
     </TestProviders>,
@@ -110,7 +142,7 @@ test("Test connection shows and reports the result once a probe is registered fo
       <IntegrationsForm
         items={items}
         onSave={vi.fn()}
-        onClear={vi.fn()}
+        onClear={vi.fn().mockResolvedValue(undefined)}
         onProbe={onProbe}
       />
     </TestProviders>,

@@ -1,0 +1,48 @@
+import { useTranslation } from "react-i18next";
+import { Button } from "./Button";
+import { Dialog } from "./Dialog";
+
+type Props = {
+  open: boolean;
+  title: string;
+  /** One line saying what is lost, in the user's terms. */
+  body: string;
+  confirmLabel: string;
+  loading?: boolean;
+  onConfirm: () => void;
+  onCancel: () => void;
+};
+
+/**
+ * The confirm step in front of an action that cannot be undone, modelled on the certificate
+ * regeneration dialog: Cancel first, a danger-styled confirm last.
+ */
+export function ConfirmDialog({
+  open,
+  title,
+  body,
+  confirmLabel,
+  loading,
+  onConfirm,
+  onCancel,
+}: Props) {
+  const { t } = useTranslation();
+  return (
+    <Dialog open={open} onClose={onCancel} title={title}>
+      <p className="text-sm">{body}</p>
+      <div className="flex justify-end gap-2">
+        <Button type="button" variant="secondary" onClick={onCancel}>
+          {t("common.cancel")}
+        </Button>
+        <Button
+          type="button"
+          variant="danger"
+          loading={loading}
+          onClick={onConfirm}
+        >
+          {confirmLabel}
+        </Button>
+      </div>
+    </Dialog>
+  );
+}
