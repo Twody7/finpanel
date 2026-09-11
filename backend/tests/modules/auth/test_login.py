@@ -162,10 +162,11 @@ async def test_junk_x_forwarded_for_does_not_crash_login(
     row = (
         await db.execute(select(AuditLog).where(AuditLog.action == "login.failure"))
     ).scalar_one()
-    # With X-Forwarded-For ignored, the resolved ip falls back to the ASGI-reported client
-    # address (httpx's ASGITransport default) - never the spoofed "hello" value, which would
-    # otherwise 500 the request against the INET column.
-    assert str(row.ip) == "127.0.0.1"
+    # A forwarding header without nginx's X-Real-IP means the request did not come through
+    # the bundled proxy, so nothing about its origin is trustworthy: the ip is recorded as
+    # unknown - never the spoofed "hello" value, which would otherwise 500 the request
+    # against the INET column, and never a guess.
+    assert row.ip is None
 
 
 async def test_login_username_is_case_insensitive(client: httpx.AsyncClient, user: User) -> None:

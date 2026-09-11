@@ -20,7 +20,7 @@ from finpanel.core.security import (
     RateLimiter,
     RateLimitMiddleware,
     SecurityHeadersMiddleware,
-    by_session_or_ip,
+    by_client_ip,
     client_ip,
 )
 from finpanel.modules.settings.descriptors import register_all
@@ -96,7 +96,7 @@ def create_app() -> FastAPI:
                 lambda r: client_ip(r) or "unknown",
                 RateLimiter(5),
             ),
-            (lambda r: r.url.path.startswith("/api/v1/"), by_session_or_ip, RateLimiter(300)),
+            (lambda r: r.url.path.startswith("/api/v1/"), by_client_ip, RateLimiter(300)),
         ],
     )
     app.add_middleware(RequestIdMiddleware)

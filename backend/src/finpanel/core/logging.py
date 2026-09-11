@@ -101,9 +101,15 @@ def configure_logging(level: str) -> None:
 access_log = logging.getLogger("finpanel.access")
 
 
+_REQUEST_ID = re.compile(r"[A-Za-z0-9._-]{1,64}")
+
+
 class RequestIdMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> Response:
-        rid = request.headers.get("X-Request-ID") or secrets.token_hex(8)
+        inbound = request.headers.get("X-Request-ID", "")
+        # Reflected into a header, every problem body and every log line: accept only a
+        # short, plain token so a client cannot bloat logs or confuse aggregation.
+        rid = inbound if _REQUEST_ID.fullmatch(inbound) else secrets.token_hex(8)
         request.state.request_id = rid
         start = time.perf_counter()
         try:

@@ -11,9 +11,12 @@ from starlette.types import ASGIApp
 
 from finpanel.core.errors import problem
 
+# Kept in step with deploy/nginx/security-headers.inc, which serves the same policy for the
+# SPA; a test compares the two so they cannot drift.
 CSP = (
     "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
-    "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+    "connect-src 'self'; object-src 'none'; frame-src 'none'; frame-ancestors 'none'; "
+    "base-uri 'none'; form-action 'self'"
 )
 PERMISSIONS = "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
 
@@ -27,6 +30,8 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         h["X-Content-Type-Options"] = "nosniff"
         h["Referrer-Policy"] = "no-referrer"
         h["Permissions-Policy"] = PERMISSIONS
+        h["Cross-Origin-Opener-Policy"] = "same-origin"
+        h["Cross-Origin-Resource-Policy"] = "same-origin"
         h["Cache-Control"] = "no-store"
         return response
 
@@ -81,8 +86,12 @@ def client_ip(request: Request) -> str | None:
     whatever the client already sent - so its first hop is attacker-controlled and must
     never be trusted for rate-limit keys or audit trails. `X-Real-IP` is set by nginx from
     `$remote_addr` (`proxy_set_header` overwrites any client-supplied value), so it can be
-    trusted; fall back to the ASGI-reported client address when it's absent or malformed,
-    and to None (never a client-controlled string) when neither is a valid address.
+    trusted. uvicorn runs without `--proxy-headers`, so the ASGI client address is the TCP
+    peer and cannot be forged either; it is the fallback when `X-Real-IP` is absent - except
+    when a forwarding header arrived without it, which means the request skipped the
+    bundled nginx: then nothing is trustworthy and None is returned (never a
+    client-controlled string), so such requests share one rate-limit bucket instead of
+    minting a fresh one per forged header.
     """
     real_ip = request.headers.get("X-Real-IP")
     if real_ip:
@@ -90,6 +99,8 @@ def client_ip(request: Request) -> str | None:
             return str(ipaddress.ip_address(real_ip.strip()))
         except ValueError:
             pass
+    if "X-Forwarded-For" in request.headers or "Forwarded" in request.headers:
+        return None
     if request.client:
         try:
             return str(ipaddress.ip_address(request.client.host))
@@ -98,5 +109,8 @@ def client_ip(request: Request) -> str | None:
     return None
 
 
-def by_session_or_ip(request: Request) -> str:
-    return request.cookies.get("finpanel_session") or client_ip(request) or "unknown"
+def by_client_ip(request: Request) -> str:
+    """Key for the catch-all limit. The session cookie is deliberately not used: before it is
+    validated it is an attacker-chosen string, so keying on it would hand out a fresh bucket
+    per request."""
+    return client_ip(request) or "unknown"
