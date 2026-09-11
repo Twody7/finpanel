@@ -18,3 +18,4 @@ frontend/test-results/
 .superpowers/
 # Design intents, specs and plans stay local.
 docs/superpowers/
+.claude/worktrees/

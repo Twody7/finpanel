@@ -17,10 +17,21 @@ cp .env.example .env   # set the Postgres password, then:
 docker compose up -d
 ```
 
-Open `http://localhost:8080` and complete the first-run setup wizard **immediately** —
-until a household and user exist, `/setup/bootstrap` is open to anyone who can reach the
-server. If the instance is reachable before you're ready to finish setup, set
-`FINPANEL_BOOTSTRAP_TOKEN` in `.env` first and require it as part of bootstrapping.
+Open `http://localhost:8080` and complete the first-run setup wizard. Creating the login
+needs a **setup token**, so nobody else can claim a fresh instance: the api generates one on
+first start and prints it in its log —
+
+```bash
+docker compose logs api | grep -A2 "setup token"
+```
+
+— and the wizard asks for it on the first step. It is also stored in the api container at
+`/data/bootstrap-token`. To choose the token yourself, set `FINPANEL_BOOTSTRAP_TOKEN` in
+`.env` before the first start.
+
+The web port listens on `127.0.0.1` only, so a reverse proxy on the same host is the intended
+way to reach finpanel (see below). Set `FINPANEL_HTTP_BIND=0.0.0.0` in `.env` only if your
+TLS proxy runs on another machine, and never expose plain HTTP beyond that proxy.
 
 `FINPANEL_ENV` must stay `production` (the default) for any deployment reachable over the
 network; it relaxes only the HTTPS requirement, and only for local/dev use.
@@ -38,7 +49,20 @@ finpanel.example.com {
 ```
 
 Caddy obtains and renews the certificate automatically. Any proxy that forwards
-`X-Forwarded-Proto` works equally well.
+`X-Forwarded-For` works equally well.
+
+Tell finpanel which address the proxy connects from, so that per-IP rate limits, the
+sessions list and the audit log see real client addresses rather than the proxy's. From
+inside the `web` container a proxy on the Docker host appears as the bridge gateway, usually
+`172.17.0.1`; a proxy in another container appears with its network address:
+
+```
+FINPANEL_TRUSTED_PROXIES=172.17.0.1/32
+```
+
+With the default (`127.0.0.1/32`, i.e. no proxy trusted) every request behind a proxy counts
+against one shared login rate-limit bucket, which is safe but means one client can slow down
+sign-in for everyone.
 
 ## Backups and the master key
 
@@ -51,11 +75,14 @@ finpanel encrypts every secret it stores (bank private key, provider API keys, t
 secrets and recovery codes) with an **encryption key**, also called the master key. On first
 start it generates one and keeps it in `/data/master.key` on the `key-data` volume — separate
 from the database volume, so a copy of the database alone reveals nothing. The setup wizard
-shows the key once and asks you to save it, for example in a password manager. If you would
-rather manage it yourself, set `FINPANEL_MASTER_KEY` (or `FINPANEL_MASTER_KEY_FILE`) before
+shows the key once and asks you to save it, for example in a password manager; it is shown
+only during setup and for at most 24 hours after the login was created, and every display is
+recorded in the audit log. If you would rather manage it yourself, set `FINPANEL_MASTER_KEY` (or `FINPANEL_MASTER_KEY_FILE`) before
 the first start; it then takes precedence and is never displayed.
 
-A backup is a `pg_dump` encrypted with `openssl enc` using a password derived from that key.
+A backup is a `pg_dump` encrypted with `openssl enc` (AES-256-CBC, PBKDF2) using a password
+derived from that key, plus a `.hmac` sidecar that `make restore` verifies before any SQL
+reaches the database — keep the two files together.
 Losing the key keeps your transactions, categories and settings, but every stored secret
 (two-factor secrets and recovery codes, the bank private key, provider API keys) becomes
 permanently unreadable, and existing backups can no longer be decrypted. Keep the key backed
@@ -73,9 +100,8 @@ docker compose exec api python -m finpanel.cli reset-account
 ```
 
 It deletes the user (and its two-factor setup) and keeps the household, settings and
-categories. Open `/setup` afterwards to create the new login — do it right away, since the
-instance accepts the first bootstrap from anyone until then (or set `FINPANEL_BOOTSTRAP_TOKEN`
-first). The reset is recorded in the audit log.
+categories, prints a fresh setup token, and asks you to restart the api. Open `/setup`
+afterwards to create the new login with that token. The reset is recorded in the audit log.
 
 ## Development
 
