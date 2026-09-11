@@ -71,6 +71,15 @@ def upgrade() -> None:
         sa.Column("locale", sa.String(length=10), nullable=False),
         sa.Column("number_format", sa.String(length=10), nullable=False),
         sa.Column("setup_completed", sa.Boolean(), nullable=False),
+        # Wizard step -> "done" | "skipped", so the wizard reopens where the user left off.
+        sa.Column(
+            "setup_progress",
+            postgresql.JSONB(astext_type=sa.Text()),
+            nullable=False,
+            server_default=sa.text("'{}'::jsonb"),
+        ),
+        # When the owner confirmed saving a copy of the encryption key.
+        sa.Column("master_key_acknowledged_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("singleton", sa.Boolean(), nullable=False),
         sa.Column("id", sa.Uuid(), nullable=False),
         sa.Column(
@@ -274,6 +283,9 @@ def upgrade() -> None:
       RETURN n;
     END $$;
     """)
+    # SECURITY DEFINER functions are executable by PUBLIC unless said otherwise.
+    op.execute("REVOKE EXECUTE ON FUNCTION prune_audit_log(integer) FROM PUBLIC")
+    op.execute("GRANT EXECUTE ON FUNCTION prune_audit_log(integer) TO CURRENT_USER")
 
 
 def downgrade() -> None:
