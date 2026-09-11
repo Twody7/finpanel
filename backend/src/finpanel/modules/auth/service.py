@@ -10,6 +10,7 @@ from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.concurrency import run_in_threadpool
 
 from finpanel.core import crypto
 from finpanel.core.audit import record as audit
@@ -40,6 +41,17 @@ def verify_password(hash_: str, pw: str) -> bool:
         return False
     except Exception:  # noqa: BLE001 - malformed hash behaves like a mismatch
         return False
+
+
+# argon2id at 64 MiB / t=3 takes tens of milliseconds of pure CPU and would stall every other
+# request (and the health check) if run on the event loop; argon2-cffi releases the GIL, so a
+# worker thread is a real fix, not a cosmetic one.
+async def averify_password(hash_: str, pw: str) -> bool:
+    return await run_in_threadpool(verify_password, hash_, pw)
+
+
+async def ahash_password(pw: str) -> str:
+    return await run_in_threadpool(hash_password, pw)
 
 
 def needs_rehash(hash_: str) -> bool:
@@ -88,7 +100,7 @@ async def create_user(
     user = User(
         household_id=household_id,
         username=username.strip(),
-        password_hash=hash_password(password),
+        password_hash=await ahash_password(password),
     )
     session.add(user)
     await session.flush()
@@ -221,11 +233,11 @@ async def authenticate(
 ) -> LoginOutcome:
     user = await get_user_by_username(session, username)
     if user is None:
-        verify_password(_DUMMY_HASH, password)  # burn the same time as a real check
+        await averify_password(_DUMMY_HASH, password)  # burn the same time as a real check
         return LoginFailed()
     # Verify unconditionally (even while locked) so a locked account fails in the same
     # time as a wrong password: the lock state itself must not leak through timing.
-    ok = verify_password(user.password_hash, password)
+    ok = await averify_password(user.password_hash, password)
     if user.locked_until is not None and user.locked_until > _now():
         # Count the attempt (so the next lock, once this one expires, escalates further)
         # but never extend or recompute locked_until here: doing so on every attempt
@@ -245,7 +257,7 @@ async def authenticate(
         await _register_failure(session, user, ip)
         return LoginFailed()
     if needs_rehash(user.password_hash):
-        user.password_hash = hash_password(password)
+        user.password_hash = await ahash_password(password)
     if user.totp_enabled:
         return await create_pre_auth(session, user)
     return await create_session(session, user, ip, user_agent, settings, keys)
@@ -346,7 +358,9 @@ async def confirm_totp(
     # could otherwise replay as the first login code. Strict replay protection applies from
     # the moment a code is accepted, including at confirmation time.
     user.totp_last_counter = counter
-    user.recovery_codes_hash = [totp_mod.hash_code(c) for c in codes]
+    user.recovery_codes_hash = await run_in_threadpool(
+        lambda: [totp_mod.hash_code(c) for c in codes]
+    )
     await audit(
         session,
         "totp.enabled",
@@ -360,7 +374,7 @@ async def confirm_totp(
 
 
 async def disable_totp(session: AsyncSession, user: User, password: str) -> bool:
-    if not verify_password(user.password_hash, password):
+    if not await averify_password(user.password_hash, password):
         return False
     user.totp_enabled = False
     user.totp_secret_encrypted = None
@@ -398,7 +412,11 @@ async def complete_totp_login(
         if counter is not None:
             user.totp_last_counter = counter
             accepted = True
-    if not accepted and "-" in code and totp_mod.consume_recovery_code(user, code):
+    if (
+        not accepted
+        and "-" in code
+        and await run_in_threadpool(totp_mod.consume_recovery_code, user, code)
+    ):
         await audit(
             session,
             "totp.recovery_used",
@@ -418,9 +436,9 @@ async def complete_totp_login(
 async def change_password(
     session: AsyncSession, user: User, current: str, new: str, keep_session_id: uuid.UUID
 ) -> bool:
-    if not verify_password(user.password_hash, current):
+    if not await averify_password(user.password_hash, current):
         return False
-    user.password_hash = hash_password(new)
+    user.password_hash = await ahash_password(new)
     await revoke_all_other_sessions(session, user.id, keep=keep_session_id)
     await audit(
         session,

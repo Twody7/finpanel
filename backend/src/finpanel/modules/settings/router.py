@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.concurrency import run_in_threadpool
 
 from finpanel.core.db import get_session
 from finpanel.core.deps import current_user, require_csrf, settings_service
@@ -104,7 +105,8 @@ async def generate_enable_banking_keypair(
     return only the derived self-signed certificate and its fingerprint. The private key
     never leaves this function.
     """
-    private_key_pem = generate_rsa_private_key_pem()
+    # RSA-4096 generation takes seconds of CPU: keep it off the event loop.
+    private_key_pem = await run_in_threadpool(generate_rsa_private_key_pem)
     await svc.set(ENABLE_BANKING_PRIVATE_KEY, private_key_pem, user.id)
     await db.commit()
     certificate_pem = certificate_pem_from_private(private_key_pem)
@@ -119,5 +121,10 @@ async def get_enable_banking_certificate(
     private_key_pem = await svc.get(ENABLE_BANKING_PRIVATE_KEY)
     if not private_key_pem:
         raise NotFound("No Enable Banking key pair stored")
-    certificate_pem = certificate_pem_from_private(private_key_pem)
+    try:
+        certificate_pem = certificate_pem_from_private(private_key_pem)
+    except ValueError as exc:
+        # A key stored before validation existed, or corrupted at rest: a problem detail,
+        # not a 500 with a stack trace in the logs.
+        raise BadRequest(f"The stored Enable Banking private key is unusable: {exc}") from exc
     return KeypairOut(certificate_pem=certificate_pem, fingerprint=fingerprint(certificate_pem))
