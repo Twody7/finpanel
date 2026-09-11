@@ -224,7 +224,7 @@ function SortableRow({
           onChange={(e) =>
             onUpdate(c.id, { kind: e.target.value as "expense" | "income" })
           }
-          className="rounded bg-surface px-2 py-1"
+          className="rounded border border-transparent bg-surface px-2 py-1 outline-none hover:border-text-muted/30 focus-visible:border-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
         >
           <option value="expense">{t("categories.expense")}</option>
           <option value="income">{t("categories.income")}</option>
@@ -233,6 +233,7 @@ function SortableRow({
       <td>
         <Switch
           label={t("categories.utility")}
+          hideLabel
           checked={c.is_utility}
           onChange={(v) => onUpdate(c.id, { is_utility: v })}
         />
@@ -274,7 +275,8 @@ function NameCell({
           onCommit(v.trim());
         }
       }}
-      className="w-full rounded bg-transparent px-2 py-1 focus:bg-surface"
+      // A resting border plus a hover one so the cell reads as editable before it is touched.
+      className="w-full rounded border border-transparent bg-transparent px-2 py-1 outline-none hover:border-text-muted/30 focus-visible:border-accent focus-visible:bg-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
     />
   );
 }

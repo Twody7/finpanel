@@ -4,10 +4,11 @@ type Column<T> = { key: string; header: string; render: (row: T) => ReactNode };
 type Props<T> = {
   columns: Column<T>[];
   rows: T[];
-  onRowClick?: (row: T) => void;
 };
 
-export function Table<T>({ columns, rows, onRowClick }: Props<T>) {
+/* No `onRowClick`: a clickable <tr> is unreachable by keyboard and announces nothing.
+   Rows that need an action carry a real <button> in a column of their own. */
+export function Table<T>({ columns, rows }: Props<T>) {
   return (
     <div className="overflow-x-auto">
       <table className="w-full text-left text-sm">
@@ -22,11 +23,7 @@ export function Table<T>({ columns, rows, onRowClick }: Props<T>) {
         </thead>
         <tbody>
           {rows.map((row, i) => (
-            <tr
-              key={i}
-              onClick={onRowClick ? () => onRowClick(row) : undefined}
-              className={`border-b border-text-muted/10 ${onRowClick ? "cursor-pointer hover:bg-surface-muted" : ""}`}
-            >
+            <tr key={i} className="border-b border-text-muted/10">
               {columns.map((c) => (
                 <td key={c.key} className="px-3 py-2">
                   {c.render(row)}

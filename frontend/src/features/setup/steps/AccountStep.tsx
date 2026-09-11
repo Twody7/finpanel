@@ -24,6 +24,13 @@ const zxcvbn = new ZxcvbnFactory({
 });
 
 const MIN_SCORE = 3;
+
+/** The three words the strength meter's four bars are worth saying out loud. */
+function strengthLevel(score: number): "weak" | "fair" | "strong" {
+  if (score >= MIN_SCORE) return "strong";
+  return score >= 2 ? "fair" : "weak";
+}
+
 const FIELDS = ["username", "password", "bootstrap_token"] as const;
 type Field = (typeof FIELDS)[number] | "confirm";
 type FieldErrors = Partial<Record<Field, string>>;
@@ -161,16 +168,26 @@ export function AccountStep({ onDone }: Props) {
           {[0, 1, 2, 3].map((i) => (
             <span
               key={i}
+              // The empty track was bg-surface-muted, the colour of the card behind it, so
+              // the meter's total length was invisible: a tint of the muted text always reads.
               className={`h-1 flex-1 rounded ${
                 i < score
                   ? score >= MIN_SCORE
                     ? "bg-positive"
                     : "bg-warning"
-                  : "bg-surface-muted"
+                  : "bg-text-muted/30"
               }`}
             />
           ))}
         </div>
+        {/* The bars are decorative; this is the same reading for a screen reader. */}
+        <span aria-live="polite" className="sr-only">
+          {password
+            ? t("setup.account.strength", {
+                level: t(`setup.account.strengthLevel.${strengthLevel(score)}`),
+              })
+            : ""}
+        </span>
       </div>
       <PasswordInput
         label={t("setup.account.confirmPassword")}

@@ -1,6 +1,6 @@
 import { useNavigate, useParams } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
-import { Tabs } from "@/shared/ui/Tabs";
+import { Tabs, tabId, tabPanelId } from "@/shared/ui/Tabs";
 import { GeneralTab } from "./tabs/GeneralTab";
 import { SecurityTab } from "./tabs/SecurityTab";
 import { IntegrationsTab } from "./tabs/IntegrationsTab";
@@ -44,12 +44,22 @@ export function AdminPage() {
         value={active}
         onChange={changeTab}
       />
-      {active === "general" && <GeneralTab />}
-      {active === "security" && <SecurityTab />}
-      {active === "integrations" && <IntegrationsTab />}
-      {active === "categories" && <CategoriesTab />}
-      {active === "jobs" && <JobsTab />}
-      {active === "audit" && <AuditTab />}
+      <div
+        role="tabpanel"
+        id={tabPanelId(active)}
+        aria-labelledby={tabId(active)}
+        // Focusable so that a keyboard user leaving the tab strip lands in the panel, and
+        // so a screen reader announces the panel that the arrow keys just switched to.
+        tabIndex={0}
+        className="outline-none"
+      >
+        {active === "general" && <GeneralTab />}
+        {active === "security" && <SecurityTab />}
+        {active === "integrations" && <IntegrationsTab />}
+        {active === "categories" && <CategoriesTab />}
+        {active === "jobs" && <JobsTab />}
+        {active === "audit" && <AuditTab />}
+      </div>
     </section>
   );
 }

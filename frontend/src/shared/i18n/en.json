@@ -60,6 +60,12 @@
       "password": "Password",
       "confirmPassword": "Confirm password",
       "tooWeak": "Choose a stronger password.",
+      "strength": "Password strength: {{level}}",
+      "strengthLevel": {
+        "weak": "weak",
+        "fair": "fair",
+        "strong": "strong"
+      },
       "tooShort": "Use at least 12 characters.",
       "mismatch": "Passwords do not match.",
       "usernameTooShort": "Use at least 3 characters.",
@@ -302,6 +308,7 @@
     "lastRun": "Last run",
     "never": "Never run",
     "runNow": "Run now",
+    "history": "History",
     "durationMs": "{{ms}} ms",
     "status": {
       "success": "Success",

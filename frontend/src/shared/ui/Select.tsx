@@ -27,7 +27,7 @@ export const Select = forwardRef<HTMLSelectElement, Props>(function Select(
         id={selectId}
         aria-invalid={!!error}
         // Native arrows sit flush against the edge; draw our own chevron inset like the text.
-        className={`appearance-none rounded border border-text-muted/30 bg-surface bg-[length:1rem_1rem] bg-[right_0.75rem_center] bg-no-repeat py-2 pl-3 pr-9 text-sm outline-none focus:border-accent ${className}`}
+        className={`appearance-none rounded border border-text-muted/30 bg-surface bg-[length:1rem_1rem] bg-[right_0.75rem_center] bg-no-repeat py-2 pl-3 pr-9 text-sm outline-none focus-visible:border-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60 ${className}`}
         style={{ backgroundImage: CHEVRON }}
         {...rest}
       >

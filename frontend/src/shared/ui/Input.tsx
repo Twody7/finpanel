@@ -22,7 +22,7 @@ export const Input = forwardRef<HTMLInputElement, Props>(function Input(
         id={inputId}
         aria-invalid={!!error}
         aria-describedby={error ? `${inputId}-err` : undefined}
-        className={`rounded border border-text-muted/30 bg-surface px-3 py-2 text-sm outline-none focus:border-accent ${className}`}
+        className={`rounded border border-text-muted/30 bg-surface px-3 py-2 text-sm outline-none focus-visible:border-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60 ${className}`}
         {...rest}
       />
       {hint && !error && <p className="text-xs text-text-muted">{hint}</p>}

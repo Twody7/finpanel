@@ -97,7 +97,6 @@ export function JobsTab() {
   return (
     <div className="flex flex-col gap-4">
       <Table<Job>
-        onRowClick={(j) => setOpenJob(j.name)}
         columns={[
           { key: "name", header: t("jobs.name"), render: (j) => j.name },
           {
@@ -119,16 +118,18 @@ export function JobsTab() {
             key: "actions",
             header: "",
             render: (j) => (
-              <Button
-                variant="ghost"
-                loading={runJob.isPending && runJob.variables === j.name}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  void run(j.name);
-                }}
-              >
-                {t("jobs.runNow")}
-              </Button>
+              <div className="flex justify-end gap-2">
+                <Button
+                  variant="ghost"
+                  loading={runJob.isPending && runJob.variables === j.name}
+                  onClick={() => void run(j.name)}
+                >
+                  {t("jobs.runNow")}
+                </Button>
+                <Button variant="ghost" onClick={() => setOpenJob(j.name)}>
+                  {t("jobs.history")}
+                </Button>
+              </div>
             ),
           },
         ]}
