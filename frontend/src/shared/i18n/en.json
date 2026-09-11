@@ -76,8 +76,6 @@
     },
     "review": {
       "title": "Review",
-      "masterKeyWarning": "Keep your copy of the encryption key safe and separate from your backups — without it, saved secrets and encrypted backups can't be recovered.",
-      "totpNote": "You can set up two-factor authentication any time from Admin → Security.",
       "caption": "What each setup step ended up as"
     },
     "finish": "Finish setup",

@@ -64,10 +64,6 @@ export function ReviewStep({
           ))}
         </tbody>
       </table>
-      <p className="text-sm text-text-muted">
-        {t("setup.review.masterKeyWarning")}
-      </p>
-      <p className="text-sm text-text-muted">{t("setup.review.totpNote")}</p>
       {error && (
         <p role="alert" className="text-sm text-negative">
           {error}
