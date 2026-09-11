@@ -9,6 +9,7 @@ import { PasswordInput } from "@/shared/ui/PasswordInput";
 import { Button } from "@/shared/ui/Button";
 import { isApiError, splitFieldErrors } from "@/shared/api/errors";
 import { useBootstrap } from "@/features/household/useHousehold";
+import { useSetupStatus } from "@/features/auth/useSession";
 import { TotpEnrolment } from "@/features/auth/TotpEnrolment";
 import { usernameProblem } from "@/features/auth/username";
 import { passwordProblem, passwordProblemKey } from "@/features/auth/password";
@@ -45,7 +46,12 @@ export function AccountStep({ onDone }: Props) {
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [bootstrapToken, setBootstrapToken] = useState("");
-  const [needsToken, setNeedsToken] = useState(false);
+  // The token is always required today (the api generates one when the operator set none);
+  // the status flag keeps the door open for a future opt-out. A 403 also turns it on.
+  const status = useSetupStatus();
+  const [tokenRejected, setTokenRejected] = useState(false);
+  const needsToken =
+    tokenRejected || (status.data?.bootstrap_token_required ?? true);
   const [error, setError] = useState<string | null>(null);
   const [serverErrors, setServerErrors] = useState<FieldErrors>({});
   const [touched, setTouched] = useState<Partial<Record<Field, boolean>>>({});
@@ -100,13 +106,16 @@ export function AccountStep({ onDone }: Props) {
       await bootstrap.mutateAsync({
         username: username.trim(),
         password,
-        ...(needsToken ? { bootstrap_token: bootstrapToken } : {}),
+        ...(needsToken ? { bootstrap_token: bootstrapToken.trim() } : {}),
       });
       setBootstrapped(true);
     } catch (err) {
       if (isApiError(err) && err.status === 403 && err.type === "forbidden") {
-        setNeedsToken(true);
-        setError(t("setup.account.tokenRequired"));
+        setTokenRejected(true);
+        setServerErrors((prev) => ({
+          ...prev,
+          bootstrap_token: t("setup.account.tokenRequired"),
+        }));
         return;
       }
       // Server-side validation lands under the matching field; anything else shows once below.
@@ -209,6 +218,8 @@ export function AccountStep({ onDone }: Props) {
       {needsToken && (
         <Input
           label={t("setup.account.bootstrapToken")}
+          hint={t("setup.account.tokenHint")}
+          autoComplete="off"
           value={bootstrapToken}
           onChange={edit("bootstrap_token", setBootstrapToken)}
           onBlur={touch("bootstrap_token")}

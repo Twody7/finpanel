@@ -17,6 +17,7 @@ test("masks a generated key until revealed, and continues only after the owner c
         source: "generated",
         acknowledged,
         key: acknowledged ? null : KEY,
+        expired: false,
       }),
     ),
     http.post("/api/v1/setup/encryption-key/ack", () => {
@@ -25,6 +26,7 @@ test("masks a generated key until revealed, and continues only after the owner c
         source: "generated",
         acknowledged: true,
         key: null,
+        expired: false,
       });
     }),
   );
@@ -73,7 +75,12 @@ test("masks a generated key until revealed, and continues only after the owner c
 test("an operator-provided key is not shown, only confirmed", async () => {
   server.use(
     http.get("/api/v1/setup/encryption-key", () =>
-      HttpResponse.json({ source: "env", acknowledged: false, key: null }),
+      HttpResponse.json({
+        source: "env",
+        acknowledged: false,
+        key: null,
+        expired: false,
+      }),
     ),
   );
   render(
@@ -100,7 +107,12 @@ test("an operator-provided key is not shown, only confirmed", async () => {
 test("copying without revealing also unlocks the confirmation", async () => {
   server.use(
     http.get("/api/v1/setup/encryption-key", () =>
-      HttpResponse.json({ source: "generated", acknowledged: false, key: KEY }),
+      HttpResponse.json({
+        source: "generated",
+        acknowledged: false,
+        key: KEY,
+        expired: false,
+      }),
     ),
   );
   render(
@@ -116,4 +128,29 @@ test("copying without revealing also unlocks the confirmation", async () => {
   await user.click(screen.getByRole("button", { name: /copy key/i }));
   expect(box).toBeEnabled();
   expect(shown()).not.toContain(KEY); // still masked
+});
+
+test("a key whose reveal window closed points at the server and can still be confirmed", async () => {
+  server.use(
+    http.get("/api/v1/setup/encryption-key", () =>
+      HttpResponse.json({
+        source: "generated",
+        acknowledged: false,
+        key: null,
+        expired: true,
+      }),
+    ),
+  );
+  render(
+    <TestProviders>
+      <EncryptionKeyStep onDone={vi.fn()} />
+    </TestProviders>,
+  );
+  expect(
+    await screen.findByText(/can no longer be shown here/i),
+  ).toBeInTheDocument();
+  expect(screen.queryByTestId("encryption-key")).toBeNull();
+  expect(
+    screen.getByRole("checkbox", { name: /i have saved this key/i }),
+  ).toBeEnabled();
 });

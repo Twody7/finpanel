@@ -14,7 +14,11 @@ export const problem = (status: number, type: string, detail = "") =>
 
 export const handlers = [
   http.get("/api/v1/setup/status", () =>
-    HttpResponse.json({ needs_bootstrap: false, setup_completed: true }),
+    HttpResponse.json({
+      needs_bootstrap: false,
+      setup_completed: true,
+      bootstrap_token_required: true,
+    }),
   ),
   http.get("/api/v1/auth/session", () => problem(401, "unauthorized")),
   // Harmless default so tabs that unconditionally read the settings schema (e.g. the

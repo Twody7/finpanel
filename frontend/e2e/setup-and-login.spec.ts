@@ -3,6 +3,8 @@ import { TOTP } from "otpauth";
 
 const username = "e2e";
 const password = "Correct-horse-battery-2026";
+// scripts/e2e.sh writes this same token into .env.e2e for the throwaway stack.
+const setupToken = "e2e-setup-token";
 
 test("fresh instance: bootstrap -> wizard -> TOTP -> login -> admin", async ({
   page,
@@ -16,6 +18,7 @@ test("fresh instance: bootstrap -> wizard -> TOTP -> login -> admin", async ({
   await page.getByLabel(/^username/i).fill(username);
   await page.getByLabel(/^password/i).fill(password);
   await page.getByLabel(/confirm password/i).fill(password);
+  await page.getByLabel(/setup token/i).fill(setupToken);
   await page.getByRole("button", { name: /set password/i }).click();
 
   // Account created: success state with a collapsed optional TOTP prompt and a Continue button.

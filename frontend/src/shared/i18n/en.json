@@ -81,11 +81,12 @@
       "needsLower": "Include at least one lowercase letter.",
       "needsDigit": "Include at least one digit.",
       "needsSymbol": "Include at least one symbol (for example ! or -).",
-      "bootstrapToken": "Bootstrap token",
-      "tokenRequired": "A bootstrap token is required to create the first account.",
+      "bootstrapToken": "Setup token",
+      "tokenRequired": "That setup token is not right. It is in the api log (docker compose logs api) and in the api container at /data/bootstrap-token.",
       "submit": "Set password",
       "totpPrompt": "Set up two-factor authentication now (optional)",
-      "continue": "Continue"
+      "continue": "Continue",
+      "tokenHint": "Printed in the api log when the instance started: docker compose logs api"
     },
     "household": {
       "title": "Household",
@@ -122,7 +123,8 @@
       "reveal": "Reveal key",
       "hide": "Hide key",
       "hidden": "Key hidden.",
-      "handleFirst": "Reveal or copy the key first."
+      "handleFirst": "Reveal or copy the key first.",
+      "expired": "The key can no longer be shown here: setup has finished, or more than a day has passed since the login was created. On the server, run `docker compose exec api cat /data/master.key` to read it, save it somewhere safe, then confirm below."
     }
   },
   "categories": {

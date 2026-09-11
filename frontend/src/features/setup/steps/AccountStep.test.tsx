@@ -64,6 +64,7 @@ test("username keeps its case and invalid characters are reported", async () => 
     screen.getByLabelText(/confirm password/i),
     "Correct-horse-battery-2026",
   );
+  await user.type(screen.getByLabelText(/setup token/i), "test-setup-token");
   await user.click(screen.getByRole("button", { name: /set password/i }));
   expect(fieldError(/^username/i)).toHaveTextContent(/letters, digits/i);
 });
@@ -100,6 +101,7 @@ test("server-side field errors are placed under the matching field", async () =>
     screen.getByLabelText(/confirm password/i),
     "Correct-horse-battery-2026",
   );
+  await user.type(screen.getByLabelText(/setup token/i), "test-setup-token");
   await user.click(screen.getByRole("button", { name: /set password/i }));
 
   const err = await screen.findByText(/should match pattern/i);

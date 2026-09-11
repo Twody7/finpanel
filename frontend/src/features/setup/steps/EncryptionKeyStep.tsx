@@ -134,6 +134,11 @@ export function EncryptionKeyStep({ onDone }: Props) {
           {t("setup.encryption.alreadySaved")}
         </p>
       )}
+      {info.data.expired && (
+        <p role="status" className="text-sm">
+          {t("setup.encryption.expired")}
+        </p>
+      )}
       <div className="flex flex-col gap-1">
         <label className="flex items-start gap-2 text-sm">
           <input

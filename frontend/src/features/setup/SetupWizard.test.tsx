@@ -68,6 +68,7 @@ test("fresh instance starts at Account, bootstrap then moves to Household; skipp
     screen.getByLabelText(/confirm password/i),
     "Correct-horse-battery-2026",
   );
+  await user.type(screen.getByLabelText(/setup token/i), "test-setup-token");
   await user.click(screen.getByRole("button", { name: /set password/i }));
   await user.click(await screen.findByRole("button", { name: /^continue$/i }));
   // The encryption key comes right after the account and cannot be skipped.
