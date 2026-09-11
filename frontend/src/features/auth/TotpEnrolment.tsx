@@ -163,7 +163,7 @@ export function TotpEnrolment({ enabled }: Props) {
             cannot lock onto the code against the dark card. */}
         <QRCodeSVG value={otpauthUri} size={224} marginSize={4} />
         <p className="text-sm">
-          {t("security.totp.manualSecret")}:{" "}
+          {t("security.totp.manualSecret")}{" "}
           <code data-testid="totp-secret">{secret}</code>
         </p>
         <Input

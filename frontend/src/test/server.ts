@@ -21,6 +21,19 @@ export const handlers = [
   // SecurityTab timeouts card) don't hit an unhandled request in tests focused elsewhere;
   // tests that care about specific settings override this with server.use().
   http.get("/api/v1/settings/schema", () => HttpResponse.json([])),
+  // Anything that formats a date reads the household's locale (useLocale); this keeps tests
+  // focused elsewhere from hitting an unhandled request.
+  http.get("/api/v1/household", () =>
+    HttpResponse.json({
+      id: "h",
+      name: "My household",
+      base_currency: "EUR",
+      locale: "en-GB",
+      number_format: "auto",
+      setup_completed: true,
+      setup_progress: {},
+    }),
+  ),
   // Ditto for the Enable Banking public key: no key stored by default.
   http.get("/api/v1/settings/enable-banking/certificate", () =>
     problem(404, "not_found"),

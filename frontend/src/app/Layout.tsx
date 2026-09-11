@@ -3,12 +3,15 @@ import { useTranslation } from "react-i18next";
 import { Link, useRouterState } from "@tanstack/react-router";
 import { PAGES } from "./navigation";
 import { useSession, useLogout } from "@/features/auth/useSession";
+import { useLocale } from "@/features/household/useLocale";
 import { useSetting } from "@/features/settings/useSettings";
 import { Button } from "@/shared/ui/Button";
 import { ThemeToggle } from "@/shared/ui/ThemeToggle";
+import { useDocumentTitle } from "./useDocumentTitle";
 
 function MonthCyclePlaceholder() {
-  const label = new Intl.DateTimeFormat(undefined, {
+  const locale = useLocale();
+  const label = new Intl.DateTimeFormat(locale, {
     month: "long",
     year: "numeric",
   }).format(new Date());
@@ -29,6 +32,16 @@ export function Layout({ children }: { children: ReactNode }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   useEffect(() => setMenuOpen(false), [pathname]);
+  const page = PAGES.find((p) => p.path === pathname);
+  useDocumentTitle(
+    t(
+      page
+        ? page.labelKey
+        : pathname.startsWith("/admin")
+          ? "nav.admin"
+          : "nav.home",
+    ),
+  );
   useEffect(() => {
     if (!menuOpen) return;
     const onKey = (e: KeyboardEvent) =>

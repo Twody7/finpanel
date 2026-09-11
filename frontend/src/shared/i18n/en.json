@@ -139,6 +139,7 @@
     "changeEmoji": "Change emoji for {{name}}",
     "pickEmoji": "Choose an emoji",
     "searchEmoji": "Search emoji",
+    "noEmoji": "No emoji match that search.",
     "order": "Order",
     "dragHandle": "Drag to reorder {{name}}",
     "dragHint": "Drag to reorder, or focus and press Space, then the arrow keys",
@@ -292,7 +293,7 @@
     "totp": {
       "title": "Two-factor authentication",
       "enable": "Enable two-factor authentication",
-      "manualSecret": "Manual entry secret",
+      "manualSecret": "Manual entry secret:",
       "code": "Authentication code",
       "confirm": "Confirm",
       "recoveryIntro": "Save these recovery codes somewhere safe. Each one can be used once if you lose access to your authenticator app.",
@@ -331,7 +332,18 @@
     "history": "History",
     "queued": "Queued — it will start within a few seconds.",
     "empty": "No scheduled jobs are registered.",
-    "durationMs": "{{ms}} ms",
+    "details": "Details",
+    "dailyAt": "Daily at {{time}}",
+    "every": {
+      "days_one": "Every day",
+      "days_other": "Every {{count}} days",
+      "hours_one": "Every hour",
+      "hours_other": "Every {{count}} hours",
+      "minutes_one": "Every minute",
+      "minutes_other": "Every {{count}} minutes",
+      "seconds_one": "Every second",
+      "seconds_other": "Every {{count}} seconds"
+    },
     "status": {
       "success": "Success",
       "failed": "Failed",
@@ -342,6 +354,8 @@
   },
   "audit": {
     "action": "Action",
+    "actionHint": "For example login.success or setting.changed",
+    "clearFilters": "Clear filters",
     "from": "From",
     "to": "To",
     "time": "Time",
@@ -362,6 +376,7 @@
     "cancel": "Cancel",
     "continue": "Save & continue",
     "loading": "Loading…",
+    "notAvailable": "—",
     "error": "Something went wrong",
     "comingSoon": "Coming soon",
     "comingSoonBody": "This page arrives with a later release.",

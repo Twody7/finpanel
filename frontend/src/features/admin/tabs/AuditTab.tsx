@@ -1,22 +1,36 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Table } from "@/shared/ui/Table";
 import { Input } from "@/shared/ui/Input";
 import { Button } from "@/shared/ui/Button";
+import { formatDate } from "@/shared/format";
 import { useAudit } from "@/features/audit/useAudit";
 import type { AuditEntry } from "@/features/audit/useAudit";
+import { useSession } from "@/features/auth/useSession";
+import { useLocale } from "@/features/household/useLocale";
 
 const LIMIT = 50;
+const DEBOUNCE_MS = 300;
 
 export function AuditTab() {
   const { t } = useTranslation();
+  const locale = useLocale();
+  const session = useSession();
   const [action, setAction] = useState("");
+  // Typing "login.success" used to fire nine requests; only the pause between keystrokes
+  // reaches the query.
+  const [debouncedAction, setDebouncedAction] = useState("");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [offset, setOffset] = useState(0);
 
+  useEffect(() => {
+    const id = setTimeout(() => setDebouncedAction(action), DEBOUNCE_MS);
+    return () => clearTimeout(id);
+  }, [action]);
+
   const audit = useAudit({
-    action: action || undefined,
+    action: debouncedAction || undefined,
     // `datetime-local` inputs give a naive local wall-clock string (no timezone); convert to
     // a timezone-aware ISO instant before it's sent, while keeping the raw value in state so
     // the controlled input round-trips correctly.
@@ -28,10 +42,27 @@ export function AuditTab() {
 
   const items = audit.data?.items ?? [];
   const total = audit.data?.total ?? 0;
+  const filtered = !!(action || from || to);
 
   function updateFilter(setter: (v: string) => void, value: string) {
     setter(value);
     setOffset(0);
+  }
+
+  function clearFilters() {
+    setAction("");
+    setFrom("");
+    setTo("");
+    setOffset(0);
+  }
+
+  /** The audit log stores actor ids; on a single-account instance that id is almost always you. */
+  function actorLabel(a: AuditEntry) {
+    if (!a.actor_user_id) return t("audit.system");
+    const user = session.data?.user;
+    return user && user.id === a.actor_user_id
+      ? user.username
+      : a.actor_user_id;
   }
 
   return (
@@ -39,6 +70,7 @@ export function AuditTab() {
       <div className="flex flex-wrap items-end gap-3">
         <Input
           label={t("audit.action")}
+          hint={t("audit.actionHint")}
           value={action}
           onChange={(e) => updateFilter(setAction, e.target.value)}
         />
@@ -54,27 +86,38 @@ export function AuditTab() {
           value={to}
           onChange={(e) => updateFilter(setTo, e.target.value)}
         />
+        {filtered && (
+          <Button variant="ghost" onClick={clearFilters}>
+            {t("audit.clearFilters")}
+          </Button>
+        )}
       </div>
       <Table<AuditEntry>
         columns={[
           {
             key: "time",
             header: t("audit.time"),
-            render: (a) => new Date(a.created_at).toLocaleString(),
+            render: (a) => formatDate(a.created_at, locale),
           },
           { key: "action", header: t("audit.action"), render: (a) => a.action },
           {
             key: "actor",
             header: t("audit.actor"),
-            render: (a) => a.actor_user_id ?? t("audit.system"),
+            render: (a) => actorLabel(a),
           },
           {
             key: "target",
             header: t("audit.target"),
-            render: (a) =>
-              a.target_id ? `${a.target_type} · ${a.target_id}` : a.target_type,
+            // The id is a UUID: useful to copy, useless to read, so it lives in the tooltip.
+            render: (a) => (
+              <span title={a.target_id ?? undefined}>{a.target_type}</span>
+            ),
           },
-          { key: "ip", header: t("audit.ip"), render: (a) => a.ip ?? "—" },
+          {
+            key: "ip",
+            header: t("audit.ip"),
+            render: (a) => a.ip ?? t("common.notAvailable"),
+          },
         ]}
         rows={items}
         loading={audit.isPending}

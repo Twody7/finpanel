@@ -1,6 +1,7 @@
 import { useNavigate, useParams } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { Tabs, tabId, tabPanelId } from "@/shared/ui/Tabs";
+import { useDocumentTitle } from "@/app/useDocumentTitle";
 import { GeneralTab } from "./tabs/GeneralTab";
 import { SecurityTab } from "./tabs/SecurityTab";
 import { IntegrationsTab } from "./tabs/IntegrationsTab";
@@ -27,6 +28,7 @@ export function AdminPage() {
   const navigate = useNavigate();
   const { tab } = useParams({ strict: false }) as { tab?: string };
   const active: TabKey = isTabKey(tab) ? tab : "general";
+  useDocumentTitle(`${t("admin.title")} · ${t(`admin.tabs.${active}`)}`);
 
   function changeTab(key: string) {
     void navigate({

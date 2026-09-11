@@ -10,6 +10,8 @@ import { ConfirmDialog } from "@/shared/ui/ConfirmDialog";
 import { Table } from "@/shared/ui/Table";
 import { passwordProblem, passwordProblemKey } from "@/features/auth/password";
 import { errorMessage } from "@/shared/api/errorMessage";
+import { formatDate } from "@/shared/format";
+import { useLocale } from "@/features/household/useLocale";
 import { useToast } from "@/shared/ui/Toast";
 import { useSession } from "@/features/auth/useSession";
 import { TotpEnrolment } from "@/features/auth/TotpEnrolment";
@@ -129,6 +131,7 @@ function ChangePasswordForm() {
 
 function SessionsCard() {
   const { t } = useTranslation();
+  const locale = useLocale();
   const sessions = useSessions();
   const revoke = useRevokeSession();
   const [error, setError] = useState<string | null>(null);
@@ -169,17 +172,17 @@ function SessionsCard() {
           {
             key: "ip",
             header: t("security.sessions.ip"),
-            render: (s) => s.ip ?? "—",
+            render: (s) => s.ip ?? t("common.notAvailable"),
           },
           {
             key: "created",
             header: t("security.sessions.created"),
-            render: (s) => new Date(s.created_at).toLocaleString(),
+            render: (s) => formatDate(s.created_at, locale),
           },
           {
             key: "lastSeen",
             header: t("security.sessions.lastSeen"),
-            render: (s) => new Date(s.last_seen_at).toLocaleString(),
+            render: (s) => formatDate(s.last_seen_at, locale),
           },
           {
             key: "actions",

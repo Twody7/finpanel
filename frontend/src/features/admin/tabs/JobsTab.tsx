@@ -7,6 +7,8 @@ import { Button } from "@/shared/ui/Button";
 import { Dialog } from "@/shared/ui/Dialog";
 import { useToast } from "@/shared/ui/Toast";
 import { errorMessage } from "@/shared/api/errorMessage";
+import { formatDate, formatDuration } from "@/shared/format";
+import { useLocale } from "@/features/household/useLocale";
 import {
   useJobRuns,
   useJobs,
@@ -28,29 +30,63 @@ function statusLabel(t: TFunction, status: string): string {
   return t(`jobs.status.${status}`, { defaultValue: status });
 }
 
+/**
+ * Turns a scheduler trigger into a sentence. The shapes come straight from APScheduler's
+ * descriptors: `{trigger: "interval", hours: 1}` and `{trigger: "cron", hour: 3, minute: 0}`.
+ */
+function triggerLabel(t: TFunction, trigger: unknown): string {
+  if (!trigger || typeof trigger !== "object") return t("common.notAvailable");
+  const spec = trigger as Record<string, unknown>;
+  const num = (k: string) =>
+    typeof spec[k] === "number" ? (spec[k] as number) : undefined;
+  if (spec.trigger === "interval") {
+    for (const unit of ["days", "hours", "minutes", "seconds"] as const) {
+      const value = num(unit);
+      if (value) return t(`jobs.every.${unit}`, { count: value });
+    }
+  }
+  if (spec.trigger === "cron") {
+    const hour = num("hour");
+    if (hour !== undefined) {
+      const minute = num("minute") ?? 0;
+      return t("jobs.dailyAt", {
+        time: `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`,
+      });
+    }
+  }
+  return JSON.stringify(trigger);
+}
+
 function LastRunBadge({ run }: { run: JobRun | null }) {
   const { t } = useTranslation();
+  const locale = useLocale();
   if (!run) return <span className="text-text-muted">{t("jobs.never")}</span>;
   return (
     <Badge tone={statusTone(run.status)}>
       {statusLabel(t, run.status)}
-      {run.finished_at && ` · ${new Date(run.finished_at).toLocaleString()}`}
+      {run.finished_at && ` · ${formatDate(run.finished_at, locale)}`}
     </Badge>
   );
 }
 
 function JobRunsDialog({
-  name,
+  job,
   onClose,
 }: {
-  name: string | null;
+  job: Job | null;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
-  const runs = useJobRuns(name ?? "");
+  const locale = useLocale();
+  const runs = useJobRuns(job?.name ?? "");
 
   return (
-    <Dialog open={!!name} onClose={onClose} title={name ?? ""}>
+    <Dialog
+      open={!!job}
+      onClose={onClose}
+      // The dotted job name is an identifier; the description is what the job does.
+      title={job?.description ?? ""}
+    >
       <ul className="flex max-h-96 flex-col gap-3 overflow-y-auto">
         {(runs.data ?? []).map((r) => (
           <li key={r.id} className="rounded bg-surface-muted p-3 text-sm">
@@ -59,19 +95,29 @@ function JobRunsDialog({
                 {statusLabel(t, r.status)}
               </Badge>
               <span className="text-text-muted">
+                {r.started_at
+                  ? formatDate(r.started_at, locale)
+                  : t("common.notAvailable")}
+              </span>
+              <span className="text-text-muted">
                 {r.started_at && r.finished_at
-                  ? t("jobs.durationMs", {
-                      ms:
-                        new Date(r.finished_at).getTime() -
+                  ? formatDuration(
+                      new Date(r.finished_at).getTime() -
                         new Date(r.started_at).getTime(),
-                    })
-                  : "—"}
+                    )
+                  : t("common.notAvailable")}
               </span>
             </div>
             {r.error && <p className="mt-1 text-negative">{r.error}</p>}
-            <pre className="mt-1 overflow-x-auto text-xs text-text-muted">
-              {JSON.stringify(r.metadata, null, 2)}
-            </pre>
+            {/* The raw payload is for debugging, so it stays folded away. */}
+            <details className="mt-1">
+              <summary className="cursor-pointer text-xs text-text-muted">
+                {t("jobs.details")}
+              </summary>
+              <pre className="mt-1 overflow-x-auto text-xs text-text-muted">
+                {JSON.stringify(r.metadata, null, 2)}
+              </pre>
+            </details>
           </li>
         ))}
       </ul>
@@ -88,7 +134,7 @@ export function JobsTab() {
   const [fastUntil, setFastUntil] = useState(0);
   const jobs = useJobs(fastUntil);
   const runJob = useRunJob();
-  const [openJob, setOpenJob] = useState<string | null>(null);
+  const [openJob, setOpenJob] = useState<Job | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   async function run(name: string) {
@@ -116,7 +162,7 @@ export function JobsTab() {
           {
             key: "trigger",
             header: t("jobs.trigger"),
-            render: (j) => JSON.stringify(j.trigger),
+            render: (j) => triggerLabel(t, j.trigger),
           },
           {
             key: "lastRun",
@@ -135,7 +181,7 @@ export function JobsTab() {
                 >
                   {t("jobs.runNow")}
                 </Button>
-                <Button variant="ghost" onClick={() => setOpenJob(j.name)}>
+                <Button variant="ghost" onClick={() => setOpenJob(j)}>
                   {t("jobs.history")}
                 </Button>
               </div>
@@ -151,7 +197,7 @@ export function JobsTab() {
           {error}
         </p>
       )}
-      <JobRunsDialog name={openJob} onClose={() => setOpenJob(null)} />
+      <JobRunsDialog job={openJob} onClose={() => setOpenJob(null)} />
     </div>
   );
 }
