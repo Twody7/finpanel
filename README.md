@@ -56,9 +56,10 @@ rather manage it yourself, set `FINPANEL_MASTER_KEY` (or `FINPANEL_MASTER_KEY_FI
 the first start; it then takes precedence and is never displayed.
 
 A backup is a `pg_dump` encrypted with `openssl enc` using a password derived from that key.
-**Losing the key does not lose your data** — but it does mean you can no longer decrypt
-existing backups, and the running instance can no longer decrypt whatever it had encrypted.
-Keep the key backed up somewhere other than the database backups themselves. If you still
+Losing the key keeps your transactions, categories and settings, but every stored secret
+(two-factor secrets and recovery codes, the bank private key, provider API keys) becomes
+permanently unreadable, and existing backups can no longer be decrypted. Keep the key backed
+up somewhere other than the database backups themselves. If you still
 have the server, `docker compose exec api cat /data/master.key` prints a generated key.
 
 ## Starting over with a new login
@@ -102,8 +103,8 @@ finpanel is built as six sub-projects, each with its own spec and plan under
 
 This application handles bank data and is held to a high security bar. Every PR is checked
 against [`REVIEW.md`](REVIEW.md) before merge. If you find a security issue, please report
-it responsibly by email to `security@finpanel.example.com` (replace with your own instance's
-contact) rather than opening a public issue.
+it privately through GitHub's vulnerability reporting rather than a public issue; see
+[`SECURITY.md`](SECURITY.md).
 
 ## Trademarks
 

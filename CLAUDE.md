@@ -1,6 +1,6 @@
 # finpanel — agent guide
 
-Self-hosted household finance control panel. Backend: FastAPI (`backend/src/finpanel`), managed with `uv`. Frontend: React + TypeScript + Vite (`frontend/`), managed with `pnpm` 9. PostgreSQL 16. Docker Compose ties `db`, `api`, `worker` and `web` together. Specs and plans live in `docs/superpowers/`.
+Self-hosted household finance control panel. Backend: FastAPI (`backend/src/finpanel`), managed with `uv`. Frontend: React + TypeScript + Vite (`frontend/`), managed with `pnpm` 9. PostgreSQL 16. Docker Compose ties `db`, `api`, `worker` and `web` together. Specs and plans live in `docs/superpowers/`, which is git-ignored: it stays on the developer's machine and is not published.
 
 ## Commands
 - `make test` — all backend (pytest, needs Docker for testcontainers) and frontend (vitest) tests. Run before claiming anything works.
