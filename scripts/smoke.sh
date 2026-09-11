@@ -23,6 +23,7 @@ trap cleanup EXIT
   while IFS= read -r line; do
     case "$line" in
       FINPANEL_ENV=*) echo "FINPANEL_ENV=development" ;;
+      POSTGRES_PASSWORD=*) echo "POSTGRES_PASSWORD=$(openssl rand -hex 16)" ;;
       FINPANEL_PUBLIC_URL=*) echo "FINPANEL_PUBLIC_URL=http://localhost:${FINPANEL_HTTP_PORT:-8080}" ;;
       *) echo "$line" ;;
     esac
