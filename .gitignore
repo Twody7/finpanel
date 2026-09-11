@@ -16,3 +16,5 @@ frontend/dist/
 frontend/playwright-report/
 frontend/test-results/
 .superpowers/
+# Design intents, specs and plans stay local.
+docs/superpowers/
