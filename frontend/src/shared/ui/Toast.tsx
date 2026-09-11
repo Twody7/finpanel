@@ -49,7 +49,9 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <ToastContext.Provider value={api}>
       {children}
-      <div className="fixed bottom-4 right-4 flex flex-col gap-2">
+      {/* pointer-events-none on the stack, auto on each toast: the live regions sit over the
+          bottom-right corner permanently and must not swallow clicks meant for the page. */}
+      <div className="pointer-events-none fixed bottom-4 right-4 z-50 flex flex-col gap-2">
         {/* Errors interrupt; everything else waits its turn. */}
         <div role="status" aria-live="polite" className="flex flex-col gap-2">
           {polite.map((t) => (
@@ -98,7 +100,7 @@ function ToastItem({
       onMouseLeave={() => setPaused(false)}
       onFocusCapture={() => setPaused(true)}
       onBlurCapture={() => setPaused(false)}
-      className={`flex items-center gap-3 rounded px-4 py-2 text-sm shadow ${tone[toast.kind]}`}
+      className={`pointer-events-auto flex items-center gap-3 rounded px-4 py-2 text-sm shadow ${tone[toast.kind]}`}
     >
       <span>{toast.message}</span>
       {toast.action && (
