@@ -1,0 +1,331 @@
+import { useState } from "react";
+import { useTranslation } from "react-i18next";
+import type { TFunction } from "i18next";
+import type { SettingView, ProbeResult } from "./useSettings";
+import { useProbeGroups } from "./useSettings";
+import { SettingField } from "./SettingField";
+import { SettingGuide } from "./SettingGuide";
+import { ProviderIcon, type ProviderId } from "./ProviderIcon";
+import { EnableBankingCard } from "./EnableBankingCard";
+import { Badge } from "@/shared/ui/Badge";
+import { Button } from "@/shared/ui/Button";
+import { useToast } from "@/shared/ui/Toast";
+import { errorMessage } from "@/shared/api/errorMessage";
+
+// Which field gets an above-the-field SettingGuide, and under which i18n prefix.
+// The two price-provider keys share a "pricing" group but each gets its own guide.
+// Enable Banking's whole card (guide, certificate, callback URL, App ID, private key) is
+// owned by EnableBankingCard instead - see the group === "enable_banking" branch below.
+const FIELD_GUIDES: Record<string, { i18nKey: string; provider: ProviderId }> =
+  {
+    "pricing.alpha_vantage.api_key": {
+      i18nKey: "settings.guide.pricing.alpha_vantage",
+      provider: "alpha_vantage",
+    },
+    "pricing.coingecko.api_key": {
+      i18nKey: "settings.guide.pricing.coingecko",
+      provider: "coingecko",
+    },
+  };
+
+type Props = {
+  items: SettingView[];
+  onSave: (key: string, value: unknown) => unknown;
+  /** Must resolve (or reject) so a failed delete can be reported instead of swallowed. */
+  onClear: (key: string) => Promise<unknown>;
+  onProbe: (group: string) => Promise<ProbeResult>;
+  groups?: string[];
+  /** False when a host card already supplies the heading and the card chrome. */
+  renderHeading?: boolean;
+};
+
+/** A probe that isn't implemented yet is not a failure: reporting one during setup reads as
+ *  a broken integration exactly when the user is deciding whether to trust the thing. */
+function probeTone(result: ProbeResult): "positive" | "negative" | "neutral" {
+  if (result.status === "ok") return "positive";
+  return result.status === "not_implemented" ? "neutral" : "negative";
+}
+
+function probeResultText(t: TFunction, result: ProbeResult): string {
+  if (result.status === "ok") return t("settings.probe.ok");
+  if (result.status === "not_implemented")
+    return t("settings.probe.notImplemented");
+  return t("settings.probe.failed", { detail: result.detail });
+}
+
+type CoerceOutcome =
+  { ok: true; value: unknown } | { ok: false; error: string };
+
+// Drafts are always kept as strings (every input, including the Switch, stringifies its
+// value via onDraft), so saving must coerce each dirty key back to the type its descriptor
+// expects - otherwise an integer setting would PUT a string and 400, and a boolean would
+// never round-trip at all.
+function coerceDraft(
+  item: SettingView,
+  draft: string,
+  t: TFunction,
+): CoerceOutcome {
+  switch (item.type) {
+    case "integer": {
+      const trimmed = draft.trim();
+      const n = Number(trimmed);
+      if (trimmed === "" || !Number.isInteger(n)) {
+        return { ok: false, error: t("settings.errors.integer") };
+      }
+      return { ok: true, value: n };
+    }
+    case "boolean":
+      return { ok: true, value: draft === "true" };
+    case "json":
+      try {
+        return { ok: true, value: JSON.parse(draft) };
+      } catch {
+        return { ok: false, error: t("settings.errors.json") };
+      }
+    default:
+      return { ok: true, value: draft };
+  }
+}
+
+export function IntegrationsForm({
+  items,
+  onSave,
+  onClear,
+  onProbe,
+  groups,
+  renderHeading = true,
+}: Props) {
+  const { t } = useTranslation();
+  const toast = useToast();
+  const probeGroups = useProbeGroups();
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [replacing, setReplacing] = useState<Record<string, boolean>>({});
+  const [probeResults, setProbeResults] = useState<Record<string, ProbeResult>>(
+    {},
+  );
+  const [probing, setProbing] = useState<Record<string, boolean>>({});
+  const [saving, setSaving] = useState<Record<string, boolean>>({});
+  const [saveErrors, setSaveErrors] = useState<Record<string, string>>({});
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+
+  const filtered = groups
+    ? items.filter((i) => groups.includes(i.group))
+    : items;
+  const byGroup = new Map<string, SettingView[]>();
+  for (const item of filtered) {
+    const list = byGroup.get(item.group) ?? [];
+    list.push(item);
+    byGroup.set(item.group, list);
+  }
+
+  const setDraft = (key: string, value: string) => {
+    setDrafts((d) => ({ ...d, [key]: value }));
+    setFieldErrors((e) => {
+      if (!(key in e)) return e;
+      const n = { ...e };
+      delete n[key];
+      return n;
+    });
+  };
+
+  function renderField(item: SettingView) {
+    return (
+      <SettingField
+        key={item.key}
+        item={item}
+        draft={drafts[item.key]}
+        replacing={!!replacing[item.key]}
+        error={fieldErrors[item.key]}
+        onDraft={(v) => setDraft(item.key, v)}
+        onReplace={() => setReplacing((r) => ({ ...r, [item.key]: true }))}
+        onCancelReplace={() => cancelReplace(item.key)}
+        onClear={() => void clearKey(item.group, item.key)}
+      />
+    );
+  }
+
+  function cancelReplace(key: string) {
+    setReplacing((r) => {
+      const n = { ...r };
+      delete n[key];
+      return n;
+    });
+    setDrafts((d) => {
+      const n = { ...d };
+      delete n[key];
+      return n;
+    });
+  }
+
+  // Clearing a secret used to be fire-and-forget: a failed delete showed nothing at all and
+  // the field still read "Configured", so the user believed a secret was gone when it wasn't.
+  async function clearKey(group: string, key: string) {
+    setSaveErrors((e) => {
+      const n = { ...e };
+      delete n[group];
+      return n;
+    });
+    try {
+      await onClear(key);
+      toast.push({ kind: "success", message: t("settings.cleared") });
+    } catch (err) {
+      setSaveErrors((e) => ({ ...e, [group]: errorMessage(err, t) }));
+    }
+  }
+
+  async function saveGroup(group: string, groupItems: SettingView[]) {
+    const dirtyKeys = groupItems
+      .map((item) => item.key)
+      .filter((key) => Object.prototype.hasOwnProperty.call(drafts, key));
+    const byKey = new Map(groupItems.map((item) => [item.key, item]));
+
+    const toSave: { key: string; value: unknown }[] = [];
+    const newFieldErrors: Record<string, string> = {};
+    for (const key of dirtyKeys) {
+      const item = byKey.get(key);
+      if (!item) continue;
+      const outcome = coerceDraft(item, drafts[key]!, t);
+      if (outcome.ok) {
+        toSave.push({ key, value: outcome.value });
+      } else {
+        newFieldErrors[key] = outcome.error;
+      }
+    }
+    if (Object.keys(newFieldErrors).length > 0) {
+      setFieldErrors((e) => ({ ...e, ...newFieldErrors }));
+      return;
+    }
+
+    setSaving((s) => ({ ...s, [group]: true }));
+    setSaveErrors((e) => {
+      const n = { ...e };
+      delete n[group];
+      return n;
+    });
+    try {
+      for (const { key, value } of toSave) {
+        await onSave(key, value);
+      }
+      setDrafts((d) => {
+        const n = { ...d };
+        dirtyKeys.forEach((key) => delete n[key]);
+        return n;
+      });
+      setReplacing((r) => {
+        const n = { ...r };
+        dirtyKeys.forEach((key) => delete n[key]);
+        return n;
+      });
+    } catch (err) {
+      setSaveErrors((e) => ({ ...e, [group]: errorMessage(err, t) }));
+    } finally {
+      setSaving((s) => ({ ...s, [group]: false }));
+    }
+  }
+
+  async function probeGroup(group: string) {
+    setProbing((p) => ({ ...p, [group]: true }));
+    try {
+      const result = await onProbe(group);
+      setProbeResults((r) => ({ ...r, [group]: result }));
+    } catch (err) {
+      setProbeResults((r) => ({
+        ...r,
+        [group]: { status: "failed", detail: errorMessage(err, t) },
+      }));
+    } finally {
+      setProbing((p) => ({ ...p, [group]: false }));
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-6">
+      {[...byGroup.entries()].map(([group, groupItems]) => {
+        const canProbe = (probeGroups.data ?? []).includes(group);
+        const dirty = groupItems.some((item) =>
+          Object.prototype.hasOwnProperty.call(drafts, item.key),
+        );
+        return (
+          <div
+            key={group}
+            className={renderHeading ? "rounded-lg bg-surface-muted p-4" : ""}
+          >
+            {renderHeading && (
+              <h3 className="mb-3 flex items-center gap-2 text-sm font-semibold">
+                {group === "enable_banking" && (
+                  <ProviderIcon provider="enable_banking" />
+                )}
+                {t(`settings.groups.${group}`)}
+              </h3>
+            )}
+            {group === "enable_banking" ? (
+              (() => {
+                const appId = groupItems.find(
+                  (i) => i.key === "enable_banking.app_id",
+                )!;
+                const privateKey = groupItems.find(
+                  (i) => i.key === "enable_banking.private_key",
+                )!;
+                return (
+                  <div className="mb-3">
+                    <EnableBankingCard
+                      appId={appId}
+                      appIdField={renderField(appId)}
+                      privateKeyField={renderField(privateKey)}
+                    />
+                  </div>
+                );
+              })()
+            ) : (
+              <div className="flex flex-col gap-3">
+                {groupItems.map((item) => {
+                  const fieldGuide = FIELD_GUIDES[item.key];
+                  return (
+                    <div key={item.key} className="flex flex-col gap-2">
+                      {fieldGuide && (
+                        <SettingGuide
+                          i18nKey={fieldGuide.i18nKey}
+                          provider={fieldGuide.provider}
+                        />
+                      )}
+                      {renderField(item)}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+            <div className="mt-3 flex items-center gap-2">
+              <Button
+                // Pressing Save with nothing edited used to do nothing at all, silently.
+                disabled={!!saving[group] || !dirty}
+                loading={!!saving[group]}
+                onClick={() => void saveGroup(group, groupItems)}
+              >
+                {t("common.save")}
+              </Button>
+              {canProbe && (
+                <Button
+                  variant="secondary"
+                  loading={!!probing[group]}
+                  onClick={() => void probeGroup(group)}
+                >
+                  {t("settings.test")}
+                </Button>
+              )}
+              {probeResults[group] && (
+                <Badge tone={probeTone(probeResults[group]!)}>
+                  {probeResultText(t, probeResults[group]!)}
+                </Badge>
+              )}
+            </div>
+            {saveErrors[group] && (
+              <p role="alert" className="mt-2 text-sm text-negative">
+                {saveErrors[group]}
+              </p>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}

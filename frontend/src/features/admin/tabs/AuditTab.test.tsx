@@ -1,0 +1,60 @@
+import { render, screen, fireEvent } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { AuditTab } from "./AuditTab";
+import { TestProviders } from "@/test/providers";
+import { server, http, HttpResponse } from "@/test/server";
+
+test("converts the datetime-local from filter to an ISO instant and renders the empty state", async () => {
+  let receivedFrom: string | null = null;
+  server.use(
+    http.get("/api/v1/audit", ({ request }) => {
+      receivedFrom = new URL(request.url).searchParams.get("from");
+      return HttpResponse.json({ items: [], total: 0 });
+    }),
+  );
+  render(
+    <TestProviders>
+      <AuditTab />
+    </TestProviders>,
+  );
+  const fromInput = await screen.findByLabelText(/from/i);
+  fireEvent.change(fromInput, { target: { value: "2026-09-07T14:30" } });
+
+  const expected = new Date("2026-09-07T14:30").toISOString();
+  await vi.waitFor(() => expect(receivedFrom).toBe(expected));
+  expect(fromInput).toHaveValue("2026-09-07T14:30");
+  expect(
+    await screen.findByText(/no events match these filters/i),
+  ).toBeInTheDocument();
+});
+
+test("the action filter is debounced and clearable", async () => {
+  const actions: (string | null)[] = [];
+  server.use(
+    http.get("/api/v1/audit", ({ request }) => {
+      actions.push(new URL(request.url).searchParams.get("action"));
+      return HttpResponse.json({ items: [], total: 0 });
+    }),
+  );
+  render(
+    <TestProviders>
+      <AuditTab />
+    </TestProviders>,
+  );
+  const input = await screen.findByLabelText(/^action/i);
+  expect(screen.getByText(/for example login\.success/i)).toBeInTheDocument();
+  // One request per keystroke used to leave the server doing 13 searches for one word.
+  for (const value of ["l", "lo", "log", "logi", "login"]) {
+    fireEvent.change(input, { target: { value } });
+  }
+  await vi.waitFor(() => expect(actions).toContain("login"));
+  expect(actions.filter((a) => a && a !== "login")).toHaveLength(0);
+
+  await userEvent
+    .setup()
+    .click(screen.getByRole("button", { name: /clear filters/i }));
+  expect(input).toHaveValue("");
+  expect(
+    screen.queryByRole("button", { name: /clear filters/i }),
+  ).not.toBeInTheDocument();
+});

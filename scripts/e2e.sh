@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+# Never touch a developer's real .env: generate a throwaway .env.e2e instead and point
+# every compose invocation (interpolation source via --env-file, and the api/worker
+# services' env_file: via FINPANEL_ENV_FILE) at it.
+export FINPANEL_ENV_FILE=.env.e2e
+# Own compose project and host port: never touch a developer's running `docker compose up` stack
+# (which shares the default project name and port 8080).
+export FINPANEL_HTTP_PORT="${FINPANEL_HTTP_PORT:-8081}"
+compose() { docker compose -p finpanel-e2e --env-file .env.e2e "$@"; }
+
+cleanup() {
+  compose down -v --remove-orphans >/dev/null 2>&1 || true
+  rm -f .env.e2e
+}
+trap cleanup EXIT
+
+# Fresh database for every run: start from a clean slate before bringing the stack up.
+compose down -v --remove-orphans >/dev/null 2>&1 || true
+
+# Build .env.e2e from .env.example, overriding the values e2e needs, without relying
+# on GNU-only `sed -i` semantics (macOS's BSD sed requires a suffix argument).
+{
+  while IFS= read -r line; do
+    case "$line" in
+      FINPANEL_ENV=*) echo "FINPANEL_ENV=development" ;;
+      POSTGRES_PASSWORD=*) echo "POSTGRES_PASSWORD=$(openssl rand -hex 16)" ;;
+      FINPANEL_PUBLIC_URL=*) echo "FINPANEL_PUBLIC_URL=http://localhost:${FINPANEL_HTTP_PORT:-8080}" ;;
+      *) echo "$line" ;;
+    esac
+  done < .env.example
+  # The default /api/v1/auth/* rate limit (10/min per IP) is sized for a single browser
+  # driving the app by hand; this spec drives two devices through bootstrap, TOTP enrolment,
+  # a second login and a session revoke well within a minute, which legitimately crosses that
+  # threshold. Raise it for this throwaway stack only - never touches the real default.
+  echo "FINPANEL_RATE_LIMIT_AUTH_PER_MINUTE=1000"
+  # A known setup token so the Playwright spec can enter it (the api would otherwise mint one
+  # and print it in its log).
+  echo "FINPANEL_BOOTSTRAP_TOKEN=e2e-setup-token"
+} > .env.e2e
+
+compose up -d --build
+
+ready=0
+for _ in $(seq 1 60); do
+  if curl -fsS "http://localhost:${FINPANEL_HTTP_PORT:-8080}/api/v1/ready" >/dev/null 2>&1; then
+    ready=1
+    break
+  fi
+  sleep 2
+done
+
+if [ "$ready" -ne 1 ]; then
+  echo "e2e failed: api never became ready" >&2
+  compose logs api >&2 || true
+  exit 1
+fi
+
+(
+  cd frontend
+  E2E_BASE_URL="http://localhost:${FINPANEL_HTTP_PORT:-8080}" pnpm exec playwright test
+)

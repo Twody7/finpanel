@@ -1,0 +1,79 @@
+"""Where the master key comes from.
+
+The master key wraps the data key that encrypts every secret at rest, and derives the
+password for encrypted backups. It is resolved, in order, from:
+
+1. `FINPANEL_MASTER_KEY` (environment) - the operator manages it themselves;
+2. `FINPANEL_MASTER_KEY_FILE` - a file the operator provides (e.g. a Docker secret);
+3. `<FINPANEL_DATA_DIR>/master.key` - a file finpanel generates itself on first start.
+
+The generated file lives on its own volume, separate from the database volume, so a copy
+of the database alone still reveals nothing. The setup wizard shows a generated key once so
+the owner can store a copy; see the household module for that acknowledgement flow.
+"""
+
+from __future__ import annotations
+
+import base64
+import os
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Literal
+
+from finpanel.core import crypto
+from finpanel.core.config import Settings
+
+MasterKeySource = Literal["env", "file", "generated"]
+GENERATED_FILENAME = "master.key"
+
+
+@dataclass(frozen=True)
+class MasterKey:
+    key: bytes
+    source: MasterKeySource
+
+    @property
+    def encoded(self) -> str:
+        return base64.b64encode(self.key).decode()
+
+
+def generated_key_path(settings: Settings) -> Path:
+    return settings.data_dir / GENERATED_FILENAME
+
+
+def _decode(raw: str) -> bytes:
+    key = base64.b64decode(raw.strip())
+    if len(key) != 32:
+        raise ValueError("master key must decode to exactly 32 bytes")
+    return key
+
+
+def resolve(settings: Settings, *, create: bool) -> MasterKey:
+    """Load the master key; with `create=True`, generate one if nothing provides it.
+
+    Generation is an exclusive create (O_EXCL, mode 0600): when the api and worker
+    containers start together, exactly one writes the file and the other reads it back.
+    """
+    if settings.master_key is not None and settings.master_key.get_secret_value():
+        return MasterKey(_decode(settings.master_key.get_secret_value()), "env")
+    if settings.master_key_file is not None:
+        return MasterKey(_decode(settings.master_key_file.read_text()), "file")
+
+    path = generated_key_path(settings)
+    if path.exists():
+        return MasterKey(_decode(path.read_text()), "generated")
+    if not create:
+        raise ValueError(
+            "no master key: set FINPANEL_MASTER_KEY, FINPANEL_MASTER_KEY_FILE, "
+            f"or start the api once so it can generate {path}"
+        )
+    path.parent.mkdir(parents=True, exist_ok=True)
+    encoded = base64.b64encode(crypto.generate_key()).decode()
+    try:
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    except FileExistsError:
+        # Lost the race to a sibling container: use what it wrote.
+        return MasterKey(_decode(path.read_text()), "generated")
+    with os.fdopen(fd, "w") as f:
+        f.write(encoded + "\n")
+    return MasterKey(_decode(encoded), "generated")

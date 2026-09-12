@@ -1,0 +1,60 @@
+from __future__ import annotations
+
+from functools import lru_cache
+from pathlib import Path
+from typing import Literal
+
+from pydantic import Field, SecretStr, field_validator, model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix="FINPANEL_", extra="ignore")
+
+    env: Literal["production", "development"] = "production"
+    public_url: str
+    master_key: SecretStr | None = None
+    master_key_file: Path | None = None
+    # Where finpanel keeps a master key it generated itself (see core/master_key.py).
+    data_dir: Path = Path("/data")
+    database_url: SecretStr = Field(validation_alias="DATABASE_URL")
+    session_idle_minutes: int = 30
+    session_max_hours: int = 12
+    log_level: str = "INFO"
+    bootstrap_token: SecretStr | None = None
+    audit_retention_days: int = 365
+    rate_limit_auth_per_minute: int = 10
+
+    @field_validator("public_url")
+    @classmethod
+    def _strip_slash(cls, v: str) -> str:
+        return v.rstrip("/")
+
+    @model_validator(mode="after")
+    def _https_in_production(self) -> Settings:
+        if self.env == "production" and not self.public_url.startswith("https://"):
+            raise ValueError("FINPANEL_PUBLIC_URL must use https in production")
+        return self
+
+    @property
+    def is_dev(self) -> bool:
+        return self.env == "development"
+
+    def master_key_bytes(self) -> bytes:
+        """The master key from the environment, a provided file, or an already generated file.
+
+        Never generates one: tools that run outside the api/worker (key rotation) must not
+        mint a key by accident. The api and worker use `master_key.resolve(create=True)`.
+        """
+        from finpanel.core import master_key  # local import: master_key imports Settings
+
+        return master_key.resolve(self, create=False).key
+
+
+@lru_cache(maxsize=1)
+def get_settings() -> Settings:
+    return Settings()
+
+
+def reset_settings_cache() -> None:
+    get_settings.cache_clear()

@@ -1,0 +1,240 @@
+import { useMemo, useState, type FormEvent } from "react";
+import { useTranslation } from "react-i18next";
+import { ZxcvbnFactory } from "@zxcvbn-ts/core";
+import * as zxcvbnCommonPackage from "@zxcvbn-ts/language-common";
+import * as zxcvbnEnPackage from "@zxcvbn-ts/language-en";
+import { Badge } from "@/shared/ui/Badge";
+import { Input } from "@/shared/ui/Input";
+import { PasswordInput } from "@/shared/ui/PasswordInput";
+import { Button } from "@/shared/ui/Button";
+import { isApiError, splitFieldErrors } from "@/shared/api/errors";
+import { useBootstrap } from "@/features/household/useHousehold";
+import { useSetupStatus } from "@/features/auth/useSession";
+import { TotpEnrolment } from "@/features/auth/TotpEnrolment";
+import { usernameProblem } from "@/features/auth/username";
+import { passwordProblem, passwordProblemKey } from "@/features/auth/password";
+
+// Built once at module scope: loading the dictionaries and constructing the matcher is
+// relatively expensive, and the options never change between renders.
+const zxcvbn = new ZxcvbnFactory({
+  translations: zxcvbnEnPackage.translations,
+  graphs: zxcvbnCommonPackage.adjacencyGraphs,
+  dictionary: {
+    ...zxcvbnCommonPackage.dictionary,
+    ...zxcvbnEnPackage.dictionary,
+  },
+});
+
+const MIN_SCORE = 3;
+
+/** The three words the strength meter's four bars are worth saying out loud. */
+function strengthLevel(score: number): "weak" | "fair" | "strong" {
+  if (score >= MIN_SCORE) return "strong";
+  return score >= 2 ? "fair" : "weak";
+}
+
+const FIELDS = ["username", "password", "bootstrap_token"] as const;
+type Field = (typeof FIELDS)[number] | "confirm";
+type FieldErrors = Partial<Record<Field, string>>;
+
+type Props = { onDone: () => void };
+
+export function AccountStep({ onDone }: Props) {
+  const { t } = useTranslation();
+  const bootstrap = useBootstrap();
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const [confirm, setConfirm] = useState("");
+  const [bootstrapToken, setBootstrapToken] = useState("");
+  // The token is always required today (the api generates one when the operator set none);
+  // the status flag keeps the door open for a future opt-out. A 403 also turns it on.
+  const status = useSetupStatus();
+  const [tokenRejected, setTokenRejected] = useState(false);
+  const needsToken =
+    tokenRejected || (status.data?.bootstrap_token_required ?? true);
+  const [error, setError] = useState<string | null>(null);
+  const [serverErrors, setServerErrors] = useState<FieldErrors>({});
+  const [touched, setTouched] = useState<Partial<Record<Field, boolean>>>({});
+  const [submitted, setSubmitted] = useState(false);
+  const [bootstrapped, setBootstrapped] = useState(false);
+
+  const score = useMemo(
+    () => (password ? zxcvbn.check(password).score : 0),
+    [password],
+  );
+
+  /** Client-side rules, mirrored from the API, so obvious mistakes never leave the browser. */
+  function validate(): FieldErrors {
+    const errors: FieldErrors = {};
+    const problem = usernameProblem(username);
+    if (problem === "tooShort")
+      errors.username = t("setup.account.usernameTooShort");
+    else if (problem === "tooLong")
+      errors.username = t("setup.account.usernameTooLong");
+    else if (problem === "chars")
+      errors.username = t("setup.account.usernameChars");
+    const pw = passwordProblem(password);
+    if (pw) errors.password = t(passwordProblemKey[pw]);
+    else if (score < MIN_SCORE) errors.password = t("setup.account.tooWeak");
+    if (confirm !== password) errors.confirm = t("setup.account.mismatch");
+    return errors;
+  }
+
+  // Validation runs on every render from the current values; a message is shown as soon as
+  // its field has been left (blur) or the form was submitted. A server-side message for the
+  // field takes precedence until the value changes.
+  const clientErrors = validate();
+  const shownError = (field: Field): string | undefined =>
+    serverErrors[field] ??
+    (touched[field] || submitted ? clientErrors[field] : undefined);
+  const touch = (field: Field) => () =>
+    setTouched((prev) => ({ ...prev, [field]: true }));
+  const edit =
+    (field: Field, set: (v: string) => void) =>
+    (e: { target: { value: string } }) => {
+      set(e.target.value);
+      if (serverErrors[field])
+        setServerErrors((prev) => ({ ...prev, [field]: undefined }));
+    };
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setSubmitted(true);
+    if (Object.keys(clientErrors).length > 0) return;
+    try {
+      await bootstrap.mutateAsync({
+        username: username.trim(),
+        password,
+        ...(needsToken ? { bootstrap_token: bootstrapToken.trim() } : {}),
+      });
+      setBootstrapped(true);
+    } catch (err) {
+      if (isApiError(err) && err.status === 403 && err.type === "forbidden") {
+        setTokenRejected(true);
+        setServerErrors((prev) => ({
+          ...prev,
+          bootstrap_token: t("setup.account.tokenRequired"),
+        }));
+        return;
+      }
+      // Server-side validation lands under the matching field; anything else shows once below.
+      const { fields, rest } = splitFieldErrors(err, FIELDS);
+      setServerErrors(fields);
+      if (rest.length > 0) setError(rest.map((r) => r.message).join(" "));
+      else if (Object.keys(fields).length === 0)
+        setError(isApiError(err) ? err.detail || err.title : t("common.error"));
+    }
+  }
+
+  if (bootstrapped) {
+    return (
+      <div className="flex flex-col gap-4">
+        {/* Re-rendering under the same heading read as "the form vanished"; say what
+            happened instead. */}
+        <div className="flex items-center gap-2">
+          <Badge tone="positive">✓</Badge>
+          <h2 className="text-lg font-semibold">
+            {t("setup.account.created", { username: username.trim() })}
+          </h2>
+        </div>
+        <details className="rounded border border-text-muted/20 p-3">
+          <summary className="cursor-pointer text-sm font-medium">
+            {t("setup.account.totpPrompt")}
+          </summary>
+          <div className="mt-3">
+            <TotpEnrolment enabled={false} />
+          </div>
+        </details>
+        <Button type="button" onClick={onDone}>
+          {t("setup.account.continue")}
+        </Button>
+      </div>
+    );
+  }
+
+  return (
+    <form onSubmit={submit} className="flex flex-col gap-4">
+      <h2 className="text-lg font-semibold">{t("setup.account.title")}</h2>
+      <p className="text-sm text-text-muted">{t("setup.account.intro")}</p>
+      <Input
+        label={t("setup.account.username")}
+        type="text"
+        autoComplete="username"
+        value={username}
+        onChange={edit("username", setUsername)}
+        onBlur={touch("username")}
+        required
+        error={shownError("username")}
+      />
+      <div className="flex flex-col gap-1">
+        <PasswordInput
+          label={t("setup.account.password")}
+          autoComplete="new-password"
+          value={password}
+          onChange={edit("password", setPassword)}
+          onBlur={touch("password")}
+          required
+          error={shownError("password")}
+        />
+        <div
+          aria-hidden="true"
+          className="flex gap-1"
+          data-testid="password-strength"
+        >
+          {[0, 1, 2, 3].map((i) => (
+            <span
+              key={i}
+              // The empty track was bg-surface-muted, the colour of the card behind it, so
+              // the meter's total length was invisible: a tint of the muted text always reads.
+              className={`h-1 flex-1 rounded ${
+                i < score
+                  ? score >= MIN_SCORE
+                    ? "bg-positive"
+                    : "bg-warning"
+                  : "bg-text-muted/30"
+              }`}
+            />
+          ))}
+        </div>
+        {/* The bars are decorative; this is the same reading for a screen reader. */}
+        <span aria-live="polite" className="sr-only">
+          {password
+            ? t("setup.account.strength", {
+                level: t(`setup.account.strengthLevel.${strengthLevel(score)}`),
+              })
+            : ""}
+        </span>
+      </div>
+      <PasswordInput
+        label={t("setup.account.confirmPassword")}
+        autoComplete="new-password"
+        value={confirm}
+        onChange={edit("confirm", setConfirm)}
+        onBlur={touch("confirm")}
+        required
+        error={shownError("confirm")}
+      />
+      {needsToken && (
+        <Input
+          label={t("setup.account.bootstrapToken")}
+          hint={t("setup.account.tokenHint")}
+          autoComplete="off"
+          value={bootstrapToken}
+          onChange={edit("bootstrap_token", setBootstrapToken)}
+          onBlur={touch("bootstrap_token")}
+          required
+          error={shownError("bootstrap_token")}
+        />
+      )}
+      {error && (
+        <p role="alert" className="text-sm text-negative">
+          {error}
+        </p>
+      )}
+      <Button type="submit" loading={bootstrap.isPending}>
+        {t("setup.account.submit")}
+      </Button>
+    </form>
+  );
+}

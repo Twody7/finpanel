@@ -1,0 +1,13 @@
+[extend]
+useDefault = true
+
+[allowlist]
+paths = [
+  '''frontend/src/shared/api/schema.d.ts''', # generated OpenAPI client, not hand-written
+  '''docs/superpowers/.*''',                 # specs and plans, may quote example config
+  '''\.superpowers/.*''',                    # SDD task briefs/reports, may quote example config
+  '''backend/tests/modules/settings/test_api\.py''', # deliberately truncated, unusable PEM fixture
+]
+regexes = [
+  '''JBSWY3DPEHPK3PXP''', # RFC 6238 example TOTP secret used in frontend tests
+]

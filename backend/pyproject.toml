@@ -1,0 +1,80 @@
+[project]
+name = "finpanel"
+version = "0.1.0"
+description = "Self-hosted household finance control panel"
+requires-python = ">=3.12"
+dependencies = [
+  "fastapi>=0.115",
+  "uvicorn[standard]>=0.30",
+  "sqlalchemy[asyncio]>=2.0.36",
+  "asyncpg>=0.29",
+  "alembic>=1.13",
+  "pydantic>=2.9",
+  "pydantic-settings>=2.5",
+  "argon2-cffi>=23.1",
+  "pyotp>=2.9",
+  "cryptography>=43",
+  "uuid6>=2024.7",
+  "apscheduler>=3.10,<4",
+  "python-multipart>=0.0.9",
+  "psycopg[binary]>=3.2",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=8",
+  "pytest-asyncio>=0.24",
+  "httpx>=0.27",
+  "testcontainers[postgres]>=4.8",
+  "ruff>=0.6",
+  "mypy>=1.11",
+  "coverage[toml]>=7.6",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/finpanel"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+pythonpath = ["src"]
+filterwarnings = [
+  # testcontainers.postgres emits this from its own module on import; the replacement
+  # module (testcontainers.community.postgres) isn't part of the pinned testcontainers release.
+  "ignore:testcontainers.postgres is deprecated, use testcontainers.community.postgres instead:DeprecationWarning",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "S", "N", "ASYNC"]
+ignore = ["S101"]  # asserts are fine in tests
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S105", "S106"]
+"alembic/env.py" = ["I001"]
+# Alembic's revision template always imports `sa`/`op`, which are unused whenever a
+# generated revision (like the empty 0001_foundation) has no operations.
+"alembic/versions/*.py" = ["F401", "I001"]
+# Problem-details error names mirror RFC 9457 "title" vocabulary (NotFound, Forbidden, ...);
+# an Error suffix would fight the interface these are specified against.
+"src/finpanel/core/errors.py" = ["N818"]
+# FastAPI's `Depends(...)` default-argument pattern is the documented idiom, not a bug.
+"src/finpanel/main.py" = ["B008"]
+"src/finpanel/core/deps.py" = ["B008"]
+"src/finpanel/modules/*/router.py" = ["B008"]
+"src/finpanel/core/audit_router.py" = ["B008"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+plugins = ["pydantic.mypy"]
+mypy_path = "src"
+ignore_missing_imports = true

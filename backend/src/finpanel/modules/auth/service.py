@@ -1,0 +1,477 @@
+from __future__ import annotations
+
+import hashlib
+import secrets
+import uuid
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+
+from argon2 import PasswordHasher
+from argon2.exceptions import VerifyMismatchError
+from sqlalchemy import delete, func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.concurrency import run_in_threadpool
+
+from finpanel.core import crypto
+from finpanel.core.audit import record as audit
+from finpanel.core.config import Settings
+from finpanel.core.errors import Conflict
+from finpanel.modules.auth import totp as totp_mod
+from finpanel.modules.auth.models import PreAuth, Session, User
+from finpanel.modules.settings.service import DataKeyProvider, SettingsService
+
+_ph = PasswordHasher(time_cost=3, memory_cost=65536, parallelism=1)
+# A real hash of a random string, verified against when the username is unknown
+# (constant-time login).
+_DUMMY_HASH = _ph.hash(secrets.token_urlsafe(16))
+MAX_FAILURES = 5
+LOCK_BASE = timedelta(minutes=15)
+LOCK_CAP = timedelta(hours=24)
+PRE_AUTH_TTL = timedelta(minutes=5)
+
+
+def hash_password(pw: str) -> str:
+    return _ph.hash(pw)
+
+
+def verify_password(hash_: str, pw: str) -> bool:
+    try:
+        return _ph.verify(hash_, pw)
+    except VerifyMismatchError:
+        return False
+    except Exception:  # noqa: BLE001 - malformed hash behaves like a mismatch
+        return False
+
+
+# argon2id at 64 MiB / t=3 takes tens of milliseconds of pure CPU and would stall every other
+# request (and the health check) if run on the event loop; argon2-cffi releases the GIL, so a
+# worker thread is a real fix, not a cosmetic one.
+async def averify_password(hash_: str, pw: str) -> bool:
+    return await run_in_threadpool(verify_password, hash_, pw)
+
+
+async def ahash_password(pw: str) -> str:
+    return await run_in_threadpool(hash_password, pw)
+
+
+def needs_rehash(hash_: str) -> bool:
+    return _ph.check_needs_rehash(hash_)
+
+
+def _hash_token(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def _now() -> datetime:
+    return datetime.now(UTC)
+
+
+@dataclass(frozen=True)
+class SessionCreated:
+    token: str
+    csrf_token: str
+    expires_at: datetime
+
+
+@dataclass(frozen=True)
+class TotpRequired:
+    pre_auth_token: str
+
+
+@dataclass(frozen=True)
+class LoginFailed:
+    pass
+
+
+LoginOutcome = SessionCreated | TotpRequired | LoginFailed
+
+
+async def get_user_by_username(session: AsyncSession, username: str) -> User | None:
+    return (
+        await session.execute(
+            select(User).where(func.lower(User.username) == username.strip().lower())
+        )
+    ).scalar_one_or_none()
+
+
+async def create_user(
+    session: AsyncSession, household_id: uuid.UUID, username: str, password: str
+) -> User:
+    user = User(
+        household_id=household_id,
+        username=username.strip(),
+        password_hash=await ahash_password(password),
+    )
+    session.add(user)
+    await session.flush()
+    await audit(
+        session,
+        "user.created",
+        actor_user_id=user.id,
+        target_type="user",
+        target_id=str(user.id),
+        metadata={},
+    )
+    return user
+
+
+async def _session_lifetimes(
+    session: AsyncSession, settings: Settings, keys: DataKeyProvider
+) -> tuple[int, int]:
+    """(idle_minutes, max_hours) - the admin-configurable setting when set, else the
+    env-configured default. `security.session_idle_minutes`/`security.session_max_hours`
+    are registered, editable in the Security tab and audited, but were previously never
+    actually consulted here."""
+    svc = SettingsService(session, keys)
+    idle = (
+        await svc.get("security.session_idle_minutes")
+        if await svc.is_set("security.session_idle_minutes")
+        else settings.session_idle_minutes
+    )
+    max_hours = (
+        await svc.get("security.session_max_hours")
+        if await svc.is_set("security.session_max_hours")
+        else settings.session_max_hours
+    )
+    return idle, max_hours
+
+
+async def create_session(
+    session: AsyncSession,
+    user: User,
+    ip: str | None,
+    user_agent: str | None,
+    settings: Settings,
+    keys: DataKeyProvider,
+) -> SessionCreated:
+    idle_minutes, max_hours = await _session_lifetimes(session, settings, keys)
+    token = secrets.token_urlsafe(32)
+    now = _now()
+    row = Session(
+        user_id=user.id,
+        token_hash=_hash_token(token),
+        csrf_token=secrets.token_urlsafe(32),
+        expires_at=now + timedelta(hours=max_hours),
+        idle_expires_at=now + timedelta(minutes=idle_minutes),
+        last_seen_at=now,
+        user_agent=(user_agent or "")[:512],
+        ip=ip,
+    )
+    session.add(row)
+    user.last_login_at = now
+    user.failed_login_count = 0
+    user.locked_until = None
+    await audit(
+        session,
+        "login.success",
+        actor_user_id=user.id,
+        target_type="user",
+        target_id=str(user.id),
+        metadata={"session_id": str(row.id)},
+        ip=ip,
+    )
+    await session.flush()
+    return SessionCreated(token=token, csrf_token=row.csrf_token, expires_at=row.expires_at)
+
+
+async def create_pre_auth(session: AsyncSession, user: User) -> TotpRequired:
+    token = secrets.token_urlsafe(32)
+    session.add(
+        PreAuth(user_id=user.id, token_hash=_hash_token(token), expires_at=_now() + PRE_AUTH_TTL)
+    )
+    await session.flush()
+    return TotpRequired(pre_auth_token=token)
+
+
+async def consume_pre_auth(session: AsyncSession, token: str) -> User | None:
+    row = (
+        await session.execute(select(PreAuth).where(PreAuth.token_hash == _hash_token(token)))
+    ).scalar_one_or_none()
+    if row is None:
+        return None
+    await session.delete(row)
+    if row.expires_at < _now():
+        return None
+    return await session.get(User, row.user_id)
+
+
+async def _register_failure(session: AsyncSession, user: User, ip: str | None) -> None:
+    user.failed_login_count += 1
+    await audit(
+        session,
+        "login.failure",
+        actor_user_id=user.id,
+        target_type="user",
+        target_id=str(user.id),
+        metadata={"count": user.failed_login_count},
+        ip=ip,
+    )
+    if user.failed_login_count >= MAX_FAILURES:
+        exp = user.failed_login_count - MAX_FAILURES
+        lock = min(LOCK_BASE * (2**exp), LOCK_CAP)
+        user.locked_until = _now() + lock
+        await audit(
+            session,
+            "login.locked",
+            actor_user_id=user.id,
+            target_type="user",
+            target_id=str(user.id),
+            metadata={"until": user.locked_until.isoformat()},
+            ip=ip,
+        )
+
+
+async def authenticate(
+    session: AsyncSession,
+    *,
+    username: str,
+    password: str,
+    ip: str | None,
+    user_agent: str | None,
+    settings: Settings,
+    keys: DataKeyProvider,
+) -> LoginOutcome:
+    user = await get_user_by_username(session, username)
+    if user is None:
+        await averify_password(_DUMMY_HASH, password)  # burn the same time as a real check
+        return LoginFailed()
+    # Verify unconditionally (even while locked) so a locked account fails in the same
+    # time as a wrong password: the lock state itself must not leak through timing.
+    ok = await averify_password(user.password_hash, password)
+    if user.locked_until is not None and user.locked_until > _now():
+        # Count the attempt (so the next lock, once this one expires, escalates further)
+        # but never extend or recompute locked_until here: doing so on every attempt
+        # would let an attacker keep the real user locked out indefinitely.
+        user.failed_login_count += 1
+        await audit(
+            session,
+            "login.blocked",
+            actor_user_id=user.id,
+            target_type="user",
+            target_id=str(user.id),
+            metadata={"locked_until": user.locked_until.isoformat()},
+            ip=ip,
+        )
+        return LoginFailed()
+    if not ok:
+        await _register_failure(session, user, ip)
+        return LoginFailed()
+    if needs_rehash(user.password_hash):
+        user.password_hash = await ahash_password(password)
+    if user.totp_enabled:
+        return await create_pre_auth(session, user)
+    return await create_session(session, user, ip, user_agent, settings, keys)
+
+
+async def resolve_session(
+    session: AsyncSession, token: str, settings: Settings, keys: DataKeyProvider
+) -> Session | None:
+    row = (
+        await session.execute(select(Session).where(Session.token_hash == _hash_token(token)))
+    ).scalar_one_or_none()
+    now = _now()
+    if (
+        row is None
+        or row.revoked_at is not None
+        or row.expires_at < now
+        or row.idle_expires_at < now
+    ):
+        return None
+    idle_minutes, _ = await _session_lifetimes(session, settings, keys)
+    row.last_seen_at = now
+    row.idle_expires_at = now + timedelta(minutes=idle_minutes)
+    return row
+
+
+async def list_sessions(session: AsyncSession, user_id: uuid.UUID) -> list[Session]:
+    q = select(Session).where(
+        Session.user_id == user_id,
+        Session.revoked_at.is_(None),
+        Session.expires_at > _now(),
+        Session.idle_expires_at > _now(),
+    )
+    return list((await session.execute(q.order_by(Session.created_at))).scalars())
+
+
+async def revoke_session(session: AsyncSession, session_id: uuid.UUID, user_id: uuid.UUID) -> bool:
+    row = await session.get(Session, session_id)
+    if row is None or row.user_id != user_id:
+        return False
+    row.revoked_at = _now()
+    await audit(
+        session,
+        "session.revoked",
+        actor_user_id=user_id,
+        target_type="session",
+        target_id=str(session_id),
+        metadata={},
+    )
+    return True
+
+
+async def revoke_all_other_sessions(
+    session: AsyncSession, user_id: uuid.UUID, keep: uuid.UUID
+) -> None:
+    for s in await list_sessions(session, user_id):
+        if s.id != keep:
+            s.revoked_at = _now()
+
+
+_TOTP_AAD = b"finpanel:totp"
+
+
+async def start_totp_enrolment(session: AsyncSession, user: User, keys: DataKeyProvider) -> str:
+    if user.totp_enabled:
+        raise Conflict("Two-factor authentication is already enabled; disable it first")
+    secret = totp_mod.generate_secret()
+    dk = await keys.get(session)
+    user.totp_secret_encrypted = crypto.encrypt(
+        dk, secret.encode(), _TOTP_AAD + str(user.id).encode()
+    )
+    user.totp_enabled = False
+    user.totp_last_counter = None
+    await session.flush()
+    return totp_mod.provisioning_uri(secret, user.username)
+
+
+async def _totp_secret(session: AsyncSession, user: User, keys: DataKeyProvider) -> str | None:
+    if user.totp_secret_encrypted is None:
+        return None
+    dk = await keys.get(session)
+    return crypto.decrypt(
+        dk, user.totp_secret_encrypted, _TOTP_AAD + str(user.id).encode()
+    ).decode()
+
+
+async def confirm_totp(
+    session: AsyncSession, user: User, code: str, keys: DataKeyProvider
+) -> list[str] | None:
+    secret = await _totp_secret(session, user, keys)
+    if secret is None:
+        return None
+    counter = totp_mod.verify(secret, code, user.totp_last_counter)
+    if counter is None:
+        return None
+    codes = totp_mod.generate_recovery_codes()
+    user.totp_enabled = True
+    # Persist the accepted counter: the confirmation code is a valid TOTP that an observer
+    # could otherwise replay as the first login code. Strict replay protection applies from
+    # the moment a code is accepted, including at confirmation time.
+    user.totp_last_counter = counter
+    user.recovery_codes_hash = await run_in_threadpool(
+        lambda: [totp_mod.hash_code(c) for c in codes]
+    )
+    await audit(
+        session,
+        "totp.enabled",
+        actor_user_id=user.id,
+        target_type="user",
+        target_id=str(user.id),
+        metadata={},
+    )
+    await session.flush()
+    return codes
+
+
+async def disable_totp(session: AsyncSession, user: User, password: str) -> bool:
+    if not await averify_password(user.password_hash, password):
+        return False
+    user.totp_enabled = False
+    user.totp_secret_encrypted = None
+    user.totp_last_counter = None
+    user.recovery_codes_hash = []
+    await audit(
+        session,
+        "totp.disabled",
+        actor_user_id=user.id,
+        target_type="user",
+        target_id=str(user.id),
+        metadata={},
+    )
+    await session.flush()
+    return True
+
+
+async def complete_totp_login(
+    session: AsyncSession,
+    *,
+    pre_auth_token: str,
+    code: str,
+    ip: str | None,
+    user_agent: str | None,
+    settings: Settings,
+    keys: DataKeyProvider,
+) -> SessionCreated | None:
+    user = await consume_pre_auth(session, pre_auth_token)
+    if user is None or not user.totp_enabled:
+        return None
+    secret = await _totp_secret(session, user, keys)
+    accepted = False
+    if secret is not None:
+        counter = totp_mod.verify(secret, code, user.totp_last_counter)
+        if counter is not None:
+            user.totp_last_counter = counter
+            accepted = True
+    if (
+        not accepted
+        and "-" in code
+        and await run_in_threadpool(totp_mod.consume_recovery_code, user, code)
+    ):
+        await audit(
+            session,
+            "totp.recovery_used",
+            actor_user_id=user.id,
+            target_type="user",
+            target_id=str(user.id),
+            metadata={"remaining": len(user.recovery_codes_hash)},
+            ip=ip,
+        )
+        accepted = True
+    if not accepted:
+        await _register_failure(session, user, ip)
+        return None
+    return await create_session(session, user, ip, user_agent, settings, keys)
+
+
+async def change_password(
+    session: AsyncSession, user: User, current: str, new: str, keep_session_id: uuid.UUID
+) -> bool:
+    if not await averify_password(user.password_hash, current):
+        return False
+    user.password_hash = await ahash_password(new)
+    await revoke_all_other_sessions(session, user.id, keep=keep_session_id)
+    await audit(
+        session,
+        "password.changed",
+        actor_user_id=user.id,
+        target_type="user",
+        target_id=str(user.id),
+        metadata={},
+    )
+    await session.flush()
+    return True
+
+
+async def reset_account(session: AsyncSession) -> list[str]:
+    """Delete every user (sessions and pre-auth rows cascade) so the wizard can create a new one.
+
+    Host-side only (see `finpanel.cli`): nothing reachable over HTTP may call this, because an
+    instance with no user accepts `/setup/bootstrap` from anyone. Household data, settings and
+    categories are untouched. Returns the removed usernames.
+    """
+    usernames = list(
+        (await session.execute(select(User.username).order_by(User.username))).scalars()
+    )
+    if not usernames:
+        return []
+    await session.execute(delete(User))
+    await audit(
+        session,
+        "auth.account_reset",
+        actor_user_id=None,
+        target_type="user",
+        target_id=None,
+        metadata={"usernames": usernames},
+    )
+    await session.flush()
+    return usernames

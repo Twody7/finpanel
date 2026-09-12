@@ -1,0 +1,111 @@
+import { test, expect } from "@playwright/test";
+import { TOTP } from "otpauth";
+
+const username = "e2e";
+const password = "Correct-horse-battery-2026";
+// scripts/e2e.sh writes this same token into .env.e2e for the throwaway stack.
+const setupToken = "e2e-setup-token";
+
+test("fresh instance: bootstrap -> wizard -> TOTP -> login -> admin", async ({
+  page,
+  context,
+}) => {
+  await page.goto("/");
+  await expect(page).toHaveURL(/\/setup/);
+  await expect(
+    page.getByRole("heading", { name: /create your account/i }),
+  ).toBeVisible();
+  await page.getByLabel(/^username/i).fill(username);
+  await page.getByLabel(/^password/i).fill(password);
+  await page.getByLabel(/confirm password/i).fill(password);
+  await page.getByLabel(/setup token/i).fill(setupToken);
+  await page.getByRole("button", { name: /set password/i }).click();
+
+  // Account created: success state with a collapsed optional TOTP prompt and a Continue button.
+  await page.getByRole("button", { name: /^continue$/i }).click();
+
+  // The e2e stack sets no FINPANEL_MASTER_KEY, so the api generated one: shown once here.
+  await expect(
+    page.getByRole("heading", { name: /save your encryption key/i }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: /reveal key/i }).click();
+  const key = await page.getByTestId("encryption-key").innerText();
+  expect(key.replace(/\s/g, "")).toMatch(/^[A-Za-z0-9+/]{43}=$/);
+  await page.getByRole("checkbox", { name: /i have saved this key/i }).check();
+  await page.getByRole("button", { name: /^continue$/i }).click();
+
+  await expect(page.getByRole("heading", { name: /household/i })).toBeVisible();
+  await page.getByLabel(/household name/i).fill("E2E household");
+  await page.getByRole("button", { name: /save & continue/i }).click();
+
+  await page.getByRole("button", { name: /skip this step/i }).click(); // integrations
+  await expect(page.getByRole("row", { name: /rent/i })).toBeVisible(); // categories seeded
+  await page.getByRole("button", { name: /^continue$/i }).click();
+
+  await expect(page.getByRole("heading", { name: /^review$/i })).toBeVisible();
+  await page.getByRole("button", { name: /finish setup/i }).click();
+  await expect(page).toHaveURL(/\/$/);
+
+  // enable TOTP in admin
+  await page.goto("/admin/security");
+  await page
+    .getByRole("button", { name: /enable two-factor authentication/i })
+    .click();
+  const secretText = await page.getByTestId("totp-secret").innerText();
+  const totp = new TOTP({ secret: secretText.trim(), digits: 6, period: 30 });
+  await page.getByLabel(/authentication code/i).fill(totp.generate());
+  await page.getByRole("button", { name: /^confirm$/i }).click();
+  const recoveryCodes = page.getByTestId("recovery-code");
+  await expect(recoveryCodes).toHaveCount(10);
+  const codes = await recoveryCodes.allInnerTexts();
+  expect(codes).toHaveLength(10);
+  await page.getByRole("checkbox", { name: /saved these codes/i }).check();
+  await page.getByRole("button", { name: /^done$/i }).click();
+
+  // edit a category and revoke a session
+  await page.goto("/admin/categories");
+  const rent = page.getByRole("row", { name: /rent/i }).getByLabel(/^name$/i);
+  await rent.fill("Housing");
+  await rent.press("Enter");
+  await expect(page.getByRole("row", { name: /housing/i })).toBeVisible();
+
+  // second device logs in, first revokes it
+  const other = await context.browser()!.newContext();
+  const p2 = await other.newPage();
+  await p2.goto("/login");
+  await p2.getByLabel(/^username/i).fill(username);
+  await p2.getByLabel(/^password/i).fill(password);
+  await p2.getByRole("button", { name: /sign in/i }).click();
+  await p2
+    .getByLabel(/authentication code/i)
+    .fill(totp.generate({ timestamp: Date.now() + 30_000 }));
+  await p2.getByRole("button", { name: /verify/i }).click();
+  await expect(p2).toHaveURL(/\/$/);
+
+  await page.goto("/admin/security");
+  await page
+    .getByRole("button", { name: /^revoke/i })
+    .first()
+    .click();
+  // Revoking is confirmed in a dialog before it happens.
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: /^revoke$/i })
+    .click();
+  await p2.reload();
+  await expect(p2).toHaveURL(/\/login/);
+  await other.close();
+
+  // security headers on the SPA and API
+  const res = await page.request.get("/api/v1/health");
+  expect(res.headers()["content-security-policy"]).toContain(
+    "frame-ancestors 'none'",
+  );
+  expect(res.headers()["x-content-type-options"]).toBe("nosniff");
+
+  const spaRes = await page.request.get("/");
+  expect(spaRes.headers()["content-security-policy"]).toContain(
+    "frame-ancestors 'none'",
+  );
+  expect(spaRes.headers()["x-content-type-options"]).toBe("nosniff");
+});

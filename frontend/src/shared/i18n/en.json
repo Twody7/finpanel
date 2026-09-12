@@ -1,0 +1,396 @@
+{
+  "app": {
+    "name": "finpanel"
+  },
+  "nav": {
+    "home": "Home",
+    "expenses": "Expenses",
+    "transfers": "Transfers",
+    "investments": "Investments",
+    "admin": "Admin",
+    "logout": "Log out",
+    "toggleTheme": "Toggle theme",
+    "main": "Main",
+    "menu": "Menu",
+    "skipToContent": "Skip to content"
+  },
+  "errors": {
+    "title": "Something went wrong",
+    "body": "This page stopped unexpectedly. Going back to the home page usually clears it.",
+    "backHome": "Back to home",
+    "notFoundTitle": "Page not found",
+    "notFoundBody": "There is no page at this address.",
+    "offlineTitle": "Can't reach the server",
+    "offlineBody": "finpanel could not load your session. Check that the server is running, then try again.",
+    "retry": "Retry"
+  },
+  "login": {
+    "title": "Sign in",
+    "username": "Username",
+    "password": "Password",
+    "submit": "Sign in",
+    "totp": "Authentication code",
+    "totpHint": "Enter the 6-digit code from your authenticator app, or a recovery code.",
+    "verify": "Verify",
+    "totpInvalid": "That code was not accepted. Check your authenticator app and try again.",
+    "totpExpired": "Your sign-in timed out, please enter your password again.",
+    "noAccount": "This instance has no login yet.",
+    "createAccount": "Create it in the setup wizard"
+  },
+  "home": {
+    "title": "Welcome to finpanel",
+    "body": "Your household's finances will show up here once there is data to display.",
+    "finishSetup": "Finish setting up",
+    "finishSetupBody": "You skipped these during setup. You can pick them up whenever you like."
+  },
+  "setup": {
+    "title": "Set up finpanel",
+    "progress": "Setup progress",
+    "done": "Done",
+    "skipped": "Skipped",
+    "edit": "Edit",
+    "steps": {
+      "account": "Account",
+      "encryption": "Encryption",
+      "household": "Household",
+      "integrations": "Integrations",
+      "categories": "Categories",
+      "review": "Review"
+    },
+    "accountReset": "Your household data is still here — only the login was reset.",
+    "account": {
+      "title": "Create your account",
+      "created": "Account created — you're signed in as {{username}}",
+      "intro": "This password protects everything stored here. You can add two-factor authentication afterwards.",
+      "username": "Username",
+      "password": "Password",
+      "confirmPassword": "Confirm password",
+      "tooWeak": "Choose a stronger password.",
+      "strength": "Password strength: {{level}}",
+      "strengthLevel": {
+        "weak": "weak",
+        "fair": "fair",
+        "strong": "strong"
+      },
+      "tooShort": "Use at least 12 characters.",
+      "mismatch": "Passwords do not match.",
+      "usernameTooShort": "Use at least 3 characters.",
+      "usernameTooLong": "Use at most 64 characters.",
+      "usernameChars": "Use letters, digits, dots, underscores or hyphens.",
+      "needsUpper": "Include at least one uppercase letter.",
+      "needsLower": "Include at least one lowercase letter.",
+      "needsDigit": "Include at least one digit.",
+      "needsSymbol": "Include at least one symbol (for example ! or -).",
+      "bootstrapToken": "Setup token",
+      "tokenRequired": "That setup token is not right. It is in the api log (docker compose logs api) and in the api container at /data/bootstrap-token.",
+      "submit": "Set password",
+      "totpPrompt": "Set up two-factor authentication now (optional)",
+      "continue": "Continue",
+      "tokenHint": "Printed in the api log when the instance started: docker compose logs api"
+    },
+    "household": {
+      "title": "Household",
+      "name": "Household name",
+      "currency": "Base currency",
+      "locale": "Region (date and number formats)",
+      "localeHint": "The interface is English for now; this only affects how dates and amounts are shown.",
+      "numberFormat": "Number format"
+    },
+    "integrations": {
+      "title": "Integrations"
+    },
+    "categories": {
+      "title": "Categories",
+      "intro": "We've added a starter set. Rename, remove or add your own — you can change these any time in Admin."
+    },
+    "review": {
+      "title": "Review",
+      "caption": "What each setup step ended up as"
+    },
+    "finish": "Finish setup",
+    "encryption": {
+      "title": "Save your encryption key",
+      "intro1": "finpanel created a key that scrambles the sensitive things it stores for you: bank connection credentials, price-provider API keys, and your two-factor secrets and recovery codes. It is also required to restore an encrypted backup.",
+      "intro2": "The key lives in a single file on this server. If that disk is lost and you have no copy, those secrets are gone for good — the rest of your data survives. This is the only time the key is shown, so reveal or copy it now — this step can't be skipped.",
+      "envIntro1": "This server's encryption key was supplied by you, through the FINPANEL_MASTER_KEY environment variable, so there is nothing to show here.",
+      "envIntro2": "It scrambles your bank connection credentials, price-provider API keys, and your two-factor secrets and recovery codes, and is required to restore an encrypted backup. Keep your copy somewhere safe and separate from your backups — without it, none of those can be read again.",
+      "keyLabel": "Encryption key",
+      "copy": "Copy key",
+      "copied": "Key copied",
+      "confirm": "I have saved this key somewhere safe, such as a password manager.",
+      "envConfirm": "I have a copy of FINPANEL_MASTER_KEY stored safely.",
+      "alreadySaved": "You already confirmed saving this key, so it is not shown again.",
+      "reveal": "Reveal key",
+      "hide": "Hide key",
+      "hidden": "Key hidden.",
+      "handleFirst": "Reveal or copy the key first.",
+      "expired": "The key can no longer be shown here: setup has finished, or more than a day has passed since the login was created. On the server, run `docker compose exec api cat /data/master.key` to read it, save it somewhere safe, then confirm below."
+    }
+  },
+  "categories": {
+    "emoji": "Emoji",
+    "name": "Name",
+    "kind": "Kind",
+    "utility": "Utility",
+    "expense": "Expense",
+    "income": "Income",
+    "archive": "Archive",
+    "add": "Add category",
+    "newName": "New category name",
+    "newEmoji": "New category emoji",
+    "changeEmoji": "Change emoji for {{name}}",
+    "pickEmoji": "Choose an emoji",
+    "searchEmoji": "Search emoji",
+    "noEmoji": "No emoji match that search.",
+    "order": "Order",
+    "dragHandle": "Drag to reorder {{name}}",
+    "dragHint": "Drag to reorder, or focus and press Space, then the arrow keys",
+    "archiveNamed": "Archive {{name}}",
+    "archiveHint": "Hide this category. It keeps its history and can be restored below.",
+    "archivedCount_one": "{{count}} archived category",
+    "archivedCount_other": "{{count}} archived categories",
+    "archivedHint": "Archived categories keep their history and their name. Restore one instead of creating it again.",
+    "restore": "Restore",
+    "restoreNamed": "Restore {{name}}",
+    "archived": "Category archived"
+  },
+  "settings": {
+    "eb": {
+      "app_id": "Application ID",
+      "private_key": "Private key (PEM)",
+      "generate": "Generate key pair",
+      "manualEntry": "I already have a private key",
+      "fingerprint": "Fingerprint",
+      "copy": "Copy",
+      "copied": "Certificate copied to clipboard.",
+      "callbackCopied": "Callback URL copied to clipboard.",
+      "regenerate": "Regenerate",
+      "regenerateTitle": "Regenerate key pair?",
+      "regenerateWarning": "Regenerating invalidates the application registered with the old key. You will need to register a new application in the Enable Banking control panel with the new certificate.",
+      "certificate": "Public certificate",
+      "alternative": "Prefer to let Enable Banking create the key? Choose \"Generate in the browser and export private key\" in the control panel, download the private key, and upload it under \"I already have a private key\".",
+      "keyStatus": "Signing key: configured (fingerprint {{fingerprint}})",
+      "connected": "Connected to application {{id}}",
+      "advancedTitle": "Advanced: bring your own private key",
+      "advancedIntro": "finpanel signs Enable Banking requests with this RSA private key. Generate key pair above creates it for you. Use this section only if Enable Banking generated the key for you (\"Generate in the browser and export private key\") or you manage keys yourself.",
+      "advancedReplaceHelp": "Store a different private key; the certificate above changes with it.",
+      "advancedClearHelp": "Remove the stored key; Enable Banking calls stop working until a new one is set.",
+      "step1Existing": "A key pair already exists for this instance. Copy the public certificate below."
+    },
+    "pricing": {
+      "coingecko": "CoinGecko API key (optional)",
+      "alpha_vantage": "Alpha Vantage API key (optional)"
+    },
+    "groups": {
+      "enable_banking": "Enable Banking",
+      "pricing": "Price providers",
+      "security": "Security",
+      "general": "General"
+    },
+    "security": {
+      "idle": "Idle session timeout (minutes)",
+      "max": "Maximum session duration (hours)",
+      "audit_retention": "Audit log retention (days)"
+    },
+    "navigation": {
+      "pages": "Visible pages"
+    },
+    "configured": "Configured",
+    "secretHint": "•••• {{hint}}",
+    "replace": "Replace",
+    "clear": "Clear",
+    "clearTitle": "Clear {{label}}?",
+    "clearWarning": "The stored key is deleted; Enable Banking calls stop working until you set a new one.",
+    "cleared": "Cleared",
+    "test": "Test connection",
+    "uploadPem": "Upload PEM file",
+    "noFile": "No file selected",
+    "probe": {
+      "ok": "Connected",
+      "failed": "Failed: {{detail}}",
+      "notImplemented": "Not testable yet — this check arrives with bank sync"
+    },
+    "errors": {
+      "integer": "Enter a whole number.",
+      "json": "Enter valid JSON."
+    },
+    "guide": {
+      "title": "Set up step by step",
+      "enable_banking": {
+        "intro": "Enable Banking connects finpanel to your bank accounts through the PSD2 open-banking APIs, so transactions and balances sync automatically. finpanel signs every request with a private key that never leaves this server; Enable Banking only needs a certificate containing the matching public key.",
+        "link": {
+          "text": "Open the Enable Banking control panel (API applications)",
+          "href": "https://enablebanking.com/cp/applications"
+        },
+        "steps": [
+          "Click Generate key pair below and copy the public certificate.",
+          "In the control panel, open API applications and use \"Add a new application\". Choose Sandbox to test or Production for real accounts.",
+          "Under step 2 choose \"Generate outside the browser and import public certificate\".",
+          "Fill in an application name and, in \"Allowed redirect URLs\", enter the callback URL below.",
+          "In step 5 paste the certificate into \"Public certificate in PEM format\" and click Register.",
+          "Copy the application ID shown for the new application, paste it into Application ID here, and Save."
+        ]
+      },
+      "pricing": {
+        "alpha_vantage": {
+          "intro": "Alpha Vantage provides stock and ETF prices. A free key allows a limited number of requests per day, which is enough for month-end valuations. Optional: without it, finpanel falls back to Yahoo Finance data.",
+          "link": {
+            "text": "Get a free Alpha Vantage key",
+            "href": "https://www.alphavantage.co/support/#api-key"
+          },
+          "steps": [
+            "Open the link and fill in the short form (name and email).",
+            "Copy the key shown on the page.",
+            "Paste it into Alpha Vantage API key here and Save."
+          ]
+        },
+        "coingecko": {
+          "intro": "CoinGecko provides crypto prices. finpanel works without a key on CoinGecko's public rate limits; a free Demo key raises the limits. Optional.",
+          "link": {
+            "text": "Create a free CoinGecko Demo key",
+            "href": "https://www.coingecko.com/en/api/pricing"
+          },
+          "steps": [
+            "Open the link, choose the free Demo plan and create an account.",
+            "In the developer dashboard, add a key and copy it.",
+            "Paste it into CoinGecko API key here and Save."
+          ]
+        }
+      }
+    },
+    "providers": {
+      "enable_banking": "Enable Banking",
+      "alpha_vantage": "Alpha Vantage",
+      "coingecko": "CoinGecko"
+    }
+  },
+  "admin": {
+    "title": "Admin",
+    "tabs": {
+      "general": "General",
+      "security": "Security",
+      "integrations": "Integrations",
+      "categories": "Categories",
+      "jobs": "Jobs",
+      "audit": "Audit"
+    },
+    "general": {
+      "household": "Household",
+      "menu": "Menu entries",
+      "alwaysVisible": "Always visible"
+    },
+    "categories": {
+      "seedDefaults": "Seed defaults"
+    }
+  },
+  "security": {
+    "password": {
+      "title": "Change password",
+      "current": "Current password",
+      "new": "New password",
+      "confirm": "Confirm new password",
+      "revokesOthers": "Changing your password signs out every other device.",
+      "success": "Password changed."
+    },
+    "totp": {
+      "title": "Two-factor authentication",
+      "enable": "Enable two-factor authentication",
+      "manualSecret": "Manual entry secret:",
+      "code": "Authentication code",
+      "confirm": "Confirm",
+      "recoveryIntro": "Save these recovery codes somewhere safe. Each one can be used once if you lose access to your authenticator app.",
+      "copyCodes": "Copy codes",
+      "savedCodes": "I have saved these codes",
+      "done": "Done",
+      "disable": "Disable two-factor authentication",
+      "password": "Password",
+      "confirmDisable": "Disable"
+    },
+    "sessions": {
+      "title": "Active sessions",
+      "userAgent": "Device",
+      "ip": "IP address",
+      "created": "Created",
+      "lastSeen": "Last seen",
+      "current": "Current",
+      "unknown": "Unknown device",
+      "revoke": "Revoke {{agent}}",
+      "revokeTitle": "Sign this device out?",
+      "revokeWarning": "{{agent}} is signed out immediately and has to sign in again.",
+      "revokeConfirm": "Revoke",
+      "empty": "No other devices are signed in."
+    },
+    "settings": {
+      "title": "Sessions & retention"
+    }
+  },
+  "jobs": {
+    "name": "Job",
+    "description": "Description",
+    "trigger": "Trigger",
+    "lastRun": "Last run",
+    "never": "Never run",
+    "runNow": "Run now",
+    "history": "History",
+    "queued": "Queued — it will start within a few seconds.",
+    "empty": "No scheduled jobs are registered.",
+    "details": "Details",
+    "dailyAt": "Daily at {{time}}",
+    "every": {
+      "days_one": "Every day",
+      "days_other": "Every {{count}} days",
+      "hours_one": "Every hour",
+      "hours_other": "Every {{count}} hours",
+      "minutes_one": "Every minute",
+      "minutes_other": "Every {{count}} minutes",
+      "seconds_one": "Every second",
+      "seconds_other": "Every {{count}} seconds"
+    },
+    "status": {
+      "success": "Success",
+      "failed": "Failed",
+      "error": "Error",
+      "running": "Running",
+      "queued": "Queued"
+    }
+  },
+  "audit": {
+    "action": "Action",
+    "actionHint": "For example login.success or setting.changed",
+    "clearFilters": "Clear filters",
+    "from": "From",
+    "to": "To",
+    "time": "Time",
+    "actor": "Actor",
+    "system": "System",
+    "target": "Target",
+    "ip": "IP address",
+    "prev": "Previous",
+    "next": "Next",
+    "empty": "No events match these filters.",
+    "pageInfo": "{{from}}–{{to}} of {{total}}"
+  },
+  "common": {
+    "showPassword": "Show password",
+    "hidePassword": "Hide password",
+    "save": "Save",
+    "saved": "Saved",
+    "cancel": "Cancel",
+    "continue": "Save & continue",
+    "loading": "Loading…",
+    "notAvailable": "—",
+    "error": "Something went wrong",
+    "comingSoon": "Coming soon",
+    "comingSoonBody": "This page arrives with a later release.",
+    "close": "Close",
+    "dismiss": "Dismiss",
+    "undo": "Undo",
+    "skipped": "Skipped",
+    "goToStep": "Go to {{step}}",
+    "stepOf": "Step {{current}} of {{total}} — {{step}}",
+    "back": "Back",
+    "continueOnly": "Continue",
+    "skipStep": "Skip this step",
+    "skipRest": "Skip the rest and review"
+  }
+}

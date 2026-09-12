@@ -1,0 +1,158 @@
+from __future__ import annotations
+
+import sys
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from typing import Any
+
+from fastapi import APIRouter, Depends, FastAPI
+from fastapi.openapi.utils import get_openapi
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from finpanel import __version__
+from finpanel.core import bootstrap_token, master_key
+from finpanel.core.config import get_settings
+from finpanel.core.db import get_session, make_engine, make_session_factory
+from finpanel.core.errors import install_error_handlers
+from finpanel.core.logging import RequestIdMiddleware, configure_logging
+from finpanel.core.registry import settings_registry
+from finpanel.core.security import (
+    RateLimiter,
+    RateLimitMiddleware,
+    SecurityHeadersMiddleware,
+    by_client_ip,
+    client_ip,
+)
+from finpanel.modules.settings.descriptors import register_all
+from finpanel.modules.settings.service import DataKeyProvider
+from finpanel.worker import maintenance
+
+# Idempotent: the test suite calls create_app() many times, and register() raises on a
+# duplicate key, so only populate the registry the first time this module is imported.
+if not settings_registry.all():
+    register_all(settings_registry)
+# maintenance.register() is itself idempotent, so the API and the worker entrypoint can
+# both call it without risk of a duplicate-job-name error.
+maintenance.register()
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    settings = get_settings()
+    configure_logging(settings.log_level)
+    engine = make_engine(settings.database_url.get_secret_value())
+    app.state.settings = settings
+    app.state.engine = engine
+    app.state.session_factory = make_session_factory(engine)
+    # First start with nothing configured generates the key (see core/master_key.py); the
+    # setup wizard then shows it once, which is why its source is kept on app.state.
+    mk = master_key.resolve(settings, create=True)
+    app.state.master_key = mk
+    app.state.data_keys = DataKeyProvider(mk.key)
+    # Bootstrap is gated by a token so the first visitor cannot claim the instance. The token
+    # is generated here when the operator did not choose one, and shown in the api log for as
+    # long as there is no login (bypassing the redaction filter on purpose: this is the one
+    # secret the operator must read from the log).
+    from finpanel.modules.household.service import has_users
+
+    token = bootstrap_token.resolve(settings)
+    app.state.bootstrap_token = token
+    async with app.state.session_factory() as session:
+        if not await has_users(session):
+            print(bootstrap_token.announce(token, settings.public_url), file=sys.stderr, flush=True)
+    yield
+    await engine.dispose()
+
+
+def _system_router() -> APIRouter:
+    r = APIRouter(tags=["system"])
+
+    @r.get("/health")
+    async def health() -> dict[str, str]:
+        return {"status": "ok"}
+
+    @r.get("/ready")
+    async def ready(session: AsyncSession = Depends(get_session)) -> dict[str, str]:
+        await session.execute(text("select 1"))
+        return {"status": "ok", "database": "ok", "version": __version__}
+
+    return r
+
+
+def create_app() -> FastAPI:
+    settings = get_settings()
+    app = FastAPI(
+        title="finpanel",
+        version=__version__,
+        lifespan=lifespan,
+        docs_url="/docs" if settings.is_dev else None,
+        redoc_url=None,
+        openapi_url="/openapi.json" if settings.is_dev else None,
+    )
+    install_error_handlers(app)
+    # Starlette applies the last-added middleware first (outermost), so adding in this
+    # order makes the request flow SecurityHeaders -> RequestId -> RateLimit -> routes,
+    # and the response flow the reverse: every response (429s, 500s included) picks up
+    # a request id and security headers before it leaves the app.
+    app.add_middleware(
+        RateLimitMiddleware,
+        rules=[
+            (
+                lambda r: r.url.path.startswith("/api/v1/auth/"),
+                lambda r: client_ip(r) or "unknown",
+                RateLimiter(settings.rate_limit_auth_per_minute),
+            ),
+            (
+                lambda r: r.url.path == "/api/v1/setup/bootstrap",
+                lambda r: client_ip(r) or "unknown",
+                RateLimiter(5),
+            ),
+            (lambda r: r.url.path.startswith("/api/v1/"), by_client_ip, RateLimiter(300)),
+        ],
+    )
+    app.add_middleware(RequestIdMiddleware)
+    app.add_middleware(SecurityHeadersMiddleware)
+
+    api = APIRouter(prefix="/api/v1")
+    api.include_router(_system_router())
+    _include_module_routers(api)
+    app.include_router(api)
+
+    def _openapi() -> dict[str, Any]:
+        if app.openapi_schema:
+            return app.openapi_schema
+        schema = get_openapi(title=app.title, version=app.version, routes=app.routes)
+        prefix = "/api/v1"
+        schema["servers"] = [{"url": prefix}]
+        # The API is mounted under one fixed prefix on a single app (no root_path split),
+        # so FastAPI's default openapi() bakes that prefix into every path. Strip it back
+        # out here and record it as `servers` instead, so the document - and the client
+        # generated from it - describe paths relative to the API root the client already
+        # configures as its baseUrl.
+        schema["paths"] = {
+            (p[len(prefix) :] if p.startswith(prefix + "/") else p): v
+            for p, v in schema["paths"].items()
+        }
+        app.openapi_schema = schema
+        return schema
+
+    app.openapi = _openapi  # type: ignore[method-assign]
+    return app
+
+
+def _include_module_routers(api: APIRouter) -> None:
+    """Each module appends itself here as it is implemented (Tasks 5-10)."""
+    from finpanel.core.audit_router import router as audit_router
+    from finpanel.modules.auth.router import router as auth_router
+    from finpanel.modules.categories.router import router as categories_router
+    from finpanel.modules.household.router import router as household_router
+    from finpanel.modules.jobs.router import router as jobs_router
+    from finpanel.modules.settings.router import router as settings_router
+
+    api.include_router(auth_router)
+    api.include_router(household_router)
+    api.include_router(categories_router)
+    api.include_router(settings_router)
+    api.include_router(audit_router)
+    api.include_router(jobs_router)

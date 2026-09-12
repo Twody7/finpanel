@@ -1,0 +1,68 @@
+import { setupServer } from "msw/node";
+import { http, HttpResponse } from "msw";
+
+export const problem = (status: number, type: string, detail = "") =>
+  HttpResponse.json(
+    {
+      type: `https://finpanel.dev/problems/${type}`,
+      title: type,
+      status,
+      detail,
+    },
+    { status },
+  );
+
+export const handlers = [
+  http.get("/api/v1/setup/status", () =>
+    HttpResponse.json({
+      needs_bootstrap: false,
+      setup_completed: true,
+      bootstrap_token_required: true,
+    }),
+  ),
+  http.get("/api/v1/auth/session", () => problem(401, "unauthorized")),
+  // Harmless default so tabs that unconditionally read the settings schema (e.g. the
+  // SecurityTab timeouts card) don't hit an unhandled request in tests focused elsewhere;
+  // tests that care about specific settings override this with server.use().
+  http.get("/api/v1/settings/schema", () => HttpResponse.json([])),
+  // Anything that formats a date reads the household's locale (useLocale); this keeps tests
+  // focused elsewhere from hitting an unhandled request.
+  http.get("/api/v1/household", () =>
+    HttpResponse.json({
+      id: "h",
+      name: "My household",
+      base_currency: "EUR",
+      locale: "en-GB",
+      number_format: "auto",
+      setup_completed: true,
+      setup_progress: {},
+    }),
+  ),
+  // Ditto for the Enable Banking public key: no key stored by default.
+  http.get("/api/v1/settings/enable-banking/certificate", () =>
+    problem(404, "not_found"),
+  ),
+  // Operator-provided key by default: nothing to reveal in the wizard's Encryption step.
+  http.get("/api/v1/setup/encryption-key", () =>
+    HttpResponse.json({ source: "env", acknowledged: false, key: null }),
+  ),
+  http.post("/api/v1/setup/encryption-key/ack", () =>
+    HttpResponse.json({ source: "env", acknowledged: true, key: null }),
+  ),
+  // The wizard saves its progress after every step; tests that inspect it override this.
+  http.put("/api/v1/setup/progress", async ({ request }) =>
+    HttpResponse.json({
+      id: "h",
+      name: "My household",
+      base_currency: "EUR",
+      locale: "en-GB",
+      number_format: "auto",
+      setup_completed: false,
+      setup_progress: ((await request.json()) as { steps: unknown }).steps,
+    }),
+  ),
+  // No connection tests registered by default; tests that care override this.
+  http.get("/api/v1/settings/probes", () => HttpResponse.json({ groups: [] })),
+];
+export const server = setupServer(...handlers);
+export { http, HttpResponse };

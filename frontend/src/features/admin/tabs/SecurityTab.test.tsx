@@ -1,0 +1,180 @@
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { SecurityTab } from "./SecurityTab";
+import { TestProviders } from "@/test/providers";
+import { server, http, HttpResponse } from "@/test/server";
+
+const idleMinutesSetting = {
+  key: "security.session_idle_minutes",
+  type: "integer",
+  is_secret: false,
+  group: "security",
+  label_key: "settings.security.idle",
+  is_set: true,
+  hint: null,
+  value: 30,
+};
+
+test("lists sessions, revokes one, enrols TOTP and shows recovery codes", async () => {
+  let sessions = [
+    {
+      id: "a",
+      created_at: "2026-09-01T10:00:00Z",
+      last_seen_at: "2026-09-07T10:00:00Z",
+      user_agent: "Firefox",
+      ip: "10.0.0.1",
+      current: true,
+    },
+    {
+      id: "b",
+      created_at: "2026-09-02T10:00:00Z",
+      last_seen_at: "2026-09-06T10:00:00Z",
+      user_agent: "Safari",
+      ip: "10.0.0.2",
+      current: false,
+    },
+  ];
+  server.use(
+    http.get("/api/v1/auth/session", () =>
+      HttpResponse.json({
+        user: {
+          id: "1",
+          username: "dave",
+          totp_enabled: false,
+          setup_completed: true,
+        },
+        csrf_token: "t",
+      }),
+    ),
+    http.get("/api/v1/auth/sessions", () => HttpResponse.json(sessions)),
+    http.delete("/api/v1/auth/sessions/:id", ({ params }) => {
+      sessions = sessions.filter((s) => s.id !== params.id);
+      return new HttpResponse(null, { status: 204 });
+    }),
+    http.post("/api/v1/auth/totp/enroll", () =>
+      HttpResponse.json({
+        otpauth_uri:
+          "otpauth://totp/finpanel:a@b.c?secret=JBSWY3DPEHPK3PXP&issuer=finpanel",
+      }),
+    ),
+    http.post("/api/v1/auth/totp/confirm", () =>
+      HttpResponse.json({
+        recovery_codes: ["aaaa-bbbb-cccc", "dddd-eeee-ffff"],
+      }),
+    ),
+  );
+  render(
+    <TestProviders>
+      <SecurityTab />
+    </TestProviders>,
+  );
+  const user = userEvent.setup();
+  expect(await screen.findByText("Safari")).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: /revoke safari/i }));
+  // Signing a device out is confirmed first, and does not happen until it is.
+  expect(screen.getByText("Safari")).toBeInTheDocument();
+  await user.click(
+    within(screen.getByRole("dialog")).getByRole("button", {
+      name: /^revoke$/i,
+    }),
+  );
+  await vi.waitFor(() =>
+    expect(screen.queryByText("Safari")).not.toBeInTheDocument(),
+  );
+  await user.click(screen.getByRole("button", { name: /enable two-factor/i }));
+  expect(await screen.findByText(/JBSWY3DPEHPK3PXP/)).toBeInTheDocument();
+  // Scannable QR: at least 192px and a 4-module quiet zone (the dark modules start at 4,4
+  // in the viewBox rather than hugging the edge), otherwise phone cameras cannot lock on.
+  const qr = document.querySelector('svg[role="img"]');
+  expect(qr).not.toBeNull();
+  expect(Number(qr!.getAttribute("width"))).toBeGreaterThanOrEqual(192);
+  const modules = qr!.querySelector('path[fill="#000000"]');
+  expect(modules!.getAttribute("d")!.startsWith("M4 4")).toBe(true);
+  await user.type(screen.getByLabelText(/authentication code/i), "123456");
+  await user.click(screen.getByRole("button", { name: /confirm/i }));
+  expect(await screen.findByText("aaaa-bbbb-cccc")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /^done$/i })).toBeDisabled();
+  await user.click(
+    screen.getByRole("checkbox", { name: /saved these codes/i }),
+  );
+  expect(screen.getByRole("button", { name: /^done$/i })).toBeEnabled();
+});
+
+test("Sessions & retention card shows the idle minutes setting and saves an edit as a number", async () => {
+  let putBody: unknown = null;
+  server.use(
+    http.get("/api/v1/auth/session", () =>
+      HttpResponse.json({
+        user: {
+          id: "1",
+          username: "dave",
+          totp_enabled: false,
+          setup_completed: true,
+        },
+        csrf_token: "t",
+      }),
+    ),
+    http.get("/api/v1/auth/sessions", () => HttpResponse.json([])),
+    http.get("/api/v1/settings/schema", () =>
+      HttpResponse.json([idleMinutesSetting]),
+    ),
+    http.put("/api/v1/settings/:key", async ({ request }) => {
+      putBody = await request.json();
+      return HttpResponse.json({ ...idleMinutesSetting, value: 45 });
+    }),
+  );
+  render(
+    <TestProviders>
+      <SecurityTab />
+    </TestProviders>,
+  );
+  const user = userEvent.setup();
+  const card = within(
+    (
+      await screen.findByRole("heading", { name: /sessions & retention/i })
+    ).closest("div")!,
+  );
+  // The embedded settings form no longer emits a second "Security" heading or a card
+  // inside this card.
+  expect(card.queryByRole("heading", { name: /^security$/i })).toBeNull();
+  const input = await card.findByLabelText(/idle session timeout/i);
+  expect(input).toHaveValue(30);
+  // Nothing edited yet: Save must say so rather than silently doing nothing.
+  expect(card.getByRole("button", { name: /^save$/i })).toBeDisabled();
+  await user.clear(input);
+  await user.type(input, "45");
+  await user.click(card.getByRole("button", { name: /^save$/i }));
+  await vi.waitFor(() => expect(putBody).toEqual({ value: 45 }));
+  expect(await screen.findByText("Saved")).toBeInTheDocument();
+});
+
+test("change-password form reports the password rule when the field is left", async () => {
+  server.use(
+    http.get("/api/v1/auth/session", () =>
+      HttpResponse.json({
+        user: {
+          id: "1",
+          username: "dave",
+          totp_enabled: false,
+          setup_completed: true,
+        },
+        csrf_token: "t",
+      }),
+    ),
+    http.get("/api/v1/auth/sessions", () => HttpResponse.json([])),
+  );
+  render(
+    <TestProviders>
+      <SecurityTab />
+    </TestProviders>,
+  );
+  const user = userEvent.setup();
+  const next = await screen.findByLabelText(/^new password/i);
+  await user.type(next, "nouppercase-2026");
+  await user.tab();
+  const described = next.getAttribute("aria-describedby");
+  expect(described).not.toBeNull();
+  expect(document.getElementById(described!)).toHaveTextContent(
+    /uppercase letter/i,
+  );
+});

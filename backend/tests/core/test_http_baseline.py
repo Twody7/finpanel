@@ -1,0 +1,105 @@
+import httpx
+import pytest
+from fastapi import FastAPI
+
+from finpanel.core.config import reset_settings_cache
+from finpanel.main import create_app
+
+
+async def test_health_and_ready(client: httpx.AsyncClient) -> None:
+    assert (await client.get("/api/v1/health")).json() == {"status": "ok"}
+    r = await client.get("/api/v1/ready")
+    assert r.status_code == 200 and r.json()["database"] == "ok"
+
+
+async def test_security_headers_on_every_response(client: httpx.AsyncClient) -> None:
+    h = (await client.get("/api/v1/health")).headers
+    assert h["x-content-type-options"] == "nosniff"
+    assert h["referrer-policy"] == "no-referrer"
+    assert "frame-ancestors 'none'" in h["content-security-policy"]
+    assert h["strict-transport-security"].startswith("max-age=63072000")
+    assert "camera=()" in h["permissions-policy"]
+
+
+async def test_404_is_problem_details(client: httpx.AsyncClient) -> None:
+    r = await client.get("/api/v1/does-not-exist")
+    assert r.status_code == 404
+    assert r.headers["content-type"].startswith("application/problem+json")
+    body = r.json()
+    assert body["status"] == 404 and body["type"].endswith("/not-found")
+
+
+async def test_request_id_is_echoed(client: httpx.AsyncClient) -> None:
+    r = await client.get("/api/v1/health", headers={"X-Request-ID": "abc-123"})
+    assert r.headers["x-request-id"] == "abc-123"
+    r2 = await client.get("/api/v1/health")
+    assert len(r2.headers["x-request-id"]) >= 16
+
+
+async def test_openapi_hidden_in_production(client_prod: httpx.AsyncClient) -> None:
+    assert (await client_prod.get("/openapi.json")).status_code == 404
+
+
+async def test_openapi_paths_are_relative_to_the_api_prefix(client: httpx.AsyncClient) -> None:
+    schema = (await client.get("/openapi.json")).json()
+    assert schema["servers"] == [{"url": "/api/v1"}]
+    assert "/auth/login" in schema["paths"]
+    for path in schema["paths"]:
+        assert path.startswith("/")
+        assert not path.startswith("/api/")
+
+
+async def test_429_carries_security_headers_and_request_id(
+    monkeypatch: pytest.MonkeyPatch, pg_url: str
+) -> None:
+    monkeypatch.setenv("FINPANEL_RATE_LIMIT_AUTH_PER_MINUTE", "1")
+    reset_settings_cache()
+    application = create_app()
+    async with application.router.lifespan_context(application):
+        transport = httpx.ASGITransport(app=application)
+        async with httpx.AsyncClient(transport=transport, base_url="https://testserver") as c:
+            # 404s under /api/v1/auth/ still count toward the rate limit; no real auth
+            # route is needed to trip it.
+            await c.get("/api/v1/auth/anything")
+            r = await c.get("/api/v1/auth/anything")
+    assert r.status_code == 429
+    assert r.headers["x-content-type-options"] == "nosniff"
+    assert r.headers["referrer-policy"] == "no-referrer"
+    assert "frame-ancestors 'none'" in r.headers["content-security-policy"]
+    assert r.headers["strict-transport-security"].startswith("max-age=63072000")
+    assert "camera=()" in r.headers["permissions-policy"]
+    assert len(r.headers["x-request-id"]) >= 16
+
+
+async def test_500_carries_security_headers_and_hides_detail(
+    app: FastAPI, client: httpx.AsyncClient
+) -> None:
+    async def boom() -> None:
+        raise RuntimeError("secret-detail")
+
+    app.add_api_route("/api/v1/_boom", boom)
+
+    r = await client.get("/api/v1/_boom")
+    assert r.status_code == 500
+    assert r.headers["content-type"].startswith("application/problem+json")
+    assert r.headers["x-content-type-options"] == "nosniff"
+    assert r.headers["referrer-policy"] == "no-referrer"
+    assert "frame-ancestors 'none'" in r.headers["content-security-policy"]
+    assert r.headers["strict-transport-security"].startswith("max-age=63072000")
+    assert "camera=()" in r.headers["permissions-policy"]
+    assert len(r.headers["x-request-id"]) >= 16
+    assert "secret-detail" not in r.text
+
+
+async def test_422_carries_field_level_errors(client: httpx.AsyncClient) -> None:
+    r = await client.post("/api/v1/auth/login", json={"username": "ab", "password": ""})
+    assert r.status_code == 422
+    body = r.json()
+    assert body["type"].endswith("/validation-error")
+    fields = {e["field"]: e["message"] for e in body["errors"]}
+    assert set(fields) == {"username", "password"}
+    assert "3 characters" in fields["username"]
+    assert "1 character" in fields["password"]
+    # Human-readable summary without pydantic's "body." location prefix.
+    assert "body." not in body["detail"]
+    assert body["detail"].startswith("username: ")
