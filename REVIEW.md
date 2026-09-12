@@ -1,6 +1,6 @@
 # PR review policy
 
-Reviewers (human and Claude) check every PR against this list. A "no" on any item blocks merge.
+Reviewers check every PR against this list. A "no" on any item blocks merge.
 
 ## Security
 - No secret material in code, tests, fixtures, logs, OpenAPI examples or the frontend bundle.
