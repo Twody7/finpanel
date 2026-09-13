@@ -300,6 +300,8 @@
       "confirm": "Confirm",
       "recoveryIntro": "Save these recovery codes somewhere safe. Each one can be used once if you lose access to your authenticator app.",
       "copyCodes": "Copy codes",
+      "copied": "Codes copied",
+      "copyFailed": "Couldn't copy the codes. Select and copy them by hand.",
       "savedCodes": "I have saved these codes",
       "done": "Done",
       "disable": "Disable two-factor authentication",
