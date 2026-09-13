@@ -94,6 +94,14 @@ test("lists sessions, revokes one, enrols TOTP and shows recovery codes", async 
   await user.click(screen.getByRole("button", { name: /confirm/i }));
   expect(await screen.findByText("aaaa-bbbb-cccc")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: /^done$/i })).toBeDisabled();
+  // Copying gives visible feedback, and copies one code per line.
+  await user.click(screen.getByRole("button", { name: /copy codes/i }));
+  expect(await screen.findByText("Codes copied")).toBeInTheDocument();
+  expect(await navigator.clipboard.readText()).toBe(
+    "aaaa-bbbb-cccc\ndddd-eeee-ffff",
+  );
+  // Copying is not the same as having saved them: the confirmation stays a deliberate act.
+  expect(screen.getByRole("button", { name: /^done$/i })).toBeDisabled();
   await user.click(
     screen.getByRole("checkbox", { name: /saved these codes/i }),
   );

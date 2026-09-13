@@ -4,6 +4,7 @@ import { QRCodeSVG } from "qrcode.react";
 import { Button } from "@/shared/ui/Button";
 import { Input } from "@/shared/ui/Input";
 import { PasswordInput } from "@/shared/ui/PasswordInput";
+import { useToast } from "@/shared/ui/Toast";
 import { errorMessage } from "@/shared/api/errorMessage";
 import { useTotpConfirm, useTotpDisable, useTotpEnrol } from "./useSecurity";
 
@@ -17,6 +18,7 @@ type Props = { enabled: boolean };
  */
 export function TotpEnrolment({ enabled }: Props) {
   const { t } = useTranslation();
+  const toast = useToast();
   const enrol = useTotpEnrol();
   const confirm = useTotpConfirm();
   const disable = useTotpDisable();
@@ -70,8 +72,11 @@ export function TotpEnrolment({ enabled }: Props) {
   async function copyRecoveryCodes() {
     try {
       await navigator.clipboard.writeText((recoveryCodes ?? []).join("\n"));
+      // Same feedback as every other Copy button in the app.
+      toast.push({ kind: "success", message: t("security.totp.copied") });
     } catch {
-      /* clipboard unavailable; the codes remain visible to copy by hand */
+      // Clipboard unavailable (e.g. plain http): say so; the codes stay visible to copy by hand.
+      toast.push({ kind: "error", message: t("security.totp.copyFailed") });
     }
   }
 
