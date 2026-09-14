@@ -110,7 +110,9 @@ async def patch(
     user: User = Depends(current_user),
     db: AsyncSession = Depends(get_session),
 ) -> AccountOut:
-    await service.update_account(db, user.id, account_id, **body.model_dump(exclude_none=True))
+    await service.update_account(
+        db, user.id, account_id, user.household_id, **body.model_dump(exclude_none=True)
+    )
     await db.commit()
     return await _one(db, user.household_id, account_id)
 
@@ -124,7 +126,7 @@ async def set_balance(
     user: User = Depends(current_user),
     db: AsyncSession = Depends(get_session),
 ) -> BalanceOut:
-    row = await service.set_manual_balance(db, user.id, account_id, body.amount)
+    row = await service.set_manual_balance(db, user.id, account_id, user.household_id, body.amount)
     await db.commit()
     out = _balance_out(row)
     assert out is not None
@@ -139,7 +141,7 @@ async def archive(
     user: User = Depends(current_user),
     db: AsyncSession = Depends(get_session),
 ) -> Response:
-    await service.archive_account(db, user.id, account_id)
+    await service.archive_account(db, user.id, account_id, user.household_id)
     await db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
@@ -152,6 +154,6 @@ async def restore(
     user: User = Depends(current_user),
     db: AsyncSession = Depends(get_session),
 ) -> AccountOut:
-    await service.restore_account(db, user.id, account_id)
+    await service.restore_account(db, user.id, account_id, user.household_id)
     await db.commit()
     return await _one(db, user.household_id, account_id)

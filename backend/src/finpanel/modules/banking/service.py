@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from finpanel.core import crypto
 from finpanel.core.audit import record as audit
-from finpanel.core.errors import Conflict, NotFound
+from finpanel.core.errors import BadRequest, Conflict, NotFound
 from finpanel.modules.banking.errors import provider_error_to_app_error
 from finpanel.modules.banking.models import (
     Account,
@@ -461,6 +461,11 @@ async def expire_due_connections(session: AsyncSession) -> int:
 
 
 MANUAL_KINDS = ("broker_cash", "exchange_cash", "cash", "other")
+# What `update_account`'s `**fields` is allowed to touch. Explicit rather than inferred from
+# `AccountPatch`: the function is safe today only because that schema happens not to expose
+# `kind`, `currency`, `connection_id` or `provider_uid` — this makes that a property of the
+# function itself, not an accident of its one call site.
+_PATCHABLE = frozenset({"display_name", "include_in_totals", "sync_interval_hours", "history_days"})
 
 
 @dataclass(frozen=True)
@@ -534,9 +539,17 @@ async def list_accounts(
     ]
 
 
-async def get_account(session: AsyncSession, account_id: uuid.UUID) -> Account:
+async def get_account(
+    session: AsyncSession, account_id: uuid.UUID, household_id: uuid.UUID
+) -> Account:
+    """Fetch an account, refusing one that belongs to another household.
+
+    Scoped rather than fetched by id alone: an account id is caller-supplied, and these
+    routes mutate financial records. The same NotFound is raised for "no such account" and
+    "not yours", so the endpoint cannot be used to probe which ids exist.
+    """
     account = await session.get(Account, account_id)
-    if account is None:
+    if account is None or account.household_id != household_id:
         raise NotFound("Account not found")
     return account
 
@@ -631,12 +644,18 @@ async def create_manual_account(
 
 
 async def update_account(
-    session: AsyncSession, actor_id: uuid.UUID, account_id: uuid.UUID, **fields: object
+    session: AsyncSession,
+    actor_id: uuid.UUID,
+    account_id: uuid.UUID,
+    household_id: uuid.UUID,
+    **fields: object,
 ) -> Account:
-    account = await get_account(session, account_id)
+    account = await get_account(session, account_id, household_id)
     for key, value in fields.items():
         if value is None:
             continue
+        if key not in _PATCHABLE:
+            raise BadRequest(f"Cannot patch field: {key}")
         setattr(account, key, value.strip() if isinstance(value, str) else value)
     await audit(
         session,
@@ -651,9 +670,13 @@ async def update_account(
 
 
 async def set_manual_balance(
-    session: AsyncSession, actor_id: uuid.UUID, account_id: uuid.UUID, amount: Decimal
+    session: AsyncSession,
+    actor_id: uuid.UUID,
+    account_id: uuid.UUID,
+    household_id: uuid.UUID,
+    amount: Decimal,
 ) -> AccountBalance:
-    account = await get_account(session, account_id)
+    account = await get_account(session, account_id, household_id)
     if account.kind != "manual":
         raise Conflict("Only a manual account's balance can be set by hand")
     row = await record_balance(
@@ -667,11 +690,17 @@ async def set_manual_balance(
     )
     if row is None:
         # Unchanged: report the snapshot that already stands rather than inventing one.
+        # Scoped to balance_type == "manual" for the same reason record_balance's own dedup
+        # check is: a manual account only ever carries manual snapshots today, but the
+        # fallback should not silently depend on that.
         row = (
             (
                 await session.execute(
                     select(AccountBalance)
-                    .where(AccountBalance.account_id == account.id)
+                    .where(
+                        AccountBalance.account_id == account.id,
+                        AccountBalance.balance_type == "manual",
+                    )
                     .order_by(AccountBalance.captured_at.desc())
                     .limit(1)
                 )
@@ -692,9 +721,9 @@ async def set_manual_balance(
 
 
 async def archive_account(
-    session: AsyncSession, actor_id: uuid.UUID, account_id: uuid.UUID
+    session: AsyncSession, actor_id: uuid.UUID, account_id: uuid.UUID, household_id: uuid.UUID
 ) -> None:
-    account = await get_account(session, account_id)
+    account = await get_account(session, account_id, household_id)
     account.archived_at = datetime.now(UTC)
     await audit(
         session,
@@ -708,9 +737,9 @@ async def archive_account(
 
 
 async def restore_account(
-    session: AsyncSession, actor_id: uuid.UUID, account_id: uuid.UUID
+    session: AsyncSession, actor_id: uuid.UUID, account_id: uuid.UUID, household_id: uuid.UUID
 ) -> Account:
-    account = await get_account(session, account_id)
+    account = await get_account(session, account_id, household_id)
     account.archived_at = None
     await audit(
         session,

@@ -69,8 +69,7 @@ ignore = ["S101"]  # asserts are fine in tests
 # FastAPI's `Depends(...)` default-argument pattern is the documented idiom, not a bug.
 "src/finpanel/main.py" = ["B008"]
 "src/finpanel/core/deps.py" = ["B008"]
-"src/finpanel/modules/*/router.py" = ["B008"]
-"src/finpanel/modules/*/accounts_router.py" = ["B008"]
+"src/finpanel/modules/*/*router.py" = ["B008"]
 "src/finpanel/modules/*/deps.py" = ["B008"]
 "src/finpanel/core/audit_router.py" = ["B008"]
 

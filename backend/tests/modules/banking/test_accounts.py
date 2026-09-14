@@ -1,14 +1,21 @@
+# The cross-household tests below declare `household` BEFORE `db` in every signature. Fixtures
+# tear down in reverse setup order, and the household fixture's TRUNCATE needs a lock that the
+# db fixture's open transaction holds — listing db first deadlocks the teardown.
 from __future__ import annotations
 
 import uuid
 from decimal import Decimal
 
 import httpx
+import pytest
 from fastapi import FastAPI
 from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
 
+from finpanel.core.errors import BadRequest, NotFound
 from finpanel.modules.banking import service
 from finpanel.modules.banking.models import Account, AccountBalance
+from finpanel.modules.household.models import Household
 
 
 async def _create_manual(client: httpx.AsyncClient, csrf: str, **over: object) -> dict:
@@ -134,3 +141,76 @@ async def test_an_unchanged_balance_does_not_grow_the_history(
         await s.commit()
         count = (await s.execute(select(func.count()).select_from(AccountBalance))).scalar_one()
     assert again is None and count == 1
+
+
+async def _seed_account(db: AsyncSession, household: Household) -> Account:
+    account = await service.create_manual_account(
+        db,
+        household_id=household.id,
+        actor_id=uuid.uuid4(),
+        display_name="Cash",
+        manual_kind="cash",
+        currency="USD",
+        amount=Decimal("10.00"),
+    )
+    await db.flush()
+    return account
+
+
+async def test_update_account_refuses_an_account_from_another_household(
+    household: Household, db: AsyncSession
+) -> None:
+    account = await _seed_account(db, household)
+    with pytest.raises(NotFound):
+        await service.update_account(
+            db, uuid.uuid4(), account.id, uuid.uuid4(), display_name="Nope"
+        )
+
+
+async def test_set_manual_balance_refuses_an_account_from_another_household(
+    household: Household, db: AsyncSession
+) -> None:
+    account = await _seed_account(db, household)
+    with pytest.raises(NotFound):
+        await service.set_manual_balance(
+            db, uuid.uuid4(), account.id, uuid.uuid4(), Decimal("99.00")
+        )
+
+
+async def test_archive_account_refuses_an_account_from_another_household(
+    household: Household, db: AsyncSession
+) -> None:
+    account = await _seed_account(db, household)
+    with pytest.raises(NotFound):
+        await service.archive_account(db, uuid.uuid4(), account.id, uuid.uuid4())
+
+
+async def test_restore_account_refuses_an_account_from_another_household(
+    household: Household, db: AsyncSession
+) -> None:
+    account = await _seed_account(db, household)
+    with pytest.raises(NotFound):
+        await service.restore_account(db, uuid.uuid4(), account.id, uuid.uuid4())
+
+
+async def test_a_rejected_cross_household_archive_does_not_persist(
+    household: Household, db: AsyncSession
+) -> None:
+    """The property that actually failed: a rejected write must not land in the database.
+
+    Reload straight from Postgres rather than trusting the Python object — the bug this
+    guards against committed the mutation before the ownership check ever ran.
+    """
+    account = await _seed_account(db, household)
+    with pytest.raises(NotFound):
+        await service.archive_account(db, uuid.uuid4(), account.id, uuid.uuid4())
+    await db.refresh(account)
+    assert account.archived_at is None
+
+
+async def test_update_account_rejects_an_unexpected_field(
+    household: Household, db: AsyncSession
+) -> None:
+    account = await _seed_account(db, household)
+    with pytest.raises(BadRequest):
+        await service.update_account(db, uuid.uuid4(), account.id, household.id, kind="bank")
