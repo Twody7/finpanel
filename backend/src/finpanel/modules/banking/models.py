@@ -89,8 +89,10 @@ class Account(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
-# Partial, so any number of manual accounts (no connection, no provider uid) coexist while a
-# bank account can appear only once per connection.
+# Unique per connection, and partial only to keep the index small: manual accounts have
+# both columns null and are excluded entirely. The partial predicate is NOT what allows
+# many manual accounts to coexist — Postgres already permits unlimited duplicate rows in a
+# composite unique index whenever either column is NULL.
 Index(
     "account_connection_provider_uid_uq",
     Account.connection_id,

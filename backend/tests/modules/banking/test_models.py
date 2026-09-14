@@ -66,11 +66,10 @@ async def test_one_account_per_provider_uid_within_a_connection(
         await _account(household, db, connection_id=conn.id, provider_uid="uid-1")
 
 
-async def test_manual_accounts_do_not_collide_on_a_null_provider_uid(
-    household: Household, db: AsyncSession
-) -> None:
-    # The uniqueness index is partial, so any number of manual accounts (no connection, no
-    # provider uid) can coexist.
+async def test_many_manual_accounts_can_coexist(household: Household, db: AsyncSession) -> None:
+    # Manual accounts have no connection and no provider uid. Postgres's composite-unique
+    # null semantics are what let any number of them exist; the index's partial predicate
+    # only keeps the index small. This test guards the behaviour, not the predicate.
     await _account(household, db, kind="manual", manual_kind="cash", display_name="Wallet")
     await _account(household, db, kind="manual", manual_kind="cash", display_name="Petty cash")
     await db.flush()
