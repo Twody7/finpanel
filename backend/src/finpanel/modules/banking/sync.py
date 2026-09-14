@@ -154,6 +154,16 @@ async def sync_account(
         # Anything else - a dedupe-constraint race, a dropped connection, a bug - must stay
         # scoped to this account too. The scheduler's sweep has no try/except of its own, so an
         # error escaping here would abort every account still waiting behind this one.
+        #
+        # Unlike a Provider* error, a database-level failure (an IntegrityError from the
+        # dedupe unique constraint, an OperationalError from a dropped connection) leaves the
+        # session's transaction aborted: every later statement on it fails until it is rolled
+        # back. Roll back *before* recording the failure, or the attempt to record it fails
+        # too and this arm - the one meant to guarantee isolation - is exactly what takes the
+        # whole sweep down. This also discards any balances or transactions this run wrote
+        # before the error, which is correct: a sync that didn't finish shouldn't leave partial
+        # writes committed, and the window is re-read on the next run regardless.
+        await session.rollback()
         return await _record_failure(session, account, result, "error", exc)
     account.last_synced_at = moment
     account.last_sync_status = "ok"
@@ -173,6 +183,12 @@ async def _record_failure(
 
     Staleness is what the UI reports and what the household reasons about; moving the
     timestamp on a failed run would claim the numbers are current when they are not.
+
+    Setting attributes on `account` here works even when the caller just rolled the session
+    back (which expires every object on it, `account` included): a plain assignment never
+    triggers a reload, only a *read* of an expired attribute would. The log line below reads
+    `result.account_id` rather than `account.id` for exactly that reason - `account.id` could
+    be expired too, and reading it outside of an awaited call would raise, not reload.
     """
     account.last_sync_status = status
     account.last_sync_error = str(exc)
@@ -180,7 +196,7 @@ async def _record_failure(
     # Identifiers only. No provider payload, no account number, no session id.
     log.warning(
         "account sync failed",
-        extra={"account_id": str(account.id), "sync_status": status},
+        extra={"account_id": result.account_id, "sync_status": status},
     )
     await session.flush()
     return result

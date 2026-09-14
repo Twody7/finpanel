@@ -303,9 +303,18 @@ async def test_a_non_provider_error_still_stays_scoped_to_the_account(
     A dedupe-constraint race or any other unexpected error must land the same `error` status
     and leave `last_synced_at` untouched, exactly like a provider failure - the scheduler's
     sweep has no try/except of its own to catch what escapes here.
+
+    This particular error is a plain Python one, raised before any statement reaches the
+    database, so the session's transaction stays healthy throughout - it does not exercise the
+    rollback-before-recording path a real database error needs (see
+    `test_a_database_error_rolls_back_before_recording_the_failure` for that).
     """
     account = await _bank_account(household, db, last_synced_at=NOW - timedelta(days=1))
     was_synced_at = account.last_synced_at
+    # Committed so the account is unaffected by anything sync_account's error handling does to
+    # the session's transaction, matching how a real sweep always hands in an already-persisted
+    # account rather than one created in the same breath.
+    await db.commit()
 
     async def _boom(*args: object, **kwargs: object) -> None:
         raise RuntimeError("boom")
@@ -315,6 +324,65 @@ async def test_a_non_provider_error_still_stays_scoped_to_the_account(
     assert result.status == "error"
     assert account.last_sync_status == "error"
     assert account.last_synced_at == was_synced_at
+
+
+async def test_a_database_error_rolls_back_before_recording_the_failure(
+    household: Household,
+    db: AsyncSession,
+    provider: FakeBankProvider,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A genuine database-level error - unlike a plain Python one - leaves the session's
+    transaction aborted. The broad `except Exception` arm must roll back before it can even
+    write the failure status, or recording the failure fails too and the session is left
+    unusable for every account still waiting behind this one in a real sweep.
+    """
+    account = await _bank_account(household, db, last_synced_at=NOW - timedelta(days=1))
+    was_synced_at = account.last_synced_at
+    account_id = account.id
+    # Committed so the account row survives the rollback this test provokes inside
+    # sync_account: only the work that specific call attempts should be undone.
+    await db.commit()
+
+    tx = make_transaction("-9.99", provider_transaction_id="dup-key")
+    colliding_key = sync.dedupe_key(account.id, tx, NOW.date())
+    # A row already occupies that key, as if another run - or a genuine race - got there
+    # first, and is itself committed so it also survives the rollback.
+    db.add(
+        BankTransaction(
+            household_id=account.household_id,
+            account_id=account.id,
+            dedupe_key=colliding_key,
+            amount=Decimal("-9.99"),
+            currency="EUR",
+            status="booked",
+            effective_date=NOW.date(),
+            raw={},
+            last_seen_at=NOW,
+        )
+    )
+    await db.commit()
+
+    async def _miss(*args: object, **kwargs: object) -> BankTransaction | None:
+        # Simulate the lookup racing and missing the row above, so this run's own insert
+        # collides for real at the database - a genuine IntegrityError, not a mocked one.
+        return None
+
+    monkeypatch.setattr(sync, "_find_by_key", _miss)
+    provider.pages = [ProviderTransactionPage((tx,), None)]
+
+    result = await sync.sync_account(db, provider, account, now=NOW)
+    assert result.status == "error"
+
+    # Re-read from the database, not the in-memory object: this must have actually been
+    # persisted, not just set on a Python object whose transaction then got discarded.
+    reloaded = (await db.execute(select(Account).where(Account.id == account_id))).scalar_one()
+    assert reloaded.last_sync_status == "error"
+    assert reloaded.last_synced_at == was_synced_at
+
+    # The session must still be usable for the next account in a real sweep - this is the
+    # assertion that would have caught the missing rollback.
+    assert (await db.execute(select(func.count()).select_from(Account))).scalar_one() >= 1
 
 
 async def test_paging_stops_at_the_page_cap_and_logs_a_warning(
