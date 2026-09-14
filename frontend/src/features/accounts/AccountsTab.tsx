@@ -3,10 +3,12 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@/shared/ui/Button";
 import { EmptyState } from "@/shared/ui/EmptyState";
 import { useNavigateFn } from "@/app/navigate";
+import { AccountsList } from "./AccountsList";
 import {
   useAccounts,
   useConnections,
   useEnableBankingConfigured,
+  type Account,
 } from "./useAccounts";
 
 export function AccountsTab() {
@@ -16,6 +18,8 @@ export function AccountsTab() {
   // their setters are wired, to the buttons below.
   const [, setConnectOpen] = useState(false);
   const [, setManualOpen] = useState(false);
+  // The per-account dialog Task 16 adds reads `managing`; only the setter is wired for now.
+  const [, setManaging] = useState<Account | null>(null);
   const { configured, isPending: configPending } = useEnableBankingConfigured();
   const accounts = useAccounts();
   const connections = useConnections();
@@ -23,6 +27,8 @@ export function AccountsTab() {
   const loading = configPending || accounts.isPending || connections.isPending;
   const hasAnything =
     (accounts.data?.length ?? 0) > 0 || (connections.data?.length ?? 0) > 0;
+  // Task 17 supplies the real value, read off the ?connected= redirect param.
+  const highlight = null;
 
   return (
     <div className="flex flex-col gap-4">
@@ -75,6 +81,15 @@ export function AccountsTab() {
               </Button>
             </div>
           }
+        />
+      )}
+
+      {!loading && hasAnything && (
+        <AccountsList
+          onManage={setManaging}
+          onAddManual={() => setManualOpen(true)}
+          onConnect={() => setConnectOpen(true)}
+          highlightConnectionId={highlight}
         />
       )}
     </div>

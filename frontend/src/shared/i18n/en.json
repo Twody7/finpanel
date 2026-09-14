@@ -158,6 +158,49 @@
     "title": "Accounts",
     "connect": "Connect a bank",
     "addManual": "Add manually",
+    "manage": "Manage",
+    "manageNamed": "Settings for {{name}}",
+    "syncNow": "Sync now",
+    "syncNamed": "Sync {{name}} now",
+    "includeNamed": "Include {{name}} in totals",
+    "restore": "Restore",
+    "restoreNamed": "Restore {{name}}",
+    "archivedCount_one": "{{count}} archived account",
+    "archivedCount_other": "{{count}} archived accounts",
+    "archivedHint": "Archived accounts keep their history and their name. Restore one instead of connecting or adding it again.",
+    "columns": {
+      "account": "Account",
+      "balance": "Balance",
+      "status": "Status",
+      "totals": "In totals"
+    },
+    "sync": {
+      "ok": "Synced {{relative}}",
+      "rateLimited": "Rate-limited",
+      "rateLimitedHint": "The bank is rate-limiting this connection. Retrying now would only make it worse.",
+      "failed": "Failed",
+      "staleSince": "Stale since {{relative}}",
+      "details": "Details",
+      "paused": "Paused",
+      "waiting": "Waiting for first sync",
+      "waitingStatus": "No sync yet",
+      "manual": "Manual · updated {{relative}}",
+      "manualNoBalance": "Manual"
+    },
+    "connection": {
+      "expires": "Valid until {{date}}",
+      "expiresSoon": "{{bank}}'s access expires in {{days}} days. Reconnect to keep it going.",
+      "expired": "{{bank}}'s access expired on {{date}}. Reconnect to resume syncing.",
+      "disconnected": "Disconnected",
+      "reconnect": "Reconnect",
+      "syncAll": "Sync all",
+      "remove": "Remove",
+      "removeTitle": "Remove {{bank}}?",
+      "removeWarning": "Your accounts and their history stay, but they stop updating. You can connect again later."
+    },
+    "manual": {
+      "title": "Manual accounts"
+    },
     "empty": {
       "notConfigured": {
         "title": "Connect your bank accounts",
@@ -167,7 +210,8 @@
       "none": {
         "title": "No accounts yet",
         "body": "Connect a bank to sync balances and transactions automatically, or add an account you'll update by hand."
-      }
+      },
+      "noAccountsShared": "{{bank}} didn't share any accounts. Reconnect to choose which ones."
     }
   },
   "settings": {
