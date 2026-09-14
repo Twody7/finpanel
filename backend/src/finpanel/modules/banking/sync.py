@@ -1,8 +1,9 @@
 """Syncing one account: balances, then a window of transactions, then reconciliation.
 
-Every failure here is scoped to one account. A run walks many accounts across several banks,
-and one bank being down, rate limiting us or having had its consent revoked must not stop the
-others from updating.
+Every failure here is scoped to one account, not just the provider's own error types. A run
+walks many accounts across several banks, and one bank being down, rate limiting us, having had
+its consent revoked, or hitting an unexpected error of any other kind (a dedupe-constraint race,
+a dropped connection) must not stop the others from updating.
 """
 
 from __future__ import annotations
@@ -85,17 +86,14 @@ def sync_window(account: Account, *, today: date) -> tuple[date, date]:
     return max(earliest, since), today
 
 
-def dedupe_key(account_id: uuid.UUID, tx: ProviderTransaction, effective: date) -> str:
-    """A stable identity for one entry on one account.
+def content_digest(account_id: uuid.UUID, tx: ProviderTransaction, effective: date) -> str:
+    """A digest over the fields that actually distinguish one entry on one account.
 
-    The bank's own identifier when there is one, then its entry reference, and only then a
-    digest of the fields that actually distinguish entries. The digest is prefixed so a
-    computed key can never collide with a provider-supplied one.
+    Computed independently of `dedupe_key`'s preference order so a row that was first stored
+    under this digest (because the bank supplied neither identifier yet) can still be found
+    once the bank starts sending one - that lookup is what lets the row be promoted instead of
+    duplicated. Prefixed so it can never collide with a provider-supplied identifier.
     """
-    if tx.provider_transaction_id:
-        return tx.provider_transaction_id
-    if tx.entry_reference:
-        return tx.entry_reference
     digest = hashlib.sha256(
         "|".join(
             [
@@ -108,6 +106,20 @@ def dedupe_key(account_id: uuid.UUID, tx: ProviderTransaction, effective: date) 
         ).encode()
     ).hexdigest()
     return f"sha256:{digest}"
+
+
+def dedupe_key(account_id: uuid.UUID, tx: ProviderTransaction, effective: date) -> str:
+    """A stable identity for one entry on one account.
+
+    The bank's own identifier when there is one, then its entry reference, and only then a
+    digest of the fields that actually distinguish entries. The digest is prefixed so a
+    computed key can never collide with a provider-supplied one.
+    """
+    if tx.provider_transaction_id:
+        return tx.provider_transaction_id
+    if tx.entry_reference:
+        return tx.entry_reference
+    return content_digest(account_id, tx, effective)
 
 
 async def sync_account(
@@ -137,6 +149,11 @@ async def sync_account(
         # operator at the Integrations card rather than offering a pointless Reconnect.
         return await _record_failure(session, account, result, "credentials", exc)
     except ProviderError as exc:
+        return await _record_failure(session, account, result, "error", exc)
+    except Exception as exc:
+        # Anything else - a dedupe-constraint race, a dropped connection, a bug - must stay
+        # scoped to this account too. The scheduler's sweep has no try/except of its own, so an
+        # error escaping here would abort every account still waiting behind this one.
         return await _record_failure(session, account, result, "error", exc)
     account.last_synced_at = moment
     account.last_sync_status = "ok"
@@ -215,18 +232,19 @@ async def _sync_transactions(
             # and effective_date is NOT NULL. The run date is the only honest fallback.
             effective = tx.effective_date or run_at.date()
             key = dedupe_key(account.id, tx, effective)
-            existing = (
-                (
-                    await session.execute(
-                        select(BankTransaction).where(
-                            BankTransaction.account_id == account.id,
-                            BankTransaction.dedupe_key == key,
-                        )
-                    )
-                )
-                .scalars()
-                .first()
-            )
+            existing = await _find_by_key(session, account.id, key)
+            if existing is None and (tx.provider_transaction_id or tx.entry_reference):
+                # The bank supplied an id or reference this time; the same entry may already be
+                # stored under its content digest from a run where it supplied neither. Falling
+                # back to that lookup is what stops a promoted key from creating a permanent
+                # duplicate of a row that was already there.
+                digest_key = content_digest(account.id, tx, effective)
+                existing = await _find_by_key(session, account.id, digest_key)
+                if existing is not None:
+                    # A bank that starts supplying an identifier for an entry it previously
+                    # sent without one must not create a second row: promote the stored row to
+                    # the stronger key so later runs match on it directly.
+                    existing.dedupe_key = key
             if existing is None:
                 session.add(_new_row(account, tx, key, effective, run_at))
                 created += 1
@@ -243,6 +261,23 @@ async def _sync_transactions(
             extra={"account_id": str(account.id), "max_pages": MAX_PAGES},
         )
     return created, updated
+
+
+async def _find_by_key(
+    session: AsyncSession, account_id: uuid.UUID, key: str
+) -> BankTransaction | None:
+    return (
+        (
+            await session.execute(
+                select(BankTransaction).where(
+                    BankTransaction.account_id == account_id,
+                    BankTransaction.dedupe_key == key,
+                )
+            )
+        )
+        .scalars()
+        .first()
+    )
 
 
 def _new_row(
@@ -282,7 +317,10 @@ def _refresh_row(
     A pending entry can book under the same key, and amounts and dates can be corrected;
     the row's id never changes, so anything a later sub-project attaches to it survives.
     """
+    row.provider_transaction_id = tx.provider_transaction_id
+    row.entry_reference = tx.entry_reference
     row.amount = tx.amount
+    row.currency = tx.currency or row.currency
     row.status = "booked" if tx.booked else "pending"
     row.booking_date = tx.booking_date
     row.value_date = tx.value_date

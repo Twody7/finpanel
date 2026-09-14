@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import uuid
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
@@ -136,6 +137,55 @@ async def test_running_the_same_sync_twice_is_idempotent(
     assert balances == 1
 
 
+async def test_a_promoted_provider_id_reuses_the_row_instead_of_duplicating_it(
+    household: Household, db: AsyncSession, provider: FakeBankProvider
+) -> None:
+    """A booked entry with neither identifier is stored under its content digest. The same
+    entry returning with a real `provider_transaction_id` must reuse that row, not double it."""
+    account = await _bank_account(household, db)
+    provider.pages = [ProviderTransactionPage((make_transaction("-25.00"),), None)]
+    first = await sync.sync_account(db, provider, account, now=NOW)
+    assert first.created == 1
+    row = (await db.execute(select(BankTransaction))).scalar_one()
+    original_id = row.id
+    assert row.dedupe_key.startswith("sha256:")
+
+    # Unchanged in every way that matters to the digest; only the identifier is new.
+    provider.pages = [
+        ProviderTransactionPage(
+            (make_transaction("-25.00", provider_transaction_id="tx-500"),), None
+        )
+    ]
+    second = await sync.sync_account(db, provider, account, now=NOW + timedelta(hours=7))
+    assert second.created == 0 and second.updated == 1
+    rows = (await db.execute(select(BankTransaction))).scalars().all()
+    assert len(rows) == 1
+    assert rows[0].id == original_id
+    assert rows[0].dedupe_key == "tx-500"
+
+
+async def test_a_promoted_entry_reference_reuses_the_row_instead_of_duplicating_it(
+    household: Household, db: AsyncSession, provider: FakeBankProvider
+) -> None:
+    account = await _bank_account(household, db)
+    provider.pages = [ProviderTransactionPage((make_transaction("-8.50"),), None)]
+    first = await sync.sync_account(db, provider, account, now=NOW)
+    assert first.created == 1
+    row = (await db.execute(select(BankTransaction))).scalar_one()
+    original_id = row.id
+    assert row.dedupe_key.startswith("sha256:")
+
+    provider.pages = [
+        ProviderTransactionPage((make_transaction("-8.50", entry_reference="ref-500"),), None)
+    ]
+    second = await sync.sync_account(db, provider, account, now=NOW + timedelta(hours=7))
+    assert second.created == 0 and second.updated == 1
+    rows = (await db.execute(select(BankTransaction))).scalars().all()
+    assert len(rows) == 1
+    assert rows[0].id == original_id
+    assert rows[0].dedupe_key == "ref-500"
+
+
 async def test_a_pending_entry_that_books_leaves_exactly_one_transaction(
     household: Household, db: AsyncSession, provider: FakeBankProvider
 ) -> None:
@@ -158,9 +208,14 @@ async def test_a_pending_entry_that_books_leaves_exactly_one_transaction(
     assert first.created == 1
     pending = (await db.execute(select(BankTransaction))).scalar_one()
     assert pending.status == "pending" and pending.effective_date == date(2026, 9, 13)
+    pending_id = pending.id
 
     # Next run: it has booked, with a real identifier and a booking date, and the pending
-    # entry is simply no longer returned.
+    # entry is simply no longer returned. Its content (amount, currency, remittance and now-
+    # matching effective date) is identical to the pending row's, so the digest-promotion path
+    # (Important 1) finds and reuses that row directly instead of creating a second one for the
+    # sweep to clean up afterwards: `created`/`removed` are both 0 here, not 1, and the row's
+    # identity carries through rather than being replaced.
     provider.pages = [
         ProviderTransactionPage(
             (
@@ -176,9 +231,11 @@ async def test_a_pending_entry_that_books_leaves_exactly_one_transaction(
     ]
     later = NOW + timedelta(hours=7)
     second = await sync.sync_account(db, provider, account, now=later)
-    assert second.created == 1 and second.removed == 1
+    assert second.created == 0 and second.updated == 1 and second.removed == 0
     rows = (await db.execute(select(BankTransaction))).scalars().all()
     assert len(rows) == 1 and rows[0].status == "booked"
+    assert rows[0].id == pending_id
+    assert rows[0].dedupe_key == "tx-99"
 
 
 async def test_the_sweep_never_deletes_booked_rows(
@@ -235,6 +292,53 @@ async def test_each_failure_class_lands_its_documented_status(
     assert account.last_synced_at == was_synced_at
 
 
+async def test_a_non_provider_error_still_stays_scoped_to_the_account(
+    household: Household,
+    db: AsyncSession,
+    provider: FakeBankProvider,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`sync_account` promises total per-account isolation, not just for `ProviderError`.
+
+    A dedupe-constraint race or any other unexpected error must land the same `error` status
+    and leave `last_synced_at` untouched, exactly like a provider failure - the scheduler's
+    sweep has no try/except of its own to catch what escapes here.
+    """
+    account = await _bank_account(household, db, last_synced_at=NOW - timedelta(days=1))
+    was_synced_at = account.last_synced_at
+
+    async def _boom(*args: object, **kwargs: object) -> None:
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(sync.service, "record_balance", _boom)
+    result = await sync.sync_account(db, provider, account, now=NOW)
+    assert result.status == "error"
+    assert account.last_sync_status == "error"
+    assert account.last_synced_at == was_synced_at
+
+
+async def test_paging_stops_at_the_page_cap_and_logs_a_warning(
+    household: Household,
+    db: AsyncSession,
+    provider: FakeBankProvider,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    account = await _bank_account(household, db)
+    # Every page keeps handing back a continuation key, including the last one fetched, so
+    # only the cap - not an empty continuation - can be what stops this loop.
+    provider.pages = [
+        ProviderTransactionPage(
+            (make_transaction("-1.00", provider_transaction_id=f"tx-{i}"),), str(i + 1)
+        )
+        for i in range(sync.MAX_PAGES)
+    ]
+    with caplog.at_level(logging.WARNING, logger="finpanel.banking"):
+        result = await sync.sync_account(db, provider, account, now=NOW)
+    assert result.created == sync.MAX_PAGES
+    assert len(provider.transaction_calls) == sync.MAX_PAGES
+    assert any("page cap" in record.message for record in caplog.records)
+
+
 async def test_an_expired_consent_also_flips_the_connection(
     household: Household, db: AsyncSession, provider: FakeBankProvider
 ) -> None:
@@ -289,7 +393,11 @@ async def test_a_bank_that_sends_no_dates_still_gets_a_sortable_row(
             (make_transaction("-3.00", booking_date=None, provider_transaction_id="tx-x"),), None
         )
     ]
-    await sync.sync_account(db, provider, account, now=NOW)
+    # Deliberately not today's real date: `NOW` alone cannot distinguish the run-date fallback
+    # from a bug that reaches for `date.today()` instead of the injected `now`, because `NOW`
+    # happens to fall on today. A run date far from today pins it for real.
+    run_at = datetime(2020, 5, 5, 9, 0, tzinfo=UTC)
+    await sync.sync_account(db, provider, account, now=run_at)
     row = (await db.execute(select(BankTransaction))).scalar_one()
     # effective_date is NOT NULL; the run date is the only honest fallback.
-    assert row.effective_date == NOW.date()
+    assert row.effective_date == run_at.date()
