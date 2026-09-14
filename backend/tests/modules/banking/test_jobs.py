@@ -1,16 +1,52 @@
 from __future__ import annotations
 
+import uuid
+from datetime import UTC, datetime
+
 import httpx
+import pytest
 from fastapi import FastAPI
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from finpanel.modules.banking import jobs
+from finpanel.modules.banking.models import Account, BankConnection, BankTransaction
+from finpanel.modules.household.models import Household
 from finpanel.modules.jobs.models import JobRun
 from finpanel.worker.runner import JobContext
+from tests.modules.banking.conftest import FakeBankProvider
 
 
 def _ctx(app: FastAPI) -> JobContext:
     return JobContext(app.state.session_factory, app.state.settings, app.state.data_keys)
+
+
+async def _due_bank_account(app: FastAPI, household: Household, name: str) -> Account:
+    """A bank account behind a live connection, never synced, so a sweep would touch it."""
+    async with app.state.session_factory() as s:
+        connection = BankConnection(
+            household_id=household.id,
+            aspsp_name="Mock ASPSP",
+            aspsp_country="PT",
+            session_id_encrypted=b"x",
+            status="active",
+            authorized_at=datetime.now(UTC),
+            psu_type="personal",
+        )
+        s.add(connection)
+        await s.flush()
+        account = Account(
+            household_id=household.id,
+            kind="bank",
+            connection_id=connection.id,
+            provider_uid=f"uid-{name}",
+            identification_hash=f"hash-{name}",
+            display_name=name,
+            currency="EUR",
+        )
+        s.add(account)
+        await s.commit()
+        await s.refresh(account)
+        return account
 
 
 async def test_the_job_is_registered_and_listed(banking_client: httpx.AsyncClient) -> None:
@@ -54,13 +90,63 @@ async def test_sync_now_enqueues_a_run_naming_just_that_account(
 
 async def test_a_targeted_run_for_an_unknown_account_does_nothing(app: FastAPI) -> None:
     # A targeted run whose account does not exist must do nothing and say so, rather than
-    # quietly falling back to sweeping every account in the household.
+    # quietly falling back to sweeping every account in the household. The target is now
+    # resolved before any provider is built, so this exercises the guard itself rather than
+    # short-circuiting on "not configured" the way it used to.
     result = await jobs.sync_accounts(
         _ctx(app), {"account_id": "00000000-0000-0000-0000-000000000000"}
     )
+    assert result["status"] == "ok"
     assert result["synced"] == 0
 
 
 async def test_a_malformed_account_id_is_not_a_crash(app: FastAPI) -> None:
     result = await jobs.sync_accounts(_ctx(app), {"account_id": "not-a-uuid"})
+    assert result["status"] == "ok"
     assert result["synced"] == 0
+
+
+async def test_an_unknown_target_never_sweeps_other_due_accounts(
+    app: FastAPI,
+    household: Household,
+    monkeypatch: pytest.MonkeyPatch,
+    provider: FakeBankProvider,
+) -> None:
+    """The test that actually discriminates "did nothing" from "swept everything".
+
+    Two genuinely due bank accounts exist, and the provider is configured (so a sweep would
+    not be masked by "not configured"). A run targeted at an id that does not exist must
+    still touch neither of them.
+    """
+    one = await _due_bank_account(app, household, "one")
+    two = await _due_bank_account(app, household, "two")
+
+    # `jobs.py` imports its own reference to `build_provider`; `banking_client`'s monkeypatch
+    # of `finpanel.modules.banking.router.build_provider` does not reach it.
+    async def _fake_build_provider(*_args: object, **_kwargs: object) -> FakeBankProvider:
+        return provider
+
+    monkeypatch.setattr("finpanel.modules.banking.jobs.build_provider", _fake_build_provider)
+
+    result = await jobs.sync_accounts(_ctx(app), {"account_id": str(uuid.uuid4())})
+    assert result["synced"] == 0
+
+    async with app.state.session_factory() as s:
+        refreshed_one = await s.get(Account, one.id)
+        refreshed_two = await s.get(Account, two.id)
+        assert refreshed_one is not None and refreshed_one.last_synced_at is None
+        assert refreshed_two is not None and refreshed_two.last_synced_at is None
+        tx_count = (await s.execute(select(func.count()).select_from(BankTransaction))).scalar_one()
+        assert tx_count == 0
+
+
+async def test_sync_now_for_an_unknown_account_is_a_404_and_queues_nothing(
+    banking_client: httpx.AsyncClient, csrf_token: str, app: FastAPI
+) -> None:
+    r = await banking_client.post(
+        f"/api/v1/accounts/{uuid.uuid4()}/sync", headers={"X-CSRF-Token": csrf_token}
+    )
+    assert r.status_code == 404
+    async with app.state.session_factory() as s:
+        count = (await s.execute(select(func.count()).select_from(JobRun))).scalar_one()
+    assert count == 0

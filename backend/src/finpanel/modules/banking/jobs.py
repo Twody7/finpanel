@@ -30,6 +30,31 @@ async def sync_accounts(ctx: JobContext, payload: dict[str, Any]) -> dict[str, A
         await session.commit()
 
     async with ctx.session_factory() as session:
+        accounts: list[Account] | None = None
+        if targeted is not None:
+            # Resolve the target before anything provider-related: it is a pure database
+            # lookup, needs no HTTP client, and a malformed or unknown id must do nothing -
+            # never fall back to a full sweep of the household. The id was already
+            # validated by the route that enqueued this run, so a failure here can only be
+            # a stale or tampered payload.
+            try:
+                account_id = uuid.UUID(str(targeted))
+            except ValueError:
+                account = None
+            else:
+                account = await session.get(Account, account_id)
+            if account is None or account.kind != "bank" or account.archived_at is not None:
+                return {
+                    "status": "ok",
+                    "expired": expired,
+                    "synced": 0,
+                    "created": 0,
+                    "updated": 0,
+                    "removed": 0,
+                    "failures": [],
+                }
+            accounts = [account]
+
         settings_service = SettingsService(session, ctx.data_keys)
         try:
             # No PSU headers: nobody is present. That is correct for an account information
@@ -38,6 +63,8 @@ async def sync_accounts(ctx: JobContext, payload: dict[str, Any]) -> dict[str, A
         except AppError as exc:
             # Not a failure of this run so much as of the setup. Say so plainly in the run's
             # metadata rather than raising and marking the job failed every hour for ever.
+            # Still reached on the untargeted sweep path even after the reordering above, so
+            # an unconfigured instance keeps reporting this instead of a misleading "ok".
             log.info("banking sync skipped: not configured")
             return {
                 "status": "not_configured",
@@ -47,24 +74,7 @@ async def sync_accounts(ctx: JobContext, payload: dict[str, Any]) -> dict[str, A
             }
 
         try:
-            if targeted is not None:
-                # The id was already validated by the route that enqueued this run; a
-                # malformed or unknown id here must do nothing, never fall back to a full
-                # sweep of the household.
-                try:
-                    account_id = uuid.UUID(str(targeted))
-                except ValueError:
-                    account = None
-                else:
-                    account = await session.get(Account, account_id)
-                accounts = (
-                    [account]
-                    if account is not None
-                    and account.kind == "bank"
-                    and account.archived_at is None
-                    else []
-                )
-            else:
+            if accounts is None:
                 accounts = await sync.due_accounts(session)
 
             results = []
