@@ -14,9 +14,12 @@ from finpanel.worker.runner import JobContext, build_scheduler
 
 
 async def main() -> None:
+    from finpanel.modules.banking import jobs as banking_jobs
+
     settings = get_settings()
     configure_logging(settings.log_level)
     maintenance.register()
+    banking_jobs.register()
     engine = make_engine(settings.database_url.get_secret_value())
     data_keys = DataKeyProvider(master_key.resolve(settings, create=True).key)
     ctx = JobContext(make_session_factory(engine), settings, data_keys)

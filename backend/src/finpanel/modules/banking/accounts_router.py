@@ -10,6 +10,7 @@ from finpanel.core.deps import current_user, require_csrf
 from finpanel.core.errors import NotFound
 from finpanel.modules.auth.models import User
 from finpanel.modules.banking import service
+from finpanel.modules.banking.jobs import JOB_NAME
 from finpanel.modules.banking.models import AccountBalance
 from finpanel.modules.banking.schemas import (
     AccountOut,
@@ -18,6 +19,8 @@ from finpanel.modules.banking.schemas import (
     BalanceOut,
     ManualAccountIn,
 )
+from finpanel.modules.jobs import service as jobs_service
+from finpanel.modules.jobs.schemas import JobRunOut
 
 router = APIRouter(prefix="/accounts", tags=["accounts"])
 
@@ -157,3 +160,36 @@ async def restore(
     await service.restore_account(db, user.id, account_id, user.household_id)
     await db.commit()
     return await _one(db, user.household_id, account_id)
+
+
+@router.post(
+    "/{account_id}/sync",
+    response_model=JobRunOut,
+    status_code=status.HTTP_202_ACCEPTED,
+    dependencies=[Depends(require_csrf)],
+)
+async def sync_now(
+    account_id: uuid.UUID,
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_session),
+) -> JobRunOut:
+    """Queue a sync for one account.
+
+    Enqueueing rather than syncing inline keeps a slow bank off the request path, and reuses
+    the job machinery the Jobs tab already renders. The worker picks queued runs up within
+    ten seconds.
+    """
+    await service.get_account(db, account_id, user.household_id)
+    run = await jobs_service.enqueue(db, JOB_NAME, {"account_id": str(account_id)})
+    await db.commit()
+    return JobRunOut(
+        id=run.id,
+        job_name=run.job_name,
+        status=run.status,
+        created_at=run.created_at,
+        started_at=run.started_at,
+        finished_at=run.finished_at,
+        error=run.error,
+        metadata=run.metadata_,
+        payload=run.payload,
+    )

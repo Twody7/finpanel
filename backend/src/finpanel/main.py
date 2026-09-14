@@ -24,6 +24,7 @@ from finpanel.core.security import (
     by_client_ip,
     client_ip,
 )
+from finpanel.modules.banking import jobs as banking_jobs
 from finpanel.modules.banking.service import CALLBACK_RATE_PER_MINUTE
 from finpanel.modules.settings.descriptors import register_all
 from finpanel.modules.settings.service import DataKeyProvider
@@ -33,9 +34,10 @@ from finpanel.worker import maintenance
 # duplicate key, so only populate the registry the first time this module is imported.
 if not settings_registry.all():
     register_all(settings_registry)
-# maintenance.register() is itself idempotent, so the API and the worker entrypoint can
-# both call it without risk of a duplicate-job-name error.
+# register() is itself idempotent, so the API and the worker entrypoint can both call it
+# without risk of a duplicate-job-name error.
 maintenance.register()
+banking_jobs.register()
 
 
 @asynccontextmanager
