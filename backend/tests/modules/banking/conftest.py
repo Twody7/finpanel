@@ -1,10 +1,14 @@
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
 from datetime import date
 from decimal import Decimal
 
+import httpx
 import pytest
+from fastapi import FastAPI
 
+from finpanel.modules.banking.deps import get_provider
 from finpanel.modules.banking.provider import (
     AuthorizationRequest,
     AuthorizationStart,
@@ -129,3 +133,22 @@ class FakeBankProvider:
 @pytest.fixture
 def provider() -> FakeBankProvider:
     return FakeBankProvider()
+
+
+@pytest.fixture
+async def banking_client(
+    app: FastAPI, logged_in: httpx.AsyncClient, provider: FakeBankProvider
+) -> AsyncIterator[httpx.AsyncClient]:
+    """A logged-in client whose banking routes talk to `FakeBankProvider`.
+
+    Overrides the provider dependency exactly the way the suite already overrides
+    `get_session`, so no test ever reaches the network.
+    """
+    app.dependency_overrides[get_provider] = lambda: provider
+    yield logged_in
+    app.dependency_overrides.pop(get_provider, None)
+
+
+@pytest.fixture
+async def csrf_token(logged_in: httpx.AsyncClient) -> str:
+    return str((await logged_in.get("/api/v1/auth/session")).json()["csrf_token"])

@@ -11,6 +11,7 @@ from finpanel.core.db import Base
 # Import every module's models so autogenerate sees them.
 import finpanel.core.audit  # noqa: F401
 import finpanel.modules.auth.models  # noqa: F401
+import finpanel.modules.banking.models  # noqa: F401
 import finpanel.modules.categories.models  # noqa: F401
 import finpanel.modules.household.models  # noqa: F401
 import finpanel.modules.jobs.models  # noqa: F401
