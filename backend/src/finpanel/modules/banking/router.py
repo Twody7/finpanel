@@ -178,6 +178,7 @@ async def reconnect(
         connection_id=connection_id,
         actor_id=user.id,
         public_url=settings.public_url,
+        household_id=user.household_id,
     )
     await db.commit()
     return AuthorizationStartOut(url=url)
@@ -196,7 +197,12 @@ async def remove_connection(
     keys: DataKeyProvider = Depends(data_keys),
 ) -> Response:
     await service.remove_connection(
-        db, provider, connection_id=connection_id, actor_id=user.id, keys=keys
+        db,
+        provider,
+        connection_id=connection_id,
+        actor_id=user.id,
+        keys=keys,
+        household_id=user.household_id,
     )
     await db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)

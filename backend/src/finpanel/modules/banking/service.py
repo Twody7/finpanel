@@ -346,9 +346,17 @@ async def list_connections(session: AsyncSession, household_id: uuid.UUID) -> li
     return [ConnectionRow(c, int(counts.get(c.id, 0))) for c in connections]
 
 
-async def _get_connection(session: AsyncSession, connection_id: uuid.UUID) -> BankConnection:
+async def _get_connection(
+    session: AsyncSession, connection_id: uuid.UUID, household_id: uuid.UUID
+) -> BankConnection:
+    """Fetch a connection, refusing one that belongs to another household.
+
+    Scoped rather than fetched by id alone: these routes act on bank credentials, and a
+    connection id is caller-supplied. The household is a singleton today, so this cannot
+    currently reject anything — it is here so the guarantee does not depend on that.
+    """
     connection = await session.get(BankConnection, connection_id)
-    if connection is None:
+    if connection is None or connection.household_id != household_id:
         raise NotFound("Connection not found")
     return connection
 
@@ -367,13 +375,14 @@ async def reconnect(
     connection_id: uuid.UUID,
     actor_id: uuid.UUID,
     public_url: str,
+    household_id: uuid.UUID,
 ) -> str:
     """Start a fresh authorisation for the bank an existing connection points at.
 
     The new consent's callback rebinds this connection's accounts by identification hash and
     then retires this connection, so nothing is re-imported.
     """
-    connection = await _get_connection(session, connection_id)
+    connection = await _get_connection(session, connection_id, household_id)
     return await start_authorization(
         session,
         provider,
@@ -394,6 +403,7 @@ async def remove_connection(
     connection_id: uuid.UUID,
     actor_id: uuid.UUID,
     keys: DataKeyProvider,
+    household_id: uuid.UUID,
 ) -> None:
     """Close the provider session and mark the connection revoked, keeping the accounts.
 
@@ -401,7 +411,7 @@ async def remove_connection(
     them unable to because the bank is down would be the worse outcome, and it is the local
     `revoked` status that stops the syncing either way. The failure is recorded on the row.
     """
-    connection = await _get_connection(session, connection_id)
+    connection = await _get_connection(session, connection_id, household_id)
     try:
         session_id = await decrypt_session_id(session, connection, keys)
         await provider.delete_session(session_id)

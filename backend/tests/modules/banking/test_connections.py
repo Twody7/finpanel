@@ -5,9 +5,11 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 import httpx
+import pytest
 from fastapi import FastAPI
 from sqlalchemy import select
 
+from finpanel.core.errors import NotFound
 from finpanel.modules.banking import service
 from finpanel.modules.banking.models import Account, BankConnection, BankTransaction
 from finpanel.modules.banking.provider import (
@@ -135,6 +137,38 @@ async def test_removal_succeeds_even_when_the_provider_refuses(
     assert r.status_code == 204
     async with app.state.session_factory() as s:
         assert (await s.execute(select(BankConnection))).scalar_one().status == "revoked"
+
+
+async def test_reconnect_refuses_a_connection_from_another_household(
+    app: FastAPI, banking_client: httpx.AsyncClient, csrf_token: str, provider: FakeBankProvider
+) -> None:
+    connection_id = await _connect(app, banking_client, csrf_token)
+    async with app.state.session_factory() as s:
+        with pytest.raises(NotFound):
+            await service.reconnect(
+                s,
+                provider,
+                connection_id=uuid.UUID(connection_id),
+                actor_id=uuid.uuid4(),
+                public_url="http://x",
+                household_id=uuid.uuid4(),
+            )
+
+
+async def test_remove_connection_refuses_a_connection_from_another_household(
+    app: FastAPI, banking_client: httpx.AsyncClient, csrf_token: str, provider: FakeBankProvider
+) -> None:
+    connection_id = await _connect(app, banking_client, csrf_token)
+    async with app.state.session_factory() as s:
+        with pytest.raises(NotFound):
+            await service.remove_connection(
+                s,
+                provider,
+                connection_id=uuid.UUID(connection_id),
+                actor_id=uuid.uuid4(),
+                keys=app.state.data_keys,
+                household_id=uuid.uuid4(),
+            )
 
 
 async def test_expired_consents_are_flipped_by_the_sweep(
