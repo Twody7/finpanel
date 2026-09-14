@@ -42,6 +42,10 @@ class Conflict(AppError):
     status, type, title = 409, "conflict", "Conflict"
 
 
+class BadGateway(AppError):
+    status, type, title = 502, "bad-gateway", "Upstream service failed"
+
+
 class RateLimited(AppError):
     status, type, title = 429, "rate-limited", "Too many requests"
 
