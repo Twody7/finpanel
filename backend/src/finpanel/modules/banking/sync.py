@@ -1,0 +1,324 @@
+"""Syncing one account: balances, then a window of transactions, then reconciliation.
+
+Every failure here is scoped to one account. A run walks many accounts across several banks,
+and one bank being down, rate limiting us or having had its consent revoked must not stop the
+others from updating.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import logging
+import uuid
+from dataclasses import dataclass
+from datetime import UTC, date, datetime, timedelta
+from typing import Any, cast
+
+from sqlalchemy import CursorResult, delete, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from finpanel.modules.banking import service
+from finpanel.modules.banking.models import Account, BankConnection, BankTransaction
+from finpanel.modules.banking.provider import (
+    BankProvider,
+    ProviderAuthError,
+    ProviderConsentError,
+    ProviderError,
+    ProviderRateLimited,
+    ProviderTransaction,
+)
+
+log = logging.getLogger("finpanel.banking")
+
+# Late bookings and value-date corrections land days after the fact, so every run re-reads a
+# week behind the last successful one rather than trusting it to be final.
+OVERLAP_DAYS = 7
+# A stop so a provider that keeps handing back a continuation key cannot spin for ever.
+MAX_PAGES = 50
+
+
+@dataclass
+class SyncResult:
+    account_id: str
+    status: str
+    created: int = 0
+    updated: int = 0
+    removed: int = 0
+    balances: int = 0
+    error: str | None = None
+
+
+async def due_accounts(session: AsyncSession, *, now: datetime | None = None) -> list[Account]:
+    """Bank accounts whose own interval has elapsed, behind a live consent."""
+    moment = now or datetime.now(UTC)
+    rows = (
+        await session.execute(
+            select(Account)
+            .join(BankConnection, Account.connection_id == BankConnection.id)
+            .where(
+                Account.kind == "bank",
+                Account.archived_at.is_(None),
+                BankConnection.status == "active",
+            )
+            .order_by(Account.created_at)
+        )
+    ).scalars()
+    return [
+        account
+        for account in rows
+        if account.last_synced_at is None
+        or account.last_synced_at <= moment - timedelta(hours=account.sync_interval_hours)
+    ]
+
+
+def sync_window(account: Account, *, today: date) -> tuple[date, date]:
+    """The date range to ask the bank for.
+
+    The later of the configured history depth and a week behind the last successful sync: deep
+    enough to backfill on the first run, shallow enough afterwards that a routine poll is not
+    a full re-download, and overlapping enough to catch entries that book late.
+    """
+    earliest = today - timedelta(days=account.history_days)
+    if account.last_synced_at is None:
+        return earliest, today
+    since = account.last_synced_at.date() - timedelta(days=OVERLAP_DAYS)
+    return max(earliest, since), today
+
+
+def dedupe_key(account_id: uuid.UUID, tx: ProviderTransaction, effective: date) -> str:
+    """A stable identity for one entry on one account.
+
+    The bank's own identifier when there is one, then its entry reference, and only then a
+    digest of the fields that actually distinguish entries. The digest is prefixed so a
+    computed key can never collide with a provider-supplied one.
+    """
+    if tx.provider_transaction_id:
+        return tx.provider_transaction_id
+    if tx.entry_reference:
+        return tx.entry_reference
+    digest = hashlib.sha256(
+        "|".join(
+            [
+                str(account_id),
+                effective.isoformat(),
+                f"{tx.amount:f}",
+                tx.currency,
+                tx.remittance_information or "",
+            ]
+        ).encode()
+    ).hexdigest()
+    return f"sha256:{digest}"
+
+
+async def sync_account(
+    session: AsyncSession,
+    provider: BankProvider,
+    account: Account,
+    *,
+    now: datetime | None = None,
+) -> SyncResult:
+    moment = now or datetime.now(UTC)
+    result = SyncResult(account_id=str(account.id), status="ok")
+    try:
+        result.balances = await _sync_balances(session, provider, account)
+        date_from, date_to = sync_window(account, today=moment.date())
+        result.created, result.updated = await _sync_transactions(
+            session, provider, account, date_from, date_to, run_at=moment
+        )
+        result.removed = await _sweep_pending(session, account, date_from, date_to, run_at=moment)
+    except ProviderRateLimited as exc:
+        # No state change at all: the next cycle simply tries again.
+        return await _record_failure(session, account, result, "rate_limited", exc)
+    except ProviderConsentError as exc:
+        await _expire_connection(session, account)
+        return await _record_failure(session, account, result, "consent_expired", exc)
+    except ProviderAuthError as exc:
+        # This installation's own credentials, not this bank's consent. The UI points the
+        # operator at the Integrations card rather than offering a pointless Reconnect.
+        return await _record_failure(session, account, result, "credentials", exc)
+    except ProviderError as exc:
+        return await _record_failure(session, account, result, "error", exc)
+    account.last_synced_at = moment
+    account.last_sync_status = "ok"
+    account.last_sync_error = None
+    await session.flush()
+    return result
+
+
+async def _record_failure(
+    session: AsyncSession,
+    account: Account,
+    result: SyncResult,
+    status: str,
+    exc: Exception,
+) -> SyncResult:
+    """Record the failure on the account and leave `last_synced_at` where it was.
+
+    Staleness is what the UI reports and what the household reasons about; moving the
+    timestamp on a failed run would claim the numbers are current when they are not.
+    """
+    account.last_sync_status = status
+    account.last_sync_error = str(exc)
+    result.status, result.error = status, str(exc)
+    # Identifiers only. No provider payload, no account number, no session id.
+    log.warning(
+        "account sync failed",
+        extra={"account_id": str(account.id), "sync_status": status},
+    )
+    await session.flush()
+    return result
+
+
+async def _expire_connection(session: AsyncSession, account: Account) -> None:
+    if account.connection_id is None:
+        return
+    connection = await session.get(BankConnection, account.connection_id)
+    if connection is not None and connection.status == "active":
+        connection.status = "expired"
+    await session.flush()
+
+
+async def _sync_balances(session: AsyncSession, provider: BankProvider, account: Account) -> int:
+    written = 0
+    for balance in await provider.fetch_balances(account.provider_uid or ""):
+        row = await service.record_balance(
+            session,
+            account,
+            amount=balance.amount,
+            currency=balance.currency or account.currency,
+            balance_type=balance.balance_type or "unknown",
+            reference_date=balance.reference_date,
+            source="provider",
+        )
+        if row is not None:
+            written += 1
+    return written
+
+
+async def _sync_transactions(
+    session: AsyncSession,
+    provider: BankProvider,
+    account: Account,
+    date_from: date,
+    date_to: date,
+    *,
+    run_at: datetime,
+) -> tuple[int, int]:
+    created = updated = 0
+    continuation: str | None = None
+    for _ in range(MAX_PAGES):
+        page = await provider.fetch_transactions(
+            account.provider_uid or "", date_from, date_to, continuation
+        )
+        for tx in page.transactions:
+            # A bank that sends none of the three dates still has to land somewhere sortable,
+            # and effective_date is NOT NULL. The run date is the only honest fallback.
+            effective = tx.effective_date or run_at.date()
+            key = dedupe_key(account.id, tx, effective)
+            existing = (
+                (
+                    await session.execute(
+                        select(BankTransaction).where(
+                            BankTransaction.account_id == account.id,
+                            BankTransaction.dedupe_key == key,
+                        )
+                    )
+                )
+                .scalars()
+                .first()
+            )
+            if existing is None:
+                session.add(_new_row(account, tx, key, effective, run_at))
+                created += 1
+            else:
+                _refresh_row(existing, tx, effective, run_at)
+                updated += 1
+        await session.flush()
+        continuation = page.continuation_key
+        if not continuation:
+            break
+    else:
+        log.warning(
+            "transaction paging hit the page cap",
+            extra={"account_id": str(account.id), "max_pages": MAX_PAGES},
+        )
+    return created, updated
+
+
+def _new_row(
+    account: Account,
+    tx: ProviderTransaction,
+    key: str,
+    effective: date,
+    run_at: datetime,
+) -> BankTransaction:
+    return BankTransaction(
+        household_id=account.household_id,
+        account_id=account.id,
+        dedupe_key=key,
+        provider_transaction_id=tx.provider_transaction_id,
+        entry_reference=tx.entry_reference,
+        amount=tx.amount,
+        currency=tx.currency or account.currency,
+        status="booked" if tx.booked else "pending",
+        booking_date=tx.booking_date,
+        value_date=tx.value_date,
+        transaction_date=tx.transaction_date,
+        effective_date=effective,
+        counterparty_name=tx.counterparty_name,
+        remittance_information=tx.remittance_information,
+        merchant_category_code=tx.merchant_category_code,
+        bank_transaction_code=tx.bank_transaction_code,
+        raw=tx.raw,
+        last_seen_at=run_at,
+    )
+
+
+def _refresh_row(
+    row: BankTransaction, tx: ProviderTransaction, effective: date, run_at: datetime
+) -> None:
+    """Update the mutable fields of an entry we have already seen, keeping its identity.
+
+    A pending entry can book under the same key, and amounts and dates can be corrected;
+    the row's id never changes, so anything a later sub-project attaches to it survives.
+    """
+    row.amount = tx.amount
+    row.status = "booked" if tx.booked else "pending"
+    row.booking_date = tx.booking_date
+    row.value_date = tx.value_date
+    row.transaction_date = tx.transaction_date
+    row.effective_date = effective
+    row.counterparty_name = tx.counterparty_name
+    row.remittance_information = tx.remittance_information
+    row.merchant_category_code = tx.merchant_category_code
+    row.bank_transaction_code = tx.bank_transaction_code
+    row.raw = tx.raw
+    row.last_seen_at = run_at
+
+
+async def _sweep_pending(
+    session: AsyncSession,
+    account: Account,
+    date_from: date,
+    date_to: date,
+    *,
+    run_at: datetime,
+) -> int:
+    """Delete pending rows in the synced window that this run did not return.
+
+    Banks reissue pending entries with different references until they book, so the only
+    reliable signal that one is gone is that the run stopped returning it. Keying on
+    `last_seen_at` rather than on a date predicate alone is what stops pending rows that have
+    no booking date from accumulating for ever. Booked rows are never deleted by a sync.
+    """
+    result = await session.execute(
+        delete(BankTransaction).where(
+            BankTransaction.account_id == account.id,
+            BankTransaction.status == "pending",
+            BankTransaction.effective_date >= date_from,
+            BankTransaction.effective_date <= date_to,
+            BankTransaction.last_seen_at < run_at,
+        )
+    )
+    await session.flush()
+    return int(cast(CursorResult[Any], result).rowcount)
