@@ -592,6 +592,64 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/banking/banks": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Banks */
+    get: operations["banks_api_v1_banking_banks_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/banking/callback-url": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Callback Url
+     * @description The exact redirect URL this instance sends.
+     *
+     *     The settings card shows this rather than deriving one from the browser's origin: behind a
+     *     reverse proxy the two differ, and registering the wrong one makes every connection
+     *     attempt fail on a redirect mismatch with nothing on screen to explain it.
+     */
+    get: operations["callback_url_api_v1_banking_callback_url_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/banking/authorizations": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Start Authorization */
+    post: operations["start_authorization_api_v1_banking_authorizations_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -630,6 +688,41 @@ export interface components {
       /** Total */
       total: number;
     };
+    /** AuthorizationIn */
+    AuthorizationIn: {
+      /** Aspsp Name */
+      aspsp_name: string;
+      /** Aspsp Country */
+      aspsp_country: string;
+      /**
+       * Psu Type
+       * @default personal
+       * @enum {string}
+       */
+      psu_type: "personal" | "business";
+    };
+    /** AuthorizationStartOut */
+    AuthorizationStartOut: {
+      /** Url */
+      url: string;
+    };
+    /** BankOut */
+    BankOut: {
+      /** Name */
+      name: string;
+      /** Country */
+      country: string;
+      /** Bic */
+      bic: string | null;
+      /** Logo */
+      logo: string | null;
+      /** Psu Types */
+      psu_types: string[];
+      /** Beta */
+      beta: boolean;
+      /** Max Consent Days */
+      max_consent_days: number;
+    };
     /** BootstrapRequest */
     BootstrapRequest: {
       /** Username */
@@ -638,6 +731,11 @@ export interface components {
       password: string;
       /** Bootstrap Token */
       bootstrap_token?: string | null;
+    };
+    /** CallbackUrlOut */
+    CallbackUrlOut: {
+      /** Url */
+      url: string;
     };
     /** CategoryIn */
     CategoryIn: {
@@ -1964,6 +2062,90 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["JobRunOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  banks_api_v1_banking_banks_get: {
+    parameters: {
+      query: {
+        country: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BankOut"][];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  callback_url_api_v1_banking_callback_url_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CallbackUrlOut"];
+        };
+      };
+    };
+  };
+  start_authorization_api_v1_banking_authorizations_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AuthorizationIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AuthorizationStartOut"];
         };
       };
       /** @description Validation Error */

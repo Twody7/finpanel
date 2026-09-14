@@ -44,7 +44,7 @@ test("step 4 shows this install's concrete callback URL", async () => {
   renderCard();
   const user = userEvent.setup();
   await user.click(screen.getByText(/set up step by step/i));
-  const expected = `${window.location.origin}/api/v1/banking/callback`;
+  const expected = "https://finpanel.example/api/v1/banking/callback";
   expect(await screen.findByText(expected)).toBeInTheDocument();
 });
 

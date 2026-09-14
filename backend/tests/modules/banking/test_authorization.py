@@ -1,0 +1,109 @@
+from __future__ import annotations
+
+import hashlib
+
+import httpx
+import pytest
+from fastapi import FastAPI
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import async_sessionmaker
+
+from finpanel.modules.auth.models import User
+from finpanel.modules.banking.models import BankAuthorization
+from finpanel.modules.banking.provider import ProviderRateLimited, ProviderUnavailable
+from tests.modules.banking.conftest import FakeBankProvider
+
+
+async def test_banks_are_listed_for_a_country(banking_client: httpx.AsyncClient) -> None:
+    r = await banking_client.get("/api/v1/banking/banks", params={"country": "PT"})
+    assert r.status_code == 200
+    (bank,) = r.json()
+    assert bank["name"] == "Mock ASPSP" and bank["country"] == "PT"
+    # Days, not the seconds the provider reports.
+    assert bank["max_consent_days"] == 180
+
+
+async def test_the_callback_url_comes_from_the_configured_public_url(
+    banking_client: httpx.AsyncClient,
+) -> None:
+    # The conftest sets FINPANEL_PUBLIC_URL=http://testserver. The operator registers this
+    # exact string with Enable Banking, so it must not be derived from the request's host.
+    r = await banking_client.get("/api/v1/banking/callback-url")
+    assert r.json() == {"url": "http://testserver/api/v1/banking/callback"}
+
+
+async def test_starting_an_authorization_stores_only_a_hash_of_the_state(
+    app: FastAPI,
+    banking_client: httpx.AsyncClient,
+    csrf_token: str,
+    provider: FakeBankProvider,
+) -> None:
+    r = await banking_client.post(
+        "/api/v1/banking/authorizations",
+        headers={"X-CSRF-Token": csrf_token},
+        json={"aspsp_name": "Mock ASPSP", "aspsp_country": "PT", "psu_type": "personal"},
+    )
+    assert r.status_code == 201
+    url = r.json()["url"]
+    assert url.startswith("https://bank.example/auth?state=")
+    state = url.split("state=")[1]
+
+    (request,) = provider.started
+    assert request.state == state
+    assert request.redirect_url == "http://testserver/api/v1/banking/callback"
+
+    factory: async_sessionmaker = app.state.session_factory
+    async with factory() as s:
+        row = (await s.execute(select(BankAuthorization))).scalar_one()
+    # The raw token is never persisted, only its digest.
+    assert row.state_hash == hashlib.sha256(state.encode()).hexdigest()
+    assert state not in row.state_hash
+    assert row.consumed_at is None
+    # Always the bank's maximum consent validity (Mock ASPSP reports 180 days); there is no
+    # shorter option to choose, so this is the only value the row can hold.
+    assert (row.requested_valid_until - row.created_at).days == 180
+    assert (row.expires_at - row.created_at).total_seconds() == pytest.approx(600, abs=2)
+
+
+async def test_an_unknown_bank_is_a_404(banking_client: httpx.AsyncClient, csrf_token: str) -> None:
+    r = await banking_client.post(
+        "/api/v1/banking/authorizations",
+        headers={"X-CSRF-Token": csrf_token},
+        json={"aspsp_name": "Nope Bank", "aspsp_country": "PT", "psu_type": "personal"},
+    )
+    assert r.status_code == 404
+
+
+async def test_provider_failures_become_the_documented_statuses(
+    banking_client: httpx.AsyncClient, csrf_token: str, provider: FakeBankProvider
+) -> None:
+    provider.raise_on["list_banks"] = ProviderRateLimited(30)
+    r = await banking_client.get("/api/v1/banking/banks", params={"country": "PT"})
+    assert r.status_code == 429 and r.headers["Retry-After"] == "30"
+
+    provider.raise_on["list_banks"] = ProviderUnavailable("down")
+    r = await banking_client.get("/api/v1/banking/banks", params={"country": "PT"})
+    assert r.status_code == 502
+
+
+async def test_every_banking_route_needs_a_session_and_mutations_need_csrf(
+    client: httpx.AsyncClient, user: User
+) -> None:
+    # `banking_client` is not used here: it is built from `logged_in`, which logs `client`
+    # itself in as a side effect of fixture setup, so by the time the test body runs there is
+    # no way to observe `client` unauthenticated through it. A plain login on `client` keeps
+    # both halves of the name true in one test, in the order they actually happen.
+    r = await client.get("/api/v1/banking/banks", params={"country": "PT"})
+    assert r.status_code == 401
+
+    login = await client.post(
+        "/api/v1/auth/login", json={"username": user.username, "password": "Pa55word!x"}
+    )
+    assert login.status_code == 200
+
+    # Logged in now, but no CSRF header at all.
+    r = await client.post(
+        "/api/v1/banking/authorizations",
+        json={"aspsp_name": "Mock ASPSP", "aspsp_country": "PT", "psu_type": "personal"},
+    )
+    assert r.status_code == 403

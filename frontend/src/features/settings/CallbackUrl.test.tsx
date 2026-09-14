@@ -9,8 +9,8 @@ test("shows the callback URL for this install and copies it", async () => {
       <CallbackUrl />
     </TestProviders>,
   );
-  const expected = `${window.location.origin}/api/v1/banking/callback`;
-  expect(screen.getByText(expected)).toBeInTheDocument();
+  const expected = "https://finpanel.example/api/v1/banking/callback";
+  expect(await screen.findByText(expected)).toBeInTheDocument();
 
   const user = userEvent.setup();
   const writeText = vi.spyOn(navigator.clipboard, "writeText");

@@ -13,6 +13,7 @@ from fastapi import Depends, Request
 from finpanel.core.deps import settings_service
 from finpanel.core.security import client_ip
 from finpanel.modules.banking.enablebanking import EnableBankingProvider
+from finpanel.modules.banking.errors import provider_error_to_app_error
 from finpanel.modules.banking.provider import BankProvider, ProviderAuthError
 from finpanel.modules.settings.service import SettingsService
 
@@ -42,9 +43,7 @@ async def build_provider(
     app_id = await svc.get(APP_ID)
     private_key_pem = await svc.get(PRIVATE_KEY)
     if not app_id or not private_key_pem:
-        # Same class the adapter raises for rejected credentials: in both cases the operator
-        # fixes it on the Integrations card, and the caller maps it to one message.
-        raise ProviderAuthError("Enable Banking is not configured")
+        raise provider_error_to_app_error(ProviderAuthError("Enable Banking is not configured"))
     return EnableBankingProvider(str(app_id), str(private_key_pem), psu_headers=psu_headers)
 
 
