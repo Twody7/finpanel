@@ -1,4 +1,9 @@
-import { formatDate, formatDuration } from "./format";
+import {
+  formatDate,
+  formatDuration,
+  formatMoney,
+  formatRelative,
+} from "./format";
 
 test("dates follow the household's locale, not the browser's", () => {
   const iso = "2026-09-07T15:04:00Z";
@@ -14,4 +19,21 @@ test("durations read as seconds below a minute and m:ss above", () => {
   expect(formatDuration(900)).toBe("0.9s");
   expect(formatDuration(127_000)).toBe("2:07");
   expect(formatDuration(143_221)).toBe("2:23");
+});
+
+test("money is formatted from the server's decimal string without losing precision", () => {
+  // The API serves Numeric(18,4) as a string; routing it through parseFloat is how
+  // cents go missing, so Intl gets the string directly.
+  expect(formatMoney("1234.5600", "EUR", "en-GB")).toBe("€1,234.56");
+  expect(formatMoney("-12.3400", "EUR", "en-GB")).toBe("-€12.34");
+});
+
+test("relative times read the way a person would say them", () => {
+  const now = new Date("2026-09-14T12:00:00Z");
+  expect(formatRelative("2026-09-14T11:56:00Z", "en-GB", now)).toBe(
+    "4 minutes ago",
+  );
+  expect(formatRelative("2026-09-11T12:00:00Z", "en-GB", now)).toBe(
+    "3 days ago",
+  );
 });

@@ -32,16 +32,20 @@ export function Tabs({ tabs, value, onChange }: Props) {
     onChange(next);
     // Focus follows selection, or the next arrow press would land on a tab that is no
     // longer the current one (and which roving tabindex has just taken out of the order).
-    e.currentTarget
-      .querySelector<HTMLButtonElement>(`#${tabId(next)}`)
-      ?.focus();
+    const target = e.currentTarget.querySelector<HTMLButtonElement>(
+      `#${tabId(next)}`,
+    );
+    target?.focus();
+    // With seven tabs the strip overflows on a phone; roving tabindex would otherwise move
+    // focus to a tab that is off-screen with no way to scroll to it.
+    target?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }
 
   return (
     <div
       role="tablist"
       onKeyDown={onKeyDown}
-      className="flex gap-1 border-b border-text-muted/20"
+      className="flex gap-1 overflow-x-auto border-b border-text-muted/20"
     >
       {tabs.map((t) => {
         const selected = t.key === value;

@@ -17,3 +17,43 @@ export function formatDuration(ms: number): string {
   const whole = Math.round(seconds);
   return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
 }
+
+/**
+ * Money, from the string the API serves.
+ *
+ * `Numeric(18,4)` arrives as a decimal string; `Intl.NumberFormat.format` accepts strings
+ * directly, so it never goes through `parseFloat` and never loses a cent to binary floating
+ * point. The sign is kept explicit because colour alone must not be the signal for a
+ * negative balance.
+ */
+export const formatMoney = (
+  amount: string | number,
+  currency: string,
+  locale: string,
+) =>
+  new Intl.NumberFormat(locale, {
+    style: "currency",
+    currency,
+    signDisplay: "auto",
+  }).format(amount as never);
+
+const RELATIVE_UNITS: [Intl.RelativeTimeFormatUnit, number][] = [
+  ["year", 365 * 24 * 3600],
+  ["month", 30 * 24 * 3600],
+  ["day", 24 * 3600],
+  ["hour", 3600],
+  ["minute", 60],
+  ["second", 1],
+];
+
+/** "4 minutes ago", the register a person uses for "when did this last work". */
+export function formatRelative(iso: string, locale: string, now = new Date()) {
+  const seconds = (new Date(iso).getTime() - now.getTime()) / 1000;
+  const format = new Intl.RelativeTimeFormat(locale, { numeric: "auto" });
+  for (const [unit, size] of RELATIVE_UNITS) {
+    if (Math.abs(seconds) >= size || unit === "second") {
+      return format.format(Math.round(seconds / size), unit);
+    }
+  }
+  return format.format(0, "second");
+}
