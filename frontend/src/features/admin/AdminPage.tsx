@@ -8,9 +8,11 @@ import { IntegrationsTab } from "./tabs/IntegrationsTab";
 import { CategoriesTab } from "./tabs/CategoriesTab";
 import { JobsTab } from "./tabs/JobsTab";
 import { AuditTab } from "./tabs/AuditTab";
+import { AccountsTab } from "@/features/accounts/AccountsTab";
 
 const TAB_KEYS = [
   "general",
+  "accounts",
   "security",
   "integrations",
   "categories",
@@ -56,6 +58,7 @@ export function AdminPage() {
         className="outline-none"
       >
         {active === "general" && <GeneralTab />}
+        {active === "accounts" && <AccountsTab />}
         {active === "security" && <SecurityTab />}
         {active === "integrations" && <IntegrationsTab />}
         {active === "categories" && <CategoriesTab />}

@@ -154,6 +154,22 @@
     "restoreNamed": "Restore {{name}}",
     "archived": "Category archived"
   },
+  "accounts": {
+    "title": "Accounts",
+    "connect": "Connect a bank",
+    "addManual": "Add manually",
+    "empty": {
+      "notConfigured": {
+        "title": "Connect your bank accounts",
+        "body": "First, register your own Enable Banking application in Integrations. finpanel needs it to talk to your bank.",
+        "action": "Set up Enable Banking"
+      },
+      "none": {
+        "title": "No accounts yet",
+        "body": "Connect a bank to sync balances and transactions automatically, or add an account you'll update by hand."
+      }
+    }
+  },
   "settings": {
     "eb": {
       "app_id": "Application ID",
@@ -270,6 +286,7 @@
     "title": "Admin",
     "tabs": {
       "general": "General",
+      "accounts": "Accounts",
       "security": "Security",
       "integrations": "Integrations",
       "categories": "Categories",
