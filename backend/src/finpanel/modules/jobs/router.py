@@ -24,6 +24,7 @@ def _run(r: JobRun) -> JobRunOut:
         finished_at=r.finished_at,
         error=r.error,
         metadata=r.metadata_,
+        payload=r.payload,
     )
 
 

@@ -795,6 +795,10 @@ export interface components {
       metadata: {
         [key: string]: unknown;
       };
+      /** Payload */
+      payload: {
+        [key: string]: unknown;
+      };
     };
     /** KeypairOut */
     KeypairOut: {

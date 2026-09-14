@@ -59,7 +59,7 @@ class SettingsRegistry:
 
 settings_registry = SettingsRegistry()
 
-JobFunc = Callable[["JobContext"], Awaitable[dict[str, Any]]]
+JobFunc = Callable[["JobContext", dict[str, Any]], Awaitable[dict[str, Any]]]
 
 
 @dataclass(frozen=True)

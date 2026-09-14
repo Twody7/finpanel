@@ -12,7 +12,7 @@ from finpanel.modules.settings.service import SettingsService
 from finpanel.worker.runner import JobContext
 
 
-async def prune_sessions(ctx: JobContext) -> dict[str, Any]:
+async def prune_sessions(ctx: JobContext, _payload: dict[str, Any]) -> dict[str, Any]:
     now = datetime.now(UTC)
     async with ctx.session_factory() as s:
         r1 = await s.execute(
@@ -32,7 +32,7 @@ async def prune_sessions(ctx: JobContext) -> dict[str, Any]:
     }
 
 
-async def prune_audit_log(ctx: JobContext) -> dict[str, Any]:
+async def prune_audit_log(ctx: JobContext, _payload: dict[str, Any]) -> dict[str, Any]:
     async with ctx.session_factory() as s:
         days = int(await SettingsService(s, ctx.data_keys).get("security.audit_retention_days"))
         n = (await s.execute(text("select prune_audit_log(:d)"), {"d": days})).scalar_one()
@@ -40,7 +40,7 @@ async def prune_audit_log(ctx: JobContext) -> dict[str, Any]:
     return {"deleted": n, "retention_days": days}
 
 
-async def prune_job_runs(ctx: JobContext) -> dict[str, Any]:
+async def prune_job_runs(ctx: JobContext, _payload: dict[str, Any]) -> dict[str, Any]:
     cutoff = datetime.now(UTC) - timedelta(days=90)
     async with ctx.session_factory() as s:
         r = await s.execute(delete(JobRun).where(JobRun.created_at < cutoff))

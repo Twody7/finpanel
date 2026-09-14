@@ -16,6 +16,7 @@ class JobRunOut(BaseModel):
     finished_at: datetime | None
     error: str | None
     metadata: dict[str, Any]
+    payload: dict[str, Any]
 
 
 class JobOut(BaseModel):

@@ -37,9 +37,9 @@ async def run_job(
             run = await s.merge(run)
         run.status, run.started_at = "running", datetime.now(UTC)
         await s.commit()
-        run_id = run.id
+        run_id, payload = run.id, dict(run.payload)
     try:
-        result = await desc.func(ctx)
+        result = await desc.func(ctx, payload)
         status, error, meta = "success", None, result
     except Exception as exc:  # noqa: BLE001 - every failure must be recorded, never crash the worker
         tb = "".join(traceback.format_exception_only(type(exc), exc)).strip()

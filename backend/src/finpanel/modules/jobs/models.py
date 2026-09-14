@@ -20,3 +20,9 @@ class JobRun(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     metadata_: Mapped[dict[str, Any]] = mapped_column(
         "metadata", JSONB, nullable=False, default=dict
     )
+    # The job's INPUT, written once at enqueue time. Kept separate from `metadata`, which
+    # run_job overwrites with the job's RESULT, so a targeted run still says what it was for
+    # after it has finished.
+    payload: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default="{}"
+    )
