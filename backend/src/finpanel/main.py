@@ -151,6 +151,7 @@ def _include_module_routers(api: APIRouter) -> None:
     """Each module appends itself here as it is implemented (Tasks 5-10)."""
     from finpanel.core.audit_router import router as audit_router
     from finpanel.modules.auth.router import router as auth_router
+    from finpanel.modules.banking.accounts_router import router as accounts_router
     from finpanel.modules.banking.router import router as banking_router
     from finpanel.modules.categories.router import router as categories_router
     from finpanel.modules.household.router import router as household_router
@@ -164,3 +165,4 @@ def _include_module_routers(api: APIRouter) -> None:
     api.include_router(audit_router)
     api.include_router(jobs_router)
     api.include_router(banking_router)
+    api.include_router(accounts_router)

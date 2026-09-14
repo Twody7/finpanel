@@ -1,0 +1,157 @@
+from __future__ import annotations
+
+import uuid
+
+from fastapi import APIRouter, Depends, Response, status
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from finpanel.core.db import get_session
+from finpanel.core.deps import current_user, require_csrf
+from finpanel.core.errors import NotFound
+from finpanel.modules.auth.models import User
+from finpanel.modules.banking import service
+from finpanel.modules.banking.models import AccountBalance
+from finpanel.modules.banking.schemas import (
+    AccountOut,
+    AccountPatch,
+    BalanceIn,
+    BalanceOut,
+    ManualAccountIn,
+)
+
+router = APIRouter(prefix="/accounts", tags=["accounts"])
+
+
+def _balance_out(row: AccountBalance | None) -> BalanceOut | None:
+    if row is None:
+        return None
+    return BalanceOut(
+        amount=row.amount,
+        currency=row.currency,
+        balance_type=row.balance_type,
+        reference_date=row.reference_date,
+        source=row.source,
+        captured_at=row.captured_at,
+    )
+
+
+def _account_out(row: service.AccountRow) -> AccountOut:
+    a = row.account
+    return AccountOut(
+        id=a.id,
+        kind=a.kind,
+        connection_id=a.connection_id,
+        aspsp_name=row.connection.aspsp_name if row.connection else None,
+        display_name=a.display_name,
+        provider_name=a.provider_name,
+        product=a.product,
+        # Only the tail: enough to tell two "Current account" rows apart, and nothing more.
+        iban_tail=a.iban[-4:] if a.iban else None,
+        currency=a.currency,
+        manual_kind=a.manual_kind,
+        include_in_totals=a.include_in_totals,
+        sync_interval_hours=a.sync_interval_hours,
+        history_days=a.history_days,
+        last_synced_at=a.last_synced_at,
+        last_sync_status=a.last_sync_status,
+        last_sync_error=a.last_sync_error,
+        archived_at=a.archived_at,
+        transaction_count=row.transaction_count,
+        balance=_balance_out(row.balance),
+    )
+
+
+async def _one(db: AsyncSession, household_id: uuid.UUID, account_id: uuid.UUID) -> AccountOut:
+    """Re-read through the list projection so a mutation answers with the same shape a GET does."""
+    for row in await service.list_accounts(db, household_id, include_archived=True):
+        if row.account.id == account_id:
+            return _account_out(row)
+    raise NotFound("Account not found")
+
+
+@router.get("", response_model=list[AccountOut])
+async def list_(
+    include_archived: bool = False,
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_session),
+) -> list[AccountOut]:
+    rows = await service.list_accounts(db, user.household_id, include_archived=include_archived)
+    return [_account_out(r) for r in rows]
+
+
+@router.post(
+    "",
+    response_model=AccountOut,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_csrf)],
+)
+async def create(
+    body: ManualAccountIn,
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_session),
+) -> AccountOut:
+    account = await service.create_manual_account(
+        db,
+        household_id=user.household_id,
+        actor_id=user.id,
+        display_name=body.display_name,
+        manual_kind=body.manual_kind,
+        currency=body.currency,
+        amount=body.amount,
+    )
+    await db.commit()
+    return await _one(db, user.household_id, account.id)
+
+
+@router.patch("/{account_id}", response_model=AccountOut, dependencies=[Depends(require_csrf)])
+async def patch(
+    account_id: uuid.UUID,
+    body: AccountPatch,
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_session),
+) -> AccountOut:
+    await service.update_account(db, user.id, account_id, **body.model_dump(exclude_none=True))
+    await db.commit()
+    return await _one(db, user.household_id, account_id)
+
+
+@router.put(
+    "/{account_id}/balance", response_model=BalanceOut, dependencies=[Depends(require_csrf)]
+)
+async def set_balance(
+    account_id: uuid.UUID,
+    body: BalanceIn,
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_session),
+) -> BalanceOut:
+    row = await service.set_manual_balance(db, user.id, account_id, body.amount)
+    await db.commit()
+    out = _balance_out(row)
+    assert out is not None
+    return out
+
+
+@router.delete(
+    "/{account_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(require_csrf)]
+)
+async def archive(
+    account_id: uuid.UUID,
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_session),
+) -> Response:
+    await service.archive_account(db, user.id, account_id)
+    await db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post(
+    "/{account_id}/restore", response_model=AccountOut, dependencies=[Depends(require_csrf)]
+)
+async def restore(
+    account_id: uuid.UUID,
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_session),
+) -> AccountOut:
+    await service.restore_account(db, user.id, account_id)
+    await db.commit()
+    return await _one(db, user.household_id, account_id)

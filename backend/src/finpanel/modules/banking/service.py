@@ -6,7 +6,8 @@ import secrets
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
 from typing import Any, cast
 
 from sqlalchemy import CursorResult, func, select, update
@@ -14,9 +15,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from finpanel.core import crypto
 from finpanel.core.audit import record as audit
-from finpanel.core.errors import NotFound
+from finpanel.core.errors import Conflict, NotFound
 from finpanel.modules.banking.errors import provider_error_to_app_error
-from finpanel.modules.banking.models import Account, BankAuthorization, BankConnection
+from finpanel.modules.banking.models import (
+    Account,
+    AccountBalance,
+    BankAuthorization,
+    BankConnection,
+    BankTransaction,
+)
 from finpanel.modules.banking.provider import (
     AuthorizationRequest,
     BankProvider,
@@ -451,3 +458,267 @@ async def expire_due_connections(session: AsyncSession) -> int:
         connection.status = "expired"
     await session.flush()
     return len(due)
+
+
+MANUAL_KINDS = ("broker_cash", "exchange_cash", "cash", "other")
+
+
+@dataclass(frozen=True)
+class AccountRow:
+    account: Account
+    balance: AccountBalance | None
+    transaction_count: int
+    connection: BankConnection | None
+
+
+async def _latest_balances(
+    session: AsyncSession, account_ids: list[uuid.UUID]
+) -> dict[uuid.UUID, AccountBalance]:
+    """The newest snapshot per account.
+
+    DISTINCT ON is the one place PostgreSQL beats a portable query badly enough to be worth
+    it: the alternative is a correlated subquery per account or a window function over the
+    whole table, and this reads as what it is.
+    """
+    if not account_ids:
+        return {}
+    rows = (
+        await session.execute(
+            select(AccountBalance)
+            .where(AccountBalance.account_id.in_(account_ids))
+            .distinct(AccountBalance.account_id)
+            .order_by(AccountBalance.account_id, AccountBalance.captured_at.desc())
+        )
+    ).scalars()
+    return {row.account_id: row for row in rows}
+
+
+async def list_accounts(
+    session: AsyncSession, household_id: uuid.UUID, *, include_archived: bool = False
+) -> list[AccountRow]:
+    query = select(Account).where(Account.household_id == household_id)
+    if not include_archived:
+        query = query.where(Account.archived_at.is_(None))
+    accounts = list((await session.execute(query.order_by(Account.created_at))).scalars())
+    ids = [a.id for a in accounts]
+    balances = await _latest_balances(session, ids)
+    counts: dict[uuid.UUID, int] = {}
+    if ids:
+        count_rows = await session.execute(
+            select(BankTransaction.account_id, func.count())
+            .where(BankTransaction.account_id.in_(ids))
+            .group_by(BankTransaction.account_id)
+        )
+        counts = {account_id: count for account_id, count in count_rows.all()}
+    connection_ids = {a.connection_id for a in accounts if a.connection_id is not None}
+    connections = (
+        {
+            c.id: c
+            for c in (
+                await session.execute(
+                    select(BankConnection).where(BankConnection.id.in_(connection_ids))
+                )
+            ).scalars()
+        }
+        if connection_ids
+        else {}
+    )
+    return [
+        AccountRow(
+            account=a,
+            balance=balances.get(a.id),
+            transaction_count=int(counts.get(a.id, 0)),
+            connection=connections.get(a.connection_id) if a.connection_id else None,
+        )
+        for a in accounts
+    ]
+
+
+async def get_account(session: AsyncSession, account_id: uuid.UUID) -> Account:
+    account = await session.get(Account, account_id)
+    if account is None:
+        raise NotFound("Account not found")
+    return account
+
+
+async def record_balance(
+    session: AsyncSession,
+    account: Account,
+    *,
+    amount: Decimal,
+    currency: str,
+    balance_type: str,
+    reference_date: date | None,
+    source: str,
+) -> AccountBalance | None:
+    """Append a snapshot, unless the newest one of this type already says the same thing.
+
+    An account polled four times a day that has not moved must not add four rows a day; the
+    history is only interesting where it changes.
+    """
+    latest = (
+        (
+            await session.execute(
+                select(AccountBalance)
+                .where(
+                    AccountBalance.account_id == account.id,
+                    AccountBalance.balance_type == balance_type,
+                )
+                .order_by(AccountBalance.captured_at.desc())
+                .limit(1)
+            )
+        )
+        .scalars()
+        .first()
+    )
+    if latest is not None and latest.amount == amount and latest.reference_date == reference_date:
+        return None
+    row = AccountBalance(
+        account_id=account.id,
+        amount=amount,
+        currency=currency,
+        balance_type=balance_type,
+        reference_date=reference_date,
+        source=source,
+        captured_at=datetime.now(UTC),
+    )
+    session.add(row)
+    await session.flush()
+    # Reload so `amount` reflects the column's fixed scale (Numeric(18,4)), not whatever
+    # precision the caller happened to pass in — callers compare this value verbatim.
+    await session.refresh(row)
+    return row
+
+
+async def create_manual_account(
+    session: AsyncSession,
+    *,
+    household_id: uuid.UUID,
+    actor_id: uuid.UUID,
+    display_name: str,
+    manual_kind: str,
+    currency: str,
+    amount: Decimal,
+) -> Account:
+    account = Account(
+        household_id=household_id,
+        kind="manual",
+        display_name=display_name.strip(),
+        manual_kind=manual_kind,
+        currency=currency.upper(),
+    )
+    session.add(account)
+    await session.flush()
+    await record_balance(
+        session,
+        account,
+        amount=amount,
+        currency=currency.upper(),
+        balance_type="manual",
+        reference_date=None,
+        source="manual",
+    )
+    await audit(
+        session,
+        "account.created",
+        actor_user_id=actor_id,
+        target_type="account",
+        target_id=str(account.id),
+        metadata={"kind": "manual", "manual_kind": manual_kind},
+    )
+    await session.flush()
+    return account
+
+
+async def update_account(
+    session: AsyncSession, actor_id: uuid.UUID, account_id: uuid.UUID, **fields: object
+) -> Account:
+    account = await get_account(session, account_id)
+    for key, value in fields.items():
+        if value is None:
+            continue
+        setattr(account, key, value.strip() if isinstance(value, str) else value)
+    await audit(
+        session,
+        "account.updated",
+        actor_user_id=actor_id,
+        target_type="account",
+        target_id=str(account.id),
+        metadata={"fields": sorted(k for k, v in fields.items() if v is not None)},
+    )
+    await session.flush()
+    return account
+
+
+async def set_manual_balance(
+    session: AsyncSession, actor_id: uuid.UUID, account_id: uuid.UUID, amount: Decimal
+) -> AccountBalance:
+    account = await get_account(session, account_id)
+    if account.kind != "manual":
+        raise Conflict("Only a manual account's balance can be set by hand")
+    row = await record_balance(
+        session,
+        account,
+        amount=amount,
+        currency=account.currency,
+        balance_type="manual",
+        reference_date=None,
+        source="manual",
+    )
+    if row is None:
+        # Unchanged: report the snapshot that already stands rather than inventing one.
+        row = (
+            (
+                await session.execute(
+                    select(AccountBalance)
+                    .where(AccountBalance.account_id == account.id)
+                    .order_by(AccountBalance.captured_at.desc())
+                    .limit(1)
+                )
+            )
+            .scalars()
+            .one()
+        )
+    await audit(
+        session,
+        "account.balance_set",
+        actor_user_id=actor_id,
+        target_type="account",
+        target_id=str(account.id),
+        metadata={},
+    )
+    await session.flush()
+    return row
+
+
+async def archive_account(
+    session: AsyncSession, actor_id: uuid.UUID, account_id: uuid.UUID
+) -> None:
+    account = await get_account(session, account_id)
+    account.archived_at = datetime.now(UTC)
+    await audit(
+        session,
+        "account.archived",
+        actor_user_id=actor_id,
+        target_type="account",
+        target_id=str(account.id),
+        metadata={},
+    )
+    await session.flush()
+
+
+async def restore_account(
+    session: AsyncSession, actor_id: uuid.UUID, account_id: uuid.UUID
+) -> Account:
+    account = await get_account(session, account_id)
+    account.archived_at = None
+    await audit(
+        session,
+        "account.restored",
+        actor_user_id=actor_id,
+        target_type="account",
+        target_id=str(account.id),
+        metadata={},
+    )
+    await session.flush()
+    return account

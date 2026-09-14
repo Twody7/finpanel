@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
+from decimal import Decimal
 from typing import Literal
 
 from pydantic import BaseModel, Field
@@ -40,3 +41,52 @@ class ConnectionOut(BaseModel):
     authorized_at: datetime
     account_count: int
     last_error: str | None
+
+
+class BalanceOut(BaseModel):
+    amount: Decimal
+    currency: str
+    balance_type: str
+    reference_date: date | None
+    source: str
+    captured_at: datetime
+
+
+class AccountOut(BaseModel):
+    id: uuid.UUID
+    kind: str
+    connection_id: uuid.UUID | None
+    aspsp_name: str | None
+    display_name: str
+    provider_name: str | None
+    product: str | None
+    iban_tail: str | None
+    currency: str
+    manual_kind: str | None
+    include_in_totals: bool
+    sync_interval_hours: int
+    history_days: int
+    last_synced_at: datetime | None
+    last_sync_status: str | None
+    last_sync_error: str | None
+    archived_at: datetime | None
+    transaction_count: int
+    balance: BalanceOut | None
+
+
+class ManualAccountIn(BaseModel):
+    display_name: str = Field(min_length=1, max_length=120)
+    manual_kind: Literal["broker_cash", "exchange_cash", "cash", "other"]
+    currency: str = Field(min_length=3, max_length=3)
+    amount: Decimal
+
+
+class AccountPatch(BaseModel):
+    display_name: str | None = Field(default=None, min_length=1, max_length=120)
+    include_in_totals: bool | None = None
+    sync_interval_hours: int | None = Field(default=None, ge=1, le=168)
+    history_days: int | None = Field(default=None, ge=1, le=730)
+
+
+class BalanceIn(BaseModel):
+    amount: Decimal

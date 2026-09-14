@@ -1,0 +1,136 @@
+from __future__ import annotations
+
+import uuid
+from decimal import Decimal
+
+import httpx
+from fastapi import FastAPI
+from sqlalchemy import func, select
+
+from finpanel.modules.banking import service
+from finpanel.modules.banking.models import Account, AccountBalance
+
+
+async def _create_manual(client: httpx.AsyncClient, csrf: str, **over: object) -> dict:
+    body: dict[str, object] = {
+        "display_name": "Broker cash",
+        "manual_kind": "broker_cash",
+        "currency": "USD",
+        "amount": "5120.00",
+    }
+    body.update(over)
+    r = await client.post("/api/v1/accounts", headers={"X-CSRF-Token": csrf}, json=body)
+    assert r.status_code == 201, r.text
+    return dict(r.json())
+
+
+async def test_creating_a_manual_account_writes_an_opening_balance(
+    banking_client: httpx.AsyncClient, csrf_token: str
+) -> None:
+    account = await _create_manual(banking_client, csrf_token)
+    assert account["kind"] == "manual" and account["manual_kind"] == "broker_cash"
+    assert account["currency"] == "USD"
+    assert account["balance"]["amount"] == "5120.0000"
+    assert account["balance"]["source"] == "manual"
+    assert account["transaction_count"] == 0
+    # Manual accounts have no sync story at all.
+    assert account["last_sync_status"] is None and account["connection_id"] is None
+
+
+async def test_updating_a_manual_balance_appends_a_snapshot(
+    app: FastAPI, banking_client: httpx.AsyncClient, csrf_token: str
+) -> None:
+    account = await _create_manual(banking_client, csrf_token)
+    r = await banking_client.put(
+        f"/api/v1/accounts/{account['id']}/balance",
+        headers={"X-CSRF-Token": csrf_token},
+        json={"amount": "5200.50"},
+    )
+    assert r.status_code == 200 and r.json()["amount"] == "5200.5000"
+    async with app.state.session_factory() as s:
+        count = (await s.execute(select(func.count()).select_from(AccountBalance))).scalar_one()
+    # A new snapshot, not a mutated row: the history has to survive for month close.
+    assert count == 2
+    (listed,) = (await banking_client.get("/api/v1/accounts")).json()
+    assert listed["balance"]["amount"] == "5200.5000"
+
+
+async def test_patching_an_account_changes_only_what_was_sent(
+    banking_client: httpx.AsyncClient, csrf_token: str
+) -> None:
+    account = await _create_manual(banking_client, csrf_token)
+    r = await banking_client.patch(
+        f"/api/v1/accounts/{account['id']}",
+        headers={"X-CSRF-Token": csrf_token},
+        json={"display_name": "IBKR cash", "include_in_totals": False},
+    )
+    assert r.status_code == 200
+    patched = r.json()
+    assert patched["display_name"] == "IBKR cash" and patched["include_in_totals"] is False
+    assert patched["sync_interval_hours"] == 6 and patched["history_days"] == 90
+
+
+async def test_sync_settings_are_validated_at_their_documented_bounds(
+    banking_client: httpx.AsyncClient, csrf_token: str
+) -> None:
+    account = await _create_manual(banking_client, csrf_token)
+    for body in ({"sync_interval_hours": 0}, {"sync_interval_hours": 169}, {"history_days": 0}):
+        r = await banking_client.patch(
+            f"/api/v1/accounts/{account['id']}",
+            headers={"X-CSRF-Token": csrf_token},
+            json=body,
+        )
+        assert r.status_code == 422, body
+
+
+async def test_archiving_hides_an_account_and_restoring_brings_it_back(
+    banking_client: httpx.AsyncClient, csrf_token: str
+) -> None:
+    account = await _create_manual(banking_client, csrf_token)
+    r = await banking_client.delete(
+        f"/api/v1/accounts/{account['id']}", headers={"X-CSRF-Token": csrf_token}
+    )
+    assert r.status_code == 204
+    assert (await banking_client.get("/api/v1/accounts")).json() == []
+    archived = (
+        await banking_client.get("/api/v1/accounts", params={"include_archived": True})
+    ).json()
+    assert len(archived) == 1 and archived[0]["archived_at"] is not None
+    r = await banking_client.post(
+        f"/api/v1/accounts/{account['id']}/restore", headers={"X-CSRF-Token": csrf_token}
+    )
+    assert r.status_code == 200 and r.json()["archived_at"] is None
+    assert len((await banking_client.get("/api/v1/accounts")).json()) == 1
+
+
+async def test_a_manual_account_rejects_a_missing_kind(
+    banking_client: httpx.AsyncClient, csrf_token: str
+) -> None:
+    r = await banking_client.post(
+        "/api/v1/accounts",
+        headers={"X-CSRF-Token": csrf_token},
+        json={"display_name": "Nope", "currency": "EUR", "amount": "1.00"},
+    )
+    assert r.status_code == 422
+
+
+async def test_an_unchanged_balance_does_not_grow_the_history(
+    app: FastAPI, banking_client: httpx.AsyncClient, csrf_token: str
+) -> None:
+    account = await _create_manual(banking_client, csrf_token)
+    async with app.state.session_factory() as s:
+        row = await s.get(Account, uuid.UUID(account["id"]))
+        assert row is not None
+        # Same amount and reference date as the opening snapshot: nothing to record.
+        again = await service.record_balance(
+            s,
+            row,
+            amount=Decimal("5120.00"),
+            currency="USD",
+            balance_type="manual",
+            reference_date=None,
+            source="manual",
+        )
+        await s.commit()
+        count = (await s.execute(select(func.count()).select_from(AccountBalance))).scalar_one()
+    assert again is None and count == 1
