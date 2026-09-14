@@ -135,24 +135,18 @@ export function ConnectionGroup({
         </div>
       </div>
 
-      {connection.account_count === 0 ? (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded bg-surface p-3 text-sm text-text-muted">
-          <span>
-            {t("accounts.empty.noAccountsShared", {
-              bank: connection.aspsp_name,
-            })}
-          </span>
-          <Button variant="secondary" onClick={doReconnect}>
-            {t("accounts.connection.reconnect")}
-          </Button>
-        </div>
-      ) : (
-        <Table<Account>
-          columns={columns}
-          rows={accounts}
-          rowKey={(a) => a.id}
-        />
-      )}
+      {/* A connection that shared no accounts gets `Table`'s own `empty` slot rather than a
+          bespoke block beside it: the header above already carries the one `Reconnect` this
+          state needs, so a second copy of the button here would just be a second button for
+          the same action. */}
+      <Table<Account>
+        columns={columns}
+        rows={accounts}
+        rowKey={(a) => a.id}
+        empty={t("accounts.empty.noAccountsShared", {
+          bank: connection.aspsp_name,
+        })}
+      />
 
       <ConfirmDialog
         open={confirmingRemove}

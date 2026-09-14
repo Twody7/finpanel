@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { useTranslation } from "react-i18next";
+import { Trans, useTranslation } from "react-i18next";
 import { Badge } from "@/shared/ui/Badge";
 import { Switch } from "@/shared/ui/Switch";
 import { Button } from "@/shared/ui/Button";
@@ -41,14 +41,12 @@ export function useAccountColumns({
           <div className="text-xs text-text-muted">
             {/* Two "Current account" rows at the same bank are otherwise indistinguishable. */}
             {a.iban_tail && <span>••••{a.iban_tail}</span>}
-            {/* Rendered as the raw kind code, not a humanized label: the per-account dialog
-                (Task 16) owns the manual-kind picker and its labels; a display name and a
-                title-cased label can coincide, and this column exists to disambiguate, not
-                to duplicate the name above it. */}
             {a.kind === "manual" && a.manual_kind && (
               <span>
                 {a.iban_tail ? " · " : ""}
-                {a.manual_kind}
+                {t(`accounts.manual.kind.${a.manual_kind}`, {
+                  defaultValue: a.manual_kind,
+                })}
               </span>
             )}
           </div>
@@ -133,7 +131,7 @@ export function useAccountColumns({
               aria-label={t("accounts.manageNamed", { name: a.display_name })}
               onClick={() => onManage(a)}
             >
-              {t("accounts.manage")}
+              {t("accounts.manageButton")}
             </Button>
           </div>
         );
@@ -142,19 +140,39 @@ export function useAccountColumns({
   ];
 }
 
+/**
+ * The `<time>` placeholder consumed by `Trans`'s `components` prop: its own children are
+ * discarded and replaced with whatever text matched inside the translation string's
+ * `<time>...</time>` markup, so only `dateTime`/`title` need to be supplied here.
+ */
+function relativeTimeElement(iso: string, locale: string) {
+  return <time dateTime={iso} title={formatDate(iso, locale)} />;
+}
+
 function StatusCell({ account, locale }: { account: Account; locale: string }) {
   const { t } = useTranslation();
 
   if (account.kind === "manual") {
     // A manual account has no sync run to report; it reports when its balance was last set
     // by hand instead, and never a badge, since nothing here is a bank's doing.
+    if (!account.balance) {
+      return (
+        <span className="text-text-muted">
+          {t("accounts.sync.manualNoBalance")}
+        </span>
+      );
+    }
     return (
       <span className="text-text-muted">
-        {account.balance
-          ? t("accounts.sync.manual", {
-              relative: formatRelative(account.balance.captured_at, locale),
-            })
-          : t("accounts.sync.manualNoBalance")}
+        <Trans
+          i18nKey="accounts.sync.manual"
+          values={{
+            relative: formatRelative(account.balance.captured_at, locale),
+          }}
+          components={{
+            time: relativeTimeElement(account.balance.captured_at, locale),
+          }}
+        />
       </span>
     );
   }
@@ -169,7 +187,15 @@ function StatusCell({ account, locale }: { account: Account; locale: string }) {
       // No badge: a column of green badges is noise, and noise hides the one that matters.
       return (
         <span className="text-text-muted">
-          {t("accounts.sync.ok", { relative })}
+          <Trans
+            i18nKey="accounts.sync.ok"
+            values={{ relative }}
+            components={
+              account.last_synced_at
+                ? { time: relativeTimeElement(account.last_synced_at, locale) }
+                : { time: <time /> }
+            }
+          />
         </span>
       );
     case "warning":
@@ -178,9 +204,17 @@ function StatusCell({ account, locale }: { account: Account; locale: string }) {
       return (
         <div>
           <Badge tone="negative">{t("accounts.sync.failed")}</Badge>
-          <div className="mt-1 text-xs text-text-muted">
-            {t("accounts.sync.staleSince", { relative })}
-          </div>
+          {account.last_synced_at && (
+            <div className="mt-1 text-xs text-text-muted">
+              <Trans
+                i18nKey="accounts.sync.staleSince"
+                values={{ relative }}
+                components={{
+                  time: relativeTimeElement(account.last_synced_at, locale),
+                }}
+              />
+            </div>
+          )}
           {account.last_sync_error && (
             <details className="mt-1">
               <summary className="cursor-pointer text-xs text-text-muted">

@@ -1,5 +1,5 @@
 import { render, screen, within } from "@testing-library/react";
-import { Providers } from "@/test/providers";
+import { TestProviders } from "@/test/providers";
 import { server, http, HttpResponse } from "@/test/server";
 import { AccountsList } from "./AccountsList";
 
@@ -57,7 +57,7 @@ function show(accounts: unknown[], connections: unknown[]) {
       onConnect={() => {}}
       highlightConnectionId={null}
     />,
-    { wrapper: Providers },
+    { wrapper: TestProviders },
   );
 }
 
@@ -134,7 +134,9 @@ test("manual accounts sit in their own group and never show a sync status", asyn
         kind: "manual",
         connection_id: null,
         aspsp_name: null,
-        display_name: "Broker cash",
+        // Deliberately not the same string as any translated manual-kind label, so a
+        // regression that renders the raw "broker_cash" slug can't hide behind a coincidence.
+        display_name: "IBKR cash",
         iban_tail: null,
         manual_kind: "broker_cash",
         last_sync_status: null,
@@ -149,8 +151,19 @@ test("manual accounts sit in their own group and never show a sync status", asyn
     ],
     [],
   );
-  const row = (await screen.findByText("Broker cash")).closest("tr")!;
+  const row = (await screen.findByText("IBKR cash")).closest("tr")!;
+  // The raw enum value ("broker_cash") must never reach the screen untranslated.
+  expect(within(row).getByText("Broker cash")).toBeInTheDocument();
   expect(within(row).getByText(/manual/i)).toBeInTheDocument();
   // An em dash in a status column reads as broken, not as "not applicable".
   expect(within(row).queryByText("—")).not.toBeInTheDocument();
+});
+
+test("a connection that shared no accounts explains why, with exactly one Reconnect", async () => {
+  show([], [{ ...connection, account_count: 0 }]);
+  expect(
+    await screen.findByText(/didn't share any accounts/i),
+  ).toBeInTheDocument();
+  // The header's Reconnect is the only one; a bespoke empty-row button would double it.
+  expect(screen.getAllByRole("button", { name: /reconnect/i })).toHaveLength(1);
 });

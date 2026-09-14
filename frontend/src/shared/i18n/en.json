@@ -158,7 +158,7 @@
     "title": "Accounts",
     "connect": "Connect a bank",
     "addManual": "Add manually",
-    "manage": "Manage",
+    "manageButton": "Manage",
     "manageNamed": "Settings for {{name}}",
     "syncNow": "Sync now",
     "syncNamed": "Sync {{name}} now",
@@ -175,16 +175,16 @@
       "totals": "In totals"
     },
     "sync": {
-      "ok": "Synced {{relative}}",
+      "ok": "Synced <time>{{relative}}</time>",
       "rateLimited": "Rate-limited",
       "rateLimitedHint": "The bank is rate-limiting this connection. Retrying now would only make it worse.",
       "failed": "Failed",
-      "staleSince": "Stale since {{relative}}",
+      "staleSince": "Stale since <time>{{relative}}</time>",
       "details": "Details",
       "paused": "Paused",
       "waiting": "Waiting for first sync",
       "waitingStatus": "No sync yet",
-      "manual": "Manual · updated {{relative}}",
+      "manual": "Manual · updated <time>{{relative}}</time>",
       "manualNoBalance": "Manual"
     },
     "connection": {
@@ -199,7 +199,13 @@
       "removeWarning": "Your accounts and their history stay, but they stop updating. You can connect again later."
     },
     "manual": {
-      "title": "Manual accounts"
+      "title": "Manual accounts",
+      "kind": {
+        "broker_cash": "Broker cash",
+        "exchange_cash": "Exchange cash",
+        "cash": "Cash",
+        "other": "Other"
+      }
     },
     "empty": {
       "notConfigured": {

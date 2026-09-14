@@ -36,11 +36,3 @@ export function TestProviders({
     </QueryClientProvider>
   );
 }
-
-/**
- * Alias for `render(ui, { wrapper: Providers })`, where the caller has no `navigate` or
- * `queryClient` to inject and just wants every provider present. Every other test in the
- * suite renders `<TestProviders>{ui}</TestProviders>` directly instead; both names point at
- * the same component.
- */
-export const Providers = TestProviders;
