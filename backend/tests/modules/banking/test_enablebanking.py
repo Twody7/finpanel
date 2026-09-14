@@ -1,0 +1,318 @@
+from __future__ import annotations
+
+import base64
+import json
+from datetime import UTC, date, datetime
+from decimal import Decimal
+from typing import Any
+
+import httpx
+import pytest
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import padding, rsa
+
+from finpanel.modules.banking.enablebanking import (
+    TOKEN_TTL_SECONDS,
+    EnableBankingProvider,
+    build_token,
+)
+from finpanel.modules.banking.provider import (
+    AuthorizationRequest,
+    ProviderAuthError,
+    ProviderConsentError,
+    ProviderRateLimited,
+    ProviderUnavailable,
+)
+
+
+@pytest.fixture(scope="module")
+def private_key_pem() -> str:
+    # 2048 rather than the production 4096: this runs on every test session and only has to
+    # be a valid RSA key. `keypair.MIN_KEY_SIZE` is 2048, so it still passes validation.
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    return key.private_bytes(
+        encoding=serialization.Encoding.PEM,
+        format=serialization.PrivateFormat.PKCS8,
+        encryption_algorithm=serialization.NoEncryption(),
+    ).decode()
+
+
+def _segment(value: str) -> dict[str, Any]:
+    padded = value + "=" * (-len(value) % 4)
+    decoded = json.loads(base64.urlsafe_b64decode(padded))
+    assert isinstance(decoded, dict)
+    return decoded
+
+
+def _provider(
+    private_key_pem: str, handler: Any, *, psu_headers: dict[str, str] | None = None
+) -> EnableBankingProvider:
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    return EnableBankingProvider("app-123", private_key_pem, client=client, psu_headers=psu_headers)
+
+
+def test_token_carries_the_documented_header_and_claims(private_key_pem: str) -> None:
+    now = datetime(2026, 9, 14, 12, 0, tzinfo=UTC)
+    token = build_token(private_key_pem, "app-123", now=now)
+    header_b64, claims_b64, signature_b64 = token.split(".")
+    assert _segment(header_b64) == {"typ": "JWT", "alg": "RS256", "kid": "app-123"}
+    claims = _segment(claims_b64)
+    assert claims["iss"] == "enablebanking.com"
+    assert claims["aud"] == "api.enablebanking.com"
+    assert claims["iat"] == int(now.timestamp())
+    assert claims["exp"] - claims["iat"] == TOKEN_TTL_SECONDS
+    # The signature must actually verify under the matching public key.
+    key = serialization.load_pem_private_key(private_key_pem.encode(), password=None)
+    padded = signature_b64 + "=" * (-len(signature_b64) % 4)
+    key.public_key().verify(
+        base64.urlsafe_b64decode(padded),
+        f"{header_b64}.{claims_b64}".encode(),
+        padding.PKCS1v15(),
+        hashes.SHA256(),
+    )
+
+
+async def test_list_banks_unwraps_aspsps_and_converts_seconds_to_days(
+    private_key_pem: str,
+) -> None:
+    seen: dict[str, Any] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["url"] = str(request.url)
+        seen["auth"] = request.headers.get("Authorization", "")
+        return httpx.Response(
+            200,
+            json={
+                "aspsps": [
+                    {
+                        "name": "Mock ASPSP",
+                        "country": "PT",
+                        "bic": "MOCKPTP1",
+                        "logo": "https://logo.example/mock.png",
+                        "psu_types": ["personal", "business"],
+                        "beta": False,
+                        # 180 days in SECONDS, exactly as the live API reports it.
+                        "maximum_consent_validity": 15552000,
+                    }
+                ]
+            },
+        )
+
+    banks = await _provider(private_key_pem, handler).list_banks("PT")
+    assert seen["url"] == "https://api.enablebanking.com/aspsps?country=PT"
+    assert seen["auth"].startswith("Bearer ey")
+    assert len(banks) == 1
+    bank = banks[0]
+    assert bank.name == "Mock ASPSP" and bank.country == "PT" and bank.bic == "MOCKPTP1"
+    assert bank.psu_types == ("personal", "business") and bank.beta is False
+    # The one conversion this adapter exists for.
+    assert bank.max_consent_days == 180
+
+
+async def test_the_signing_token_is_reused_across_calls(private_key_pem: str) -> None:
+    tokens: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        tokens.append(request.headers.get("Authorization", ""))
+        return httpx.Response(200, json={"aspsps": []})
+
+    provider = _provider(private_key_pem, handler)
+    await provider.list_banks(None)
+    await provider.list_banks(None)
+    assert len(tokens) == 2 and tokens[0] == tokens[1]
+
+
+async def test_start_authorization_sends_the_documented_body(private_key_pem: str) -> None:
+    seen: dict[str, Any] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["body"] = json.loads(request.content)
+        return httpx.Response(200, json={"url": "https://bank.example/authorize?x=1"})
+
+    start = await _provider(private_key_pem, handler).start_authorization(
+        AuthorizationRequest(
+            aspsp_name="Mock ASPSP",
+            aspsp_country="PT",
+            psu_type="personal",
+            valid_until=datetime(2026, 12, 12, tzinfo=UTC),
+            state="state-token",
+            redirect_url="http://localhost:8080/api/v1/banking/callback",
+        )
+    )
+    assert start.url == "https://bank.example/authorize?x=1"
+    assert seen["body"] == {
+        "access": {"valid_until": "2026-12-12T00:00:00+00:00"},
+        "aspsp": {"name": "Mock ASPSP", "country": "PT"},
+        "state": "state-token",
+        "redirect_url": "http://localhost:8080/api/v1/banking/callback",
+        "psu_type": "personal",
+    }
+
+
+async def test_create_session_maps_accounts(private_key_pem: str) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "session_id": "sess-9",
+                "access": {"valid_until": "2026-12-12T00:00:00+00:00"},
+                "accounts": [
+                    {
+                        "uid": "uid-1",
+                        "identification_hash": "hash-1",
+                        "account_id": {"iban": "PT50000000000000000000001"},
+                        "name": "Conta a ordem",
+                        "product": "Current",
+                        "currency": "EUR",
+                    }
+                ],
+            },
+        )
+
+    session = await _provider(private_key_pem, handler).create_session("code-1")
+    assert session.session_id == "sess-9"
+    assert session.valid_until == datetime(2026, 12, 12, tzinfo=UTC)
+    (account,) = session.accounts
+    assert account.uid == "uid-1" and account.identification_hash == "hash-1"
+    assert account.iban == "PT50000000000000000000001" and account.currency == "EUR"
+
+
+async def test_transactions_are_signed_dated_and_attributed(private_key_pem: str) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "transactions": [
+                    {
+                        "transaction_amount": {"amount": "12.34", "currency": "EUR"},
+                        "credit_debit_indicator": "DBIT",
+                        "status": "BOOK",
+                        "booking_date": "2026-09-01",
+                        "value_date": "2026-09-02",
+                        "entry_reference": "ref-1",
+                        "transaction_id": "tx-1",
+                        "remittance_information": ["CARD PURCHASE", "SUPERMERCADO"],
+                        "creditor": {"name": "Supermercado"},
+                        "debtor": {"name": "Ignored for a debit"},
+                    },
+                    {
+                        "transaction_amount": {"amount": "500.00", "currency": "EUR"},
+                        "credit_debit_indicator": "CRDT",
+                        "status": "PDNG",
+                        "value_date": "2026-09-03",
+                        "debtor": {"name": "Employer"},
+                    },
+                ],
+                "continuation_key": "next-page",
+            },
+        )
+
+    page = await _provider(private_key_pem, handler).fetch_transactions(
+        "uid-1", date(2026, 8, 1), date(2026, 9, 14), None
+    )
+    assert page.continuation_key == "next-page"
+    out, incoming = page.transactions
+    # DBIT is money out and is stored negative, so sums need no special casing.
+    assert out.amount == Decimal("-12.34") and out.booked is True
+    assert out.counterparty_name == "Supermercado"
+    assert out.remittance_information == "CARD PURCHASE\nSUPERMERCADO"
+    assert out.effective_date == date(2026, 9, 1)
+    # CRDT is money in and names the debtor; anything but BOOK is pending.
+    assert incoming.amount == Decimal("500.00") and incoming.booked is False
+    assert incoming.counterparty_name == "Employer"
+    assert incoming.effective_date == date(2026, 9, 3)
+
+
+async def test_missing_optional_fields_become_none_but_a_bad_amount_raises(
+    private_key_pem: str,
+) -> None:
+    def sparse(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "transactions": [
+                    {
+                        "transaction_amount": {"amount": "1.00", "currency": "EUR"},
+                        "credit_debit_indicator": "CRDT",
+                        "status": "BOOK",
+                        "booking_date": "2026-09-01",
+                    }
+                ]
+            },
+        )
+
+    (tx,) = (
+        await _provider(private_key_pem, sparse).fetch_transactions(
+            "uid-1", date(2026, 8, 1), date(2026, 9, 14), None
+        )
+    ).transactions
+    assert tx.counterparty_name is None and tx.remittance_information is None
+    assert tx.entry_reference is None and tx.provider_transaction_id is None
+
+    def broken(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={"transactions": [{"transaction_amount": {"amount": "not a number"}}]},
+        )
+
+    # An unreadable amount must never silently become zero: that would post a wrong number
+    # into the household's balance and nothing would ever flag it.
+    with pytest.raises(ProviderUnavailable):
+        await _provider(private_key_pem, broken).fetch_transactions(
+            "uid-1", date(2026, 8, 1), date(2026, 9, 14), None
+        )
+
+
+@pytest.mark.parametrize(
+    ("status", "consent_path", "expected"),
+    [
+        (429, False, ProviderRateLimited),
+        (401, False, ProviderAuthError),
+        (403, False, ProviderAuthError),
+        (401, True, ProviderConsentError),
+        (404, True, ProviderConsentError),
+        (500, False, ProviderUnavailable),
+        (503, True, ProviderUnavailable),
+    ],
+)
+async def test_status_codes_map_onto_provider_errors(
+    private_key_pem: str, status: int, consent_path: bool, expected: type[Exception]
+) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(status, headers={"Retry-After": "30"}, json={"error": "nope"})
+
+    provider = _provider(private_key_pem, handler)
+    with pytest.raises(expected) as exc:
+        if consent_path:
+            await provider.fetch_balances("uid-1")
+        else:
+            await provider.list_banks(None)
+    # The provider's own response body can carry account identifiers; it must never be
+    # quoted into an error that ends up in a log line or on screen.
+    assert "nope" not in str(exc.value)
+    if expected is ProviderRateLimited:
+        assert exc.value.retry_after == 30  # type: ignore[attr-defined]
+
+
+async def test_a_network_failure_becomes_provider_unavailable(private_key_pem: str) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("no route to host")
+
+    with pytest.raises(ProviderUnavailable):
+        await _provider(private_key_pem, handler).list_banks(None)
+
+
+async def test_psu_headers_are_forwarded_when_a_user_is_present(private_key_pem: str) -> None:
+    seen: dict[str, Any] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["ip"] = request.headers.get("psu-ip-address")
+        seen["ua"] = request.headers.get("psu-user-agent")
+        return httpx.Response(200, json={"aspsps": []})
+
+    await _provider(
+        private_key_pem,
+        handler,
+        psu_headers={"psu-ip-address": "203.0.113.7", "psu-user-agent": "Mozilla/5.0"},
+    ).list_banks(None)
+    assert seen == {"ip": "203.0.113.7", "ua": "Mozilla/5.0"}

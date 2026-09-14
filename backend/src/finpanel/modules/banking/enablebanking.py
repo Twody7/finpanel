@@ -1,0 +1,346 @@
+"""The Enable Banking adapter: the only module that knows the provider's wire format.
+
+Base URL, field names, units and the JWT shape all stop here; the service layer sees only the
+dataclasses from `provider.py`.
+
+finpanel only ever SIGNS tokens and never verifies one, so RS256 is built here over
+`cryptography` (already a dependency) rather than by adding a JWT library: signing has none
+of the parsing and algorithm-confusion pitfalls that make a library worth having for
+verification.
+
+Nothing in this module ever puts a response body into an exception message. Those bodies
+carry IBANs and counterparty names, and these messages reach logs and the UI.
+"""
+
+from __future__ import annotations
+
+import base64
+import json
+from collections.abc import Mapping
+from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal, InvalidOperation
+from typing import Any
+
+import httpx
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.asymmetric import padding
+
+from finpanel.modules.banking.provider import (
+    AuthorizationRequest,
+    AuthorizationStart,
+    ProviderAccount,
+    ProviderAuthError,
+    ProviderBalance,
+    ProviderBank,
+    ProviderConsentError,
+    ProviderRateLimited,
+    ProviderSession,
+    ProviderTransaction,
+    ProviderTransactionPage,
+    ProviderUnavailable,
+)
+from finpanel.modules.settings.keypair import load_rsa_private_key
+
+BASE_URL = "https://api.enablebanking.com"
+# The provider's ceiling is 86400; a short token limits the damage if one ever leaks.
+TOKEN_TTL_SECONDS = 3600
+_REFRESH_MARGIN_SECONDS = 60
+_SECONDS_PER_DAY = 86400
+_REQUEST_TIMEOUT_SECONDS = 30.0
+
+
+def _b64(raw: bytes) -> str:
+    return base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
+
+
+def build_token(private_key_pem: str, app_id: str, *, now: datetime) -> str:
+    """A short-lived RS256 JWT identifying this installation's Enable Banking application."""
+    key = load_rsa_private_key(private_key_pem)
+    issued = int(now.timestamp())
+    header = {"typ": "JWT", "alg": "RS256", "kid": app_id}
+    claims = {
+        "iss": "enablebanking.com",
+        "aud": "api.enablebanking.com",
+        "iat": issued,
+        "exp": issued + TOKEN_TTL_SECONDS,
+    }
+    signing_input = ".".join(
+        _b64(json.dumps(part, separators=(",", ":")).encode()) for part in (header, claims)
+    )
+    signature = key.sign(signing_input.encode(), padding.PKCS1v15(), hashes.SHA256())
+    return f"{signing_input}.{_b64(signature)}"
+
+
+def _text(value: Any) -> str | None:
+    """Every optional provider field degrades to None rather than raising."""
+    if value is None:
+        return None
+    text = str(value).strip()
+    return text or None
+
+
+def _as_date(value: Any) -> date | None:
+    if not isinstance(value, str) or not value:
+        return None
+    try:
+        return date.fromisoformat(value[:10])
+    except ValueError:
+        return None
+
+
+def _as_datetime(value: Any) -> datetime | None:
+    if not isinstance(value, str) or not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
+
+
+def _amount(node: Any) -> tuple[Decimal, str]:
+    """Amount and currency, or `ProviderUnavailable`.
+
+    This is the one field that must not degrade to a default. A transaction or balance whose
+    amount we cannot read would otherwise be stored as zero and quietly corrupt the
+    household's totals with nothing to flag it.
+    """
+    if not isinstance(node, dict):
+        raise ProviderUnavailable("The bank sent an entry with no amount")
+    try:
+        value = Decimal(str(node["amount"]))
+    except (KeyError, TypeError, InvalidOperation) as exc:
+        raise ProviderUnavailable("The bank sent an unreadable amount") from exc
+    return value, str(node.get("currency") or "")
+
+
+def _remittance(node: Any) -> str | None:
+    if isinstance(node, list):
+        return "\n".join(str(part) for part in node if part) or None
+    return _text(node)
+
+
+def _entries(body: Mapping[str, Any], key: str) -> list[dict[str, Any]]:
+    raw = body.get(key)
+    return [entry for entry in raw if isinstance(entry, dict)] if isinstance(raw, list) else []
+
+
+class EnableBankingProvider:
+    """A `BankProvider` backed by the live Enable Banking API.
+
+    `psu_headers` are forwarded on every call. Some banks require the end user's address and
+    user agent on requests made while that user is present; background syncs construct this
+    without them, which is correct for account information requests made with nobody there.
+    """
+
+    def __init__(
+        self,
+        app_id: str,
+        private_key_pem: str,
+        *,
+        client: httpx.AsyncClient | None = None,
+        base_url: str = BASE_URL,
+        psu_headers: Mapping[str, str] | None = None,
+    ) -> None:
+        self._app_id = app_id
+        self._private_key_pem = private_key_pem
+        self._base_url = base_url.rstrip("/")
+        self._client = client or httpx.AsyncClient(timeout=_REQUEST_TIMEOUT_SECONDS)
+        self._psu_headers = dict(psu_headers or {})
+        self._token: str | None = None
+        self._token_expires_at = datetime.fromtimestamp(0, UTC)
+
+    def _headers(self) -> dict[str, str]:
+        now = datetime.now(UTC)
+        if self._token is None or now >= self._token_expires_at:
+            self._token = build_token(self._private_key_pem, self._app_id, now=now)
+            self._token_expires_at = now + timedelta(
+                seconds=TOKEN_TTL_SECONDS - _REFRESH_MARGIN_SECONDS
+            )
+        return {"Authorization": f"Bearer {self._token}", **self._psu_headers}
+
+    @staticmethod
+    def _raise_for_status(response: httpx.Response, *, consent_scope: bool) -> None:
+        """Map a status code onto the four provider errors.
+
+        `consent_scope` is True for calls made against a stored session: there, a rejection
+        means that one bank's consent is gone and the user should reconnect. Elsewhere it
+        means this installation's own credentials are wrong and the operator should look at
+        the Integrations card.
+        """
+        code = response.status_code
+        if code < 400:
+            return
+        if code == 429:
+            retry_after = response.headers.get("Retry-After", "")
+            raise ProviderRateLimited(int(retry_after) if retry_after.isdigit() else 60)
+        if code in (401, 403) or (code == 404 and consent_scope):
+            if consent_scope:
+                raise ProviderConsentError("The bank no longer accepts this consent")
+            raise ProviderAuthError("Enable Banking rejected this application's credentials")
+        raise ProviderUnavailable(f"Enable Banking returned {code}")
+
+    async def _request(
+        self,
+        method: str,
+        path: str,
+        *,
+        consent_scope: bool,
+        params: dict[str, Any] | None = None,
+        json_body: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        try:
+            response = await self._client.request(
+                method,
+                f"{self._base_url}{path}",
+                params=params,
+                json=json_body,
+                headers=self._headers(),
+            )
+        except httpx.HTTPError as exc:
+            raise ProviderUnavailable("Could not reach Enable Banking") from exc
+        self._raise_for_status(response, consent_scope=consent_scope)
+        if not response.content:
+            return {}
+        try:
+            body = response.json()
+        except ValueError as exc:
+            raise ProviderUnavailable("Enable Banking sent an unreadable response") from exc
+        return body if isinstance(body, dict) else {}
+
+    async def list_banks(self, country: str | None) -> list[ProviderBank]:
+        body = await self._request(
+            "GET",
+            "/aspsps",
+            consent_scope=False,
+            params={"country": country} if country else None,
+        )
+        return [self._bank(entry) for entry in _entries(body, "aspsps")]
+
+    @staticmethod
+    def _bank(entry: dict[str, Any]) -> ProviderBank:
+        # `maximum_consent_validity` is SECONDS: banks report 15552000, meaning 180 days.
+        # Converting here is the single most important thing this adapter does; treating the
+        # number as days would ask for a 180-year consent and break every connection.
+        validity = entry.get("maximum_consent_validity")
+        days = int(validity) // _SECONDS_PER_DAY if isinstance(validity, int | float) else 0
+        psu_types = entry.get("psu_types")
+        return ProviderBank(
+            name=str(entry.get("name") or ""),
+            country=str(entry.get("country") or ""),
+            bic=_text(entry.get("bic")),
+            logo=_text(entry.get("logo")),
+            psu_types=tuple(str(p) for p in psu_types) if isinstance(psu_types, list) else (),
+            beta=bool(entry.get("beta")),
+            max_consent_days=days,
+        )
+
+    async def start_authorization(self, req: AuthorizationRequest) -> AuthorizationStart:
+        body = await self._request(
+            "POST",
+            "/auth",
+            consent_scope=False,
+            json_body={
+                "access": {"valid_until": req.valid_until.isoformat()},
+                "aspsp": {"name": req.aspsp_name, "country": req.aspsp_country},
+                "state": req.state,
+                "redirect_url": req.redirect_url,
+                "psu_type": req.psu_type,
+            },
+        )
+        url = _text(body.get("url"))
+        if url is None:
+            raise ProviderUnavailable("Enable Banking did not return an authorisation URL")
+        return AuthorizationStart(url=url)
+
+    async def create_session(self, code: str) -> ProviderSession:
+        body = await self._request(
+            "POST", "/sessions", consent_scope=True, json_body={"code": code}
+        )
+        session_id = _text(body.get("session_id"))
+        if session_id is None:
+            raise ProviderUnavailable("Enable Banking did not return a session")
+        access = body.get("access")
+        return ProviderSession(
+            session_id=session_id,
+            accounts=tuple(self._account(e) for e in _entries(body, "accounts")),
+            valid_until=_as_datetime(
+                access.get("valid_until") if isinstance(access, dict) else None
+            ),
+        )
+
+    @staticmethod
+    def _account(entry: dict[str, Any]) -> ProviderAccount:
+        identifier = entry.get("account_id")
+        return ProviderAccount(
+            uid=str(entry.get("uid") or ""),
+            identification_hash=str(entry.get("identification_hash") or ""),
+            iban=_text(identifier.get("iban")) if isinstance(identifier, dict) else None,
+            name=_text(entry.get("name")),
+            product=_text(entry.get("product")),
+            currency=str(entry.get("currency") or ""),
+        )
+
+    async def delete_session(self, session_id: str) -> None:
+        await self._request("DELETE", f"/sessions/{session_id}", consent_scope=True)
+
+    async def fetch_balances(self, account_uid: str) -> list[ProviderBalance]:
+        body = await self._request("GET", f"/accounts/{account_uid}/balances", consent_scope=True)
+        return [self._balance(entry) for entry in _entries(body, "balances")]
+
+    @staticmethod
+    def _balance(entry: dict[str, Any]) -> ProviderBalance:
+        amount, currency = _amount(entry.get("balance_amount"))
+        return ProviderBalance(
+            amount=amount,
+            currency=currency,
+            balance_type=str(entry.get("balance_type") or ""),
+            reference_date=_as_date(entry.get("reference_date")),
+        )
+
+    async def fetch_transactions(
+        self,
+        account_uid: str,
+        date_from: date,
+        date_to: date,
+        continuation_key: str | None,
+    ) -> ProviderTransactionPage:
+        params: dict[str, Any] = {
+            "date_from": date_from.isoformat(),
+            "date_to": date_to.isoformat(),
+        }
+        if continuation_key:
+            params["continuation_key"] = continuation_key
+        body = await self._request(
+            "GET",
+            f"/accounts/{account_uid}/transactions",
+            consent_scope=True,
+            params=params,
+        )
+        return ProviderTransactionPage(
+            transactions=tuple(self._transaction(e) for e in _entries(body, "transactions")),
+            continuation_key=_text(body.get("continuation_key")),
+        )
+
+    @staticmethod
+    def _transaction(entry: dict[str, Any]) -> ProviderTransaction:
+        amount, currency = _amount(entry.get("transaction_amount"))
+        is_credit = str(entry.get("credit_debit_indicator") or "") == "CRDT"
+        # Money in names the debtor who sent it; money out names the creditor who got it.
+        party = entry.get("debtor") if is_credit else entry.get("creditor")
+        return ProviderTransaction(
+            # Stored signed, negative for money out, so every later sum is a plain sum.
+            amount=abs(amount) if is_credit else -abs(amount),
+            currency=currency,
+            booked=str(entry.get("status") or "") == "BOOK",
+            booking_date=_as_date(entry.get("booking_date")),
+            value_date=_as_date(entry.get("value_date")),
+            transaction_date=_as_date(entry.get("transaction_date")),
+            entry_reference=_text(entry.get("entry_reference")),
+            provider_transaction_id=_text(entry.get("transaction_id")),
+            counterparty_name=_text(party.get("name")) if isinstance(party, dict) else None,
+            remittance_information=_remittance(entry.get("remittance_information")),
+            merchant_category_code=_text(entry.get("merchant_category_code")),
+            bank_transaction_code=_text(entry.get("bank_transaction_code")),
+            raw=entry,
+        )
