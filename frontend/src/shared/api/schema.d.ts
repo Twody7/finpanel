@@ -650,6 +650,57 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/banking/connections": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Connections */
+    get: operations["connections_api_v1_banking_connections_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/banking/connections/{connection_id}/reconnect": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Reconnect */
+    post: operations["reconnect_api_v1_banking_connections__connection_id__reconnect_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/banking/connections/{connection_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /** Remove Connection */
+    delete: operations["remove_connection_api_v1_banking_connections__connection_id__delete"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -792,6 +843,31 @@ export interface components {
       current_password: string;
       /** New Password */
       new_password: string;
+    };
+    /** ConnectionOut */
+    ConnectionOut: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Aspsp Name */
+      aspsp_name: string;
+      /** Aspsp Country */
+      aspsp_country: string;
+      /** Status */
+      status: string;
+      /** Valid Until */
+      valid_until: string | null;
+      /**
+       * Authorized At
+       * Format: date-time
+       */
+      authorized_at: string;
+      /** Account Count */
+      account_count: number;
+      /** Last Error */
+      last_error: string | null;
     };
     /**
      * EncryptionKeyOut
@@ -2147,6 +2223,86 @@ export interface operations {
         content: {
           "application/json": components["schemas"]["AuthorizationStartOut"];
         };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  connections_api_v1_banking_connections_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ConnectionOut"][];
+        };
+      };
+    };
+  };
+  reconnect_api_v1_banking_connections__connection_id__reconnect_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        connection_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AuthorizationStartOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  remove_connection_api_v1_banking_connections__connection_id__delete: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        connection_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
       };
       /** @description Validation Error */
       422: {

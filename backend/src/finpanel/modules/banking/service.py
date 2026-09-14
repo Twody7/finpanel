@@ -5,10 +5,11 @@ import hashlib
 import secrets
 import uuid
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any, cast
 
-from sqlalchemy import CursorResult, select, update
+from sqlalchemy import CursorResult, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finpanel.core import crypto
@@ -316,3 +317,127 @@ async def _supersede(
     if old is not None and old.household_id == household_id and old.status != "revoked":
         old.status = "revoked"
     await session.flush()
+
+
+@dataclass(frozen=True)
+class ConnectionRow:
+    connection: BankConnection
+    account_count: int
+
+
+async def list_connections(session: AsyncSession, household_id: uuid.UUID) -> list[ConnectionRow]:
+    connections = list(
+        (
+            await session.execute(
+                select(BankConnection)
+                .where(BankConnection.household_id == household_id)
+                .order_by(BankConnection.created_at)
+            )
+        ).scalars()
+    )
+    count_rows = (
+        await session.execute(
+            select(Account.connection_id, func.count())
+            .where(Account.connection_id.is_not(None), Account.archived_at.is_(None))
+            .group_by(Account.connection_id)
+        )
+    ).all()
+    counts: dict[uuid.UUID, int] = {cid: cnt for cid, cnt in count_rows if cid is not None}
+    return [ConnectionRow(c, int(counts.get(c.id, 0))) for c in connections]
+
+
+async def _get_connection(session: AsyncSession, connection_id: uuid.UUID) -> BankConnection:
+    connection = await session.get(BankConnection, connection_id)
+    if connection is None:
+        raise NotFound("Connection not found")
+    return connection
+
+
+async def decrypt_session_id(
+    session: AsyncSession, connection: BankConnection, keys: DataKeyProvider
+) -> str:
+    data_key = await keys.get(session)
+    return crypto.decrypt(data_key, connection.session_id_encrypted, _SESSION_AAD).decode()
+
+
+async def reconnect(
+    session: AsyncSession,
+    provider: BankProvider,
+    *,
+    connection_id: uuid.UUID,
+    actor_id: uuid.UUID,
+    public_url: str,
+) -> str:
+    """Start a fresh authorisation for the bank an existing connection points at.
+
+    The new consent's callback rebinds this connection's accounts by identification hash and
+    then retires this connection, so nothing is re-imported.
+    """
+    connection = await _get_connection(session, connection_id)
+    return await start_authorization(
+        session,
+        provider,
+        household_id=connection.household_id,
+        actor_id=actor_id,
+        aspsp_name=connection.aspsp_name,
+        aspsp_country=connection.aspsp_country,
+        psu_type=connection.psu_type,
+        public_url=public_url,
+        reconnects_id=connection.id,
+    )
+
+
+async def remove_connection(
+    session: AsyncSession,
+    provider: BankProvider,
+    *,
+    connection_id: uuid.UUID,
+    actor_id: uuid.UUID,
+    keys: DataKeyProvider,
+) -> None:
+    """Close the provider session and mark the connection revoked, keeping the accounts.
+
+    A provider failure here is deliberately swallowed. The user asked to disconnect; leaving
+    them unable to because the bank is down would be the worse outcome, and it is the local
+    `revoked` status that stops the syncing either way. The failure is recorded on the row.
+    """
+    connection = await _get_connection(session, connection_id)
+    try:
+        session_id = await decrypt_session_id(session, connection, keys)
+        await provider.delete_session(session_id)
+    except ProviderError as exc:
+        connection.last_error = str(exc)
+    connection.status = "revoked"
+    await audit(
+        session,
+        "banking.disconnected",
+        actor_user_id=actor_id,
+        target_type="bank_connection",
+        target_id=str(connection.id),
+        metadata={"aspsp": connection.aspsp_name},
+    )
+    await session.flush()
+
+
+async def expire_due_connections(session: AsyncSession) -> int:
+    """Flip active connections whose consent has run out. Returns how many changed.
+
+    A consent can also be revoked at the bank without telling us; that surfaces as the first
+    failing sync instead, which is why the account carries its own status too.
+    """
+    now = datetime.now(UTC)
+    due = list(
+        (
+            await session.execute(
+                select(BankConnection).where(
+                    BankConnection.status == "active",
+                    BankConnection.valid_until.is_not(None),
+                    BankConnection.valid_until <= now,
+                )
+            )
+        ).scalars()
+    )
+    for connection in due:
+        connection.status = "expired"
+    await session.flush()
+    return len(due)

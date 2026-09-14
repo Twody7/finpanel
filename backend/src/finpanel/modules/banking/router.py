@@ -1,6 +1,8 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Query, Request, status
+import uuid
+
+from fastapi import APIRouter, Depends, Query, Request, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.responses import RedirectResponse
 
@@ -18,6 +20,7 @@ from finpanel.modules.banking.schemas import (
     AuthorizationStartOut,
     BankOut,
     CallbackUrlOut,
+    ConnectionOut,
 )
 from finpanel.modules.settings.service import DataKeyProvider, SettingsService
 
@@ -133,3 +136,67 @@ async def callback(
     return RedirectResponse(
         f"{ACCOUNTS_PATH}?connected={connection.id}", status_code=status.HTTP_303_SEE_OTHER
     )
+
+
+def _connection_out(row: service.ConnectionRow) -> ConnectionOut:
+    c = row.connection
+    return ConnectionOut(
+        id=c.id,
+        aspsp_name=c.aspsp_name,
+        aspsp_country=c.aspsp_country,
+        status=c.status,
+        valid_until=c.valid_until,
+        authorized_at=c.authorized_at,
+        account_count=row.account_count,
+        last_error=c.last_error,
+    )
+
+
+@router.get("/connections", response_model=list[ConnectionOut])
+async def connections(
+    user: User = Depends(current_user), db: AsyncSession = Depends(get_session)
+) -> list[ConnectionOut]:
+    return [_connection_out(r) for r in await service.list_connections(db, user.household_id)]
+
+
+@router.post(
+    "/connections/{connection_id}/reconnect",
+    response_model=AuthorizationStartOut,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_csrf)],
+)
+async def reconnect(
+    connection_id: uuid.UUID,
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_session),
+    provider: BankProvider = Depends(get_provider),
+    settings: Settings = Depends(app_settings),
+) -> AuthorizationStartOut:
+    url = await service.reconnect(
+        db,
+        provider,
+        connection_id=connection_id,
+        actor_id=user.id,
+        public_url=settings.public_url,
+    )
+    await db.commit()
+    return AuthorizationStartOut(url=url)
+
+
+@router.delete(
+    "/connections/{connection_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(require_csrf)],
+)
+async def remove_connection(
+    connection_id: uuid.UUID,
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_session),
+    provider: BankProvider = Depends(get_provider),
+    keys: DataKeyProvider = Depends(data_keys),
+) -> Response:
+    await service.remove_connection(
+        db, provider, connection_id=connection_id, actor_id=user.id, keys=keys
+    )
+    await db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

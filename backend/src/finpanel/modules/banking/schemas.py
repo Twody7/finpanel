@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import uuid
+from datetime import datetime
 from typing import Literal
 
 from pydantic import BaseModel, Field
@@ -27,3 +29,14 @@ class AuthorizationIn(BaseModel):
 
 class AuthorizationStartOut(BaseModel):
     url: str
+
+
+class ConnectionOut(BaseModel):
+    id: uuid.UUID
+    aspsp_name: str
+    aspsp_country: str
+    status: str
+    valid_until: datetime | None
+    authorized_at: datetime
+    account_count: int
+    last_error: str | None
