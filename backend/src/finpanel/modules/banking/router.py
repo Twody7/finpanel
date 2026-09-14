@@ -1,14 +1,16 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, Query, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.responses import RedirectResponse
 
 from finpanel.core.config import Settings
 from finpanel.core.db import get_session
-from finpanel.core.deps import app_settings, current_user, require_csrf
+from finpanel.core.deps import app_settings, current_user, data_keys, require_csrf, settings_service
+from finpanel.core.errors import AppError
 from finpanel.modules.auth.models import User
 from finpanel.modules.banking import service
-from finpanel.modules.banking.deps import get_provider
+from finpanel.modules.banking.deps import build_provider, get_provider, psu_headers_from
 from finpanel.modules.banking.errors import provider_error_to_app_error
 from finpanel.modules.banking.provider import BankProvider, ProviderError
 from finpanel.modules.banking.schemas import (
@@ -17,6 +19,7 @@ from finpanel.modules.banking.schemas import (
     BankOut,
     CallbackUrlOut,
 )
+from finpanel.modules.settings.service import DataKeyProvider, SettingsService
 
 router = APIRouter(prefix="/banking", tags=["banking"])
 
@@ -83,3 +86,50 @@ async def start_authorization(
     )
     await db.commit()
     return AuthorizationStartOut(url=url)
+
+
+ACCOUNTS_PATH = "/admin/accounts"
+
+
+@router.get("/callback", include_in_schema=False)
+async def callback(
+    request: Request,
+    code: str = Query(default=""),
+    state: str = Query(default=""),
+    db: AsyncSession = Depends(get_session),
+    svc: SettingsService = Depends(settings_service),
+    keys: DataKeyProvider = Depends(data_keys),
+) -> RedirectResponse:
+    """Public. The bank sends the user here after they authorise.
+
+    Unauthenticated on purpose: session cookies are SameSite=Strict, so this cross-site
+    redirect carries none, and demanding a session would break every connection. The
+    single-use hashed state token consumed inside is the authentication, and the route has
+    its own rate-limit rule in `main.py`.
+
+    It always answers with a redirect into the SPA. Nothing about the failure beyond a fixed
+    code reaches the query string: the provider's text and the returned code are not the
+    user's to see and must not end up in browser history or a proxy log.
+    """
+    try:
+        connection = await service.complete_authorization(
+            db,
+            lambda: build_provider(svc, psu_headers=psu_headers_from(request)),
+            state=state,
+            code=code,
+            keys=keys,
+        )
+    except service.CallbackRefused as refused:
+        await db.rollback()
+        return RedirectResponse(
+            f"{ACCOUNTS_PATH}?banking_error={refused.code}", status_code=status.HTTP_303_SEE_OTHER
+        )
+    except AppError:
+        await db.rollback()
+        return RedirectResponse(
+            f"{ACCOUNTS_PATH}?banking_error=not_configured", status_code=status.HTTP_303_SEE_OTHER
+        )
+    await db.commit()
+    return RedirectResponse(
+        f"{ACCOUNTS_PATH}?connected={connection.id}", status_code=status.HTTP_303_SEE_OTHER
+    )

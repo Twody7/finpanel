@@ -3,20 +3,27 @@ from __future__ import annotations
 import hashlib
 import secrets
 import uuid
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
+from typing import Any, cast
 
+from sqlalchemy import CursorResult, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from finpanel.core import crypto
 from finpanel.core.audit import record as audit
 from finpanel.core.errors import NotFound
 from finpanel.modules.banking.errors import provider_error_to_app_error
-from finpanel.modules.banking.models import BankAuthorization
+from finpanel.modules.banking.models import Account, BankAuthorization, BankConnection
 from finpanel.modules.banking.provider import (
     AuthorizationRequest,
     BankProvider,
     ProviderBank,
+    ProviderConsentError,
     ProviderError,
+    ProviderSession,
 )
+from finpanel.modules.settings.service import DataKeyProvider
 
 # Long enough for a bank's login and SCA, short enough that an abandoned attempt cannot be
 # picked up later.
@@ -105,3 +112,170 @@ async def start_authorization(
     )
     await session.flush()
     return start.url
+
+
+CALLBACK_RATE_PER_MINUTE = 10
+# Bound to the column, so a ciphertext lifted from one column cannot be pasted into another.
+_SESSION_AAD = b"bank_connection:session_id"
+
+
+class CallbackRefused(Exception):  # noqa: N818
+    """A callback that must end in a redirect carrying `code`, never in an error page."""
+
+    def __init__(self, code: str) -> None:
+        super().__init__(code)
+        self.code = code
+
+
+async def _consume_state(session: AsyncSession, state: str) -> BankAuthorization:
+    """Find and consume the pending authorisation, or raise `CallbackRefused`.
+
+    Lookup is by digest, so the raw token is never compared against stored material. The
+    consuming step is a single `UPDATE ... WHERE consumed_at IS NULL`, not a read followed by
+    a write: two callbacks racing on the same state both reach this statement, but Postgres
+    row-locks the match, so only the first to commit affects a row - the second's `UPDATE`
+    finds `consumed_at` already set and affects none. That is what makes replay impossible
+    even when both requests are in flight at once, not merely unlikely.
+    """
+    if not state:
+        raise CallbackRefused("state_invalid")
+    state_hash = hash_state(state)
+    row = (
+        await session.execute(
+            select(BankAuthorization).where(BankAuthorization.state_hash == state_hash)
+        )
+    ).scalar_one_or_none()
+    if row is None:
+        raise CallbackRefused("state_invalid")
+    if row.expires_at <= datetime.now(UTC):
+        raise CallbackRefused("state_expired")
+    now = datetime.now(UTC)
+    result = await session.execute(
+        update(BankAuthorization)
+        .where(BankAuthorization.id == row.id, BankAuthorization.consumed_at.is_(None))
+        .values(consumed_at=now)
+        .execution_options(synchronize_session=False)
+    )
+    if cast(CursorResult[Any], result).rowcount != 1:
+        # Lost the race, or a strict replay: either way the state is no longer usable.
+        raise CallbackRefused("state_used")
+    row.consumed_at = now
+    return row
+
+
+async def complete_authorization(
+    session: AsyncSession,
+    build_provider: Callable[[], Awaitable[BankProvider]],
+    *,
+    state: str,
+    code: str,
+    keys: DataKeyProvider,
+) -> BankConnection:
+    """Turn a returned code into a stored connection and its accounts.
+
+    `build_provider` is a factory, not an already-built provider: it is called only after
+    the state has been consumed, so a state that turns out to be unknown, expired or already
+    used never causes a provider to be built (which would misreport the failure as a
+    provider problem, and would waste the round trip for a request that was never going
+    anywhere). Building it can itself fail with an `AppError` when the instance is not
+    configured; that is deliberately left to propagate to the router's own handling rather
+    than being wrapped here.
+    """
+    pending = await _consume_state(session, state)
+    provider = await build_provider()
+    try:
+        provider_session = await provider.create_session(code)
+    except ProviderConsentError as exc:
+        raise CallbackRefused("consent_failed") from exc
+    except ProviderError as exc:
+        raise CallbackRefused("provider_unavailable") from exc
+
+    data_key = await keys.get(session)
+    connection = BankConnection(
+        household_id=pending.household_id,
+        aspsp_name=pending.aspsp_name,
+        aspsp_country=pending.aspsp_country,
+        session_id_encrypted=crypto.encrypt(
+            data_key, provider_session.session_id.encode(), _SESSION_AAD
+        ),
+        status="active",
+        valid_until=provider_session.valid_until or pending.requested_valid_until,
+        authorized_at=datetime.now(UTC),
+        psu_type=pending.psu_type,
+    )
+    session.add(connection)
+    await session.flush()
+    await _bind_accounts(session, connection, provider_session, household_id=pending.household_id)
+    if pending.reconnects_id is not None:
+        await _supersede(session, pending.reconnects_id)
+    await audit(
+        session,
+        "banking.connected",
+        actor_user_id=None,
+        target_type="bank_connection",
+        target_id=str(connection.id),
+        metadata={"aspsp": connection.aspsp_name, "accounts": len(provider_session.accounts)},
+    )
+    await session.flush()
+    return connection
+
+
+async def _bind_accounts(
+    session: AsyncSession,
+    connection: BankConnection,
+    provider_session: ProviderSession,
+    *,
+    household_id: uuid.UUID,
+) -> None:
+    """Create accounts, or repoint the ones this household already has.
+
+    Matching is on `identification_hash`, which the provider keeps stable across consents.
+    That is what makes reconnecting preserve history instead of importing everything twice.
+    """
+    for account in provider_session.accounts:
+        existing = (
+            (
+                await session.execute(
+                    select(Account).where(
+                        Account.household_id == household_id,
+                        Account.identification_hash == account.identification_hash,
+                    )
+                )
+            )
+            .scalars()
+            .first()
+        )
+        if existing is None:
+            session.add(
+                Account(
+                    household_id=household_id,
+                    kind="bank",
+                    connection_id=connection.id,
+                    provider_uid=account.uid,
+                    identification_hash=account.identification_hash,
+                    iban=account.iban,
+                    provider_name=account.name,
+                    product=account.product,
+                    display_name=account.name or account.product or "Account",
+                    currency=account.currency,
+                )
+            )
+            continue
+        # A reconnect: keep the display name the household chose and all of its history,
+        # and point it at the new consent.
+        existing.connection_id = connection.id
+        existing.provider_uid = account.uid
+        existing.iban = account.iban
+        existing.provider_name = account.name
+        existing.product = account.product
+        existing.last_sync_status = None
+        existing.last_sync_error = None
+    await session.flush()
+
+
+async def _supersede(session: AsyncSession, connection_id: uuid.UUID) -> None:
+    """Retire the connection a reconnect replaced. Accounts have already moved off it."""
+    old = await session.get(BankConnection, connection_id)
+    if old is not None and old.status != "revoked":
+        old.status = "revoked"
+    await session.flush()

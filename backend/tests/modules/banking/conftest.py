@@ -137,14 +137,28 @@ def provider() -> FakeBankProvider:
 
 @pytest.fixture
 async def banking_client(
-    app: FastAPI, logged_in: httpx.AsyncClient, provider: FakeBankProvider
+    app: FastAPI,
+    logged_in: httpx.AsyncClient,
+    provider: FakeBankProvider,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> AsyncIterator[httpx.AsyncClient]:
     """A logged-in client whose banking routes talk to `FakeBankProvider`.
 
     Overrides the provider dependency exactly the way the suite already overrides
-    `get_session`, so no test ever reaches the network.
+    `get_session`, so no test ever reaches the network. The callback (`GET
+    /banking/callback`) builds its provider by calling `build_provider` directly rather than
+    through a FastAPI dependency - it needs to catch a configuration failure and turn it into
+    a redirect instead of an error page, which is only possible for a plain function call,
+    not for a value FastAPI injects via `Depends` - so `app.dependency_overrides` cannot
+    reach it. The router's own reference to `build_provider` is patched here for the same
+    fake, so callback tests never reach the network either.
     """
     app.dependency_overrides[get_provider] = lambda: provider
+
+    async def _fake_build_provider(*_args: object, **_kwargs: object) -> FakeBankProvider:
+        return provider
+
+    monkeypatch.setattr("finpanel.modules.banking.router.build_provider", _fake_build_provider)
     yield logged_in
     app.dependency_overrides.pop(get_provider, None)
 

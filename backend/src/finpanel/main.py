@@ -24,6 +24,7 @@ from finpanel.core.security import (
     by_client_ip,
     client_ip,
 )
+from finpanel.modules.banking.service import CALLBACK_RATE_PER_MINUTE
 from finpanel.modules.settings.descriptors import register_all
 from finpanel.modules.settings.service import DataKeyProvider
 from finpanel.worker import maintenance
@@ -107,6 +108,11 @@ def create_app() -> FastAPI:
                 lambda r: r.url.path == "/api/v1/setup/bootstrap",
                 lambda r: client_ip(r) or "unknown",
                 RateLimiter(5),
+            ),
+            (
+                lambda r: r.url.path == "/api/v1/banking/callback",
+                lambda r: client_ip(r) or "unknown",
+                RateLimiter(CALLBACK_RATE_PER_MINUTE),
             ),
             (lambda r: r.url.path.startswith("/api/v1/"), by_client_ip, RateLimiter(300)),
         ],
