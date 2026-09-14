@@ -62,7 +62,11 @@ async def test_starting_an_authorization_stores_only_a_hash_of_the_state(
     # Always the bank's maximum consent validity (Mock ASPSP reports 180 days); there is no
     # shorter option to choose, so this is the only value the row can hold.
     assert (row.requested_valid_until - row.created_at).days == 180
-    assert (row.expires_at - row.created_at).total_seconds() == pytest.approx(600, abs=2)
+    # Ten minutes, with a wide tolerance on purpose: expires_at is computed from Python's
+    # clock while created_at is Postgres's func.now() (transaction start), so the difference
+    # carries scheduling and transaction latency. The window still catches the error this
+    # assertion exists for — a wrong unit, minutes for seconds or 600 for 600000.
+    assert (row.expires_at - row.created_at).total_seconds() == pytest.approx(600, abs=30)
 
 
 async def test_an_unknown_bank_is_a_404(banking_client: httpx.AsyncClient, csrf_token: str) -> None:

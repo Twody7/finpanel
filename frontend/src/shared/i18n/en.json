@@ -164,6 +164,8 @@
       "copy": "Copy",
       "copied": "Certificate copied to clipboard.",
       "callbackCopied": "Callback URL copied to clipboard.",
+      "callbackLoading": "Loading your callback URL…",
+      "callbackError": "We could not read your callback URL from the server. Try reloading the page.",
       "regenerate": "Regenerate",
       "regenerateTitle": "Regenerate key pair?",
       "regenerateWarning": "Regenerating invalidates the application registered with the old key. You will need to register a new application in the Enable Banking control panel with the new certificate.",
