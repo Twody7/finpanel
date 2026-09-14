@@ -87,6 +87,7 @@ class FakeBankProvider:
         self.started: list[AuthorizationRequest] = []
         self.deleted: list[str] = []
         self.transaction_calls: list[tuple[str, date, date, str | None]] = []
+        self.closed = False
 
     def _check(self, name: str) -> None:
         exc = self.raise_on.get(name)
@@ -127,7 +128,7 @@ class FakeBankProvider:
         return self.pages[index]
 
     async def aclose(self) -> None:
-        return None
+        self.closed = True
 
 
 @pytest.fixture

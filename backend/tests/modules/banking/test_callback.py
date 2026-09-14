@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 
 import httpx
 import pytest
@@ -8,9 +9,14 @@ from fastapi import FastAPI
 from sqlalchemy import select
 
 from finpanel.core import crypto
+from finpanel.modules.banking.deps import build_provider as real_build_provider
 from finpanel.modules.banking.models import Account, BankAuthorization, BankConnection
-from finpanel.modules.banking.provider import ProviderUnavailable
-from tests.modules.banking.conftest import FakeBankProvider
+from finpanel.modules.banking.provider import (
+    ProviderConsentError,
+    ProviderSession,
+    ProviderUnavailable,
+)
+from tests.modules.banking.conftest import ACCOUNT_ONE, FakeBankProvider
 
 
 async def _start(client: httpx.AsyncClient, csrf: str) -> str:
@@ -177,3 +183,191 @@ async def test_the_callback_is_rate_limited(app: FastAPI) -> None:
             for _ in range(12)
         ]
     assert 429 in statuses
+
+
+async def test_a_consent_failure_redirects_with_consent_failed(
+    app: FastAPI,
+    banking_client: httpx.AsyncClient,
+    csrf_token: str,
+    provider: FakeBankProvider,
+) -> None:
+    state = await _start(banking_client, csrf_token)
+    provider.raise_on["create_session"] = ProviderConsentError("consent expired at the bank")
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="https://testserver"
+    ) as anonymous:
+        r = await anonymous.get(
+            "/api/v1/banking/callback", params={"code": "code-1", "state": state}
+        )
+    assert r.headers["location"] == "/admin/accounts?banking_error=consent_failed"
+
+
+async def test_an_unconfigured_provider_redirects_with_not_configured(
+    app: FastAPI,
+    banking_client: httpx.AsyncClient,
+    csrf_token: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`banking_client` fakes `build_provider` so other tests never touch the network; here we
+    undo that one patch so the callback hits the real (unconfigured, in tests) settings path.
+    """
+    state = await _start(banking_client, csrf_token)
+    monkeypatch.setattr("finpanel.modules.banking.router.build_provider", real_build_provider)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="https://testserver"
+    ) as anonymous:
+        r = await anonymous.get(
+            "/api/v1/banking/callback", params={"code": "code-1", "state": state}
+        )
+    assert r.headers["location"] == "/admin/accounts?banking_error=not_configured"
+
+
+async def test_a_provider_failure_leaves_the_state_usable_for_a_retry(
+    app: FastAPI,
+    banking_client: httpx.AsyncClient,
+    csrf_token: str,
+    provider: FakeBankProvider,
+) -> None:
+    """A failed exchange rolls the consumption back on purpose (see `_consume_state`'s
+    docstring): the provider's code is already spent, but the state is not, so the household
+    can retry inside the ten-minute window instead of restarting the whole flow.
+    """
+    state = await _start(banking_client, csrf_token)
+    provider.raise_on["create_session"] = ProviderUnavailable("bank is down")
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="https://testserver"
+    ) as anonymous:
+        first = await anonymous.get(
+            "/api/v1/banking/callback", params={"code": "code-1", "state": state}
+        )
+    assert first.headers["location"] == "/admin/accounts?banking_error=provider_unavailable"
+
+    provider.raise_on.pop("create_session", None)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="https://testserver"
+    ) as anonymous:
+        second = await anonymous.get(
+            "/api/v1/banking/callback", params={"code": "code-1", "state": state}
+        )
+    assert "connected=" in second.headers["location"]
+    async with app.state.session_factory() as s:
+        connections = (await s.execute(select(BankConnection))).scalars().all()
+    assert len(connections) == 1
+
+
+async def test_the_provider_is_closed_after_a_successful_callback(
+    app: FastAPI, banking_client: httpx.AsyncClient, csrf_token: str, provider: FakeBankProvider
+) -> None:
+    state = await _start(banking_client, csrf_token)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="https://testserver"
+    ) as anonymous:
+        await anonymous.get("/api/v1/banking/callback", params={"code": "code-1", "state": state})
+    assert provider.closed is True
+
+
+async def test_the_provider_is_closed_after_a_provider_failure(
+    app: FastAPI, banking_client: httpx.AsyncClient, csrf_token: str, provider: FakeBankProvider
+) -> None:
+    state = await _start(banking_client, csrf_token)
+    provider.raise_on["create_session"] = ProviderUnavailable("bank is down")
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="https://testserver"
+    ) as anonymous:
+        await anonymous.get("/api/v1/banking/callback", params={"code": "code-1", "state": state})
+    assert provider.closed is True
+
+
+async def test_two_hashless_accounts_in_one_session_each_get_their_own_row(
+    app: FastAPI, banking_client: httpx.AsyncClient, csrf_token: str, provider: FakeBankProvider
+) -> None:
+    """A missing hash must never be treated as a matchable identity, or the second of two
+    hash-less accounts in the same consent would be read back as a duplicate of the first
+    (already flushed by SQLAlchemy's autoflush) and silently merged into one row.
+    """
+    account_a = replace(ACCOUNT_ONE, uid="uid-a", identification_hash="", iban="PT-A", name="A")
+    account_b = replace(ACCOUNT_ONE, uid="uid-b", identification_hash="", iban="PT-B", name="B")
+    provider.session = ProviderSession(
+        session_id="sess-1", accounts=(account_a, account_b), valid_until=None
+    )
+    state = await _start(banking_client, csrf_token)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="https://testserver"
+    ) as anonymous:
+        await anonymous.get("/api/v1/banking/callback", params={"code": "code-1", "state": state})
+    async with app.state.session_factory() as s:
+        accounts = (await s.execute(select(Account))).scalars().all()
+    assert len(accounts) == 2
+    assert {a.provider_uid for a in accounts} == {"uid-a", "uid-b"}
+    assert all(a.identification_hash is None for a in accounts)
+
+
+async def test_a_hashless_account_from_another_connection_does_not_rebind(
+    app: FastAPI, banking_client: httpx.AsyncClient, csrf_token: str, provider: FakeBankProvider
+) -> None:
+    """A hash-less account from an unrelated consent must never match one from an earlier
+    consent: doing so would repoint it onto the wrong bank connection, overwriting its IBAN
+    and provider identity while keeping its (now mismatched) transaction history.
+    """
+    account_a = replace(ACCOUNT_ONE, uid="uid-a", identification_hash="", iban="PT-A")
+    provider.session = ProviderSession(session_id="sess-1", accounts=(account_a,), valid_until=None)
+    state1 = await _start(banking_client, csrf_token)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="https://testserver"
+    ) as anonymous:
+        await anonymous.get("/api/v1/banking/callback", params={"code": "code-1", "state": state1})
+    async with app.state.session_factory() as s:
+        first = (await s.execute(select(Account))).scalar_one()
+        first_id, first_connection_id, first_iban = first.id, first.connection_id, first.iban
+
+    account_b = replace(ACCOUNT_ONE, uid="uid-b", identification_hash="", iban="PT-B")
+    provider.session = ProviderSession(session_id="sess-2", accounts=(account_b,), valid_until=None)
+    state2 = await _start(banking_client, csrf_token)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="https://testserver"
+    ) as anonymous:
+        await anonymous.get("/api/v1/banking/callback", params={"code": "code-2", "state": state2})
+
+    async with app.state.session_factory() as s:
+        accounts = (await s.execute(select(Account))).scalars().all()
+        refreshed_first = await s.get(Account, first_id)
+    assert len(accounts) == 2
+    assert refreshed_first is not None
+    assert refreshed_first.connection_id == first_connection_id
+    assert refreshed_first.iban == first_iban
+
+
+async def test_a_hash_bearing_account_still_rebinds_on_reconnect(
+    app: FastAPI, banking_client: httpx.AsyncClient, csrf_token: str, provider: FakeBankProvider
+) -> None:
+    """Guards the existing, still-wanted behaviour: an account the provider *can* identify
+    keeps rebinding onto a fresh consent instead of duplicating, which is what makes
+    reconnecting preserve history rather than importing everything twice.
+    """
+    state1 = await _start(banking_client, csrf_token)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="https://testserver"
+    ) as anonymous:
+        await anonymous.get("/api/v1/banking/callback", params={"code": "code-1", "state": state1})
+    async with app.state.session_factory() as s:
+        first = (await s.execute(select(Account))).scalar_one()
+        first_id, first_connection_id = first.id, first.connection_id
+
+    provider.session = ProviderSession(
+        session_id="sess-2",
+        accounts=(replace(ACCOUNT_ONE, iban="PT50000000000000000000099"),),
+        valid_until=None,
+    )
+    state2 = await _start(banking_client, csrf_token)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="https://testserver"
+    ) as anonymous:
+        await anonymous.get("/api/v1/banking/callback", params={"code": "code-2", "state": state2})
+
+    async with app.state.session_factory() as s:
+        accounts = (await s.execute(select(Account))).scalars().all()
+    assert len(accounts) == 1
+    rebound = accounts[0]
+    assert rebound.id == first_id
+    assert rebound.connection_id != first_connection_id
+    assert rebound.iban == "PT50000000000000000000099"

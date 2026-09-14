@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import secrets
 import uuid
@@ -134,8 +135,15 @@ async def _consume_state(session: AsyncSession, state: str) -> BankAuthorization
     consuming step is a single `UPDATE ... WHERE consumed_at IS NULL`, not a read followed by
     a write: two callbacks racing on the same state both reach this statement, but Postgres
     row-locks the match, so only the first to commit affects a row - the second's `UPDATE`
-    finds `consumed_at` already set and affects none. That is what makes replay impossible
-    even when both requests are in flight at once, not merely unlikely.
+    finds `consumed_at` already set and affects none. That makes concurrent replay impossible
+    for any callback that goes on to commit, not merely unlikely.
+
+    The state is *not* single-use in an absolute sense, though: `complete_authorization`
+    deliberately rolls this consumption back when the provider exchange itself fails
+    (`consent_failed`, `provider_unavailable`), so the same state stays usable until
+    `expires_at` and the household can retry without restarting the whole flow - the
+    provider's code is already spent by then anyway, so nothing is gained by burning the
+    state too. A state is only ever spent for good by a callback that commits.
     """
     if not state:
         raise CallbackRefused("state_invalid")
@@ -182,13 +190,17 @@ async def complete_authorization(
     than being wrapped here.
     """
     pending = await _consume_state(session, state)
-    provider = await build_provider()
-    try:
-        provider_session = await provider.create_session(code)
-    except ProviderConsentError as exc:
-        raise CallbackRefused("consent_failed") from exc
-    except ProviderError as exc:
-        raise CallbackRefused("provider_unavailable") from exc
+    # `aclosing` covers construction through the end of its one use (create_session): the
+    # provider owns an HTTP client that only `aclose()` releases, on every path out of this
+    # block, success or failure alike - `get_provider` closes it the same way for the same
+    # reason.
+    async with contextlib.aclosing(await build_provider()) as provider:
+        try:
+            provider_session = await provider.create_session(code)
+        except ProviderConsentError as exc:
+            raise CallbackRefused("consent_failed") from exc
+        except ProviderError as exc:
+            raise CallbackRefused("provider_unavailable") from exc
 
     data_key = await keys.get(session)
     connection = BankConnection(
@@ -207,7 +219,7 @@ async def complete_authorization(
     await session.flush()
     await _bind_accounts(session, connection, provider_session, household_id=pending.household_id)
     if pending.reconnects_id is not None:
-        await _supersede(session, pending.reconnects_id)
+        await _supersede(session, pending.reconnects_id, household_id=pending.household_id)
     await audit(
         session,
         "banking.connected",
@@ -231,20 +243,35 @@ async def _bind_accounts(
 
     Matching is on `identification_hash`, which the provider keeps stable across consents.
     That is what makes reconnecting preserve history instead of importing everything twice.
+
+    A falsy hash (the adapter reports a missing one as `""`) is never matched: an account with
+    no hash cannot be identified, and matching on the empty string would silently merge every
+    hash-less account in the household onto one row - both within a single consent (a second
+    hash-less account would find the first, already-flushed one instead of getting its own
+    row) and across unrelated connections (a hash-less account from a different bank would be
+    repointed onto it, overwriting its IBAN and provider identity while keeping its history).
     """
     for account in provider_session.accounts:
-        existing = (
-            (
-                await session.execute(
-                    select(Account).where(
-                        Account.household_id == household_id,
-                        Account.identification_hash == account.identification_hash,
+        existing = None
+        if account.identification_hash:
+            existing = (
+                (
+                    await session.execute(
+                        select(Account)
+                        .where(
+                            Account.household_id == household_id,
+                            Account.kind == "bank",
+                            Account.identification_hash == account.identification_hash,
+                        )
+                        # No unique constraint on (household_id, identification_hash), so a
+                        # duplicate is possible; pick deterministically rather than whichever
+                        # the planner happens to return first.
+                        .order_by(Account.created_at)
                     )
                 )
+                .scalars()
+                .first()
             )
-            .scalars()
-            .first()
-        )
         if existing is None:
             session.add(
                 Account(
@@ -252,7 +279,9 @@ async def _bind_accounts(
                     kind="bank",
                     connection_id=connection.id,
                     provider_uid=account.uid,
-                    identification_hash=account.identification_hash,
+                    # NULL, not "": the database should say "unknown", not "empty string",
+                    # and NULL cannot collide with another NULL under any future index.
+                    identification_hash=account.identification_hash or None,
                     iban=account.iban,
                     provider_name=account.name,
                     product=account.product,
@@ -273,9 +302,17 @@ async def _bind_accounts(
     await session.flush()
 
 
-async def _supersede(session: AsyncSession, connection_id: uuid.UUID) -> None:
-    """Retire the connection a reconnect replaced. Accounts have already moved off it."""
+async def _supersede(
+    session: AsyncSession, connection_id: uuid.UUID, *, household_id: uuid.UUID
+) -> None:
+    """Retire the connection a reconnect replaced. Accounts have already moved off it.
+
+    Guarded by household: `reconnects_id` names a connection the caller does not otherwise
+    prove ownership of, so if it ever resolved to another household's row - a bug upstream, or
+    a stale/tampered value - revoking someone else's bank connection would be the wrong
+    failure mode. Do nothing instead of trusting the id alone.
+    """
     old = await session.get(BankConnection, connection_id)
-    if old is not None and old.status != "revoked":
+    if old is not None and old.household_id == household_id and old.status != "revoked":
         old.status = "revoked"
     await session.flush()
