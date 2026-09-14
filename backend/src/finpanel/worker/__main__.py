@@ -8,18 +8,32 @@ from finpanel.core import master_key
 from finpanel.core.config import get_settings
 from finpanel.core.db import make_engine, make_session_factory
 from finpanel.core.logging import configure_logging
+from finpanel.core.registry import settings_registry
 from finpanel.modules.settings.service import DataKeyProvider
 from finpanel.worker import maintenance
 from finpanel.worker.runner import JobContext, build_scheduler
 
 
-async def main() -> None:
-    from finpanel.modules.banking import jobs as banking_jobs
+def register_registries() -> None:
+    """Populate the registries this process needs.
 
-    settings = get_settings()
-    configure_logging(settings.log_level)
+    The worker never imports `finpanel.main`, so nothing else registers these for it. Settings
+    descriptors matter as much as the jobs: `SettingsService.get()` looks every key up in the
+    registry, so without this a job that reads a setting raises KeyError instead of running.
+    """
+    from finpanel.modules.banking import jobs as banking_jobs
+    from finpanel.modules.settings.descriptors import register_all
+
+    if not settings_registry.all():
+        register_all(settings_registry)
     maintenance.register()
     banking_jobs.register()
+
+
+async def main() -> None:
+    settings = get_settings()
+    configure_logging(settings.log_level)
+    register_registries()
     engine = make_engine(settings.database_url.get_secret_value())
     data_keys = DataKeyProvider(master_key.resolve(settings, create=True).key)
     ctx = JobContext(make_session_factory(engine), settings, data_keys)
