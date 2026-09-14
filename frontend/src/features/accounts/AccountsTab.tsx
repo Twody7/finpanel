@@ -4,6 +4,7 @@ import { Button } from "@/shared/ui/Button";
 import { EmptyState } from "@/shared/ui/EmptyState";
 import { useNavigateFn } from "@/app/navigate";
 import { AccountsList } from "./AccountsList";
+import { ConnectDialog } from "./ConnectDialog";
 import {
   useAccounts,
   useConnections,
@@ -14,9 +15,9 @@ import {
 export function AccountsTab() {
   const { t } = useTranslation();
   const navigate = useNavigateFn();
-  // The open flags themselves are read by the dialogs Tasks 15 and 16 add; for now only
-  // their setters are wired, to the buttons below.
-  const [, setConnectOpen] = useState(false);
+  const [connectOpen, setConnectOpen] = useState(false);
+  // The open flag itself is read by the dialog Task 16 adds; for now only its setter is
+  // wired, to the buttons below.
   const [, setManualOpen] = useState(false);
   // The per-account dialog Task 16 adds reads `managing`; only the setter is wired for now.
   const [, setManaging] = useState<Account | null>(null);
@@ -92,6 +93,8 @@ export function AccountsTab() {
           highlightConnectionId={highlight}
         />
       )}
+
+      <ConnectDialog open={connectOpen} onClose={() => setConnectOpen(false)} />
     </div>
   );
 }

@@ -187,6 +187,13 @@
       "manual": "Manual · updated <time>{{relative}}</time>",
       "manualNoBalance": "Manual"
     },
+    "connectDialog": {
+      "country": "Country",
+      "search": "Search banks",
+      "duration": "This connection lasts until {{date}}. You'll sign in at the bank again to renew it.",
+      "continue": "Continue to {{bank}}",
+      "leaving": "Taking you to {{bank}}'s sign-in page…"
+    },
     "connection": {
       "expires": "Valid until {{date}}",
       "expiresSoon": "{{bank}}'s access expires in {{days}} days. Reconnect to keep it going.",

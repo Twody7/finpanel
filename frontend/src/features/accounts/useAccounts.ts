@@ -10,6 +10,7 @@ export type Connection = components["schemas"]["ConnectionOut"];
 export type Bank = components["schemas"]["BankOut"];
 export type ManualAccountIn = components["schemas"]["ManualAccountIn"];
 export type AccountPatch = components["schemas"]["AccountPatch"];
+export type AuthorizationIn = components["schemas"]["AuthorizationIn"];
 
 const IDLE_POLL_MS = 60000;
 const BUSY_POLL_MS = 5000;
@@ -152,11 +153,8 @@ export function useConnectionMutations() {
   };
   return {
     authorize: useMutation({
-      mutationFn: async (body: {
-        aspsp_name: string;
-        aspsp_country: string;
-        psu_type: "personal" | "business";
-      }) => unwrap(await api.POST("/banking/authorizations", { body })),
+      mutationFn: async (body: AuthorizationIn) =>
+        unwrap(await api.POST("/banking/authorizations", { body })),
     }),
     reconnect: useMutation({
       mutationFn: async (id: string) =>
