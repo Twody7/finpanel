@@ -316,3 +316,39 @@ async def test_psu_headers_are_forwarded_when_a_user_is_present(private_key_pem:
         psu_headers={"psu-ip-address": "203.0.113.7", "psu-user-agent": "Mozilla/5.0"},
     ).list_banks(None)
     assert seen == {"ip": "203.0.113.7", "ua": "Mozilla/5.0"}
+
+
+async def test_aclose_closes_a_client_the_provider_created_itself(private_key_pem: str) -> None:
+    provider = EnableBankingProvider("app-123", private_key_pem)
+    await provider.aclose()
+    assert provider._client.is_closed  # type: ignore[attr-defined]
+
+
+async def test_aclose_leaves_an_injected_client_open(private_key_pem: str) -> None:
+    # The regression this guards against: closing a client the caller handed us out from
+    # under them would break every other test in this file, since they all inject one.
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"aspsps": []})
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    provider = EnableBankingProvider("app-123", private_key_pem, client=client)
+    await provider.aclose()
+    assert not client.is_closed
+    # And the client is still genuinely usable afterwards.
+    await provider.list_banks(None)
+
+
+async def test_aclose_is_safe_to_call_more_than_once(private_key_pem: str) -> None:
+    provider = EnableBankingProvider("app-123", private_key_pem)
+    await provider.aclose()
+    await provider.aclose()
+    assert provider._client.is_closed  # type: ignore[attr-defined]
+
+
+async def test_context_manager_yields_the_provider_and_closes_on_exit(
+    private_key_pem: str,
+) -> None:
+    async with EnableBankingProvider("app-123", private_key_pem) as provider:
+        assert isinstance(provider, EnableBankingProvider)
+        client = provider._client  # type: ignore[attr-defined]
+    assert client.is_closed

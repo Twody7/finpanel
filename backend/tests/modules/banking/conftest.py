@@ -122,6 +122,9 @@ class FakeBankProvider:
         index = 0 if continuation_key is None else int(continuation_key)
         return self.pages[index]
 
+    async def aclose(self) -> None:
+        return None
+
 
 @pytest.fixture
 def provider() -> FakeBankProvider:

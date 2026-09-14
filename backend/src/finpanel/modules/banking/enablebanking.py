@@ -145,10 +145,25 @@ class EnableBankingProvider:
         self._app_id = app_id
         self._private_key_pem = private_key_pem
         self._base_url = base_url.rstrip("/")
+        # A client we build ourselves is ours to close; a client the caller handed us (every
+        # test injects an `httpx.MockTransport` one) belongs to that caller and must survive
+        # `aclose()` untouched.
+        self._owns_client = client is None
         self._client = client or httpx.AsyncClient(timeout=_REQUEST_TIMEOUT_SECONDS)
         self._psu_headers = dict(psu_headers or {})
         self._token: str | None = None
         self._token_expires_at = datetime.fromtimestamp(0, UTC)
+
+    async def aclose(self) -> None:
+        """Close the client this provider opened itself. Safe to call more than once."""
+        if self._owns_client:
+            await self._client.aclose()
+
+    async def __aenter__(self) -> EnableBankingProvider:
+        return self
+
+    async def __aexit__(self, *exc_info: object) -> None:
+        await self.aclose()
 
     def _headers(self) -> dict[str, str]:
         now = datetime.now(UTC)

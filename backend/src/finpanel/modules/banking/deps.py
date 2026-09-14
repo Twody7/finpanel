@@ -6,7 +6,7 @@ Every router depends on `get_provider`, and the test suite overrides that depend
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import AsyncIterator, Mapping
 
 from fastapi import Depends, Request
 
@@ -50,5 +50,11 @@ async def build_provider(
 
 async def get_provider(
     request: Request, svc: SettingsService = Depends(settings_service)
-) -> BankProvider:
-    return await build_provider(svc, psu_headers=psu_headers_from(request))
+) -> AsyncIterator[BankProvider]:
+    provider = await build_provider(svc, psu_headers=psu_headers_from(request))
+    try:
+        yield provider
+    finally:
+        # Yield dependencies are torn down by FastAPI at the end of every request, which is
+        # what makes this deterministic instead of leaving the connection for GC to close.
+        await provider.aclose()
