@@ -89,6 +89,25 @@ test("says nothing about setup when nothing was skipped", async () => {
       <HomePage />
     </TestProviders>,
   );
-  expect(await screen.findByText(/welcome to finpanel/i)).toBeInTheDocument();
+  // Waiting on the account itself (rendered by BalancesCard only once its query has
+  // settled) rather than a generic placeholder proves the *settled* state was checked, not
+  // a transient pre-fetch render that happens to say the same thing.
+  expect(await screen.findByText("Cash")).toBeInTheDocument();
   expect(screen.queryByText(/finish setting up/i)).not.toBeInTheDocument();
+});
+
+test("a household with no accounts sees BalancesCard's own empty state, not a generic one", async () => {
+  server.use(
+    household({ household: "done", categories: "done" }),
+    http.get("/api/v1/accounts", () => HttpResponse.json([])),
+  );
+  render(
+    <TestProviders>
+      <HomePage />
+    </TestProviders>,
+  );
+  // BalancesCard's empty state names what's missing and where to fix it; the old generic
+  // "Welcome to finpanel" placeholder said neither and is gone.
+  expect(await screen.findByText(/no accounts yet/i)).toBeInTheDocument();
+  expect(screen.queryByText(/welcome to finpanel/i)).not.toBeInTheDocument();
 });

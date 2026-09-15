@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import { TestProviders } from "@/test/providers";
 import { server, http, HttpResponse } from "@/test/server";
 import { BalancesCard } from "./BalancesCard";
@@ -67,12 +67,43 @@ test("shows one total per currency and never a combined figure", async () => {
       },
     }),
   ]);
-  expect(await screen.findByText("€14,480.15")).toBeInTheDocument();
-  expect(screen.getByText("$5,120.00")).toBeInTheDocument();
+  // Scoped to the totals section: the USD group here sums a single contributing account,
+  // so "$5,120.00" also appears, verbatim, as that account's own row below — scoping is
+  // what lets this assert "there is a USD total" without also claiming uniqueness across
+  // the whole page.
+  const totals = await screen.findByTestId("currency-totals");
+  expect(within(totals).getByText("€14,480.15")).toBeInTheDocument();
+  expect(within(totals).getByText("$5,120.00")).toBeInTheDocument();
   // No conversion exists, so nothing may imply one: no combined number, no approximation.
   expect(screen.queryByText(/≈/)).not.toBeInTheDocument();
   expect(screen.queryByText("€19,600.15")).not.toBeInTheDocument();
   expect(screen.getByText(/doesn't convert/i)).toBeInTheDocument();
+});
+
+test("one account per currency still totals each currency, not just the one with two accounts", async () => {
+  show([
+    account({}),
+    account({
+      id: "a2",
+      kind: "manual",
+      connection_id: null,
+      display_name: "Broker cash",
+      currency: "USD",
+      manual_kind: "broker_cash",
+      balance: {
+        ...base.balance,
+        amount: "5120.0000",
+        currency: "USD",
+        source: "manual",
+      },
+    }),
+  ]);
+  // Every currency's total must render regardless of how many accounts fed it — a
+  // single-account currency's total is not "the same as no total".
+  const totals = await screen.findByTestId("currency-totals");
+  expect(within(totals).getByText("€2,480.15")).toBeInTheDocument();
+  expect(within(totals).getByText("$5,120.00")).toBeInTheDocument();
+  expect(within(totals).getByText(/doesn't convert/i)).toBeInTheDocument();
 });
 
 test("a single-currency household gets one number and no disclaimer", async () => {
@@ -134,4 +165,26 @@ test("an expiring consent warns on Home too", async () => {
   );
   // Consent expiry is the only guaranteed future breakage, and it breaks silently.
   expect(await screen.findByText(/expires in 6 days/i)).toBeInTheDocument();
+});
+
+test("an expiring consent warns even with no accounts synced yet", async () => {
+  show(
+    [],
+    [
+      {
+        id: "c1",
+        aspsp_name: "Mock ASPSP",
+        aspsp_country: "PT",
+        status: "active",
+        valid_until: new Date(Date.now() + 6 * 24 * 3600 * 1000).toISOString(),
+        authorized_at: "2026-09-14T10:00:00Z",
+        account_count: 0,
+        last_error: null,
+      },
+    ],
+  );
+  // A connection can be days from expiring before its first account has ever synced; the
+  // empty state must not hide that.
+  expect(await screen.findByText(/expires in 6 days/i)).toBeInTheDocument();
+  expect(screen.getByText(/no accounts yet/i)).toBeInTheDocument();
 });

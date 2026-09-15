@@ -46,6 +46,7 @@
       "title": "Balances",
       "notInTotals": "Not in totals",
       "noConversion": "finpanel doesn't convert between currencies yet, so each is totalled on its own.",
+      "currencyTotal": "{{currency}} total",
       "stale_one": "{{count}} account hasn't synced since {{relative}}. Check Admin → Accounts.",
       "stale_other": "{{count}} accounts haven't synced. Check Admin → Accounts.",
       "consentExpiring_one": "Your bank access expires in {{count}} day. Reconnect in Admin → Accounts to keep it going.",

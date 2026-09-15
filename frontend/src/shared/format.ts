@@ -34,9 +34,9 @@ export const formatMoney = (
   new Intl.NumberFormat(locale, {
     style: "currency",
     currency,
-    // "US$", "CA$" etc. disambiguate $ when currencies mix, but every amount here is
-    // already labelled with its currency (code or column heading) wherever that mixing can
-    // happen, so the plain symbol reads cleaner without losing any information.
+    // "US$", "CA$" etc. disambiguate $ when currencies mix, but the plain symbol reads
+    // cleaner — callers that show more than one currency at once must label each amount
+    // with its currency explicitly rather than lean on this disambiguated prefix.
     currencyDisplay: "narrowSymbol",
     signDisplay: "auto",
   }).format(amount as never);

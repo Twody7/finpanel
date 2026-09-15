@@ -73,17 +73,37 @@ export function BalancesCard() {
   const accounts = accountsQuery.data ?? [];
   const connections = connectionsQuery.data ?? [];
 
+  // Computed ahead of the empty-account return: a connection can be days from expiring
+  // before it has ever synced a single account, and that is exactly when the warning is
+  // most useful — a household with no accounts yet still has a connection to lose.
+  const expiringDays = connections
+    .map((c) => consentState(c).daysLeft)
+    .filter(
+      (days): days is number => days != null && days <= EXPIRY_WARNING_DAYS,
+    )
+    .sort((a, b) => a - b)[0];
+
   if (accounts.length === 0) {
     return (
-      <EmptyState
-        title={t("home.balances.empty.title")}
-        body={t("home.balances.empty.body")}
-        action={
-          <Button onClick={() => navigate({ to: ACCOUNTS_ROUTE })}>
-            {t("home.balances.empty.action")}
-          </Button>
-        }
-      />
+      <div className="flex flex-col gap-3">
+        <EmptyState
+          title={t("home.balances.empty.title")}
+          body={t("home.balances.empty.body")}
+          action={
+            <Button onClick={() => navigate({ to: ACCOUNTS_ROUTE })}>
+              {t("home.balances.empty.action")}
+            </Button>
+          }
+        />
+        {expiringDays != null && (
+          <a
+            href={ACCOUNTS_ROUTE}
+            className="text-xs text-text-muted underline"
+          >
+            {t("home.balances.consentExpiring", { count: expiringDays })}
+          </a>
+        )}
+      </div>
     );
   }
 
@@ -101,42 +121,41 @@ export function BalancesCard() {
     .filter((ts): ts is string => ts != null)
     .sort()[0];
 
-  const expiringDays = connections
-    .map((c) => consentState(c).daysLeft)
-    .filter(
-      (days): days is number => days != null && days <= EXPIRY_WARNING_DAYS,
-    )
-    .sort((a, b) => a - b)[0];
-
   return (
     <div className="rounded-lg bg-surface-muted p-4">
       <h2 className="text-sm font-semibold">{t("home.balances.title")}</h2>
 
-      <div className="mt-2 flex flex-col gap-1">
-        {/* A "total" made of exactly one balance just restates that account's own row below
-            it, so it is left out here rather than repeated. */}
+      {/* `data-testid` rather than relying on the rendered text alone: a currency with a
+          single contributing account totals to the exact figure its own row below already
+          shows, so tests need to scope which of the two identical strings they mean. */}
+      <div className="mt-2 flex flex-col gap-1" data-testid="currency-totals">
+        {/* When there is exactly one currency, a total that is just one account's own
+            balance restates the row below it, so it is left out here. With more than one
+            currency, every total renders regardless of how many accounts made it up: each
+            one is "a total per currency", not only the totals with more than one account
+            behind them. */}
         {only
           ? only.count > 1 && (
               <div className="text-right text-lg font-semibold tabular-nums">
                 {formatMoney(only.total, only.currency, locale)}
               </div>
             )
-          : totals.map(
-              (group) =>
-                group.count > 1 && (
-                  <div
-                    key={group.currency}
-                    className="flex items-baseline justify-between gap-4"
-                  >
-                    <span className="text-xs text-text-muted">
-                      {group.currency}
-                    </span>
-                    <span className="text-right text-lg font-semibold tabular-nums">
-                      {formatMoney(group.total, group.currency, locale)}
-                    </span>
-                  </div>
-                ),
-            )}
+          : totals.map((group) => (
+              <div
+                key={group.currency}
+                aria-label={t("home.balances.currencyTotal", {
+                  currency: group.currency,
+                })}
+                className="flex items-baseline justify-between gap-4"
+              >
+                <span className="text-xs text-text-muted">
+                  {group.currency}
+                </span>
+                <span className="text-right text-lg font-semibold tabular-nums">
+                  {formatMoney(group.total, group.currency, locale)}
+                </span>
+              </div>
+            ))}
         {/* A permanent note about a problem the household does not have is noise, so it
             only appears once there is more than one currency to not add up. */}
         {totals.length > 1 && (
@@ -146,7 +165,7 @@ export function BalancesCard() {
         )}
       </div>
 
-      <ul className="mt-4 flex flex-col gap-3">
+      <ul className="mt-4 flex flex-col gap-3" data-testid="account-rows">
         {accounts.map((a) => (
           <li key={a.id} className="flex items-start justify-between gap-4">
             <div>
@@ -165,8 +184,20 @@ export function BalancesCard() {
             <div className="text-right">
               {a.balance ? (
                 <>
-                  <div className="tabular-nums">
-                    {formatMoney(a.balance.amount, a.balance.currency, locale)}
+                  {/* The only per-currency framing above the list is the (sometimes
+                      suppressed) total header, so each row must say its own currency
+                      rather than leave a bare, ambiguous symbol. */}
+                  <div className="flex items-baseline justify-end gap-1">
+                    <span className="text-xs text-text-muted">
+                      {a.balance.currency}
+                    </span>
+                    <span className="tabular-nums">
+                      {formatMoney(
+                        a.balance.amount,
+                        a.balance.currency,
+                        locale,
+                      )}
+                    </span>
                   </div>
                   <div className="text-xs text-text-muted">
                     {formatRelative(a.balance.captured_at, locale)}

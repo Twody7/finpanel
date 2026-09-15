@@ -1,6 +1,5 @@
 import { useTranslation } from "react-i18next";
 import { Button } from "@/shared/ui/Button";
-import { EmptyState } from "@/shared/ui/EmptyState";
 import { useNavigateFn } from "@/app/navigate";
 import { useHousehold } from "@/features/household/useHousehold";
 import { useAccounts } from "@/features/accounts/useAccounts";
@@ -35,11 +34,14 @@ export function HomePage() {
   const navigate = useNavigateFn();
   const household = useHousehold();
   const accounts = useAccounts();
-  const hasAccounts = (accounts.data?.length ?? 0) > 0;
   const progress = household.data?.setup_progress ?? {};
   // Both queries feed the same list; waiting for both to settle avoids showing a partial
-  // set of buttons (e.g. only "Accounts") for one render before the rest catch up.
+  // set of buttons (e.g. only "Accounts") for one render before the rest catch up. Bringing
+  // `hasAccounts` under the same gate (rather than leaving it `false` from `data` being
+  // `undefined` pre-fetch) matters beyond `unfinished`: nothing here otherwise stops that
+  // pre-fetch "no accounts" reading from driving a real render.
   const ready = !household.isPending && !accounts.isPending;
+  const hasAccounts = ready && (accounts.data?.length ?? 0) > 0;
   // Setup used to end on "nothing to show yet" with no mention of the steps just skipped.
   const unfinished = ready
     ? RESUMABLE.filter((r) =>
@@ -72,12 +74,10 @@ export function HomePage() {
           </div>
         </div>
       )}
+      {/* BalancesCard owns the empty state too (zero accounts, or still loading): its own
+          copy is specific to what's missing, so the page no longer needs a second, generic
+          "nothing to show yet" placeholder alongside it. */}
       <BalancesCard />
-      {/* The household-wide "nothing to show yet" welcome; BalancesCard owns the
-          accounts-specific empty state once there is at least one account. */}
-      {!hasAccounts && (
-        <EmptyState title={t("home.title")} body={t("home.body")} />
-      )}
     </section>
   );
 }
