@@ -112,7 +112,7 @@ test("a manual account offers no sync settings at all", async () => {
   });
   expect(screen.queryByLabelText(/how often/i)).not.toBeInTheDocument();
   expect(
-    screen.queryByRole("button", { name: /sync .* now/i }),
+    screen.queryByRole("button", { name: /sync/i }),
   ).not.toBeInTheDocument();
 });
 

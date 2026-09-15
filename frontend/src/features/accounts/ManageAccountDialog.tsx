@@ -110,6 +110,9 @@ export function ManageAccountDialog({ account, onClose }: Props) {
               <div>
                 <Button
                   variant="secondary"
+                  aria-label={t("accounts.syncNamed", {
+                    name: account.display_name,
+                  })}
                   loading={syncNow.isPending}
                   onClick={() => syncNow.mutate(account.id)}
                 >
