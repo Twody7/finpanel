@@ -1,0 +1,136 @@
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { TestProviders } from "@/test/providers";
+import { server, http, HttpResponse } from "@/test/server";
+import { ManageAccountDialog } from "./ManageAccountDialog";
+
+const manual = {
+  id: "m1",
+  kind: "manual",
+  connection_id: null,
+  aspsp_name: null,
+  display_name: "Broker cash",
+  provider_name: null,
+  product: null,
+  iban_tail: null,
+  currency: "USD",
+  manual_kind: "broker_cash",
+  include_in_totals: true,
+  sync_interval_hours: 6,
+  history_days: 90,
+  last_synced_at: null,
+  last_sync_status: null,
+  last_sync_error: null,
+  archived_at: null,
+  transaction_count: 0,
+  balance: {
+    amount: "5120.0000",
+    currency: "USD",
+    balance_type: "manual",
+    reference_date: null,
+    source: "manual",
+    captured_at: "2026-09-14T10:00:00Z",
+  },
+};
+
+const bank = {
+  ...manual,
+  id: "a1",
+  kind: "bank",
+  connection_id: "c1",
+  aspsp_name: "Mock ASPSP",
+  display_name: "Current account",
+  iban_tail: "4821",
+  currency: "EUR",
+  manual_kind: null,
+  transaction_count: 1204,
+  last_synced_at: "2026-09-14T11:56:00Z",
+  last_sync_status: "ok",
+  balance: {
+    ...manual.balance,
+    currency: "EUR",
+    balance_type: "CLBD",
+    source: "provider",
+  },
+};
+
+test("a manual balance needs an explicit save and shows what it replaces", async () => {
+  const puts: unknown[] = [];
+  server.use(
+    http.put("/api/v1/accounts/:id/balance", async ({ request }) => {
+      puts.push(await request.json());
+      return HttpResponse.json({ ...manual.balance, amount: "5200.5000" });
+    }),
+  );
+  const user = userEvent.setup();
+  render(<ManageAccountDialog account={manual} onClose={() => {}} />, {
+    wrapper: TestProviders,
+  });
+
+  // The value being replaced stays in view while editing.
+  expect(screen.getByText(/5,120\.00/)).toBeInTheDocument();
+
+  const field = screen.getByLabelText(/balance/i);
+  await user.clear(field);
+  await user.type(field, "5200.50");
+  await user.tab();
+  // Money is never committed on blur. A mistyped category name is an annoyance; a mistyped
+  // balance silently becomes the household's net worth.
+  expect(puts).toHaveLength(0);
+
+  await user.click(screen.getByRole("button", { name: /^save$/i }));
+  expect(puts).toEqual([{ amount: "5200.50" }]);
+});
+
+test("the sync interval is a choice between safe presets, not a free number", async () => {
+  render(<ManageAccountDialog account={bank} onClose={() => {}} />, {
+    wrapper: TestProviders,
+  });
+  const interval = screen.getByLabelText(/how often/i) as HTMLSelectElement;
+  expect(interval.tagName).toBe("SELECT");
+  expect([...interval.options].map((o) => o.value)).toEqual(["6", "12", "24"]);
+  // PSD2 lets a bank force re-authentication after about four unattended fetches a day, so
+  // an hourly option would be a dial whose only effect is to manufacture rate limits.
+  expect(
+    screen.queryByRole("spinbutton", { name: /how often/i }),
+  ).not.toBeInTheDocument();
+});
+
+test("history depth says it only matters on the first sync", async () => {
+  render(<ManageAccountDialog account={bank} onClose={() => {}} />, {
+    wrapper: TestProviders,
+  });
+  // The hint is now actually announced, thanks to the Input fix in Task 12.
+  expect(screen.getByLabelText(/how far back/i)).toHaveAccessibleDescription(
+    /first time/i,
+  );
+});
+
+test("a manual account offers no sync settings at all", async () => {
+  render(<ManageAccountDialog account={manual} onClose={() => {}} />, {
+    wrapper: TestProviders,
+  });
+  expect(screen.queryByLabelText(/how often/i)).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: /sync .* now/i }),
+  ).not.toBeInTheDocument();
+});
+
+test("archiving confirms first and says what survives", async () => {
+  let deleted = false;
+  server.use(
+    http.delete("/api/v1/accounts/:id", () => {
+      deleted = true;
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
+  const user = userEvent.setup();
+  render(<ManageAccountDialog account={bank} onClose={() => {}} />, {
+    wrapper: TestProviders,
+  });
+  await user.click(screen.getByRole("button", { name: /^archive$/i }));
+  // The consequence is stated before the irreversible-looking action.
+  expect(screen.getByText(/history/i)).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: /^archive account$/i }));
+  expect(deleted).toBe(true);
+});

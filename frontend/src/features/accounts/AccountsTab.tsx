@@ -5,6 +5,8 @@ import { EmptyState } from "@/shared/ui/EmptyState";
 import { useNavigateFn } from "@/app/navigate";
 import { AccountsList } from "./AccountsList";
 import { ConnectDialog } from "./ConnectDialog";
+import { ManageAccountDialog } from "./ManageAccountDialog";
+import { ManualAccountDialog } from "./ManualAccountDialog";
 import {
   useAccounts,
   useConnections,
@@ -16,11 +18,8 @@ export function AccountsTab() {
   const { t } = useTranslation();
   const navigate = useNavigateFn();
   const [connectOpen, setConnectOpen] = useState(false);
-  // The open flag itself is read by the dialog Task 16 adds; for now only its setter is
-  // wired, to the buttons below.
-  const [, setManualOpen] = useState(false);
-  // The per-account dialog Task 16 adds reads `managing`; only the setter is wired for now.
-  const [, setManaging] = useState<Account | null>(null);
+  const [manualOpen, setManualOpen] = useState(false);
+  const [managing, setManaging] = useState<Account | null>(null);
   const { configured, isPending: configPending } = useEnableBankingConfigured();
   const accounts = useAccounts();
   const connections = useConnections();
@@ -95,6 +94,17 @@ export function AccountsTab() {
       )}
 
       <ConnectDialog open={connectOpen} onClose={() => setConnectOpen(false)} />
+      <ManualAccountDialog
+        open={manualOpen}
+        onClose={() => setManualOpen(false)}
+      />
+      {managing && (
+        <ManageAccountDialog
+          key={managing.id}
+          account={managing}
+          onClose={() => setManaging(null)}
+        />
+      )}
     </div>
   );
 }

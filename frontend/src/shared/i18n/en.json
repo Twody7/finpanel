@@ -212,7 +212,29 @@
         "exchange_cash": "Exchange cash",
         "cash": "Cash",
         "other": "Other"
-      }
+      },
+      "addTitle": "Add a manual account",
+      "name": "Name",
+      "kindLabel": "Kind",
+      "currency": "Currency",
+      "openingBalance": "Opening balance",
+      "add": "Add account"
+    },
+    "manage": {
+      "interval": "How often it syncs",
+      "interval6": "Every 6 hours",
+      "interval12": "Every 12 hours",
+      "interval24": "Every 24 hours",
+      "history": "How far back to look",
+      "historyHint": "Only used the first time an account syncs.",
+      "transactionCount_one": "{{count}} transaction synced",
+      "transactionCount_other": "{{count}} transactions synced",
+      "balance": "Balance",
+      "previousBalance": "Currently {{amount}}",
+      "archive": "Archive",
+      "archiveTitle": "Archive {{name}}?",
+      "archiveWarning": "Its history is kept, and you can restore it later.",
+      "archiveConfirm": "Archive account"
     },
     "empty": {
       "notConfigured": {

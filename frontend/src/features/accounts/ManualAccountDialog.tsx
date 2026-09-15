@@ -1,0 +1,120 @@
+import { useState } from "react";
+import { useTranslation } from "react-i18next";
+import { Dialog } from "@/shared/ui/Dialog";
+import { Button } from "@/shared/ui/Button";
+import { Input } from "@/shared/ui/Input";
+import { Select } from "@/shared/ui/Select";
+import { errorMessage } from "@/shared/api/errorMessage";
+import { useAccountMutations, type ManualAccountIn } from "./useAccounts";
+
+type Props = {
+  open: boolean;
+  onClose: () => void;
+};
+
+const MANUAL_KINDS: ManualAccountIn["manual_kind"][] = [
+  "broker_cash",
+  "exchange_cash",
+  "cash",
+  "other",
+];
+
+/** Create a manual account: name, kind, currency and its opening balance. */
+export function ManualAccountDialog({ open, onClose }: Props) {
+  const { t } = useTranslation();
+  const { createManual } = useAccountMutations();
+
+  const [name, setName] = useState("");
+  const [kind, setKind] = useState<ManualAccountIn["manual_kind"]>("cash");
+  const [currency, setCurrency] = useState("");
+  const [amount, setAmount] = useState("");
+
+  function reset() {
+    setName("");
+    setKind("cash");
+    setCurrency("");
+    setAmount("");
+  }
+
+  function handleClose() {
+    reset();
+    onClose();
+  }
+
+  const canSubmit =
+    name.trim().length > 0 &&
+    currency.trim().length === 3 &&
+    amount.trim().length > 0;
+
+  function submit() {
+    if (!canSubmit) return;
+    createManual.mutate(
+      {
+        display_name: name.trim(),
+        manual_kind: kind,
+        currency: currency.trim().toUpperCase(),
+        amount: amount.trim(),
+      },
+      { onSuccess: handleClose },
+    );
+  }
+
+  return (
+    <Dialog
+      open={open}
+      onClose={handleClose}
+      title={t("accounts.manual.addTitle")}
+    >
+      <div className="flex flex-col gap-4">
+        <Input
+          label={t("accounts.manual.name")}
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+        />
+        <Select
+          label={t("accounts.manual.kindLabel")}
+          value={kind}
+          onChange={(e) =>
+            setKind(e.target.value as ManualAccountIn["manual_kind"])
+          }
+          options={MANUAL_KINDS.map((k) => ({
+            value: k,
+            label: t(`accounts.manual.kind.${k}`),
+          }))}
+        />
+        <Input
+          label={t("accounts.manual.currency")}
+          value={currency}
+          maxLength={3}
+          onChange={(e) => setCurrency(e.target.value.toUpperCase())}
+        />
+        <Input
+          label={t("accounts.manual.openingBalance")}
+          inputMode="decimal"
+          value={amount}
+          onChange={(e) => setAmount(e.target.value)}
+        />
+
+        {createManual.isError && (
+          <p role="alert" className="text-sm text-negative">
+            {errorMessage(createManual.error, t)}
+          </p>
+        )}
+
+        <div className="flex justify-between gap-2">
+          <Button type="button" variant="secondary" onClick={handleClose}>
+            {t("common.cancel")}
+          </Button>
+          <Button
+            type="button"
+            onClick={submit}
+            disabled={!canSubmit}
+            loading={createManual.isPending}
+          >
+            {t("accounts.manual.add")}
+          </Button>
+        </div>
+      </div>
+    </Dialog>
+  );
+}
