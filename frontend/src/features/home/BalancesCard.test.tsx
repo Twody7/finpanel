@@ -1,0 +1,137 @@
+import { render, screen } from "@testing-library/react";
+import { TestProviders } from "@/test/providers";
+import { server, http, HttpResponse } from "@/test/server";
+import { BalancesCard } from "./BalancesCard";
+
+const base = {
+  id: "a1",
+  kind: "bank",
+  connection_id: "c1",
+  aspsp_name: "Mock ASPSP",
+  display_name: "Current account",
+  provider_name: "Conta a ordem",
+  product: "Current",
+  iban_tail: "4821",
+  currency: "EUR",
+  manual_kind: null,
+  include_in_totals: true,
+  sync_interval_hours: 6,
+  history_days: 90,
+  last_synced_at: "2026-09-14T11:56:00Z",
+  last_sync_status: "ok",
+  last_sync_error: null,
+  archived_at: null,
+  transaction_count: 12,
+  balance: {
+    amount: "2480.1500",
+    currency: "EUR",
+    balance_type: "CLBD",
+    reference_date: "2026-09-14",
+    source: "provider",
+    captured_at: "2026-09-14T11:56:00Z",
+  },
+};
+
+const account = (over: Record<string, unknown>) => ({ ...base, ...over });
+
+function show(accounts: unknown[], connections: unknown[] = []) {
+  server.use(
+    http.get("/api/v1/accounts", () => HttpResponse.json(accounts)),
+    http.get("/api/v1/banking/connections", () =>
+      HttpResponse.json(connections),
+    ),
+  );
+  render(<BalancesCard />, { wrapper: TestProviders });
+}
+
+test("shows one total per currency and never a combined figure", async () => {
+  show([
+    account({}),
+    account({
+      id: "a2",
+      display_name: "Savings",
+      balance: { ...base.balance, amount: "12000.0000" },
+    }),
+    account({
+      id: "a3",
+      kind: "manual",
+      connection_id: null,
+      display_name: "Broker cash",
+      currency: "USD",
+      manual_kind: "broker_cash",
+      balance: {
+        ...base.balance,
+        amount: "5120.0000",
+        currency: "USD",
+        source: "manual",
+      },
+    }),
+  ]);
+  expect(await screen.findByText("€14,480.15")).toBeInTheDocument();
+  expect(screen.getByText("$5,120.00")).toBeInTheDocument();
+  // No conversion exists, so nothing may imply one: no combined number, no approximation.
+  expect(screen.queryByText(/≈/)).not.toBeInTheDocument();
+  expect(screen.queryByText("€19,600.15")).not.toBeInTheDocument();
+  expect(screen.getByText(/doesn't convert/i)).toBeInTheDocument();
+});
+
+test("a single-currency household gets one number and no disclaimer", async () => {
+  show([account({})]);
+  expect(await screen.findByText("€2,480.15")).toBeInTheDocument();
+  // A permanent disclaimer about a problem the user does not have is noise.
+  expect(screen.queryByText(/doesn't convert/i)).not.toBeInTheDocument();
+});
+
+test("accounts excluded from totals stay visible and say so", async () => {
+  show([
+    account({}),
+    account({
+      id: "a2",
+      display_name: "Joint account",
+      include_in_totals: false,
+      balance: { ...base.balance, amount: "500.0000" },
+    }),
+  ]);
+  // Listed, labelled, and not counted — so the list reconciles against the total instead of
+  // looking like a bug.
+  expect(await screen.findByText("Joint account")).toBeInTheDocument();
+  expect(screen.getByText(/not in totals/i)).toBeInTheDocument();
+  expect(screen.getByText("€2,480.15")).toBeInTheDocument();
+  expect(screen.queryByText("€2,980.15")).not.toBeInTheDocument();
+});
+
+test("a stale account surfaces on Home, not only in Admin", async () => {
+  show([
+    account({
+      last_sync_status: "error",
+      last_sync_error: "boom",
+      last_synced_at: new Date(Date.now() - 3 * 24 * 3600 * 1000).toISOString(),
+    }),
+  ]);
+  // A failure that only appears in an admin tab goes unnoticed for months.
+  const link = await screen.findByRole("link", { name: /hasn't synced/i });
+  expect(link).toHaveAttribute(
+    "href",
+    expect.stringContaining("/admin/accounts"),
+  );
+});
+
+test("an expiring consent warns on Home too", async () => {
+  show(
+    [account({})],
+    [
+      {
+        id: "c1",
+        aspsp_name: "Mock ASPSP",
+        aspsp_country: "PT",
+        status: "active",
+        valid_until: new Date(Date.now() + 6 * 24 * 3600 * 1000).toISOString(),
+        authorized_at: "2026-09-14T10:00:00Z",
+        account_count: 1,
+        last_error: null,
+      },
+    ],
+  );
+  // Consent expiry is the only guaranteed future breakage, and it breaks silently.
+  expect(await screen.findByText(/expires in 6 days/i)).toBeInTheDocument();
+});

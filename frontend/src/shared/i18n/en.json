@@ -41,7 +41,21 @@
     "title": "Welcome to finpanel",
     "body": "Your household's finances will show up here once there is data to display.",
     "finishSetup": "Finish setting up",
-    "finishSetupBody": "You skipped these during setup. You can pick them up whenever you like."
+    "finishSetupBody": "You skipped these during setup. You can pick them up whenever you like.",
+    "balances": {
+      "title": "Balances",
+      "notInTotals": "Not in totals",
+      "noConversion": "finpanel doesn't convert between currencies yet, so each is totalled on its own.",
+      "stale_one": "{{count}} account hasn't synced since {{relative}}. Check Admin → Accounts.",
+      "stale_other": "{{count}} accounts haven't synced. Check Admin → Accounts.",
+      "consentExpiring_one": "Your bank access expires in {{count}} day. Reconnect in Admin → Accounts to keep it going.",
+      "consentExpiring_other": "Your bank access expires in {{count}} days. Reconnect in Admin → Accounts to keep it going.",
+      "empty": {
+        "title": "No accounts yet",
+        "body": "Connect a bank or add a manual account to see your balances here.",
+        "action": "Go to Accounts"
+      }
+    }
   },
   "setup": {
     "title": "Set up finpanel",
@@ -55,6 +69,7 @@
       "household": "Household",
       "integrations": "Integrations",
       "categories": "Categories",
+      "accounts": "Accounts",
       "review": "Review"
     },
     "accountReset": "Your household data is still here — only the login was reset.",
@@ -283,6 +298,7 @@
       "alternative": "Prefer to let Enable Banking create the key? Choose \"Generate in the browser and export private key\" in the control panel, download the private key, and upload it under \"I already have a private key\".",
       "keyStatus": "Signing key: configured (fingerprint {{fingerprint}})",
       "connected": "Connected to application {{id}}",
+      "nextStep": "Next: connect your bank accounts →",
       "advancedTitle": "Advanced: bring your own private key",
       "advancedIntro": "finpanel signs Enable Banking requests with this RSA private key. Generate key pair above creates it for you. Use this section only if Enable Banking generated the key for you (\"Generate in the browser and export private key\") or you manage keys yourself.",
       "advancedReplaceHelp": "Store a different private key; the certificate above changes with it.",

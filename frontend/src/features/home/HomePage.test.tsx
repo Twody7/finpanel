@@ -54,7 +54,36 @@ test("offers the steps skipped during setup as a way back in", async () => {
 });
 
 test("says nothing about setup when nothing was skipped", async () => {
-  server.use(household({ household: "done", categories: "done" }));
+  server.use(
+    household({ household: "done", categories: "done" }),
+    // An account already exists, so the new "connect your bank" nudge (added for
+    // households with zero accounts) does not reintroduce the finish-setup card here.
+    http.get("/api/v1/accounts", () =>
+      HttpResponse.json([
+        {
+          id: "a1",
+          kind: "manual",
+          connection_id: null,
+          aspsp_name: null,
+          display_name: "Cash",
+          provider_name: null,
+          product: null,
+          iban_tail: null,
+          currency: "EUR",
+          manual_kind: "cash",
+          include_in_totals: true,
+          sync_interval_hours: 6,
+          history_days: 90,
+          last_synced_at: null,
+          last_sync_status: null,
+          last_sync_error: null,
+          archived_at: null,
+          transaction_count: 0,
+          balance: null,
+        },
+      ]),
+    ),
+  );
   render(
     <TestProviders>
       <HomePage />

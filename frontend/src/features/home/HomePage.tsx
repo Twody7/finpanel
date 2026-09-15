@@ -3,8 +3,14 @@ import { Button } from "@/shared/ui/Button";
 import { EmptyState } from "@/shared/ui/EmptyState";
 import { useNavigateFn } from "@/app/navigate";
 import { useHousehold } from "@/features/household/useHousehold";
+import { useAccounts } from "@/features/accounts/useAccounts";
+import { BalancesCard } from "./BalancesCard";
 
-/** Wizard steps that can be finished later, and where in Admin that happens. */
+/**
+ * Wizard steps that can be finished later, and where in Admin that happens. "accounts" has
+ * no `setup_progress` entry of its own (connecting a bank is not a wizard step) so it is
+ * judged by whether any account exists yet, not by `progress`.
+ */
 const RESUMABLE = [
   { step: "household", to: "/admin", labelKey: "setup.steps.household" },
   {
@@ -17,17 +23,31 @@ const RESUMABLE = [
     to: "/admin/categories",
     labelKey: "setup.steps.categories",
   },
+  {
+    step: "accounts",
+    to: "/admin/accounts",
+    labelKey: "setup.steps.accounts",
+  },
 ] as const;
 
 export function HomePage() {
   const { t } = useTranslation();
   const navigate = useNavigateFn();
   const household = useHousehold();
+  const accounts = useAccounts();
+  const hasAccounts = (accounts.data?.length ?? 0) > 0;
   const progress = household.data?.setup_progress ?? {};
+  // Both queries feed the same list; waiting for both to settle avoids showing a partial
+  // set of buttons (e.g. only "Accounts") for one render before the rest catch up.
+  const ready = !household.isPending && !accounts.isPending;
   // Setup used to end on "nothing to show yet" with no mention of the steps just skipped.
-  const unfinished = RESUMABLE.filter(
-    (r) => progress[r.step as keyof typeof progress] === "skipped",
-  );
+  const unfinished = ready
+    ? RESUMABLE.filter((r) =>
+        r.step === "accounts"
+          ? !hasAccounts
+          : progress[r.step as keyof typeof progress] === "skipped",
+      )
+    : [];
 
   return (
     // Layout owns the page's single <main>; pages are plain sections inside it.
@@ -52,7 +72,12 @@ export function HomePage() {
           </div>
         </div>
       )}
-      <EmptyState title={t("home.title")} body={t("home.body")} />
+      <BalancesCard />
+      {/* The household-wide "nothing to show yet" welcome; BalancesCard owns the
+          accounts-specific empty state once there is at least one account. */}
+      {!hasAccounts && (
+        <EmptyState title={t("home.title")} body={t("home.body")} />
+      )}
     </section>
   );
 }

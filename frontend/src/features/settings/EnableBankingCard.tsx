@@ -93,9 +93,16 @@ export function EnableBankingCard({
       <div className="flex flex-col gap-2">
         {appIdField}
         {appId.is_set && appId.value != null && (
-          <Badge tone="positive">
-            {t("settings.eb.connected", { id: String(appId.value) })}
-          </Badge>
+          <>
+            <Badge tone="positive">
+              {t("settings.eb.connected", { id: String(appId.value) })}
+            </Badge>
+            {/* Without this, the operator finishes setup here with no signal that the next
+                step - connecting an actual bank - lives in a different tab. */}
+            <a href="/admin/accounts" className="text-accent underline w-fit">
+              {t("settings.eb.nextStep")}
+            </a>
+          </>
         )}
       </div>
     </div>

@@ -73,6 +73,23 @@ test("no connected badge when the application ID is not set", () => {
   ).not.toBeInTheDocument();
 });
 
+test("points to the Accounts tab as the next step once an application ID is stored", () => {
+  renderCard();
+  // Otherwise the operator finishes setting up Enable Banking with no signal that
+  // connecting an actual bank happens in a different tab.
+  const link = screen.getByRole("link", {
+    name: /connect your bank accounts/i,
+  });
+  expect(link).toHaveAttribute("href", "/admin/accounts");
+});
+
+test("no next-step link when the application ID is not set", () => {
+  renderCard({ ...appId, is_set: false, value: null });
+  expect(
+    screen.queryByRole("link", { name: /connect your bank accounts/i }),
+  ).not.toBeInTheDocument();
+});
+
 test("shows a signing key status line once a certificate exists", async () => {
   server.use(
     http.get("/api/v1/settings/enable-banking/certificate", () =>
