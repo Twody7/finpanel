@@ -49,6 +49,7 @@
       "stale_other": "{{count}} accounts haven't synced. Check Admin → Accounts.",
       "consentExpiring_one": "Your bank access expires in {{count}} day. Reconnect in Admin → Accounts to keep it going.",
       "consentExpiring_other": "Your bank access expires in {{count}} days. Reconnect in Admin → Accounts to keep it going.",
+      "consentExpired": "Your bank access has expired. Reconnect in Admin → Accounts to keep your balances up to date.",
       "empty": {
         "title": "No accounts yet",
         "body": "Connect a bank or add a manual account to see your balances here.",

@@ -167,6 +167,27 @@ test("an expiring consent warns on Home too", async () => {
   expect(await screen.findByText(/expires in 6 days/i)).toBeInTheDocument();
 });
 
+test("an already-expired connection still warns, not just an expiring one", async () => {
+  show(
+    [account({})],
+    [
+      {
+        id: "c1",
+        aspsp_name: "Mock ASPSP",
+        aspsp_country: "PT",
+        status: "expired",
+        valid_until: new Date(Date.now() - 3 * 24 * 3600 * 1000).toISOString(),
+        authorized_at: "2026-09-14T10:00:00Z",
+        account_count: 1,
+        last_error: null,
+      },
+    ],
+  );
+  // `consentState` returns `daysLeft: null` once a connection is `expired`, so deriving the
+  // warning from `daysLeft` alone makes it disappear at the exact moment it becomes true.
+  expect(await screen.findByText(/expired/i)).toBeInTheDocument();
+});
+
 test("an expiring consent warns even with no accounts synced yet", async () => {
   show(
     [],

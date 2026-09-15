@@ -76,12 +76,22 @@ export function BalancesCard() {
   // Computed ahead of the empty-account return: a connection can be days from expiring
   // before it has ever synced a single account, and that is exactly when the warning is
   // most useful — a household with no accounts yet still has a connection to lose.
+  //
+  // Read from `status` rather than `daysLeft` alone: `consentState` returns `daysLeft: null`
+  // once a connection is actually `expired`, so a check that only looked at `daysLeft` would
+  // stop warning at the exact moment the warning became true.
+  const hasExpiredConnection = connections.some((c) => c.status === "expired");
   const expiringDays = connections
     .map((c) => consentState(c).daysLeft)
     .filter(
       (days): days is number => days != null && days <= EXPIRY_WARNING_DAYS,
     )
     .sort((a, b) => a - b)[0];
+  const consentWarning = hasExpiredConnection
+    ? t("home.balances.consentExpired")
+    : expiringDays != null
+      ? t("home.balances.consentExpiring", { count: expiringDays })
+      : null;
 
   if (accounts.length === 0) {
     return (
@@ -95,12 +105,12 @@ export function BalancesCard() {
             </Button>
           }
         />
-        {expiringDays != null && (
+        {consentWarning != null && (
           <a
             href={ACCOUNTS_ROUTE}
             className="text-xs text-text-muted underline"
           >
-            {t("home.balances.consentExpiring", { count: expiringDays })}
+            {consentWarning}
           </a>
         )}
       </div>
@@ -213,7 +223,7 @@ export function BalancesCard() {
         ))}
       </ul>
 
-      {(staleAccounts.length > 0 || expiringDays != null) && (
+      {(staleAccounts.length > 0 || consentWarning != null) && (
         <div className="mt-4 flex flex-col gap-1 text-xs">
           {/* A failure that only appears in an admin tab goes unnoticed for months. */}
           {staleAccounts.length > 0 && (
@@ -226,9 +236,9 @@ export function BalancesCard() {
               })}
             </a>
           )}
-          {expiringDays != null && (
+          {consentWarning != null && (
             <a href={ACCOUNTS_ROUTE} className="text-text-muted underline">
-              {t("home.balances.consentExpiring", { count: expiringDays })}
+              {consentWarning}
             </a>
           )}
         </div>
