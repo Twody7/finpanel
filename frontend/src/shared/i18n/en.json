@@ -247,6 +247,21 @@
         "body": "Connect a bank to sync balances and transactions automatically, or add an account you'll update by hand."
       },
       "noAccountsShared": "{{bank}} didn't share any accounts. Reconnect to choose which ones."
+    },
+    "connected": {
+      "title": "Connected to {{bank}}",
+      "unknownBank": "your bank",
+      "body_one": "{{count}} account found. The first sync is running — balances and transactions appear in a few minutes.",
+      "body_other": "{{count}} accounts found. The first sync is running — balances and transactions appear in a few minutes."
+    },
+    "error": {
+      "cancelled": "You cancelled at the bank. Nothing was connected.",
+      "redirectUrl": "The bank rejected the sign-in because this server's callback URL isn't registered with Enable Banking.",
+      "consent": "The bank didn't complete the sign-in. This usually means it timed out.",
+      "generic": "Couldn't finish connecting to your bank.",
+      "tryAgain": "Try again",
+      "goToIntegrations": "Go to Integrations",
+      "codeLabel": "Error code: {{code}}"
     }
   },
   "settings": {

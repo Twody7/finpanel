@@ -1,4 +1,9 @@
 import { render, screen } from "@testing-library/react";
+import {
+  createRootRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
 import { TestProviders } from "@/test/providers";
 import { server, http, HttpResponse } from "@/test/server";
 import { AccountsTab } from "./AccountsTab";
@@ -7,12 +12,20 @@ const configured = [
   { key: "enable_banking.app_id", is_set: true, value: "app-123" },
 ];
 
+// AccountsTab now reads and strips ?connected=/?banking_error= via useReturnFromBank, which
+// calls TanStack Router's useSearch/useNavigate directly (mirroring AdminPage's own use of
+// the real hooks). Those throw outside a router, so this single-route router stands in for
+// the app's real one — TestProviders alone has no router context.
 function show() {
-  render(
-    <TestProviders>
-      <AccountsTab />
-    </TestProviders>,
-  );
+  const rootRoute = createRootRoute({
+    component: () => (
+      <TestProviders>
+        <AccountsTab />
+      </TestProviders>
+    ),
+  });
+  const router = createRouter({ routeTree: rootRoute });
+  render(<RouterProvider router={router} />);
 }
 
 test("tells the operator to set up Enable Banking before anything else", async () => {

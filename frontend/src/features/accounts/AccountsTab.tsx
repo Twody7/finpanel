@@ -7,6 +7,8 @@ import { AccountsList } from "./AccountsList";
 import { ConnectDialog } from "./ConnectDialog";
 import { ManageAccountDialog } from "./ManageAccountDialog";
 import { ManualAccountDialog } from "./ManualAccountDialog";
+import { ReturnPanel } from "./ReturnPanel";
+import { useReturnFromBank } from "./useReturnFromBank";
 import {
   useAccounts,
   useConnections,
@@ -21,14 +23,16 @@ export function AccountsTab() {
   const [manualOpen, setManualOpen] = useState(false);
   const [managing, setManaging] = useState<Account | null>(null);
   const { configured, isPending: configPending } = useEnableBankingConfigured();
-  const accounts = useAccounts();
+  const { connectedId, errorCode, boostUntil } = useReturnFromBank();
+  const accounts = useAccounts(boostUntil);
   const connections = useConnections();
 
   const loading = configPending || accounts.isPending || connections.isPending;
   const hasAnything =
     (accounts.data?.length ?? 0) > 0 || (connections.data?.length ?? 0) > 0;
-  // Task 17 supplies the real value, read off the ?connected= redirect param.
-  const highlight = null;
+  const connectedConnection = connections.data?.find(
+    (c) => c.id === connectedId,
+  );
 
   return (
     <div className="flex flex-col gap-4">
@@ -47,6 +51,16 @@ export function AccountsTab() {
           </div>
         )}
       </div>
+
+      {(connectedId || errorCode) && (
+        <ReturnPanel
+          connectedId={connectedId}
+          errorCode={errorCode}
+          bankName={connectedConnection?.aspsp_name ?? null}
+          accountCount={connectedConnection?.account_count ?? 0}
+          onRetry={() => setConnectOpen(true)}
+        />
+      )}
 
       {!loading && !hasAnything && !configured && (
         // The prerequisite lives in a different tab, and nothing else says so. Routing
@@ -89,7 +103,7 @@ export function AccountsTab() {
           onManage={setManaging}
           onAddManual={() => setManualOpen(true)}
           onConnect={() => setConnectOpen(true)}
-          highlightConnectionId={highlight}
+          highlightConnectionId={connectedId}
         />
       )}
 

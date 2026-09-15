@@ -1,0 +1,112 @@
+import { useEffect, useRef } from "react";
+import { useTranslation } from "react-i18next";
+import { Button } from "@/shared/ui/Button";
+import { useNavigateFn } from "@/app/navigate";
+import { CallbackUrl } from "@/features/settings/CallbackUrl";
+
+type Props = {
+  connectedId: string | null;
+  errorCode: string | null;
+  bankName: string | null;
+  accountCount: number;
+  onRetry: () => void;
+};
+
+type ErrorEntry = {
+  key: string;
+  /** `status`: the user chose to stop, this is information, not a failure. */
+  tone: "status" | "alert";
+};
+
+// `state_invalid` is deliberately absent: it is indistinguishable from a stale bookmark, and
+// guessing at a cause would mislead, so it falls through to the generic row below.
+const ERROR_COPY: Record<string, ErrorEntry> = {
+  state_used: { key: "accounts.error.cancelled", tone: "status" },
+  state_expired: { key: "accounts.error.cancelled", tone: "status" },
+  not_configured: { key: "accounts.error.redirectUrl", tone: "alert" },
+  consent_failed: { key: "accounts.error.consent", tone: "alert" },
+};
+
+/**
+ * Shown above the accounts list after a full-page redirect back from the bank. It is a
+ * persistent panel rather than a toast: "the first sync hasn't run yet" is a state that
+ * lasts minutes, and a toast would have dismissed itself long before it stopped being true.
+ *
+ * Focus moves to the heading on mount, since a full page load leaves focus at the top of the
+ * document while this panel sits further down the page.
+ */
+export function ReturnPanel({
+  connectedId,
+  errorCode,
+  bankName,
+  accountCount,
+  onRetry,
+}: Props) {
+  const { t } = useTranslation();
+  const navigate = useNavigateFn();
+  const headingRef = useRef<HTMLHeadingElement | null>(null);
+
+  useEffect(() => {
+    headingRef.current?.focus();
+  }, []);
+
+  if (connectedId) {
+    return (
+      <div role="status" className="rounded-lg bg-surface-muted p-4">
+        <h3
+          ref={headingRef}
+          tabIndex={-1}
+          className="text-base font-semibold focus-visible:outline-none"
+        >
+          {t("accounts.connected.title", {
+            bank: bankName ?? t("accounts.connected.unknownBank"),
+          })}
+        </h3>
+        <p className="mt-1 text-sm text-text-muted">
+          {t("accounts.connected.body", { count: accountCount })}
+        </p>
+      </div>
+    );
+  }
+
+  if (!errorCode) return null;
+
+  const entry = ERROR_COPY[errorCode];
+  const tone = entry?.tone ?? "alert";
+  const copyKey = entry?.key ?? "accounts.error.generic";
+  const isRedirectMismatch = errorCode === "not_configured";
+
+  return (
+    <div role={tone} className="rounded-lg bg-surface-muted p-4">
+      <h3
+        ref={headingRef}
+        tabIndex={-1}
+        className={`text-base font-semibold focus-visible:outline-none ${
+          tone === "alert" ? "text-negative" : ""
+        }`}
+      >
+        {t(copyKey)}
+      </h3>
+
+      {isRedirectMismatch && (
+        <div className="mt-2">
+          <CallbackUrl />
+        </div>
+      )}
+
+      <div className="mt-3 flex items-center gap-2">
+        {isRedirectMismatch ? (
+          <Button onClick={() => navigate({ to: "/admin/integrations" })}>
+            {t("accounts.error.goToIntegrations")}
+          </Button>
+        ) : (
+          <Button onClick={onRetry}>{t("accounts.error.tryAgain")}</Button>
+        )}
+      </div>
+
+      <p className="mt-2 text-xs text-text-muted">
+        {t("accounts.error.codeLabel", { code: errorCode })}
+      </p>
+    </div>
+  );
+}
