@@ -34,10 +34,14 @@ test("a successful return is a persistent status panel, not a toast", async () =
 });
 
 test("cancelling at the bank is information, not an error", async () => {
+  // `consent_failed` is what an actual cancellation at the bank produces: the code exchange
+  // never completes, so `create_session` raises `ProviderConsentError`. `state_used` and
+  // `state_expired` are unrelated technical outcomes (a replayed callback, a lapsed local
+  // window) and must not borrow this copy.
   render(
     <ReturnPanel
       connectedId={null}
-      errorCode="state_used"
+      errorCode="consent_failed"
       bankName={null}
       accountCount={0}
       onRetry={() => {}}
@@ -50,6 +54,55 @@ test("cancelling at the bank is information, not an error", async () => {
   expect(
     screen.getByRole("button", { name: /try again/i }),
   ).toBeInTheDocument();
+});
+
+test("a lapsed authorisation window says so and invites a retry, not 'cancelled'", async () => {
+  render(
+    <ReturnPanel
+      connectedId={null}
+      errorCode="state_expired"
+      bankName={null}
+      accountCount={0}
+      onRetry={() => {}}
+    />,
+    { wrapper: TestProviders },
+  );
+  const panel = await findStatusPanel();
+  expect(panel).toHaveTextContent(/timed out/i);
+  expect(panel).not.toHaveTextContent(/cancelled/i);
+  expect(
+    screen.getByRole("button", { name: /try again/i }),
+  ).toBeInTheDocument();
+});
+
+test("a replayed callback says the link was already used", async () => {
+  render(
+    <ReturnPanel
+      connectedId={null}
+      errorCode="state_used"
+      bankName={null}
+      accountCount={0}
+      onRetry={() => {}}
+    />,
+    { wrapper: TestProviders },
+  );
+  const panel = await findStatusPanel();
+  expect(panel).toHaveTextContent(/already been used/i);
+});
+
+test("an unreachable provider gets its own sentence and is styled as an alert", async () => {
+  render(
+    <ReturnPanel
+      connectedId={null}
+      errorCode="provider_unavailable"
+      bankName={null}
+      accountCount={0}
+      onRetry={() => {}}
+    />,
+    { wrapper: TestProviders },
+  );
+  const panel = await screen.findByRole("alert");
+  expect(panel).toHaveTextContent(/bank couldn't be reached/i);
 });
 
 test("a redirect-url mismatch shows the callback URL to copy, rather than linking away", async () => {

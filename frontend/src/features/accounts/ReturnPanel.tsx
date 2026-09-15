@@ -20,11 +20,24 @@ type ErrorEntry = {
 
 // `state_invalid` is deliberately absent: it is indistinguishable from a stale bookmark, and
 // guessing at a cause would mislead, so it falls through to the generic row below.
+//
+// `consent_failed` is what an actual cancellation at the bank produces: the code exchange
+// never completes (`create_session` raises `ProviderConsentError`), so it gets the
+// informational, non-red "you cancelled" copy. `state_used` and `state_expired` are
+// unrelated technical outcomes - a callback that already consumed its state (a replay, or a
+// double redirect) and a local ten-minute authorisation window that lapsed before the bank
+// redirected back - so each gets its own honest sentence instead of borrowing "cancelled".
 const ERROR_COPY: Record<string, ErrorEntry> = {
-  state_used: { key: "accounts.error.cancelled", tone: "status" },
-  state_expired: { key: "accounts.error.cancelled", tone: "status" },
+  state_used: { key: "accounts.error.linkUsed", tone: "status" },
+  state_expired: { key: "accounts.error.timedOut", tone: "status" },
   not_configured: { key: "accounts.error.redirectUrl", tone: "alert" },
-  consent_failed: { key: "accounts.error.consent", tone: "alert" },
+  consent_failed: { key: "accounts.error.cancelled", tone: "status" },
+  // Genuinely a failure (the bank or the provider is unreachable), so unlike the other rows
+  // here it keeps the alert styling and invites a retry rather than reading as routine.
+  provider_unavailable: {
+    key: "accounts.error.providerUnavailable",
+    tone: "alert",
+  },
 };
 
 /**

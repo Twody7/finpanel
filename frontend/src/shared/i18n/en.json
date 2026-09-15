@@ -274,7 +274,9 @@
     "error": {
       "cancelled": "You cancelled at the bank. Nothing was connected.",
       "redirectUrl": "The bank rejected the sign-in because this server's callback URL isn't registered with Enable Banking.",
-      "consent": "The bank didn't complete the sign-in. This usually means it timed out.",
+      "timedOut": "Your session with the bank timed out before you finished signing in. Try again.",
+      "linkUsed": "That sign-in link has already been used. Try again.",
+      "providerUnavailable": "The bank couldn't be reached. Try again in a few minutes.",
       "generic": "Couldn't finish connecting to your bank.",
       "tryAgain": "Try again",
       "goToIntegrations": "Go to Integrations",
