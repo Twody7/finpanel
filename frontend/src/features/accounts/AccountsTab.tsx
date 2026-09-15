@@ -101,8 +101,6 @@ export function AccountsTab() {
       {!loading && hasAnything && (
         <AccountsList
           onManage={setManaging}
-          onAddManual={() => setManualOpen(true)}
-          onConnect={() => setConnectOpen(true)}
           highlightConnectionId={connectedId}
         />
       )}

@@ -13,10 +13,7 @@ import {
 
 type Props = {
   onManage: (account: Account) => void;
-  /** Wired for the connect/add-manual dialogs (Tasks 15 and 16); unused directly here. */
-  onAddManual: () => void;
-  onConnect: () => void;
-  /** Set by the return-from-redirect panel (Task 17) once a connection was just authorized. */
+  /** Set by the return-from-redirect panel once a connection was just authorized. */
   highlightConnectionId: string | null;
 };
 
@@ -88,9 +85,11 @@ function ManualGroup({
   const { update, syncNow } = useAccountMutations();
   const columns = useAccountColumns({
     onManage,
-    onSyncNow: (a) => syncNow.mutate(a.id),
+    onSyncNow: (a) => syncNow.mutate({ id: a.id, name: a.display_name }),
     onToggleTotals: (a, next) =>
       update.mutate({ id: a.id, patch: { include_in_totals: next } }),
+    onRename: (a, name) =>
+      update.mutate({ id: a.id, patch: { display_name: name } }),
   });
 
   return (

@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Badge } from "@/shared/ui/Badge";
 import { Switch } from "@/shared/ui/Switch";
@@ -23,10 +23,12 @@ export function useAccountColumns({
   onManage,
   onSyncNow,
   onToggleTotals,
+  onRename,
 }: {
   onManage: (account: Account) => void;
   onSyncNow: (account: Account) => void;
   onToggleTotals: (account: Account, included: boolean) => void;
+  onRename: (account: Account, name: string) => void;
 }): Column[] {
   const { t } = useTranslation();
   const locale = useLocale();
@@ -37,7 +39,7 @@ export function useAccountColumns({
       header: t("accounts.columns.account"),
       render: (a) => (
         <div>
-          <div>{a.display_name}</div>
+          <NameCell account={a} onCommit={(name) => onRename(a, name)} />
           <div className="text-xs text-text-muted">
             {/* Two "Current account" rows at the same bank are otherwise indistinguishable. */}
             {a.iban_tail && <span>••••{a.iban_tail}</span>}
@@ -147,6 +149,48 @@ export function useAccountColumns({
  */
 function relativeTimeElement(iso: string, locale: string) {
   return <time dateTime={iso} title={formatDate(iso, locale)} />;
+}
+
+/**
+ * The display name, editable in place: the same pattern as `CategoryEditor`'s `NameCell`
+ * (commit on blur and on Enter, a transparent border that only shows on hover/focus), with
+ * Escape added to revert the field without issuing a request - useful here specifically
+ * because a mistyped account name is easy to reach for and easy to want to undo.
+ */
+function NameCell({
+  account,
+  onCommit,
+}: {
+  account: Account;
+  onCommit: (name: string) => void;
+}) {
+  const { t } = useTranslation();
+  const [v, setV] = useState(account.display_name);
+
+  function commit() {
+    const trimmed = v.trim();
+    // Never commit an empty name: silently reverting is safer than a blank row in the list.
+    if (trimmed && trimmed !== account.display_name) onCommit(trimmed);
+  }
+
+  return (
+    <input
+      aria-label={t("accounts.renameNamed", { name: account.display_name })}
+      value={v}
+      onChange={(e) => setV(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          commit();
+        } else if (e.key === "Escape") {
+          e.preventDefault();
+          setV(account.display_name);
+        }
+      }}
+      className="w-full rounded border border-transparent bg-transparent px-2 py-1 outline-none hover:border-text-muted/30 focus-visible:border-accent focus-visible:bg-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
+    />
+  );
 }
 
 function StatusCell({ account, locale }: { account: Account; locale: string }) {

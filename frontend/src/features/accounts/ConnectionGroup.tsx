@@ -42,9 +42,11 @@ export function ConnectionGroup({
 
   const columns = useAccountColumns({
     onManage,
-    onSyncNow: (a) => syncNow.mutate(a.id),
+    onSyncNow: (a) => syncNow.mutate({ id: a.id, name: a.display_name }),
     onToggleTotals: (a, next) =>
       update.mutate({ id: a.id, patch: { include_in_totals: next } }),
+    onRename: (a, name) =>
+      update.mutate({ id: a.id, patch: { display_name: name } }),
   });
 
   const state = consentState(connection);
@@ -60,7 +62,8 @@ export function ConnectionGroup({
   }
 
   function doSyncAll() {
-    for (const a of accounts) syncNow.mutate(a.id);
+    for (const a of accounts)
+      syncNow.mutate({ id: a.id, name: a.display_name });
   }
 
   function doRemove() {

@@ -1,4 +1,5 @@
 import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { TestProviders } from "@/test/providers";
 import { server, http, HttpResponse } from "@/test/server";
 import { AccountsList } from "./AccountsList";
@@ -50,20 +51,16 @@ function show(accounts: unknown[], connections: unknown[]) {
       HttpResponse.json(connections),
     ),
   );
-  render(
-    <AccountsList
-      onManage={() => {}}
-      onAddManual={() => {}}
-      onConnect={() => {}}
-      highlightConnectionId={null}
-    />,
-    { wrapper: TestProviders },
-  );
+  render(<AccountsList onManage={() => {}} highlightConnectionId={null} />, {
+    wrapper: TestProviders,
+  });
 }
 
 test("a healthy account shows its balance and no badge at all", async () => {
   show([bankAccount], [connection]);
-  const row = (await screen.findByText("Current account")).closest("tr")!;
+  const row = (await screen.findByDisplayValue("Current account")).closest(
+    "tr",
+  )!;
   expect(within(row).getByText(/2,480\.15/)).toBeInTheDocument();
   // The masked tail is what tells two "Current account" rows apart.
   expect(within(row).getByText(/4821/)).toBeInTheDocument();
@@ -74,7 +71,9 @@ test("a healthy account shows its balance and no badge at all", async () => {
 
 test("a rate-limited account warns and refuses to let you make it worse", async () => {
   show([{ ...bankAccount, last_sync_status: "rate_limited" }], [connection]);
-  const row = (await screen.findByText("Current account")).closest("tr")!;
+  const row = (await screen.findByDisplayValue("Current account")).closest(
+    "tr",
+  )!;
   expect(within(row).getByText(/rate-limited/i)).toBeInTheDocument();
   expect(
     within(row).getByRole("button", { name: /sync current account now/i }),
@@ -119,7 +118,9 @@ test("an account waiting for its first sync says so instead of showing zero", as
     ],
     [connection],
   );
-  const row = (await screen.findByText("Current account")).closest("tr")!;
+  const row = (await screen.findByDisplayValue("Current account")).closest(
+    "tr",
+  )!;
   expect(within(row).getByText(/waiting for first sync/i)).toBeInTheDocument();
   // 0.00 would be a lie and a dash reads as broken.
   expect(within(row).queryByText("€0.00")).not.toBeInTheDocument();
@@ -151,7 +152,7 @@ test("manual accounts sit in their own group and never show a sync status", asyn
     ],
     [],
   );
-  const row = (await screen.findByText("IBKR cash")).closest("tr")!;
+  const row = (await screen.findByDisplayValue("IBKR cash")).closest("tr")!;
   // The raw enum value ("broker_cash") must never reach the screen untranslated.
   expect(within(row).getByText("Broker cash")).toBeInTheDocument();
   expect(within(row).getByText(/manual/i)).toBeInTheDocument();
@@ -166,4 +167,39 @@ test("a connection that shared no accounts explains why, with exactly one Reconn
   ).toBeInTheDocument();
   // The header's Reconnect is the only one; a bespoke empty-row button would double it.
   expect(screen.getAllByRole("button", { name: /reconnect/i })).toHaveLength(1);
+});
+
+test("renaming an account commits on blur and reverts on Escape", async () => {
+  const patches: unknown[] = [];
+  let current = { ...bankAccount };
+  server.use(
+    http.get("/api/v1/accounts", () => HttpResponse.json([current])),
+    http.get("/api/v1/banking/connections", () =>
+      HttpResponse.json([connection]),
+    ),
+    http.patch("/api/v1/accounts/:id", async ({ request }) => {
+      const patch = await request.json();
+      patches.push(patch);
+      current = { ...current, ...(patch as object) };
+      return HttpResponse.json(current);
+    }),
+  );
+  const user = userEvent.setup();
+  render(<AccountsList onManage={() => {}} highlightConnectionId={null} />, {
+    wrapper: TestProviders,
+  });
+
+  const field = await screen.findByDisplayValue("Current account");
+  await user.clear(field);
+  await user.type(field, "Joint");
+  await user.tab();
+  expect(patches).toEqual([{ display_name: "Joint" }]);
+  await screen.findByDisplayValue("Joint");
+
+  await user.clear(field);
+  await user.type(field, "Something else");
+  await user.keyboard("{Escape}");
+  expect(field).toHaveValue("Joint");
+  // Escape reverted the field locally; it must not have issued a second request.
+  expect(patches).toHaveLength(1);
 });
