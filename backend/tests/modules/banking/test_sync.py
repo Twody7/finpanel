@@ -105,6 +105,18 @@ def test_dedupe_prefers_the_provider_id_then_the_entry_reference_then_a_hash() -
     assert sync.dedupe_key(uuid.uuid4(), bare, day) != hashed
 
 
+def test_content_digest_normalises_trailing_zeros_in_the_amount() -> None:
+    """A change in the provider's amount formatting must not mint a second digest for the
+    same entry: for a transaction with neither `transaction_id` nor `entry_reference`, that
+    would create a permanent duplicate booked row the sweep can never reclaim.
+    """
+    account_id = uuid.uuid4()
+    day = date(2026, 9, 1)
+    a = make_transaction(amount="10.50")
+    b = make_transaction(amount="10.5")
+    assert sync.content_digest(account_id, a, day) == sync.content_digest(account_id, b, day)
+
+
 async def test_a_sync_writes_balances_and_transactions(
     household: Household, db: AsyncSession, provider: FakeBankProvider
 ) -> None:

@@ -9,13 +9,16 @@ from fastapi import FastAPI
 from sqlalchemy import select
 
 from finpanel.core import crypto
+from finpanel.core.audit import AuditLog
 from finpanel.modules.banking.deps import build_provider as real_build_provider
+from finpanel.modules.banking.jobs import JOB_NAME
 from finpanel.modules.banking.models import Account, BankAuthorization, BankConnection
 from finpanel.modules.banking.provider import (
     ProviderConsentError,
     ProviderSession,
     ProviderUnavailable,
 )
+from finpanel.modules.jobs.models import JobRun
 from tests.modules.banking.conftest import ACCOUNT_ONE, FakeBankProvider
 
 
@@ -55,6 +58,64 @@ async def test_a_good_callback_creates_a_connection_and_its_accounts(
     assert account.identification_hash == "hash-1" and account.currency == "EUR"
     assert account.display_name == "Conta a ordem"
     assert auth.consumed_at is not None
+
+
+async def test_a_successful_callback_enqueues_exactly_one_sync_job(
+    app: FastAPI, banking_client: httpx.AsyncClient, csrf_token: str
+) -> None:
+    """New accounts have `last_synced_at IS NULL`, but the hourly sweep could leave them
+    waiting up to an hour. Enqueueing here is what makes the first sync start within seconds.
+    """
+    state = await _start(banking_client, csrf_token)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="https://testserver"
+    ) as anonymous:
+        await anonymous.get("/api/v1/banking/callback", params={"code": "code-1", "state": state})
+    async with app.state.session_factory() as s:
+        runs = (await s.execute(select(JobRun).where(JobRun.job_name == JOB_NAME))).scalars().all()
+    assert len(runs) == 1
+    assert runs[0].status == "queued"
+    assert runs[0].payload == {}
+
+
+async def test_a_failed_callback_does_not_enqueue_a_sync_job(
+    app: FastAPI,
+    banking_client: httpx.AsyncClient,
+    csrf_token: str,
+    provider: FakeBankProvider,
+) -> None:
+    state = await _start(banking_client, csrf_token)
+    provider.raise_on["create_session"] = ProviderUnavailable("bank is down")
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="https://testserver"
+    ) as anonymous:
+        await anonymous.get("/api/v1/banking/callback", params={"code": "code-1", "state": state})
+    async with app.state.session_factory() as s:
+        runs = (await s.execute(select(JobRun).where(JobRun.job_name == JOB_NAME))).scalars().all()
+    assert runs == []
+
+
+async def test_a_successful_callback_records_the_client_ip_on_the_audit_row(
+    app: FastAPI, banking_client: httpx.AsyncClient, csrf_token: str
+) -> None:
+    """`banking.connected` is the only event with `actor_user_id=None`, written from the
+    branch's only public route - so `client_ip(request)` is the one way to attach it to
+    anything at all.
+    """
+    state = await _start(banking_client, csrf_token)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="https://testserver"
+    ) as anonymous:
+        await anonymous.get(
+            "/api/v1/banking/callback",
+            params={"code": "code-1", "state": state},
+            headers={"X-Real-IP": "10.0.0.9"},
+        )
+    async with app.state.session_factory() as s:
+        row = (
+            await s.execute(select(AuditLog).where(AuditLog.action == "banking.connected"))
+        ).scalar_one()
+    assert str(row.ip) == "10.0.0.9"
 
 
 async def test_the_encrypted_session_id_round_trips_under_the_data_key(

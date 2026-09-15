@@ -1,6 +1,6 @@
 """How a `BankProvider` is built from the operator's stored settings.
 
-Every router depends on `get_provider`, and the test suite overrides that dependency with
+Some routes depend on `get_provider`, and the test suite overrides that dependency with
 `FakeBankProvider` the same way it already overrides `get_session`.
 """
 

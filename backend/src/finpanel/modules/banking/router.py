@@ -10,10 +10,12 @@ from finpanel.core.config import Settings
 from finpanel.core.db import get_session
 from finpanel.core.deps import app_settings, current_user, data_keys, require_csrf, settings_service
 from finpanel.core.errors import AppError
+from finpanel.core.security import client_ip
 from finpanel.modules.auth.models import User
 from finpanel.modules.banking import service
 from finpanel.modules.banking.deps import build_provider, get_provider, psu_headers_from
 from finpanel.modules.banking.errors import provider_error_to_app_error
+from finpanel.modules.banking.jobs import JOB_NAME
 from finpanel.modules.banking.provider import BankProvider, ProviderError
 from finpanel.modules.banking.schemas import (
     AuthorizationIn,
@@ -22,6 +24,7 @@ from finpanel.modules.banking.schemas import (
     CallbackUrlOut,
     ConnectionOut,
 )
+from finpanel.modules.jobs import service as jobs_service
 from finpanel.modules.settings.service import DataKeyProvider, SettingsService
 
 router = APIRouter(prefix="/banking", tags=["banking"])
@@ -121,6 +124,7 @@ async def callback(
             state=state,
             code=code,
             keys=keys,
+            ip=client_ip(request),
         )
     except service.CallbackRefused as refused:
         await db.rollback()
@@ -132,6 +136,10 @@ async def callback(
         return RedirectResponse(
             f"{ACCOUNTS_PATH}?banking_error=not_configured", status_code=status.HTTP_303_SEE_OTHER
         )
+    # New accounts have `last_synced_at IS NULL`, so `due_accounts` would pick them up on the
+    # next hourly tick regardless - this is what makes the first sync start within seconds
+    # instead of leaving the household staring at a balance-less account for up to an hour.
+    await jobs_service.enqueue(db, JOB_NAME, {})
     await db.commit()
     return RedirectResponse(
         f"{ACCOUNTS_PATH}?connected={connection.id}", status_code=status.HTTP_303_SEE_OTHER

@@ -186,6 +186,7 @@ async def complete_authorization(
     state: str,
     code: str,
     keys: DataKeyProvider,
+    ip: str | None = None,
 ) -> BankConnection:
     """Turn a returned code into a stored connection and its accounts.
 
@@ -235,6 +236,7 @@ async def complete_authorization(
         target_type="bank_connection",
         target_id=str(connection.id),
         metadata={"aspsp": connection.aspsp_name, "accounts": len(provider_session.accounts)},
+        ip=ip,
     )
     await session.flush()
     return connection
@@ -441,6 +443,11 @@ async def expire_due_connections(session: AsyncSession) -> int:
 
     A consent can also be revoked at the bank without telling us; that surfaces as the first
     failing sync instead, which is why the account carries its own status too.
+
+    Stamping `last_sync_status = "consent_expired"` on each connection's non-archived
+    accounts here (not just the connection) is what keeps the UI honest: an expired
+    connection is excluded from `due_accounts`, so nothing would otherwise ever touch that
+    field again, and the accounts would read as healthy ("ok") for ever.
     """
     now = datetime.now(UTC)
     due = list(
@@ -456,11 +463,18 @@ async def expire_due_connections(session: AsyncSession) -> int:
     )
     for connection in due:
         connection.status = "expired"
+        await session.execute(
+            update(Account)
+            .where(
+                Account.connection_id == connection.id,
+                Account.archived_at.is_(None),
+            )
+            .values(last_sync_status="consent_expired")
+        )
     await session.flush()
     return len(due)
 
 
-MANUAL_KINDS = ("broker_cash", "exchange_cash", "cash", "other")
 # What `update_account`'s `**fields` is allowed to touch. Explicit rather than inferred from
 # `AccountPatch`: the function is safe today only because that schema happens not to expose
 # `kind`, `currency`, `connection_id` or `provider_uid` — this makes that a property of the

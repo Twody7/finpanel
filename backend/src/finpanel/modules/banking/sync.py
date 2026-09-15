@@ -13,6 +13,7 @@ import logging
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
 from typing import Any, cast
 
 from sqlalchemy import CursorResult, delete, select
@@ -94,12 +95,18 @@ def content_digest(account_id: uuid.UUID, tx: ProviderTransaction, effective: da
     once the bank starts sending one - that lookup is what lets the row be promoted instead of
     duplicated. Prefixed so it can never collide with a provider-supplied identifier.
     """
+    # Quantized to the column's fixed scale (Numeric(18,4)) before formatting, so two amounts
+    # that differ only in trailing zeros - "10.50" vs "10.5" - digest identically. Without
+    # this, a change in the provider's amount formatting would mint a second digest for the
+    # same entry, and for a transaction with neither a provider id nor an entry reference that
+    # creates a permanent duplicate booked row the sweep can never reclaim.
+    amount = tx.amount.quantize(Decimal("0.0001"))
     digest = hashlib.sha256(
         "|".join(
             [
                 str(account_id),
                 effective.isoformat(),
-                f"{tx.amount:f}",
+                f"{amount:f}",
                 tx.currency,
                 tx.remittance_information or "",
             ]

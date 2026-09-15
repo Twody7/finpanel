@@ -182,3 +182,21 @@ async def test_expired_consents_are_flipped_by_the_sweep(
         assert await service.expire_due_connections(s) == 1
         await s.commit()
         assert (await s.execute(select(BankConnection))).scalar_one().status == "expired"
+
+
+async def test_expiring_a_connection_also_stamps_its_accounts_as_consent_expired(
+    app: FastAPI, banking_client: httpx.AsyncClient, csrf_token: str
+) -> None:
+    """Without this, an expired connection's accounts keep `last_sync_status == "ok"` for
+    ever - `due_accounts` excludes them (the connection is no longer active), so nothing
+    else would ever touch the field, and the UI would read them as healthy indefinitely.
+    """
+    await _connect(app, banking_client, csrf_token)
+    async with app.state.session_factory() as s:
+        conn = (await s.execute(select(BankConnection))).scalar_one()
+        conn.valid_until = datetime.now(UTC) - timedelta(minutes=1)
+        await s.commit()
+        assert await service.expire_due_connections(s) == 1
+        await s.commit()
+        account = (await s.execute(select(Account))).scalar_one()
+        assert account.last_sync_status == "consent_expired"
