@@ -82,6 +82,35 @@ test("a manual balance needs an explicit save and shows what it replaces", async
   expect(puts).toEqual([{ amount: "5200.50" }]);
 });
 
+test("a failed balance save says so instead of leaving the dialog silent", async () => {
+  server.use(
+    http.put("/api/v1/accounts/:id/balance", () =>
+      HttpResponse.json(
+        {
+          type: "https://finpanel.dev/problems/bad-request",
+          title: "x",
+          status: 400,
+          detail: "That amount could not be saved.",
+        },
+        { status: 400 },
+      ),
+    ),
+  );
+  const user = userEvent.setup();
+  render(<ManageAccountDialog account={manual} onClose={() => {}} />, {
+    wrapper: TestProviders,
+  });
+
+  const field = screen.getByLabelText(/balance/i);
+  await user.clear(field);
+  await user.type(field, "5200.50");
+  await user.click(screen.getByRole("button", { name: /^save$/i }));
+
+  // Without an onError toast, the dialog stays open with nothing said, and the household
+  // believes their net worth was updated when it was not.
+  expect(await screen.findByText(/could not be saved/i)).toBeInTheDocument();
+});
+
 test("the sync interval is a choice between safe presets, not a free number", async () => {
   render(<ManageAccountDialog account={bank} onClose={() => {}} />, {
     wrapper: TestProviders,
@@ -100,7 +129,7 @@ test("history depth says it only matters on the first sync", async () => {
   render(<ManageAccountDialog account={bank} onClose={() => {}} />, {
     wrapper: TestProviders,
   });
-  // The hint is now actually announced, thanks to the Input fix in Task 12.
+  // The hint is now actually announced, thanks to the Input's own accessible-description fix.
   expect(screen.getByLabelText(/how far back/i)).toHaveAccessibleDescription(
     /first time/i,
   );

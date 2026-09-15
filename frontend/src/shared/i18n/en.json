@@ -190,6 +190,7 @@
       "totals": "In totals"
     },
     "sync": {
+      "started": "Syncing {{name}}…",
       "ok": "Synced <time>{{relative}}</time>",
       "rateLimited": "Rate-limited",
       "rateLimitedHint": "The bank is rate-limiting this connection. Retrying now would only make it worse.",

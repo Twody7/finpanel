@@ -114,7 +114,12 @@ export function ManageAccountDialog({ account, onClose }: Props) {
                     name: account.display_name,
                   })}
                   loading={syncNow.isPending}
-                  onClick={() => syncNow.mutate(account.id)}
+                  onClick={() =>
+                    syncNow.mutate({
+                      id: account.id,
+                      name: account.display_name,
+                    })
+                  }
                 >
                   {t("accounts.syncNow")}
                 </Button>

@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { api, unwrap } from "@/shared/api/client";
+import { errorMessage } from "@/shared/api/errorMessage";
 import { useToast } from "@/shared/ui/Toast";
 import { useSettingsSchema } from "@/features/settings/useSettings";
 import type { components } from "@/shared/api/schema";
@@ -81,11 +82,17 @@ export function useAccountMutations() {
     toast.push({ kind: "success", message: t("common.saved") });
     refresh();
   };
+  // Every mutation below is a household member acting on their own money: a failure that
+  // goes unsaid reads as success, and for the manual balance save in particular, as the
+  // household's net worth silently having changed.
+  const onError = (err: unknown) =>
+    toast.push({ kind: "error", message: errorMessage(err, t) });
   return {
     createManual: useMutation({
       mutationFn: async (body: ManualAccountIn) =>
         unwrap(await api.POST("/accounts", { body })),
       onSuccess: saved,
+      onError,
     }),
     update: useMutation({
       mutationFn: async ({ id, patch }: { id: string; patch: AccountPatch }) =>
@@ -96,6 +103,7 @@ export function useAccountMutations() {
           }),
         ),
       onSuccess: saved,
+      onError,
     }),
     setBalance: useMutation({
       mutationFn: async ({ id, amount }: { id: string; amount: string }) =>
@@ -106,6 +114,7 @@ export function useAccountMutations() {
           }),
         ),
       onSuccess: saved,
+      onError,
     }),
     archive: useMutation({
       mutationFn: async (id: string) => {
@@ -117,6 +126,7 @@ export function useAccountMutations() {
         refresh();
         void qc.invalidateQueries({ queryKey: ["accounts", "archived"] });
       },
+      onError,
     }),
     restore: useMutation({
       mutationFn: async (id: string) =>
@@ -129,9 +139,10 @@ export function useAccountMutations() {
         refresh();
         void qc.invalidateQueries({ queryKey: ["accounts", "archived"] });
       },
+      onError,
     }),
     syncNow: useMutation({
-      mutationFn: async (id: string) =>
+      mutationFn: async ({ id }: { id: string; name: string }) =>
         unwrap(
           await api.POST("/accounts/{account_id}/sync", {
             params: { path: { account_id: id } },
@@ -140,21 +151,33 @@ export function useAccountMutations() {
       // The account name goes in the message: eight identical "Sync started" toasts would
       // be collapsed into one by the toast provider's de-duplication, and would not say
       // which account anyway.
-      onSuccess: () => refresh(),
+      onSuccess: (_data, variables) => {
+        refresh();
+        toast.push({
+          kind: "success",
+          message: t("accounts.sync.started", { name: variables.name }),
+        });
+      },
+      onError,
     }),
   };
 }
 
 export function useConnectionMutations() {
   const qc = useQueryClient();
+  const { t } = useTranslation();
+  const toast = useToast();
   const refresh = () => {
     void qc.invalidateQueries({ queryKey: ["banking", "connections"] });
     void qc.invalidateQueries({ queryKey: ["accounts"] });
   };
+  const onError = (err: unknown) =>
+    toast.push({ kind: "error", message: errorMessage(err, t) });
   return {
     authorize: useMutation({
       mutationFn: async (body: AuthorizationIn) =>
         unwrap(await api.POST("/banking/authorizations", { body })),
+      onError,
     }),
     reconnect: useMutation({
       mutationFn: async (id: string) =>
@@ -163,6 +186,9 @@ export function useConnectionMutations() {
             params: { path: { connection_id: id } },
           }),
         ),
+      // The recovery action for an expired consent must never fail silently: a household
+      // that clicks Reconnect and sees nothing has no way to know whether to click again.
+      onError,
     }),
     remove: useMutation({
       mutationFn: async (id: string) => {
@@ -171,6 +197,7 @@ export function useConnectionMutations() {
         });
       },
       onSuccess: refresh,
+      onError,
     }),
   };
 }
