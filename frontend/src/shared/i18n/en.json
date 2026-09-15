@@ -38,8 +38,6 @@
     "createAccount": "Create it in the setup wizard"
   },
   "home": {
-    "title": "Welcome to finpanel",
-    "body": "Your household's finances will show up here once there is data to display.",
     "finishSetup": "Finish setting up",
     "finishSetupBody": "You skipped these during setup. You can pick them up whenever you like.",
     "balances": {
