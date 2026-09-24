@@ -260,7 +260,7 @@
         "action": "Set up Enable Banking"
       },
       "none": {
-        "title": "No accounts yet",
+        "title": "No active accounts yet",
         "body": "Connect a bank to sync balances and transactions automatically, or add an account you'll update by hand."
       },
       "noAccountsShared": "{{bank}} didn't share any accounts. Reconnect to choose which ones."

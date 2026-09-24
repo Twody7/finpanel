@@ -4,6 +4,7 @@ import { Button } from "@/shared/ui/Button";
 import { EmptyState } from "@/shared/ui/EmptyState";
 import { useNavigateFn } from "@/app/navigate";
 import { AccountsList } from "./AccountsList";
+import { ArchivedAccounts } from "./ArchivedAccounts";
 import { ConnectDialog } from "./ConnectDialog";
 import { ManageAccountDialog } from "./ManageAccountDialog";
 import { ManualAccountDialog } from "./ManualAccountDialog";
@@ -104,6 +105,13 @@ export function AccountsTab() {
           highlightConnectionId={connectedId}
         />
       )}
+
+      {/* Rendered unconditionally (outside the `hasAnything` gate, and after both the list
+          and the empty states) so the restore path stays reachable even when every account
+          is archived and there is no connection: archiving must never be a one-way door.
+          `ArchivedAccounts` itself renders null once nothing is archived, so this adds
+          nothing to the common case. */}
+      {!loading && <ArchivedAccounts />}
 
       <ConnectDialog open={connectOpen} onClose={() => setConnectOpen(false)} />
       <ManualAccountDialog

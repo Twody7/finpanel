@@ -1,4 +1,5 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import {
   createRootRoute,
   createRouter,
@@ -11,6 +12,46 @@ import { AccountsTab } from "./AccountsTab";
 const configured = [
   { key: "enable_banking.app_id", is_set: true, value: "app-123" },
 ];
+
+const archivedAccount = {
+  id: "arch-1",
+  kind: "manual",
+  connection_id: null,
+  aspsp_name: null,
+  display_name: "Old savings",
+  provider_name: null,
+  product: null,
+  iban_tail: null,
+  currency: "EUR",
+  manual_kind: "cash",
+  include_in_totals: true,
+  sync_interval_hours: 6,
+  history_days: 90,
+  last_synced_at: null,
+  last_sync_status: null,
+  last_sync_error: null,
+  archived_at: "2026-09-01T00:00:00Z",
+  transaction_count: 0,
+  balance: null,
+};
+
+const activeManualAccount = {
+  ...archivedAccount,
+  id: "m1",
+  display_name: "Everyday cash",
+  archived_at: null,
+};
+
+/** Routes `GET /accounts` to the archived list only when `include_archived=true` is set,
+ * matching how `useArchivedAccounts` (in `useAccounts.ts`) issues that request. */
+function accountsHandler(active: unknown[], archived: unknown[]) {
+  return http.get("/api/v1/accounts", ({ request }) => {
+    const url = new URL(request.url);
+    return HttpResponse.json(
+      url.searchParams.get("include_archived") === "true" ? archived : active,
+    );
+  });
+}
 
 // AccountsTab now reads and strips ?connected=/?banking_error= via useReturnFromBank, which
 // calls TanStack Router's useSearch/useNavigate directly (mirroring AdminPage's own use of
@@ -60,4 +101,59 @@ test("offers connecting once Enable Banking is configured", async () => {
   expect(
     screen.getByRole("button", { name: /add manually/i }),
   ).toBeInTheDocument();
+});
+
+test("an all-archived household can still reach Restore: the disclosure is not gated on having an active account", async () => {
+  let archived = [archivedAccount];
+  server.use(
+    http.get("/api/v1/settings/schema", () => HttpResponse.json(configured)),
+    // Defined inline (not through the `accountsHandler` helper) so this closes over the
+    // mutable `archived` binding itself, and sees the restore below update it in place.
+    http.get("/api/v1/accounts", ({ request }) => {
+      const url = new URL(request.url);
+      return HttpResponse.json(
+        url.searchParams.get("include_archived") === "true" ? archived : [],
+      );
+    }),
+    http.get("/api/v1/banking/connections", () => HttpResponse.json([])),
+    http.post("/api/v1/accounts/:id/restore", ({ params }) => {
+      archived = archived.filter((a) => a.id !== params.id);
+      return HttpResponse.json({ ...archivedAccount, archived_at: null });
+    }),
+  );
+  show();
+
+  // The empty state still shows: there is no active account.
+  expect(
+    await screen.findByRole("heading", { name: /no active accounts/i }),
+  ).toBeInTheDocument();
+
+  // ...but the archived disclosure is reachable right alongside it, not hidden behind a
+  // list that never mounts.
+  const disclosureSummary = await screen.findByText(/1 archived account/i);
+  const section = disclosureSummary.closest("details")!;
+  const user = userEvent.setup();
+  await user.click(disclosureSummary);
+  expect(within(section).getByText("Old savings")).toBeInTheDocument();
+
+  const restoreButton = within(section).getByRole("button", {
+    name: /restore old savings/i,
+  });
+  await user.click(restoreButton);
+
+  // Restoring actually works: the archived list empties out and the disclosure goes away.
+  await screen.findByRole("heading", { name: /no active accounts/i });
+  expect(screen.queryByText(/archived account/i)).not.toBeInTheDocument();
+});
+
+test("the archived disclosure still appears when active accounts exist", async () => {
+  server.use(
+    http.get("/api/v1/settings/schema", () => HttpResponse.json(configured)),
+    accountsHandler([activeManualAccount], [archivedAccount]),
+    http.get("/api/v1/banking/connections", () => HttpResponse.json([])),
+  );
+  show();
+
+  expect(await screen.findByDisplayValue("Everyday cash")).toBeInTheDocument();
+  expect(await screen.findByText(/1 archived account/i)).toBeInTheDocument();
 });

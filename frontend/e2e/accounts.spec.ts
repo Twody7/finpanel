@@ -17,12 +17,11 @@ import { test, expect, type Page } from "@playwright/test";
 // another currency, archive/restore one, check Home again), so `serial` mode makes that order
 // a visible, enforced property of the file rather than an accident of declaration order.
 //
-// The second manual account is created before the archive/restore test on purpose, not just
-// to set up the two-currency Home check: `AccountsTab` only renders the accounts list (and
-// the archived-accounts disclosure inside it) while at least one active account or connection
-// exists, so archiving a household's *only* account would leave no way back to it from the
-// tab. That is worth a maintainer knowing, which is why it is called out here rather than
-// worked around silently.
+// The second manual account exists purely to set up the two-currency Home check below: the
+// archive/restore test that runs before it no longer needs a spare active account to keep the
+// archived-accounts disclosure reachable — `AccountsTab` renders that disclosure itself,
+// outside the accounts-list gate, so it stays reachable even when the archived account is a
+// household's only one.
 test.describe.configure({ mode: "serial" });
 
 const EUR_ACCOUNT_NAME = "E2E Everyday checking";
@@ -246,8 +245,7 @@ test("archives and restores an account", async ({ page }) => {
   await expect(
     page.getByRole("row", { name: new RegExp(RENAMED_ACCOUNT_NAME) }),
   ).toHaveCount(0);
-  // ...but the other account is untouched, so the tab still has something to show and the
-  // archived disclosure stays reachable.
+  // ...and the other account, unaffected, is still there.
   await expect(
     page.getByRole("row", { name: new RegExp(USD_ACCOUNT_NAME) }),
   ).toBeVisible();

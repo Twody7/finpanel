@@ -2,7 +2,6 @@ import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Table } from "@/shared/ui/Table";
 import { ConnectionGroup } from "./ConnectionGroup";
-import { ArchivedAccounts } from "./ArchivedAccounts";
 import { useAccountColumns } from "./AccountRow";
 import {
   useAccountMutations,
@@ -19,9 +18,12 @@ type Props = {
 
 /**
  * The grouped accounts list: one header per bank connection with its accounts beneath, then
- * a trailing manual group, then the archived-accounts disclosure. Replaces three stacked
- * sections with one list, so a connection's consent state sits directly above the accounts it
- * will stop.
+ * a trailing manual group. Replaces two stacked sections with one list, so a connection's
+ * consent state sits directly above the accounts it will stop.
+ *
+ * The archived-accounts disclosure is rendered by `AccountsTab`, not here: it must stay
+ * reachable even when this list never mounts (no active account, no connection), so it
+ * cannot live inside a component that itself requires one of those to exist.
  */
 export function AccountsList({ onManage, highlightConnectionId }: Props) {
   const accounts = useAccounts();
@@ -67,8 +69,6 @@ export function AccountsList({ onManage, highlightConnectionId }: Props) {
       {manualAccounts.length > 0 && (
         <ManualGroup accounts={manualAccounts} onManage={onManage} />
       )}
-
-      <ArchivedAccounts />
     </div>
   );
 }
