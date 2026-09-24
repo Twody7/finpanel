@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import uuid
+from datetime import UTC, datetime
 from decimal import Decimal
 
 import httpx
@@ -141,6 +142,51 @@ async def test_an_unchanged_balance_does_not_grow_the_history(
         await s.commit()
         count = (await s.execute(select(func.count()).select_from(AccountBalance))).scalar_one()
     assert again is None and count == 1
+
+
+async def test_latest_balances_breaks_a_captured_at_tie_by_id(
+    household: Household, db: AsyncSession
+) -> None:
+    """Two rows written in the same millisecond must still resolve deterministically. Ids are
+    UUID v7 and time-ordered, so the higher id is a stable stand-in for "written last".
+    """
+    account = Account(
+        household_id=household.id,
+        kind="manual",
+        display_name="Cash",
+        manual_kind="cash",
+        currency="USD",
+    )
+    db.add(account)
+    await db.flush()
+    captured_at = datetime.now(UTC)
+    db.add_all(
+        [
+            AccountBalance(
+                id=uuid.UUID(int=1),
+                account_id=account.id,
+                amount=Decimal("10.00"),
+                currency="USD",
+                balance_type="manual",
+                reference_date=None,
+                source="manual",
+                captured_at=captured_at,
+            ),
+            AccountBalance(
+                id=uuid.UUID(int=2),
+                account_id=account.id,
+                amount=Decimal("20.00"),
+                currency="USD",
+                balance_type="manual",
+                reference_date=None,
+                source="manual",
+                captured_at=captured_at,
+            ),
+        ]
+    )
+    await db.flush()
+    latest = await service._latest_balances(db, [account.id])
+    assert latest[account.id].amount == Decimal("20.00")
 
 
 async def _seed_account(db: AsyncSession, household: Household) -> Account:

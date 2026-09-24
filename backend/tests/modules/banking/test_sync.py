@@ -18,6 +18,7 @@ from finpanel.modules.banking.models import (
 )
 from finpanel.modules.banking.provider import (
     ProviderAuthError,
+    ProviderBalance,
     ProviderConsentError,
     ProviderRateLimited,
     ProviderTransactionPage,
@@ -147,6 +148,71 @@ async def test_running_the_same_sync_twice_is_idempotent(
     # An unchanged balance must not grow the snapshot history on every poll.
     balances = (await db.execute(select(func.count()).select_from(AccountBalance))).scalar_one()
     assert balances == 1
+
+
+async def test_duplicate_same_type_balances_record_only_the_first(
+    household: Household,
+    db: AsyncSession,
+    provider: FakeBankProvider,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Enable Banking's Mock ASPSP sandbox has been observed returning several balances that
+    all share one balance_type (CLBD) with no reference_date at all - nothing in the payload
+    disambiguates them. Recording every one defeats `record_balance`'s own dedup (each amount
+    differs, so each looks "new") and makes the balance the household sees depend on array
+    order rather than on anything that actually changed. Only the first of each type is kept.
+    """
+    account = await _bank_account(household, db)
+    provider.balances = [
+        ProviderBalance(Decimal("83.30"), "EUR", "CLBD", None),
+        ProviderBalance(Decimal("50.80"), "EUR", "CLBD", None),
+        ProviderBalance(Decimal("71.64"), "EUR", "CLBD", None),
+    ]
+    with caplog.at_level(logging.WARNING, logger="finpanel.banking"):
+        result = await sync.sync_account(db, provider, account, now=NOW)
+    assert result.status == "ok" and result.balances == 1
+    row = (await db.execute(select(AccountBalance))).scalar_one()
+    assert row.amount == Decimal("83.30") and row.balance_type == "CLBD"
+    assert any(
+        record.name == "finpanel.banking"
+        and str(account.id) == record.__dict__.get("account_id")
+        and "CLBD" == record.__dict__.get("balance_type")
+        for record in caplog.records
+    )
+
+
+async def test_running_that_sync_twice_records_no_further_duplicate_rows(
+    household: Household, db: AsyncSession, provider: FakeBankProvider
+) -> None:
+    """The dedup that the duplicate-balance defect broke: once the first entry of each type
+    is recorded, a second identical fetch must add nothing further.
+    """
+    account = await _bank_account(household, db)
+    provider.balances = [
+        ProviderBalance(Decimal("83.30"), "EUR", "CLBD", None),
+        ProviderBalance(Decimal("50.80"), "EUR", "CLBD", None),
+        ProviderBalance(Decimal("71.64"), "EUR", "CLBD", None),
+    ]
+    await sync.sync_account(db, provider, account, now=NOW)
+    second = await sync.sync_account(db, provider, account, now=NOW + timedelta(hours=7))
+    assert second.balances == 0
+    count = (await db.execute(select(func.count()).select_from(AccountBalance))).scalar_one()
+    assert count == 1
+
+
+async def test_genuinely_different_balance_types_still_each_record_a_row(
+    household: Household, db: AsyncSession, provider: FakeBankProvider
+) -> None:
+    """The collapsing logic must not swallow entries that are actually distinct."""
+    account = await _bank_account(household, db)
+    provider.balances = [
+        ProviderBalance(Decimal("83.30"), "EUR", "CLBD", None),
+        ProviderBalance(Decimal("90.00"), "EUR", "XPCD", None),
+    ]
+    result = await sync.sync_account(db, provider, account, now=NOW)
+    assert result.balances == 2
+    types = {row.balance_type for row in (await db.execute(select(AccountBalance))).scalars().all()}
+    assert types == {"CLBD", "XPCD"}
 
 
 async def test_a_promoted_provider_id_reuses_the_row_instead_of_duplicating_it(

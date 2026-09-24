@@ -498,6 +498,12 @@ async def _latest_balances(
     DISTINCT ON is the one place PostgreSQL beats a portable query badly enough to be worth
     it: the alternative is a correlated subquery per account or a window function over the
     whole table, and this reads as what it is.
+
+    `id.desc()` is a secondary sort, not an accident: rows written in the same millisecond
+    (a sync recording several distinct balance types back to back) would otherwise order
+    arbitrarily under `captured_at` alone. Ids are UUID v7 and therefore time-ordered, so this
+    gives a stable "last written wins" instead of whichever row Postgres happens to return
+    first.
     """
     if not account_ids:
         return {}
@@ -506,7 +512,11 @@ async def _latest_balances(
             select(AccountBalance)
             .where(AccountBalance.account_id.in_(account_ids))
             .distinct(AccountBalance.account_id)
-            .order_by(AccountBalance.account_id, AccountBalance.captured_at.desc())
+            .order_by(
+                AccountBalance.account_id,
+                AccountBalance.captured_at.desc(),
+                AccountBalance.id.desc(),
+            )
         )
     ).scalars()
     return {row.account_id: row for row in rows}

@@ -219,19 +219,51 @@ async def _expire_connection(session: AsyncSession, account: Account) -> None:
 
 
 async def _sync_balances(session: AsyncSession, provider: BankProvider, account: Account) -> int:
+    """Record one balance per `balance_type`, deterministically.
+
+    Enable Banking's Mock ASPSP sandbox has been observed returning several balances that all
+    share one balance_type (CLBD) with no reference_date at all - nothing in the payload
+    disambiguates them. `record_balance`'s dedup compares against the newest row of the *same
+    type*, so recording every one of these defeats it outright (each amount differs, so each
+    looks "new") and leaves the balance the household sees dependent on the order the provider
+    happened to list them in, not on anything that actually changed. There is no principled
+    way to pick a "more correct" entry among ones the bank itself does not distinguish, so the
+    first of each type is kept and the rest are skipped - what matters is that the choice is
+    deterministic and that growth stays bounded to one row per type per fetch.
+    """
     written = 0
-    for balance in await provider.fetch_balances(account.provider_uid or ""):
+    balances = await provider.fetch_balances(account.provider_uid or "")
+    seen_types: set[str] = set()
+    type_counts: dict[str, int] = {}
+    for balance in balances:
+        balance_type = balance.balance_type or "unknown"
+        type_counts[balance_type] = type_counts.get(balance_type, 0) + 1
+        if balance_type in seen_types:
+            continue
+        seen_types.add(balance_type)
         row = await service.record_balance(
             session,
             account,
             amount=balance.amount,
             currency=balance.currency or account.currency,
-            balance_type=balance.balance_type or "unknown",
+            balance_type=balance_type,
             reference_date=balance.reference_date,
             source="provider",
         )
         if row is not None:
             written += 1
+    for balance_type, count in type_counts.items():
+        if count > 1:
+            # Identifiers only - no amounts, no provider payload. An operator debugging a
+            # wrong balance needs to know the bank sent ambiguous data, not what it was.
+            log.warning(
+                "provider returned more than one balance of the same type",
+                extra={
+                    "account_id": str(account.id),
+                    "balance_type": balance_type,
+                    "count": count,
+                },
+            )
     return written
 
 
