@@ -16,6 +16,7 @@ from finpanel.core.config import get_settings
 from finpanel.core.db import get_session, make_engine, make_session_factory
 from finpanel.core.errors import install_error_handlers
 from finpanel.core.logging import RequestIdMiddleware, configure_logging
+from finpanel.core.models_registry import import_all_models
 from finpanel.core.registry import settings_registry
 from finpanel.core.security import (
     RateLimiter,
@@ -31,6 +32,11 @@ from finpanel.modules.settings.descriptors import register_all
 from finpanel.modules.settings.service import DataKeyProvider
 from finpanel.worker import maintenance
 
+# The API gets every model imported transitively today (routers -> services -> models), but
+# relying on that is exactly the fragility that let the worker miss `household.models` and
+# crash on first real bank sync (see core/models_registry.py). Import explicitly and up
+# front so the API's behaviour does not depend on which router happens to import what.
+import_all_models()
 # Idempotent: the test suite calls create_app() many times, and register() raises on a
 # duplicate key, so only populate the registry the first time this module is imported.
 if not settings_registry.all():

@@ -8,6 +8,7 @@ from finpanel.core import master_key
 from finpanel.core.config import get_settings
 from finpanel.core.db import make_engine, make_session_factory
 from finpanel.core.logging import configure_logging
+from finpanel.core.models_registry import import_all_models
 from finpanel.core.registry import settings_registry
 from finpanel.modules.settings.service import DataKeyProvider
 from finpanel.worker import maintenance
@@ -15,15 +16,20 @@ from finpanel.worker.runner import JobContext, build_scheduler
 
 
 def register_registries() -> None:
-    """Populate the registries this process needs.
+    """Populate the registries and SQLAlchemy model metadata this process needs.
 
     The worker never imports `finpanel.main`, so nothing else registers these for it. Settings
     descriptors matter as much as the jobs: `SettingsService.get()` looks every key up in the
     registry, so without this a job that reads a setting raises KeyError instead of running.
+    `import_all_models()` matters the same way for the ORM: without it, foreign keys to
+    tables the worker never happened to import (e.g. `account.household_id -> household.id`)
+    fail with `NoReferencedTableError` the first time a query actually needs them, rather than
+    at import time - see `core/models_registry.py` for the full explanation.
     """
     from finpanel.modules.banking import jobs as banking_jobs
     from finpanel.modules.settings.descriptors import register_all
 
+    import_all_models()
     if not settings_registry.all():
         register_all(settings_registry)
     maintenance.register()

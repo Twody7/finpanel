@@ -7,15 +7,11 @@ from alembic import context
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from finpanel.core.db import Base
+from finpanel.core.models_registry import import_all_models
 
-# Import every module's models so autogenerate sees them.
-import finpanel.core.audit  # noqa: F401
-import finpanel.modules.auth.models  # noqa: F401
-import finpanel.modules.banking.models  # noqa: F401
-import finpanel.modules.categories.models  # noqa: F401
-import finpanel.modules.household.models  # noqa: F401
-import finpanel.modules.jobs.models  # noqa: F401
-import finpanel.modules.settings.models  # noqa: F401
+# Import every module's models so autogenerate sees them (see models_registry.py for why
+# this must be a shared, single-source list rather than duplicated per entrypoint).
+import_all_models()
 
 config = context.config
 target_metadata = Base.metadata

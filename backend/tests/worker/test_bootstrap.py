@@ -53,3 +53,76 @@ def test_the_worker_entrypoint_registers_the_enable_banking_app_id_setting() -> 
         cwd=BACKEND_DIR,
     )
     assert result.stdout.strip() == "ok"
+
+
+def test_the_worker_entrypoint_registers_every_mapped_table() -> None:
+    """The worker never imports finpanel.main, so nothing else imports every model module.
+
+    SQLAlchemy only resolves `ForeignKey("household.id")`-style references by table name once
+    every model class that could define that table has been imported and mapped. A process
+    that imports only some of the modules (e.g. the worker, which historically imported
+    settings and jobs models but not household/banking/categories) fails at query time with
+    NoReferencedTableError instead of at import time - exactly what broke a real sync against
+    a household with bank accounts. Run in a subprocess for the same reason as the tests
+    above: this test process already imported finpanel.main via the app fixtures, which
+    imports every router and therefore every model, masking the bug in-process.
+    """
+    code = (
+        "from finpanel.worker.__main__ import register_registries; "
+        "from finpanel.core.db import Base; "
+        "register_registries(); "
+        "print(','.join(sorted(Base.metadata.tables)))"
+    )
+    # S603: the command is a literal defined just above and this interpreter's own path.
+    result = subprocess.run(  # noqa: S603
+        [sys.executable, "-c", code],
+        capture_output=True,
+        text=True,
+        check=True,
+        cwd=BACKEND_DIR,
+    )
+    tables = set(result.stdout.strip().split(","))
+    expected = {
+        "household",
+        "account",
+        "account_balance",
+        "bank_connection",
+        "bank_authorization",
+        "bank_transaction",
+    }
+    missing = expected - tables
+    assert not missing, (
+        f"worker process is missing tables: {sorted(missing)} (has: {sorted(tables)})"
+    )
+
+
+def test_the_worker_entrypoint_resolves_every_foreign_key() -> None:
+    """Guards the whole bug class, not just today's missing tables.
+
+    Even if every module above is imported, a future model with a typo'd `ForeignKey(...)`
+    target, or a new module nobody added to the shared import list, would reproduce this
+    exact failure mode for a different table. Assert every FK's referenced table name is
+    actually present in the metadata once the worker has registered everything it can.
+    """
+    code = (
+        "from finpanel.worker.__main__ import register_registries; "
+        "from finpanel.core.db import Base; "
+        "register_registries(); "
+        "missing = []\n"
+        "for table in Base.metadata.tables.values():\n"
+        "    for fk in table.foreign_keys:\n"
+        "        target = fk.target_fullname.split('.')[0]\n"
+        "        if target not in Base.metadata.tables:\n"
+        "            missing.append(f'{table.name}.{fk.parent.name} -> {target}')\n"
+        "print(';'.join(missing))"
+    )
+    # S603: the command is a literal defined just above and this interpreter's own path.
+    result = subprocess.run(  # noqa: S603
+        [sys.executable, "-c", code],
+        capture_output=True,
+        text=True,
+        check=True,
+        cwd=BACKEND_DIR,
+    )
+    unresolved = result.stdout.strip()
+    assert unresolved == "", f"unresolved foreign keys in worker process: {unresolved}"
