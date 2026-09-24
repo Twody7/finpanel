@@ -1,6 +1,11 @@
 import { test, expect } from "@playwright/test";
 import { TOTP } from "otpauth";
 
+// No subdirectory: `e2e/` already exists (it's `testDir`), so writing directly into it needs
+// no directory-creation step, which would otherwise need a Node "fs" type dependency this
+// project doesn't otherwise carry.
+const STORAGE_STATE_PATH = "e2e/user-storage-state.json";
+
 const username = "e2e";
 const password = "Correct-horse-battery-2026";
 // scripts/e2e.sh writes this same token into .env.e2e for the throwaway stack.
@@ -108,4 +113,10 @@ test("fresh instance: bootstrap -> wizard -> TOTP -> login -> admin", async ({
     "frame-ancestors 'none'",
   );
   expect(spaRes.headers()["x-content-type-options"]).toBe("nosniff");
+
+  // This is the `setup` project's whole job: every other spec depends on it (see
+  // playwright.config.ts) and reuses this saved, already-authenticated session instead of
+  // logging in again. Saved last, so a failure anywhere above leaves no state behind for a
+  // dependent spec to build on.
+  await page.context().storageState({ path: STORAGE_STATE_PATH });
 });

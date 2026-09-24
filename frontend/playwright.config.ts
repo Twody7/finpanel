@@ -1,5 +1,16 @@
 import { defineConfig, devices } from "@playwright/test";
 
+// Playwright runs spec files across workers in parallel, but every spec needs an
+// authenticated session and `setup-and-login.spec.ts` is what bootstraps the instance
+// (creates the admin account, enrols TOTP, logs in). Rather than have `accounts.spec.ts`
+// silently depend on running after it, that dependency is made explicit here: a `setup`
+// project runs `setup-and-login.spec.ts` alone and saves the authenticated browser state,
+// and the `chromium` project (every other spec) declares a hard dependency on it and reuses
+// that saved state instead of logging in again. Playwright refuses to start a dependent
+// project's tests if its dependency failed, so a broken bootstrap fails loudly instead of
+// leaving the accounts spec to fail confusingly against an unconfigured instance.
+const STORAGE_STATE = "e2e/user-storage-state.json";
+
 export default defineConfig({
   testDir: "e2e",
   timeout: 60_000,
@@ -10,5 +21,17 @@ export default defineConfig({
     trace: "retain-on-failure",
   },
   reporter: [["list"], ["html", { open: "never" }]],
-  projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
+  projects: [
+    {
+      name: "setup",
+      testMatch: "setup-and-login.spec.ts",
+      use: { ...devices["Desktop Chrome"] },
+    },
+    {
+      name: "chromium",
+      testIgnore: "setup-and-login.spec.ts",
+      dependencies: ["setup"],
+      use: { ...devices["Desktop Chrome"], storageState: STORAGE_STATE },
+    },
+  ],
 });
