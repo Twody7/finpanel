@@ -40,9 +40,15 @@ function homeCountry(locale: string): string {
   }
 }
 
-function countryLabel(code: string, locale: string): string {
+/**
+ * A country name is vocabulary (a translator would translate "Germany"), so `language` here
+ * is the UI language (`i18n.language`), never the household's own locale — this is the
+ * primary onboarding flow's country picker, the largest block of text in the app after the
+ * currency list, and it was rendering entirely in Portuguese for a pt-PT household.
+ */
+function countryLabel(code: string, language: string): string {
   try {
-    return new Intl.DisplayNames([locale], { type: "region" }).of(code) ?? code;
+    return new Intl.DisplayNames([language], { type: "region" }).of(code) ?? code;
   } catch {
     return code;
   }
@@ -62,7 +68,7 @@ function daysFromNow(days: number): string {
  * states the consent length rather than offering a control over it, then out to the bank.
  */
 export function ConnectDialog({ open, onClose }: Props) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const locale = useLocale();
   const countries = useMemo(() => {
     const home = homeCountry(locale);
@@ -130,7 +136,7 @@ export function ConnectDialog({ open, onClose }: Props) {
         }}
         options={countries.map((code) => ({
           value: code,
-          label: countryLabel(code, locale),
+          label: countryLabel(code, i18n.language),
         }))}
       />
 

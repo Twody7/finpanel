@@ -1,8 +1,25 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { TestProviders } from "@/test/providers";
 import { server, http, HttpResponse } from "@/test/server";
 import { ConnectDialog } from "./ConnectDialog";
+
+function household(overrides: Record<string, unknown> = {}) {
+  server.use(
+    http.get("/api/v1/household", () =>
+      HttpResponse.json({
+        id: "h",
+        name: "My household",
+        base_currency: "EUR",
+        locale: "en-GB",
+        number_format: "auto",
+        setup_completed: true,
+        setup_progress: {},
+        ...overrides,
+      }),
+    ),
+  );
+}
 
 const banks = [
   {
@@ -54,6 +71,30 @@ test("filters banks by name and sends the browser to the chosen one", async () =
   // Disabled immediately, or a double click opens two authorisations at the bank.
   expect(go).toBeDisabled();
   expect(assign).toHaveBeenCalledWith("https://bank.example/authorize");
+});
+
+test("names countries in English for a pt-PT household, not Portuguese", async () => {
+  // countryLabel used to take the household locale, so the whole bank-connect country
+  // picker (the primary onboarding flow) rendered in Portuguese for this household:
+  // Espanha, Alemanha, França, Reino Unido... A country name is vocabulary, so it must
+  // follow the UI language instead.
+  household({ locale: "pt-PT" });
+  server.use(http.get("/api/v1/banking/banks", () => HttpResponse.json([])));
+  render(<ConnectDialog open onClose={() => {}} />, { wrapper: TestProviders });
+
+  const countryField = await screen.findByLabelText(/country/i);
+  expect(
+    within(countryField).getByRole("option", { name: "Spain" }),
+  ).toBeInTheDocument();
+  expect(
+    within(countryField).getByRole("option", { name: "Germany" }),
+  ).toBeInTheDocument();
+  expect(
+    within(countryField).getByRole("option", { name: "United Kingdom" }),
+  ).toBeInTheDocument();
+  expect(
+    within(countryField).queryByText(/Espanha|Alemanha|França|Reino Unido/i),
+  ).not.toBeInTheDocument();
 });
 
 test("says so when the provider cannot be reached", async () => {
