@@ -79,6 +79,7 @@ export function ManageAccountDialog({ account, onClose }: Props) {
           {!isManual && (
             <>
               <Select
+                className="w-full max-w-xs"
                 label={t("accounts.manage.interval")}
                 value={String(account.sync_interval_hours)}
                 onChange={(e) =>
@@ -93,6 +94,7 @@ export function ManageAccountDialog({ account, onClose }: Props) {
                 }))}
               />
               <Input
+                className="w-32"
                 type="number"
                 label={t("accounts.manage.history")}
                 hint={t("accounts.manage.historyHint")}
@@ -130,6 +132,7 @@ export function ManageAccountDialog({ account, onClose }: Props) {
           {isManual && account.balance && (
             <div className="flex flex-col gap-2">
               <Input
+                className="w-40"
                 label={t("accounts.manage.balance")}
                 inputMode="decimal"
                 value={balanceInput}

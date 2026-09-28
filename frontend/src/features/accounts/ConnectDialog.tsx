@@ -121,6 +121,7 @@ export function ConnectDialog({ open, onClose }: Props) {
   return (
     <Dialog open={open} onClose={handleClose} title={t("accounts.connect")}>
       <Select
+        className="w-full max-w-xs"
         label={t("accounts.connectDialog.country")}
         value={country}
         onChange={(e) => {
@@ -142,6 +143,7 @@ export function ConnectDialog({ open, onClose }: Props) {
       {!selectedBank && banksQuery.data && (
         <>
           <Input
+            className="w-full max-w-sm"
             label={t("accounts.connectDialog.search")}
             value={search}
             onChange={(e) => setSearch(e.target.value)}

@@ -38,7 +38,7 @@ export function EnableBankingCard({
 
   return (
     <div className="flex flex-col gap-3 text-sm">
-      <p className="text-text-muted">{t(`${GUIDE_KEY}.intro`)}</p>
+      <p className="max-w-prose text-text-muted">{t(`${GUIDE_KEY}.intro`)}</p>
       <a
         href={t(`${GUIDE_KEY}.link.href`)}
         target="_blank"
@@ -57,7 +57,7 @@ export function EnableBankingCard({
         </summary>
         {guideOpen && (
           <>
-            <ol className="mt-2 flex flex-col gap-3 list-decimal pl-5">
+            <ol className="mt-2 flex max-w-prose flex-col gap-3 list-decimal pl-5">
               {steps.map((step, i) => (
                 <li key={i}>
                   {/* Step 1 depends on state: a fresh install generates, an existing one copies. */}

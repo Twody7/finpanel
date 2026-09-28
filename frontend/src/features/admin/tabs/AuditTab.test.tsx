@@ -43,18 +43,19 @@ test("the action filter is debounced and clearable", async () => {
   );
   const input = await screen.findByLabelText(/^action/i);
   expect(screen.getByText(/matches from the start/i)).toBeInTheDocument();
+  // Clear filters stays mounted (disabled) rather than appearing/disappearing, so the row
+  // doesn't jump as you type.
+  const clearButton = screen.getByRole("button", { name: /clear filters/i });
+  expect(clearButton).toBeDisabled();
   // One request per keystroke used to leave the server doing 13 searches for one word.
   for (const value of ["l", "lo", "log", "logi", "login"]) {
     fireEvent.change(input, { target: { value } });
   }
   await vi.waitFor(() => expect(actions).toContain("login"));
   expect(actions.filter((a) => a && a !== "login")).toHaveLength(0);
+  expect(clearButton).toBeEnabled();
 
-  await userEvent
-    .setup()
-    .click(screen.getByRole("button", { name: /clear filters/i }));
+  await userEvent.setup().click(clearButton);
   expect(input).toHaveValue("");
-  expect(
-    screen.queryByRole("button", { name: /clear filters/i }),
-  ).not.toBeInTheDocument();
+  expect(clearButton).toBeDisabled();
 });

@@ -67,7 +67,7 @@ export function CertificateSection() {
             id="eb-certificate-pem"
             readOnly
             value={certificate.data.certificate_pem}
-            className="min-h-24 rounded border border-text-muted/30 bg-surface-muted px-3 py-2 font-mono text-xs outline-none"
+            className="w-full max-w-xl min-h-24 rounded border border-text-muted/30 bg-surface-muted px-3 py-2 font-mono text-xs outline-none"
           />
           <div className="flex items-center gap-2 text-xs text-text-muted">
             <span>{t("settings.eb.fingerprint")}</span>

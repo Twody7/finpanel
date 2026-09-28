@@ -277,7 +277,7 @@ export function IntegrationsForm({
                 );
               })()
             ) : (
-              <div className="flex flex-col gap-3">
+              <div className="flex w-full max-w-2xl flex-col gap-3">
                 {groupItems.map((item) => {
                   const fieldGuide = FIELD_GUIDES[item.key];
                   return (

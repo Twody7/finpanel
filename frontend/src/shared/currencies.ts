@@ -19,9 +19,7 @@ export const CURRENCIES = [
 /** "EUR" is developer vocabulary; show the code with the name it means after it. */
 export function currencyLabel(code: string, locale: string): string {
   try {
-    const name = new Intl.DisplayNames([locale], { type: "currency" }).of(
-      code,
-    );
+    const name = new Intl.DisplayNames([locale], { type: "currency" }).of(code);
     return name ? `${code} — ${name}` : code;
   } catch {
     return code;

@@ -109,7 +109,12 @@
       "currency": "Base currency",
       "locale": "Region (date and number formats)",
       "localeHint": "The interface is English for now; this only affects how dates and amounts are shown.",
-      "numberFormat": "Number format"
+      "numberFormat": "Number format",
+      "numberFormatOptions": {
+        "auto": "Match the region",
+        "pt-PT": "1.234,56",
+        "en-US": "1,234.56"
+      }
     },
     "integrations": {
       "title": "Integrations"
@@ -449,7 +454,8 @@
       "lastSeen": "Last seen",
       "current": "Current",
       "unknown": "Unknown device",
-      "revoke": "Revoke {{agent}}",
+      "revoke": "Revoke",
+      "revokeNamed": "Revoke {{agent}}",
       "revokeTitle": "Sign this device out?",
       "revokeWarning": "{{agent}} is signed out immediately and has to sign in again.",
       "revokeConfirm": "Revoke",

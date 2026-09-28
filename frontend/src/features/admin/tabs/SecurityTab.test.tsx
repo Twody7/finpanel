@@ -108,6 +108,47 @@ test("lists sessions, revokes one, enrols TOTP and shows recovery codes", async 
   expect(screen.getByRole("button", { name: /^done$/i })).toBeEnabled();
 });
 
+test("a session's Revoke button shows a short label, not the full user-agent string", async () => {
+  const longAgent =
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36";
+  server.use(
+    http.get("/api/v1/auth/session", () =>
+      HttpResponse.json({
+        user: {
+          id: "1",
+          username: "dave",
+          totp_enabled: false,
+          setup_completed: true,
+        },
+        csrf_token: "t",
+      }),
+    ),
+    http.get("/api/v1/auth/sessions", () =>
+      HttpResponse.json([
+        {
+          id: "a",
+          created_at: "2026-09-01T10:00:00Z",
+          last_seen_at: "2026-09-07T10:00:00Z",
+          user_agent: longAgent,
+          ip: "10.0.0.1",
+          current: false,
+        },
+      ]),
+    ),
+  );
+  render(
+    <TestProviders>
+      <SecurityTab />
+    </TestProviders>,
+  );
+  // The device column shows the full string (truncated visually, full text in the title);
+  // the button next to it must not repeat all of it as its visible label.
+  const revokeButton = await screen.findByRole("button", {
+    name: `Revoke ${longAgent}`,
+  });
+  expect(revokeButton).toHaveTextContent(/^Revoke$/);
+});
+
 test("Sessions & retention card shows the idle minutes setting and saves an edit as a number", async () => {
   let putBody: unknown = null;
   server.use(

@@ -172,6 +172,7 @@ export function TotpEnrolment({ enabled }: Props) {
           <code data-testid="totp-secret">{secret}</code>
         </p>
         <Input
+          className="w-32"
           label={t("security.totp.code")}
           value={code}
           onChange={(e) => setCode(e.target.value)}

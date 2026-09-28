@@ -67,11 +67,13 @@ export function ManualAccountDialog({ open, onClose }: Props) {
     >
       <div className="flex flex-col gap-4">
         <Input
+          className="w-full max-w-sm"
           label={t("accounts.manual.name")}
           value={name}
           onChange={(e) => setName(e.target.value)}
         />
         <Select
+          className="w-full max-w-xs"
           label={t("accounts.manual.kindLabel")}
           value={kind}
           onChange={(e) =>
@@ -89,6 +91,7 @@ export function ManualAccountDialog({ open, onClose }: Props) {
           onChange={(e) => setCurrency(e.target.value.toUpperCase())}
         />
         <Input
+          className="w-40"
           label={t("accounts.manual.openingBalance")}
           inputMode="decimal"
           value={amount}

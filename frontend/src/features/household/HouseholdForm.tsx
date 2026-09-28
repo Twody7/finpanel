@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import type { TFunction } from "i18next";
 import { Input } from "@/shared/ui/Input";
 import { Select } from "@/shared/ui/Select";
 import { Button } from "@/shared/ui/Button";
@@ -25,6 +26,11 @@ function localeLabel(tag: string): string {
   } catch {
     return tag;
   }
+}
+
+/** "auto" / "pt-PT" / "en-US" are developer vocabulary too; show the outcome instead. */
+function numberFormatLabel(format: string, t: TFunction): string {
+  return t(`setup.household.numberFormatOptions.${format}`);
 }
 
 type Props = {
@@ -77,40 +83,52 @@ export function HouseholdForm({ submitLabel, onSaved, renderActions }: Props) {
   }
 
   return (
-    <form onSubmit={submit} className="flex flex-col gap-4">
+    <form onSubmit={submit} className="flex w-full max-w-2xl flex-col gap-4">
       <Input
+        className="w-full max-w-sm"
         label={t("setup.household.name")}
         value={name}
         onChange={(e) => setName(e.target.value)}
         required
       />
-      <Select
-        label={t("setup.household.currency")}
-        value={currency}
-        onChange={(e) => setCurrency(e.target.value)}
-        options={CURRENCIES.map((c) => ({ value: c, label: c }))}
-      />
-      <Select
-        label={t("setup.household.locale")}
-        hint={t("setup.household.localeHint")}
-        value={locale}
-        onChange={(e) => setLocale(e.target.value)}
-        options={LOCALES.map((l) => ({ value: l, label: localeLabel(l) }))}
-      />
-      <Select
-        label={t("setup.household.numberFormat")}
-        value={numberFormat}
-        onChange={(e) =>
-          setNumberFormat(e.target.value as "auto" | "pt-PT" | "en-US")
-        }
-        options={NUMBER_FORMATS.map((f) => ({ value: f, label: f }))}
-      />
+      <div className="flex flex-wrap items-start gap-4">
+        <Select
+          className="w-full max-w-xs"
+          label={t("setup.household.currency")}
+          value={currency}
+          onChange={(e) => setCurrency(e.target.value)}
+          options={CURRENCIES.map((c) => ({ value: c, label: c }))}
+        />
+        <Select
+          className="w-full max-w-xs"
+          label={t("setup.household.locale")}
+          hint={t("setup.household.localeHint")}
+          value={locale}
+          onChange={(e) => setLocale(e.target.value)}
+          options={LOCALES.map((l) => ({ value: l, label: localeLabel(l) }))}
+        />
+        <Select
+          className="w-32"
+          label={t("setup.household.numberFormat")}
+          value={numberFormat}
+          onChange={(e) =>
+            setNumberFormat(e.target.value as "auto" | "pt-PT" | "en-US")
+          }
+          options={NUMBER_FORMATS.map((f) => ({
+            value: f,
+            label: numberFormatLabel(f, t),
+          }))}
+        />
+      </div>
       {error && (
         <p role="alert" className="text-sm text-negative">
           {error}
         </p>
       )}
-      {(renderActions ?? ((submit) => submit))(
+      {(
+        renderActions ??
+        ((submit) => <div className="flex gap-2 pt-2">{submit}</div>)
+      )(
         <Button type="submit" loading={update.isPending}>
           {submitLabel}
         </Button>,
