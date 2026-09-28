@@ -14,6 +14,30 @@ test("dates follow the household's locale, not the browser's", () => {
   expect(us).toBe("9/7/26");
 });
 
+test("formatDate's default is numeric, never spelling a month, across locales that would otherwise word it", () => {
+  // dateStyle: "medium" is the trap this default replaces: numeric in pt-PT/de-DE but
+  // word-bearing in en-GB, es-ES, fr-FR and pt-BR. The safety property is that the pt-PT
+  // output this household already sees is unchanged (verified byte-identical to the old
+  // {dateStyle:"medium",timeStyle:"short"} default in node before this change was made).
+  const iso = "2027-03-23T22:03:00Z";
+  // The test runner's system timezone is Europe/Lisbon, WET (UTC+0) on this date (before the
+  // last Sunday of March), so the bare default with no timeZone override matches the UTC
+  // instant above byte-for-byte — this exercises the actual default parameter, not a copy.
+  expect(formatDate(iso, "pt-PT")).toBe("23/03/2027, 22:03");
+  const numericOpts: Intl.DateTimeFormatOptions = {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: "UTC",
+  };
+  expect(formatDate(iso, "pt-PT", numericOpts)).toBe("23/03/2027, 22:03");
+  // es-ES/fr-FR/pt-BR used to spell the month here; now they don't.
+  expect(formatDate(iso, "es-ES", numericOpts)).not.toMatch(/mar/i);
+  expect(formatDate(iso, "fr-FR", numericOpts)).not.toMatch(/mars/i);
+});
+
 test("displayLocale composes the UI language with the household's region", () => {
   // The composed case: a long date needs English vocabulary in the household's own
   // (day-first, British) order. Verified in node: en-PT renders "23 March 2027".

@@ -1,9 +1,18 @@
 export const formatDate = (
   iso: string,
   locale: string,
+  // `dateStyle: "medium"` is the trap: numeric in pt-PT/de-DE but word-bearing in en-GB,
+  // es-ES, fr-FR and pt-BR — so `formatDate` is unambiguously typography (never spells a
+  // word) with explicit numeric fields instead. Verified byte-identical to the old
+  // `{dateStyle:"medium",timeStyle:"short"}` default for pt-PT: "23/03/2027, 22:03" and
+  // "28/09/2026, 23:22" are unchanged; es-ES/fr-FR/pt-BR, which used to spell a month here,
+  // are now numeric too.
   opts: Intl.DateTimeFormatOptions = {
-    dateStyle: "medium",
-    timeStyle: "short",
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
   },
 ) => new Intl.DateTimeFormat(locale, opts).format(new Date(iso));
 
