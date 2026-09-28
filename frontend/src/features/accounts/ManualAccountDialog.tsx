@@ -1,11 +1,16 @@
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Dialog } from "@/shared/ui/Dialog";
 import { Button } from "@/shared/ui/Button";
 import { Input } from "@/shared/ui/Input";
 import { Select } from "@/shared/ui/Select";
 import { errorMessage } from "@/shared/api/errorMessage";
+import { CURRENCIES, currencyLabel } from "@/shared/currencies";
+import { useLocale } from "@/features/household/useLocale";
+import { useHousehold } from "@/features/household/useHousehold";
 import { useAccountMutations, type ManualAccountIn } from "./useAccounts";
+
+const FALLBACK_CURRENCY = "EUR";
 
 type Props = {
   open: boolean;
@@ -23,16 +28,42 @@ const MANUAL_KINDS: ManualAccountIn["manual_kind"][] = [
 export function ManualAccountDialog({ open, onClose }: Props) {
   const { t } = useTranslation();
   const { createManual } = useAccountMutations();
+  const household = useHousehold();
+  const locale = useLocale();
+  const baseCurrency = household.data?.base_currency || FALLBACK_CURRENCY;
 
   const [name, setName] = useState("");
   const [kind, setKind] = useState<ManualAccountIn["manual_kind"]>("cash");
-  const [currency, setCurrency] = useState("");
+  // Seeded from the household's base currency the moment it resolves (see the effect below,
+  // guarded the same way `HouseholdForm`'s `initialised` guards its own fields) rather than
+  // starting blank: a blank value with no matching `<option>` would paint the browser's own
+  // first option while this state stayed "", so `canSubmit` would stay false with no visible
+  // reason why.
+  const [currency, setCurrency] = useState(baseCurrency);
+  const [currencyInitialised, setCurrencyInitialised] = useState(
+    !!household.data,
+  );
   const [amount, setAmount] = useState("");
+
+  useEffect(() => {
+    if (!currencyInitialised && household.data) {
+      setCurrency(household.data.base_currency || FALLBACK_CURRENCY);
+      setCurrencyInitialised(true);
+    }
+  }, [currencyInitialised, household.data]);
+
+  const currencyOptions = useMemo(() => {
+    const rest = CURRENCIES.filter((c) => c !== baseCurrency);
+    return [baseCurrency, ...rest].map((c) => ({
+      value: c,
+      label: currencyLabel(c, locale),
+    }));
+  }, [baseCurrency, locale]);
 
   function reset() {
     setName("");
     setKind("cash");
-    setCurrency("");
+    setCurrency(baseCurrency);
     setAmount("");
   }
 
@@ -84,11 +115,12 @@ export function ManualAccountDialog({ open, onClose }: Props) {
             label: t(`accounts.manual.kind.${k}`),
           }))}
         />
-        <Input
+        <Select
+          className="w-full max-w-xs"
           label={t("accounts.manual.currency")}
           value={currency}
-          maxLength={3}
-          onChange={(e) => setCurrency(e.target.value.toUpperCase())}
+          onChange={(e) => setCurrency(e.target.value)}
+          options={currencyOptions}
         />
         <Input
           className="w-40"

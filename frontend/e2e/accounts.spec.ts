@@ -52,7 +52,9 @@ async function createManualAccount(
   const dialog = await openManualAccountDialog(page);
   await dialog.getByLabel(/^name$/i).fill(opts.name);
   await dialog.getByLabel(/^kind$/i).selectOption({ label: opts.kindLabel });
-  await dialog.getByLabel(/^currency$/i).fill(opts.currency);
+  // Currency is a dropdown (defaulting to the household's base currency), not free text; a
+  // real bank's own account currencies aren't a household's to type in.
+  await dialog.getByLabel(/^currency$/i).selectOption({ value: opts.currency });
   await dialog.getByLabel(/^opening balance$/i).fill(opts.amount);
   await dialog.getByRole("button", { name: /^add account$/i }).click();
   await expect(dialog).not.toBeVisible();

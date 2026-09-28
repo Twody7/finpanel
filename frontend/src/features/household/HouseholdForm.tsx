@@ -5,7 +5,7 @@ import { Input } from "@/shared/ui/Input";
 import { Select } from "@/shared/ui/Select";
 import { Button } from "@/shared/ui/Button";
 import { errorMessage } from "@/shared/api/errorMessage";
-import { CURRENCIES } from "@/shared/currencies";
+import { CURRENCIES, currencyLabel } from "@/shared/currencies";
 import { useHousehold, useUpdateHousehold } from "./useHousehold";
 
 const LOCALES = ["en-GB", "en-US", "pt-PT", "pt-BR", "es-ES", "fr-FR", "de-DE"];
@@ -97,7 +97,10 @@ export function HouseholdForm({ submitLabel, onSaved, renderActions }: Props) {
           label={t("setup.household.currency")}
           value={currency}
           onChange={(e) => setCurrency(e.target.value)}
-          options={CURRENCIES.map((c) => ({ value: c, label: c }))}
+          options={CURRENCIES.map((c) => ({
+            value: c,
+            label: currencyLabel(c, locale),
+          }))}
         />
         <Select
           className="w-full max-w-xs"
