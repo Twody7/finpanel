@@ -1,4 +1,5 @@
 import {
+  displayLocale,
   formatDate,
   formatDuration,
   formatMoney,
@@ -11,6 +12,17 @@ test("dates follow the household's locale, not the browser's", () => {
   const us = formatDate(iso, "en-US", { dateStyle: "short", timeZone: "UTC" });
   expect(gb).toBe("07/09/2026");
   expect(us).toBe("9/7/26");
+});
+
+test("displayLocale composes the UI language with the household's region", () => {
+  // The composed case: a long date needs English vocabulary in the household's own
+  // (day-first, British) order. Verified in node: en-PT renders "23 March 2027".
+  expect(displayLocale("en", "pt-PT")).toBe("en-PT");
+});
+
+test("displayLocale falls back to the bare language when the household locale has no region or fails to parse", () => {
+  expect(displayLocale("en", "not a locale!!")).toBe("en");
+  expect(displayLocale("en", "")).toBe("en");
 });
 
 test("durations read as seconds below a minute and m:ss above", () => {

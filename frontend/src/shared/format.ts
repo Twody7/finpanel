@@ -8,6 +8,33 @@ export const formatDate = (
 ) => new Intl.DateTimeFormat(locale, opts).format(new Date(iso));
 
 /**
+ * Vocabulary follows the UI language; typography follows the household locale.
+ *
+ * Look at what `Intl` is being asked to produce, not at who is asking. If the output
+ * contains a word a translator would have to translate — a month or weekday name, a
+ * currency's name, a country's name, "3 days ago" — it is vocabulary: source `i18n.language`.
+ * If the output is digits, separators, field order, symbol placement, 12h/24h, it is
+ * typography: source `useLocale()` (the household locale).
+ *
+ * When a single string carries both (a long date: "23 March 2027" — English word, British
+ * day-first order), this composes `${language}-${region}` — language from the UI, region
+ * from the household locale: `("en", "pt-PT")` → `"en-PT"`. Falls back to the bare
+ * `language` when the household locale carries no region or fails to parse; this must never
+ * throw, since it runs on every render of the strings that use it.
+ *
+ * Never use this for money: `formatMoney` keeps the full household locale, always — `en-PT`
+ * money would render `€83.30`, dot decimal, leading symbol, wrong for a pt-PT household.
+ */
+export function displayLocale(language: string, householdLocale: string): string {
+  try {
+    const region = new Intl.Locale(householdLocale).region;
+    return region ? `${language}-${region}` : language;
+  } catch {
+    return language;
+  }
+}
+
+/**
  * Job durations, in the units a person would use: "1.4s" for anything under a minute,
  * "2:07" above it. Raw milliseconds ("143221 ms") are developer output.
  */
