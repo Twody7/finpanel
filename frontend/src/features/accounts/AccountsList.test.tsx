@@ -249,6 +249,11 @@ test("sync now: a run-level failure surfaces one error toast and returns the but
   await waitFor(() => expect(button).toBeEnabled());
 });
 
+// A StrictMode double-toast regression is covered in useSyncTracking.test.tsx, not here:
+// ToastProvider already collapses two toasts with the same kind/message into one, so a
+// UI-level render test can't tell a call-`push`-twice bug apart from a call-`push`-once one
+// - only asserting on the call count of a mocked `push` can.
+
 test("a healthy account shows its balance and no badge at all", async () => {
   show([bankAccount], [connection]);
   const row = (await screen.findByDisplayValue("Current account")).closest(

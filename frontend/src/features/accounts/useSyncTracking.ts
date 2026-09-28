@@ -73,47 +73,50 @@ export function useSyncTracking() {
 
   useEffect(() => {
     if (active.length === 0) return;
-    setRecords((prev) => {
-      let changed = false;
-      const next = { ...prev };
-      active.forEach(([accountId, record], i) => {
-        const run = results[i]?.data as JobRun | undefined;
-        const now = Date.now();
-        if (run?.status === "success") {
-          const metadata = run.metadata as Record<string, unknown>;
-          const failures = Array.isArray(metadata.failures)
-            ? (metadata.failures as { account_id?: string }[])
-            : [];
-          const mine = failures.some((f) => f.account_id === accountId);
-          const createdRaw = metadata.created;
-          const created = typeof createdRaw === "number" ? createdRaw : 0;
-          next[accountId] = {
-            ...record,
-            outcome:
-              !mine && metadata.status === "ok"
-                ? { kind: "done", created, resolvedAt: now }
-                : { kind: "quiet" },
-          };
-          changed = true;
-        } else if (run?.status === "failed") {
-          toast.push({
-            kind: "error",
-            message: t("accounts.sync.failedToast", {
-              name: record.name,
-              error: run.error ?? "",
-            }),
-          });
-          next[accountId] = { ...record, outcome: { kind: "quiet" } };
-          changed = true;
-        } else if (now - record.startedAt > TIMEOUT_MS) {
-          next[accountId] = { ...record, outcome: { kind: "timeout" } };
-          changed = true;
-        }
-      });
-      return changed ? next : prev;
+    // State updaters must be pure - StrictMode double-invokes them in development, and React
+    // 18 may re-invoke one when a concurrent render is discarded - so the transitions are
+    // computed here, in the effect body, and `setRecords` is called with the plain result.
+    // Toasts fire after that, outside anything React might call more than once.
+    let changed = false;
+    const next = { ...records };
+    const failedToasts: { name: string; error: string | null }[] = [];
+    const now = Date.now();
+    active.forEach(([accountId, record], i) => {
+      const run = results[i]?.data as JobRun | undefined;
+      if (run?.status === "success") {
+        const metadata = run.metadata as Record<string, unknown>;
+        const failures = Array.isArray(metadata.failures)
+          ? (metadata.failures as { account_id?: string }[])
+          : [];
+        const mine = failures.some((f) => f.account_id === accountId);
+        const createdRaw = metadata.created;
+        const created = typeof createdRaw === "number" ? createdRaw : 0;
+        next[accountId] = {
+          ...record,
+          outcome:
+            !mine && metadata.status === "ok"
+              ? { kind: "done", created, resolvedAt: now }
+              : { kind: "quiet" },
+        };
+        changed = true;
+      } else if (run?.status === "failed") {
+        failedToasts.push({ name: record.name, error: run.error });
+        next[accountId] = { ...record, outcome: { kind: "quiet" } };
+        changed = true;
+      } else if (now - record.startedAt > TIMEOUT_MS) {
+        next[accountId] = { ...record, outcome: { kind: "timeout" } };
+        changed = true;
+      }
     });
+    if (changed) setRecords(next);
+    failedToasts.forEach(({ name, error }) =>
+      toast.push({
+        kind: "error",
+        message: t("accounts.sync.failedToast", { name, error: error ?? "" }),
+      }),
+    );
     // `results` (recreated by useQueries on every poll tick) is what should retrigger this;
-    // `active` is derived from `records` in the same render and would be redundant here.
+    // `active`/`records` are derived from state in the same render and would be redundant here.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [results, t, toast]);
 
