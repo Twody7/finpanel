@@ -10,11 +10,14 @@ export const PasswordInput = forwardRef<HTMLInputElement, Props>(
     const { t } = useTranslation();
     const [visible, setVisible] = useState(false);
     return (
-      <div className="relative">
+      // The incoming className narrows this wrapper, not the inner control: the eye button
+      // below is positioned absolute against this div, so if the control took the class
+      // instead (as it used to) narrowing it would detach the eye from the field.
+      <div className={`relative ${className}`}>
         <Input
           ref={ref}
           type={visible ? "text" : "password"}
-          className={`pr-10 ${className}`}
+          className="w-full pr-10"
           {...rest}
         />
         <button

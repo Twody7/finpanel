@@ -41,7 +41,11 @@ export function AdminPage() {
 
   return (
     // Layout owns the page's single <main>; pages are plain sections inside it.
-    <section className="flex flex-col gap-4 p-6">
+    // Capped so fields, buttons and tables don't stretch the full width of a wide screen.
+    // Deliberately left-aligned, not `mx-auto`-centred: Layout's header spans full width
+    // with the logout button hard right, so centring this content would leave it drifting
+    // away from both the sidebar and that header.
+    <section className="flex w-full max-w-7xl flex-col gap-4 p-6">
       <h1 className="text-xl font-semibold">{t("admin.title")}</h1>
       <Tabs
         tabs={TAB_KEYS.map((key) => ({ key, label: t(`admin.tabs.${key}`) }))}

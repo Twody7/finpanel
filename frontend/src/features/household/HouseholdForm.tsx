@@ -4,20 +4,9 @@ import { Input } from "@/shared/ui/Input";
 import { Select } from "@/shared/ui/Select";
 import { Button } from "@/shared/ui/Button";
 import { errorMessage } from "@/shared/api/errorMessage";
+import { CURRENCIES } from "@/shared/currencies";
 import { useHousehold, useUpdateHousehold } from "./useHousehold";
 
-const CURRENCIES = [
-  "EUR",
-  "USD",
-  "GBP",
-  "CHF",
-  "SEK",
-  "NOK",
-  "DKK",
-  "PLN",
-  "CZK",
-  "BRL",
-];
 const LOCALES = ["en-GB", "en-US", "pt-PT", "pt-BR", "es-ES", "fr-FR", "de-DE"];
 const NUMBER_FORMATS: ("auto" | "pt-PT" | "en-US")[] = [
   "auto",
