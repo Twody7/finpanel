@@ -15,7 +15,15 @@ const NUMBER_FORMATS: ("auto" | "pt-PT" | "en-US")[] = [
   "en-US",
 ];
 
-/** "en-GB" is developer vocabulary; show the region it means, with the tag after it. */
+/**
+ * "en-GB" is developer vocabulary; show the region it means, with the tag after it.
+ *
+ * Deliberate exception to "vocabulary follows the UI language": a locale picker labels its
+ * own options in each locale's own language (endonyms — "Deutschland", "España"), because
+ * its whole purpose is to let someone who cannot yet read the current UI language find their
+ * own row. Do not change this to `i18n.language` — a currency or country name has no self-
+ * name of its own to honour, but a locale's row about itself does.
+ */
 function localeLabel(tag: string): string {
   try {
     const region = new Intl.Locale(tag).region;
