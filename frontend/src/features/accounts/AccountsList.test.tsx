@@ -1,4 +1,5 @@
 import {
+  act,
   render,
   screen,
   waitFor,
@@ -222,21 +223,30 @@ test("sync now: the new-transaction count decays to the normal relative time aft
       },
     }),
   );
-  const user = userEvent.setup();
-  await clickSyncNow(user);
-  expect(await screen.findByText(/5 new transactions/i)).toBeInTheDocument();
+  // `shouldAdvanceTime: true` keeps the fake clock tied to real elapsed time (so MSW's fetch
+  // resolution and react-query's `refetchInterval` keep working) while still letting
+  // `advanceTimersByTime` fast-forward the plain `setTimeout` the decay is scheduled against,
+  // rather than sleeping ~21 real seconds per run of this file. It has to be enabled before
+  // the click: that `setTimeout` is scheduled the moment the run resolves, and a timer
+  // created against the real clock stays outside the fake one's control even once enabled.
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    await clickSyncNow(user);
+    expect(await screen.findByText(/5 new transactions/i)).toBeInTheDocument();
 
-  // Real time: the decay is driven by a plain `setTimeout` scheduled against `Date.now()`,
-  // so faking timers here would mean testing the mechanism's plumbing rather than its
-  // observable behaviour - 21s of real wall-clock time is slow but unambiguous.
-  await new Promise((resolve) => setTimeout(resolve, 21_000));
-
-  await waitFor(() =>
-    expect(screen.queryByText(/5 new transactions/i)).not.toBeInTheDocument(),
-  );
-  // Falls back to the row's normal relative-time status, not to nothing.
-  expect(await screen.findByText(/synced/i)).toBeInTheDocument();
-}, 25_000);
+    await act(() => vi.advanceTimersByTime(21_000));
+    await waitFor(() =>
+      expect(
+        screen.queryByText(/5 new transactions/i),
+      ).not.toBeInTheDocument(),
+    );
+    // Falls back to the row's normal relative-time status, not to nothing.
+    expect(await screen.findByText(/synced/i)).toBeInTheDocument();
+  } finally {
+    vi.useRealTimers();
+  }
+});
 
 test("sync now: a run-level failure surfaces one error toast and returns the button to idle", async () => {
   showSyncable(() =>
