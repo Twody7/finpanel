@@ -210,7 +210,17 @@ export function BalancesCard() {
                     </span>
                   </div>
                   <div className="text-xs text-text-muted">
-                    {formatRelative(a.balance.captured_at, locale)}
+                    {/* A balance row is only written when the amount changes, so a bank
+                        account synced hours ago with an unmoved balance would otherwise
+                        show a stale-looking `captured_at` from days back — read as "hasn't
+                        synced" when it isn't. Say when it was last *confirmed* instead; a
+                        manual balance genuinely is set when the household says so. */}
+                    {formatRelative(
+                      a.kind === "manual"
+                        ? a.balance.captured_at
+                        : (a.last_synced_at ?? a.balance.captured_at),
+                      locale,
+                    )}
                   </div>
                 </>
               ) : (

@@ -188,6 +188,44 @@ test("an already-expired connection still warns, not just an expiring one", asyn
   expect(await screen.findByText(/expired/i)).toBeInTheDocument();
 });
 
+test("a bank account shows when its balance was last confirmed, not just when it last changed", async () => {
+  // The balance itself hasn't moved in three days (that's when `captured_at` is from), but
+  // the account synced five minutes ago and simply found the same number again. Showing
+  // `captured_at` here is exactly what made a developer think syncing was broken.
+  show([
+    account({
+      last_synced_at: new Date(Date.now() - 5 * 60 * 1000).toISOString(),
+      balance: {
+        ...base.balance,
+        captured_at: new Date(Date.now() - 3 * 24 * 3600 * 1000).toISOString(),
+      },
+    }),
+  ]);
+  const rows = await screen.findByTestId("account-rows");
+  expect(within(rows).getByText(/minutes? ago/i)).toBeInTheDocument();
+  expect(within(rows).queryByText(/days? ago/i)).not.toBeInTheDocument();
+});
+
+test("a manual account still shows when its balance was set, not a sync it never did", async () => {
+  show([
+    account({
+      id: "m1",
+      kind: "manual",
+      connection_id: null,
+      aspsp_name: null,
+      display_name: "Cash jar",
+      last_synced_at: null,
+      last_sync_status: null,
+      balance: {
+        ...base.balance,
+        captured_at: new Date(Date.now() - 2 * 24 * 3600 * 1000).toISOString(),
+      },
+    }),
+  ]);
+  const rows = await screen.findByTestId("account-rows");
+  expect(within(rows).getByText(/2 days ago/i)).toBeInTheDocument();
+});
+
 test("an expiring consent warns even with no accounts synced yet", async () => {
   show(
     [],

@@ -58,8 +58,25 @@ export function useAccountColumns({
     {
       key: "balance",
       header: t("accounts.columns.balance"),
-      render: (a) =>
-        a.balance ? (
+      render: (a) => {
+        if (!a.balance) {
+          // Never "0.00" (a lie) and never a dash (reads as broken).
+          return (
+            <div className="text-right text-text-muted">
+              {t("accounts.sync.waiting")}
+            </div>
+          );
+        }
+        // A balance row is only written when the amount changes, so a bank account synced
+        // six hours ago with an unmoved balance would otherwise show a stale-looking
+        // `captured_at` from days back — which reads exactly like "hasn't synced since". Say
+        // when it was last *confirmed* instead; a manual balance genuinely is set when the
+        // household says so, so `captured_at` stays right for that case.
+        const displayedAt =
+          a.kind === "manual"
+            ? a.balance.captured_at
+            : (a.last_synced_at ?? a.balance.captured_at);
+        return (
           <div className="text-right tabular-nums">
             <div>
               {formatMoney(a.balance.amount, a.balance.currency, locale)}
@@ -74,19 +91,15 @@ export function useAccountColumns({
                 </>
               )}
               <time
-                dateTime={a.balance.captured_at}
-                title={formatDate(a.balance.captured_at, locale)}
+                dateTime={displayedAt}
+                title={formatDate(displayedAt, locale)}
               >
-                {formatRelative(a.balance.captured_at, locale)}
+                {formatRelative(displayedAt, locale)}
               </time>
             </div>
           </div>
-        ) : (
-          // Never "0.00" (a lie) and never a dash (reads as broken).
-          <div className="text-right text-text-muted">
-            {t("accounts.sync.waiting")}
-          </div>
-        ),
+        );
+      },
     },
     {
       key: "status",
