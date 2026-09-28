@@ -8,6 +8,7 @@ import { formatDate } from "@/shared/format";
 import { useLocale } from "@/features/household/useLocale";
 import { consentState } from "./status";
 import { useAccountColumns } from "./AccountRow";
+import type { SyncTracking } from "./useSyncTracking";
 import {
   useAccountMutations,
   useConnectionMutations,
@@ -21,6 +22,7 @@ type Props = {
   accounts: Account[];
   onManage: (account: Account) => void;
   highlighted?: boolean;
+  tracking: SyncTracking;
 };
 
 /**
@@ -33,6 +35,7 @@ export function ConnectionGroup({
   accounts,
   onManage,
   highlighted,
+  tracking,
 }: Props) {
   const { t } = useTranslation();
   const locale = useLocale();
@@ -40,13 +43,21 @@ export function ConnectionGroup({
   const { reconnect, remove } = useConnectionMutations();
   const [confirmingRemove, setConfirmingRemove] = useState(false);
 
+  function sync(a: Account) {
+    syncNow.mutate(
+      { id: a.id, name: a.display_name },
+      { onSuccess: (run) => tracking.start(a.id, run.id, a.display_name) },
+    );
+  }
+
   const columns = useAccountColumns({
     onManage,
-    onSyncNow: (a) => syncNow.mutate({ id: a.id, name: a.display_name }),
+    onSyncNow: sync,
     onToggleTotals: (a, next) =>
       update.mutate({ id: a.id, patch: { include_in_totals: next } }),
     onRename: (a, name) =>
       update.mutate({ id: a.id, patch: { display_name: name } }),
+    syncState: (a) => tracking.state(a.id),
   });
 
   const state = consentState(connection);
@@ -62,8 +73,7 @@ export function ConnectionGroup({
   }
 
   function doSyncAll() {
-    for (const a of accounts)
-      syncNow.mutate({ id: a.id, name: a.display_name });
+    for (const a of accounts) sync(a);
   }
 
   function doRemove() {

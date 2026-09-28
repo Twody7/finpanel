@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Table } from "@/shared/ui/Table";
 import { ConnectionGroup } from "./ConnectionGroup";
 import { useAccountColumns } from "./AccountRow";
+import { useSyncTracking, type SyncTracking } from "./useSyncTracking";
 import {
   useAccountMutations,
   useAccounts,
@@ -26,7 +27,11 @@ type Props = {
  * cannot live inside a component that itself requires one of those to exist.
  */
 export function AccountsList({ onManage, highlightConnectionId }: Props) {
-  const accounts = useAccounts();
+  // Shared by every group below (bank connections and the manual group) so a "Sync now"
+  // click tracked here shows up wherever that account's row happens to live, and its boost
+  // speeds up this same list's own poll rather than one only some of the groups see.
+  const tracking = useSyncTracking();
+  const accounts = useAccounts(tracking.boostUntil);
   const connections = useConnections();
   const highlightRef = useRef<HTMLDivElement | null>(null);
 
@@ -61,13 +66,18 @@ export function AccountsList({ onManage, highlightConnectionId }: Props) {
               )}
               onManage={onManage}
               highlighted={isHighlighted}
+              tracking={tracking}
             />
           </div>
         );
       })}
 
       {manualAccounts.length > 0 && (
-        <ManualGroup accounts={manualAccounts} onManage={onManage} />
+        <ManualGroup
+          accounts={manualAccounts}
+          onManage={onManage}
+          tracking={tracking}
+        />
       )}
     </div>
   );
@@ -77,19 +87,26 @@ export function AccountsList({ onManage, highlightConnectionId }: Props) {
 function ManualGroup({
   accounts,
   onManage,
+  tracking,
 }: {
   accounts: Account[];
   onManage: (account: Account) => void;
+  tracking: SyncTracking;
 }) {
   const { t } = useTranslation();
   const { update, syncNow } = useAccountMutations();
   const columns = useAccountColumns({
     onManage,
-    onSyncNow: (a) => syncNow.mutate({ id: a.id, name: a.display_name }),
+    onSyncNow: (a) =>
+      syncNow.mutate(
+        { id: a.id, name: a.display_name },
+        { onSuccess: (run) => tracking.start(a.id, run.id, a.display_name) },
+      ),
     onToggleTotals: (a, next) =>
       update.mutate({ id: a.id, patch: { include_in_totals: next } }),
     onRename: (a, name) =>
       update.mutate({ id: a.id, patch: { display_name: name } }),
+    syncState: (a) => tracking.state(a.id),
   });
 
   return (

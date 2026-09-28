@@ -196,7 +196,12 @@
       "totals": "In totals"
     },
     "sync": {
-      "started": "Syncing {{name}}…",
+      "running": "Syncing…",
+      "doneNew_one": "✓ Synced just now · {{count}} new transaction",
+      "doneNew_other": "✓ Synced just now · {{count}} new transactions",
+      "doneNone": "✓ Synced just now · nothing new",
+      "slow": "This is taking longer than usual. Check Jobs for progress.",
+      "failedToast": "Couldn't sync {{name}}. {{error}}",
       "ok": "Synced <time>{{relative}}</time>",
       "rateLimited": "Rate-limited",
       "rateLimitedHint": "The bank is rate-limiting this connection. Retrying now would only make it worse.",

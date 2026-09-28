@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { TestProviders } from "@/test/providers";
 import { server, http, HttpResponse } from "@/test/server";
@@ -55,6 +55,182 @@ function show(accounts: unknown[], connections: unknown[]) {
     wrapper: TestProviders,
   });
 }
+
+function jobRun(overrides: Record<string, unknown> = {}) {
+  return {
+    id: "run1",
+    job_name: "banking.sync_accounts",
+    status: "success",
+    created_at: "2026-09-14T12:00:00Z",
+    started_at: "2026-09-14T12:00:00Z",
+    finished_at: "2026-09-14T12:00:05Z",
+    error: null,
+    metadata: {
+      status: "ok",
+      expired: 0,
+      synced: 1,
+      created: 0,
+      updated: 0,
+      removed: 0,
+      failures: [],
+      account_id: "a1",
+    },
+    payload: { account_id: "a1" },
+    ...overrides,
+  };
+}
+
+/** `show()` plus the sync-now and job-run endpoints, for the "Sync now" tests below. */
+function showSyncable(runResponse: () => ReturnType<typeof jobRun>) {
+  server.use(
+    http.get("/api/v1/accounts", () => HttpResponse.json([bankAccount])),
+    http.get("/api/v1/banking/connections", () =>
+      HttpResponse.json([connection]),
+    ),
+    http.post("/api/v1/accounts/:id/sync", () =>
+      HttpResponse.json(jobRun({ status: "queued" }), { status: 202 }),
+    ),
+    http.get("/api/v1/jobs/runs/:id", () => HttpResponse.json(runResponse())),
+  );
+  render(<AccountsList onManage={() => {}} highlightConnectionId={null} />, {
+    wrapper: TestProviders,
+  });
+}
+
+async function clickSyncNow(user: ReturnType<typeof userEvent.setup>) {
+  const button = await screen.findByRole("button", {
+    name: /sync current account now/i,
+  });
+  await user.click(button);
+  return button;
+}
+
+test("sync now: queued/running disables the button with a spinner, and the status cell says so, while the label stays 'Sync now'", async () => {
+  showSyncable(() => jobRun({ status: "running" }));
+  const user = userEvent.setup();
+  const button = await clickSyncNow(user);
+
+  await waitFor(() => expect(button).toBeDisabled());
+  expect(button).toHaveAttribute("aria-busy", "true");
+  // The label is unchanged - only the row's Status cell says "Syncing…", not the button.
+  expect(button).toHaveAccessibleName(/sync current account now/i);
+  expect(await screen.findByText(/syncing/i)).toBeInTheDocument();
+});
+
+test("sync now: a clean success shows the new-transaction count, then the button is idle again", async () => {
+  showSyncable(() =>
+    jobRun({
+      status: "success",
+      metadata: {
+        status: "ok",
+        expired: 0,
+        synced: 1,
+        created: 12,
+        updated: 3,
+        removed: 0,
+        failures: [],
+        account_id: "a1",
+      },
+    }),
+  );
+  const user = userEvent.setup();
+  const button = await clickSyncNow(user);
+
+  expect(await screen.findByText(/12 new transactions/i)).toBeInTheDocument();
+  await waitFor(() => expect(button).toBeEnabled());
+  expect(button).toHaveAttribute("aria-busy", "false");
+});
+
+test("sync now: no new transactions says so instead of going quiet", async () => {
+  showSyncable(() =>
+    jobRun({
+      status: "success",
+      metadata: {
+        status: "ok",
+        expired: 0,
+        synced: 1,
+        created: 0,
+        updated: 0,
+        removed: 0,
+        failures: [],
+        account_id: "a1",
+      },
+    }),
+  );
+  const user = userEvent.setup();
+  await clickSyncNow(user);
+
+  expect(await screen.findByText(/nothing new/i)).toBeInTheDocument();
+});
+
+test("sync now: a rate-limited account never claims a clean success", async () => {
+  showSyncable(() =>
+    jobRun({
+      status: "success",
+      metadata: {
+        status: "ok",
+        expired: 0,
+        synced: 1,
+        created: 0,
+        updated: 0,
+        removed: 0,
+        failures: [{ account_id: "a1", status: "rate_limited" }],
+        account_id: "a1",
+      },
+    }),
+  );
+  const user = userEvent.setup();
+  const button = await clickSyncNow(user);
+
+  // Give the run time to resolve, then assert neither success phrasing ever appeared: "0 new
+  // transactions" would have presented a rate-limited account as a non-event.
+  await waitFor(() => expect(button).toBeEnabled());
+  expect(screen.queryByText(/new transactions?/i)).not.toBeInTheDocument();
+  expect(screen.queryByText(/nothing new/i)).not.toBeInTheDocument();
+});
+
+test("sync now: the new-transaction count decays to the normal relative time after ~20s", async () => {
+  showSyncable(() =>
+    jobRun({
+      status: "success",
+      metadata: {
+        status: "ok",
+        expired: 0,
+        synced: 1,
+        created: 5,
+        updated: 0,
+        removed: 0,
+        failures: [],
+        account_id: "a1",
+      },
+    }),
+  );
+  const user = userEvent.setup();
+  await clickSyncNow(user);
+  expect(await screen.findByText(/5 new transactions/i)).toBeInTheDocument();
+
+  // Real time: the decay is driven by a plain `setTimeout` scheduled against `Date.now()`,
+  // so faking timers here would mean testing the mechanism's plumbing rather than its
+  // observable behaviour - 21s of real wall-clock time is slow but unambiguous.
+  await new Promise((resolve) => setTimeout(resolve, 21_000));
+
+  await waitFor(() =>
+    expect(screen.queryByText(/5 new transactions/i)).not.toBeInTheDocument(),
+  );
+  // Falls back to the row's normal relative-time status, not to nothing.
+  expect(await screen.findByText(/synced/i)).toBeInTheDocument();
+}, 25_000);
+
+test("sync now: a run-level failure surfaces one error toast and returns the button to idle", async () => {
+  showSyncable(() =>
+    jobRun({ status: "failed", error: "The bank could not be reached." }),
+  );
+  const user = userEvent.setup();
+  const button = await clickSyncNow(user);
+
+  expect(await screen.findByText(/could not be reached/i)).toBeInTheDocument();
+  await waitFor(() => expect(button).toBeEnabled());
+});
 
 test("a healthy account shows its balance and no badge at all", async () => {
   show([bankAccount], [connection]);

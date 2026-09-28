@@ -7,6 +7,7 @@ import { formatDate, formatMoney, formatRelative } from "@/shared/format";
 import { useLocale } from "@/features/household/useLocale";
 import { syncTone } from "./status";
 import type { Account } from "./useAccounts";
+import type { SyncRowState } from "./useSyncTracking";
 
 type Column = {
   key: string;
@@ -24,11 +25,14 @@ export function useAccountColumns({
   onSyncNow,
   onToggleTotals,
   onRename,
+  syncState,
 }: {
   onManage: (account: Account) => void;
   onSyncNow: (account: Account) => void;
   onToggleTotals: (account: Account, included: boolean) => void;
   onRename: (account: Account, name: string) => void;
+  /** The in-flight (or just-finished) "Sync now" run for this account, if any. */
+  syncState: (account: Account) => SyncRowState | undefined;
 }): Column[] {
   const { t, i18n } = useTranslation();
   const locale = useLocale();
@@ -105,7 +109,12 @@ export function useAccountColumns({
       key: "status",
       header: t("accounts.columns.status"),
       render: (a) => (
-        <StatusCell account={a} locale={locale} uiLanguage={i18n.language} />
+        <StatusCell
+          account={a}
+          locale={locale}
+          uiLanguage={i18n.language}
+          syncRow={syncState(a)}
+        />
       ),
     },
     {
@@ -126,13 +135,15 @@ export function useAccountColumns({
       render: (a) => {
         const tone = syncTone(a);
         const rateLimited = tone === "warning";
+        const polling = syncState(a)?.phase === "polling";
         return (
           <div className="flex justify-end gap-2">
             {a.kind !== "manual" && (
               <Button
                 variant="ghost"
                 aria-label={t("accounts.syncNamed", { name: a.display_name })}
-                disabled={rateLimited}
+                disabled={rateLimited || polling}
+                loading={polling}
                 // Retrying while rate-limited is exactly what makes it worse; say so on hover
                 // even though the button itself already refuses the click.
                 title={
@@ -212,12 +223,16 @@ function StatusCell({
   account,
   locale,
   uiLanguage,
+  syncRow,
 }: {
   account: Account;
   locale: string;
   /** `i18n.language`: relative-time phrases are interface words, not formatting, so they
    * follow the UI language rather than the household's locale (dates/money still do). */
   uiLanguage: string;
+  /** The in-flight (or just-finished) "Sync now" run for this row, if any; takes over the
+   * cell while it applies, ahead of the usual tone-based rendering below. */
+  syncRow: SyncRowState | undefined;
 }) {
   const { t } = useTranslation();
 
@@ -244,6 +259,27 @@ function StatusCell({
         />
       </span>
     );
+  }
+
+  if (syncRow) {
+    switch (syncRow.phase) {
+      case "polling":
+        return (
+          <span className="text-text-muted">{t("accounts.sync.running")}</span>
+        );
+      case "timeout":
+        return (
+          <span className="text-text-muted">{t("accounts.sync.slow")}</span>
+        );
+      case "done":
+        return (
+          <span className="text-text-muted">
+            {syncRow.created > 0
+              ? t("accounts.sync.doneNew", { count: syncRow.created })
+              : t("accounts.sync.doneNone")}
+          </span>
+        );
+    }
   }
 
   const tone = syncTone(account);

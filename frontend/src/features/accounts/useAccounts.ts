@@ -141,6 +141,10 @@ export function useAccountMutations() {
       },
       onError,
     }),
+    // No start toast: the row itself carries the state from here (see useSyncTracking),
+    // and a corner toast for "queued" plus a row for "done" was two announcements for one
+    // click. `name` isn't used by this mutation itself; the caller's own onSuccess (which
+    // starts the row's run-tracking) is what needs it.
     syncNow: useMutation({
       mutationFn: async ({ id }: { id: string; name: string }) =>
         unwrap(
@@ -148,16 +152,7 @@ export function useAccountMutations() {
             params: { path: { account_id: id } },
           }),
         ),
-      // The account name goes in the message: eight identical "Sync started" toasts would
-      // be collapsed into one by the toast provider's de-duplication, and would not say
-      // which account anyway.
-      onSuccess: (_data, variables) => {
-        refresh();
-        toast.push({
-          kind: "success",
-          message: t("accounts.sync.started", { name: variables.name }),
-        });
-      },
+      onSuccess: refresh,
       onError,
     }),
   };
