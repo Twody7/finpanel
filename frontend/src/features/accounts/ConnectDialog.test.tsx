@@ -97,6 +97,37 @@ test("names countries in English for a pt-PT household, not Portuguese", async (
   ).not.toBeInTheDocument();
 });
 
+test("the consent-duration sentence spells the month in English, in day-first order", async () => {
+  // formatDate(..., locale, {dateStyle: "long"}) used to take the household locale, so a
+  // pt-PT household read "23 de março de 2027" inside an otherwise English sentence. This is
+  // the composed-tag case: English vocabulary (the month name), household region (day-first
+  // order) — "23 March 2027", not the US-ordered "March 23, 2027" a bare "en" would give.
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    vi.setSystemTime(new Date("2026-09-24T12:00:00Z"));
+    household({ locale: "pt-PT" });
+    server.use(
+      http.get("/api/v1/banking/banks", () => HttpResponse.json(banks)),
+    );
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    render(<ConnectDialog open onClose={() => {}} />, {
+      wrapper: TestProviders,
+    });
+
+    await user.selectOptions(await screen.findByLabelText(/country/i), "PT");
+    await user.click(
+      await screen.findByRole("button", { name: /Mock ASPSP/ }),
+    );
+
+    // Mock ASPSP's max_consent_days is 180; from the fixed "now" above that lands on
+    // 2027-03-23.
+    expect(await screen.findByText(/23 March 2027/)).toBeInTheDocument();
+    expect(screen.queryByText(/março/i)).not.toBeInTheDocument();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 test("says so when the provider cannot be reached", async () => {
   server.use(
     http.get("/api/v1/banking/banks", () =>

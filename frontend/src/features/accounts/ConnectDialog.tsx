@@ -4,7 +4,7 @@ import { Dialog } from "@/shared/ui/Dialog";
 import { Button } from "@/shared/ui/Button";
 import { Input } from "@/shared/ui/Input";
 import { Select } from "@/shared/ui/Select";
-import { formatDate } from "@/shared/format";
+import { displayLocale, formatDate } from "@/shared/format";
 import { errorMessage } from "@/shared/api/errorMessage";
 import { useLocale } from "@/features/household/useLocale";
 import { useBanks, useConnectionMutations, type Bank } from "./useAccounts";
@@ -185,9 +185,13 @@ export function ConnectDialog({ open, onClose }: Props) {
         <>
           <p className="text-sm">
             {t("accounts.connectDialog.duration", {
+              // A long date spells the month, which is vocabulary, but keeps the
+              // household's own day-first ordering — the composed-tag case: the UI's
+              // English inside an otherwise English sentence, e.g. "23 March 2027", not
+              // the household locale's "23 de março de 2027".
               date: formatDate(
                 daysFromNow(selectedBank.max_consent_days),
-                locale,
+                displayLocale(i18n.language, locale),
                 { dateStyle: "long" },
               ),
             })}
