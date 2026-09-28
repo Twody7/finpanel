@@ -26,7 +26,11 @@ const bankAccount = {
   include_in_totals: true,
   sync_interval_hours: 6,
   history_days: 90,
-  last_synced_at: "2026-09-14T11:56:00Z",
+  // Deliberately different from the balance's own `captured_at`: the account synced a few
+  // minutes ago and found the same balance again (last written days back), so a row that
+  // regresses to reading `captured_at` instead of `last_synced_at` would say "days ago" here
+  // instead of "minutes ago" - see "shows when its balance was last confirmed" below.
+  last_synced_at: new Date(Date.now() - 5 * 60 * 1000).toISOString(),
   last_sync_status: "ok",
   last_sync_error: null,
   archived_at: null,
@@ -37,7 +41,7 @@ const bankAccount = {
     balance_type: "CLBD",
     reference_date: "2026-09-14",
     source: "provider",
-    captured_at: "2026-09-14T11:56:00Z",
+    captured_at: new Date(Date.now() - 3 * 24 * 3600 * 1000).toISOString(),
   },
 };
 
@@ -275,6 +279,24 @@ test("a healthy account shows its balance and no badge at all", async () => {
   expect(within(row).getByText(/synced/i)).toBeInTheDocument();
   // A column of green OK badges is noise, and noise hides the one badge that matters.
   expect(within(row).queryByText(/^ok$/i)).not.toBeInTheDocument();
+});
+
+test("a bank account's row shows when its balance was last confirmed, not when it last changed", async () => {
+  // This is exactly the screen the original bug was reported against - the accounts table
+  // has no other test covering this, and `bankAccount` sets `last_synced_at` and
+  // `captured_at` apart precisely so a regression here can't hide behind the two being equal.
+  show([bankAccount], [connection]);
+  const row = (await screen.findByDisplayValue("Current account")).closest(
+    "tr",
+  )!;
+  // Scoped to the balance cell specifically: the status cell also says "Synced ... ago" from
+  // the same `last_synced_at`, which would otherwise match "minutes ago" too and make this
+  // assertion pass regardless of which timestamp the balance cell itself used.
+  const balanceCell = within(row).getByText(/2,480\.15/).closest("td")!;
+  expect(within(balanceCell).getByText(/minutes? ago/i)).toBeInTheDocument();
+  expect(
+    within(balanceCell).queryByText(/days? ago/i),
+  ).not.toBeInTheDocument();
 });
 
 test("a rate-limited account warns and refuses to let you make it worse", async () => {

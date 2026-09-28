@@ -29,6 +29,23 @@ export function syncTone(account: Account): SyncTone {
   }
 }
 
+/**
+ * Which timestamp a balance display should lead with: a balance row is only written when the
+ * amount changes, so a bank account synced hours ago with an unmoved balance would otherwise
+ * show a stale-looking `captured_at` from days back - which reads exactly like "hasn't synced
+ * since". Say when it was last *confirmed* instead; a manual balance genuinely is set when the
+ * household says so, so `captured_at` stays right for that case regardless of whether the
+ * account also happens to carry a (non-authoritative) `last_synced_at`.
+ */
+export function balanceDisplayedAt(
+  account: Pick<Account, "kind" | "last_synced_at">,
+  balance: { captured_at: string },
+): string {
+  return account.kind === "manual"
+    ? balance.captured_at
+    : (account.last_synced_at ?? balance.captured_at);
+}
+
 export type ConsentState = {
   tone: "ok" | "warning" | "negative" | "neutral";
   daysLeft: number | null;

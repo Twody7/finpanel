@@ -5,7 +5,7 @@ import { Switch } from "@/shared/ui/Switch";
 import { Button } from "@/shared/ui/Button";
 import { formatDate, formatMoney, formatRelative } from "@/shared/format";
 import { useLocale } from "@/features/household/useLocale";
-import { syncTone } from "./status";
+import { balanceDisplayedAt, syncTone } from "./status";
 import type { Account } from "./useAccounts";
 import type { SyncRowState } from "./useSyncTracking";
 
@@ -71,15 +71,7 @@ export function useAccountColumns({
             </div>
           );
         }
-        // A balance row is only written when the amount changes, so a bank account synced
-        // six hours ago with an unmoved balance would otherwise show a stale-looking
-        // `captured_at` from days back — which reads exactly like "hasn't synced since". Say
-        // when it was last *confirmed* instead; a manual balance genuinely is set when the
-        // household says so, so `captured_at` stays right for that case.
-        const displayedAt =
-          a.kind === "manual"
-            ? a.balance.captured_at
-            : (a.last_synced_at ?? a.balance.captured_at);
+        const displayedAt = balanceDisplayedAt(a, a.balance);
         return (
           <div className="text-right tabular-nums">
             <div>
