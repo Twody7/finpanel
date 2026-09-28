@@ -53,8 +53,10 @@ async def list_audit(
     q = select(AuditLog)
     if action:
         # Prefix, case-insensitive: "login" matches "login.success" and "login.failure";
-        # the full dotted action still matches exactly. `ilike` on a prefix pattern can use
-        # the index on `action`; a leading wildcard could not.
+        # the full dotted action still matches exactly. On PostgreSQL, `ilike` never uses a
+        # plain btree index (even `like 'prefix%'` needs `text_pattern_ops` or a C collation
+        # to do that) - audit log volume doesn't warrant one, but a leading wildcard would
+        # have ruled it out even as a future option.
         q = q.where(AuditLog.action.ilike(_like_prefix(action), escape="\\"))
     if actor:
         q = q.where(AuditLog.actor_user_id == actor)
