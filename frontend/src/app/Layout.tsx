@@ -7,11 +7,16 @@ import { useLocale } from "@/features/household/useLocale";
 import { useSetting } from "@/features/settings/useSettings";
 import { Button } from "@/shared/ui/Button";
 import { ThemeToggle } from "@/shared/ui/ThemeToggle";
+import { displayLocale } from "@/shared/format";
 import { useDocumentTitle } from "./useDocumentTitle";
 
 function MonthCyclePlaceholder() {
+  const { i18n } = useTranslation();
   const locale = useLocale();
-  const label = new Intl.DateTimeFormat(locale, {
+  // A long month name is vocabulary (a translator would translate "September"), so it takes
+  // the UI language; the composed tag still carries the household's region for the
+  // month/year ordering, though English has none.
+  const label = new Intl.DateTimeFormat(displayLocale(i18n.language, locale), {
     month: "long",
     year: "numeric",
   }).format(new Date());
