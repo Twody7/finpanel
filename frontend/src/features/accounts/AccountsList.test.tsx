@@ -1,6 +1,13 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import {
+  render,
+  screen,
+  waitFor,
+  waitForElementToBeRemoved,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { TestProviders } from "@/test/providers";
+import { delay } from "msw";
 import { server, http, HttpResponse } from "@/test/server";
 import { AccountsList } from "./AccountsList";
 
@@ -90,7 +97,14 @@ function showSyncable(runResponse: () => ReturnType<typeof jobRun>) {
     http.post("/api/v1/accounts/:id/sync", () =>
       HttpResponse.json(jobRun({ status: "queued" }), { status: 202 }),
     ),
-    http.get("/api/v1/jobs/runs/:id", () => HttpResponse.json(runResponse())),
+    // A small, deterministic gap between the POST resolving (which starts tracking) and the
+    // first job-run poll resolving: without it MSW can settle the whole pending -> resolved
+    // cycle inside a single microtask flush, so "Syncing" never survives long enough for a
+    // test to observe the transition.
+    http.get("/api/v1/jobs/runs/:id", async () => {
+      await delay(20);
+      return HttpResponse.json(runResponse());
+    }),
   );
   render(<AccountsList onManage={() => {}} highlightConnectionId={null} />, {
     wrapper: TestProviders,
@@ -180,11 +194,14 @@ test("sync now: a rate-limited account never claims a clean success", async () =
     }),
   );
   const user = userEvent.setup();
-  const button = await clickSyncNow(user);
+  await clickSyncNow(user);
 
-  // Give the run time to resolve, then assert neither success phrasing ever appeared: "0 new
-  // transactions" would have presented a rate-limited account as a non-event.
-  await waitFor(() => expect(button).toBeEnabled());
+  // There is no positive state to await here - a rate-limited run reverts to idle silently -
+  // so anchor on the transition instead: wait for the run to start, then for it to resolve,
+  // then assert neither success phrasing ever appeared. "0 new transactions" would have
+  // presented a rate-limited account as a non-event.
+  expect(await screen.findByText(/syncing/i)).toBeInTheDocument();
+  await waitForElementToBeRemoved(() => screen.queryByText(/syncing/i));
   expect(screen.queryByText(/new transactions?/i)).not.toBeInTheDocument();
   expect(screen.queryByText(/nothing new/i)).not.toBeInTheDocument();
 });
