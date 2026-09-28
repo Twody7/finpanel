@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import uuid
+
 from fastapi import APIRouter, Depends, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -44,6 +46,16 @@ async def list_jobs(
             )
         )
     return out
+
+
+@router.get("/runs/{run_id}", response_model=JobRunOut)
+async def get_run(
+    run_id: uuid.UUID, _: User = Depends(current_user), db: AsyncSession = Depends(get_session)
+) -> JobRunOut:
+    # Registered ahead of "/{name}/runs" below: both are two path segments after "/jobs", so
+    # a job literally named "runs" would otherwise make "/jobs/runs/runs" ambiguous between
+    # them. This one is more specific (it has its own literal segment) and should win.
+    return _run(await service.get_run(db, run_id))
 
 
 @router.get("/{name}/runs", response_model=list[JobRunOut])

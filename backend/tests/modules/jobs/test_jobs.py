@@ -1,3 +1,5 @@
+import uuid
+
 import httpx
 
 
@@ -25,3 +27,31 @@ async def test_run_now_records_an_empty_payload(logged_in: httpx.AsyncClient) ->
         "/api/v1/jobs/maintenance.prune_sessions/run", headers={"X-CSRF-Token": csrf}
     )
     assert r.status_code == 202 and r.json()["payload"] == {}
+
+
+async def test_get_run_by_id_returns_it_with_payload_and_metadata(
+    logged_in: httpx.AsyncClient,
+) -> None:
+    csrf = (await logged_in.get("/api/v1/auth/session")).json()["csrf_token"]
+    enqueued = await logged_in.post(
+        "/api/v1/jobs/maintenance.prune_sessions/run", headers={"X-CSRF-Token": csrf}
+    )
+    run_id = enqueued.json()["id"]
+    r = await logged_in.get(f"/api/v1/jobs/runs/{run_id}")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["id"] == run_id
+    assert body["job_name"] == "maintenance.prune_sessions"
+    assert body["status"] == "queued"
+    assert body["payload"] == {}
+    assert body["metadata"] == {}
+
+
+async def test_get_run_by_unknown_id_is_404(logged_in: httpx.AsyncClient) -> None:
+    r = await logged_in.get(f"/api/v1/jobs/runs/{uuid.uuid4()}")
+    assert r.status_code == 404
+
+
+async def test_get_run_requires_a_session(client: httpx.AsyncClient) -> None:
+    r = await client.get(f"/api/v1/jobs/runs/{uuid.uuid4()}")
+    assert r.status_code == 401

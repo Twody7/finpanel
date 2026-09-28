@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import uuid
 from typing import Any
 
 from sqlalchemy import select
@@ -39,6 +40,14 @@ async def list_runs(session: AsyncSession, job_name: str, limit: int = 20) -> li
         .limit(limit)
     )
     return list((await session.execute(q)).scalars())
+
+
+async def get_run(session: AsyncSession, run_id: uuid.UUID) -> JobRun:
+    """A single run by id, for polling a specific enqueued run rather than its job's history."""
+    run = await session.get(JobRun, run_id)
+    if run is None:
+        raise NotFound("Unknown job run")
+    return run
 
 
 async def last_run(session: AsyncSession, job_name: str) -> JobRun | None:
