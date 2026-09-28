@@ -42,7 +42,7 @@ test("the action filter is debounced and clearable", async () => {
     </TestProviders>,
   );
   const input = await screen.findByLabelText(/^action/i);
-  expect(screen.getByText(/for example login\.success/i)).toBeInTheDocument();
+  expect(screen.getByText(/matches from the start/i)).toBeInTheDocument();
   // One request per keystroke used to leave the server doing 13 searches for one word.
   for (const value of ["l", "lo", "log", "logi", "login"]) {
     fireEvent.change(input, { target: { value } });

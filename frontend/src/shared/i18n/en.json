@@ -491,7 +491,7 @@
   },
   "audit": {
     "action": "Action",
-    "actionHint": "For example login.success or setting.changed",
+    "actionHint": "Matches from the start, so login finds every login event; the full action, like login.success, also works.",
     "clearFilters": "Clear filters",
     "from": "From",
     "to": "To",
