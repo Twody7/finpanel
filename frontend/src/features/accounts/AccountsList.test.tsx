@@ -241,9 +241,7 @@ test("sync now: the new-transaction count decays to the normal relative time aft
 
     await act(() => vi.advanceTimersByTime(21_000));
     await waitFor(() =>
-      expect(
-        screen.queryByText(/5 new transactions/i),
-      ).not.toBeInTheDocument(),
+      expect(screen.queryByText(/5 new transactions/i)).not.toBeInTheDocument(),
     );
     // Falls back to the row's normal relative-time status, not to nothing.
     expect(await screen.findByText(/synced/i)).toBeInTheDocument();
@@ -292,11 +290,11 @@ test("a bank account's row shows when its balance was last confirmed, not when i
   // Scoped to the balance cell specifically: the status cell also says "Synced ... ago" from
   // the same `last_synced_at`, which would otherwise match "minutes ago" too and make this
   // assertion pass regardless of which timestamp the balance cell itself used.
-  const balanceCell = within(row).getByText(/2,480\.15/).closest("td")!;
+  const balanceCell = within(row)
+    .getByText(/2,480\.15/)
+    .closest("td")!;
   expect(within(balanceCell).getByText(/minutes? ago/i)).toBeInTheDocument();
-  expect(
-    within(balanceCell).queryByText(/days? ago/i),
-  ).not.toBeInTheDocument();
+  expect(within(balanceCell).queryByText(/days? ago/i)).not.toBeInTheDocument();
 });
 
 test("a rate-limited account warns and refuses to let you make it worse", async () => {
