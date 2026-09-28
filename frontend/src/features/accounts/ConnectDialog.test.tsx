@@ -115,9 +115,7 @@ test("the consent-duration sentence spells the month in English, in day-first or
     });
 
     await user.selectOptions(await screen.findByLabelText(/country/i), "PT");
-    await user.click(
-      await screen.findByRole("button", { name: /Mock ASPSP/ }),
-    );
+    await user.click(await screen.findByRole("button", { name: /Mock ASPSP/ }));
 
     // Mock ASPSP's max_consent_days is 180; from the fixed "now" above that lands on
     // 2027-03-23.

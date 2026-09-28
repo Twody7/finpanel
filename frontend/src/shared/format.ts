@@ -34,7 +34,10 @@ export const formatDate = (
  * Never use this for money: `formatMoney` keeps the full household locale, always — `en-PT`
  * money would render `€83.30`, dot decimal, leading symbol, wrong for a pt-PT household.
  */
-export function displayLocale(language: string, householdLocale: string): string {
+export function displayLocale(
+  language: string,
+  householdLocale: string,
+): string {
   try {
     const region = new Intl.Locale(householdLocale).region;
     return region ? `${language}-${region}` : language;

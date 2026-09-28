@@ -48,7 +48,9 @@ function homeCountry(locale: string): string {
  */
 function countryLabel(code: string, language: string): string {
   try {
-    return new Intl.DisplayNames([language], { type: "region" }).of(code) ?? code;
+    return (
+      new Intl.DisplayNames([language], { type: "region" }).of(code) ?? code
+    );
   } catch {
     return code;
   }
