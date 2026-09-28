@@ -60,7 +60,7 @@ function totalsByCurrency(accounts: Account[]): CurrencyTotal[] {
  * fixing any of that happens in Admin -> Accounts, not here.
  */
 export function BalancesCard() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const locale = useLocale();
   const navigate = useNavigateFn();
   const accountsQuery = useAccounts();
@@ -219,7 +219,7 @@ export function BalancesCard() {
                       a.kind === "manual"
                         ? a.balance.captured_at
                         : (a.last_synced_at ?? a.balance.captured_at),
-                      locale,
+                      i18n.language,
                     )}
                   </div>
                 </>
@@ -241,7 +241,7 @@ export function BalancesCard() {
               {t("home.balances.stale", {
                 count: staleAccounts.length,
                 relative: staleRelative
-                  ? formatRelative(staleRelative, locale)
+                  ? formatRelative(staleRelative, i18n.language)
                   : "",
               })}
             </a>

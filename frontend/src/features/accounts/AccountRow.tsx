@@ -30,7 +30,7 @@ export function useAccountColumns({
   onToggleTotals: (account: Account, included: boolean) => void;
   onRename: (account: Account, name: string) => void;
 }): Column[] {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const locale = useLocale();
 
   return [
@@ -94,7 +94,7 @@ export function useAccountColumns({
                 dateTime={displayedAt}
                 title={formatDate(displayedAt, locale)}
               >
-                {formatRelative(displayedAt, locale)}
+                {formatRelative(displayedAt, i18n.language)}
               </time>
             </div>
           </div>
@@ -104,7 +104,9 @@ export function useAccountColumns({
     {
       key: "status",
       header: t("accounts.columns.status"),
-      render: (a) => <StatusCell account={a} locale={locale} />,
+      render: (a) => (
+        <StatusCell account={a} locale={locale} uiLanguage={i18n.language} />
+      ),
     },
     {
       key: "totals",
@@ -206,7 +208,17 @@ function NameCell({
   );
 }
 
-function StatusCell({ account, locale }: { account: Account; locale: string }) {
+function StatusCell({
+  account,
+  locale,
+  uiLanguage,
+}: {
+  account: Account;
+  locale: string;
+  /** `i18n.language`: relative-time phrases are interface words, not formatting, so they
+   * follow the UI language rather than the household's locale (dates/money still do). */
+  uiLanguage: string;
+}) {
   const { t } = useTranslation();
 
   if (account.kind === "manual") {
@@ -224,7 +236,7 @@ function StatusCell({ account, locale }: { account: Account; locale: string }) {
         <Trans
           i18nKey="accounts.sync.manual"
           values={{
-            relative: formatRelative(account.balance.captured_at, locale),
+            relative: formatRelative(account.balance.captured_at, uiLanguage),
           }}
           components={{
             time: relativeTimeElement(account.balance.captured_at, locale),
@@ -236,7 +248,7 @@ function StatusCell({ account, locale }: { account: Account; locale: string }) {
 
   const tone = syncTone(account);
   const relative = account.last_synced_at
-    ? formatRelative(account.last_synced_at, locale)
+    ? formatRelative(account.last_synced_at, uiLanguage)
     : "";
 
   switch (tone) {

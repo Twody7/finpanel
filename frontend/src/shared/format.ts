@@ -50,7 +50,14 @@ const RELATIVE_UNITS: [Intl.RelativeTimeFormatUnit, number][] = [
   ["second", 1],
 ];
 
-/** "4 minutes ago", the register a person uses for "when did this last work". */
+/**
+ * "4 minutes ago", the register a person uses for "when did this last work".
+ *
+ * Unlike `formatMoney`/`formatDate`, `locale` here must be the UI language (`i18n.language`),
+ * not the household's own locale: "3 days ago" is a phrase the interface says, not a number
+ * or date it formats, so it follows whatever language the rest of the screen is in. A caller
+ * with a household on `pt-PT` and an English-only UI (today, the only UI) still gets English.
+ */
 export function formatRelative(iso: string, locale: string, now = new Date()) {
   const seconds = (new Date(iso).getTime() - now.getTime()) / 1000;
   const format = new Intl.RelativeTimeFormat(locale, { numeric: "auto" });

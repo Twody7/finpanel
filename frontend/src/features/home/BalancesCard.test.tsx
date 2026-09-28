@@ -226,6 +226,34 @@ test("a manual account still shows when its balance was set, not a sync it never
   expect(within(rows).getByText(/2 days ago/i)).toBeInTheDocument();
 });
 
+test("relative times stay in English even when the household's own locale is Portuguese", async () => {
+  server.use(
+    http.get("/api/v1/household", () =>
+      HttpResponse.json({
+        id: "h",
+        name: "My household",
+        base_currency: "EUR",
+        locale: "pt-PT",
+        number_format: "auto",
+        setup_completed: true,
+        setup_progress: {},
+      }),
+    ),
+  );
+  show([
+    account({
+      last_synced_at: new Date(Date.now() - 3 * 24 * 3600 * 1000).toISOString(),
+    }),
+  ]);
+  const rows = await screen.findByTestId("account-rows");
+  // Money keeps the household's own formatting (a comma decimal separator, the € sign
+  // trailing the amount), but the relative-time phrase is an interface word, not a number,
+  // so it stays in the UI's language (English, today's only one) rather than "há 3 dias".
+  expect(within(rows).getByText(/2\.?480,15\s*€/)).toBeInTheDocument();
+  expect(within(rows).getByText(/days? ago/i)).toBeInTheDocument();
+  expect(within(rows).queryByText(/há /i)).not.toBeInTheDocument();
+});
+
 test("an expiring consent warns even with no accounts synced yet", async () => {
   show(
     [],
