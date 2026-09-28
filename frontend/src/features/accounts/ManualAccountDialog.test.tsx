@@ -1,5 +1,6 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { QueryClient } from "@tanstack/react-query";
 import { TestProviders } from "@/test/providers";
 import { server, http, HttpResponse } from "@/test/server";
 import { ManualAccountDialog } from "./ManualAccountDialog";
@@ -54,6 +55,36 @@ test('currency options read the code with its name, e.g. "EUR — Euro"', async 
   expect(
     within(currencyField).getByRole("option", { name: "EUR — Euro" }),
   ).toBeInTheDocument();
+});
+
+test("the currency dropdown names currencies in English for a pt-PT household", async () => {
+  // The bug was in what got passed to currencyLabel (the household locale), not in
+  // currencyLabel itself, so this call-site test is the one that actually locks the
+  // decision: an English-only UI must show "US Dollar", never "dólar dos Estados Unidos",
+  // regardless of the household's own locale.
+  //
+  // Waiting on the household query's own "success" status (rather than just the dropdown
+  // appearing) matters here: useLocale() falls back to "en-GB" before that query settles, so
+  // a naive assertion right after the dropdown renders would pass against the old,
+  // household-locale-driven code too, on the pre-fetch render alone.
+  household({ locale: "pt-PT" });
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
+  render(
+    <TestProviders queryClient={queryClient}>
+      <ManualAccountDialog open onClose={() => {}} />
+    </TestProviders>,
+  );
+  await waitFor(() =>
+    expect(queryClient.getQueryState(["household"])?.status).toBe("success"),
+  );
+
+  const currencyField = await screen.findByLabelText(/^currency$/i);
+  expect(
+    within(currencyField).getByRole("option", { name: "USD — US Dollar" }),
+  ).toBeInTheDocument();
+  expect(within(currencyField).queryByText(/dólar/i)).not.toBeInTheDocument();
 });
 
 test("the base currency is hoisted first and not duplicated", async () => {

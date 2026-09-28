@@ -6,7 +6,6 @@ import { Input } from "@/shared/ui/Input";
 import { Select } from "@/shared/ui/Select";
 import { errorMessage } from "@/shared/api/errorMessage";
 import { CURRENCIES, currencyLabel } from "@/shared/currencies";
-import { useLocale } from "@/features/household/useLocale";
 import { useHousehold } from "@/features/household/useHousehold";
 import { useAccountMutations, type ManualAccountIn } from "./useAccounts";
 
@@ -26,10 +25,9 @@ const MANUAL_KINDS: ManualAccountIn["manual_kind"][] = [
 
 /** Create a manual account: name, kind, currency and its opening balance. */
 export function ManualAccountDialog({ open, onClose }: Props) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { createManual } = useAccountMutations();
   const household = useHousehold();
-  const locale = useLocale();
   const baseCurrency = household.data?.base_currency || FALLBACK_CURRENCY;
 
   const [name, setName] = useState("");
@@ -56,9 +54,12 @@ export function ManualAccountDialog({ open, onClose }: Props) {
     const rest = CURRENCIES.filter((c) => c !== baseCurrency);
     return [baseCurrency, ...rest].map((c) => ({
       value: c,
-      label: currencyLabel(c, locale),
+      // A currency name is vocabulary, not typography: it takes the UI language, never the
+      // household's own locale (which would leave e.g. a pt-PT household reading "dólar dos
+      // Estados Unidos" on an English-only screen).
+      label: currencyLabel(c, i18n.language),
     }));
-  }, [baseCurrency, locale]);
+  }, [baseCurrency, i18n.language]);
 
   function reset() {
     setName("");

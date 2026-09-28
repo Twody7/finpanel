@@ -42,7 +42,7 @@ type Props = {
 
 /** The household fields shared by the setup wizard's HouseholdStep and the admin GeneralTab. */
 export function HouseholdForm({ submitLabel, onSaved, renderActions }: Props) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const household = useHousehold();
   const update = useUpdateHousehold();
   const [name, setName] = useState("");
@@ -99,7 +99,10 @@ export function HouseholdForm({ submitLabel, onSaved, renderActions }: Props) {
           onChange={(e) => setCurrency(e.target.value)}
           options={CURRENCIES.map((c) => ({
             value: c,
-            label: currencyLabel(c, locale),
+            // The UI language, never the form's own `locale` state: a currency name is
+            // vocabulary, so it must not re-language itself live as the locale field is
+            // scrubbed, and must not follow the household's locale at all.
+            label: currencyLabel(c, i18n.language),
           }))}
         />
         <Select
