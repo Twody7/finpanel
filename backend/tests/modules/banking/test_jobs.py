@@ -150,3 +150,57 @@ async def test_sync_now_for_an_unknown_account_is_a_404_and_queues_nothing(
     async with app.state.session_factory() as s:
         count = (await s.execute(select(func.count()).select_from(JobRun))).scalar_one()
     assert count == 0
+
+
+async def test_a_targeted_runs_metadata_names_the_account_even_on_the_early_return(
+    app: FastAPI,
+) -> None:
+    """The early return for an unknown/non-syncable target is still a targeted run."""
+    target = str(uuid.uuid4())
+    result = await jobs.sync_accounts(_ctx(app), {"account_id": target})
+    assert result["account_id"] == target
+
+
+async def test_a_successful_targeted_runs_metadata_names_the_account(
+    app: FastAPI,
+    household: Household,
+    monkeypatch: pytest.MonkeyPatch,
+    provider: FakeBankProvider,
+) -> None:
+    account = await _due_bank_account(app, household, "one")
+
+    async def _fake_build_provider(*_args: object, **_kwargs: object) -> FakeBankProvider:
+        return provider
+
+    monkeypatch.setattr("finpanel.modules.banking.jobs.build_provider", _fake_build_provider)
+
+    result = await jobs.sync_accounts(_ctx(app), {"account_id": str(account.id)})
+    assert result["status"] == "ok"
+    assert result["synced"] == 1
+    assert result["account_id"] == str(account.id)
+
+
+async def test_a_sweeps_metadata_never_names_an_account(app: FastAPI) -> None:
+    # Unconfigured in this test's settings, so this exercises the not_configured path -
+    # still a sweep (no account_id in the payload), so no account_id belongs in the result.
+    result = await jobs.sync_accounts(_ctx(app), {})
+    assert "account_id" not in result
+
+
+async def test_a_successful_sweeps_metadata_never_names_an_account(
+    app: FastAPI,
+    household: Household,
+    monkeypatch: pytest.MonkeyPatch,
+    provider: FakeBankProvider,
+) -> None:
+    await _due_bank_account(app, household, "one")
+
+    async def _fake_build_provider(*_args: object, **_kwargs: object) -> FakeBankProvider:
+        return provider
+
+    monkeypatch.setattr("finpanel.modules.banking.jobs.build_provider", _fake_build_provider)
+
+    result = await jobs.sync_accounts(_ctx(app), {})
+    assert result["status"] == "ok"
+    assert result["synced"] == 1
+    assert "account_id" not in result

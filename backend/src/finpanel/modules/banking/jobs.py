@@ -52,6 +52,7 @@ async def sync_accounts(ctx: JobContext, payload: dict[str, Any]) -> dict[str, A
                     "updated": 0,
                     "removed": 0,
                     "failures": [],
+                    "account_id": targeted,
                 }
             accounts = [account]
 
@@ -66,12 +67,15 @@ async def sync_accounts(ctx: JobContext, payload: dict[str, Any]) -> dict[str, A
             # Still reached on the untargeted sweep path even after the reordering above, so
             # an unconfigured instance keeps reporting this instead of a misleading "ok".
             log.info("banking sync skipped: not configured")
-            return {
+            not_configured: dict[str, Any] = {
                 "status": "not_configured",
                 "detail": exc.detail,
                 "synced": 0,
                 "expired": expired,
             }
+            if targeted is not None:
+                not_configured["account_id"] = targeted
+            return not_configured
 
         try:
             if accounts is None:
@@ -89,7 +93,7 @@ async def sync_accounts(ctx: JobContext, payload: dict[str, Any]) -> dict[str, A
     failures = [
         {"account_id": r.account_id, "status": r.status} for r in results if r.status != "ok"
     ]
-    return {
+    final: dict[str, Any] = {
         "status": "ok",
         "expired": expired,
         "synced": len(results),
@@ -98,6 +102,9 @@ async def sync_accounts(ctx: JobContext, payload: dict[str, Any]) -> dict[str, A
         "removed": sum(r.removed for r in results),
         "failures": failures,
     }
+    if targeted is not None:
+        final["account_id"] = targeted
+    return final
 
 
 def register() -> None:
