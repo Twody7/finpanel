@@ -87,9 +87,10 @@ function ChangePasswordForm() {
   }
 
   return (
-    <form onSubmit={submit} className="flex flex-col gap-3">
+    <form onSubmit={submit} className="flex w-full max-w-2xl flex-col gap-3">
       <h3 className="text-sm font-semibold">{t("security.password.title")}</h3>
       <PasswordInput
+        className="w-full max-w-sm"
         label={t("security.password.current")}
         autoComplete="current-password"
         value={current}
@@ -97,6 +98,7 @@ function ChangePasswordForm() {
         required
       />
       <PasswordInput
+        className="w-full max-w-sm"
         label={t("security.password.new")}
         autoComplete="new-password"
         value={next}
@@ -106,6 +108,7 @@ function ChangePasswordForm() {
         error={newError ?? undefined}
       />
       <PasswordInput
+        className="w-full max-w-sm"
         label={t("security.password.confirm")}
         autoComplete="new-password"
         value={confirm}
@@ -122,9 +125,11 @@ function ChangePasswordForm() {
       <p className="text-xs text-text-muted">
         {t("security.password.revokesOthers")}
       </p>
-      <Button type="submit" loading={changePassword.isPending}>
-        {t("common.save")}
-      </Button>
+      <div className="flex gap-2 pt-2">
+        <Button type="submit" loading={changePassword.isPending}>
+          {t("common.save")}
+        </Button>
+      </div>
     </form>
   );
 }
@@ -160,7 +165,12 @@ function SessionsCard() {
             header: t("security.sessions.userAgent"),
             render: (s) => (
               <span className="flex items-center gap-2">
-                {s.user_agent ?? t("security.sessions.unknown")}
+                <span
+                  className="max-w-xs truncate"
+                  title={s.user_agent ?? t("security.sessions.unknown")}
+                >
+                  {s.user_agent ?? t("security.sessions.unknown")}
+                </span>
                 {s.current && (
                   <Badge tone="positive">
                     {t("security.sessions.current")}
@@ -192,11 +202,12 @@ function SessionsCard() {
                 <Button
                   variant="danger"
                   loading={revoke.isPending && revoke.variables === s.id}
-                  onClick={() => setConfirming(s)}
-                >
-                  {t("security.sessions.revoke", {
+                  aria-label={t("security.sessions.revokeNamed", {
                     agent: s.user_agent ?? t("security.sessions.unknown"),
                   })}
+                  onClick={() => setConfirming(s)}
+                >
+                  {t("security.sessions.revoke")}
                 </Button>
               ),
           },

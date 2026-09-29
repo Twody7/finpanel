@@ -19,7 +19,7 @@ e2e:
 
 lint:
 	cd backend && uv run ruff check . && uv run ruff format --check .
-	cd frontend && pnpm lint && pnpm exec prettier --check src
+	cd frontend && pnpm lint && pnpm exec prettier --check src e2e
 
 typecheck:
 	$(BACKEND) mypy src

@@ -16,6 +16,7 @@ from finpanel.core.config import get_settings
 from finpanel.core.db import get_session, make_engine, make_session_factory
 from finpanel.core.errors import install_error_handlers
 from finpanel.core.logging import RequestIdMiddleware, configure_logging
+from finpanel.core.models_registry import import_all_models
 from finpanel.core.registry import settings_registry
 from finpanel.core.security import (
     RateLimiter,
@@ -24,17 +25,29 @@ from finpanel.core.security import (
     by_client_ip,
     client_ip,
 )
+from finpanel.modules.banking import jobs as banking_jobs
+from finpanel.modules.banking.descriptors import register_probes as register_banking_probes
+from finpanel.modules.banking.service import CALLBACK_RATE_PER_MINUTE
 from finpanel.modules.settings.descriptors import register_all
 from finpanel.modules.settings.service import DataKeyProvider
 from finpanel.worker import maintenance
 
+# The API gets every model imported transitively today (routers -> services -> models), but
+# relying on that is exactly the fragility that let the worker miss `household.models` and
+# crash on first real bank sync (see core/models_registry.py). Import explicitly and up
+# front so the API's behaviour does not depend on which router happens to import what.
+import_all_models()
 # Idempotent: the test suite calls create_app() many times, and register() raises on a
 # duplicate key, so only populate the registry the first time this module is imported.
 if not settings_registry.all():
     register_all(settings_registry)
-# maintenance.register() is itself idempotent, so the API and the worker entrypoint can
-# both call it without risk of a duplicate-job-name error.
+# register_probe() overwrites rather than raising, so this runs unconditionally, unlike the
+# guard above: re-importing this module in tests must not silently drop the probe.
+register_banking_probes(settings_registry)
+# register() is itself idempotent, so the API and the worker entrypoint can both call it
+# without risk of a duplicate-job-name error.
 maintenance.register()
+banking_jobs.register()
 
 
 @asynccontextmanager
@@ -108,6 +121,11 @@ def create_app() -> FastAPI:
                 lambda r: client_ip(r) or "unknown",
                 RateLimiter(5),
             ),
+            (
+                lambda r: r.url.path == "/api/v1/banking/callback",
+                lambda r: client_ip(r) or "unknown",
+                RateLimiter(CALLBACK_RATE_PER_MINUTE),
+            ),
             (lambda r: r.url.path.startswith("/api/v1/"), by_client_ip, RateLimiter(300)),
         ],
     )
@@ -145,6 +163,8 @@ def _include_module_routers(api: APIRouter) -> None:
     """Each module appends itself here as it is implemented (Tasks 5-10)."""
     from finpanel.core.audit_router import router as audit_router
     from finpanel.modules.auth.router import router as auth_router
+    from finpanel.modules.banking.accounts_router import router as accounts_router
+    from finpanel.modules.banking.router import router as banking_router
     from finpanel.modules.categories.router import router as categories_router
     from finpanel.modules.household.router import router as household_router
     from finpanel.modules.jobs.router import router as jobs_router
@@ -156,3 +176,5 @@ def _include_module_routers(api: APIRouter) -> None:
     api.include_router(settings_router)
     api.include_router(audit_router)
     api.include_router(jobs_router)
+    api.include_router(banking_router)
+    api.include_router(accounts_router)

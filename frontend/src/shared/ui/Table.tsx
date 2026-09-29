@@ -8,13 +8,20 @@ type Props<T> = {
   loading?: boolean;
   /** Shown in place of the rows once a finished fetch returned nothing. */
   empty?: ReactNode;
+  /**
+   * A stable identity per row. Without it rows are keyed by array index, so any refetch or
+   * reorder makes React reuse one row's DOM for another: a half-typed value jumps to a
+   * different record and focus lands on the wrong control. Anything with editable cells or
+   * polling must pass this.
+   */
+  rowKey?: (row: T) => string;
 };
 
 const SKELETON_ROWS = 4;
 
 /* No `onRowClick`: a clickable <tr> is unreachable by keyboard and announces nothing.
    Rows that need an action carry a real <button> in a column of their own. */
-export function Table<T>({ columns, rows, loading, empty }: Props<T>) {
+export function Table<T>({ columns, rows, loading, empty, rowKey }: Props<T>) {
   return (
     <div className="overflow-x-auto">
       <table className="w-full text-left text-sm">
@@ -42,7 +49,10 @@ export function Table<T>({ columns, rows, loading, empty }: Props<T>) {
                 </tr>
               ))
             : rows.map((row, i) => (
-                <tr key={i} className="border-b border-text-muted/10">
+                <tr
+                  key={rowKey ? rowKey(row) : i}
+                  className="border-b border-text-muted/10"
+                >
                   {columns.map((c) => (
                     <td key={c.key} className="px-3 py-2">
                       {c.render(row)}

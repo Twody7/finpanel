@@ -64,6 +64,51 @@ With the default (`127.0.0.1/32`, i.e. no proxy trusted) every request behind a 
 against one shared login rate-limit bucket, which is safe but means one client can slow down
 sign-in for everyone.
 
+## Enable Banking setup
+
+finpanel connects to banks through [Enable Banking](https://enablebanking.com), a PSD2
+open-banking aggregator. **Every self-hoster registers their own Enable Banking
+application** — finpanel ships none, so there is nothing to share between instances and
+nothing to leak if one is compromised.
+
+Admin → Integrations walks through it:
+
+1. Click **Generate key pair** and copy the public certificate it shows.
+2. In [Enable Banking's control panel](https://enablebanking.com/cp/applications), add a
+   new application and choose "Generate outside the browser and import public
+   certificate", then paste that certificate in.
+3. Paste the callback URL the Integrations card shows into "Allowed redirect URLs".
+4. Copy the application ID Enable Banking assigns and paste it back into finpanel's
+   Application ID field.
+
+finpanel signs every request to Enable Banking with an RS256 JWT whose `kid` is that
+application id; the private key never leaves the server and is encrypted at rest with the
+master key (see below).
+
+**The callback URL is built from `FINPANEL_PUBLIC_URL`, never guessed from the browser.**
+For a local instance that's `http://localhost:8080/api/v1/banking/callback`; behind a
+reverse proxy it's whatever `https://` address `FINPANEL_PUBLIC_URL` is set to. Get this
+wrong — say, leave it at `http://localhost:8080` while actually running behind a proxy —
+and Enable Banking rejects every sign-in with a redirect mismatch, an error that gives no
+hint what's wrong. The Integrations card always shows the exact string the server will
+send; register that value, verbatim, and nothing else.
+
+**Read this before spending a weekend on it: sandbox and production see different banks,
+and an application can't move between them.** A sandbox application sees mostly German and
+Nordic banks plus mock institutions — under Portugal, that's `BBVA` and `Mock ASPSP`,
+nothing else. The real Portuguese banks (Caixa Geral, Millennium BCP, Santander Totta,
+Novo Banco, BPI, Montepio) reach open banking through SIBS and are visible only to a
+**production** application, which Enable Banking grants after contractual formalities are
+cleared, or via a whitelisted account. There is no upgrade path: going to production means
+registering a second application from scratch. Anyone who skips this and builds their whole
+setup against the sandbox will discover, only at the end, that their own bank was never
+reachable.
+
+Consents are requested at each bank's maximum validity — Enable Banking reports that figure
+in seconds, and finpanel converts it to days — and must be renewed by signing in at the
+bank again once they lapse; finpanel has no way to renew one silently. It warns 14 days
+ahead of expiry, on the Accounts tab and on Home.
+
 ## Backups and the master key
 
 ```bash

@@ -1,0 +1,433 @@
+import {
+  act,
+  render,
+  screen,
+  waitFor,
+  waitForElementToBeRemoved,
+  within,
+} from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { TestProviders } from "@/test/providers";
+import { delay } from "msw";
+import { server, http, HttpResponse } from "@/test/server";
+import { AccountsList } from "./AccountsList";
+
+const bankAccount = {
+  id: "a1",
+  kind: "bank",
+  connection_id: "c1",
+  aspsp_name: "Mock ASPSP",
+  display_name: "Current account",
+  provider_name: "Conta a ordem",
+  product: "Current",
+  iban_tail: "4821",
+  currency: "EUR",
+  manual_kind: null,
+  include_in_totals: true,
+  sync_interval_hours: 6,
+  history_days: 90,
+  // Deliberately different from the balance's own `captured_at`: the account synced a few
+  // minutes ago and found the same balance again (last written days back), so a row that
+  // regresses to reading `captured_at` instead of `last_synced_at` would say "days ago" here
+  // instead of "minutes ago" - see "shows when its balance was last confirmed" below.
+  last_synced_at: new Date(Date.now() - 5 * 60 * 1000).toISOString(),
+  last_sync_status: "ok",
+  last_sync_error: null,
+  archived_at: null,
+  transaction_count: 1204,
+  balance: {
+    amount: "2480.1500",
+    currency: "EUR",
+    balance_type: "CLBD",
+    reference_date: "2026-09-14",
+    source: "provider",
+    captured_at: new Date(Date.now() - 3 * 24 * 3600 * 1000).toISOString(),
+  },
+};
+
+const connection = {
+  id: "c1",
+  aspsp_name: "Mock ASPSP",
+  aspsp_country: "PT",
+  status: "active",
+  valid_until: "2026-12-12T00:00:00Z",
+  authorized_at: "2026-09-14T10:00:00Z",
+  account_count: 1,
+  last_error: null,
+};
+
+function show(accounts: unknown[], connections: unknown[]) {
+  server.use(
+    http.get("/api/v1/accounts", () => HttpResponse.json(accounts)),
+    http.get("/api/v1/banking/connections", () =>
+      HttpResponse.json(connections),
+    ),
+  );
+  render(<AccountsList onManage={() => {}} highlightConnectionId={null} />, {
+    wrapper: TestProviders,
+  });
+}
+
+function jobRun(overrides: Record<string, unknown> = {}) {
+  return {
+    id: "run1",
+    job_name: "banking.sync_accounts",
+    status: "success",
+    created_at: "2026-09-14T12:00:00Z",
+    started_at: "2026-09-14T12:00:00Z",
+    finished_at: "2026-09-14T12:00:05Z",
+    error: null,
+    metadata: {
+      status: "ok",
+      expired: 0,
+      synced: 1,
+      created: 0,
+      updated: 0,
+      removed: 0,
+      failures: [],
+      account_id: "a1",
+    },
+    payload: { account_id: "a1" },
+    ...overrides,
+  };
+}
+
+/** `show()` plus the sync-now and job-run endpoints, for the "Sync now" tests below. */
+function showSyncable(runResponse: () => ReturnType<typeof jobRun>) {
+  server.use(
+    http.get("/api/v1/accounts", () => HttpResponse.json([bankAccount])),
+    http.get("/api/v1/banking/connections", () =>
+      HttpResponse.json([connection]),
+    ),
+    http.post("/api/v1/accounts/:id/sync", () =>
+      HttpResponse.json(jobRun({ status: "queued" }), { status: 202 }),
+    ),
+    // A small, deterministic gap between the POST resolving (which starts tracking) and the
+    // first job-run poll resolving: without it MSW can settle the whole pending -> resolved
+    // cycle inside a single microtask flush, so "Syncing" never survives long enough for a
+    // test to observe the transition.
+    http.get("/api/v1/jobs/runs/:id", async () => {
+      await delay(20);
+      return HttpResponse.json(runResponse());
+    }),
+  );
+  render(<AccountsList onManage={() => {}} highlightConnectionId={null} />, {
+    wrapper: TestProviders,
+  });
+}
+
+async function clickSyncNow(user: ReturnType<typeof userEvent.setup>) {
+  const button = await screen.findByRole("button", {
+    name: /sync current account now/i,
+  });
+  await user.click(button);
+  return button;
+}
+
+test("sync now: queued/running disables the button with a spinner, and the status cell says so, while the label stays 'Sync now'", async () => {
+  showSyncable(() => jobRun({ status: "running" }));
+  const user = userEvent.setup();
+  const button = await clickSyncNow(user);
+
+  await waitFor(() => expect(button).toBeDisabled());
+  expect(button).toHaveAttribute("aria-busy", "true");
+  // The label is unchanged - only the row's Status cell says "Syncing…", not the button.
+  expect(button).toHaveAccessibleName(/sync current account now/i);
+  expect(await screen.findByText(/syncing/i)).toBeInTheDocument();
+});
+
+test("sync now: a clean success shows the new-transaction count, then the button is idle again", async () => {
+  showSyncable(() =>
+    jobRun({
+      status: "success",
+      metadata: {
+        status: "ok",
+        expired: 0,
+        synced: 1,
+        created: 12,
+        updated: 3,
+        removed: 0,
+        failures: [],
+        account_id: "a1",
+      },
+    }),
+  );
+  const user = userEvent.setup();
+  const button = await clickSyncNow(user);
+
+  expect(await screen.findByText(/12 new transactions/i)).toBeInTheDocument();
+  await waitFor(() => expect(button).toBeEnabled());
+  expect(button).toHaveAttribute("aria-busy", "false");
+});
+
+test("sync now: no new transactions says so instead of going quiet", async () => {
+  showSyncable(() =>
+    jobRun({
+      status: "success",
+      metadata: {
+        status: "ok",
+        expired: 0,
+        synced: 1,
+        created: 0,
+        updated: 0,
+        removed: 0,
+        failures: [],
+        account_id: "a1",
+      },
+    }),
+  );
+  const user = userEvent.setup();
+  await clickSyncNow(user);
+
+  expect(await screen.findByText(/nothing new/i)).toBeInTheDocument();
+});
+
+test("sync now: a rate-limited account never claims a clean success", async () => {
+  showSyncable(() =>
+    jobRun({
+      status: "success",
+      metadata: {
+        status: "ok",
+        expired: 0,
+        synced: 1,
+        created: 0,
+        updated: 0,
+        removed: 0,
+        failures: [{ account_id: "a1", status: "rate_limited" }],
+        account_id: "a1",
+      },
+    }),
+  );
+  const user = userEvent.setup();
+  await clickSyncNow(user);
+
+  // There is no positive state to await here - a rate-limited run reverts to idle silently -
+  // so anchor on the transition instead: wait for the run to start, then for it to resolve,
+  // then assert neither success phrasing ever appeared. "0 new transactions" would have
+  // presented a rate-limited account as a non-event.
+  expect(await screen.findByText(/syncing/i)).toBeInTheDocument();
+  await waitForElementToBeRemoved(() => screen.queryByText(/syncing/i));
+  expect(screen.queryByText(/new transactions?/i)).not.toBeInTheDocument();
+  expect(screen.queryByText(/nothing new/i)).not.toBeInTheDocument();
+});
+
+test("sync now: the new-transaction count decays to the normal relative time after ~20s", async () => {
+  showSyncable(() =>
+    jobRun({
+      status: "success",
+      metadata: {
+        status: "ok",
+        expired: 0,
+        synced: 1,
+        created: 5,
+        updated: 0,
+        removed: 0,
+        failures: [],
+        account_id: "a1",
+      },
+    }),
+  );
+  // `shouldAdvanceTime: true` keeps the fake clock tied to real elapsed time (so MSW's fetch
+  // resolution and react-query's `refetchInterval` keep working) while still letting
+  // `advanceTimersByTime` fast-forward the plain `setTimeout` the decay is scheduled against,
+  // rather than sleeping ~21 real seconds per run of this file. It has to be enabled before
+  // the click: that `setTimeout` is scheduled the moment the run resolves, and a timer
+  // created against the real clock stays outside the fake one's control even once enabled.
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    await clickSyncNow(user);
+    expect(await screen.findByText(/5 new transactions/i)).toBeInTheDocument();
+
+    await act(() => vi.advanceTimersByTime(21_000));
+    await waitFor(() =>
+      expect(screen.queryByText(/5 new transactions/i)).not.toBeInTheDocument(),
+    );
+    // Falls back to the row's normal relative-time status, not to nothing.
+    expect(await screen.findByText(/synced/i)).toBeInTheDocument();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("sync now: a run-level failure surfaces one error toast and returns the button to idle", async () => {
+  showSyncable(() =>
+    jobRun({ status: "failed", error: "The bank could not be reached." }),
+  );
+  const user = userEvent.setup();
+  const button = await clickSyncNow(user);
+
+  expect(await screen.findByText(/could not be reached/i)).toBeInTheDocument();
+  await waitFor(() => expect(button).toBeEnabled());
+});
+
+// A StrictMode double-toast regression is covered in useSyncTracking.test.tsx, not here:
+// ToastProvider already collapses two toasts with the same kind/message into one, so a
+// UI-level render test can't tell a call-`push`-twice bug apart from a call-`push`-once one
+// - only asserting on the call count of a mocked `push` can.
+
+test("a healthy account shows its balance and no badge at all", async () => {
+  show([bankAccount], [connection]);
+  const row = (await screen.findByDisplayValue("Current account")).closest(
+    "tr",
+  )!;
+  expect(within(row).getByText(/2,480\.15/)).toBeInTheDocument();
+  // The masked tail is what tells two "Current account" rows apart.
+  expect(within(row).getByText(/4821/)).toBeInTheDocument();
+  expect(within(row).getByText(/synced/i)).toBeInTheDocument();
+  // A column of green OK badges is noise, and noise hides the one badge that matters.
+  expect(within(row).queryByText(/^ok$/i)).not.toBeInTheDocument();
+});
+
+test("a bank account's row shows when its balance was last confirmed, not when it last changed", async () => {
+  // This is exactly the screen the original bug was reported against - the accounts table
+  // has no other test covering this, and `bankAccount` sets `last_synced_at` and
+  // `captured_at` apart precisely so a regression here can't hide behind the two being equal.
+  show([bankAccount], [connection]);
+  const row = (await screen.findByDisplayValue("Current account")).closest(
+    "tr",
+  )!;
+  // Scoped to the balance cell specifically: the status cell also says "Synced ... ago" from
+  // the same `last_synced_at`, which would otherwise match "minutes ago" too and make this
+  // assertion pass regardless of which timestamp the balance cell itself used.
+  const balanceCell = within(row)
+    .getByText(/2,480\.15/)
+    .closest("td")!;
+  expect(within(balanceCell).getByText(/minutes? ago/i)).toBeInTheDocument();
+  expect(within(balanceCell).queryByText(/days? ago/i)).not.toBeInTheDocument();
+});
+
+test("a rate-limited account warns and refuses to let you make it worse", async () => {
+  show([{ ...bankAccount, last_sync_status: "rate_limited" }], [connection]);
+  const row = (await screen.findByDisplayValue("Current account")).closest(
+    "tr",
+  )!;
+  expect(within(row).getByText(/rate-limited/i)).toBeInTheDocument();
+  expect(
+    within(row).getByRole("button", { name: /sync current account now/i }),
+  ).toBeDisabled();
+});
+
+test("an expired consent is stated once on the connection, not on every account", async () => {
+  show(
+    [
+      { ...bankAccount, last_sync_status: "consent_expired" },
+      {
+        ...bankAccount,
+        id: "a2",
+        display_name: "Savings",
+        iban_tail: "9930",
+        last_sync_status: "consent_expired",
+      },
+    ],
+    [{ ...connection, status: "expired", account_count: 2 }],
+  );
+  expect(await screen.findByText(/expired/i)).toBeInTheDocument();
+  // One Reconnect for the consent, not one per account behind it.
+  expect(screen.getAllByRole("button", { name: /reconnect/i })).toHaveLength(1);
+  expect(screen.getAllByText(/paused/i)).toHaveLength(2);
+});
+
+test("a consent expiring soon warns before it breaks", async () => {
+  const soon = new Date(Date.now() + 6 * 24 * 3600 * 1000).toISOString();
+  show([bankAccount], [{ ...connection, valid_until: soon }]);
+  expect(await screen.findByRole("alert")).toHaveTextContent(/6 days/i);
+});
+
+test("an account waiting for its first sync says so instead of showing zero", async () => {
+  show(
+    [
+      {
+        ...bankAccount,
+        balance: null,
+        last_synced_at: null,
+        last_sync_status: null,
+      },
+    ],
+    [connection],
+  );
+  const row = (await screen.findByDisplayValue("Current account")).closest(
+    "tr",
+  )!;
+  expect(within(row).getByText(/waiting for first sync/i)).toBeInTheDocument();
+  // 0.00 would be a lie and a dash reads as broken.
+  expect(within(row).queryByText("€0.00")).not.toBeInTheDocument();
+});
+
+test("manual accounts sit in their own group and never show a sync status", async () => {
+  show(
+    [
+      {
+        ...bankAccount,
+        id: "m1",
+        kind: "manual",
+        connection_id: null,
+        aspsp_name: null,
+        // Deliberately not the same string as any translated manual-kind label, so a
+        // regression that renders the raw "broker_cash" slug can't hide behind a coincidence.
+        display_name: "IBKR cash",
+        iban_tail: null,
+        manual_kind: "broker_cash",
+        last_sync_status: null,
+        last_synced_at: null,
+        transaction_count: 0,
+        balance: {
+          ...bankAccount.balance,
+          source: "manual",
+          balance_type: "manual",
+        },
+      },
+    ],
+    [],
+  );
+  const row = (await screen.findByDisplayValue("IBKR cash")).closest("tr")!;
+  // The raw enum value ("broker_cash") must never reach the screen untranslated.
+  expect(within(row).getByText("Broker cash")).toBeInTheDocument();
+  expect(within(row).getByText(/manual/i)).toBeInTheDocument();
+  // An em dash in a status column reads as broken, not as "not applicable".
+  expect(within(row).queryByText("—")).not.toBeInTheDocument();
+});
+
+test("a connection that shared no accounts explains why, with exactly one Reconnect", async () => {
+  show([], [{ ...connection, account_count: 0 }]);
+  expect(
+    await screen.findByText(/didn't share any accounts/i),
+  ).toBeInTheDocument();
+  // The header's Reconnect is the only one; a bespoke empty-row button would double it.
+  expect(screen.getAllByRole("button", { name: /reconnect/i })).toHaveLength(1);
+});
+
+test("renaming an account commits on blur and reverts on Escape", async () => {
+  const patches: unknown[] = [];
+  let current = { ...bankAccount };
+  server.use(
+    http.get("/api/v1/accounts", () => HttpResponse.json([current])),
+    http.get("/api/v1/banking/connections", () =>
+      HttpResponse.json([connection]),
+    ),
+    http.patch("/api/v1/accounts/:id", async ({ request }) => {
+      const patch = await request.json();
+      patches.push(patch);
+      current = { ...current, ...(patch as object) };
+      return HttpResponse.json(current);
+    }),
+  );
+  const user = userEvent.setup();
+  render(<AccountsList onManage={() => {}} highlightConnectionId={null} />, {
+    wrapper: TestProviders,
+  });
+
+  const field = await screen.findByDisplayValue("Current account");
+  await user.clear(field);
+  await user.type(field, "Joint");
+  await user.tab();
+  expect(patches).toEqual([{ display_name: "Joint" }]);
+  await screen.findByDisplayValue("Joint");
+
+  await user.clear(field);
+  await user.type(field, "Something else");
+  await user.keyboard("{Escape}");
+  expect(field).toHaveValue("Joint");
+  // Escape reverted the field locally; it must not have issued a second request.
+  expect(patches).toHaveLength(1);
+});

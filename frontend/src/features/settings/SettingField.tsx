@@ -85,7 +85,7 @@ export function SettingField({
               id={fieldId}
               value={draft ?? ""}
               onChange={(e) => onDraft(e.target.value)}
-              className="min-h-24 rounded border border-text-muted/30 bg-surface px-3 py-2 text-sm outline-none focus:border-accent"
+              className="w-full max-w-xl min-h-40 rounded border border-text-muted/30 bg-surface px-3 py-2 font-mono text-sm outline-none focus:border-accent"
             />
             <div className="flex items-center gap-2">
               <input
@@ -126,6 +126,7 @@ export function SettingField({
     return (
       <div className="flex flex-col items-start gap-2">
         <Input
+          className="w-full max-w-xl"
           autoComplete="new-password"
           name={`setting-${item.key}`}
           label={label}
@@ -164,6 +165,7 @@ export function SettingField({
   if (item.type === "integer") {
     return (
       <Input
+        className="w-32"
         autoComplete="off"
         name={`setting-${item.key}`}
         label={label}
@@ -178,6 +180,7 @@ export function SettingField({
 
   return (
     <Input
+      className="w-full max-w-xl"
       autoComplete="off"
       name={`setting-${item.key}`}
       label={label}

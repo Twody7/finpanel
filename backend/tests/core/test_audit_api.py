@@ -5,6 +5,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finpanel.core.audit import AuditLog, record
+from finpanel.modules.auth.models import User
 
 
 async def test_audit_listing_and_filter(logged_in: httpx.AsyncClient) -> None:
@@ -15,6 +16,40 @@ async def test_audit_listing_and_filter(logged_in: httpx.AsyncClient) -> None:
     only = await logged_in.get("/api/v1/audit?action=login.success")
     assert {i["action"] for i in only.json()["items"]} == {"login.success"}
     assert only.json()["total"] >= 1
+
+
+async def test_audit_action_filter_matches_by_prefix_case_insensitively(
+    logged_in: httpx.AsyncClient, user: User
+) -> None:
+    # logged_in already left a login.success row; add a login.failure one alongside it so
+    # the prefix has more than one action to actually narrow down.
+    await logged_in.post("/api/v1/auth/login", json={"username": user.username, "password": "nope"})
+    r = await logged_in.get("/api/v1/audit", params={"action": "LOGIN"})
+    assert r.status_code == 200
+    actions = {i["action"] for i in r.json()["items"]}
+    assert actions == {"login.success", "login.failure"}
+
+
+async def test_audit_action_filter_prefix_matching_nothing_is_empty(
+    logged_in: httpx.AsyncClient,
+) -> None:
+    r = await logged_in.get("/api/v1/audit", params={"action": "nope.nothing"})
+    assert r.status_code == 200
+    assert r.json()["items"] == []
+    assert r.json()["total"] == 0
+
+
+async def test_audit_action_filter_treats_percent_and_underscore_literally(
+    logged_in: httpx.AsyncClient, user: User
+) -> None:
+    await logged_in.post("/api/v1/auth/login", json={"username": user.username, "password": "nope"})
+    # "log_n" would match "login" as a wildcard pattern if "_" were not escaped.
+    underscore = await logged_in.get("/api/v1/audit", params={"action": "log_n"})
+    assert underscore.json()["total"] == 0
+    # No stored action contains a literal "%", so this must find nothing rather than being
+    # treated as a wildcard that matches everything starting with "login".
+    percent = await logged_in.get("/api/v1/audit", params={"action": "login%"})
+    assert percent.json()["total"] == 0
 
 
 async def test_audit_log_is_immutable(db: AsyncSession) -> None:

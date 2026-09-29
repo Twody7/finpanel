@@ -38,10 +38,24 @@
     "createAccount": "Create it in the setup wizard"
   },
   "home": {
-    "title": "Welcome to finpanel",
-    "body": "Your household's finances will show up here once there is data to display.",
     "finishSetup": "Finish setting up",
-    "finishSetupBody": "You skipped these during setup. You can pick them up whenever you like."
+    "finishSetupBody": "You skipped these during setup. You can pick them up whenever you like.",
+    "balances": {
+      "title": "Balances",
+      "notInTotals": "Not in totals",
+      "noConversion": "finpanel doesn't convert between currencies yet, so each is totalled on its own.",
+      "currencyTotal": "{{currency}} total",
+      "stale_one": "{{count}} account hasn't synced since {{relative}}. Check Admin → Accounts.",
+      "stale_other": "{{count}} accounts haven't synced. Check Admin → Accounts.",
+      "consentExpiring_one": "Your bank access expires in {{count}} day. Reconnect in Admin → Accounts to keep it going.",
+      "consentExpiring_other": "Your bank access expires in {{count}} days. Reconnect in Admin → Accounts to keep it going.",
+      "consentExpired": "Your bank access has expired. Reconnect in Admin → Accounts to keep your balances up to date.",
+      "empty": {
+        "title": "No accounts yet",
+        "body": "Connect a bank or add a manual account to see your balances here.",
+        "action": "Go to Accounts"
+      }
+    }
   },
   "setup": {
     "title": "Set up finpanel",
@@ -55,6 +69,7 @@
       "household": "Household",
       "integrations": "Integrations",
       "categories": "Categories",
+      "accounts": "Accounts",
       "review": "Review"
     },
     "accountReset": "Your household data is still here — only the login was reset.",
@@ -94,7 +109,12 @@
       "currency": "Base currency",
       "locale": "Region (date and number formats)",
       "localeHint": "The interface is English for now; this only affects how dates and amounts are shown.",
-      "numberFormat": "Number format"
+      "numberFormat": "Number format",
+      "numberFormatOptions": {
+        "auto": "Match the region",
+        "pt-PT": "1.234,56",
+        "en-US": "1,234.56"
+      }
     },
     "integrations": {
       "title": "Integrations"
@@ -154,6 +174,125 @@
     "restoreNamed": "Restore {{name}}",
     "archived": "Category archived"
   },
+  "accounts": {
+    "title": "Accounts",
+    "connect": "Connect a bank",
+    "addManual": "Add manually",
+    "manageButton": "Manage",
+    "manageNamed": "Settings for {{name}}",
+    "renameNamed": "Rename {{name}}",
+    "syncNow": "Sync now",
+    "syncNamed": "Sync {{name}} now",
+    "includeNamed": "Include {{name}} in totals",
+    "restore": "Restore",
+    "restoreNamed": "Restore {{name}}",
+    "archivedCount_one": "{{count}} archived account",
+    "archivedCount_other": "{{count}} archived accounts",
+    "archivedHint": "Archived accounts keep their history and their name. Restore one instead of connecting or adding it again.",
+    "columns": {
+      "account": "Account",
+      "balance": "Balance",
+      "status": "Status",
+      "totals": "In totals"
+    },
+    "sync": {
+      "running": "Syncing…",
+      "doneNew_one": "✓ Synced just now · {{count}} new transaction",
+      "doneNew_other": "✓ Synced just now · {{count}} new transactions",
+      "doneNone": "✓ Synced just now · nothing new",
+      "slow": "This is taking longer than usual. Check Jobs for progress.",
+      "failedToast": "Couldn't sync {{name}}. {{error}}",
+      "ok": "Synced <time>{{relative}}</time>",
+      "rateLimited": "Rate-limited",
+      "rateLimitedHint": "The bank is rate-limiting this connection. Retrying now would only make it worse.",
+      "failed": "Failed",
+      "staleSince": "Stale since <time>{{relative}}</time>",
+      "details": "Details",
+      "paused": "Paused",
+      "waiting": "Waiting for first sync",
+      "waitingStatus": "No sync yet",
+      "manual": "Manual · updated <time>{{relative}}</time>",
+      "manualNoBalance": "Manual"
+    },
+    "connectDialog": {
+      "country": "Country",
+      "search": "Search banks",
+      "duration": "This connection lasts until {{date}}. You'll sign in at the bank again to renew it.",
+      "continue": "Continue to {{bank}}",
+      "leaving": "Taking you to {{bank}}'s sign-in page…"
+    },
+    "connection": {
+      "expires": "Valid until {{date}}",
+      "expiresSoon": "{{bank}}'s access expires in {{days}} days. Reconnect to keep it going.",
+      "expired": "{{bank}}'s access expired on {{date}}. Reconnect to resume syncing.",
+      "disconnected": "Disconnected",
+      "reconnect": "Reconnect",
+      "syncAll": "Sync all",
+      "remove": "Remove",
+      "removeTitle": "Remove {{bank}}?",
+      "removeWarning": "Your accounts and their history stay, but they stop updating. You can connect again later."
+    },
+    "manual": {
+      "title": "Manual accounts",
+      "kind": {
+        "broker_cash": "Broker cash",
+        "exchange_cash": "Exchange cash",
+        "cash": "Cash",
+        "other": "Other"
+      },
+      "addTitle": "Add a manual account",
+      "name": "Name",
+      "kindLabel": "Kind",
+      "currency": "Currency",
+      "openingBalance": "Opening balance",
+      "add": "Add account"
+    },
+    "manage": {
+      "interval": "How often it syncs",
+      "interval6": "Every 6 hours",
+      "interval12": "Every 12 hours",
+      "interval24": "Every 24 hours",
+      "history": "How far back to look",
+      "historyHint": "Only used the first time an account syncs.",
+      "transactionCount_one": "{{count}} transaction synced",
+      "transactionCount_other": "{{count}} transactions synced",
+      "balance": "Balance",
+      "previousBalance": "Currently {{amount}}",
+      "archive": "Archive",
+      "archiveTitle": "Archive {{name}}?",
+      "archiveWarning": "Its history is kept, and you can restore it later.",
+      "archiveConfirm": "Archive account"
+    },
+    "empty": {
+      "notConfigured": {
+        "title": "Connect your bank accounts",
+        "body": "First, register your own Enable Banking application in Integrations. finpanel needs it to talk to your bank.",
+        "action": "Set up Enable Banking"
+      },
+      "none": {
+        "title": "No active accounts yet",
+        "body": "Connect a bank to sync balances and transactions automatically, or add an account you'll update by hand."
+      },
+      "noAccountsShared": "{{bank}} didn't share any accounts. Reconnect to choose which ones."
+    },
+    "connected": {
+      "title": "Connected to {{bank}}",
+      "unknownBank": "your bank",
+      "body_one": "{{count}} account found. The first sync is running — balances and transactions appear in a few minutes.",
+      "body_other": "{{count}} accounts found. The first sync is running — balances and transactions appear in a few minutes."
+    },
+    "error": {
+      "cancelled": "You cancelled at the bank. Nothing was connected.",
+      "redirectUrl": "The bank rejected the sign-in because this server's callback URL isn't registered with Enable Banking.",
+      "timedOut": "Your session with the bank timed out before you finished signing in. Try again.",
+      "linkUsed": "That sign-in link has already been used. Try again.",
+      "providerUnavailable": "The bank couldn't be reached. Try again in a few minutes.",
+      "generic": "Couldn't finish connecting to your bank.",
+      "tryAgain": "Try again",
+      "goToIntegrations": "Go to Integrations",
+      "codeLabel": "Error code: {{code}}"
+    }
+  },
   "settings": {
     "eb": {
       "app_id": "Application ID",
@@ -164,6 +303,8 @@
       "copy": "Copy",
       "copied": "Certificate copied to clipboard.",
       "callbackCopied": "Callback URL copied to clipboard.",
+      "callbackLoading": "Loading your callback URL…",
+      "callbackError": "We could not read your callback URL from the server. Try reloading the page.",
       "regenerate": "Regenerate",
       "regenerateTitle": "Regenerate key pair?",
       "regenerateWarning": "Regenerating invalidates the application registered with the old key. You will need to register a new application in the Enable Banking control panel with the new certificate.",
@@ -171,6 +312,7 @@
       "alternative": "Prefer to let Enable Banking create the key? Choose \"Generate in the browser and export private key\" in the control panel, download the private key, and upload it under \"I already have a private key\".",
       "keyStatus": "Signing key: configured (fingerprint {{fingerprint}})",
       "connected": "Connected to application {{id}}",
+      "nextStep": "Next: connect your bank accounts →",
       "advancedTitle": "Advanced: bring your own private key",
       "advancedIntro": "finpanel signs Enable Banking requests with this RSA private key. Generate key pair above creates it for you. Use this section only if Enable Banking generated the key for you (\"Generate in the browser and export private key\") or you manage keys yourself.",
       "advancedReplaceHelp": "Store a different private key; the certificate above changes with it.",
@@ -268,6 +410,7 @@
     "title": "Admin",
     "tabs": {
       "general": "General",
+      "accounts": "Accounts",
       "security": "Security",
       "integrations": "Integrations",
       "categories": "Categories",
@@ -316,7 +459,8 @@
       "lastSeen": "Last seen",
       "current": "Current",
       "unknown": "Unknown device",
-      "revoke": "Revoke {{agent}}",
+      "revoke": "Revoke",
+      "revokeNamed": "Revoke {{agent}}",
       "revokeTitle": "Sign this device out?",
       "revokeWarning": "{{agent}} is signed out immediately and has to sign in again.",
       "revokeConfirm": "Revoke",
@@ -358,7 +502,7 @@
   },
   "audit": {
     "action": "Action",
-    "actionHint": "For example login.success or setting.changed",
+    "actionHint": "Matches from the start, so login finds every login event; the full action, like login.success, also works.",
     "clearFilters": "Clear filters",
     "from": "From",
     "to": "To",

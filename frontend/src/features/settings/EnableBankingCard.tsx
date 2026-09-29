@@ -38,7 +38,7 @@ export function EnableBankingCard({
 
   return (
     <div className="flex flex-col gap-3 text-sm">
-      <p className="text-text-muted">{t(`${GUIDE_KEY}.intro`)}</p>
+      <p className="max-w-prose text-text-muted">{t(`${GUIDE_KEY}.intro`)}</p>
       <a
         href={t(`${GUIDE_KEY}.link.href`)}
         target="_blank"
@@ -57,7 +57,7 @@ export function EnableBankingCard({
         </summary>
         {guideOpen && (
           <>
-            <ol className="mt-2 flex flex-col gap-3 list-decimal pl-5">
+            <ol className="mt-2 flex max-w-prose flex-col gap-3 list-decimal pl-5">
               {steps.map((step, i) => (
                 <li key={i}>
                   {/* Step 1 depends on state: a fresh install generates, an existing one copies. */}
@@ -93,9 +93,16 @@ export function EnableBankingCard({
       <div className="flex flex-col gap-2">
         {appIdField}
         {appId.is_set && appId.value != null && (
-          <Badge tone="positive">
-            {t("settings.eb.connected", { id: String(appId.value) })}
-          </Badge>
+          <>
+            <Badge tone="positive">
+              {t("settings.eb.connected", { id: String(appId.value) })}
+            </Badge>
+            {/* Without this, the operator finishes setup here with no signal that the next
+                step - connecting an actual bank - lives in a different tab. */}
+            <a href="/admin/accounts" className="text-accent underline w-fit">
+              {t("settings.eb.nextStep")}
+            </a>
+          </>
         )}
       </div>
     </div>

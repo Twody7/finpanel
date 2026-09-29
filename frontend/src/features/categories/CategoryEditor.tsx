@@ -69,7 +69,7 @@ export function CategoryEditor({
   };
 
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex w-full max-w-3xl flex-col gap-3">
       <DndContext
         sensors={sensors}
         collisionDetection={closestCenter}
@@ -84,7 +84,7 @@ export function CategoryEditor({
                   <span className="sr-only">{t("categories.order")}</span>
                 </th>
                 <th>{t("categories.emoji")}</th>
-                <th className="min-w-[10rem]">{t("categories.name")}</th>
+                <th className="w-full min-w-[10rem]">{t("categories.name")}</th>
                 <th>{t("categories.kind")}</th>
                 <th>{t("categories.utility")}</th>
                 <th />

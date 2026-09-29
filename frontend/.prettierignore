@@ -1,0 +1,6 @@
+# Playwright writes the authenticated browser state here during an e2e run. It is
+# generated, git-ignored, and reformatting it would be meaningless — but `prettier --check`
+# still reads it off disk, so `make lint` would fail for anyone who had run `make e2e`.
+e2e/user-storage-state.json
+playwright-report/
+test-results/

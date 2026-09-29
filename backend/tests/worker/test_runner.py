@@ -1,4 +1,5 @@
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 from fastapi import FastAPI
 from sqlalchemy import select
@@ -17,10 +18,10 @@ def _ctx(app: FastAPI) -> JobContext:
 async def test_run_job_records_success_and_failure(app: FastAPI) -> None:
     reg = JobRegistry()
 
-    async def ok(_: JobContext) -> dict[str, int]:
+    async def ok(_: JobContext, _payload: dict[str, Any]) -> dict[str, int]:
         return {"n": 1}
 
-    async def boom(_: JobContext) -> dict[str, int]:
+    async def boom(_: JobContext, _payload: dict[str, Any]) -> dict[str, int]:
         raise RuntimeError("secret=abc password=hunter2")
 
     reg.register(JobDescriptor("t.ok", ok, {"trigger": "interval", "hours": 1}))
@@ -62,3 +63,40 @@ async def test_prune_sessions_removes_expired(app: FastAPI, user: User) -> None:
         await s.commit()
     run = await run_job(ctx, "maintenance.prune_sessions")
     assert run.status == "success" and run.metadata_["deleted_sessions"] >= 1
+
+
+async def test_queued_payload_reaches_the_job_and_survives_the_result(app: FastAPI) -> None:
+    reg = JobRegistry()
+    seen: list[dict[str, Any]] = []
+
+    async def echo(_: JobContext, payload: dict[str, Any]) -> dict[str, Any]:
+        seen.append(payload)
+        return {"ran": True}
+
+    reg.register(JobDescriptor("t.echo", echo, {"trigger": "interval", "hours": 1}))
+    ctx = _ctx(app)
+    async with ctx.session_factory() as s:
+        queued = await enqueue(s, "t.echo", {"account_id": "abc"}, registry=reg)
+        await s.commit()
+        queued_id = queued.id
+    async with ctx.session_factory() as s:
+        row = await s.get(JobRun, queued_id)
+        assert row is not None
+        done = await run_job(ctx, "t.echo", row, registry=reg)
+    assert seen == [{"account_id": "abc"}]
+    # The result lands in metadata; the input is still readable next to it.
+    assert done.metadata_ == {"ran": True}
+    assert done.payload == {"account_id": "abc"}
+
+
+async def test_scheduled_run_gets_an_empty_payload(app: FastAPI) -> None:
+    reg = JobRegistry()
+    seen: list[dict[str, Any]] = []
+
+    async def echo(_: JobContext, payload: dict[str, Any]) -> dict[str, Any]:
+        seen.append(payload)
+        return {}
+
+    reg.register(JobDescriptor("t.sched", echo, {"trigger": "interval", "hours": 1}))
+    await run_job(_ctx(app), "t.sched", registry=reg)
+    assert seen == [{}]

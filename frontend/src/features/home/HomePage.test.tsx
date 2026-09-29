@@ -54,12 +54,60 @@ test("offers the steps skipped during setup as a way back in", async () => {
 });
 
 test("says nothing about setup when nothing was skipped", async () => {
-  server.use(household({ household: "done", categories: "done" }));
+  server.use(
+    household({ household: "done", categories: "done" }),
+    // An account already exists, so the new "connect your bank" nudge (added for
+    // households with zero accounts) does not reintroduce the finish-setup card here.
+    http.get("/api/v1/accounts", () =>
+      HttpResponse.json([
+        {
+          id: "a1",
+          kind: "manual",
+          connection_id: null,
+          aspsp_name: null,
+          display_name: "Cash",
+          provider_name: null,
+          product: null,
+          iban_tail: null,
+          currency: "EUR",
+          manual_kind: "cash",
+          include_in_totals: true,
+          sync_interval_hours: 6,
+          history_days: 90,
+          last_synced_at: null,
+          last_sync_status: null,
+          last_sync_error: null,
+          archived_at: null,
+          transaction_count: 0,
+          balance: null,
+        },
+      ]),
+    ),
+  );
   render(
     <TestProviders>
       <HomePage />
     </TestProviders>,
   );
-  expect(await screen.findByText(/welcome to finpanel/i)).toBeInTheDocument();
+  // Waiting on the account itself (rendered by BalancesCard only once its query has
+  // settled) rather than a generic placeholder proves the *settled* state was checked, not
+  // a transient pre-fetch render that happens to say the same thing.
+  expect(await screen.findByText("Cash")).toBeInTheDocument();
   expect(screen.queryByText(/finish setting up/i)).not.toBeInTheDocument();
+});
+
+test("a household with no accounts sees BalancesCard's own empty state, not a generic one", async () => {
+  server.use(
+    household({ household: "done", categories: "done" }),
+    http.get("/api/v1/accounts", () => HttpResponse.json([])),
+  );
+  render(
+    <TestProviders>
+      <HomePage />
+    </TestProviders>,
+  );
+  // BalancesCard's empty state names what's missing and where to fix it; the old generic
+  // "Welcome to finpanel" placeholder said neither and is gone.
+  expect(await screen.findByText(/no accounts yet/i)).toBeInTheDocument();
+  expect(screen.queryByText(/welcome to finpanel/i)).not.toBeInTheDocument();
 });

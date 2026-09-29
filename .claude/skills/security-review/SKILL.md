@@ -7,7 +7,7 @@ description: Use when changing anything under backend/src/finpanel/modules/auth,
 
 Before finishing a change in a sensitive area, verify each item and state the evidence:
 
-1. **Authentication**: which dependency protects each touched route? Public routes are only `/health`, `/ready`, `/setup/status`, `/setup/bootstrap`, `/auth/login`, `/auth/totp`.
+1. **Authentication**: which dependency protects each touched route? Public routes are only `/health`, `/ready`, `/setup/status`, `/setup/bootstrap`, `/auth/login`, `/auth/totp`, `/banking/callback`.
 2. **CSRF**: every non-GET route depends on `require_csrf`. Run `grep -rn "@router.\(post\|put\|patch\|delete\)" backend/src` and confirm.
 3. **Secrets**: no new plaintext storage. New settings use `is_secret=True` where applicable. `grep -rn "get_secret_value\|value_encrypted" ` shows only service/crypto code.
 4. **Logging**: no `log.*(body)` or f-strings with credentials. Redaction tests still pass.

@@ -9,7 +9,7 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "vitest",
-    "lint": "eslint src --max-warnings 0",
+    "lint": "eslint src e2e --max-warnings 0",
     "gen:api": "openapi-typescript openapi.json -o src/shared/api/schema.d.ts"
   },
   "keywords": [],

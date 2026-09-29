@@ -33,6 +33,12 @@ class AuditPage(BaseModel):
     total: int
 
 
+def _like_prefix(value: str) -> str:
+    """Escape `%` and `_` so a typed filter matches literally, then anchor as a prefix."""
+    escaped = value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return f"{escaped}%"
+
+
 @router.get("", response_model=AuditPage)
 async def list_audit(
     action: str | None = None,
@@ -46,7 +52,12 @@ async def list_audit(
 ) -> AuditPage:
     q = select(AuditLog)
     if action:
-        q = q.where(AuditLog.action == action)
+        # Prefix, case-insensitive: "login" matches "login.success" and "login.failure";
+        # the full dotted action still matches exactly. On PostgreSQL, `ilike` never uses a
+        # plain btree index (even `like 'prefix%'` needs `text_pattern_ops` or a C collation
+        # to do that) - audit log volume doesn't warrant one, but a leading wildcard would
+        # have ruled it out even as a future option.
+        q = q.where(AuditLog.action.ilike(_like_prefix(action), escape="\\"))
     if actor:
         q = q.where(AuditLog.actor_user_id == actor)
     if from_:

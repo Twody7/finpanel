@@ -18,10 +18,14 @@ const rootRoute = createRootRoute({ component: () => <Outlet /> });
 function protectedRoute<T extends string>(
   path: T,
   Component: () => JSX.Element,
+  options?: {
+    validateSearch?: (search: Record<string, unknown>) => unknown;
+  },
 ) {
   return createRoute({
     getParentRoute: () => rootRoute,
     path,
+    validateSearch: options?.validateSearch,
     component: () => (
       <Layout>
         <AuthGuard pathname={path}>
@@ -49,7 +53,19 @@ const homeRoute = protectedRoute("/", HomePage);
 const expensesRoute = protectedRoute("/expenses", ComingSoon);
 const transfersRoute = protectedRoute("/transfers", ComingSoon);
 const investmentsRoute = protectedRoute("/investments", ComingSoon);
-const adminRoute = protectedRoute("/admin/{-$tab}", AdminPage);
+// The bank sends the browser back here after a connection attempt via a full page load,
+// carrying ?connected= or ?banking_error=. useReturnFromBank reads these once and strips
+// them with a replacing navigation, so they must survive typed search validation.
+const adminRoute = protectedRoute("/admin/{-$tab}", AdminPage, {
+  validateSearch: (search: Record<string, unknown>) => ({
+    connected:
+      typeof search.connected === "string" ? search.connected : undefined,
+    banking_error:
+      typeof search.banking_error === "string"
+        ? search.banking_error
+        : undefined,
+  }),
+});
 
 const routeTree = rootRoute.addChildren([
   loginRoute,

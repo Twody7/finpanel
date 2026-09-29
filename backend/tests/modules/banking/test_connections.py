@@ -1,0 +1,202 @@
+from __future__ import annotations
+
+import uuid
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+
+import httpx
+import pytest
+from fastapi import FastAPI
+from sqlalchemy import select
+
+from finpanel.core.errors import NotFound
+from finpanel.modules.banking import service
+from finpanel.modules.banking.models import Account, BankConnection, BankTransaction
+from finpanel.modules.banking.provider import (
+    ProviderAccount,
+    ProviderSession,
+    ProviderUnavailable,
+)
+from tests.modules.banking.conftest import ACCOUNT_ONE, FakeBankProvider
+
+
+async def _connect(app: FastAPI, client: httpx.AsyncClient, csrf: str) -> str:
+    r = await client.post(
+        "/api/v1/banking/authorizations",
+        headers={"X-CSRF-Token": csrf},
+        json={"aspsp_name": "Mock ASPSP", "aspsp_country": "PT", "psu_type": "personal"},
+    )
+    state = str(r.json()["url"]).split("state=")[1]
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="https://testserver"
+    ) as anonymous:
+        done = await anonymous.get("/api/v1/banking/callback", params={"code": "c", "state": state})
+    return done.headers["location"].split("connected=")[1]
+
+
+async def test_connections_list_carries_status_expiry_and_account_count(
+    app: FastAPI, banking_client: httpx.AsyncClient, csrf_token: str
+) -> None:
+    connection_id = await _connect(app, banking_client, csrf_token)
+    (row,) = (await banking_client.get("/api/v1/banking/connections")).json()
+    assert row["id"] == connection_id
+    assert row["aspsp_name"] == "Mock ASPSP" and row["status"] == "active"
+    assert row["account_count"] == 1 and row["valid_until"] is not None
+
+
+async def test_reconnect_rebinds_accounts_by_hash_and_keeps_their_history(
+    app: FastAPI, banking_client: httpx.AsyncClient, csrf_token: str, provider: FakeBankProvider
+) -> None:
+    first_id = await _connect(app, banking_client, csrf_token)
+    async with app.state.session_factory() as s:
+        account = (await s.execute(select(Account))).scalar_one()
+        account.display_name = "Household current"
+        s.add(
+            BankTransaction(
+                household_id=account.household_id,
+                account_id=account.id,
+                dedupe_key="tx-1",
+                amount=Decimal("-5.0000"),
+                currency="EUR",
+                status="booked",
+                effective_date=datetime.now(UTC).date(),
+                last_seen_at=datetime.now(UTC),
+                raw={},
+            )
+        )
+        await s.commit()
+        account_id = account.id
+
+    # The bank issues a brand new session and a new provider uid, but the identification
+    # hash is stable — that is what makes this a reconnect rather than a second account.
+    provider.session = ProviderSession(
+        session_id="sess-2",
+        accounts=(
+            ProviderAccount(
+                uid="uid-1-new",
+                identification_hash=ACCOUNT_ONE.identification_hash,
+                iban=ACCOUNT_ONE.iban,
+                name=ACCOUNT_ONE.name,
+                product=ACCOUNT_ONE.product,
+                currency="EUR",
+            ),
+        ),
+        valid_until=None,
+    )
+    r = await banking_client.post(
+        f"/api/v1/banking/connections/{first_id}/reconnect",
+        headers={"X-CSRF-Token": csrf_token},
+    )
+    assert r.status_code == 201
+    state = str(r.json()["url"]).split("state=")[1]
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="https://testserver"
+    ) as anonymous:
+        await anonymous.get("/api/v1/banking/callback", params={"code": "c", "state": state})
+
+    async with app.state.session_factory() as s:
+        accounts = (await s.execute(select(Account))).scalars().all()
+        old = await s.get(BankConnection, uuid.UUID(first_id))
+        transactions = (await s.execute(select(BankTransaction))).scalars().all()
+    # One account, not two: history and the household's chosen name both survive.
+    assert len(accounts) == 1
+    assert accounts[0].id == account_id and accounts[0].display_name == "Household current"
+    assert accounts[0].provider_uid == "uid-1-new"
+    assert str(accounts[0].connection_id) != first_id
+    assert old is not None and old.status == "revoked"
+    assert len(transactions) == 1
+
+
+async def test_removing_a_connection_closes_the_session_and_keeps_the_accounts(
+    app: FastAPI, banking_client: httpx.AsyncClient, csrf_token: str, provider: FakeBankProvider
+) -> None:
+    connection_id = await _connect(app, banking_client, csrf_token)
+    r = await banking_client.delete(
+        f"/api/v1/banking/connections/{connection_id}", headers={"X-CSRF-Token": csrf_token}
+    )
+    assert r.status_code == 204
+    # The provider session is closed with the decrypted id, not the ciphertext.
+    assert provider.deleted == ["sess-1"]
+    async with app.state.session_factory() as s:
+        conn = (await s.execute(select(BankConnection))).scalar_one()
+        accounts = (await s.execute(select(Account))).scalars().all()
+    assert conn.status == "revoked"
+    assert len(accounts) == 1  # history is kept; it just stops syncing
+
+
+async def test_removal_succeeds_even_when_the_provider_refuses(
+    app: FastAPI, banking_client: httpx.AsyncClient, csrf_token: str, provider: FakeBankProvider
+) -> None:
+    connection_id = await _connect(app, banking_client, csrf_token)
+    provider.raise_on["delete_session"] = ProviderUnavailable("down")
+    r = await banking_client.delete(
+        f"/api/v1/banking/connections/{connection_id}", headers={"X-CSRF-Token": csrf_token}
+    )
+    # The user asked to disconnect. A provider outage must not leave them stuck with a
+    # connection they cannot remove; the local state is what stops the syncing either way.
+    assert r.status_code == 204
+    async with app.state.session_factory() as s:
+        assert (await s.execute(select(BankConnection))).scalar_one().status == "revoked"
+
+
+async def test_reconnect_refuses_a_connection_from_another_household(
+    app: FastAPI, banking_client: httpx.AsyncClient, csrf_token: str, provider: FakeBankProvider
+) -> None:
+    connection_id = await _connect(app, banking_client, csrf_token)
+    async with app.state.session_factory() as s:
+        with pytest.raises(NotFound):
+            await service.reconnect(
+                s,
+                provider,
+                connection_id=uuid.UUID(connection_id),
+                actor_id=uuid.uuid4(),
+                public_url="http://x",
+                household_id=uuid.uuid4(),
+            )
+
+
+async def test_remove_connection_refuses_a_connection_from_another_household(
+    app: FastAPI, banking_client: httpx.AsyncClient, csrf_token: str, provider: FakeBankProvider
+) -> None:
+    connection_id = await _connect(app, banking_client, csrf_token)
+    async with app.state.session_factory() as s:
+        with pytest.raises(NotFound):
+            await service.remove_connection(
+                s,
+                provider,
+                connection_id=uuid.UUID(connection_id),
+                actor_id=uuid.uuid4(),
+                keys=app.state.data_keys,
+                household_id=uuid.uuid4(),
+            )
+
+
+async def test_expired_consents_are_flipped_by_the_sweep(
+    app: FastAPI, banking_client: httpx.AsyncClient, csrf_token: str
+) -> None:
+    await _connect(app, banking_client, csrf_token)
+    async with app.state.session_factory() as s:
+        conn = (await s.execute(select(BankConnection))).scalar_one()
+        conn.valid_until = datetime.now(UTC) - timedelta(minutes=1)
+        await s.commit()
+        assert await service.expire_due_connections(s) == 1
+        await s.commit()
+        assert (await s.execute(select(BankConnection))).scalar_one().status == "expired"
+
+
+async def test_expiring_a_connection_also_stamps_its_accounts_as_consent_expired(
+    app: FastAPI, banking_client: httpx.AsyncClient, csrf_token: str
+) -> None:
+    """Without this, an expired connection's accounts keep `last_sync_status == "ok"` for
+    ever - `due_accounts` excludes them (the connection is no longer active), so nothing
+    else would ever touch the field, and the UI would read them as healthy indefinitely.
+    """
+    await _connect(app, banking_client, csrf_token)
+    async with app.state.session_factory() as s:
+        conn = (await s.execute(select(BankConnection))).scalar_one()
+        conn.valid_until = datetime.now(UTC) - timedelta(minutes=1)
+        await s.commit()
+        assert await service.expire_due_connections(s) == 1
+        await s.commit()
+        account = (await s.execute(select(Account))).scalar_one()
+        assert account.last_sync_status == "consent_expired"

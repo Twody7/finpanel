@@ -83,13 +83,13 @@ async def test_validator_and_unknown_key(logged_in: httpx.AsyncClient) -> None:
     ).status_code == 204
 
 
-async def test_probe_groups_empty_and_unregistered_probe_404s(
+async def test_probe_groups_lists_enable_banking_and_unregistered_probe_404s(
     logged_in: httpx.AsyncClient,
 ) -> None:
     r = await logged_in.get("/api/v1/settings/probes")
-    assert r.status_code == 200 and r.json() == {"groups": []}
+    assert r.status_code == 200 and r.json() == {"groups": ["enable_banking"]}
     assert (
-        await logged_in.post("/api/v1/settings/probe/enable_banking", headers=await _h(logged_in))
+        await logged_in.post("/api/v1/settings/probe/not_a_group", headers=await _h(logged_in))
     ).status_code == 404
 
 

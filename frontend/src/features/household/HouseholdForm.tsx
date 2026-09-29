@@ -1,23 +1,13 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import type { TFunction } from "i18next";
 import { Input } from "@/shared/ui/Input";
 import { Select } from "@/shared/ui/Select";
 import { Button } from "@/shared/ui/Button";
 import { errorMessage } from "@/shared/api/errorMessage";
+import { CURRENCIES, currencyLabel } from "@/shared/currencies";
 import { useHousehold, useUpdateHousehold } from "./useHousehold";
 
-const CURRENCIES = [
-  "EUR",
-  "USD",
-  "GBP",
-  "CHF",
-  "SEK",
-  "NOK",
-  "DKK",
-  "PLN",
-  "CZK",
-  "BRL",
-];
 const LOCALES = ["en-GB", "en-US", "pt-PT", "pt-BR", "es-ES", "fr-FR", "de-DE"];
 const NUMBER_FORMATS: ("auto" | "pt-PT" | "en-US")[] = [
   "auto",
@@ -25,7 +15,15 @@ const NUMBER_FORMATS: ("auto" | "pt-PT" | "en-US")[] = [
   "en-US",
 ];
 
-/** "en-GB" is developer vocabulary; show the region it means, with the tag after it. */
+/**
+ * "en-GB" is developer vocabulary; show the region it means, with the tag after it.
+ *
+ * Deliberate exception to "vocabulary follows the UI language": a locale picker labels its
+ * own options in each locale's own language (endonyms — "Deutschland", "España"), because
+ * its whole purpose is to let someone who cannot yet read the current UI language find their
+ * own row. Do not change this to `i18n.language` — a currency or country name has no self-
+ * name of its own to honour, but a locale's row about itself does.
+ */
 function localeLabel(tag: string): string {
   try {
     const region = new Intl.Locale(tag).region;
@@ -38,6 +36,11 @@ function localeLabel(tag: string): string {
   }
 }
 
+/** "auto" / "pt-PT" / "en-US" are developer vocabulary too; show the outcome instead. */
+function numberFormatLabel(format: string, t: TFunction): string {
+  return t(`setup.household.numberFormatOptions.${format}`);
+}
+
 type Props = {
   submitLabel: string;
   onSaved?: () => void;
@@ -47,7 +50,7 @@ type Props = {
 
 /** The household fields shared by the setup wizard's HouseholdStep and the admin GeneralTab. */
 export function HouseholdForm({ submitLabel, onSaved, renderActions }: Props) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const household = useHousehold();
   const update = useUpdateHousehold();
   const [name, setName] = useState("");
@@ -88,40 +91,58 @@ export function HouseholdForm({ submitLabel, onSaved, renderActions }: Props) {
   }
 
   return (
-    <form onSubmit={submit} className="flex flex-col gap-4">
+    <form onSubmit={submit} className="flex w-full max-w-2xl flex-col gap-4">
       <Input
+        className="w-full max-w-sm"
         label={t("setup.household.name")}
         value={name}
         onChange={(e) => setName(e.target.value)}
         required
       />
-      <Select
-        label={t("setup.household.currency")}
-        value={currency}
-        onChange={(e) => setCurrency(e.target.value)}
-        options={CURRENCIES.map((c) => ({ value: c, label: c }))}
-      />
-      <Select
-        label={t("setup.household.locale")}
-        hint={t("setup.household.localeHint")}
-        value={locale}
-        onChange={(e) => setLocale(e.target.value)}
-        options={LOCALES.map((l) => ({ value: l, label: localeLabel(l) }))}
-      />
-      <Select
-        label={t("setup.household.numberFormat")}
-        value={numberFormat}
-        onChange={(e) =>
-          setNumberFormat(e.target.value as "auto" | "pt-PT" | "en-US")
-        }
-        options={NUMBER_FORMATS.map((f) => ({ value: f, label: f }))}
-      />
+      <div className="flex flex-wrap items-start gap-4">
+        <Select
+          className="w-full max-w-xs"
+          label={t("setup.household.currency")}
+          value={currency}
+          onChange={(e) => setCurrency(e.target.value)}
+          options={CURRENCIES.map((c) => ({
+            value: c,
+            // The UI language, never the form's own `locale` state: a currency name is
+            // vocabulary, so it must not re-language itself live as the locale field is
+            // scrubbed, and must not follow the household's locale at all.
+            label: currencyLabel(c, i18n.language),
+          }))}
+        />
+        <Select
+          className="w-full max-w-xs"
+          label={t("setup.household.locale")}
+          hint={t("setup.household.localeHint")}
+          value={locale}
+          onChange={(e) => setLocale(e.target.value)}
+          options={LOCALES.map((l) => ({ value: l, label: localeLabel(l) }))}
+        />
+        <Select
+          className="w-32"
+          label={t("setup.household.numberFormat")}
+          value={numberFormat}
+          onChange={(e) =>
+            setNumberFormat(e.target.value as "auto" | "pt-PT" | "en-US")
+          }
+          options={NUMBER_FORMATS.map((f) => ({
+            value: f,
+            label: numberFormatLabel(f, t),
+          }))}
+        />
+      </div>
       {error && (
         <p role="alert" className="text-sm text-negative">
           {error}
         </p>
       )}
-      {(renderActions ?? ((submit) => submit))(
+      {(
+        renderActions ??
+        ((submit) => <div className="flex gap-2 pt-2">{submit}</div>)
+      )(
         <Button type="submit" loading={update.isPending}>
           {submitLabel}
         </Button>,

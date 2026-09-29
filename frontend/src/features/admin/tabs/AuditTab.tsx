@@ -67,13 +67,19 @@ export function AuditTab() {
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-end gap-3">
-        <Input
-          label={t("audit.action")}
-          hint={t("audit.actionHint")}
-          value={action}
-          onChange={(e) => updateFilter(setAction, e.target.value)}
-        />
+      {/* items-start, not items-end: Action has a hint line beneath it that From/To don't,
+          so items-end put the three controls at three different heights. With items-start
+          every field is label-then-control, so the controls line up and the hint just hangs
+          below Action without disturbing the row. */}
+      <div className="flex flex-wrap items-start gap-3">
+        <div className="w-full max-w-sm">
+          <Input
+            label={t("audit.action")}
+            hint={t("audit.actionHint")}
+            value={action}
+            onChange={(e) => updateFilter(setAction, e.target.value)}
+          />
+        </div>
         <Input
           label={t("audit.from")}
           type="datetime-local"
@@ -86,11 +92,16 @@ export function AuditTab() {
           value={to}
           onChange={(e) => updateFilter(setTo, e.target.value)}
         />
-        {filtered && (
-          <Button variant="ghost" onClick={clearFilters}>
-            {t("audit.clearFilters")}
-          </Button>
-        )}
+        {/* mt-6 = label line-height (text-sm, 1.25rem) + the Input wrapper's gap-1 (0.25rem),
+            so the button's own top edge lands level with From/To's control, not their label. */}
+        <Button
+          variant="ghost"
+          className="mt-6"
+          disabled={!filtered}
+          onClick={clearFilters}
+        >
+          {t("audit.clearFilters")}
+        </Button>
       </div>
       <Table<AuditEntry>
         columns={[

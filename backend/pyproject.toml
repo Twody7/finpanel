@@ -18,13 +18,13 @@ dependencies = [
   "apscheduler>=3.10,<4",
   "python-multipart>=0.0.9",
   "psycopg[binary]>=3.2",
+  "httpx>=0.27",
 ]
 
 [project.optional-dependencies]
 dev = [
   "pytest>=8",
   "pytest-asyncio>=0.24",
-  "httpx>=0.27",
   "testcontainers[postgres]>=4.8",
   "ruff>=0.6",
   "mypy>=1.11",
@@ -69,7 +69,8 @@ ignore = ["S101"]  # asserts are fine in tests
 # FastAPI's `Depends(...)` default-argument pattern is the documented idiom, not a bug.
 "src/finpanel/main.py" = ["B008"]
 "src/finpanel/core/deps.py" = ["B008"]
-"src/finpanel/modules/*/router.py" = ["B008"]
+"src/finpanel/modules/*/*router.py" = ["B008"]
+"src/finpanel/modules/*/deps.py" = ["B008"]
 "src/finpanel/core/audit_router.py" = ["B008"]
 
 [tool.mypy]

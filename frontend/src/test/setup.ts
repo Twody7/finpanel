@@ -19,3 +19,10 @@ if (typeof HTMLDialogElement.prototype.close !== "function") {
     this.dispatchEvent(new Event("close"));
   };
 }
+
+// jsdom doesn't implement layout, so it has no scrollIntoView; components that scroll a
+// newly-focused element into view (Tabs' roving tabindex, among others) need it to be a
+// no-op rather than throw.
+if (typeof Element.prototype.scrollIntoView !== "function") {
+  Element.prototype.scrollIntoView = function () {};
+}

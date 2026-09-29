@@ -63,6 +63,16 @@ export const handlers = [
   ),
   // No connection tests registered by default; tests that care override this.
   http.get("/api/v1/settings/probes", () => HttpResponse.json({ groups: [] })),
+  // The server-built callback URL shown in the Enable Banking guide.
+  http.get("/api/v1/banking/callback-url", () =>
+    HttpResponse.json({
+      url: "https://finpanel.example/api/v1/banking/callback",
+    }),
+  ),
+  // Harmless defaults so tests focused elsewhere don't hit an unhandled request when the
+  // Accounts tab's queries run.
+  http.get("/api/v1/accounts", () => HttpResponse.json([])),
+  http.get("/api/v1/banking/connections", () => HttpResponse.json([])),
 ];
 export const server = setupServer(...handlers);
 export { http, HttpResponse };

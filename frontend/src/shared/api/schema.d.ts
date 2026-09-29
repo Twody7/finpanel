@@ -558,6 +558,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/jobs/runs/{run_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get Run */
+    get: operations["get_run_api_v1_jobs_runs__run_id__get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/jobs/{name}/runs": {
     parameters: {
       query?: never;
@@ -592,10 +609,267 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/banking/banks": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Banks */
+    get: operations["banks_api_v1_banking_banks_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/banking/callback-url": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Callback Url
+     * @description The exact redirect URL this instance sends.
+     *
+     *     The settings card shows this rather than deriving one from the browser's origin: behind a
+     *     reverse proxy the two differ, and registering the wrong one makes every connection
+     *     attempt fail on a redirect mismatch with nothing on screen to explain it.
+     */
+    get: operations["callback_url_api_v1_banking_callback_url_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/banking/authorizations": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Start Authorization */
+    post: operations["start_authorization_api_v1_banking_authorizations_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/banking/connections": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Connections */
+    get: operations["connections_api_v1_banking_connections_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/banking/connections/{connection_id}/reconnect": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Reconnect */
+    post: operations["reconnect_api_v1_banking_connections__connection_id__reconnect_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/banking/connections/{connection_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /** Remove Connection */
+    delete: operations["remove_connection_api_v1_banking_connections__connection_id__delete"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/accounts": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List */
+    get: operations["list__api_v1_accounts_get"];
+    put?: never;
+    /** Create */
+    post: operations["create_api_v1_accounts_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/accounts/{account_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /** Archive */
+    delete: operations["archive_api_v1_accounts__account_id__delete"];
+    options?: never;
+    head?: never;
+    /** Patch */
+    patch: operations["patch_api_v1_accounts__account_id__patch"];
+    trace?: never;
+  };
+  "/accounts/{account_id}/balance": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** Set Balance */
+    put: operations["set_balance_api_v1_accounts__account_id__balance_put"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/accounts/{account_id}/restore": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Restore */
+    post: operations["restore_api_v1_accounts__account_id__restore_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/accounts/{account_id}/sync": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Sync Now
+     * @description Queue a sync for one account.
+     *
+     *     Enqueueing rather than syncing inline keeps a slow bank off the request path, and reuses
+     *     the job machinery the Jobs tab already renders. The worker picks queued runs up within
+     *     ten seconds.
+     */
+    post: operations["sync_now_api_v1_accounts__account_id__sync_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
   schemas: {
+    /** AccountOut */
+    AccountOut: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Kind */
+      kind: string;
+      /** Connection Id */
+      connection_id: string | null;
+      /** Aspsp Name */
+      aspsp_name: string | null;
+      /** Display Name */
+      display_name: string;
+      /** Provider Name */
+      provider_name: string | null;
+      /** Product */
+      product: string | null;
+      /** Iban Tail */
+      iban_tail: string | null;
+      /** Currency */
+      currency: string;
+      /** Manual Kind */
+      manual_kind: string | null;
+      /** Include In Totals */
+      include_in_totals: boolean;
+      /** Sync Interval Hours */
+      sync_interval_hours: number;
+      /** History Days */
+      history_days: number;
+      /** Last Synced At */
+      last_synced_at: string | null;
+      /** Last Sync Status */
+      last_sync_status: string | null;
+      /** Last Sync Error */
+      last_sync_error: string | null;
+      /** Archived At */
+      archived_at: string | null;
+      /** Transaction Count */
+      transaction_count: number;
+      balance: components["schemas"]["BalanceOut"] | null;
+    };
+    /** AccountPatch */
+    AccountPatch: {
+      /** Display Name */
+      display_name?: string | null;
+      /** Include In Totals */
+      include_in_totals?: boolean | null;
+      /** Sync Interval Hours */
+      sync_interval_hours?: number | null;
+      /** History Days */
+      history_days?: number | null;
+    };
     /** AuditOut */
     AuditOut: {
       /**
@@ -630,6 +904,64 @@ export interface components {
       /** Total */
       total: number;
     };
+    /** AuthorizationIn */
+    AuthorizationIn: {
+      /** Aspsp Name */
+      aspsp_name: string;
+      /** Aspsp Country */
+      aspsp_country: string;
+      /**
+       * Psu Type
+       * @default personal
+       * @enum {string}
+       */
+      psu_type: "personal" | "business";
+    };
+    /** AuthorizationStartOut */
+    AuthorizationStartOut: {
+      /** Url */
+      url: string;
+    };
+    /** BalanceIn */
+    BalanceIn: {
+      /** Amount */
+      amount: number | string;
+    };
+    /** BalanceOut */
+    BalanceOut: {
+      /** Amount */
+      amount: string;
+      /** Currency */
+      currency: string;
+      /** Balance Type */
+      balance_type: string;
+      /** Reference Date */
+      reference_date: string | null;
+      /** Source */
+      source: string;
+      /**
+       * Captured At
+       * Format: date-time
+       */
+      captured_at: string;
+    };
+    /** BankOut */
+    BankOut: {
+      /** Name */
+      name: string;
+      /** Country */
+      country: string;
+      /** Bic */
+      bic: string | null;
+      /** Logo */
+      logo: string | null;
+      /** Psu Types */
+      psu_types: string[];
+      /** Beta */
+      beta: boolean;
+      /** Max Consent Days */
+      max_consent_days: number;
+    };
     /** BootstrapRequest */
     BootstrapRequest: {
       /** Username */
@@ -638,6 +970,11 @@ export interface components {
       password: string;
       /** Bootstrap Token */
       bootstrap_token?: string | null;
+    };
+    /** CallbackUrlOut */
+    CallbackUrlOut: {
+      /** Url */
+      url: string;
     };
     /** CategoryIn */
     CategoryIn: {
@@ -694,6 +1031,31 @@ export interface components {
       current_password: string;
       /** New Password */
       new_password: string;
+    };
+    /** ConnectionOut */
+    ConnectionOut: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Aspsp Name */
+      aspsp_name: string;
+      /** Aspsp Country */
+      aspsp_country: string;
+      /** Status */
+      status: string;
+      /** Valid Until */
+      valid_until: string | null;
+      /**
+       * Authorized At
+       * Format: date-time
+       */
+      authorized_at: string;
+      /** Account Count */
+      account_count: number;
+      /** Last Error */
+      last_error: string | null;
     };
     /**
      * EncryptionKeyOut
@@ -795,6 +1157,10 @@ export interface components {
       metadata: {
         [key: string]: unknown;
       };
+      /** Payload */
+      payload: {
+        [key: string]: unknown;
+      };
     };
     /** KeypairOut */
     KeypairOut: {
@@ -817,6 +1183,20 @@ export interface components {
        * @enum {string}
        */
       status: "ok" | "totp_required";
+    };
+    /** ManualAccountIn */
+    ManualAccountIn: {
+      /** Display Name */
+      display_name: string;
+      /**
+       * Manual Kind
+       * @enum {string}
+       */
+      manual_kind: "broker_cash" | "exchange_cash" | "cash" | "other";
+      /** Currency */
+      currency: string;
+      /** Amount */
+      amount: number | string;
     };
     /** OrderIn */
     OrderIn: {
@@ -1911,6 +2291,37 @@ export interface operations {
       };
     };
   };
+  get_run_api_v1_jobs_runs__run_id__get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        run_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["JobRunOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
   runs_api_v1_jobs__name__runs_get: {
     parameters: {
       query?: never;
@@ -1948,6 +2359,395 @@ export interface operations {
       header?: never;
       path: {
         name: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["JobRunOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  banks_api_v1_banking_banks_get: {
+    parameters: {
+      query: {
+        country: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BankOut"][];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  callback_url_api_v1_banking_callback_url_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CallbackUrlOut"];
+        };
+      };
+    };
+  };
+  start_authorization_api_v1_banking_authorizations_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AuthorizationIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AuthorizationStartOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  connections_api_v1_banking_connections_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ConnectionOut"][];
+        };
+      };
+    };
+  };
+  reconnect_api_v1_banking_connections__connection_id__reconnect_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        connection_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AuthorizationStartOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  remove_connection_api_v1_banking_connections__connection_id__delete: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        connection_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  list__api_v1_accounts_get: {
+    parameters: {
+      query?: {
+        include_archived?: boolean;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AccountOut"][];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  create_api_v1_accounts_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ManualAccountIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AccountOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  archive_api_v1_accounts__account_id__delete: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        account_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  patch_api_v1_accounts__account_id__patch: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        account_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AccountPatch"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AccountOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  set_balance_api_v1_accounts__account_id__balance_put: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        account_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["BalanceIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BalanceOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  restore_api_v1_accounts__account_id__restore_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        account_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AccountOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  sync_now_api_v1_accounts__account_id__sync_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        account_id: string;
       };
       cookie?: never;
     };
