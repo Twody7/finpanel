@@ -20,3 +20,9 @@ frontend/e2e/user-storage-state.json
 # Design intents, specs and plans stay local.
 docs/superpowers/
 .claude/worktrees/
+
+# Local design notes and agent reports for this branch; never published (docs/superpowers is
+# git-ignored for the same reason). Also the stray vite cache a root-level vitest run leaves.
+ux-admin-layout.md
+admin-layout-items-*-report.md
+/node_modules/
