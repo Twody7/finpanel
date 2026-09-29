@@ -23,6 +23,7 @@ function renderCard(item: SettingView = appId) {
         appId={item}
         appIdField={<div>app-id-field</div>}
         privateKeyField={<div>private-key-field</div>}
+        actions={<button type="button">Save</button>}
       />
     </TestProviders>,
   );

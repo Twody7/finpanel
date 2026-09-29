@@ -16,12 +16,20 @@ type Props = {
   appIdField: ReactNode;
   /** The private key SettingField, rendered by the caller and placed inside the advanced section. */
   privateKeyField: ReactNode;
+  /**
+   * The group's Save / Test connection / probe-result row, rendered by the caller (it owns
+   * the draft, saving and probe state) and placed under the Application ID field instead of
+   * below the whole card - so it sits directly under the field it acts on.
+   */
+  actions: ReactNode;
 };
 
 /**
- * The whole Enable Banking settings card: intro, external link, a "Set up step by step"
+ * The whole Enable Banking settings card: prose + external link in the left column, the
+ * Application ID field with its Connected badge, next-step link and the group's Save/Test
+ * row in the right column, and - spanning both, below them - the "Set up step by step"
  * guide (with the certificate generator inline after step 1 and this install's callback
- * URL inline at step 4), and - always visible below the guide - the Application ID field.
+ * URL inline at step 4).
  *
  * The guide is a controlled <details> so its contents (including the certificate textarea
  * and the advanced "bring your own private key" section) are not mounted until opened.
@@ -30,6 +38,7 @@ export function EnableBankingCard({
   appId,
   appIdField,
   privateKeyField,
+  actions,
 }: Props) {
   const { t } = useTranslation();
   const certificate = useEnableBankingCertificate();
@@ -37,20 +46,38 @@ export function EnableBankingCard({
   const steps = t(`${GUIDE_KEY}.steps`, { returnObjects: true }) as string[];
 
   return (
-    <div className="flex flex-col gap-3 text-sm">
-      <p className="max-w-prose text-text-muted">{t(`${GUIDE_KEY}.intro`)}</p>
-      <a
-        href={t(`${GUIDE_KEY}.link.href`)}
-        target="_blank"
-        rel="noreferrer noopener"
-        className="text-accent underline"
-      >
-        {t(`${GUIDE_KEY}.link.text`)}
-      </a>
+    <div className="grid gap-x-6 gap-y-3 text-sm xl:grid-cols-2">
+      <div className="flex flex-col gap-3">
+        <p className="max-w-prose text-text-muted">{t(`${GUIDE_KEY}.intro`)}</p>
+        <a
+          href={t(`${GUIDE_KEY}.link.href`)}
+          target="_blank"
+          rel="noreferrer noopener"
+          className="text-accent underline"
+        >
+          {t(`${GUIDE_KEY}.link.text`)}
+        </a>
+      </div>
+      <div className="flex flex-col gap-2">
+        {appIdField}
+        {appId.is_set && appId.value != null && (
+          <>
+            <Badge tone="positive">
+              {t("settings.eb.connected", { id: String(appId.value) })}
+            </Badge>
+            {/* Without this, the operator finishes setup here with no signal that the next
+                step - connecting an actual bank - lives in a different tab. */}
+            <a href="/admin/accounts" className="text-accent underline w-fit">
+              {t("settings.eb.nextStep")}
+            </a>
+          </>
+        )}
+        {actions}
+      </div>
       <details
         open={guideOpen}
         onToggle={(e) => setGuideOpen(e.currentTarget.open)}
-        className="rounded border border-text-muted/20 bg-surface p-3"
+        className="rounded border border-text-muted/20 bg-surface p-3 xl:col-span-2"
       >
         <summary className="cursor-pointer font-medium">
           {t("settings.guide.title")}
@@ -90,21 +117,6 @@ export function EnableBankingCard({
           </>
         )}
       </details>
-      <div className="flex flex-col gap-2">
-        {appIdField}
-        {appId.is_set && appId.value != null && (
-          <>
-            <Badge tone="positive">
-              {t("settings.eb.connected", { id: String(appId.value) })}
-            </Badge>
-            {/* Without this, the operator finishes setup here with no signal that the next
-                step - connecting an actual bank - lives in a different tab. */}
-            <a href="/admin/accounts" className="text-accent underline w-fit">
-              {t("settings.eb.nextStep")}
-            </a>
-          </>
-        )}
-      </div>
     </div>
   );
 }

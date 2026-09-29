@@ -42,9 +42,18 @@ type Props = {
    * vertically in a `max-w-2xl` column. `"inline"` lets short fields (the security group's
    * three retention integers) sit side by side on one row instead of one-per-line down a
    * card that has the width to spare - each field keeps its own bounded measure (`w-32` for
-   * an integer), so the row just wraps once it runs out of track.
+   * an integer), so the row just wraps once it runs out of track. `"grid"` is for the
+   * admin Integrations tab's price-provider group: two fields with their own guide, each
+   * keeping its own field measure, side by side instead of queueing under one another.
    */
-  fieldLayout?: "stack" | "inline";
+  fieldLayout?: "stack" | "inline" | "grid";
+  /**
+   * `"stack"` (the default) keeps every other consumer exactly as it was: one group card
+   * under another. `"grid"` is the admin IntegrationsTab's arrangement - the governing
+   * grid-of-cards rule, with each group's card spanning both columns (Enable Banking and
+   * Price providers are both full-width blocks here, not single-column fields).
+   */
+  cardLayout?: "stack" | "grid";
 };
 
 /** A probe that isn't implemented yet is not a failure: reporting one during setup reads as
@@ -103,6 +112,7 @@ export function IntegrationsForm({
   groups,
   renderHeading = true,
   fieldLayout = "stack",
+  cardLayout = "stack",
 }: Props) {
   const { t } = useTranslation();
   const toast = useToast();
@@ -248,16 +258,52 @@ export function IntegrationsForm({
   }
 
   return (
-    <div className="flex flex-col gap-6">
+    <div
+      className={
+        cardLayout === "grid"
+          ? "grid grid-cols-1 items-start gap-4 xl:grid-cols-2"
+          : "flex flex-col gap-6"
+      }
+    >
       {[...byGroup.entries()].map(([group, groupItems]) => {
         const canProbe = (probeGroups.data ?? []).includes(group);
         const dirty = groupItems.some((item) =>
           Object.prototype.hasOwnProperty.call(drafts, item.key),
         );
+        // Pressing Save with nothing edited used to do nothing at all, silently.
+        const actions = (
+          <>
+            <Button
+              disabled={!!saving[group] || !dirty}
+              loading={!!saving[group]}
+              onClick={() => void saveGroup(group, groupItems)}
+            >
+              {t("common.save")}
+            </Button>
+            {canProbe && (
+              <Button
+                variant="secondary"
+                loading={!!probing[group]}
+                onClick={() => void probeGroup(group)}
+              >
+                {t("settings.test")}
+              </Button>
+            )}
+            {probeResults[group] && (
+              <Badge tone={probeTone(probeResults[group]!)}>
+                {probeResultText(t, probeResults[group]!)}
+              </Badge>
+            )}
+          </>
+        );
         return (
           <div
             key={group}
-            className={renderHeading ? "rounded-lg bg-surface-muted p-4" : ""}
+            className={
+              renderHeading
+                ? `rounded-lg bg-surface-muted p-4${cardLayout === "grid" ? " xl:col-span-2" : ""}`
+                : ""
+            }
           >
             {renderHeading && (
               <h3 className="mb-3 flex items-center gap-2 text-sm font-semibold">
@@ -276,63 +322,47 @@ export function IntegrationsForm({
                   (i) => i.key === "enable_banking.private_key",
                 )!;
                 return (
-                  <div className="mb-3">
-                    <EnableBankingCard
-                      appId={appId}
-                      appIdField={renderField(appId)}
-                      privateKeyField={renderField(privateKey)}
-                    />
-                  </div>
+                  <EnableBankingCard
+                    appId={appId}
+                    appIdField={renderField(appId)}
+                    privateKeyField={renderField(privateKey)}
+                    // The group's Save/Test row sits under the Application ID field inside
+                    // the card's right-hand column instead of below the whole card.
+                    actions={
+                      <div className="flex items-center gap-2">{actions}</div>
+                    }
+                  />
                 );
               })()
             ) : (
-              <div
-                className={
-                  fieldLayout === "inline"
-                    ? "flex w-full flex-wrap items-start gap-4"
-                    : "flex w-full max-w-2xl flex-col gap-3"
-                }
-              >
-                {groupItems.map((item) => {
-                  const fieldGuide = FIELD_GUIDES[item.key];
-                  return (
-                    <div key={item.key} className="flex flex-col gap-2">
-                      {fieldGuide && (
-                        <SettingGuide
-                          i18nKey={fieldGuide.i18nKey}
-                          provider={fieldGuide.provider}
-                        />
-                      )}
-                      {renderField(item)}
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-            <div className="mt-3 flex items-center gap-2">
-              <Button
-                // Pressing Save with nothing edited used to do nothing at all, silently.
-                disabled={!!saving[group] || !dirty}
-                loading={!!saving[group]}
-                onClick={() => void saveGroup(group, groupItems)}
-              >
-                {t("common.save")}
-              </Button>
-              {canProbe && (
-                <Button
-                  variant="secondary"
-                  loading={!!probing[group]}
-                  onClick={() => void probeGroup(group)}
+              <>
+                <div
+                  className={
+                    fieldLayout === "inline"
+                      ? "flex w-full flex-wrap items-start gap-4"
+                      : fieldLayout === "grid"
+                        ? "grid w-full gap-6 xl:grid-cols-2"
+                        : "flex w-full max-w-2xl flex-col gap-3"
+                  }
                 >
-                  {t("settings.test")}
-                </Button>
-              )}
-              {probeResults[group] && (
-                <Badge tone={probeTone(probeResults[group]!)}>
-                  {probeResultText(t, probeResults[group]!)}
-                </Badge>
-              )}
-            </div>
+                  {groupItems.map((item) => {
+                    const fieldGuide = FIELD_GUIDES[item.key];
+                    return (
+                      <div key={item.key} className="flex flex-col gap-2">
+                        {fieldGuide && (
+                          <SettingGuide
+                            i18nKey={fieldGuide.i18nKey}
+                            provider={fieldGuide.provider}
+                          />
+                        )}
+                        {renderField(item)}
+                      </div>
+                    );
+                  })}
+                </div>
+                <div className="mt-3 flex items-center gap-2">{actions}</div>
+              </>
+            )}
             {saveErrors[group] && (
               <p role="alert" className="mt-2 text-sm text-negative">
                 {saveErrors[group]}
