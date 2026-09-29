@@ -144,6 +144,7 @@ export function TotpEnrolment({ enabled }: Props) {
         {showDisable && (
           <div className="flex w-full flex-col items-start gap-2">
             <PasswordInput
+              className="w-full max-w-sm"
               label={t("security.totp.password")}
               autoComplete="current-password"
               value={password}

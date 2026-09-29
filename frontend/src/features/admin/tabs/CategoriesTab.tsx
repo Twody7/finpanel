@@ -35,20 +35,19 @@ export function CategoriesTab() {
         onArchive={(id) => archive.mutate(id, { onSuccess, onError })}
         onRestore={(id) => restore.mutate(id, { onSuccess, onError })}
         onReorder={(ids) => reorder.mutate(ids, { onSuccess, onError })}
+        // Rendered inside the list card, not bare on the page background.
+        emptyAction={
+          categories.data && categories.data.length === 0 ? (
+            <Button
+              variant="secondary"
+              onClick={() => seed.mutate(undefined, { onSuccess, onError })}
+            >
+              {t("admin.categories.seedDefaults")}
+            </Button>
+          ) : undefined
+        }
+        error={error}
       />
-      {categories.data && categories.data.length === 0 && (
-        <Button
-          variant="secondary"
-          onClick={() => seed.mutate(undefined, { onSuccess, onError })}
-        >
-          {t("admin.categories.seedDefaults")}
-        </Button>
-      )}
-      {error && (
-        <p role="alert" className="text-sm text-negative">
-          {error}
-        </p>
-      )}
     </div>
   );
 }

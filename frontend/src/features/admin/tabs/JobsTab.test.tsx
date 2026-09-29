@@ -129,3 +129,25 @@ test("table sits inside a card with a heading and an intro line above it, matchi
   expect(table).toBeInTheDocument();
   expect(within(card).getByText(/run now.*queues a run/i)).toBeInTheDocument();
 });
+
+// The governing rule is a grid of cards even when a tab has only one - AuditTab kept the
+// grid wrapper around its cards, this tab had dropped it, so the same rule was applied two
+// different ways in the same batch. The card must span both columns of its own grid.
+test("the card sits in the same items-start xl:grid-cols-2 grid every other tab uses", async () => {
+  server.use(http.get("/api/v1/jobs", () => HttpResponse.json([])));
+  const { container } = render(
+    <TestProviders>
+      <JobsTab />
+    </TestProviders>,
+  );
+  const root = container.firstElementChild as HTMLElement;
+  expect(root.className).toContain("grid");
+  expect(root.className).toContain("xl:grid-cols-2");
+  expect(root.className).toContain("items-start");
+  const heading = await screen.findByRole("heading", {
+    name: /scheduled jobs/i,
+  });
+  const card = heading.closest(".rounded-lg.bg-surface-muted") as HTMLElement;
+  expect(card.className).toContain("xl:col-span-2");
+  expect(card.parentElement).toBe(root);
+});

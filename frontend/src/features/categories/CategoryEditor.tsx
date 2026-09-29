@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import {
   DndContext,
@@ -31,6 +31,14 @@ type Props = {
   onArchive: (id: string) => void;
   onRestore: (id: string) => void;
   onReorder: (ids: string[]) => void;
+  /**
+   * Rendered inside the list card, below the table - the caller decides when (e.g. only
+   * once the household has zero categories). Keeps "Seed defaults" off the bare page
+   * background, per the rule that nothing in a tab sits directly on it.
+   */
+  emptyAction?: ReactNode;
+  /** A create/update/archive/restore/reorder error, rendered inside the list card. */
+  error?: string | null;
 };
 
 export function CategoryEditor({
@@ -40,6 +48,8 @@ export function CategoryEditor({
   onArchive,
   onRestore,
   onReorder,
+  emptyAction,
+  error,
 }: Props) {
   const { t } = useTranslation();
   const [adding, setAdding] = useState(false);
@@ -76,6 +86,7 @@ export function CategoryEditor({
     // arrow-key reordering model.
     <div className="grid w-full items-start gap-4 xl:grid-cols-[minmax(0,1fr)_20rem]">
       <div className="rounded-lg bg-surface-muted p-4">
+        <h3 className="mb-3 text-sm font-semibold">{t("categories.title")}</h3>
         <DndContext
           sensors={sensors}
           collisionDetection={closestCenter}
@@ -85,17 +96,17 @@ export function CategoryEditor({
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
-                <tr className="text-left text-text-muted">
-                  <th className="w-8">
+                <tr className="border-b border-text-muted/20 text-left text-text-muted">
+                  <th className="w-8 px-3 py-2">
                     <span className="sr-only">{t("categories.order")}</span>
                   </th>
-                  <th>{t("categories.emoji")}</th>
-                  <th className="w-full min-w-[10rem]">
+                  <th className="w-12 px-3 py-2">{t("categories.emoji")}</th>
+                  <th className="w-full min-w-[10rem] px-3 py-2">
                     {t("categories.name")}
                   </th>
-                  <th>{t("categories.kind")}</th>
-                  <th>{t("categories.utility")}</th>
-                  <th />
+                  <th className="px-3 py-2">{t("categories.kind")}</th>
+                  <th className="px-3 py-2">{t("categories.utility")}</th>
+                  <th className="px-3 py-2" />
                 </tr>
               </thead>
               <SortableContext
@@ -116,10 +127,18 @@ export function CategoryEditor({
             </table>
           </div>
         </DndContext>
+        {/* Rendered inside the card so it never sits directly on the page background. */}
+        {emptyAction && <div className="mt-4">{emptyAction}</div>}
+        {error && (
+          <p role="alert" className="mt-2 text-sm text-negative">
+            {error}
+          </p>
+        )}
       </div>
       {/* self-start (via the grid's items-start) plus xl:sticky keeps Add/Archived in view
           beside a long list, without following the list card's own height. */}
       <div className="flex flex-col gap-4 rounded-lg bg-surface-muted p-4 xl:sticky xl:top-6">
+        <h3 className="text-sm font-semibold">{t("categories.manageTitle")}</h3>
         {adding ? (
           <form
             className="flex flex-col items-start gap-2"
@@ -225,7 +244,7 @@ function SortableRow({
       style={{ transform: CSS.Transform.toString(transform), transition }}
       className={`border-t border-text-muted/10 ${isDragging ? "relative z-10 bg-surface-muted" : ""}`}
     >
-      <td>
+      <td className="px-3 py-2">
         <button
           type="button"
           ref={setActivatorNodeRef}
@@ -238,20 +257,20 @@ function SortableRow({
           <GripIcon />
         </button>
       </td>
-      <td>
+      <td className="px-3 py-2">
         <EmojiPicker
           label={t("categories.changeEmoji", { name: c.name })}
           value={c.emoji}
           onChange={(emoji) => onUpdate(c.id, { emoji })}
         />
       </td>
-      <td>
+      <td className="px-3 py-2">
         <NameCell
           name={c.name}
           onCommit={(name) => name !== c.name && onUpdate(c.id, { name })}
         />
       </td>
-      <td className="whitespace-nowrap">
+      <td className="whitespace-nowrap px-3 py-2">
         <select
           aria-label={t("categories.kind")}
           value={c.kind}
@@ -264,7 +283,7 @@ function SortableRow({
           <option value="income">{t("categories.income")}</option>
         </select>
       </td>
-      <td className="whitespace-nowrap">
+      <td className="whitespace-nowrap px-3 py-2">
         <Switch
           label={t("categories.utility")}
           hideLabel
@@ -272,7 +291,7 @@ function SortableRow({
           onChange={(v) => onUpdate(c.id, { is_utility: v })}
         />
       </td>
-      <td className="text-right">
+      <td className="px-3 py-2 text-right">
         <Button
           variant="ghost"
           aria-label={t("categories.archiveNamed", { name: c.name })}

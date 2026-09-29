@@ -87,7 +87,7 @@ function ChangePasswordForm() {
   }
 
   return (
-    <form onSubmit={submit} className="flex w-full max-w-2xl flex-col gap-3">
+    <form onSubmit={submit} className="flex w-full flex-col gap-3">
       <h3 className="text-sm font-semibold">{t("security.password.title")}</h3>
       <PasswordInput
         className="w-full max-w-sm"
