@@ -475,6 +475,8 @@
     }
   },
   "jobs": {
+    "title": "Scheduled jobs",
+    "intro": "Jobs run in the worker's scheduler and are re-registered on every restart. \"Run now\" queues a run; the worker picks it up within ten seconds.",
     "name": "Job",
     "description": "Description",
     "trigger": "Trigger",

@@ -150,7 +150,14 @@ export function JobsTab() {
   }
 
   return (
-    <div className="flex flex-col gap-4">
+    // Consistency, not density: the table already uses the full width correctly, and the
+    // whitespace below it on a short jobs list is not a defect to fill with invented data
+    // (JobOut has no next_run). One change only - the same card chrome every other tab uses.
+    <div className="rounded-lg bg-surface-muted p-4">
+      <h3 className="mb-1 text-sm font-semibold">{t("jobs.title")}</h3>
+      <p className="mb-3 max-w-prose text-sm text-text-muted">
+        {t("jobs.intro")}
+      </p>
       <Table<Job>
         columns={[
           { key: "name", header: t("jobs.name"), render: (j) => j.name },
@@ -193,7 +200,7 @@ export function JobsTab() {
         empty={t("jobs.empty")}
       />
       {error && (
-        <p role="alert" className="text-sm text-negative">
+        <p role="alert" className="mt-2 text-sm text-negative">
           {error}
         </p>
       )}
