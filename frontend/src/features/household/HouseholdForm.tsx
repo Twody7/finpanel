@@ -154,7 +154,7 @@ export function HouseholdForm({
           options={LOCALES.map((l) => ({ value: l, label: localeLabel(l) }))}
         />
         <Select
-          className="w-32"
+          className="w-full max-w-xs"
           label={t("setup.household.numberFormat")}
           value={numberFormat}
           onChange={(e) =>

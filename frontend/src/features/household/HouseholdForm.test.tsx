@@ -56,6 +56,17 @@ test("columns=2 pairs the fields in a sub-grid and lets the track bound them", a
   expect(currency.className).toContain("max-w-xs");
 });
 
+// w-32 (the integer measure) was applied to a select by mistake - its default option reads
+// "Match the region", ~110px of text in an 80px text box (128px select minus Select's own
+// pl-3 pr-9), so the label clipped. A select takes max-w-xs, same as Base currency/Region.
+test("the number format select is not clipped to the integer measure", async () => {
+  const { row } = await renderForm(2);
+  const numberFormat = screen.getByLabelText(/^number format$/i);
+  expect(row?.contains(numberFormat)).toBe(true);
+  expect(numberFormat.className).toContain("max-w-xs");
+  expect(numberFormat.className).not.toContain("w-32");
+});
+
 // The locale hint used to be passed as the locale Select's own `hint`, so it rendered inside
 // that select's cell alone - read as a caption for Region only, and inflated that cell's row
 // height, leaving ragged dead space before Number format. It must be its own row, spanning
