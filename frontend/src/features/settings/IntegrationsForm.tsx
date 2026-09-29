@@ -338,8 +338,13 @@ export function IntegrationsForm({
               <>
                 <div
                   className={
+                    // A flex row sized fields by their *labels*, not their w-32 inputs, so
+                    // three retention integers never fit one row at any width - "Maximum
+                    // session duration (hours)" always stranded onto its own row. A
+                    // deliberate 2-column grid with items-end shares a baseline across the
+                    // boxes despite labels wrapping to different heights.
                     fieldLayout === "inline"
-                      ? "flex w-full flex-wrap items-start gap-4"
+                      ? "grid w-full grid-cols-2 items-end gap-4"
                       : fieldLayout === "grid"
                         ? "grid w-full gap-6 xl:grid-cols-2"
                         : "flex w-full max-w-2xl flex-col gap-3"

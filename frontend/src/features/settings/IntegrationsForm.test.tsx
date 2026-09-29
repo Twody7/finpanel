@@ -176,7 +176,11 @@ test('fieldLayout="inline" (default omitted) wraps fields in the stacked flex-co
   expect(container!.className).not.toContain("flex-wrap");
 });
 
-test('fieldLayout="inline" wraps fields in a flex-wrap row instead of the stacked column', () => {
+// A flex-wrap row sized each item by its *label*, not its w-32 input, so three retention
+// integers never fit one row at any width - the third always stranded onto its own line.
+// A deliberate 2-column grid with items-end shares a baseline across the boxes despite
+// labels wrapping to different heights.
+test('fieldLayout="inline" wraps fields in a 2-column grid instead of the stacked column', () => {
   render(
     <TestProviders>
       <IntegrationsForm
@@ -189,13 +193,14 @@ test('fieldLayout="inline" wraps fields in a flex-wrap row instead of the stacke
     </TestProviders>,
   );
   const idleInput = screen.getByLabelText(/idle/i);
-  const container = idleInput.closest(".max-w-2xl, .flex-wrap");
+  const container = idleInput.closest(".max-w-2xl, .grid-cols-2");
   expect(container).not.toBeNull();
-  expect(container!.className).toContain("flex-wrap");
+  expect(container!.className).toContain("grid-cols-2");
+  expect(container!.className).toContain("items-end");
   expect(container!.className).not.toContain("max-w-2xl");
-  // Both retention fields still share the same row container.
+  // Both retention fields still share the same grid container.
   const maxHoursInput = screen.getByLabelText(/maximum session duration/i);
-  expect(maxHoursInput.closest(".flex-wrap")).toBe(container);
+  expect(maxHoursInput.closest(".grid-cols-2")).toBe(container);
 });
 
 test("Test connection shows and reports the result once a probe is registered for the group", async () => {
