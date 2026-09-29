@@ -137,7 +137,7 @@ export function CategoryEditor({
                 onChange={(emoji) => setDraft({ ...draft, emoji })}
               />
               <Input
-                className="w-full"
+                className="w-full max-w-sm"
                 label={t("categories.newName")}
                 value={draft.name}
                 onChange={(e) => setDraft({ ...draft, name: e.target.value })}

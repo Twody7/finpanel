@@ -49,9 +49,11 @@ test("columns=2 pairs the fields in a sub-grid and lets the track bound them", a
   const { currency, row } = await renderForm(2);
   await waitFor(() => expect(row?.className).toContain("sm:grid-cols-2"));
   expect(row?.className).not.toContain("flex-wrap");
-  // No cap: the grid track bounds it now, and a cap would reintroduce the very gutter this
-  // layout exists to remove.
-  expect(currency.className).not.toContain("max-w-xs");
+  // The cap only binds at `xl`, where the sub-grid track (~280px) is narrower than it - below
+  // `xl`, GeneralTab's own grid is one column and the card is full width, so an uncapped
+  // field renders 320-600px wide. The cap must stay in both branches; it is inert at `xl`
+  // (280 < 320) and load-bearing everywhere below it.
+  expect(currency.className).toContain("max-w-xs");
 });
 
 // The locale hint used to be passed as the locale Select's own `hint`, so it rendered inside

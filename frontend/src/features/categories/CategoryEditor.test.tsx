@@ -153,6 +153,18 @@ test("root is a grid with a 20rem sticky aside, not a max-w-3xl flex-col stack",
   );
 });
 
+// "New category name" gained a bare `w-full` when the aside was introduced: inside the
+// 20rem aside at `xl` that is fine, but below `xl` the aside is a full-width grid row and an
+// uncapped text input stretches to the page width. A human-typed single-line value needs
+// `max-w-sm` regardless of which track it sits in.
+test("the new-category name field is capped, not a bare w-full", async () => {
+  setup();
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: /add category/i }));
+  const nameField = screen.getByLabelText(/new category name/i);
+  expect(nameField.className).toContain("max-w-sm");
+});
+
 // The drag hint used to live only in a `title=` tooltip a keyboard/touch user never sees.
 test("the drag hint is visible text in the aside, not only a title tooltip", () => {
   setup();

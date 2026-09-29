@@ -133,7 +133,7 @@ export function HouseholdForm({
         }
       >
         <Select
-          className={columns === 2 ? "w-full" : "w-full max-w-xs"}
+          className="w-full max-w-xs"
           label={t("setup.household.currency")}
           value={currency}
           onChange={(e) => setCurrency(e.target.value)}
@@ -146,7 +146,7 @@ export function HouseholdForm({
           }))}
         />
         <Select
-          className={columns === 2 ? "w-full" : "w-full max-w-xs"}
+          className="w-full max-w-xs"
           label={t("setup.household.locale")}
           aria-describedby={localeHintId}
           value={locale}
