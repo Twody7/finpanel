@@ -62,9 +62,13 @@ export function EnableBankingCard({
         {appIdField}
         {appId.is_set && appId.value != null && (
           <>
-            <Badge tone="positive">
-              {t("settings.eb.connected", { id: String(appId.value) })}
-            </Badge>
+            {/* w-fit, not items-start on the column: the column also stretches the App ID
+                field above to max-w-xl, and items-start would collapse that too. */}
+            <div className="w-fit">
+              <Badge tone="positive">
+                {t("settings.eb.connected", { id: String(appId.value) })}
+              </Badge>
+            </div>
             {/* Without this, the operator finishes setup here with no signal that the next
                 step - connecting an actual bank - lives in a different tab. */}
             <a href="/admin/accounts" className="text-accent underline w-fit">
