@@ -33,12 +33,16 @@ export function GeneralTab() {
   }
 
   return (
-    <div className="flex flex-col gap-6">
+    // A grid of cards, not a stack: a card declares how many columns it spans, never how
+    // wide its fields are. `items-start` stops the shorter card stretching to match the
+    // taller one. The split is at `xl`, not `lg` - the sidebar plus padding leaves only
+    // ~750px at 1024, which is not two usable columns.
+    <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-2">
       <div className="rounded-lg bg-surface-muted p-4">
         <h3 className="mb-3 text-sm font-semibold">
           {t("admin.general.household")}
         </h3>
-        <HouseholdForm submitLabel={t("common.save")} />
+        <HouseholdForm submitLabel={t("common.save")} columns={2} />
       </div>
       <div className="rounded-lg bg-surface-muted p-4">
         <h3 className="mb-3 text-sm font-semibold">
