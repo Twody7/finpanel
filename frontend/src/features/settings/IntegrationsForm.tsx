@@ -348,14 +348,19 @@ export function IntegrationsForm({
                   {groupItems.map((item) => {
                     const fieldGuide = FIELD_GUIDES[item.key];
                     return (
-                      <div key={item.key} className="flex flex-col gap-2">
+                      // h-full + mt-auto on the field below bottom-align the two provider
+                      // columns' controls regardless of how many lines their prose wraps to.
+                      <div
+                        key={item.key}
+                        className="flex h-full flex-col gap-2"
+                      >
                         {fieldGuide && (
                           <SettingGuide
                             i18nKey={fieldGuide.i18nKey}
                             provider={fieldGuide.provider}
                           />
                         )}
-                        {renderField(item)}
+                        <div className="mt-auto">{renderField(item)}</div>
                       </div>
                     );
                   })}
