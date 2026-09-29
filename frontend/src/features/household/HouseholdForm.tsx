@@ -1,4 +1,10 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import {
+  useEffect,
+  useId,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import { Input } from "@/shared/ui/Input";
@@ -63,6 +69,7 @@ export function HouseholdForm({
   columns = 1,
 }: Props) {
   const { t, i18n } = useTranslation();
+  const localeHintId = useId();
   const household = useHousehold();
   const update = useUpdateHousehold();
   const [name, setName] = useState("");
@@ -141,7 +148,7 @@ export function HouseholdForm({
         <Select
           className={columns === 2 ? "w-full" : "w-full max-w-xs"}
           label={t("setup.household.locale")}
-          hint={t("setup.household.localeHint")}
+          aria-describedby={localeHintId}
           value={locale}
           onChange={(e) => setLocale(e.target.value)}
           options={LOCALES.map((l) => ({ value: l, label: localeLabel(l) }))}
@@ -158,6 +165,16 @@ export function HouseholdForm({
             label: numberFormatLabel(f, t),
           }))}
         />
+        {/* Its own row spanning both sub-columns, not the locale Select's hint: as a per-field
+            hint it inflated the locale cell's row height and read as a caption for Region
+            alone, when it is actually about the whole locale/format group. sm:col-span-2 is
+            inert (and harmless) in the columns===1 flex-wrap layout. */}
+        <p
+          id={localeHintId}
+          className="max-w-prose text-xs text-text-muted sm:col-span-2"
+        >
+          {t("setup.household.localeHint")}
+        </p>
       </div>
       {error && (
         <p role="alert" className="text-sm text-negative">

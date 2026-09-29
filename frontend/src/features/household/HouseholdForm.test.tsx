@@ -53,3 +53,24 @@ test("columns=2 pairs the fields in a sub-grid and lets the track bound them", a
   // layout exists to remove.
   expect(currency.className).not.toContain("max-w-xs");
 });
+
+// The locale hint used to be passed as the locale Select's own `hint`, so it rendered inside
+// that select's cell alone - read as a caption for Region only, and inflated that cell's row
+// height, leaving ragged dead space before Number format. It must be its own row, spanning
+// both sub-columns, and still wired to the locale select via aria-describedby so the
+// association removed with the `hint` prop isn't lost for assistive tech.
+test("the locale hint renders as its own row spanning both sub-columns, still associated with the locale select", async () => {
+  household();
+  render(
+    <TestProviders>
+      <HouseholdForm submitLabel="Save" columns={2} />
+    </TestProviders>,
+  );
+  const localeSelect = await screen.findByLabelText(/region/i);
+  const hint = screen.getByText(/the interface is english for now/i);
+  // Not inside the select's own wrapper (`flex flex-col gap-1`) - a sibling of the whole
+  // sub-grid row instead.
+  expect(localeSelect.closest("div")).not.toContainElement(hint);
+  expect(hint).toHaveClass("sm:col-span-2");
+  expect(localeSelect).toHaveAttribute("aria-describedby", hint.id);
+});
