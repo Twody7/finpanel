@@ -118,3 +118,52 @@ test("lists archived categories apart and restores them", async () => {
   );
   expect(onRestore).toHaveBeenCalledWith("3");
 });
+
+// jsdom computes no geometry, so "the aside sits beside the list at 20rem" is not
+// observable here. What the old layout did was `flex w-full max-w-3xl flex-col gap-3`,
+// stacking the table, the add form and the archived disclosure one under another in a
+// capped-width column: this asserts the structural replacement instead - a grid root
+// (never `max-w-3xl`) with the list in its own card and Add/Archived pinned in a second,
+// `20rem` sticky aside card.
+test("root is a grid with a 20rem sticky aside, not a max-w-3xl flex-col stack", () => {
+  setup();
+
+  // The table sits in its own card, the first grid child.
+  const table = screen.getByRole("table");
+  const listCard = table.closest(".rounded-lg.bg-surface-muted") as HTMLElement;
+  const root = listCard.parentElement as HTMLElement;
+  expect(root.className).toContain("grid");
+  expect(root.className).toContain("xl:grid-cols-[minmax(0,1fr)_20rem]");
+  expect(root.className).not.toContain("max-w-3xl");
+  expect(root.className).not.toContain("flex-col");
+  expect(listCard.parentElement).toBe(root);
+
+  // Add category and the archived disclosure share a second card, the other grid child,
+  // sticky at `xl`.
+  const addButton = screen.getByRole("button", { name: /add category/i });
+  const asideCard = addButton.closest(
+    ".rounded-lg.bg-surface-muted",
+  ) as HTMLElement;
+  expect(asideCard).not.toBe(listCard);
+  expect(asideCard.parentElement).toBe(root);
+  expect(asideCard.className).toContain("xl:sticky");
+  const archivedSummary = screen.getByText("1 archived category");
+  expect(within(asideCard).getByText(archivedSummary.textContent!)).toBe(
+    archivedSummary,
+  );
+});
+
+// The drag hint used to live only in a `title=` tooltip a keyboard/touch user never sees.
+test("the drag hint is visible text in the aside, not only a title tooltip", () => {
+  setup();
+  expect(
+    screen.getByText(/drag to reorder, or focus and press space/i),
+  ).toBeInTheDocument();
+  // The title stays too, for a mouse user hovering the handle.
+  expect(
+    screen.getByRole("button", { name: "Drag to reorder Rent" }),
+  ).toHaveAttribute(
+    "title",
+    "Drag to reorder, or focus and press Space, then the arrow keys",
+  );
+});
