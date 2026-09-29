@@ -4,7 +4,10 @@ type Tone = "neutral" | "positive" | "negative" | "warning";
 type Props = { tone?: Tone; children: ReactNode };
 
 const styles: Record<Tone, string> = {
-  neutral: "bg-surface-muted text-text",
+  // Same trap as Button's secondary: bg-surface-muted is the card colour, so a neutral badge
+  // on a card had no fill against its own background. Give it its own ground plus a ring,
+  // same fix shape as secondary's border.
+  neutral: "bg-surface text-text ring-1 ring-inset ring-text-muted/20",
   positive: "bg-positive/10 text-positive",
   negative: "bg-negative/10 text-negative",
   warning: "bg-warning/10 text-warning",

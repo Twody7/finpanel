@@ -7,7 +7,12 @@ type Props = ButtonHTMLAttributes<HTMLButtonElement> & {
 
 const styles = {
   primary: "bg-accent text-on-accent hover:opacity-90",
-  secondary: "bg-surface-muted text-text hover:opacity-90",
+  // Cards are bg-surface-muted, and this used to be bg-surface-muted too - a secondary
+  // button on a card had zero contrast: no fill, no border, no shadow, invisible. It needs
+  // its own ground (bg-surface) and a border so it reads on bg-surface *and* bg-surface-muted,
+  // mirroring how ghost already carries border border-text-muted/30 for the same reason.
+  secondary:
+    "border border-text-muted/30 bg-surface text-text hover:bg-surface-muted",
   danger: "bg-negative text-on-negative hover:opacity-90",
   ghost:
     "bg-transparent text-text border border-text-muted/30 hover:bg-surface-muted",
