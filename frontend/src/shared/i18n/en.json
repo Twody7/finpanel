@@ -438,6 +438,10 @@
     "totp": {
       "title": "Two-factor authentication",
       "enable": "Enable two-factor authentication",
+      "enabledBadge": "Enabled",
+      "enabledBody": "You'll be asked for a code from your authenticator app after your password.",
+      "disabledBadge": "Not enabled",
+      "disabledBody": "Add a second step to signing in: a code from an authenticator app on your phone.",
       "manualSecret": "Manual entry secret:",
       "code": "Authentication code",
       "confirm": "Confirm",

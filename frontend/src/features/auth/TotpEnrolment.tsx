@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { QRCodeSVG } from "qrcode.react";
+import { Badge } from "@/shared/ui/Badge";
 import { Button } from "@/shared/ui/Button";
 import { Input } from "@/shared/ui/Input";
 import { PasswordInput } from "@/shared/ui/PasswordInput";
@@ -82,7 +83,10 @@ export function TotpEnrolment({ enabled }: Props) {
 
   if (recoveryCodes) {
     return (
-      <div className="flex flex-col gap-3">
+      // `items-start` stops Button's uncapped width stretching to the card: without it,
+      // both Copy codes and Done become as wide as the card (`align-items: stretch` on a
+      // flex-col container is the default).
+      <div className="flex flex-col items-start gap-3">
         <p className="text-sm">{t("security.totp.recoveryIntro")}</p>
         <ul className="flex flex-col gap-1 font-mono text-sm">
           {recoveryCodes.map((c) => (
@@ -115,24 +119,45 @@ export function TotpEnrolment({ enabled }: Props) {
 
   if (enabled) {
     return (
-      <div className="flex flex-col gap-3">
-        {!showDisable ? (
-          <Button
-            type="button"
-            variant="danger"
-            onClick={() => setShowDisable(true)}
-          >
-            {t("security.totp.disable")}
-          </Button>
-        ) : (
-          <div className="flex flex-col gap-2">
+      // Status left, action right - the same header/action row `ConnectionGroup` uses for
+      // its consent state. `items-start` on the column keeps the rows below from
+      // stretching to the card width.
+      <div className="flex flex-col items-start gap-3">
+        <div className="flex w-full items-center justify-between gap-3">
+          <Badge tone="positive">{t("security.totp.enabledBadge")}</Badge>
+          {!showDisable && (
+            // Disabling 2FA is a real security downgrade, so it keeps `variant="danger"` -
+            // just capped to its label (`w-fit`) instead of the card's full width.
+            <Button
+              type="button"
+              variant="danger"
+              className="w-fit"
+              onClick={() => setShowDisable(true)}
+            >
+              {t("security.totp.disable")}
+            </Button>
+          )}
+        </div>
+        <p className="max-w-prose text-sm text-text-muted">
+          {t("security.totp.enabledBody")}
+        </p>
+        {showDisable && (
+          <div className="flex w-full flex-col items-start gap-2">
             <PasswordInput
               label={t("security.totp.password")}
               autoComplete="current-password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
             />
+            {/* Cancel left, destructive action right - the panel's confirm-row convention. */}
             <div className="flex gap-2">
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => setShowDisable(false)}
+              >
+                {t("common.cancel")}
+              </Button>
               <Button
                 type="button"
                 variant="danger"
@@ -140,13 +165,6 @@ export function TotpEnrolment({ enabled }: Props) {
                 onClick={() => void submitDisable()}
               >
                 {t("security.totp.confirmDisable")}
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                onClick={() => setShowDisable(false)}
-              >
-                {t("common.cancel")}
               </Button>
             </div>
           </div>
@@ -163,7 +181,7 @@ export function TotpEnrolment({ enabled }: Props) {
   if (otpauthUri) {
     const secret = new URL(otpauthUri).searchParams.get("secret") ?? "";
     return (
-      <div className="flex flex-col gap-3">
+      <div className="flex flex-col items-start gap-3">
         {/* Quiet zone (4 modules) and a generous size: without them authenticator cameras
             cannot lock onto the code against the dark card. */}
         <QRCodeSVG value={otpauthUri} size={224} marginSize={4} />
@@ -194,14 +212,21 @@ export function TotpEnrolment({ enabled }: Props) {
   }
 
   return (
-    <div className="flex flex-col gap-2">
-      <Button
-        type="button"
-        loading={enrol.isPending}
-        onClick={() => void startEnrol()}
-      >
-        {t("security.totp.enable")}
-      </Button>
+    <div className="flex flex-col items-start gap-3">
+      <div className="flex w-full items-center justify-between gap-3">
+        <Badge tone="neutral">{t("security.totp.disabledBadge")}</Badge>
+        <Button
+          type="button"
+          className="w-fit"
+          loading={enrol.isPending}
+          onClick={() => void startEnrol()}
+        >
+          {t("security.totp.enable")}
+        </Button>
+      </div>
+      <p className="max-w-prose text-sm text-text-muted">
+        {t("security.totp.disabledBody")}
+      </p>
       {error && (
         <p role="alert" className="text-sm text-negative">
           {error}
