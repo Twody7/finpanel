@@ -134,7 +134,7 @@ function ChangePasswordForm() {
   );
 }
 
-function SessionsCard() {
+function SessionsCard({ className = "" }: { className?: string }) {
   const { t } = useTranslation();
   const locale = useLocale();
   const sessions = useSessions();
@@ -154,7 +154,7 @@ function SessionsCard() {
   }
 
   return (
-    <div className="rounded-lg bg-surface-muted p-4">
+    <div className={`rounded-lg bg-surface-muted p-4 ${className}`}>
       <h3 className="mb-3 text-sm font-semibold">
         {t("security.sessions.title")}
       </h3>
@@ -245,33 +245,43 @@ export function SecurityTab() {
   const probe = useProbe();
 
   return (
-    <div className="flex flex-col gap-6">
+    // A grid of cards, not a stack: the password card declares one column, the 2FA and
+    // retention cards nest inside the other column (so tab order still follows reading
+    // order instead of the DOM being reordered into two `flex` columns), and the sessions
+    // table spans both. `items-start` keeps the shorter right-hand cards from stretching
+    // to match the taller password card. The split is at `xl`, not `lg`.
+    <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-2">
       <div className="rounded-lg bg-surface-muted p-4">
         <ChangePasswordForm />
       </div>
-      <div className="rounded-lg bg-surface-muted p-4">
-        <h3 className="mb-3 text-sm font-semibold">
-          {t("security.totp.title")}
-        </h3>
-        <TotpEnrolment enabled={session.data?.user.totp_enabled ?? false} />
+      <div className="flex flex-col gap-4">
+        <div className="rounded-lg bg-surface-muted p-4">
+          <h3 className="mb-3 text-sm font-semibold">
+            {t("security.totp.title")}
+          </h3>
+          <TotpEnrolment enabled={session.data?.user.totp_enabled ?? false} />
+        </div>
+        <div className="rounded-lg bg-surface-muted p-4">
+          {/* The group also holds audit retention, so the card is not just "Session
+              timeouts"; renderHeading={false} stops the embedded form emitting a second
+              heading and a card inside this one. The heading below must stay a direct
+              child of this div - SecurityTab.test.tsx scopes its queries with
+              `heading.closest("div")`. */}
+          <h3 className="mb-3 text-sm font-semibold">
+            {t("security.settings.title")}
+          </h3>
+          <IntegrationsForm
+            items={schema.data ?? []}
+            groups={["security"]}
+            renderHeading={false}
+            fieldLayout="inline"
+            onSave={(key, value) => setSetting.mutateAsync({ key, value })}
+            onClear={(key) => unsetSetting.mutateAsync(key)}
+            onProbe={(group) => probe.mutateAsync(group)}
+          />
+        </div>
       </div>
-      <SessionsCard />
-      <div className="rounded-lg bg-surface-muted p-4">
-        {/* The group also holds audit retention, so the card is not just "Session timeouts";
-            renderHeading={false} stops the embedded form emitting a second heading and a
-            card inside this one. */}
-        <h3 className="mb-3 text-sm font-semibold">
-          {t("security.settings.title")}
-        </h3>
-        <IntegrationsForm
-          items={schema.data ?? []}
-          groups={["security"]}
-          renderHeading={false}
-          onSave={(key, value) => setSetting.mutateAsync({ key, value })}
-          onClear={(key) => unsetSetting.mutateAsync(key)}
-          onProbe={(group) => probe.mutateAsync(group)}
-        />
-      </div>
+      <SessionsCard className="xl:col-span-2" />
     </div>
   );
 }

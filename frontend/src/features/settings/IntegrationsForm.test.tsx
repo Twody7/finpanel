@@ -130,6 +130,74 @@ test("Test connection is hidden for a group with no registered probe", () => {
   ).not.toBeInTheDocument();
 });
 
+const retentionItems = [
+  {
+    key: "security.session_idle_minutes",
+    type: "integer",
+    is_secret: false,
+    group: "security",
+    label_key: "settings.security.idle",
+    is_set: true,
+    hint: null,
+    value: 30,
+  },
+  {
+    key: "security.session_max_hours",
+    type: "integer",
+    is_secret: false,
+    group: "security",
+    label_key: "settings.security.max",
+    is_set: true,
+    hint: null,
+    value: 24,
+  },
+];
+
+// jsdom computes no geometry, so "these three integers sit on one row" is not observable
+// here. `fieldLayout` is a new prop with no visual difference for any *other* consumer
+// (it defaults to "stack" so they keep the class string they always had) - these tests
+// assert the structural difference between the two layouts instead: which container class
+// wraps the fields.
+test('fieldLayout="inline" (default omitted) wraps fields in the stacked flex-col container', () => {
+  render(
+    <TestProviders>
+      <IntegrationsForm
+        items={retentionItems}
+        onSave={vi.fn()}
+        onClear={vi.fn().mockResolvedValue(undefined)}
+        onProbe={vi.fn()}
+      />
+    </TestProviders>,
+  );
+  const idleInput = screen.getByLabelText(/idle/i);
+  const container = idleInput.closest(".max-w-2xl, .flex-wrap");
+  expect(container).not.toBeNull();
+  expect(container!.className).toContain("flex-col");
+  expect(container!.className).not.toContain("flex-wrap");
+});
+
+test('fieldLayout="inline" wraps fields in a flex-wrap row instead of the stacked column', () => {
+  render(
+    <TestProviders>
+      <IntegrationsForm
+        items={retentionItems}
+        onSave={vi.fn()}
+        onClear={vi.fn().mockResolvedValue(undefined)}
+        onProbe={vi.fn()}
+        fieldLayout="inline"
+      />
+    </TestProviders>,
+  );
+  const idleInput = screen.getByLabelText(/idle/i);
+  const container = idleInput.closest(".max-w-2xl, .flex-wrap");
+  expect(container).not.toBeNull();
+  expect(container!.className).toContain("flex-wrap");
+  expect(container!.className).not.toContain("max-w-2xl");
+  // Both retention fields still share the same row container.
+  const maxHoursInput = screen.getByLabelText(/maximum session duration/i);
+  expect(maxHoursInput.closest(".flex-wrap")).toBe(container);
+});
+
 test("Test connection shows and reports the result once a probe is registered for the group", async () => {
   server.use(
     http.get("/api/v1/settings/probes", () =>

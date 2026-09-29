@@ -37,6 +37,14 @@ type Props = {
   groups?: string[];
   /** False when a host card already supplies the heading and the card chrome. */
   renderHeading?: boolean;
+  /**
+   * `"stack"` (the default) keeps every other consumer exactly as it was: fields queue
+   * vertically in a `max-w-2xl` column. `"inline"` lets short fields (the security group's
+   * three retention integers) sit side by side on one row instead of one-per-line down a
+   * card that has the width to spare - each field keeps its own bounded measure (`w-32` for
+   * an integer), so the row just wraps once it runs out of track.
+   */
+  fieldLayout?: "stack" | "inline";
 };
 
 /** A probe that isn't implemented yet is not a failure: reporting one during setup reads as
@@ -94,6 +102,7 @@ export function IntegrationsForm({
   onProbe,
   groups,
   renderHeading = true,
+  fieldLayout = "stack",
 }: Props) {
   const { t } = useTranslation();
   const toast = useToast();
@@ -277,7 +286,13 @@ export function IntegrationsForm({
                 );
               })()
             ) : (
-              <div className="flex w-full max-w-2xl flex-col gap-3">
+              <div
+                className={
+                  fieldLayout === "inline"
+                    ? "flex w-full flex-wrap items-start gap-4"
+                    : "flex w-full max-w-2xl flex-col gap-3"
+                }
+              >
                 {groupItems.map((item) => {
                   const fieldGuide = FIELD_GUIDES[item.key];
                   return (
