@@ -59,3 +59,26 @@ test("the action filter is debounced and clearable", async () => {
   expect(input).toHaveValue("");
   expect(clearButton).toBeDisabled();
 });
+
+// jsdom computes no geometry, so this only asserts structure: the old layout put the
+// filter row and the table both directly on the page background in a bare `flex flex-col`
+// wrapper. The new layout wraps each in the same card chrome every other tab uses.
+test("the filter row and the table each sit in their own card, not bare on the page", async () => {
+  render(
+    <TestProviders>
+      <AuditTab />
+    </TestProviders>,
+  );
+  const actionInput = await screen.findByLabelText(/^action/i);
+  const filterCard = actionInput.closest(
+    ".rounded-lg.bg-surface-muted",
+  ) as HTMLElement;
+  expect(filterCard).not.toBeNull();
+
+  const table = screen.getByRole("table");
+  const tableCard = table.closest(
+    ".rounded-lg.bg-surface-muted",
+  ) as HTMLElement;
+  expect(tableCard).not.toBeNull();
+  expect(tableCard).not.toBe(filterCard);
+});

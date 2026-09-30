@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { JobsTab } from "./JobsTab";
 import { TestProviders } from "@/test/providers";
@@ -96,4 +96,58 @@ test("run history opens from a real button, not a row click", async () => {
   history.focus();
   await userEvent.setup().keyboard("{Enter}");
   expect(await screen.findByRole("dialog")).toBeInTheDocument();
+});
+
+// jsdom computes no geometry, so this only asserts structure: the old layout put the
+// table directly on the page background in a bare `flex flex-col` wrapper, with no
+// heading and no intro line. The new layout wraps it in the same card chrome every other
+// tab uses, with a heading and one explanatory line above the table.
+test("table sits inside a card with a heading and an intro line above it, matching every other tab's chrome", async () => {
+  server.use(
+    http.get("/api/v1/jobs", () =>
+      HttpResponse.json([
+        {
+          name: "maintenance.prune_sessions",
+          description: "Delete expired sessions",
+          trigger: { trigger: "interval", hours: 1 },
+          last_run: null,
+        },
+      ]),
+    ),
+  );
+  render(
+    <TestProviders>
+      <JobsTab />
+    </TestProviders>,
+  );
+  const heading = await screen.findByRole("heading", {
+    name: /scheduled jobs/i,
+  });
+  const card = heading.closest(".rounded-lg.bg-surface-muted") as HTMLElement;
+  expect(card).not.toBeNull();
+  const table = within(card).getByRole("table");
+  expect(table).toBeInTheDocument();
+  expect(within(card).getByText(/run now.*queues a run/i)).toBeInTheDocument();
+});
+
+// The governing rule is a grid of cards even when a tab has only one - AuditTab kept the
+// grid wrapper around its cards, this tab had dropped it, so the same rule was applied two
+// different ways in the same batch. The card must span both columns of its own grid.
+test("the card sits in the same items-start xl:grid-cols-2 grid every other tab uses", async () => {
+  server.use(http.get("/api/v1/jobs", () => HttpResponse.json([])));
+  const { container } = render(
+    <TestProviders>
+      <JobsTab />
+    </TestProviders>,
+  );
+  const root = container.firstElementChild as HTMLElement;
+  expect(root.className).toContain("grid");
+  expect(root.className).toContain("xl:grid-cols-2");
+  expect(root.className).toContain("items-start");
+  const heading = await screen.findByRole("heading", {
+    name: /scheduled jobs/i,
+  });
+  const card = heading.closest(".rounded-lg.bg-surface-muted") as HTMLElement;
+  expect(card.className).toContain("xl:col-span-2");
+  expect(card.parentElement).toBe(root);
 });

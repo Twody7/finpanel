@@ -39,3 +39,14 @@ test("a normal button renders no spinner and no aria-busy attribute", () => {
   expect(button).not.toHaveAttribute("aria-busy");
   expect(button.querySelector("svg")).not.toBeInTheDocument();
 });
+
+// Every admin card is bg-surface-muted, and secondary used to share that exact class -
+// zero contrast, no border, no shadow: a secondary button on a card was invisible. It must
+// carry its own ground plus a border (mirroring ghost) so it reads on bg-surface-muted cards
+// as well as bg-surface, whichever it lands on.
+test("the secondary variant has its own ground and a border, distinct from bg-surface-muted", () => {
+  render(<Button variant="secondary">Test connection</Button>);
+  const button = screen.getByRole("button", { name: "Test connection" });
+  expect(button).toHaveClass("border", "bg-surface");
+  expect(button).not.toHaveClass("bg-surface-muted");
+});

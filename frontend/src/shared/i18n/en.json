@@ -148,6 +148,8 @@
     }
   },
   "categories": {
+    "title": "Category list",
+    "manageTitle": "Manage categories",
     "emoji": "Emoji",
     "name": "Name",
     "kind": "Kind",
@@ -166,7 +168,7 @@
     "dragHandle": "Drag to reorder {{name}}",
     "dragHint": "Drag to reorder, or focus and press Space, then the arrow keys",
     "archiveNamed": "Archive {{name}}",
-    "archiveHint": "Hide this category. It keeps its history and can be restored below.",
+    "archiveHint": "Hide this category. It keeps its history and can be restored from the archived list.",
     "archivedCount_one": "{{count}} archived category",
     "archivedCount_other": "{{count}} archived categories",
     "archivedHint": "Archived categories keep their history and their name. Restore one instead of creating it again.",
@@ -438,6 +440,10 @@
     "totp": {
       "title": "Two-factor authentication",
       "enable": "Enable two-factor authentication",
+      "enabledBadge": "Enabled",
+      "enabledBody": "You'll be asked for a code from your authenticator app after your password.",
+      "disabledBadge": "Not enabled",
+      "disabledBody": "Add a second step to signing in: a code from an authenticator app on your phone.",
       "manualSecret": "Manual entry secret:",
       "code": "Authentication code",
       "confirm": "Confirm",
@@ -471,6 +477,8 @@
     }
   },
   "jobs": {
+    "title": "Scheduled jobs",
+    "intro": "Jobs run in the worker's scheduler and are re-registered on every restart. \"Run now\" queues a run; the worker picks it up within ten seconds.",
     "name": "Job",
     "description": "Description",
     "trigger": "Trigger",

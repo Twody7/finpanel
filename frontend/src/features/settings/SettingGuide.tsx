@@ -17,7 +17,10 @@ export function SettingGuide({ i18nKey, provider }: Props) {
   const steps = t(`${i18nKey}.steps`, { returnObjects: true }) as string[];
 
   return (
-    <div className="flex flex-col gap-2 text-sm">
+    // h-full so this cell can stretch to match its sibling provider column; the <details>
+    // below carries mt-auto so the two providers' step lists bottom-align regardless of how
+    // many lines the intro prose above wraps to.
+    <div className="flex h-full flex-col gap-2 text-sm">
       {provider && <ProviderHeader provider={provider} />}
       <p className="text-text-muted">{t(`${i18nKey}.intro`)}</p>
       <a
@@ -28,7 +31,7 @@ export function SettingGuide({ i18nKey, provider }: Props) {
       >
         {t(`${i18nKey}.link.text`)}
       </a>
-      <details className="rounded border border-text-muted/20 bg-surface p-3">
+      <details className="mt-auto rounded border border-text-muted/20 bg-surface p-3">
         <summary className="cursor-pointer font-medium">
           {t("settings.guide.title")}
         </summary>

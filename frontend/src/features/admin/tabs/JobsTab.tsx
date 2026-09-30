@@ -150,54 +150,66 @@ export function JobsTab() {
   }
 
   return (
-    <div className="flex flex-col gap-4">
-      <Table<Job>
-        columns={[
-          { key: "name", header: t("jobs.name"), render: (j) => j.name },
-          {
-            key: "description",
-            header: t("jobs.description"),
-            render: (j) => j.description,
-          },
-          {
-            key: "trigger",
-            header: t("jobs.trigger"),
-            render: (j) => triggerLabel(t, j.trigger),
-          },
-          {
-            key: "lastRun",
-            header: t("jobs.lastRun"),
-            render: (j) => <LastRunBadge run={j.last_run} />,
-          },
-          {
-            key: "actions",
-            header: "",
-            render: (j) => (
-              <div className="flex justify-end gap-2">
-                <Button
-                  variant="ghost"
-                  loading={runJob.isPending && runJob.variables === j.name}
-                  onClick={() => void run(j.name)}
-                >
-                  {t("jobs.runNow")}
-                </Button>
-                <Button variant="ghost" onClick={() => setOpenJob(j)}>
-                  {t("jobs.history")}
-                </Button>
-              </div>
-            ),
-          },
-        ]}
-        rows={jobs.data ?? []}
-        loading={jobs.isPending}
-        empty={t("jobs.empty")}
-      />
-      {error && (
-        <p role="alert" className="text-sm text-negative">
-          {error}
+    // The governing rule is a grid of cards, even when there is only one: AuditTab kept the
+    // grid wrapper around its two xl:col-span-2 cards, and this tab had dropped it, which
+    // meant the same rule was applied two different ways in the same batch.
+    <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-2">
+      {/* Consistency, not density: the table already uses the full width correctly, and the
+          whitespace below it on a short jobs list is not a defect to fill with invented data
+          (JobOut has no next_run). One change only - the same card chrome every other tab uses. */}
+      <div className="rounded-lg bg-surface-muted p-4 xl:col-span-2">
+        <h3 className="mb-1 text-sm font-semibold">{t("jobs.title")}</h3>
+        <p className="mb-3 max-w-prose text-sm text-text-muted">
+          {t("jobs.intro")}
         </p>
-      )}
-      <JobRunsDialog job={openJob} onClose={() => setOpenJob(null)} />
+        <Table<Job>
+          columns={[
+            { key: "name", header: t("jobs.name"), render: (j) => j.name },
+            {
+              key: "description",
+              header: t("jobs.description"),
+              render: (j) => j.description,
+            },
+            {
+              key: "trigger",
+              header: t("jobs.trigger"),
+              render: (j) => triggerLabel(t, j.trigger),
+            },
+            {
+              key: "lastRun",
+              header: t("jobs.lastRun"),
+              render: (j) => <LastRunBadge run={j.last_run} />,
+            },
+            {
+              key: "actions",
+              header: "",
+              render: (j) => (
+                <div className="flex justify-end gap-2">
+                  <Button
+                    variant="ghost"
+                    loading={runJob.isPending && runJob.variables === j.name}
+                    onClick={() => void run(j.name)}
+                  >
+                    {t("jobs.runNow")}
+                  </Button>
+                  <Button variant="ghost" onClick={() => setOpenJob(j)}>
+                    {t("jobs.history")}
+                  </Button>
+                </div>
+              ),
+            },
+          ]}
+          rows={jobs.data ?? []}
+          loading={jobs.isPending}
+          empty={t("jobs.empty")}
+        />
+        {error && (
+          <p role="alert" className="mt-2 text-sm text-negative">
+            {error}
+          </p>
+        )}
+        <JobRunsDialog job={openJob} onClose={() => setOpenJob(null)} />
+      </div>
     </div>
   );
 }

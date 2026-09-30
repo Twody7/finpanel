@@ -44,14 +44,19 @@ export function SettingField({
           <span className="text-xs text-text-muted">
             {t("settings.secretHint", { hint: item.hint ?? "" })}
           </span>
-          <Button variant="ghost" onClick={onReplace}>
-            {t("settings.replace")}
-          </Button>
-          {/* Clearing deletes the stored secret for good: confirm it, and style it as what
-              it is rather than as another quiet ghost button. */}
-          <Button variant="danger" onClick={() => setConfirmClear(true)}>
-            {t("settings.clear")}
-          </Button>
+          {/* Pushed to the track's right edge: label-left / actions-right, like
+              ConnectionGroup and the 2FA card already do. Without ml-auto the cluster's end
+              x tracked the label's length, so it landed at a different x in every column. */}
+          <div className="ml-auto flex items-center gap-3">
+            <Button variant="ghost" onClick={onReplace}>
+              {t("settings.replace")}
+            </Button>
+            {/* Clearing deletes the stored secret for good: confirm it, and style it as what
+                it is rather than as another quiet ghost button. */}
+            <Button variant="danger" onClick={() => setConfirmClear(true)}>
+              {t("settings.clear")}
+            </Button>
+          </div>
           <ConfirmDialog
             open={confirmClear}
             title={t("settings.clearTitle", { label })}

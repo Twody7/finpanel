@@ -23,6 +23,7 @@ function renderCard(item: SettingView = appId) {
         appId={item}
         appIdField={<div>app-id-field</div>}
         privateKeyField={<div>private-key-field</div>}
+        actions={<button type="button">Save</button>}
       />
     </TestProviders>,
   );
@@ -64,6 +65,17 @@ test("the application ID field and connected badge are always visible below the 
   expect(
     screen.getByText(/connected to application app-123/i),
   ).toBeInTheDocument();
+});
+
+// The badge sat in a flex-col column with no width cap of its own, so default
+// align-items: stretch blew it out to the full column width (wider than the max-w-xl
+// Application ID field above it). It must be wrapped so it keeps its intrinsic width
+// instead - not fixed by adding items-start to the column, which would also collapse
+// the stretched Application ID field beside it.
+test("the connected badge is wrapped so it keeps its own width instead of stretching", () => {
+  renderCard();
+  const badge = screen.getByText(/connected to application app-123/i);
+  expect(badge.parentElement).toHaveClass("w-fit");
 });
 
 test("no connected badge when the application ID is not set", () => {

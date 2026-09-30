@@ -1,4 +1,10 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import {
+  useEffect,
+  useId,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import { Input } from "@/shared/ui/Input";
@@ -46,11 +52,24 @@ type Props = {
   onSaved?: () => void;
   /** Lets a host lay out the whole action row around the submit button (the wizard does). */
   renderActions?: (submit: ReactNode) => ReactNode;
+  /**
+   * How many columns the host gives this form. `1` (the default) keeps the setup wizard
+   * exactly as it was: one flowing row that wraps. `2` pairs currency and locale into a
+   * predictable sub-grid, for the admin GeneralTab's half-width card, where a wrapping
+   * row would otherwise drop one field per line inside the narrower track.
+   */
+  columns?: 1 | 2;
 };
 
 /** The household fields shared by the setup wizard's HouseholdStep and the admin GeneralTab. */
-export function HouseholdForm({ submitLabel, onSaved, renderActions }: Props) {
+export function HouseholdForm({
+  submitLabel,
+  onSaved,
+  renderActions,
+  columns = 1,
+}: Props) {
   const { t, i18n } = useTranslation();
+  const localeHintId = useId();
   const household = useHousehold();
   const update = useUpdateHousehold();
   const [name, setName] = useState("");
@@ -91,7 +110,14 @@ export function HouseholdForm({ submitLabel, onSaved, renderActions }: Props) {
   }
 
   return (
-    <form onSubmit={submit} className="flex w-full max-w-2xl flex-col gap-4">
+    <form
+      onSubmit={submit}
+      className={
+        columns === 2
+          ? "flex w-full flex-col gap-4"
+          : "flex w-full max-w-2xl flex-col gap-4"
+      }
+    >
       <Input
         className="w-full max-w-sm"
         label={t("setup.household.name")}
@@ -99,7 +125,13 @@ export function HouseholdForm({ submitLabel, onSaved, renderActions }: Props) {
         onChange={(e) => setName(e.target.value)}
         required
       />
-      <div className="flex flex-wrap items-start gap-4">
+      <div
+        className={
+          columns === 2
+            ? "grid grid-cols-1 gap-4 sm:grid-cols-2"
+            : "flex flex-wrap items-start gap-4"
+        }
+      >
         <Select
           className="w-full max-w-xs"
           label={t("setup.household.currency")}
@@ -116,13 +148,13 @@ export function HouseholdForm({ submitLabel, onSaved, renderActions }: Props) {
         <Select
           className="w-full max-w-xs"
           label={t("setup.household.locale")}
-          hint={t("setup.household.localeHint")}
+          aria-describedby={localeHintId}
           value={locale}
           onChange={(e) => setLocale(e.target.value)}
           options={LOCALES.map((l) => ({ value: l, label: localeLabel(l) }))}
         />
         <Select
-          className="w-32"
+          className="w-full max-w-xs"
           label={t("setup.household.numberFormat")}
           value={numberFormat}
           onChange={(e) =>
@@ -133,6 +165,16 @@ export function HouseholdForm({ submitLabel, onSaved, renderActions }: Props) {
             label: numberFormatLabel(f, t),
           }))}
         />
+        {/* Its own row spanning both sub-columns, not the locale Select's hint: as a per-field
+            hint it inflated the locale cell's row height and read as a caption for Region
+            alone, when it is actually about the whole locale/format group. sm:col-span-2 is
+            inert (and harmless) in the columns===1 flex-wrap layout. */}
+        <p
+          id={localeHintId}
+          className="max-w-prose text-xs text-text-muted sm:col-span-2"
+        >
+          {t("setup.household.localeHint")}
+        </p>
       </div>
       {error && (
         <p role="alert" className="text-sm text-negative">

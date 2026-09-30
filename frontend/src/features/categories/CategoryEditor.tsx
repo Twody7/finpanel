@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import {
   DndContext,
@@ -31,6 +31,14 @@ type Props = {
   onArchive: (id: string) => void;
   onRestore: (id: string) => void;
   onReorder: (ids: string[]) => void;
+  /**
+   * Rendered inside the list card, below the table - the caller decides when (e.g. only
+   * once the household has zero categories). Keeps "Seed defaults" off the bare page
+   * background, per the rule that nothing in a tab sits directly on it.
+   */
+  emptyAction?: ReactNode;
+  /** A create/update/archive/restore/reorder error, rendered inside the list card. */
+  error?: string | null;
 };
 
 export function CategoryEditor({
@@ -40,6 +48,8 @@ export function CategoryEditor({
   onArchive,
   onRestore,
   onReorder,
+  emptyAction,
+  error,
 }: Props) {
   const { t } = useTranslation();
   const [adding, setAdding] = useState(false);
@@ -69,102 +79,142 @@ export function CategoryEditor({
   };
 
   return (
-    <div className="flex w-full max-w-3xl flex-col gap-3">
-      <DndContext
-        sensors={sensors}
-        collisionDetection={closestCenter}
-        onDragEnd={onDragEnd}
-      >
-        {/* Six columns do not fit a phone; scroll the table rather than the page body. */}
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="text-left text-text-muted">
-                <th className="w-8">
-                  <span className="sr-only">{t("categories.order")}</span>
-                </th>
-                <th>{t("categories.emoji")}</th>
-                <th className="w-full min-w-[10rem]">{t("categories.name")}</th>
-                <th>{t("categories.kind")}</th>
-                <th>{t("categories.utility")}</th>
-                <th />
-              </tr>
-            </thead>
-            <SortableContext items={ids} strategy={verticalListSortingStrategy}>
-              <tbody>
-                {active.map((c) => (
-                  <SortableRow
-                    key={c.id}
-                    category={c}
-                    onUpdate={onUpdate}
-                    onArchive={onArchive}
-                  />
-                ))}
-              </tbody>
-            </SortableContext>
-          </table>
-        </div>
-      </DndContext>
-      {adding ? (
-        <form
-          className="flex items-end gap-2"
-          onSubmit={(e) => {
-            e.preventDefault();
-            onCreate(draft);
-            setAdding(false);
-            setDraft({ ...draft, name: "" });
-          }}
+    // A grid of cards, not a stack: the list is one column, the Add/archived controls are
+    // pinned in a 20rem aside beside it (below `xl` the aside drops back underneath the
+    // list, i.e. today's order and behaviour). The list itself stays one column - it is a
+    // dnd-kit vertical sortable, and a grid would break both the drop targets and the
+    // arrow-key reordering model.
+    <div className="grid w-full items-start gap-4 xl:grid-cols-[minmax(0,1fr)_20rem]">
+      <div className="rounded-lg bg-surface-muted p-4">
+        <h3 className="mb-3 text-sm font-semibold">{t("categories.title")}</h3>
+        <DndContext
+          sensors={sensors}
+          collisionDetection={closestCenter}
+          onDragEnd={onDragEnd}
         >
-          <EmojiPicker
-            label={t("categories.newEmoji")}
-            value={draft.emoji}
-            onChange={(emoji) => setDraft({ ...draft, emoji })}
-          />
-          <Input
-            label={t("categories.newName")}
-            value={draft.name}
-            onChange={(e) => setDraft({ ...draft, name: e.target.value })}
-            required
-            autoFocus
-          />
-          <Button type="submit">{t("common.save")}</Button>
-          <Button
-            type="button"
-            variant="ghost"
-            onClick={() => setAdding(false)}
+          {/* Six columns do not fit a phone; scroll the table rather than the page body. */}
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-text-muted/20 text-left text-text-muted">
+                  <th className="w-8 px-3 py-2">
+                    <span className="sr-only">{t("categories.order")}</span>
+                  </th>
+                  <th className="w-12 px-3 py-2">{t("categories.emoji")}</th>
+                  <th className="w-full min-w-[10rem] px-3 py-2">
+                    {t("categories.name")}
+                  </th>
+                  <th className="px-3 py-2">{t("categories.kind")}</th>
+                  <th className="px-3 py-2">{t("categories.utility")}</th>
+                  <th className="px-3 py-2" />
+                </tr>
+              </thead>
+              <SortableContext
+                items={ids}
+                strategy={verticalListSortingStrategy}
+              >
+                <tbody>
+                  {active.map((c) => (
+                    <SortableRow
+                      key={c.id}
+                      category={c}
+                      onUpdate={onUpdate}
+                      onArchive={onArchive}
+                    />
+                  ))}
+                </tbody>
+              </SortableContext>
+            </table>
+          </div>
+        </DndContext>
+        {/* Rendered inside the card so it never sits directly on the page background. */}
+        {emptyAction && <div className="mt-4">{emptyAction}</div>}
+        {error && (
+          <p role="alert" className="mt-2 text-sm text-negative">
+            {error}
+          </p>
+        )}
+      </div>
+      {/* self-start (via the grid's items-start) plus xl:sticky keeps Add/Archived in view
+          beside a long list, without following the list card's own height. */}
+      <div className="flex flex-col gap-4 rounded-lg bg-surface-muted p-4 xl:sticky xl:top-6">
+        <h3 className="text-sm font-semibold">{t("categories.manageTitle")}</h3>
+        {adding ? (
+          <form
+            className="flex flex-col items-start gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              onCreate(draft);
+              setAdding(false);
+              setDraft({ ...draft, name: "" });
+            }}
           >
-            {t("common.cancel")}
+            <div className="flex items-end gap-2">
+              <EmojiPicker
+                label={t("categories.newEmoji")}
+                value={draft.emoji}
+                onChange={(emoji) => setDraft({ ...draft, emoji })}
+              />
+              <Input
+                className="w-full max-w-sm"
+                label={t("categories.newName")}
+                value={draft.name}
+                onChange={(e) => setDraft({ ...draft, name: e.target.value })}
+                required
+                autoFocus
+              />
+            </div>
+            <div className="flex gap-2">
+              <Button type="submit">{t("common.save")}</Button>
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => setAdding(false)}
+              >
+                {t("common.cancel")}
+              </Button>
+            </div>
+          </form>
+        ) : (
+          <Button
+            variant="secondary"
+            className="w-fit"
+            onClick={() => setAdding(true)}
+          >
+            {t("categories.add")}
           </Button>
-        </form>
-      ) : (
-        <Button variant="secondary" onClick={() => setAdding(true)}>
-          {t("categories.add")}
-        </Button>
-      )}
-      {archived.length > 0 && (
-        <details className="rounded border border-text-muted/20 p-3 text-sm">
-          <summary className="cursor-pointer font-medium">
-            {t("categories.archivedCount", { count: archived.length })}
-          </summary>
-          <p className="mt-2 text-text-muted">{t("categories.archivedHint")}</p>
-          <ul className="mt-2 flex flex-col gap-1">
-            {archived.map((c) => (
-              <li key={c.id} className="flex items-center gap-2">
-                <span aria-hidden="true">{c.emoji}</span>
-                <span className="flex-1">{c.name}</span>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  aria-label={t("categories.restoreNamed", { name: c.name })}
-                  onClick={() => onRestore(c.id)}
-                >
-                  {t("categories.restore")}
-                </Button>
-              </li>
-            ))}
-          </ul>
-        </details>
-      )}
+        )}
+        {/* Previously only a `title=` tooltip, which a keyboard/touch user never sees; kept
+            below as visible text, the title stays too since it names the handle for a
+            mouse user. */}
+        <p className="text-xs text-text-muted">{t("categories.dragHint")}</p>
+        {archived.length > 0 && (
+          <details className="border-t border-text-muted/20 pt-3 text-sm">
+            <summary className="cursor-pointer font-medium">
+              {t("categories.archivedCount", { count: archived.length })}
+            </summary>
+            <p className="mt-2 text-text-muted">
+              {t("categories.archivedHint")}
+            </p>
+            <ul className="mt-2 flex flex-col gap-1">
+              {archived.map((c) => (
+                <li key={c.id} className="flex items-center gap-2">
+                  <span aria-hidden="true">{c.emoji}</span>
+                  <span className="flex-1">{c.name}</span>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    aria-label={t("categories.restoreNamed", { name: c.name })}
+                    onClick={() => onRestore(c.id)}
+                  >
+                    {t("categories.restore")}
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          </details>
+        )}
+      </div>
     </div>
   );
 }
@@ -194,7 +244,7 @@ function SortableRow({
       style={{ transform: CSS.Transform.toString(transform), transition }}
       className={`border-t border-text-muted/10 ${isDragging ? "relative z-10 bg-surface-muted" : ""}`}
     >
-      <td>
+      <td className="px-3 py-2">
         <button
           type="button"
           ref={setActivatorNodeRef}
@@ -207,20 +257,20 @@ function SortableRow({
           <GripIcon />
         </button>
       </td>
-      <td>
+      <td className="px-3 py-2">
         <EmojiPicker
           label={t("categories.changeEmoji", { name: c.name })}
           value={c.emoji}
           onChange={(emoji) => onUpdate(c.id, { emoji })}
         />
       </td>
-      <td>
+      <td className="px-3 py-2">
         <NameCell
           name={c.name}
           onCommit={(name) => name !== c.name && onUpdate(c.id, { name })}
         />
       </td>
-      <td>
+      <td className="whitespace-nowrap px-3 py-2">
         <select
           aria-label={t("categories.kind")}
           value={c.kind}
@@ -233,7 +283,7 @@ function SortableRow({
           <option value="income">{t("categories.income")}</option>
         </select>
       </td>
-      <td>
+      <td className="whitespace-nowrap px-3 py-2">
         <Switch
           label={t("categories.utility")}
           hideLabel
@@ -241,7 +291,7 @@ function SortableRow({
           onChange={(v) => onUpdate(c.id, { is_utility: v })}
         />
       </td>
-      <td className="text-right">
+      <td className="px-3 py-2 text-right">
         <Button
           variant="ghost"
           aria-label={t("categories.archiveNamed", { name: c.name })}
