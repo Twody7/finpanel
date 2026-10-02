@@ -28,6 +28,7 @@ from finpanel.core.security import (
 from finpanel.modules.banking import jobs as banking_jobs
 from finpanel.modules.banking.descriptors import register_probes as register_banking_probes
 from finpanel.modules.banking.service import CALLBACK_RATE_PER_MINUTE
+from finpanel.modules.expenses import descriptors as expenses_descriptors
 from finpanel.modules.settings.descriptors import register_all
 from finpanel.modules.settings.service import DataKeyProvider
 from finpanel.worker import maintenance
@@ -48,6 +49,7 @@ register_banking_probes(settings_registry)
 # without risk of a duplicate-job-name error.
 maintenance.register()
 banking_jobs.register()
+expenses_descriptors.register()
 
 
 @asynccontextmanager

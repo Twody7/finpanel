@@ -130,3 +130,19 @@ def test_the_worker_entrypoint_resolves_every_foreign_key() -> None:
     )
     unresolved = result.stdout.strip()
     assert unresolved == "", f"unresolved foreign keys in worker process: {unresolved}"
+
+
+def test_the_worker_entrypoint_registers_the_expenses_sync_hooks() -> None:
+    """Rules and transfer pairing run inside the worker's bank sync, which never imports
+    finpanel.main - so the worker must register them itself."""
+    code = (
+        "from finpanel.worker.__main__ import register_registries; "
+        "from finpanel.core.registry import sync_hooks; "
+        "register_registries(); "
+        "print(','.join(name for name, _ in sync_hooks.all()))"
+    )
+    # S603: the command is a literal defined just above and this interpreter's own path.
+    result = subprocess.run(  # noqa: S603
+        [sys.executable, "-c", code], capture_output=True, text=True, check=True, cwd=BACKEND_DIR
+    )
+    assert result.stdout.strip() == "expenses.transfers,expenses.rules"
