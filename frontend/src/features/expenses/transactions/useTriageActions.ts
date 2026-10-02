@@ -66,7 +66,16 @@ export function useTriageActions(queryKey: QueryKey) {
     for (const key of ["counts", "summary", "year"])
       void qc.invalidateQueries({ queryKey: ["expenses", key] });
   };
-  const failed = () => void qc.invalidateQueries({ queryKey });
+  // Hold the page still while a write is in flight, and remember it for a rollback that
+  // touches only this write (invalidating would drop every earlier sorted row from the list).
+  const begin = async () => {
+    await qc.cancelQueries({ queryKey });
+    return { snapshot: qc.getQueryData<TxnPage>(queryKey) };
+  };
+  type Ctx = { snapshot: TxnPage | undefined } | undefined;
+  const rollback = (_e: unknown, _v: unknown, ctx: Ctx) => {
+    if (ctx?.snapshot) qc.setQueryData(queryKey, ctx.snapshot);
+  };
 
   const assignMutation = useMutation({
     mutationFn: async ({
@@ -88,15 +97,17 @@ export function useTriageActions(queryKey: QueryKey) {
               body: { ids: rows.map((r) => r.id), outcome },
             }),
           ),
-    onMutate: ({ rows, outcome }) => {
+    onMutate: async ({ rows, outcome }) => {
+      const ctx = await begin();
       const ids = new Set(rows.map((r) => r.id));
       patch((r) => (ids.has(r.id) ? applyOutcome(r, outcome) : r));
+      return ctx;
     },
     onSuccess: (out) => {
       setStack((s) => [out.previous, ...s]);
       refreshTotals();
     },
-    onError: failed,
+    onError: rollback,
   });
 
   const clearMutation = useMutation({
@@ -106,28 +117,33 @@ export function useTriageActions(queryKey: QueryKey) {
           params: { path: { transaction_id: row.id } },
         }),
       ),
-    onMutate: (row) =>
-      patch((r) => (r.id === row.id ? applyOutcome(r, null) : r)),
+    onMutate: async (row) => {
+      const ctx = await begin();
+      patch((r) => (r.id === row.id ? applyOutcome(r, null) : r));
+      return ctx;
+    },
     onSuccess: (out) => {
       setStack((s) => [out.previous, ...s]);
       refreshTotals();
     },
-    onError: failed,
+    onError: rollback,
   });
 
   const restoreMutation = useMutation({
     mutationFn: async (previous: Snapshot[]) => {
       await api.POST("/transactions/triage/restore", { body: { previous } });
     },
-    onMutate: (previous) => {
+    onMutate: async (previous) => {
+      const ctx = await begin();
       const byId = new Map(previous.map((s) => [s.id, s]));
       patch((r) => {
         const snap = byId.get(r.id);
         return snap ? applySnapshot(r, snap) : r;
       });
+      return ctx;
     },
     onSuccess: refreshTotals,
-    onError: failed,
+    onError: rollback,
   });
 
   return {

@@ -6,6 +6,8 @@ import {
   type KeyboardEvent,
 } from "react";
 import { useTranslation } from "react-i18next";
+import { errorMessage } from "@/shared/api/errorMessage";
+import { useToast } from "@/shared/ui/Toast";
 import { useCategories } from "@/features/categories/useCategories";
 import { useLocale } from "@/features/household/useLocale";
 import { formatMoney } from "@/shared/format";
@@ -51,6 +53,7 @@ export function TriageTable({
   accounts,
 }: Props) {
   const { t } = useTranslation();
+  const toast = useToast();
   const locale = useLocale();
   const categoryData = useCategories(true).data;
   const categories = useMemo(() => categoryData ?? [], [categoryData]);
@@ -70,6 +73,20 @@ export function TriageTable({
     setCursor(undefined);
     setGrid(initialGrid);
   }, [month, view, categoryId, accountId, ruleId, q]);
+
+  // A page is a new list: land on its first row with nothing selected.
+  const goPage = (next: string | undefined) => {
+    setCursor(next);
+    setGrid((g) => ({
+      ...g,
+      row: 0,
+      selected: new Set(),
+      anchor: null,
+      open: false,
+      query: "",
+      option: 0,
+    }));
+  };
 
   const params: TxnParams = {
     month,
@@ -149,9 +166,10 @@ export function TriageTable({
 
   async function pick(option: PickerOption) {
     if (!active) return;
-    const targets = grid.selected.size
-      ? rows.filter((r) => grid.selected.has(r.id) && r.status === "booked")
-      : [active];
+    const picked = rows.filter(
+      (r) => grid.selected.has(r.id) && r.status === "booked",
+    );
+    const targets = picked.length ? picked : [active];
     const from = grid.row;
     setGrid((g) => ({
       ...g,
@@ -162,7 +180,11 @@ export function TriageTable({
       anchor: null,
       row: nextUnsorted(from),
     }));
-    await actions.assign(targets, outcomeOf(option));
+    try {
+      await actions.assign(targets, outcomeOf(option));
+    } catch (e) {
+      toast.push({ kind: "error", message: errorMessage(e, t) });
+    }
   }
 
   function run(command: Command) {
@@ -178,7 +200,12 @@ export function TriageTable({
         return;
       }
       case "clear":
-        if (active) void actions.clear(active);
+        if (active)
+          void actions
+            .clear(active)
+            .catch((e: unknown) =>
+              toast.push({ kind: "error", message: errorMessage(e, t) }),
+            );
         return;
       case "undo":
         actions.undo();
@@ -187,7 +214,7 @@ export function TriageTable({
         onMonthStep(command.delta);
         return;
       case "page":
-        if (list.data?.next_cursor) setCursor(list.data.next_cursor);
+        if (list.data?.next_cursor) goPage(list.data.next_cursor);
         return;
       case "help":
         return; // Task 19 opens the shortcuts dialog
@@ -353,41 +380,37 @@ export function TriageTable({
             />
           ))}
         </tbody>
-        <tfoot>
-          <tr>
-            <td colSpan={5} className="pt-3">
-              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-text-muted">
-                <span>{t("expenses.table.hint")}</span>
-                {data && data.total > 0 && (
-                  <div className="flex items-center gap-2">
-                    <span className="tabular-nums">
-                      {t("expenses.table.range", {
-                        from: data.start_index + 1,
-                        to: data.start_index + data.items.length,
-                        total: data.total,
-                      })}
-                    </span>
-                    <Button
-                      variant="secondary"
-                      disabled={!data.prev_cursor}
-                      onClick={() => setCursor(data.prev_cursor ?? undefined)}
-                    >
-                      {t("expenses.table.previous")}
-                    </Button>
-                    <Button
-                      variant="secondary"
-                      disabled={!data.next_cursor}
-                      onClick={() => setCursor(data.next_cursor ?? undefined)}
-                    >
-                      {t("expenses.table.next")}
-                    </Button>
-                  </div>
-                )}
-              </div>
-            </td>
-          </tr>
-        </tfoot>
       </table>
+      <div className="mt-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-text-muted">
+          <span>{t("expenses.table.hint")}</span>
+          {data && data.total > 0 && (
+            <div className="flex items-center gap-2">
+              <span className="tabular-nums">
+                {t("expenses.table.range", {
+                  from: data.start_index + 1,
+                  to: data.start_index + data.items.length,
+                  total: data.total,
+                })}
+              </span>
+              <Button
+                variant="secondary"
+                disabled={!data.prev_cursor}
+                onClick={() => goPage(data.prev_cursor ?? undefined)}
+              >
+                {t("expenses.table.previous")}
+              </Button>
+              <Button
+                variant="secondary"
+                disabled={!data.next_cursor}
+                onClick={() => goPage(data.next_cursor ?? undefined)}
+              >
+                {t("expenses.table.next")}
+              </Button>
+            </div>
+          )}
+        </div>
+      </div>
     </div>
   );
 }

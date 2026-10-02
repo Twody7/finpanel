@@ -1,4 +1,5 @@
 import { screen, waitFor, within } from "@testing-library/react";
+import { focusManager } from "@tanstack/react-query";
 import { http, HttpResponse } from "msw";
 import { server } from "@/test/server";
 import { counts, page, summary, txn } from "../fixtures";
@@ -63,7 +64,9 @@ test("presets show counts and the rows render with their outcome", async () => {
   );
   expect(within(grid).getByText("by rule")).toBeInTheDocument();
   expect(within(grid).getByText("Sort once booked")).toBeInTheDocument();
-  expect(within(grid).getByText("1–4 of 4")).toBeInTheDocument();
+  // The footer sits outside the grid so its buttons are not grid tab stops.
+  expect(within(grid).queryByText("1–4 of 4")).not.toBeInTheDocument();
+  expect(screen.getByText("1–4 of 4")).toBeInTheDocument();
 });
 
 test("typing filters the picker and Enter assigns, keeps the row and moves on", async () => {
@@ -88,6 +91,16 @@ test("typing filters the picker and Enter assigns, keeps the row and moves on", 
       });
     }),
   );
+  let gets = 0;
+  server.use(
+    http.get("/api/v1/transactions", () => {
+      gets += 1;
+      // Any refetch would see the sorted row drop out of the To sort list.
+      return HttpResponse.json(
+        page(gets === 1 ? rows : rows.slice(1), { total: 4 }),
+      );
+    }),
+  );
   const { user } = renderExpenses("/expenses?month=2026-09&view=triage");
   const first = await screen.findByRole("combobox", {
     name: /Category for Corner Grocer/,
@@ -99,6 +112,12 @@ test("typing filters the picker and Enter assigns, keeps the row and moves on", 
       outcome: { kind: "category", category_id: "c-food" },
     }),
   );
+  // Returning to the tab must not refetch the list and drop the sorted row.
+  await new Promise((r) => setTimeout(r, 20));
+  focusManager.setFocused(false);
+  focusManager.setFocused(undefined);
+  await new Promise((r) => setTimeout(r, 80));
+  expect(gets).toBe(1);
   expect(screen.getByText("Corner Grocer")).toBeInTheDocument(); // stays in place
   expect(
     screen.getByRole("combobox", { name: /Category for Farmácia Silva/ }),
@@ -155,4 +174,205 @@ test("next page uses the cursor", async () => {
   await user.click(await screen.findByRole("button", { name: "Next" }));
   expect(await screen.findByText("101–101 of 101")).toBeInTheDocument();
   expect(seen).toContain("n");
+});
+
+const emptyUndo = { previous: [], rule: null, applied: 0 };
+
+test("a new page starts on its first row, with the selection cleared", async () => {
+  server.use(
+    http.get("/api/v1/transactions", ({ request }) => {
+      const cursor = new URL(request.url).searchParams.get("cursor");
+      return HttpResponse.json(
+        cursor
+          ? page([txn({ id: "t9", description: "Next page row" })], {
+              total: 3,
+              start_index: 2,
+              prev_cursor: "p",
+            })
+          : page(rows.slice(0, 2), { total: 3, next_cursor: "n" }),
+      );
+    }),
+  );
+  const { user } = renderExpenses("/expenses?month=2026-09&view=all");
+  (
+    await screen.findByRole("combobox", { name: /Category for Farmácia Silva/ })
+  ).focus();
+  await user.keyboard("{ArrowDown}");
+  expect(
+    await screen.findByRole("combobox", { name: /Category for Next page row/ }),
+  ).toHaveFocus();
+});
+
+test("Enter on the Next button pages instead of opening a picker", async () => {
+  const seen: (string | null)[] = [];
+  server.use(
+    http.get("/api/v1/transactions", ({ request }) => {
+      const cursor = new URL(request.url).searchParams.get("cursor");
+      seen.push(cursor);
+      return HttpResponse.json(
+        page(rows, { total: 101, next_cursor: cursor ? null : "n" }),
+      );
+    }),
+  );
+  const { user } = renderExpenses("/expenses?month=2026-09&view=all");
+  const next = await screen.findByRole("button", { name: "Next" });
+  next.focus();
+  await user.keyboard("{Enter}");
+  await waitFor(() => expect(seen).toContain("n"));
+});
+
+test("bulk selection sorts the selected booked rows and skips pending ones", async () => {
+  let body: unknown;
+  server.use(
+    http.post("/api/v1/transactions/triage", async ({ request }) => {
+      body = await request.json();
+      return HttpResponse.json(emptyUndo);
+    }),
+  );
+  const { user } = renderExpenses("/expenses?month=2026-09&view=all");
+  await user.click(
+    await screen.findByRole("checkbox", { name: "Select Corner Grocer" }),
+  );
+  await user.click(
+    screen.getByRole("checkbox", { name: "Select Farmácia Silva" }),
+  );
+  await user.click(
+    screen.getByRole("checkbox", { name: "Select Card purchase" }),
+  );
+  screen.getByRole("combobox", { name: /Category for Corner Grocer/ }).focus();
+  await user.keyboard("fo{Enter}");
+  await waitFor(() =>
+    expect(body).toEqual({
+      ids: ["t1", "t2"],
+      outcome: { kind: "category", category_id: "c-food" },
+    }),
+  );
+});
+
+test("a selection with no booked rows on this page falls back to the active row", async () => {
+  let single: unknown;
+  let bulk = false;
+  server.use(
+    http.put("/api/v1/transactions/t1/triage", async ({ request }) => {
+      single = await request.json();
+      return HttpResponse.json(emptyUndo);
+    }),
+    http.post("/api/v1/transactions/triage", () => {
+      bulk = true;
+      return HttpResponse.json(emptyUndo);
+    }),
+  );
+  const { user } = renderExpenses("/expenses?month=2026-09&view=all");
+  await user.click(
+    await screen.findByRole("checkbox", { name: "Select Card purchase" }),
+  );
+  screen.getByRole("combobox", { name: /Category for Corner Grocer/ }).focus();
+  await user.keyboard("fo{Enter}");
+  await waitFor(() => expect(single).toBeTruthy());
+  expect(bulk).toBe(false);
+});
+
+test("Delete clears the active row's sorting", async () => {
+  let hit = false;
+  server.use(
+    http.delete("/api/v1/transactions/t3/triage", () => {
+      hit = true;
+      return HttpResponse.json(emptyUndo);
+    }),
+  );
+  const { user } = renderExpenses("/expenses?month=2026-09&view=all");
+  (await screen.findByRole("combobox", { name: /Category for EDP/ })).focus();
+  await user.keyboard("{Delete}");
+  await waitFor(() => expect(hit).toBe(true));
+});
+
+test("] and [ step the month in the URL", async () => {
+  const { router, user } = renderExpenses("/expenses?month=2026-09&view=all");
+  (
+    await screen.findByRole("combobox", { name: /Category for Corner Grocer/ })
+  ).focus();
+  await user.keyboard("]");
+  await waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ month: "2026-10" }),
+  );
+  await user.keyboard("[[");
+  await waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ month: "2026-09" }),
+  );
+});
+
+test("the account filter only appears with more than one account", async () => {
+  const acct = (id: string) => ({ id, display_name: `Acc ${id}` });
+  server.use(
+    http.get("/api/v1/accounts", () => HttpResponse.json([acct("a1")])),
+  );
+  const first = renderExpenses("/expenses?month=2026-09&view=all");
+  await screen.findByRole("grid", { name: "Transactions" });
+  expect(screen.queryByLabelText("Account")).not.toBeInTheDocument();
+  void first;
+});
+
+test("with two accounts the account filter is offered", async () => {
+  server.use(
+    http.get("/api/v1/accounts", () =>
+      HttpResponse.json([
+        { id: "a1", display_name: "CGD" },
+        { id: "a2", display_name: "Revolut" },
+      ]),
+    ),
+  );
+  renderExpenses("/expenses?month=2026-09&view=all");
+  expect(await screen.findByLabelText("Account")).toBeInTheDocument();
+});
+
+test("changing a filter returns to the first page", async () => {
+  const seen: { cursor: string | null; category: string | null }[] = [];
+  server.use(
+    http.get("/api/v1/transactions", ({ request }) => {
+      const u = new URL(request.url).searchParams;
+      seen.push({ cursor: u.get("cursor"), category: u.get("category_id") });
+      return HttpResponse.json(
+        page(rows, {
+          total: 101,
+          next_cursor: "n",
+          prev_cursor: u.get("cursor") ? "p" : null,
+        }),
+      );
+    }),
+  );
+  const { user } = renderExpenses("/expenses?month=2026-09&view=all");
+  await user.click(await screen.findByRole("button", { name: "Next" }));
+  await waitFor(() => expect(seen.some((s) => s.cursor === "n")).toBe(true));
+  await user.selectOptions(screen.getByLabelText("Category"), "c-food");
+  await waitFor(() =>
+    expect(seen.at(-1)).toEqual({ cursor: null, category: "c-food" }),
+  );
+});
+
+test("a failed assignment shows the error and does not throw", async () => {
+  const unhandled = vi.fn();
+  window.addEventListener("unhandledrejection", unhandled);
+  server.use(
+    http.put("/api/v1/transactions/t1/triage", () =>
+      HttpResponse.json(
+        {
+          type: "https://finpanel.dev/problems/conflict",
+          title: "conflict",
+          status: 409,
+          detail: "That entry changed; refresh and try again.",
+        },
+        { status: 409 },
+      ),
+    ),
+  );
+  const { user } = renderExpenses("/expenses?month=2026-09&view=all");
+  (
+    await screen.findByRole("combobox", { name: /Category for Corner Grocer/ })
+  ).focus();
+  await user.keyboard("fo{Enter}");
+  expect(
+    await screen.findByText("That entry changed; refresh and try again."),
+  ).toBeInTheDocument();
+  window.removeEventListener("unhandledrejection", unhandled);
+  expect(unhandled).not.toHaveBeenCalled();
 });

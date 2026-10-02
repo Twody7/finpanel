@@ -55,6 +55,10 @@ export const useTransactions = (p: TxnParams) =>
   useQuery({
     queryKey: expensesKeys.txns(p),
     placeholderData: keepPreviousData,
+    // The list is a working surface: sorted rows stay where they are until the person moves
+    // on, so a window refocus must not reshuffle it under them.
+    refetchOnWindowFocus: false,
+    staleTime: 30_000,
     queryFn: async () =>
       unwrap(
         await api.GET("/transactions", {
