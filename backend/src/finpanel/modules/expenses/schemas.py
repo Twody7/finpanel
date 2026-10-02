@@ -292,10 +292,10 @@ class ImportLineIn(BaseModel):
         for month, value in self.values.items():
             if not 1 <= month <= 12:
                 raise ValueError("Months are 1 to 12")
-            if not value.is_finite() or value != value.quantize(Decimal("0.01")):
-                raise ValueError("Amounts have at most two decimal places")
-            if abs(value) >= _MAX_AMOUNT:
+            if not value.is_finite() or abs(value) >= _MAX_AMOUNT:
                 raise ValueError("Amount out of range")
+            if value != value.quantize(Decimal("0.01")):
+                raise ValueError("Amounts have at most two decimal places")
         return self
 
 

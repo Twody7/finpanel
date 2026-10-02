@@ -28,6 +28,8 @@ from finpanel.modules.expenses.schemas import (
 )
 from finpanel.modules.household import service as household_service
 
+# Numeric(18,4) holds below 1e14; many lines can sum into one category.
+_MAX_TOTAL = Decimal("1e14")
 _TOTAL_LABELS = {"total", "totals", "soma", "subtotal"}
 _COMMA_LANGUAGES = {
     "pt", "de", "fr", "es", "it", "nl", "da", "fi", "sv", "nb", "pl", "cs", "ru", "tr",
@@ -124,6 +126,8 @@ async def commit(
                 totals[(date(body.year, month, 1), line.category_id)] += sign * value
     if not totals:
         raise Unprocessable("Nothing to import for the chosen months")
+    if any(abs(t) >= _MAX_TOTAL for t in totals.values()):
+        raise Unprocessable("An imported total is too large")
     household = await household_service.require_household(session)
     imp = ExpenseImport(
         household_id=household_id, file_name=body.file_name, year=body.year, created_by=actor_id
@@ -155,7 +159,12 @@ async def commit(
         actor_user_id=actor_id,
         target_type="expense_import",
         target_id=str(imp.id),
-        metadata={"year": body.year, "months": len(body.months), "rows": len(totals)},
+        metadata={
+            "file_name": body.file_name,
+            "year": body.year,
+            "months": len(body.months),
+            "rows": len(totals),
+        },
     )
     await session.flush()
     return (await list_imports(session, household_id, only=imp.id))[0]

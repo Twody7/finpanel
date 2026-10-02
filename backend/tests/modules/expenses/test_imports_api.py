@@ -151,6 +151,7 @@ async def test_import_replace_list_and_undo(
             .all()
         )
     assert len(audit) == 2 and "90" not in str(audit[-1].metadata_)
+    assert audit[-1].metadata_["file_name"] == "2026.xlsx"
 
 
 async def test_import_refusals(
@@ -191,3 +192,42 @@ async def test_import_refusals(
     assert (
         await logged_in.post("/api/v1/expenses/import", headers=h, json=empty)
     ).status_code == 422
+
+
+async def test_import_rejects_out_of_range_amounts(
+    app: FastAPI, household: Household, logged_in: httpx.AsyncClient
+) -> None:
+    async with committed(app) as s:
+        food = await category(s, household, "Food")
+    h = await csrf(logged_in)
+    line = {"sheet": "A", "label": "Food", "category_id": str(food)}
+    for huge in ("1e27", "1e40", "1000000000000"):
+        body = {
+            "file_name": "x.xlsx",
+            "year": 2025,
+            "months": [1],
+            "lines": [dict(line, values={"1": huge})],
+        }
+        r = await logged_in.post("/api/v1/expenses/import", headers=h, json=body)
+        assert r.status_code == 422, huge
+
+
+async def test_import_rejects_summed_totals_too_large_to_store(
+    app: FastAPI, household: Household, logged_in: httpx.AsyncClient
+) -> None:
+    async with committed(app) as s:
+        food = await category(s, household, "Food")
+    h = await csrf(logged_in)
+    lines = [
+        {
+            "sheet": "A",
+            "label": f"L{i}",
+            "category_id": str(food),
+            "values": {"1": "999999999999.99"},
+        }
+        for i in range(101)
+    ]
+    body = {"file_name": "x.xlsx", "year": 2025, "months": [1], "lines": lines}
+    r = await logged_in.post("/api/v1/expenses/import", headers=h, json=body)
+    assert r.status_code == 422
+    assert r.json()["detail"] == "An imported total is too large"
