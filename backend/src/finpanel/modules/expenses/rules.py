@@ -1,0 +1,359 @@
+"""Categorisation rules: storing them, applying them to entries, and previewing them."""
+
+from __future__ import annotations
+
+import calendar
+import uuid
+from collections.abc import Sequence
+from datetime import date, timedelta
+
+from sqlalchemy import delete, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from finpanel.core.audit import record as audit
+from finpanel.core.errors import BadRequest, Conflict, NotFound
+from finpanel.modules.banking import transaction_service as tx
+from finpanel.modules.categories import service as categories
+from finpanel.modules.expenses.matching import RuleSpec, best_match, matches
+from finpanel.modules.expenses.models import CategorisationRule, CategorisationRuleOption
+from finpanel.modules.expenses.normalise import display_description, match_text, normalise
+from finpanel.modules.expenses.schemas import (
+    PreviewRowOut,
+    RuleIn,
+    RuleOut,
+    RuleOverlapOut,
+    RulePatch,
+    RulePreviewIn,
+    RulePreviewOut,
+    _check_options,
+)
+
+
+def month_bounds(month: str) -> tuple[date, date]:
+    year, mon = (int(p) for p in month.split("-"))
+    return date(year, mon, 1), date(year, mon, calendar.monthrange(year, mon)[1])
+
+
+async def _options(
+    session: AsyncSession, rule_ids: Sequence[uuid.UUID]
+) -> dict[uuid.UUID, list[uuid.UUID]]:
+    out: dict[uuid.UUID, list[uuid.UUID]] = {rid: [] for rid in rule_ids}
+    if not rule_ids:
+        return out
+    rows = (
+        await session.execute(
+            select(CategorisationRuleOption)
+            .where(CategorisationRuleOption.rule_id.in_(list(rule_ids)))
+            .order_by(CategorisationRuleOption.rule_id, CategorisationRuleOption.position)
+        )
+    ).scalars()
+    for o in rows:
+        out[o.rule_id].append(o.category_id)
+    return out
+
+
+async def _archived_ids(session: AsyncSession) -> set[uuid.UUID]:
+    return {
+        c.id
+        for c in await categories.list_categories(session, include_archived=True)
+        if c.archived_at
+    }
+
+
+async def _rules(session: AsyncSession, household_id: uuid.UUID) -> list[CategorisationRule]:
+    return list(
+        (
+            await session.execute(
+                select(CategorisationRule)
+                .where(CategorisationRule.household_id == household_id)
+                .order_by(CategorisationRule.pattern)
+            )
+        ).scalars()
+    )
+
+
+def _out(
+    r: CategorisationRule,
+    options: list[uuid.UUID],
+    archived: set[uuid.UUID],
+    usage: dict[uuid.UUID, tuple[int, date]],
+) -> RuleOut:
+    count, last = usage.get(r.id, (0, None))
+    return RuleOut(
+        id=r.id,
+        pattern=r.pattern,
+        action=r.action,
+        category_ids=options,
+        is_recurring=r.is_recurring,
+        enabled=r.enabled,
+        paused=any(c in archived for c in options),
+        matched_this_year=count,
+        last_match=last,
+        created_at=r.created_at,
+    )
+
+
+async def rule_map(
+    session: AsyncSession, household_id: uuid.UUID, *, today: date | None = None
+) -> dict[uuid.UUID, RuleOut]:
+    day = today or date.today()
+    rs = await _rules(session, household_id)
+    opts = await _options(session, [r.id for r in rs])
+    archived = await _archived_ids(session)
+    usage = await tx.rule_usage(session, household_id, date(day.year, 1, 1))
+    return {r.id: _out(r, opts[r.id], archived, usage) for r in rs}
+
+
+async def list_rules(
+    session: AsyncSession, household_id: uuid.UUID, *, today: date
+) -> list[RuleOut]:
+    return sorted(
+        (await rule_map(session, household_id, today=today)).values(), key=lambda r: r.pattern
+    )
+
+
+async def load_specs(session: AsyncSession, household_id: uuid.UUID) -> list[RuleSpec]:
+    rs = [r for r in await _rules(session, household_id) if r.enabled]
+    opts = await _options(session, [r.id for r in rs])
+    archived = await _archived_ids(session)
+    return [
+        RuleSpec(r.id, r.pattern, r.action, tuple(opts[r.id]), r.created_at)
+        for r in rs
+        if not any(c in archived for c in opts[r.id])
+    ]
+
+
+def _desired(row: tx.TxRow, specs: Sequence[RuleSpec]) -> tx.RuleState:
+    win = best_match(match_text(row.counterparty_name, row.remittance_information), specs)
+    if win is None:
+        return tx.RuleState(row.id, None, None, None, None)
+    if win.action == "categorise" and len(win.options) > 1:
+        return tx.RuleState(row.id, None, None, None, win.id)
+    if win.action == "categorise":
+        return tx.RuleState(row.id, "categorised", win.options[0], win.id, None)
+    classification: tx.Classification = "transfer" if win.action == "transfer" else "excluded"
+    return tx.RuleState(row.id, classification, None, win.id, None)
+
+
+def _current(row: tx.TxRow) -> tx.RuleState:
+    return tx.RuleState(
+        row.id,
+        row.classification,  # type: ignore[arg-type]
+        row.category_id,
+        row.rule_id,
+        row.suggested_rule_id,
+    )
+
+
+async def apply_rules(
+    session: AsyncSession,
+    household_id: uuid.UUID,
+    *,
+    ids: Sequence[uuid.UUID] | None = None,
+    rule_id: uuid.UUID | None = None,
+) -> int:
+    """Decide every candidate row again and write only what changed.
+
+    Returns how many rows are now sorted by a rule that were not before, which is the
+    "applied to N other entries" figure the Remember dialog reports.
+    """
+    specs = await load_specs(session, household_id)
+    rows = await tx.rule_candidates(session, household_id, ids=ids, include_rule_id=rule_id)
+    changes: list[tx.RuleState] = []
+    newly_sorted = 0
+    for row in rows:
+        want = _desired(row, specs)
+        if want == _current(row):
+            continue
+        changes.append(want)
+        if want.classification is not None and row.classification is None:
+            newly_sorted += 1
+    await tx.write_rule_states(session, household_id, changes)
+    return newly_sorted
+
+
+def _pattern(raw: str) -> str:
+    pattern = normalise(raw)
+    if not pattern:
+        raise BadRequest("The pattern needs at least one word without digits")
+    return pattern
+
+
+async def _check_categories(session: AsyncSession, ids: Sequence[uuid.UUID]) -> None:
+    known = {c.id: c for c in await categories.list_categories(session, include_archived=True)}
+    for cid in ids:
+        if cid not in known:
+            raise NotFound("Category not found")
+        if known[cid].archived_at is not None:
+            raise Conflict(f"'{known[cid].name}' is archived; restore it to use it in a rule")
+
+
+async def _replace_options(
+    session: AsyncSession, rule_id: uuid.UUID, ids: Sequence[uuid.UUID]
+) -> None:
+    await session.execute(
+        delete(CategorisationRuleOption).where(CategorisationRuleOption.rule_id == rule_id)
+    )
+    for position, cid in enumerate(ids):
+        session.add(CategorisationRuleOption(rule_id=rule_id, category_id=cid, position=position))
+    await session.flush()
+
+
+async def _get(
+    session: AsyncSession, household_id: uuid.UUID, rule_id: uuid.UUID
+) -> CategorisationRule:
+    rule = await session.get(CategorisationRule, rule_id)
+    if rule is None or rule.household_id != household_id:
+        raise NotFound("Rule not found")
+    return rule
+
+
+async def _flush_unique(session: AsyncSession) -> None:
+    try:
+        async with session.begin_nested():
+            await session.flush()
+    except IntegrityError as exc:
+        raise Conflict("A rule with this pattern already exists") from exc
+
+
+async def _saved(session: AsyncSession, household_id: uuid.UUID, rule_id: uuid.UUID) -> RuleOut:
+    return (await rule_map(session, household_id))[rule_id]
+
+
+async def create_rule(
+    session: AsyncSession, household_id: uuid.UUID, actor_id: uuid.UUID, body: RuleIn
+) -> tuple[RuleOut, int]:
+    pattern = _pattern(body.pattern)
+    await _check_categories(session, body.category_ids)
+    rule = CategorisationRule(
+        household_id=household_id,
+        pattern=pattern,
+        action=body.action,
+        is_recurring=body.is_recurring,
+        enabled=body.enabled,
+    )
+    session.add(rule)
+    await _flush_unique(session)
+    await _replace_options(session, rule.id, body.category_ids)
+    applied = await apply_rules(session, household_id, rule_id=rule.id) if body.apply else 0
+    await audit(
+        session,
+        "rule.created",
+        actor_user_id=actor_id,
+        target_type="categorisation_rule",
+        target_id=str(rule.id),
+        metadata={"applied": applied},
+    )
+    await session.flush()
+    return await _saved(session, household_id, rule.id), applied
+
+
+async def update_rule(
+    session: AsyncSession,
+    household_id: uuid.UUID,
+    actor_id: uuid.UUID,
+    rule_id: uuid.UUID,
+    body: RulePatch,
+) -> tuple[RuleOut, int]:
+    rule = await _get(session, household_id, rule_id)
+    action = body.action or rule.action
+    current = (await _options(session, [rule.id]))[rule.id]
+    category_ids = body.category_ids if body.category_ids is not None else current
+    if body.action is not None and body.action != "categorise" and body.category_ids is None:
+        category_ids = []
+    try:
+        _check_options(action, category_ids)
+    except ValueError as exc:
+        raise BadRequest(str(exc)) from exc
+    await _check_categories(session, [c for c in category_ids if c not in current])
+    if body.pattern is not None:
+        rule.pattern = _pattern(body.pattern)
+    rule.action = action
+    if body.is_recurring is not None:
+        rule.is_recurring = body.is_recurring
+    if body.enabled is not None:
+        rule.enabled = body.enabled
+    await _flush_unique(session)
+    await _replace_options(session, rule.id, category_ids)
+    applied = await apply_rules(session, household_id, rule_id=rule.id) if body.apply else 0
+    await audit(
+        session,
+        "rule.updated",
+        actor_user_id=actor_id,
+        target_type="categorisation_rule",
+        target_id=str(rule.id),
+        metadata={"applied": applied},
+    )
+    await session.flush()
+    return await _saved(session, household_id, rule.id), applied
+
+
+async def delete_rule(
+    session: AsyncSession, household_id: uuid.UUID, actor_id: uuid.UUID, rule_id: uuid.UUID
+) -> None:
+    rule = await _get(session, household_id, rule_id)
+    await tx.detach_rule(session, household_id, rule.id)
+    await session.delete(rule)
+    await audit(
+        session,
+        "rule.deleted",
+        actor_user_id=actor_id,
+        target_type="categorisation_rule",
+        target_id=str(rule_id),
+        metadata={},
+    )
+    await session.flush()
+
+
+def _preview_row(r: tx.TxRow) -> PreviewRowOut:
+    return PreviewRowOut(
+        id=r.id,
+        effective_date=r.effective_date,
+        description=display_description(r.counterparty_name, r.remittance_information),
+        amount=r.amount,
+        currency=r.currency,
+        classification=r.classification,
+        category_id=r.category_id,
+    )
+
+
+async def preview(
+    session: AsyncSession, household_id: uuid.UUID, body: RulePreviewIn, *, today: date
+) -> RulePreviewOut:
+    pattern = normalise(body.pattern)
+    rows = await tx.booked_rows(session, household_id, today - timedelta(days=365), today)
+    hits = [
+        r
+        for r in rows
+        if matches(pattern, match_text(r.counterparty_name, r.remittance_information))
+    ]
+    if body.month:
+        start, end = month_bounds(body.month)
+        unsorted_in_month = sum(
+            1 for r in hits if r.classification is None and start <= r.effective_date <= end
+        )
+    else:
+        unsorted_in_month = sum(1 for r in hits if r.classification is None)
+    sorted_hits = [
+        r
+        for r in hits
+        if r.classification is not None
+        and (r.triage_source != "rule" or r.rule_id != body.exclude_rule_id)
+    ]
+    overlaps = [
+        RuleOverlapOut(id=r.id, pattern=r.pattern)
+        for r in await _rules(session, household_id)
+        if r.id != body.exclude_rule_id
+        and pattern
+        and (matches(r.pattern, pattern) or matches(pattern, r.pattern))
+    ]
+    return RulePreviewOut(
+        pattern=pattern,
+        matches=len(hits),
+        unsorted_in_month=unsorted_in_month,
+        samples=[_preview_row(r) for r in hits[:5]],
+        already_sorted=len(sorted_hits),
+        already_sorted_samples=[_preview_row(r) for r in sorted_hits[:5]],
+        overlaps=overlaps,
+    )
