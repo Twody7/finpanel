@@ -116,3 +116,48 @@ def test_rejects_garbage_and_unknown_types() -> None:
         parse_upload("a.xlsx", b"not a zip", decimal_separator=".")
     with pytest.raises(ImportFileError, match=r"\.xlsx or \.csv"):
         parse_upload("a.pdf", b"%PDF", decimal_separator=".")
+
+
+def test_csv_in_an_unknown_encoding_is_unreadable() -> None:
+    with pytest.raises(ImportFileError, match="Couldn't read"):
+        parse_upload("a.csv", b"a;Jan\n\x81;1\n", decimal_separator=",")
+
+
+def test_csv_with_an_oversized_field_is_unreadable() -> None:
+    data = b"a,Jan\n" + b"x" * 200_000 + b",1\n"
+    with pytest.raises(ImportFileError, match="Couldn't read"):
+        parse_upload("a.csv", data, decimal_separator=".")
+
+
+def test_unicode_spaces_around_amounts_are_ignored() -> None:
+    text = "Categoria;Jan;Fev\nRenda;1 234,56 €;1 234,56 €\n"
+    parsed = parse_upload("a.csv", text.encode("utf-8"), decimal_separator=",")
+    assert parsed.sheets[0].lines[0].values == {1: Decimal("1234.56"), 2: Decimal("1234.56")}
+
+
+@pytest.mark.parametrize(
+    ("text", "separator", "expected"),
+    [
+        ("1.234,56", ",", Decimal("1234.56")),
+        ("1.234.567,8", ",", Decimal("1234567.80")),
+        ("1234,56", ",", Decimal("1234.56")),
+        ("1,234.56", ".", Decimal("1234.56")),
+        ("1,234,567.8", ".", Decimal("1234567.80")),
+        ("1234.56", ".", Decimal("1234.56")),
+        ("12.5", ".", Decimal("12.50")),
+        ("12,5", ",", Decimal("12.50")),
+    ],
+)
+def test_valid_amounts(text: str, separator: str, expected: Decimal) -> None:
+    parsed = parse_upload("a.csv", f"x;Jan\nFood;{text}\n".encode(), decimal_separator=separator)
+    assert parsed.sheets[0].lines[0].values == {1: expected}
+
+
+@pytest.mark.parametrize(
+    ("text", "separator"),
+    [("12.5", ","), ("12,5", "."), ("1.23,45", ","), ("1,23.45", "."), ("1.2345,6", ",")],
+)
+def test_ambiguous_thousands_separators_are_unreadable(text: str, separator: str) -> None:
+    parsed = parse_upload("a.csv", f"x;Jan\nFood;{text}\n".encode(), decimal_separator=separator)
+    line = parsed.sheets[0].lines[0]
+    assert line.values == {} and line.unreadable_cells == ("B2",)

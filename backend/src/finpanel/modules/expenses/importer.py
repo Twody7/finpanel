@@ -180,17 +180,23 @@ def _read_csv(data: bytes) -> tuple[_Grid, str]:
     try:
         text = data.decode("utf-8-sig")
     except UnicodeDecodeError:
-        text = data.decode("cp1252")  # what Excel writes for "CSV" on a Portuguese Windows
+        try:
+            text = data.decode("cp1252")  # what Excel writes for "CSV" on a Portuguese Windows
+        except UnicodeDecodeError as exc:
+            raise ImportFileError(UNREADABLE) from exc
     sample = text[:4096]
     try:
         delimiter = csv.Sniffer().sniff(sample, delimiters=",;\t").delimiter
     except csv.Error:
         delimiter = ";" if sample.count(";") > sample.count(",") else ","
     rows: list[list[Cell | _Formula]] = []
-    for n, record in enumerate(csv.reader(io.StringIO(text), delimiter=delimiter)):
-        if n >= _SCAN_ROWS:
-            raise ImportFileError(f"The file has more than {MAX_ROWS} rows")
-        rows.append([cell.strip() or None for cell in record[:_SCAN_COLS]])
+    try:
+        for n, record in enumerate(csv.reader(io.StringIO(text), delimiter=delimiter)):
+            if n >= _SCAN_ROWS:
+                raise ImportFileError(f"The file has more than {MAX_ROWS} rows")
+            rows.append([cell.strip() or None for cell in record[:_SCAN_COLS]])
+    except csv.Error as exc:
+        raise ImportFileError(UNREADABLE) from exc
     return _trim("CSV", rows), delimiter
 
 
@@ -217,22 +223,23 @@ def _text(cell: Cell | _Formula) -> str:
     return str(cell)
 
 
-_NUMBER = re.compile(r"^[+-]?\d+(\.\d+)?$")
+_WHITESPACE = re.compile(r"\s")
 
 
 def _number(text: str, decimal_separator: str) -> Decimal | None:
-    cleaned = text.replace(" ", "").replace(" ", "").replace("€", "").replace("$", "")
+    # \s covers the no-break (U+00A0) and narrow no-break (U+202F) spaces Excel and Intl emit.
+    cleaned = _WHITESPACE.sub("", text).replace("\u20ac", "").replace("$", "")
     if cleaned in ("", "-"):
         return None
     negative = cleaned.startswith("(") and cleaned.endswith(")")
     cleaned = cleaned.strip("()")
     thousands = "." if decimal_separator == "," else ","
-    if cleaned.count(decimal_separator) > 1:
+    dec, sep = re.escape(decimal_separator), re.escape(thousands)
+    # Thousands separators are only valid in groups of exactly three digits.
+    pattern = rf"^[+-]?(\d+|\d{{1,3}}({sep}\d{{3}})+)({dec}\d+)?$"
+    if not re.match(pattern, cleaned):
         raise ValueError(text)
-    cleaned = cleaned.replace(thousands, "").replace(decimal_separator, ".")
-    if not _NUMBER.match(cleaned):
-        raise ValueError(text)
-    value = Decimal(cleaned)
+    value = Decimal(cleaned.replace(thousands, "").replace(decimal_separator, "."))
     return -value if negative else value
 
 
