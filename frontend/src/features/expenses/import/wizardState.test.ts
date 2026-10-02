@@ -1,0 +1,150 @@
+import type { ImportPreview } from "../api";
+import {
+  conflicts,
+  initialChoices,
+  monthFor,
+  monthTotals,
+  toImportIn,
+  undecided,
+  type SheetChoice,
+} from "./wizardState";
+
+const choicesFor = (p: ImportPreview) =>
+  initialChoices(p) as Record<"Resumo" | "Electricity", SheetChoice>;
+
+const preview: ImportPreview = {
+  kind: "xlsx",
+  delimiter: null,
+  decimal_separator: ",",
+  sheets: [
+    {
+      name: "Resumo",
+      orientation: "columns",
+      warnings: [],
+      headers: [
+        { index: 1, text: "Jan", month: 1 },
+        { index: 2, text: "Fev", month: 2 },
+        { index: 3, text: "??", month: null },
+      ],
+      lines: [
+        {
+          label: "Food",
+          values: { "1": "100.00", "2": "110.00" },
+          formula_cells: [],
+          unreadable_cells: [],
+          suggested_category_id: "c-food",
+          suggested_skip: false,
+        },
+        {
+          label: "Electricity",
+          values: { "1": "60.00" },
+          formula_cells: [],
+          unreadable_cells: [],
+          suggested_category_id: null,
+          suggested_skip: false,
+        },
+        {
+          label: "Total",
+          values: { "1": "160.00" },
+          formula_cells: [],
+          unreadable_cells: [],
+          suggested_category_id: null,
+          suggested_skip: true,
+        },
+        {
+          label: "Broken",
+          values: {},
+          formula_cells: ["B5"],
+          unreadable_cells: [],
+          suggested_category_id: null,
+          suggested_skip: false,
+        },
+      ],
+    },
+    {
+      name: "Electricity",
+      orientation: "rows",
+      warnings: [],
+      headers: [{ index: 1, text: "2026-01-01", month: 1 }],
+      lines: [
+        {
+          label: "Cost",
+          values: { "1": "61.02" },
+          formula_cells: [],
+          unreadable_cells: [],
+          suggested_category_id: null,
+          suggested_skip: false,
+        },
+        {
+          label: "kWh",
+          values: { "1": "210.00" },
+          formula_cells: [],
+          unreadable_cells: [],
+          suggested_category_id: null,
+          suggested_skip: false,
+        },
+      ],
+    },
+  ],
+};
+
+test("initial choices follow suggestions and skip totals and formula rows", () => {
+  const c = choicesFor(preview);
+  expect(c.Resumo.mapping).toEqual({
+    Food: "c-food",
+    Electricity: "",
+    Total: "skip",
+    Broken: "skip",
+  });
+  expect(undecided(preview, c)).toEqual([
+    { sheet: "Resumo", label: "Electricity" },
+    { sheet: "Electricity", label: "Cost" },
+    { sheet: "Electricity", label: "kWh" },
+  ]);
+});
+
+test("month overrides place unrecognised headers", () => {
+  const c = choicesFor(preview);
+  expect(monthFor(preview.sheets[0]!, c.Resumo, 3)).toBeNull();
+  c.Resumo.monthOverrides[3] = 3;
+  expect(monthFor(preview.sheets[0]!, c.Resumo, 3)).toBe(3);
+});
+
+test("the same category from two sheets is a conflict until one sheet is chosen", () => {
+  const c = choicesFor(preview);
+  c.Resumo.mapping.Electricity = "c-elec";
+  c.Electricity.mapping = { Cost: "c-elec", kWh: "skip" };
+  expect(conflicts(preview, c)).toEqual([
+    { categoryId: "c-elec", sheets: ["Resumo", "Electricity"] },
+  ]);
+  const body = toImportIn(preview, c, {
+    fileName: "2026.xlsx",
+    year: 2026,
+    months: [1, 2],
+    conflictChoice: { "c-elec": "Electricity" },
+  });
+  expect(body.lines).toEqual([
+    {
+      sheet: "Resumo",
+      label: "Food",
+      category_id: "c-food",
+      values: { 1: "100.00", 2: "110.00" },
+    },
+    {
+      sheet: "Electricity",
+      label: "Cost",
+      category_id: "c-elec",
+      values: { 1: "61.02" },
+    },
+  ]);
+  expect(monthTotals(preview, c, { "c-elec": "Electricity" })).toEqual({
+    1: "161.0200",
+    2: "110.0000",
+  });
+});
+
+test("an excluded sheet contributes nothing", () => {
+  const c = choicesFor(preview);
+  c.Electricity.include = false;
+  expect(undecided(preview, c).every((u) => u.sheet === "Resumo")).toBe(true);
+});

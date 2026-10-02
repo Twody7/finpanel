@@ -1,0 +1,182 @@
+import { screen, waitFor, within } from "@testing-library/react";
+import { http, HttpResponse } from "msw";
+import { server } from "@/test/server";
+import { renderExpenses } from "../testing";
+
+const preview = {
+  kind: "csv",
+  delimiter: ";",
+  decimal_separator: ",",
+  sheets: [
+    {
+      name: "CSV",
+      orientation: "columns",
+      warnings: [],
+      headers: [
+        { index: 1, text: "Jan", month: 1 },
+        { index: 2, text: "Fev", month: 2 },
+      ],
+      lines: [
+        {
+          label: "Food",
+          values: { "1": "100.00", "2": "110.00" },
+          formula_cells: [],
+          unreadable_cells: [],
+          suggested_category_id: "c-food",
+          suggested_skip: false,
+        },
+      ],
+    },
+  ],
+};
+
+/**
+ * jsdom's FormData/File are not the ones undici serialises: a jsdom File goes out as an
+ * empty "blob" part. The component is right; the test swaps in Node's native classes so the
+ * mock server receives a real multipart upload.
+ */
+async function useNodeMultipart() {
+  const { Blob: NodeBlob, File: NodeFile } = (await import(
+    /* @vite-ignore */ "node:" + "buffer"
+  )) as { Blob: typeof Blob; File: typeof File };
+  const NodeFormData = (
+    await new Response(new URLSearchParams("a=b")).formData()
+  ).constructor as typeof FormData;
+  vi.stubGlobal("FormData", NodeFormData);
+  vi.stubGlobal("File", NodeFile);
+  vi.stubGlobal("Blob", NodeBlob);
+  return NodeFile;
+}
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+test("upload, check, match, choose months and import", async () => {
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 9, 2) });
+  const NodeFile = await useNodeMultipart();
+  let uploaded: FormData | undefined;
+  let committed: unknown;
+  server.use(
+    http.post("/api/v1/expenses/import/preview", async ({ request }) => {
+      uploaded = await request.formData();
+      return HttpResponse.json(preview);
+    }),
+    http.post("/api/v1/expenses/import", async ({ request }) => {
+      committed = await request.json();
+      return HttpResponse.json(
+        {
+          id: "i1",
+          file_name: "2026.csv",
+          year: 2026,
+          created_at: "2026-10-02T10:00:00Z",
+          months: [1, 2],
+          net: "-210.0000",
+        },
+        { status: 201 },
+      );
+    }),
+  );
+  const { user } = renderExpenses("/expenses/import?month=2026-09");
+  await user.click(await screen.findByRole("button", { name: "New import" }));
+  await user.upload(
+    screen.getByLabelText("Spreadsheet (.xlsx or .csv)"),
+    new NodeFile(["x"], "2026.csv", { type: "text/csv" }),
+  );
+  await waitFor(() =>
+    expect((uploaded?.get("file") as File | undefined)?.name).toBe("2026.csv"),
+  );
+  await user.click(screen.getByRole("button", { name: "Next" }));
+  expect(
+    await screen.findByRole("radio", { name: "Months run across columns" }),
+  ).toBeChecked();
+  await user.click(screen.getByRole("button", { name: "Next" }));
+  expect(
+    screen.getByRole("combobox", { name: "Category for Food" }),
+  ).toHaveValue("c-food");
+  await user.click(screen.getByRole("button", { name: "Next" }));
+  const months = screen.getByRole("group", { name: "Months to import" });
+  expect(
+    within(months).getByRole("checkbox", { name: /January/ }),
+  ).toBeChecked();
+  expect(
+    within(months).getByRole("checkbox", { name: /February/ }),
+  ).toBeChecked();
+  expect(
+    within(months).getByRole("checkbox", { name: /March/ }),
+  ).not.toBeChecked();
+  const buttons = screen
+    .getAllByRole("button")
+    .filter((b) => ["Back", "Import"].includes(b.textContent ?? ""));
+  expect(buttons.map((b) => b.textContent)).toEqual(["Back", "Import"]);
+  await user.click(screen.getByRole("button", { name: "Import" }));
+  await waitFor(() =>
+    expect(committed).toMatchObject({
+      file_name: "2026.csv",
+      year: 2026,
+      months: [1, 2],
+      lines: [{ sheet: "CSV", label: "Food", category_id: "c-food" }],
+    }),
+  );
+});
+
+test("an unreadable file stays on the upload step with the server's message", async () => {
+  server.use(
+    http.post("/api/v1/expenses/import/preview", () =>
+      HttpResponse.json(
+        {
+          type: "https://finpanel.dev/problems/unprocessable",
+          title: "Unprocessable",
+          status: 422,
+          detail:
+            "Couldn't read this file — save it as .xlsx or .csv and try again",
+        },
+        { status: 422 },
+      ),
+    ),
+  );
+  const NodeFile = await useNodeMultipart();
+  const { user } = renderExpenses("/expenses/import?month=2026-09");
+  await user.click(await screen.findByRole("button", { name: "New import" }));
+  await user.upload(
+    screen.getByLabelText("Spreadsheet (.xlsx or .csv)"),
+    new NodeFile(["x"], "bad.xlsx"),
+  );
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "Couldn't read this file",
+  );
+  expect(screen.getByRole("button", { name: "Next" })).toBeDisabled();
+});
+
+test("undo asks first", async () => {
+  let undone = false;
+  server.use(
+    http.get("/api/v1/expenses/imports", () =>
+      HttpResponse.json([
+        {
+          id: "i1",
+          file_name: "2026.xlsx",
+          year: 2026,
+          created_at: "2026-10-02T10:00:00Z",
+          months: [1, 2],
+          net: "-210.0000",
+        },
+      ]),
+    ),
+    http.delete("/api/v1/expenses/imports/i1", () => {
+      undone = true;
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
+  const { user } = renderExpenses("/expenses/import?month=2026-09");
+  await user.click(
+    await screen.findByRole("button", { name: "Undo 2026.xlsx" }),
+  );
+  await user.click(
+    within(await screen.findByRole("dialog")).getByRole("button", {
+      name: "Undo import",
+    }),
+  );
+  await waitFor(() => expect(undone).toBe(true));
+});

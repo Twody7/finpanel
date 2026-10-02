@@ -83,6 +83,7 @@ export const handlers = [
   http.get("/api/v1/transactions/counts", () => HttpResponse.json(counts())),
   http.get("/api/v1/expenses/summary", () => HttpResponse.json(summary())),
   http.get("/api/v1/expenses/year", () => HttpResponse.json(year())),
+  http.get("/api/v1/expenses/imports", () => HttpResponse.json([])),
   http.get("/api/v1/rules", () => HttpResponse.json([])),
   http.get("/api/v1/categories", () => HttpResponse.json(CATEGORIES)),
   http.get("/api/v1/banking/connections", () => HttpResponse.json([])),

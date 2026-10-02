@@ -1,0 +1,252 @@
+import { useState } from "react";
+import { useTranslation } from "react-i18next";
+import { errorMessage } from "@/shared/api/errorMessage";
+import { Button } from "@/shared/ui/Button";
+import { Stepper } from "@/shared/ui/Stepper";
+import { useToast } from "@/shared/ui/Toast";
+import { useYear, type ImportPreview } from "../api";
+import { GridStep } from "./GridStep";
+import { MatchStep } from "./MatchStep";
+import { MonthsStep } from "./MonthsStep";
+import { UploadStep } from "./UploadStep";
+import { useImportMutations } from "./useImportMutations";
+import {
+  conflicts,
+  includedSheets,
+  initialChoices,
+  monthTotals,
+  sheetChoice,
+  toImportIn,
+  undecided,
+  type Choices,
+} from "./wizardState";
+
+const STEPS = ["upload", "grid", "match", "months"] as const;
+
+export function ImportWizard({ onClose }: { onClose: () => void }) {
+  const { t } = useTranslation();
+  const toast = useToast();
+  const { preview: runPreview, commit } = useImportMutations();
+  const now = new Date();
+  const thisYear = now.getFullYear();
+  const thisMonth = now.getMonth() + 1;
+
+  const [step, setStep] = useState(0);
+  const [file, setFile] = useState<File | null>(null);
+  const [preview, setPreview] = useState<ImportPreview | null>(null);
+  const [choices, setChoices] = useState<Choices>({});
+  const [orientations, setOrientations] = useState<
+    Record<string, "columns" | "rows">
+  >({});
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [year, setYear] = useState(thisYear);
+  const [touched, setTouched] = useState<Record<number, boolean>>({});
+  const [conflictChoice, setConflictChoice] = useState<Record<string, string>>(
+    {},
+  );
+  const yearData = useYear(year).data;
+
+  const totals = preview ? monthTotals(preview, choices, conflictChoice) : {};
+  const isFuture = (m: number) =>
+    year > thisYear || (year === thisYear && m > thisMonth);
+  const live = (m: number) => (yearData?.months[m - 1]?.sorted_count ?? 0) > 0;
+  const checked = (m: number) =>
+    touched[m] ?? (m in totals && !isFuture(m) && !live(m));
+  const months = Array.from({ length: 12 }, (_, i) => i + 1).filter(
+    (m) => checked(m) && !isFuture(m),
+  );
+  const pendingConflicts = preview
+    ? conflicts(preview, choices).filter((c) => !conflictChoice[c.categoryId])
+    : [];
+
+  async function load(
+    f: File,
+    opts: Parameters<typeof runPreview>[1],
+    keep?: string,
+  ) {
+    setBusy(true);
+    setError(null);
+    try {
+      const next = await runPreview(f, opts);
+      setPreview(next);
+      setChoices((prev) => {
+        const fresh = initialChoices(next);
+        if (!keep) return fresh;
+        // Re-reading one sheet resets only that sheet; the others keep the user's choices.
+        return Object.fromEntries(
+          next.sheets.map((s) => [
+            s.name,
+            s.name === keep || !prev[s.name]
+              ? sheetChoice(fresh, s.name)
+              : sheetChoice(prev, s.name),
+          ]),
+        );
+      });
+      return next;
+    } catch (e) {
+      setError(errorMessage(e, t));
+      if (!keep) setPreview(null);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onFile(f: File) {
+    setFile(f);
+    setOrientations({});
+    setConflictChoice({});
+    setTouched({});
+    await load(f, {});
+  }
+
+  function patchSheet(
+    name: string,
+    patch: (c: Choices[string]) => Choices[string],
+  ) {
+    setChoices((prev) => ({ ...prev, [name]: patch(sheetChoice(prev, name)) }));
+  }
+
+  const nextDisabled =
+    busy ||
+    commit.isPending ||
+    (step === 0 &&
+      (!preview || includedSheets(preview, choices).length === 0)) ||
+    (step === 2 && !!preview && undecided(preview, choices).length > 0) ||
+    (step === 3 && (months.length === 0 || pendingConflicts.length > 0));
+
+  async function onNext() {
+    if (step < 3) {
+      setError(null);
+      setStep(step + 1);
+      return;
+    }
+    if (!preview || !file) return;
+    setError(null);
+    try {
+      await commit.mutateAsync(
+        toImportIn(preview, choices, {
+          fileName: file.name,
+          year,
+          months,
+          conflictChoice,
+        }),
+      );
+      toast.push({
+        kind: "success",
+        message: t("expenses.import.done", {
+          count: months.length,
+          file: file.name,
+        }),
+      });
+      onClose();
+    } catch (e) {
+      setError(errorMessage(e, t));
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-6">
+      <Stepper
+        label={t("expenses.import.stepsLabel")}
+        steps={STEPS.map((key, i) => ({
+          key,
+          label: t(`expenses.import.steps.${key}`),
+          state: i < step ? "done" : i === step ? "current" : "todo",
+        }))}
+      />
+      {step === 0 && (
+        <UploadStep
+          preview={preview}
+          choices={choices}
+          busy={busy}
+          error={error}
+          onFile={(f) => void onFile(f)}
+          onToggleSheet={(name, include) =>
+            patchSheet(name, (c) => ({ ...c, include }))
+          }
+        />
+      )}
+      {step === 1 && preview && (
+        <GridStep
+          preview={preview}
+          choices={choices}
+          busy={busy}
+          error={error}
+          onDecimal={(d) =>
+            file && void load(file, { decimal: d, orientations })
+          }
+          onOrientation={(sheet, o) => {
+            if (!file) return;
+            const next = { ...orientations, [sheet]: o };
+            setOrientations(next);
+            void load(
+              file,
+              { decimal: preview.decimal_separator, orientations: next },
+              sheet,
+            );
+          }}
+          onMonthOverride={(sheet, header, month) =>
+            patchSheet(sheet, (c) => ({
+              ...c,
+              monthOverrides: { ...c.monthOverrides, [header]: month },
+            }))
+          }
+        />
+      )}
+      {step === 2 && preview && (
+        <MatchStep
+          preview={preview}
+          choices={choices}
+          onChange={(sheet, label, value) =>
+            patchSheet(sheet, (c) => ({
+              ...c,
+              mapping: { ...c.mapping, [label]: value },
+            }))
+          }
+        />
+      )}
+      {step === 3 && preview && (
+        <MonthsStep
+          preview={preview}
+          choices={choices}
+          year={year}
+          years={[thisYear, thisYear - 1, thisYear - 2]}
+          yearData={yearData}
+          totals={totals}
+          checked={checked}
+          isFuture={isFuture}
+          conflictChoice={conflictChoice}
+          error={error}
+          onYear={(y) => {
+            setYear(y);
+            setTouched({});
+          }}
+          onToggle={(m, on) => setTouched((prev) => ({ ...prev, [m]: on }))}
+          onConflict={(id, sheet) =>
+            setConflictChoice((prev) => ({ ...prev, [id]: sheet }))
+          }
+        />
+      )}
+      <div className="flex justify-between">
+        <Button
+          variant="secondary"
+          onClick={() => {
+            setError(null);
+            if (step === 0) onClose();
+            else setStep(step - 1);
+          }}
+        >
+          {step === 0 ? t("common.cancel") : t("expenses.import.back")}
+        </Button>
+        <Button
+          disabled={nextDisabled}
+          loading={commit.isPending}
+          onClick={() => void onNext()}
+        >
+          {step === 3 ? t("expenses.import.import") : t("expenses.import.next")}
+        </Button>
+      </div>
+    </div>
+  );
+}

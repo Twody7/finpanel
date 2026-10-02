@@ -18,6 +18,9 @@ export type RulePreview = S["RulePreviewOut"];
 export type RulePreviewIn = S["RulePreviewIn"];
 export type Summary = S["MonthSummaryOut"];
 export type Year = S["YearOut"];
+export type ImportPreview = S["ImportPreviewOut"];
+export type ImportIn = S["ImportIn"];
+export type ImportOut = S["ImportOut"];
 
 export type TxnParams = {
   month: string;
@@ -36,6 +39,7 @@ export const expensesKeys = {
   summary: (month: string) => ["expenses", "summary", month] as const,
   year: (year: number) => ["expenses", "year", year] as const,
   rules: ["expenses", "rules"] as const,
+  imports: ["expenses", "imports"] as const,
 };
 
 export const useCounts = (month?: string) =>
@@ -89,4 +93,10 @@ export const useRules = () =>
   useQuery({
     queryKey: expensesKeys.rules,
     queryFn: async () => unwrap(await api.GET("/rules")),
+  });
+
+export const useImports = () =>
+  useQuery({
+    queryKey: expensesKeys.imports,
+    queryFn: async () => unwrap(await api.GET("/expenses/imports")),
   });
