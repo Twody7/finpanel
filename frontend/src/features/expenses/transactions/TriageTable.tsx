@@ -68,6 +68,7 @@ export function TriageTable({
   const [grid, setGrid] = useState<GridState>(initialGrid);
   const [announcement, setAnnouncement] = useState("");
   const [helpOpen, setHelpOpen] = useState(false);
+  const [menuRow, setMenuRow] = useState<string>();
   const tableRef = useRef<HTMLTableElement>(null);
   useEffect(() => {
     const id = setTimeout(() => setQ(search), 300);
@@ -256,6 +257,9 @@ export function TriageTable({
       case "help":
         setHelpOpen(true);
         return;
+      case "menu":
+        setMenuRow(active?.id);
+        return;
     }
   }
 
@@ -428,6 +432,8 @@ export function TriageTable({
                 }))
               }
               onPick={(o) => void pick(o)}
+              menuOpen={menuRow === r.id}
+              onMenuOpenChange={(o) => setMenuRow(o ? r.id : undefined)}
               onClear={() => void actions.clear(r).catch(fail)}
               onHoverOption={(n) => setGrid((g) => ({ ...g, option: n }))}
             />

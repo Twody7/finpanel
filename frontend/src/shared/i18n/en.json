@@ -576,6 +576,7 @@
         ["⇧↵", "Assign, then remember for similar entries"],
         ["Space · ⇧↑↓ · ⌘A", "Select · extend · select all on this page"],
         ["Delete", "Clear the outcome"],
+        ["⇧F10", "Open the row menu"],
         ["⌘Z", "Undo"],
         ["Esc", "Close the picker, then clear the selection"],
         ["[ ]", "Previous / next month"],

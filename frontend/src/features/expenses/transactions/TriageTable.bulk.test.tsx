@@ -121,3 +121,64 @@ test("? opens the list of every shortcut", async () => {
     await screen.findByRole("dialog", { name: "Keyboard shortcuts" }),
   ).toBeInTheDocument();
 });
+
+describe("row menu keyboard", () => {
+  const sortedRows = [
+    txn({
+      id: "t1",
+      description: "One",
+      classification: "excluded",
+      triage_source: "manual",
+    }),
+    txn({ id: "t2", description: "Two" }),
+  ];
+  beforeEach(() => {
+    server.use(
+      http.get("/api/v1/transactions", () =>
+        HttpResponse.json(page(sortedRows)),
+      ),
+    );
+  });
+  const trigger = () =>
+    screen.getByRole("button", { name: /More actions for One/ });
+
+  test("Tab reaches the active row's trigger", async () => {
+    const { user } = renderExpenses("/expenses?month=2026-09&view=triage");
+    (await screen.findByRole("combobox", { name: /Category for One/ })).focus();
+    await user.tab();
+    expect(trigger()).toHaveFocus();
+  });
+
+  test("Shift+F10 opens the menu on its first item; arrows and Enter activate Clear", async () => {
+    let cleared = false;
+    server.use(
+      http.delete("/api/v1/transactions/:id/triage", () => {
+        cleared = true;
+        return HttpResponse.json({
+          previous: [snapshot("t1")],
+          rule: null,
+          applied: 0,
+        });
+      }),
+    );
+    const { user } = renderExpenses("/expenses?month=2026-09&view=triage");
+    (await screen.findByRole("combobox", { name: /Category for One/ })).focus();
+    await user.keyboard("{Shift>}{F10}{/Shift}");
+    expect(
+      await screen.findByRole("menuitem", { name: "Clear" }),
+    ).toHaveFocus();
+    await user.keyboard("{ArrowDown}{ArrowUp}{Enter}");
+    await waitFor(() => expect(cleared).toBe(true));
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+  });
+
+  test("Esc closes the menu and returns focus to the trigger", async () => {
+    const { user } = renderExpenses("/expenses?month=2026-09&view=triage");
+    (await screen.findByRole("combobox", { name: /Category for One/ })).focus();
+    await user.keyboard("{ContextMenu}");
+    await screen.findByRole("menu");
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    expect(trigger()).toHaveFocus();
+  });
+});

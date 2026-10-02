@@ -27,6 +27,8 @@ type Props = {
   onPick: (o: PickerOption) => void;
   onHoverOption: (n: number) => void;
   onClear: () => void;
+  menuOpen: boolean;
+  onMenuOpenChange: (open: boolean) => void;
   onEditRule?: () => void;
   onRemember?: () => void;
 };
@@ -135,6 +137,9 @@ export const TriageRow = forwardRef<HTMLElement, Props>(
         <td role="gridcell" className="w-10 px-1 py-2 align-top">
           <RowMenu
             row={r}
+            tabbable={p.active}
+            open={p.menuOpen}
+            onOpenChange={p.onMenuOpenChange}
             onEditRule={p.onEditRule}
             onRemember={p.onRemember}
             onUnpair={p.onClear}

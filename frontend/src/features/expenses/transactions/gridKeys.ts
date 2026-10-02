@@ -32,7 +32,8 @@ export type Command =
   | { type: "undo" }
   | { type: "month"; delta: -1 | 1 }
   | { type: "page"; delta: 1 }
-  | { type: "help" };
+  | { type: "help" }
+  | { type: "menu" };
 export type Result = {
   state: GridState;
   command: Command | null;
@@ -151,6 +152,10 @@ export function reduce(s: GridState, k: KeyInput, ctx: GridContext): Result {
       return done(s, { type: "month", delta: 1 });
     case "?":
       return done(s, { type: "help" });
+    case "ContextMenu":
+      return done(s, { type: "menu" });
+    case "F10":
+      return k.shift ? done(s, { type: "menu" }) : pass;
   }
   if (/^[1-9]$/.test(k.key))
     return ctx.sortable

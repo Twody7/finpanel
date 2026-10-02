@@ -82,3 +82,13 @@ test("IME composition is left alone", () => {
     false,
   );
 });
+
+test("Shift+F10 and the ContextMenu key open the row menu", () => {
+  expect(reduce(initialGrid, k("F10", { shift: true }), ctx).command).toEqual({
+    type: "menu",
+  });
+  expect(reduce(initialGrid, k("ContextMenu"), ctx).command).toEqual({
+    type: "menu",
+  });
+  expect(reduce(initialGrid, k("F10"), ctx).handled).toBe(false);
+});
