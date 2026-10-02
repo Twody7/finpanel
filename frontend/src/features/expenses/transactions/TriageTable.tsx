@@ -14,9 +14,12 @@ import { formatMoney } from "@/shared/format";
 import { Button } from "@/shared/ui/Button";
 import { Input } from "@/shared/ui/Input";
 import { Select } from "@/shared/ui/Select";
+import { BulkBar } from "./BulkBar";
+import { ShortcutsDialog } from "./ShortcutsDialog";
 import {
   expensesKeys,
   useCounts,
+  type Outcome,
   useTransactions,
   type Txn,
   type TxnParams,
@@ -63,6 +66,8 @@ export function TriageTable({
   const [q, setQ] = useState("");
   const [cursor, setCursor] = useState<string>();
   const [grid, setGrid] = useState<GridState>(initialGrid);
+  const [announcement, setAnnouncement] = useState("");
+  const [helpOpen, setHelpOpen] = useState(false);
   const tableRef = useRef<HTMLTableElement>(null);
   useEffect(() => {
     const id = setTimeout(() => setQ(search), 300);
@@ -99,7 +104,20 @@ export function TriageTable({
   };
   const list = useTransactions(params);
   const countsQuery = useCounts(month);
-  const actions = useTriageActions(expensesKeys.txns(params));
+  const labelFor = (outcome: Outcome | null, count: number) => {
+    if (outcome === null) return t("expenses.undo.cleared");
+    const name = outcomeName(outcome);
+    return count === 1
+      ? t("expenses.undo.assignedOne", { outcome: name })
+      : t("expenses.undo.assigned", { outcome: name, count });
+  };
+  const outcomeName = (outcome: Outcome) =>
+    outcome.kind === "category"
+      ? (categories.find((c) => c.id === outcome.category_id)?.name ?? "")
+      : outcome.kind === "transfer"
+        ? t("expenses.picker.transfer")
+        : t("expenses.picker.exclude");
+  const actions = useTriageActions(expensesKeys.txns(params), labelFor);
   const rows = useMemo(() => list.data?.items ?? [], [list.data]);
   const focusRefs = useRef<(HTMLElement | null)[]>([]);
 
@@ -164,11 +182,33 @@ export function TriageTable({
     return i === -1 ? from : i;
   };
 
+  const selectedBooked = () =>
+    rows.filter((r) => grid.selected.has(r.id) && r.status === "booked");
+  const fail = (e: unknown) =>
+    toast.push({ kind: "error", message: errorMessage(e, t) });
+  const announce = (outcome: Outcome, count: number) =>
+    setAnnouncement(
+      t("expenses.announce.assigned", {
+        outcome: outcomeName(outcome),
+        count: Math.max((countsQuery.data?.triage ?? 1) - count, 0),
+      }),
+    );
+
+  async function assignSelected(outcome: Outcome) {
+    const targets = selectedBooked();
+    if (!targets.length) return;
+    setGrid((g) => ({ ...g, selected: new Set(), anchor: null }));
+    try {
+      await actions.assign(targets, outcome);
+      announce(outcome, targets.length);
+    } catch (e) {
+      fail(e);
+    }
+  }
+
   async function pick(option: PickerOption) {
     if (!active) return;
-    const picked = rows.filter(
-      (r) => grid.selected.has(r.id) && r.status === "booked",
-    );
+    const picked = selectedBooked();
     const targets = picked.length ? picked : [active];
     const from = grid.row;
     setGrid((g) => ({
@@ -180,10 +220,12 @@ export function TriageTable({
       anchor: null,
       row: nextUnsorted(from),
     }));
+    const outcome = outcomeOf(option);
     try {
-      await actions.assign(targets, outcomeOf(option));
+      await actions.assign(targets, outcome);
+      announce(outcome, targets.length);
     } catch (e) {
-      toast.push({ kind: "error", message: errorMessage(e, t) });
+      fail(e);
     }
   }
 
@@ -200,12 +242,7 @@ export function TriageTable({
         return;
       }
       case "clear":
-        if (active)
-          void actions
-            .clear(active)
-            .catch((e: unknown) =>
-              toast.push({ kind: "error", message: errorMessage(e, t) }),
-            );
+        if (active) void actions.clear(active).catch(fail);
         return;
       case "undo":
         actions.undo();
@@ -217,7 +254,8 @@ export function TriageTable({
         if (list.data?.next_cursor) goPage(list.data.next_cursor);
         return;
       case "help":
-        return; // Task 19 opens the shortcuts dialog
+        setHelpOpen(true);
+        return;
     }
   }
 
@@ -248,66 +286,77 @@ export function TriageTable({
   const anyOption = { value: "", label: t("expenses.table.filters.any") };
   return (
     <div className="rounded-lg bg-surface-muted p-4 xl:col-span-2">
-      <div className="flex flex-wrap items-end gap-3">
-        <div
-          className="flex gap-1"
-          role="group"
-          aria-label={t("expenses.table.views")}
-        >
-          {VIEWS.map((v) => (
-            <button
-              key={v}
-              type="button"
-              aria-pressed={v === view}
-              onClick={() => onViewChange(v)}
-              className={`rounded-full px-3 py-1 text-sm ${v === view ? "bg-accent text-on-accent" : "bg-surface text-text ring-1 ring-inset ring-text-muted/20"}`}
-            >
-              {t(`expenses.views.${v}`)}{" "}
-              <span className="tabular-nums">{viewCount(v)}</span>
-            </button>
-          ))}
-        </div>
-        <div className="w-full max-w-xs">
-          <Select
-            label={t("expenses.table.filters.category")}
-            value={categoryId ?? ""}
-            onChange={(e) => setCategoryId(e.target.value || undefined)}
-            options={[
-              anyOption,
-              ...categories.map((c) => ({
-                value: c.id,
-                label: `${c.emoji} ${c.name}`,
-              })),
-            ]}
-            className="w-full"
-          />
-        </div>
-        {accounts.length > 1 && (
+      {grid.selected.size > 0 ? (
+        <BulkBar
+          count={grid.selected.size}
+          categories={categories}
+          onAssign={(o) => void assignSelected(o)}
+          onClear={() =>
+            setGrid((g) => ({ ...g, selected: new Set(), anchor: null }))
+          }
+        />
+      ) : (
+        <div className="flex flex-wrap items-end gap-3">
+          <div
+            className="flex gap-1"
+            role="group"
+            aria-label={t("expenses.table.views")}
+          >
+            {VIEWS.map((v) => (
+              <button
+                key={v}
+                type="button"
+                aria-pressed={v === view}
+                onClick={() => onViewChange(v)}
+                className={`rounded-full px-3 py-1 text-sm ${v === view ? "bg-accent text-on-accent" : "bg-surface text-text ring-1 ring-inset ring-text-muted/20"}`}
+              >
+                {t(`expenses.views.${v}`)}{" "}
+                <span className="tabular-nums">{viewCount(v)}</span>
+              </button>
+            ))}
+          </div>
           <div className="w-full max-w-xs">
             <Select
-              label={t("expenses.table.filters.account")}
-              value={accountId ?? ""}
-              onChange={(e) => setAccountId(e.target.value || undefined)}
+              label={t("expenses.table.filters.category")}
+              value={categoryId ?? ""}
+              onChange={(e) => setCategoryId(e.target.value || undefined)}
               options={[
                 anyOption,
-                ...accounts.map((a) => ({
-                  value: a.id,
-                  label: a.display_name,
+                ...categories.map((c) => ({
+                  value: c.id,
+                  label: `${c.emoji} ${c.name}`,
                 })),
               ]}
               className="w-full"
             />
           </div>
-        )}
-        <div className="w-full max-w-sm">
-          <Input
-            label={t("expenses.table.filters.search")}
-            type="search"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
+          {accounts.length > 1 && (
+            <div className="w-full max-w-xs">
+              <Select
+                label={t("expenses.table.filters.account")}
+                value={accountId ?? ""}
+                onChange={(e) => setAccountId(e.target.value || undefined)}
+                options={[
+                  anyOption,
+                  ...accounts.map((a) => ({
+                    value: a.id,
+                    label: a.display_name,
+                  })),
+                ]}
+                className="w-full"
+              />
+            </div>
+          )}
+          <div className="w-full max-w-sm">
+            <Input
+              label={t("expenses.table.filters.search")}
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+          </div>
         </div>
-      </div>
+      )}
       <table
         ref={tableRef}
         role="grid"
@@ -333,6 +382,9 @@ export function TriageTable({
             </th>
             <th scope="col" className="px-2 py-1">
               {t("expenses.table.category")}
+            </th>
+            <th scope="col" className="w-10 px-1 py-1">
+              <span className="sr-only">{t("expenses.table.actions")}</span>
             </th>
           </tr>
         </thead>
@@ -376,11 +428,16 @@ export function TriageTable({
                 }))
               }
               onPick={(o) => void pick(o)}
+              onClear={() => void actions.clear(r).catch(fail)}
               onHoverOption={(n) => setGrid((g) => ({ ...g, option: n }))}
             />
           ))}
         </tbody>
       </table>
+      <div role="status" aria-live="polite" className="sr-only">
+        {announcement}
+      </div>
+      <ShortcutsDialog open={helpOpen} onClose={() => setHelpOpen(false)} />
       <div className="mt-3">
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-text-muted">
           <span>{t("expenses.table.hint")}</span>

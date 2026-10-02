@@ -1,0 +1,60 @@
+import { useTranslation } from "react-i18next";
+import type { Category } from "@/features/categories/useCategories";
+import { Button } from "@/shared/ui/Button";
+import { Select } from "@/shared/ui/Select";
+import type { Outcome } from "../api";
+
+type Props = {
+  count: number;
+  categories: Category[];
+  onAssign: (o: Outcome) => void;
+  onClear: () => void;
+};
+
+/** Replaces the filter row while rows are selected. */
+export function BulkBar({ count, categories, onAssign, onClear }: Props) {
+  const { t } = useTranslation();
+  return (
+    <div
+      className="flex flex-wrap items-end gap-3"
+      role="toolbar"
+      aria-label={t("expenses.bulk.selected", { count })}
+    >
+      <span className="pb-2 text-sm font-medium">
+        {t("expenses.bulk.selected", { count })}
+      </span>
+      <div className="w-full max-w-xs">
+        <Select
+          label={t("expenses.bulk.assign")}
+          value=""
+          onChange={(e) =>
+            e.target.value &&
+            onAssign({ kind: "category", category_id: e.target.value })
+          }
+          options={[
+            { value: "", label: "—" },
+            ...categories
+              .filter((c) => !c.archived_at)
+              .map((c) => ({ value: c.id, label: `${c.emoji} ${c.name}` })),
+          ]}
+          className="w-full"
+        />
+      </div>
+      <Button
+        variant="secondary"
+        onClick={() => onAssign({ kind: "transfer" })}
+      >
+        {t("expenses.picker.transfer")}
+      </Button>
+      <Button
+        variant="secondary"
+        onClick={() => onAssign({ kind: "excluded" })}
+      >
+        {t("expenses.picker.exclude")}
+      </Button>
+      <Button variant="ghost" onClick={onClear}>
+        {t("expenses.bulk.clear")}
+      </Button>
+    </div>
+  );
+}

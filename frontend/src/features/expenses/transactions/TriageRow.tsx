@@ -9,6 +9,7 @@ import type { Txn } from "../api";
 import { CategoryPicker } from "./CategoryPicker";
 import { OutcomeLabel, RuleBadge } from "./OutcomeTag";
 import type { PickerOption } from "./pickerOptions";
+import { RowMenu } from "./RowMenu";
 
 type Props = {
   row: Txn;
@@ -25,6 +26,9 @@ type Props = {
   onTogglePicker: () => void;
   onPick: (o: PickerOption) => void;
   onHoverOption: (n: number) => void;
+  onClear: () => void;
+  onEditRule?: () => void;
+  onRemember?: () => void;
 };
 
 export const TriageRow = forwardRef<HTMLElement, Props>(
@@ -127,6 +131,15 @@ export const TriageRow = forwardRef<HTMLElement, Props>(
               <RuleBadge row={r} />
             </div>
           )}
+        </td>
+        <td role="gridcell" className="w-10 px-1 py-2 align-top">
+          <RowMenu
+            row={r}
+            onEditRule={p.onEditRule}
+            onRemember={p.onRemember}
+            onUnpair={p.onClear}
+            onClear={p.onClear}
+          />
         </td>
       </tr>
     );

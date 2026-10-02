@@ -3,9 +3,13 @@ import {
   useQueryClient,
   type QueryKey,
 } from "@tanstack/react-query";
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { api, unwrap } from "@/shared/api/client";
+import { errorMessage } from "@/shared/api/errorMessage";
+import { useToast } from "@/shared/ui/Toast";
 import type { Outcome, Snapshot, TriageOut, Txn, TxnPage } from "../api";
+import { pop, push, type UndoEntry } from "./undoStack";
 
 /** What a row looks like once the outcome lands, so the table can show it before the server answers. */
 export function applyOutcome(row: Txn, outcome: Outcome | null): Txn {
@@ -54,9 +58,29 @@ export function applySnapshot(row: Txn, s: Snapshot): Txn {
   };
 }
 
-export function useTriageActions(queryKey: QueryKey) {
+export function useTriageActions(
+  queryKey: QueryKey,
+  labelFor: (outcome: Outcome | null, count: number) => string,
+) {
   const qc = useQueryClient();
-  const [stack, setStack] = useState<Snapshot[][]>([]);
+  const toast = useToast();
+  const { t } = useTranslation();
+  const [stack, setStack] = useState<UndoEntry[]>([]);
+  // The toast's Undo button outlives the render that made it; it reads the latest stack here.
+  const stackRef = useRef<UndoEntry[]>([]);
+  const restoring = useRef(false);
+  const update = (next: UndoEntry[]) => {
+    stackRef.current = next;
+    setStack(next);
+  };
+  const remember = (label: string, previous: Snapshot[]) => {
+    update(push(stackRef.current, { label, previous }));
+    toast.push({
+      kind: "success",
+      message: label,
+      action: { label: t("common.undo"), onClick: () => undo() },
+    });
+  };
 
   const patch = (fn: (row: Txn) => Txn) =>
     qc.setQueryData<TxnPage>(queryKey, (old) =>
@@ -103,8 +127,8 @@ export function useTriageActions(queryKey: QueryKey) {
       patch((r) => (ids.has(r.id) ? applyOutcome(r, outcome) : r));
       return ctx;
     },
-    onSuccess: (out) => {
-      setStack((s) => [out.previous, ...s]);
+    onSuccess: (out, { rows, outcome }) => {
+      remember(labelFor(outcome, rows.length), out.previous);
       refreshTotals();
     },
     onError: rollback,
@@ -123,17 +147,19 @@ export function useTriageActions(queryKey: QueryKey) {
       return ctx;
     },
     onSuccess: (out) => {
-      setStack((s) => [out.previous, ...s]);
+      remember(labelFor(null, 1), out.previous);
       refreshTotals();
     },
     onError: rollback,
   });
 
   const restoreMutation = useMutation({
-    mutationFn: async (previous: Snapshot[]) => {
-      await api.POST("/transactions/triage/restore", { body: { previous } });
+    mutationFn: async (entry: UndoEntry) => {
+      await api.POST("/transactions/triage/restore", {
+        body: { previous: entry.previous },
+      });
     },
-    onMutate: async (previous) => {
+    onMutate: async ({ previous }) => {
       const ctx = await begin();
       const byId = new Map(previous.map((s) => [s.id, s]));
       patch((r) => {
@@ -146,16 +172,27 @@ export function useTriageActions(queryKey: QueryKey) {
     onError: rollback,
   });
 
+  function undo() {
+    const [top] = pop(stackRef.current);
+    if (!top || restoring.current) return;
+    restoring.current = true;
+    // The entry leaves the stack only once the server has restored it.
+    restoreMutation
+      .mutateAsync(top)
+      .then(() => update(stackRef.current.filter((e) => e !== top)))
+      .catch((e: unknown) =>
+        toast.push({ kind: "error", message: errorMessage(e, t) }),
+      )
+      .finally(() => {
+        restoring.current = false;
+      });
+  }
+
   return {
     assign: (rows: Txn[], outcome: Outcome) =>
       assignMutation.mutateAsync({ rows, outcome }),
     clear: (row: Txn) => clearMutation.mutateAsync(row),
-    undo: () => {
-      const [top, ...rest] = stack;
-      if (!top) return;
-      setStack(rest);
-      restoreMutation.mutate(top);
-    },
+    undo,
     canUndo: stack.length > 0,
   };
 }

@@ -548,6 +548,40 @@
     "skipRest": "Skip the rest and review"
   },
   "expenses": {
+    "bulk": {
+      "selected": "{{count}} selected",
+      "assign": "Assign",
+      "clear": "Clear selection"
+    },
+    "undo": {
+      "assigned": "{{outcome}} → {{count}} entries",
+      "assignedOne": "{{outcome}} assigned",
+      "cleared": "Cleared"
+    },
+    "announce": { "assigned": "{{outcome}} assigned. {{count}} left." },
+    "menu": {
+      "label": "More actions for {{description}}",
+      "editRule": "Edit rule",
+      "remember": "Remember for similar entries",
+      "unpair": "Unpair",
+      "clear": "Clear"
+    },
+    "keys": {
+      "title": "Keyboard shortcuts",
+      "rows": [
+        ["↑ ↓", "Move between rows; ↓ on the last row goes to the next page"],
+        ["Letters", "Open the picker, filtered"],
+        ["↵", "Assign the highlighted option and move to the next entry"],
+        ["1–9", "Pick a suggested category"],
+        ["⇧↵", "Assign, then remember for similar entries"],
+        ["Space · ⇧↑↓ · ⌘A", "Select · extend · select all on this page"],
+        ["Delete", "Clear the outcome"],
+        ["⌘Z", "Undo"],
+        ["Esc", "Close the picker, then clear the selection"],
+        ["[ ]", "Previous / next month"],
+        ["?", "This list"]
+      ]
+    },
     "summary": {
       "spent": "Spent",
       "income": "Income",
@@ -594,6 +628,7 @@
       "amount": "Amount",
       "category": "Category",
       "selectColumn": "Select",
+      "actions": "Actions",
       "select": "Select {{description}}",
       "filters": {
         "category": "Category",
