@@ -10,13 +10,14 @@ from __future__ import annotations
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any, Literal
 
-from sqlalchemy import ColumnElement, Select, and_, false, func, or_, select, tuple_
+from sqlalchemy import ColumnElement, Select, and_, false, func, or_, select, tuple_, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from finpanel.core.errors import Conflict, NotFound
 from finpanel.modules.banking.models import Account, BankTransaction
 
 View = Literal["triage", "rule", "all"]
@@ -279,3 +280,223 @@ async def transfer_candidates(
         .order_by(distance, T.id)
     )
     return [_row(t, name) for t, name in (await session.execute(stmt)).all()]
+
+
+Classification = Literal["categorised", "transfer", "excluded"]
+Source = Literal["manual", "rule", "transfer_match"]
+
+
+class PendingTransaction(Conflict):
+    def __init__(self) -> None:
+        super().__init__("Pending entries can be sorted once they are booked")
+
+
+@dataclass(frozen=True)
+class Snapshot:
+    id: uuid.UUID
+    classification: str | None
+    category_id: uuid.UUID | None
+    triage_source: str | None
+    rule_id: uuid.UUID | None
+    suggested_rule_id: uuid.UUID | None
+    transfer_peer_id: uuid.UUID | None
+
+
+@dataclass(frozen=True)
+class RuleState:
+    id: uuid.UUID
+    classification: Classification | None
+    category_id: uuid.UUID | None
+    rule_id: uuid.UUID | None
+    suggested_rule_id: uuid.UUID | None
+
+
+def _snap(t: BankTransaction) -> Snapshot:
+    return Snapshot(
+        t.id,
+        t.classification,
+        t.category_id,
+        t.triage_source,
+        t.rule_id,
+        t.suggested_rule_id,
+        t.transfer_peer_id,
+    )
+
+
+def _clear(t: BankTransaction) -> None:
+    t.classification = None
+    t.category_id = None
+    t.triage_source = None
+    t.rule_id = None
+    t.transfer_peer_id = None
+    t.triaged_at = None
+
+
+async def _load(
+    session: AsyncSession, household_id: uuid.UUID, ids: Sequence[uuid.UUID]
+) -> list[BankTransaction]:
+    unique = list(dict.fromkeys(ids))
+    rows = list(
+        (
+            await session.execute(
+                select(T).where(T.household_id == household_id, T.id.in_(unique)).with_for_update()
+            )
+        ).scalars()
+    )
+    if len(rows) != len(unique):
+        raise NotFound("Transaction not found")
+    order = {id_: n for n, id_ in enumerate(unique)}
+    rows.sort(key=lambda r: order[r.id])
+    return rows
+
+
+async def _release_peers(
+    session: AsyncSession, rows: Sequence[BankTransaction], snaps: list[Snapshot]
+) -> None:
+    """Unsort the far side of any pair being changed, recording its prior state for undo."""
+    in_batch = {r.id for r in rows}
+    for t in rows:
+        peer_id = t.transfer_peer_id
+        if peer_id is None or peer_id in in_batch:
+            continue
+        peer = await session.get(T, peer_id)
+        if peer is not None and peer.transfer_peer_id == t.id:
+            snaps.append(_snap(peer))
+            _clear(peer)
+
+
+async def set_outcome(
+    session: AsyncSession,
+    household_id: uuid.UUID,
+    ids: Sequence[uuid.UUID],
+    *,
+    classification: Classification,
+    category_id: uuid.UUID | None = None,
+    source: Source = "manual",
+    rule_id: uuid.UUID | None = None,
+) -> list[Snapshot]:
+    rows = await _load(session, household_id, ids)
+    if any(t.status != "booked" for t in rows):
+        raise PendingTransaction()
+    snaps = [_snap(t) for t in rows]
+    await _release_peers(session, rows, snaps)
+    moment = datetime.now(UTC)
+    for t in rows:
+        t.classification = classification
+        t.category_id = category_id if classification == "categorised" else None
+        t.triage_source = source
+        t.rule_id = rule_id
+        t.suggested_rule_id = None
+        t.transfer_peer_id = None
+        t.triaged_at = moment
+    await session.flush()
+    return snaps
+
+
+async def clear_outcome(
+    session: AsyncSession, household_id: uuid.UUID, ids: Sequence[uuid.UUID]
+) -> list[Snapshot]:
+    rows = await _load(session, household_id, ids)
+    snaps = [_snap(t) for t in rows]
+    await _release_peers(session, rows, snaps)
+    for t in rows:
+        _clear(t)
+    await session.flush()
+    return snaps
+
+
+async def pair_transfer(
+    session: AsyncSession,
+    household_id: uuid.UUID,
+    a_id: uuid.UUID,
+    b_id: uuid.UUID,
+    *,
+    source: Source,
+) -> list[Snapshot]:
+    rows = await _load(session, household_id, [a_id, b_id])
+    if any(t.status != "booked" for t in rows):
+        raise PendingTransaction()
+    snaps = [_snap(t) for t in rows]
+    await _release_peers(session, rows, snaps)
+    a, b = rows
+    moment = datetime.now(UTC)
+    for t, peer in ((a, b), (b, a)):
+        t.classification = "transfer"
+        t.category_id = None
+        t.triage_source = source
+        t.rule_id = None
+        t.suggested_rule_id = None
+        t.transfer_peer_id = peer.id
+        t.triaged_at = moment
+    await session.flush()
+    return snaps
+
+
+async def restore(
+    session: AsyncSession,
+    household_id: uuid.UUID,
+    snapshots: Sequence[Snapshot],
+    *,
+    valid_rule_ids: set[uuid.UUID],
+) -> None:
+    """Put rows back exactly as an earlier write found them (undo).
+
+    A rule deleted in between restores as a manual choice; a peer that no longer exists is
+    dropped. The caller validates categories; snapshots are validated for internal
+    consistency by the request schema, so the table's check constraints cannot fire here.
+    """
+    rows = await _load(session, household_id, [s.id for s in snapshots])
+    by_id = {t.id: t for t in rows}
+    existing_peers = {
+        r.id
+        for r in await rows_by_ids(
+            session, household_id, [s.transfer_peer_id for s in snapshots if s.transfer_peer_id]
+        )
+    }
+    moment = datetime.now(UTC)
+    for s in snapshots:
+        t = by_id[s.id]
+        rule_ok = s.rule_id is not None and s.rule_id in valid_rule_ids
+        t.classification = s.classification
+        t.category_id = s.category_id
+        t.rule_id = s.rule_id if rule_ok else None
+        t.triage_source = "manual" if s.triage_source == "rule" and not rule_ok else s.triage_source
+        t.suggested_rule_id = s.suggested_rule_id if s.suggested_rule_id in valid_rule_ids else None
+        t.transfer_peer_id = s.transfer_peer_id if s.transfer_peer_id in existing_peers else None
+        t.triaged_at = moment if s.classification is not None else None
+    await session.flush()
+
+
+async def write_rule_states(
+    session: AsyncSession, household_id: uuid.UUID, states: Sequence[RuleState]
+) -> None:
+    if not states:
+        return
+    rows = {t.id: t for t in await _load(session, household_id, [s.id for s in states])}
+    moment = datetime.now(UTC)
+    for s in states:
+        t = rows[s.id]
+        if t.classification is not None and t.triage_source != "rule":
+            continue  # a manual choice or a pairing landed in between: leave it
+        if s.classification is None:
+            _clear(t)
+        else:
+            t.classification = s.classification
+            t.category_id = s.category_id if s.classification == "categorised" else None
+            t.triage_source = "rule"
+            t.rule_id = s.rule_id
+            t.transfer_peer_id = None
+            t.triaged_at = moment
+        t.suggested_rule_id = s.suggested_rule_id
+    await session.flush()
+
+
+async def detach_rule(session: AsyncSession, household_id: uuid.UUID, rule_id: uuid.UUID) -> None:
+    """Before a rule is deleted: what it sorted stays sorted, now owned by the household."""
+    await session.execute(
+        update(T)
+        .where(T.household_id == household_id, T.rule_id == rule_id, T.triage_source == "rule")
+        .values(triage_source="manual")
+        .execution_options(synchronize_session=False)
+    )
+    await session.flush()
