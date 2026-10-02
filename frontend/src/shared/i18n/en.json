@@ -580,6 +580,41 @@
       "transfer": "Internal transfer",
       "exclude": "Exclude",
       "possibleTransfer": "Possible transfer: {{account}} {{amount}}"
+    },
+    "views": {
+      "triage": "To sort",
+      "rule": "By rule",
+      "all": "All"
+    },
+    "table": {
+      "label": "Transactions",
+      "views": "Show",
+      "date": "Date",
+      "description": "Description",
+      "amount": "Amount",
+      "category": "Category",
+      "selectColumn": "Select",
+      "select": "Select {{description}}",
+      "filters": {
+        "category": "Category",
+        "account": "Account",
+        "any": "Any",
+        "search": "Search"
+      },
+      "range": "{{from}}–{{to}} of {{total}}",
+      "previous": "Previous",
+      "next": "Next",
+      "hint": "↑↓ move · type to pick · ↵ assign · ⇧↵ assign & remember · ? all keys"
+    },
+    "outcome": {
+      "byRule": "by rule",
+      "byRuleTitle": "Sorted by rule “{{pattern}}”",
+      "transfer": "Internal transfer",
+      "transferTo": "⇄ {{from}} → {{to}}, {{date}}",
+      "excluded": "Excluded",
+      "pending": "Pending",
+      "sortOnceBooked": "Sort once booked",
+      "archived": "{{name}} (archived)"
     }
   }
 }
