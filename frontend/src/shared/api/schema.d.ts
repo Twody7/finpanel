@@ -812,6 +812,92 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/transactions": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List */
+    get: operations["list__api_v1_transactions_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/transactions/counts": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Counts */
+    get: operations["counts_api_v1_transactions_counts_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/transactions/triage": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Bulk */
+    post: operations["bulk_api_v1_transactions_triage_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/transactions/triage/restore": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Restore */
+    post: operations["restore_api_v1_transactions_triage_restore_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/transactions/{transaction_id}/triage": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** Triage */
+    put: operations["triage_api_v1_transactions__transaction_id__triage_put"];
+    post?: never;
+    /** Clear */
+    delete: operations["clear_api_v1_transactions__transaction_id__triage_delete"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -971,6 +1057,16 @@ export interface components {
       /** Bootstrap Token */
       bootstrap_token?: string | null;
     };
+    /** BulkTriageIn */
+    BulkTriageIn: {
+      /** Ids */
+      ids: string[];
+      /** Outcome */
+      outcome:
+        | components["schemas"]["OutcomeCategory"]
+        | components["schemas"]["OutcomeTransfer"]
+        | components["schemas"]["OutcomeExcluded"];
+    };
     /** CallbackUrlOut */
     CallbackUrlOut: {
       /** Url */
@@ -1056,6 +1152,17 @@ export interface components {
       account_count: number;
       /** Last Error */
       last_error: string | null;
+    };
+    /** CountsOut */
+    CountsOut: {
+      /** Triage */
+      triage: number;
+      /** Rule */
+      rule: number;
+      /** All */
+      all: number;
+      /** Latest Unsorted Month */
+      latest_unsorted_month: string | null;
     };
     /**
      * EncryptionKeyOut
@@ -1203,10 +1310,60 @@ export interface components {
       /** Ids */
       ids: string[];
     };
+    /** OutcomeCategory */
+    OutcomeCategory: {
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      kind: "category";
+      /**
+       * Category Id
+       * Format: uuid
+       */
+      category_id: string;
+    };
+    /** OutcomeExcluded */
+    OutcomeExcluded: {
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      kind: "excluded";
+    };
+    /** OutcomeTransfer */
+    OutcomeTransfer: {
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      kind: "transfer";
+      /** Peer Id */
+      peer_id?: string | null;
+    };
     /** PasswordOnly */
     PasswordOnly: {
       /** Password */
       password: string;
+    };
+    /** PeerOut */
+    PeerOut: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Account Name */
+      account_name: string;
+      /** Amount */
+      amount: string;
+      /** Currency */
+      currency: string;
+      /**
+       * Effective Date
+       * Format: date
+       */
+      effective_date: string;
     };
     /** ProbeGroupsOut */
     ProbeGroupsOut: {
@@ -1224,6 +1381,80 @@ export interface components {
     RecoveryCodes: {
       /** Recovery Codes */
       recovery_codes: string[];
+    };
+    /** RestoreIn */
+    RestoreIn: {
+      /** Previous */
+      previous: components["schemas"]["TriageSnapshot"][];
+    };
+    /** RuleIn */
+    RuleIn: {
+      /** Pattern */
+      pattern: string;
+      /**
+       * Action
+       * @enum {string}
+       */
+      action: "categorise" | "transfer" | "exclude";
+      /** Category Ids */
+      category_ids?: string[];
+      /**
+       * Is Recurring
+       * @default false
+       */
+      is_recurring: boolean;
+      /**
+       * Enabled
+       * @default true
+       */
+      enabled: boolean;
+      /**
+       * Apply
+       * @default true
+       */
+      apply: boolean;
+    };
+    /** RuleOut */
+    RuleOut: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Pattern */
+      pattern: string;
+      /**
+       * Action
+       * @enum {string}
+       */
+      action: "categorise" | "transfer" | "exclude";
+      /** Category Ids */
+      category_ids: string[];
+      /** Is Recurring */
+      is_recurring: boolean;
+      /** Enabled */
+      enabled: boolean;
+      /** Paused */
+      paused: boolean;
+      /** Matched This Year */
+      matched_this_year: number;
+      /** Last Match */
+      last_match: string | null;
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+    };
+    /** RuleRefOut */
+    RuleRefOut: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Pattern */
+      pattern: string;
     };
     /** SessionInfo */
     SessionInfo: {
@@ -1302,6 +1533,107 @@ export interface components {
     TotpCode: {
       /** Code */
       code: string;
+    };
+    /** TransactionOut */
+    TransactionOut: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /**
+       * Account Id
+       * Format: uuid
+       */
+      account_id: string;
+      /** Account Name */
+      account_name: string;
+      /**
+       * Effective Date
+       * Format: date
+       */
+      effective_date: string;
+      /** Booking Date */
+      booking_date: string | null;
+      /** Amount */
+      amount: string;
+      /** Currency */
+      currency: string;
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "booked" | "pending";
+      /** Description */
+      description: string;
+      /** Counterparty Name */
+      counterparty_name: string | null;
+      /** Remittance Information */
+      remittance_information: string | null;
+      /** Classification */
+      classification: ("categorised" | "transfer" | "excluded") | null;
+      /** Category Id */
+      category_id: string | null;
+      /** Triage Source */
+      triage_source: ("manual" | "rule" | "transfer_match") | null;
+      rule: components["schemas"]["RuleRefOut"] | null;
+      /** Shortlist */
+      shortlist: string[];
+      transfer_peer: components["schemas"]["PeerOut"] | null;
+      possible_transfer: components["schemas"]["PeerOut"] | null;
+    };
+    /** TransactionPageOut */
+    TransactionPageOut: {
+      /** Items */
+      items: components["schemas"]["TransactionOut"][];
+      /** Total */
+      total: number;
+      /** Start Index */
+      start_index: number;
+      /** Next Cursor */
+      next_cursor: string | null;
+      /** Prev Cursor */
+      prev_cursor: string | null;
+    };
+    /** TriageIn */
+    TriageIn: {
+      /** Outcome */
+      outcome:
+        | components["schemas"]["OutcomeCategory"]
+        | components["schemas"]["OutcomeTransfer"]
+        | components["schemas"]["OutcomeExcluded"];
+      remember?: components["schemas"]["RuleIn"] | null;
+    };
+    /** TriageOut */
+    TriageOut: {
+      /** Previous */
+      previous: components["schemas"]["TriageSnapshot"][];
+      rule: components["schemas"]["RuleOut"] | null;
+      /** Applied */
+      applied: number;
+    };
+    /**
+     * TriageSnapshot
+     * @description An entry's triage state before a write: what undo puts back. Mirrors the table's checks.
+     */
+    TriageSnapshot: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Classification */
+      classification: ("categorised" | "transfer" | "excluded") | null;
+      /** Category Id */
+      category_id: string | null;
+      /** Triage Source */
+      triage_source: ("manual" | "rule" | "transfer_match") | null;
+      /** Rule Id */
+      rule_id: string | null;
+      /** Suggested Rule Id */
+      suggested_rule_id: string | null;
+      /** Transfer Peer Id */
+      transfer_peer_id: string | null;
     };
     /** UserOut */
     UserOut: {
@@ -2760,6 +3092,205 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["JobRunOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  list__api_v1_transactions_get: {
+    parameters: {
+      query?: {
+        month?: string | null;
+        view?: "triage" | "rule" | "all";
+        category_id?: string | null;
+        account_id?: string | null;
+        rule_id?: string | null;
+        q?: string | null;
+        cursor?: string | null;
+        limit?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TransactionPageOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  counts_api_v1_transactions_counts_get: {
+    parameters: {
+      query?: {
+        month?: string | null;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CountsOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  bulk_api_v1_transactions_triage_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["BulkTriageIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TriageOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  restore_api_v1_transactions_triage_restore_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["RestoreIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  triage_api_v1_transactions__transaction_id__triage_put: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        transaction_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["TriageIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TriageOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  clear_api_v1_transactions__transaction_id__triage_delete: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        transaction_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TriageOut"];
         };
       };
       /** @description Validation Error */

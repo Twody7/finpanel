@@ -4,9 +4,13 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from datetime import UTC, date, datetime
 from decimal import Decimal
 
+import httpx
+from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finpanel.modules.banking.models import Account, BankConnection, BankTransaction
@@ -83,3 +87,15 @@ async def category(
         db, household.id, household.id, name=name, emoji="🍽️", kind=kind, is_utility=False
     )
     return cat.id
+
+
+@asynccontextmanager
+async def committed(app: FastAPI) -> AsyncIterator[AsyncSession]:
+    """A session whose writes are committed, so the app's own sessions can see them."""
+    async with app.state.session_factory() as s:
+        yield s
+        await s.commit()
+
+
+async def csrf(client: httpx.AsyncClient) -> dict[str, str]:
+    return {"X-CSRF-Token": (await client.get("/api/v1/auth/session")).json()["csrf_token"]}

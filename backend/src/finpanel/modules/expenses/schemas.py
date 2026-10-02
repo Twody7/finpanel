@@ -3,7 +3,7 @@ from __future__ import annotations
 import uuid
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, model_validator
 
@@ -92,3 +92,119 @@ class RulePreviewOut(BaseModel):
     already_sorted: int
     already_sorted_samples: list[PreviewRowOut]
     overlaps: list[RuleOverlapOut]
+
+
+class OutcomeCategory(BaseModel):
+    kind: Literal["category"]
+    category_id: uuid.UUID
+
+
+class OutcomeTransfer(BaseModel):
+    kind: Literal["transfer"]
+    peer_id: uuid.UUID | None = None
+
+
+class OutcomeExcluded(BaseModel):
+    kind: Literal["excluded"]
+
+
+Outcome = Annotated[
+    OutcomeCategory | OutcomeTransfer | OutcomeExcluded, Field(discriminator="kind")
+]
+
+
+class TriageIn(BaseModel):
+    outcome: Outcome
+    remember: RuleIn | None = None
+
+
+class BulkTriageIn(BaseModel):
+    ids: list[uuid.UUID] = Field(min_length=1, max_length=100)
+    outcome: Outcome
+
+    @model_validator(mode="after")
+    def _no_pairs(self) -> BulkTriageIn:
+        if isinstance(self.outcome, OutcomeTransfer) and self.outcome.peer_id is not None:
+            raise ValueError("Pair transfers one entry at a time")
+        return self
+
+
+class TriageSnapshot(BaseModel):
+    """An entry's triage state before a write: what undo puts back. Mirrors the table's checks."""
+
+    id: uuid.UUID
+    classification: Literal["categorised", "transfer", "excluded"] | None
+    category_id: uuid.UUID | None
+    triage_source: Literal["manual", "rule", "transfer_match"] | None
+    rule_id: uuid.UUID | None
+    suggested_rule_id: uuid.UUID | None
+    transfer_peer_id: uuid.UUID | None
+
+    @model_validator(mode="after")
+    def _consistent(self) -> TriageSnapshot:
+        if (self.classification == "categorised") != (self.category_id is not None):
+            raise ValueError("A category goes with a categorised entry, and only with one")
+        if (self.classification is None) != (self.triage_source is None):
+            raise ValueError("A sorted entry has a source, an unsorted one has none")
+        if self.transfer_peer_id is not None and self.classification != "transfer":
+            raise ValueError("Only a transfer has a peer")
+        return self
+
+
+class TriageOut(BaseModel):
+    previous: list[TriageSnapshot]
+    rule: RuleOut | None
+    applied: int
+
+
+class RestoreIn(BaseModel):
+    previous: list[TriageSnapshot] = Field(min_length=1, max_length=200)
+
+
+class RuleRefOut(BaseModel):
+    id: uuid.UUID
+    pattern: str
+
+
+class PeerOut(BaseModel):
+    id: uuid.UUID
+    account_name: str
+    amount: Decimal
+    currency: str
+    effective_date: date
+
+
+class TransactionOut(BaseModel):
+    id: uuid.UUID
+    account_id: uuid.UUID
+    account_name: str
+    effective_date: date
+    booking_date: date | None
+    amount: Decimal
+    currency: str
+    status: Literal["booked", "pending"]
+    description: str
+    counterparty_name: str | None
+    remittance_information: str | None
+    classification: Literal["categorised", "transfer", "excluded"] | None
+    category_id: uuid.UUID | None
+    triage_source: Literal["manual", "rule", "transfer_match"] | None
+    rule: RuleRefOut | None
+    shortlist: list[uuid.UUID]
+    transfer_peer: PeerOut | None
+    possible_transfer: PeerOut | None
+
+
+class TransactionPageOut(BaseModel):
+    items: list[TransactionOut]
+    total: int
+    start_index: int
+    next_cursor: str | None
+    prev_cursor: str | None
+
+
+class CountsOut(BaseModel):
+    triage: int
+    rule: int
+    all: int
+    latest_unsorted_month: str | None
