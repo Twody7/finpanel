@@ -166,3 +166,41 @@ async def test_transfer_candidates_match_opposite_amounts_on_other_accounts(
     row = (await tx.rows_by_ids(db, household.id, [out.id]))[0]
     found = await tx.transfer_candidates(db, household.id, row, days=3)
     assert [r.id for r in found] == [near.id]
+
+
+async def test_transfer_candidates_closest_date_first_ties_by_id(
+    household: Household, db: AsyncSession
+) -> None:
+    cgd = await bank_account(household, db, name="CGD", uid="u1")
+    rev = await bank_account(household, db, name="Revolut", uid="u2")
+    out = await add_tx(db, cgd, "-500.00", date(2026, 9, 26))
+    far = await add_tx(db, rev, "500.00", date(2026, 9, 29))
+    tie_a = await add_tx(db, rev, "500.00", date(2026, 9, 25))
+    tie_b = await add_tx(db, rev, "500.00", date(2026, 9, 27))
+    exact = await add_tx(db, rev, "500.00", date(2026, 9, 26))
+    row = (await tx.rows_by_ids(db, household.id, [out.id]))[0]
+    found = await tx.transfer_candidates(db, household.id, row, days=3)
+    first_tie, second_tie = sorted([tie_a.id, tie_b.id])
+    assert [r.id for r in found] == [exact.id, first_tie, second_tie, far.id]
+
+
+async def test_transfer_candidates_include_unpaired_transfers_only(
+    household: Household, db: AsyncSession
+) -> None:
+    cgd = await bank_account(household, db, name="CGD", uid="u1")
+    rev = await bank_account(household, db, name="Revolut", uid="u2")
+    out = await add_tx(db, cgd, "-500.00", date(2026, 9, 26))
+    unpaired = await add_tx(
+        db, rev, "500.00", date(2026, 9, 26), classification="transfer", triage_source="manual"
+    )
+    paired = await add_tx(
+        db, rev, "500.00", date(2026, 9, 26), classification="transfer", triage_source="manual"
+    )
+    partner = await add_tx(
+        db, cgd, "-500.00", date(2026, 9, 26), classification="transfer", triage_source="manual"
+    )
+    paired.transfer_peer_id = partner.id
+    await db.flush()
+    row = (await tx.rows_by_ids(db, household.id, [out.id]))[0]
+    found = await tx.transfer_candidates(db, household.id, row, days=3)
+    assert [r.id for r in found] == [unpaired.id]
