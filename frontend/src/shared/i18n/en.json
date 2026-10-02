@@ -548,6 +548,18 @@
     "skipRest": "Skip the rest and review"
   },
   "expenses": {
+    "summary": {
+      "spent": "Spent",
+      "income": "Income",
+      "net": "Net",
+      "progress": "{{sorted}} of {{total}} sorted",
+      "toSort": "{{count}} to sort",
+      "provisional": "Provisional until {{count}} are sorted",
+      "pending": "{{amount}} pending",
+      "otherCurrency_one": "{{count}} entry in another currency is not included",
+      "otherCurrency_other": "{{count}} entries in other currencies are not included",
+      "imported": "Imported"
+    },
     "title": "Expenses",
     "tabs": {
       "transactions": "Transactions",
