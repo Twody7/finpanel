@@ -352,7 +352,10 @@ async def _load(
     rows = list(
         (
             await session.execute(
-                select(T).where(T.household_id == household_id, T.id.in_(unique)).with_for_update()
+                select(T)
+                .where(T.household_id == household_id, T.id.in_(unique))
+                .order_by(T.id)
+                .with_for_update()
             )
         ).scalars()
     )
@@ -364,7 +367,10 @@ async def _load(
 
 
 async def _release_peers(
-    session: AsyncSession, rows: Sequence[BankTransaction], snaps: list[Snapshot]
+    session: AsyncSession,
+    household_id: uuid.UUID,
+    rows: Sequence[BankTransaction],
+    snaps: list[Snapshot],
 ) -> None:
     """Unsort the far side of any pair being changed, recording its prior state for undo."""
     in_batch = {r.id for r in rows}
@@ -372,7 +378,11 @@ async def _release_peers(
         peer_id = t.transfer_peer_id
         if peer_id is None or peer_id in in_batch:
             continue
-        peer = await session.get(T, peer_id)
+        peer = (
+            await session.execute(
+                select(T).where(T.household_id == household_id, T.id == peer_id).with_for_update()
+            )
+        ).scalar_one_or_none()
         if peer is not None and peer.transfer_peer_id == t.id:
             snaps.append(_snap(peer))
             _clear(peer)
@@ -392,7 +402,7 @@ async def set_outcome(
     if any(t.status != "booked" for t in rows):
         raise PendingTransaction()
     snaps = [_snap(t) for t in rows]
-    await _release_peers(session, rows, snaps)
+    await _release_peers(session, household_id, rows, snaps)
     moment = datetime.now(UTC)
     for t in rows:
         t.classification = classification
@@ -411,7 +421,7 @@ async def clear_outcome(
 ) -> list[Snapshot]:
     rows = await _load(session, household_id, ids)
     snaps = [_snap(t) for t in rows]
-    await _release_peers(session, rows, snaps)
+    await _release_peers(session, household_id, rows, snaps)
     for t in rows:
         _clear(t)
     await session.flush()
@@ -430,7 +440,7 @@ async def pair_transfer(
     if any(t.status != "booked" for t in rows):
         raise PendingTransaction()
     snaps = [_snap(t) for t in rows]
-    await _release_peers(session, rows, snaps)
+    await _release_peers(session, household_id, rows, snaps)
     a, b = rows
     moment = datetime.now(UTC)
     for t, peer in ((a, b), (b, a)):
@@ -455,17 +465,14 @@ async def restore(
     """Put rows back exactly as an earlier write found them (undo).
 
     A rule deleted in between restores as a manual choice; a peer that no longer exists is
-    dropped. The caller validates categories; snapshots are validated for internal
+    dropped, as is any peer not restored alongside it with a reciprocal pointer.
+    The caller validates categories; snapshots are validated for internal
     consistency by the request schema, so the table's check constraints cannot fire here.
     """
     rows = await _load(session, household_id, [s.id for s in snapshots])
     by_id = {t.id: t for t in rows}
-    existing_peers = {
-        r.id
-        for r in await rows_by_ids(
-            session, household_id, [s.transfer_peer_id for s in snapshots if s.transfer_peer_id]
-        )
-    }
+    # A pairing survives only when both sides are restored with reciprocal pointers.
+    pointers = {s_.id: s_.transfer_peer_id for s_ in snapshots}
     moment = datetime.now(UTC)
     for s in snapshots:
         t = by_id[s.id]
@@ -475,7 +482,11 @@ async def restore(
         t.rule_id = s.rule_id if rule_ok else None
         t.triage_source = "manual" if s.triage_source == "rule" and not rule_ok else s.triage_source
         t.suggested_rule_id = s.suggested_rule_id if s.suggested_rule_id in valid_rule_ids else None
-        t.transfer_peer_id = s.transfer_peer_id if s.transfer_peer_id in existing_peers else None
+        t.transfer_peer_id = (
+            s.transfer_peer_id
+            if s.transfer_peer_id is not None and pointers.get(s.transfer_peer_id) == s.id
+            else None
+        )
         t.triaged_at = moment if s.classification is not None else None
     await session.flush()
 

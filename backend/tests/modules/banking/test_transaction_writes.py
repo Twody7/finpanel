@@ -175,3 +175,33 @@ async def test_snapshots_capture_state_before_any_mutation_in_a_batch(
     assert by_id[into.id].classification == "transfer"
     assert by_id[into.id].transfer_peer_id == out.id
     assert isinstance(await db.get(BankTransaction, out.id), BankTransaction)
+
+
+async def test_undo_of_one_side_restores_both_sides_paired(
+    household: Household, db: AsyncSession
+) -> None:
+    a = await bank_account(household, db, uid="u1")
+    b = await bank_account(household, db, uid="u2")
+    out = await add_tx(db, a, "-5.00", date(2026, 9, 1))
+    into = await add_tx(db, b, "5.00", date(2026, 9, 1))
+    await tx.pair_transfer(db, household.id, out.id, into.id, source="transfer_match")
+    snaps = await tx.set_outcome(db, household.id, [out.id], classification="excluded")
+    await tx.restore(db, household.id, snaps, valid_rule_ids=set())
+    assert (out.classification, out.transfer_peer_id) == ("transfer", into.id)
+    assert (into.classification, into.transfer_peer_id) == ("transfer", out.id)
+
+
+async def test_restoring_a_lone_snapshot_never_creates_an_asymmetric_pair(
+    household: Household, db: AsyncSession
+) -> None:
+    a = await bank_account(household, db, uid="u1")
+    b = await bank_account(household, db, uid="u2")
+    out = await add_tx(db, a, "-5.00", date(2026, 9, 1))
+    into = await add_tx(db, b, "5.00", date(2026, 9, 1))
+    await tx.pair_transfer(db, household.id, out.id, into.id, source="manual")
+    snaps = await tx.clear_outcome(db, household.id, [out.id])
+    await tx.set_outcome(db, household.id, [into.id], classification="excluded")
+    lone = [s for s in snaps if s.id == out.id]
+    await tx.restore(db, household.id, lone, valid_rule_ids=set())
+    assert (out.classification, out.transfer_peer_id) == ("transfer", None)
+    assert (into.classification, into.transfer_peer_id) == ("excluded", None)
