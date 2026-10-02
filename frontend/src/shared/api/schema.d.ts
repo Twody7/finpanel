@@ -951,6 +951,40 @@ export interface paths {
     patch: operations["patch_api_v1_rules__rule_id__patch"];
     trace?: never;
   };
+  "/expenses/summary": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Month Summary */
+    get: operations["month_summary_api_v1_expenses_summary_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/expenses/year": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Year */
+    get: operations["year_api_v1_expenses_year_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1124,6 +1158,16 @@ export interface components {
     CallbackUrlOut: {
       /** Url */
       url: string;
+    };
+    /** CategoryAmountOut */
+    CategoryAmountOut: {
+      /**
+       * Category Id
+       * Format: uuid
+       */
+      category_id: string;
+      /** Total */
+      total: string;
     };
     /** CategoryIn */
     CategoryIn: {
@@ -1357,6 +1401,40 @@ export interface components {
       currency: string;
       /** Amount */
       amount: number | string;
+    };
+    /** MonthSummaryOut */
+    MonthSummaryOut: {
+      /** Month */
+      month: string;
+      /**
+       * Source
+       * @enum {string}
+       */
+      source: "live" | "imported";
+      /** Currency */
+      currency: string;
+      /** Spent */
+      spent: string;
+      /** Income */
+      income: string;
+      /** Net */
+      net: string;
+      /** Categories */
+      categories: components["schemas"]["CategoryAmountOut"][];
+      /** Booked */
+      booked: number;
+      /** Sorted */
+      sorted: number;
+      /** Unsorted */
+      unsorted: number;
+      /** Unsorted Out Total */
+      unsorted_out_total: string;
+      /** Pending Count */
+      pending_count: number;
+      /** Pending Total */
+      pending_total: string;
+      /** Other Currency */
+      other_currency: number;
     };
     /** OrderIn */
     OrderIn: {
@@ -1797,6 +1875,35 @@ export interface components {
       input?: unknown;
       /** Context */
       ctx?: Record<string, never>;
+    };
+    /** YearMonthOut */
+    YearMonthOut: {
+      /** Month */
+      month: string;
+      /**
+       * Source
+       * @enum {string}
+       */
+      source: "live" | "imported" | "empty";
+      /** Spent */
+      spent: string;
+      /** Income */
+      income: string;
+      /** Net */
+      net: string;
+      /** Categories */
+      categories: components["schemas"]["CategoryAmountOut"][];
+      /** Sorted Count */
+      sorted_count: number;
+    };
+    /** YearOut */
+    YearOut: {
+      /** Year */
+      year: number;
+      /** Currency */
+      currency: string;
+      /** Months */
+      months: components["schemas"]["YearMonthOut"][];
     };
   };
   responses: never;
@@ -3577,6 +3684,68 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["RuleSavedOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  month_summary_api_v1_expenses_summary_get: {
+    parameters: {
+      query: {
+        month: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["MonthSummaryOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  year_api_v1_expenses_year_get: {
+    parameters: {
+      query: {
+        year: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["YearOut"];
         };
       };
       /** @description Validation Error */

@@ -208,3 +208,41 @@ class CountsOut(BaseModel):
     rule: int
     all: int
     latest_unsorted_month: str | None
+
+
+class CategoryAmountOut(BaseModel):
+    category_id: uuid.UUID
+    total: Decimal
+
+
+class MonthSummaryOut(BaseModel):
+    month: str
+    source: Literal["live", "imported"]
+    currency: str
+    spent: Decimal
+    income: Decimal
+    net: Decimal
+    categories: list[CategoryAmountOut]
+    booked: int
+    sorted: int
+    unsorted: int
+    unsorted_out_total: Decimal
+    pending_count: int
+    pending_total: Decimal
+    other_currency: int
+
+
+class YearMonthOut(BaseModel):
+    month: str
+    source: Literal["live", "imported", "empty"]
+    spent: Decimal
+    income: Decimal
+    net: Decimal
+    categories: list[CategoryAmountOut]
+    sorted_count: int
+
+
+class YearOut(BaseModel):
+    year: int
+    currency: str
+    months: list[YearMonthOut]
