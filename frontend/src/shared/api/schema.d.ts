@@ -898,6 +898,59 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/rules": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List */
+    get: operations["list__api_v1_rules_get"];
+    put?: never;
+    /** Create */
+    post: operations["create_api_v1_rules_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/rules/preview": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Preview */
+    post: operations["preview_api_v1_rules_preview_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/rules/{rule_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /** Delete */
+    delete: operations["delete_api_v1_rules__rule_id__delete"];
+    options?: never;
+    head?: never;
+    /** Patch */
+    patch: operations["patch_api_v1_rules__rule_id__patch"];
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1365,6 +1418,29 @@ export interface components {
        */
       effective_date: string;
     };
+    /** PreviewRowOut */
+    PreviewRowOut: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /**
+       * Effective Date
+       * Format: date
+       */
+      effective_date: string;
+      /** Description */
+      description: string;
+      /** Amount */
+      amount: string;
+      /** Currency */
+      currency: string;
+      /** Classification */
+      classification: string | null;
+      /** Category Id */
+      category_id: string | null;
+    };
     /** ProbeGroupsOut */
     ProbeGroupsOut: {
       /** Groups */
@@ -1446,6 +1522,60 @@ export interface components {
        */
       created_at: string;
     };
+    /** RuleOverlapOut */
+    RuleOverlapOut: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Pattern */
+      pattern: string;
+    };
+    /** RulePatch */
+    RulePatch: {
+      /** Pattern */
+      pattern?: string | null;
+      /** Action */
+      action?: ("categorise" | "transfer" | "exclude") | null;
+      /** Category Ids */
+      category_ids?: string[] | null;
+      /** Is Recurring */
+      is_recurring?: boolean | null;
+      /** Enabled */
+      enabled?: boolean | null;
+      /**
+       * Apply
+       * @default true
+       */
+      apply: boolean;
+    };
+    /** RulePreviewIn */
+    RulePreviewIn: {
+      /** Pattern */
+      pattern: string;
+      /** Month */
+      month?: string | null;
+      /** Exclude Rule Id */
+      exclude_rule_id?: string | null;
+    };
+    /** RulePreviewOut */
+    RulePreviewOut: {
+      /** Pattern */
+      pattern: string;
+      /** Matches */
+      matches: number;
+      /** Unsorted In Month */
+      unsorted_in_month: number;
+      /** Samples */
+      samples: components["schemas"]["PreviewRowOut"][];
+      /** Already Sorted */
+      already_sorted: number;
+      /** Already Sorted Samples */
+      already_sorted_samples: components["schemas"]["PreviewRowOut"][];
+      /** Overlaps */
+      overlaps: components["schemas"]["RuleOverlapOut"][];
+    };
     /** RuleRefOut */
     RuleRefOut: {
       /**
@@ -1455,6 +1585,12 @@ export interface components {
       id: string;
       /** Pattern */
       pattern: string;
+    };
+    /** RuleSavedOut */
+    RuleSavedOut: {
+      rule: components["schemas"]["RuleOut"];
+      /** Applied */
+      applied: number;
     };
     /** SessionInfo */
     SessionInfo: {
@@ -3291,6 +3427,156 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["TriageOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  list__api_v1_rules_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RuleOut"][];
+        };
+      };
+    };
+  };
+  create_api_v1_rules_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["RuleIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RuleSavedOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  preview_api_v1_rules_preview_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["RulePreviewIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RulePreviewOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  delete_api_v1_rules__rule_id__delete: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        rule_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  patch_api_v1_rules__rule_id__patch: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        rule_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["RulePatch"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RuleSavedOut"];
         };
       };
       /** @description Validation Error */

@@ -169,6 +169,7 @@ def _include_module_routers(api: APIRouter) -> None:
     from finpanel.modules.banking.router import router as banking_router
     from finpanel.modules.categories.router import router as categories_router
     from finpanel.modules.expenses.router import router as transactions_router
+    from finpanel.modules.expenses.rules_router import router as rules_router
     from finpanel.modules.household.router import router as household_router
     from finpanel.modules.jobs.router import router as jobs_router
     from finpanel.modules.settings.router import router as settings_router
@@ -182,3 +183,4 @@ def _include_module_routers(api: APIRouter) -> None:
     api.include_router(banking_router)
     api.include_router(accounts_router)
     api.include_router(transactions_router)
+    api.include_router(rules_router)
