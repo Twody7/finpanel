@@ -9,6 +9,7 @@ import pytest
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from finpanel.core.registry import SyncHookContext, sync_hooks
 from finpanel.modules.banking import sync
 from finpanel.modules.banking.models import (
     Account,
@@ -547,3 +548,59 @@ async def test_a_bank_that_sends_no_dates_still_gets_a_sortable_row(
     row = (await db.execute(select(BankTransaction))).scalar_one()
     # effective_date is NOT NULL; the run date is the only honest fallback.
     assert row.effective_date == run_at.date()
+
+
+async def test_hooks_receive_the_rows_this_run_wrote(
+    household: Household, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    account = await _bank_account(household, db)
+    provider = FakeBankProvider()
+    provider.pages = [
+        ProviderTransactionPage((make_transaction("-5.00", entry_reference="a"),), None)
+    ]
+    seen: list[SyncHookContext] = []
+
+    async def spy(session: AsyncSession, ctx: SyncHookContext) -> None:
+        seen.append(ctx)
+
+    monkeypatch.setattr(sync_hooks, "_items", {"spy": spy})
+    await sync.sync_account(db, provider, account, now=NOW)
+    stored = (await db.execute(select(BankTransaction.id))).scalars().all()
+    assert len(seen) == 1
+    assert seen[0].account_id == account.id
+    assert set(seen[0].transaction_ids) == set(stored)
+
+
+async def test_a_failing_hook_keeps_the_synced_rows_and_the_ok_status(
+    household: Household, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    account = await _bank_account(household, db)
+    provider = FakeBankProvider()
+    provider.pages = [
+        ProviderTransactionPage((make_transaction("-5.00", entry_reference="a"),), None)
+    ]
+
+    async def boom(session: AsyncSession, ctx: SyncHookContext) -> None:
+        session.add(BankTransaction())  # violates NOT NULLs on flush
+        await session.flush()
+
+    monkeypatch.setattr(sync_hooks, "_items", {"boom": boom})
+    result = await sync.sync_account(db, provider, account, now=NOW)
+    assert result.status == "ok"
+    assert account.last_sync_status == "ok"
+    count = (await db.execute(select(func.count()).select_from(BankTransaction))).scalar_one()
+    assert count == 1
+
+
+async def test_hooks_are_not_called_when_nothing_was_written(
+    household: Household, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    account = await _bank_account(household, db)
+    called: list[int] = []
+
+    async def spy(session: AsyncSession, ctx: SyncHookContext) -> None:
+        called.append(1)
+
+    monkeypatch.setattr(sync_hooks, "_items", {"spy": spy})
+    await sync.sync_account(db, FakeBankProvider(), account, now=NOW)
+    assert called == []

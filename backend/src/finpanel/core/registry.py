@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
 
 if TYPE_CHECKING:
+    from sqlalchemy.ext.asyncio import AsyncSession
+
     from finpanel.modules.settings.service import SettingsService
     from finpanel.worker.runner import JobContext
 
@@ -87,3 +90,35 @@ class JobRegistry:
 
 
 job_registry = JobRegistry()
+
+
+@dataclass(frozen=True)
+class SyncHookContext:
+    """What one account's sync just wrote: the rows it created or updated, nothing else."""
+
+    household_id: uuid.UUID
+    account_id: uuid.UUID
+    transaction_ids: tuple[uuid.UUID, ...]
+
+
+SyncHook = Callable[["AsyncSession", SyncHookContext], Awaitable[None]]
+
+
+class SyncHookRegistry:
+    """Callbacks bank sync runs after storing an account's transactions.
+
+    Lets a module act on fresh rows (expenses sorts them) without banking importing it.
+    Re-registering a name replaces the hook, so the API and the worker can both register.
+    """
+
+    def __init__(self) -> None:
+        self._items: dict[str, SyncHook] = {}
+
+    def register(self, name: str, hook: SyncHook) -> None:
+        self._items[name] = hook
+
+    def all(self) -> list[tuple[str, SyncHook]]:
+        return list(self._items.items())
+
+
+sync_hooks = SyncHookRegistry()
