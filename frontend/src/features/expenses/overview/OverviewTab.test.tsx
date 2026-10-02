@@ -40,3 +40,61 @@ test("shows the month's bars, a hatched uncategorised bar and the year table wit
     within(table).getByRole("columnheader", { name: /Jan.*Imported/ }),
   ).toBeInTheDocument();
 });
+
+describe("overview cases", () => {
+  afterEach(() => vi.useRealTimers());
+
+  function serve(y = year()) {
+    server.use(
+      http.get("/api/v1/expenses/summary", () =>
+        HttpResponse.json(
+          summary({
+            unsorted: 3,
+            unsorted_out_total: "20.0000",
+            categories: [
+              { category_id: "c-food", total: "-412.5000" },
+              { category_id: "c-health", total: "12.0000" },
+            ],
+          }),
+        ),
+      ),
+      http.get("/api/v1/expenses/year", () => HttpResponse.json(y)),
+    );
+  }
+
+  test("the uncategorised bar is hatched and the refund is a text row", async () => {
+    serve();
+    renderExpenses("/expenses/overview?month=2026-09");
+    const month = await screen.findByRole("region", { name: "September" });
+    const row = within(month).getByText("Uncategorised (3)").closest("div")!;
+    const bar = row.querySelector<HTMLElement>(
+      "[style*='repeating-linear-gradient']",
+    );
+    expect(bar).not.toBeNull();
+    const food = within(month).getByText("Food").closest("div")!;
+    expect(
+      food.querySelector("[style*='repeating-linear-gradient']"),
+    ).toBeNull();
+    expect(within(month).getByText("+€12.00 (refunds)")).toBeInTheDocument();
+  });
+
+  test("the current month reads 'so far' and an imported month is marked in the chart", async () => {
+    vi.useFakeTimers({
+      toFake: ["Date"],
+      now: new Date("2026-09-15T12:00:00Z"),
+    });
+    const base = year();
+    serve({
+      ...base,
+      months: base.months.map((m, i) =>
+        i === 0 ? { ...m, source: "imported" as const, spent: "10.0000" } : m,
+      ),
+    });
+    renderExpenses("/expenses/overview?month=2026-09");
+    const chart = await screen.findByRole("img", { name: "2026 by month" });
+    expect(within(chart).getByText(/^Sep\w* · so far$/)).toBeInTheDocument();
+    expect(within(chart).getByText("Jan ·")).toBeInTheDocument();
+    const legend = chart.closest("section")!;
+    expect(within(legend).getByText("Imported")).toBeInTheDocument();
+  });
+});

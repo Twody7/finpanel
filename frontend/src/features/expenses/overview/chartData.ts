@@ -91,6 +91,13 @@ export function yearSeries(y: Year, categories: Category[]) {
       spent: m.spent,
     };
   });
-  const max = y.months.map((m) => m.spent).reduce(larger, "0");
+  // The scale is the tallest stack actually drawn. Refund categories are clamped to zero
+  // height, so a month's stack can exceed its net `spent`; scaling to `spent` alone would
+  // let that stack overflow the plot.
+  const stackOf = (m: (typeof months)[number]) =>
+    sum(m.segments.filter((s) => sign(s.amount) > 0).map((s) => s.amount));
+  const max = months
+    .flatMap((m) => [m.spent, stackOf(m)])
+    .reduce(larger, "0.0000");
   return { keys, months, max };
 }
