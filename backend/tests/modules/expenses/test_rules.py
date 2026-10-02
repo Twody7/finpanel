@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import date
+from datetime import UTC, date, datetime
 
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from finpanel.core.errors import AppError, Conflict, NotFound
 from finpanel.modules.categories import service as categories
 from finpanel.modules.expenses import rules
+from finpanel.modules.expenses.models import CategorisationRule
 from finpanel.modules.expenses.schemas import RuleIn, RulePatch, RulePreviewIn
 from finpanel.modules.household.models import Household
 from tests.modules.expenses.conftest import add_tx, bank_account, category
@@ -194,3 +195,158 @@ async def test_preview(household: Household, db: AsyncSession) -> None:
     assert (p.pattern, p.matches, p.unsorted_in_month, p.already_sorted) == ("corner grocer", 3, 1, 1)
     assert [o.pattern for o in p.overlaps] == ["corner"]
     assert len(p.samples) == 3
+
+
+async def test_changing_the_action_redecides_sorted_rows(
+    household: Household, db: AsyncSession
+) -> None:
+    a = await bank_account(household, db)
+    food = await category(db, household, "Food")
+    row = await add_tx(db, a, "-1.00", date(2026, 9, 1), counterparty="Corner Grocer")
+    out, _ = await rules.create_rule(db, household.id, household.id, _cat("corner grocer", food))
+    assert row.classification == "categorised"
+    _, applied = await rules.update_rule(
+        db, household.id, household.id, out.id, RulePatch(action="exclude")
+    )
+    assert (row.classification, row.category_id, row.rule_id) == ("excluded", None, out.id)
+    assert applied == 0  # already sorted by this rule, not newly sorted
+    back, _ = await rules.update_rule(
+        db, household.id, household.id, out.id, RulePatch(action="categorise", category_ids=[food])
+    )
+    assert (row.classification, row.category_id) == ("categorised", food)
+    assert back.category_ids == [food]
+
+
+async def test_editing_options_moves_rows_between_sorted_and_suggested(
+    household: Household, db: AsyncSession
+) -> None:
+    a = await bank_account(household, db)
+    health = await category(db, household, "Health")
+    child = await category(db, household, "Child health")
+    row = await add_tx(db, a, "-1.00", date(2026, 9, 1), counterparty="Farmácia Silva")
+    out, _ = await rules.create_rule(db, household.id, household.id, _cat("farmacia silva", health))
+    assert (row.classification, row.category_id) == ("categorised", health)
+    await rules.update_rule(
+        db, household.id, household.id, out.id, RulePatch(category_ids=[health, child])
+    )
+    assert (row.classification, row.category_id, row.rule_id, row.suggested_rule_id) == (
+        None,
+        None,
+        None,
+        out.id,
+    )
+    _, applied = await rules.update_rule(
+        db, household.id, household.id, out.id, RulePatch(category_ids=[child])
+    )
+    assert applied == 1
+    assert (row.classification, row.category_id, row.suggested_rule_id) == (
+        "categorised",
+        child,
+        None,
+    )
+
+
+async def test_duplicate_pattern_on_update_conflicts_and_session_survives(
+    household: Household, db: AsyncSession
+) -> None:
+    await rules.create_rule(db, household.id, household.id, RuleIn(pattern="edp", action="exclude"))
+    other, _ = await rules.create_rule(
+        db, household.id, household.id, RuleIn(pattern="lidl", action="exclude")
+    )
+    with pytest.raises(Conflict):
+        await rules.update_rule(db, household.id, household.id, other.id, RulePatch(pattern="EDP"))
+    listed = await rules.list_rules(db, household.id, today=TODAY)
+    assert sorted(r.pattern for r in listed) == ["edp", "lidl"]
+    await db.flush()
+
+
+async def test_a_disabled_rule_never_matches(household: Household, db: AsyncSession) -> None:
+    a = await bank_account(household, db)
+    row = await add_tx(db, a, "-1.00", date(2026, 9, 1), counterparty="Corner Grocer")
+    out, applied = await rules.create_rule(
+        db,
+        household.id,
+        household.id,
+        RuleIn(pattern="corner grocer", action="exclude", enabled=False),
+    )
+    assert applied == 0 and row.classification is None
+    await rules.apply_rules(db, household.id, ids=[row.id])
+    assert row.classification is None
+    _, applied = await rules.update_rule(
+        db, household.id, household.id, out.id, RulePatch(enabled=True)
+    )
+    assert applied == 1
+    assert row.classification == "excluded"
+
+
+async def test_the_longer_pattern_wins(household: Household, db: AsyncSession) -> None:
+    a = await bank_account(household, db)
+    row = await add_tx(db, a, "-1.00", date(2026, 9, 1), counterparty="Corner Grocer Braga")
+    await rules.create_rule(
+        db, household.id, household.id, RuleIn(pattern="corner", action="exclude", apply=False)
+    )
+    long_rule, _ = await rules.create_rule(
+        db, household.id, household.id, RuleIn(pattern="corner grocer", action="transfer", apply=False)
+    )
+    await rules.apply_rules(db, household.id, ids=[row.id])
+    assert (row.classification, row.rule_id) == ("transfer", long_rule.id)
+
+
+async def test_equal_length_patterns_go_to_the_older_rule(
+    household: Household, db: AsyncSession
+) -> None:
+    a = await bank_account(household, db)
+    row = await add_tx(db, a, "-1.00", date(2026, 9, 1), counterparty="ab cd")
+    older, _ = await rules.create_rule(
+        db, household.id, household.id, RuleIn(pattern="ab", action="exclude", apply=False)
+    )
+    newer, _ = await rules.create_rule(
+        db, household.id, household.id, RuleIn(pattern="cd", action="transfer", apply=False)
+    )
+    for rid, year in ((older.id, 2025), (newer.id, 2026)):
+        rule = await db.get(CategorisationRule, rid)
+        assert rule is not None
+        rule.created_at = datetime(year, 1, 1, tzinfo=UTC)
+    await db.flush()
+    await rules.apply_rules(db, household.id, ids=[row.id])
+    assert (row.classification, row.rule_id) == ("excluded", older.id)
+
+
+async def test_unknown_rule_ids_are_not_found(household: Household, db: AsyncSession) -> None:
+    with pytest.raises(NotFound):
+        await rules.update_rule(
+            db, household.id, household.id, uuid.uuid4(), RulePatch(enabled=False)
+        )
+    with pytest.raises(NotFound):
+        await rules.delete_rule(db, household.id, household.id, uuid.uuid4())
+
+
+async def test_preview_excludes_the_rule_being_edited(
+    household: Household, db: AsyncSession
+) -> None:
+    a = await bank_account(household, db)
+    food = await category(db, household, "Food")
+    mine = await add_tx(db, a, "-1.00", date(2026, 9, 1), counterparty="Corner Grocer")
+    await add_tx(
+        db,
+        a,
+        "-1.00",
+        date(2026, 8, 1),
+        counterparty="Corner Grocer",
+        classification="categorised",
+        category_id=food,
+        triage_source="manual",
+    )
+    out, _ = await rules.create_rule(
+        db, household.id, household.id, RuleIn(pattern="corner", action="exclude")
+    )
+    assert mine.rule_id == out.id
+    body = RulePreviewIn(pattern="corner grocer", month="2026-09", exclude_rule_id=out.id)
+    p = await rules.preview(db, household.id, body, today=TODAY)
+    assert (p.matches, p.already_sorted) == (2, 1)
+    assert [s.id for s in p.already_sorted_samples] != [mine.id]
+    assert p.overlaps == []
+    p2 = await rules.preview(
+        db, household.id, RulePreviewIn(pattern="corner grocer", month="2026-09"), today=TODAY
+    )
+    assert p2.already_sorted == 2 and [o.id for o in p2.overlaps] == [out.id]

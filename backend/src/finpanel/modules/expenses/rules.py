@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import calendar
 import uuid
-from collections.abc import Sequence
+from collections.abc import AsyncIterator, Sequence
+from contextlib import asynccontextmanager
 from datetime import date, timedelta
 
 from sqlalchemy import delete, select
@@ -209,9 +210,16 @@ async def _get(
     return rule
 
 
-async def _flush_unique(session: AsyncSession) -> None:
+@asynccontextmanager
+async def _unique_guard(session: AsyncSession) -> AsyncIterator[None]:
+    """Run an edit in a savepoint so a duplicate pattern undoes only that edit.
+
+    Make the edit inside the block: entering the savepoint flushes first, so an edit made
+    before it would fail in the outer transaction and poison the whole session.
+    """
     try:
         async with session.begin_nested():
+            yield
             await session.flush()
     except IntegrityError as exc:
         raise Conflict("A rule with this pattern already exists") from exc
@@ -233,8 +241,8 @@ async def create_rule(
         is_recurring=body.is_recurring,
         enabled=body.enabled,
     )
-    session.add(rule)
-    await _flush_unique(session)
+    async with _unique_guard(session):
+        session.add(rule)
     await _replace_options(session, rule.id, body.category_ids)
     applied = await apply_rules(session, household_id, rule_id=rule.id) if body.apply else 0
     await audit(
@@ -267,14 +275,14 @@ async def update_rule(
     except ValueError as exc:
         raise BadRequest(str(exc)) from exc
     await _check_categories(session, [c for c in category_ids if c not in current])
-    if body.pattern is not None:
-        rule.pattern = _pattern(body.pattern)
-    rule.action = action
-    if body.is_recurring is not None:
-        rule.is_recurring = body.is_recurring
-    if body.enabled is not None:
-        rule.enabled = body.enabled
-    await _flush_unique(session)
+    async with _unique_guard(session):
+        if body.pattern is not None:
+            rule.pattern = _pattern(body.pattern)
+        rule.action = action
+        if body.is_recurring is not None:
+            rule.is_recurring = body.is_recurring
+        if body.enabled is not None:
+            rule.enabled = body.enabled
     await _replace_options(session, rule.id, category_ids)
     applied = await apply_rules(session, household_id, rule_id=rule.id) if body.apply else 0
     await audit(
