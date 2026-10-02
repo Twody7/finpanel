@@ -246,3 +246,76 @@ class YearOut(BaseModel):
     year: int
     currency: str
     months: list[YearMonthOut]
+
+
+class ImportHeaderOut(BaseModel):
+    index: int
+    text: str
+    month: int | None
+
+
+class ImportLineOut(BaseModel):
+    label: str
+    values: dict[str, Decimal]
+    formula_cells: list[str]
+    unreadable_cells: list[str]
+    suggested_category_id: uuid.UUID | None
+    suggested_skip: bool
+
+
+class ImportSheetOut(BaseModel):
+    name: str
+    orientation: Literal["columns", "rows"]
+    headers: list[ImportHeaderOut]
+    lines: list[ImportLineOut]
+    warnings: list[str]
+
+
+class ImportPreviewOut(BaseModel):
+    kind: Literal["xlsx", "csv"]
+    delimiter: str | None
+    decimal_separator: Literal[",", "."]
+    sheets: list[ImportSheetOut]
+
+
+_MAX_AMOUNT = Decimal("1e12")
+
+
+class ImportLineIn(BaseModel):
+    sheet: str = Field(min_length=1, max_length=100)
+    label: str = Field(min_length=1, max_length=200)
+    category_id: uuid.UUID
+    values: dict[int, Decimal]
+
+    @model_validator(mode="after")
+    def _values(self) -> ImportLineIn:
+        for month, value in self.values.items():
+            if not 1 <= month <= 12:
+                raise ValueError("Months are 1 to 12")
+            if not value.is_finite() or value != value.quantize(Decimal("0.01")):
+                raise ValueError("Amounts have at most two decimal places")
+            if abs(value) >= _MAX_AMOUNT:
+                raise ValueError("Amount out of range")
+        return self
+
+
+class ImportIn(BaseModel):
+    file_name: str = Field(min_length=1, max_length=255)
+    year: int = Field(ge=2000, le=2100)
+    months: list[int] = Field(min_length=1, max_length=12)
+    lines: list[ImportLineIn] = Field(min_length=1, max_length=1200)
+
+    @model_validator(mode="after")
+    def _months(self) -> ImportIn:
+        if len(set(self.months)) != len(self.months) or not all(1 <= m <= 12 for m in self.months):
+            raise ValueError("Months are distinct numbers from 1 to 12")
+        return self
+
+
+class ImportOut(BaseModel):
+    id: uuid.UUID
+    file_name: str
+    year: int
+    created_at: datetime
+    months: list[int]
+    net: Decimal

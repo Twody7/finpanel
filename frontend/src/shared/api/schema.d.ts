@@ -985,6 +985,74 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/expenses/import/preview": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Import Preview */
+    post: operations["import_preview_api_v1_expenses_import_preview_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/expenses/import": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Import Commit */
+    post: operations["import_commit_api_v1_expenses_import_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/expenses/imports": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Import List */
+    get: operations["import_list_api_v1_expenses_imports_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/expenses/imports/{import_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /** Import Undo */
+    delete: operations["import_undo_api_v1_expenses_imports__import_id__delete"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1134,6 +1202,15 @@ export interface components {
       beta: boolean;
       /** Max Consent Days */
       max_consent_days: number;
+    };
+    /** Body_import_preview_api_v1_expenses_import_preview_post */
+    Body_import_preview_api_v1_expenses_import_preview_post: {
+      /** File */
+      file: string;
+      /** Decimal Separator */
+      decimal_separator?: ("," | ".") | null;
+      /** Orientations */
+      orientations?: string | null;
     };
     /** BootstrapRequest */
     BootstrapRequest: {
@@ -1322,6 +1399,113 @@ export interface components {
       locale?: string | null;
       /** Number Format */
       number_format?: ("auto" | "pt-PT" | "en-US") | null;
+    };
+    /** ImportHeaderOut */
+    ImportHeaderOut: {
+      /** Index */
+      index: number;
+      /** Text */
+      text: string;
+      /** Month */
+      month: number | null;
+    };
+    /** ImportIn */
+    ImportIn: {
+      /** File Name */
+      file_name: string;
+      /** Year */
+      year: number;
+      /** Months */
+      months: number[];
+      /** Lines */
+      lines: components["schemas"]["ImportLineIn"][];
+    };
+    /** ImportLineIn */
+    ImportLineIn: {
+      /** Sheet */
+      sheet: string;
+      /** Label */
+      label: string;
+      /**
+       * Category Id
+       * Format: uuid
+       */
+      category_id: string;
+      /** Values */
+      values: {
+        [key: string]: number | string;
+      };
+    };
+    /** ImportLineOut */
+    ImportLineOut: {
+      /** Label */
+      label: string;
+      /** Values */
+      values: {
+        [key: string]: string;
+      };
+      /** Formula Cells */
+      formula_cells: string[];
+      /** Unreadable Cells */
+      unreadable_cells: string[];
+      /** Suggested Category Id */
+      suggested_category_id: string | null;
+      /** Suggested Skip */
+      suggested_skip: boolean;
+    };
+    /** ImportOut */
+    ImportOut: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** File Name */
+      file_name: string;
+      /** Year */
+      year: number;
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /** Months */
+      months: number[];
+      /** Net */
+      net: string;
+    };
+    /** ImportPreviewOut */
+    ImportPreviewOut: {
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: "xlsx" | "csv";
+      /** Delimiter */
+      delimiter: string | null;
+      /**
+       * Decimal Separator
+       * @enum {string}
+       */
+      decimal_separator: "," | ".";
+      /** Sheets */
+      sheets: components["schemas"]["ImportSheetOut"][];
+    };
+    /** ImportSheetOut */
+    ImportSheetOut: {
+      /** Name */
+      name: string;
+      /**
+       * Orientation
+       * @enum {string}
+       */
+      orientation: "columns" | "rows";
+      /** Headers */
+      headers: components["schemas"]["ImportHeaderOut"][];
+      /** Lines */
+      lines: components["schemas"]["ImportLineOut"][];
+      /** Warnings */
+      warnings: string[];
     };
     /** JobOut */
     JobOut: {
@@ -3747,6 +3931,121 @@ export interface operations {
         content: {
           "application/json": components["schemas"]["YearOut"];
         };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  import_preview_api_v1_expenses_import_preview_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "multipart/form-data": components["schemas"]["Body_import_preview_api_v1_expenses_import_preview_post"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ImportPreviewOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  import_commit_api_v1_expenses_import_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ImportIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ImportOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  import_list_api_v1_expenses_imports_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ImportOut"][];
+        };
+      };
+    };
+  };
+  import_undo_api_v1_expenses_imports__import_id__delete: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        import_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
       };
       /** @description Validation Error */
       422: {
