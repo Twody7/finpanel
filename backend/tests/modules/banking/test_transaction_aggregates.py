@@ -1,0 +1,85 @@
+from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from finpanel.modules.banking import transaction_service as tx
+from finpanel.modules.expenses.models import CategorisationRule
+from finpanel.modules.household.models import Household
+from tests.modules.expenses.conftest import add_tx, bank_account, category
+
+SEPT = (date(2026, 9, 1), date(2026, 9, 30))
+
+
+async def test_category_totals_sum_booked_categorised_rows_exactly(
+    household: Household, db: AsyncSession
+) -> None:
+    a = await bank_account(household, db)
+    food = await category(db, household, "Food")
+    sort = dict(classification="categorised", category_id=food, triage_source="manual")
+    await add_tx(db, a, "-0.10", date(2026, 9, 1), **sort)
+    await add_tx(db, a, "-0.20", date(2026, 9, 2), **sort)
+    await add_tx(db, a, "5.00", date(2026, 9, 3), **sort)  # a refund nets against Food
+    await add_tx(db, a, "-9.00", date(2026, 9, 3), currency="USD", **sort)
+    await add_tx(db, a, "-9.00", date(2026, 10, 1), **sort)
+    totals = await tx.category_totals(db, household.id, *SEPT, "EUR")
+    assert totals == [tx.CategoryTotal(date(2026, 9, 1), food, Decimal("4.7000"))]
+
+
+async def test_month_stats(household: Household, db: AsyncSession) -> None:
+    a = await bank_account(household, db)
+    food = await category(db, household, "Food")
+    await add_tx(db, a, "-10.00", date(2026, 9, 1))
+    await add_tx(db, a, "3.00", date(2026, 9, 1))
+    await add_tx(
+        db,
+        a,
+        "-1.00",
+        date(2026, 9, 2),
+        classification="categorised",
+        category_id=food,
+        triage_source="manual",
+    )
+    await add_tx(
+        db,
+        a,
+        "-2.00",
+        date(2026, 9, 2),
+        classification="categorised",
+        category_id=food,
+        triage_source="manual",
+        currency="USD",
+    )
+    await add_tx(db, a, "-84.20", date(2026, 9, 29), status="pending")
+    stats = await tx.month_stats(db, household.id, *SEPT, "EUR")
+    assert stats == tx.MonthStats(
+        booked=4,
+        sorted=2,
+        unsorted=2,
+        unsorted_out_total=Decimal("10.0000"),
+        pending_count=1,
+        pending_total=Decimal("-84.2000"),
+        other_currency=1,
+    )
+
+
+async def test_sorted_counts_by_month_and_rule_usage(
+    household: Household, db: AsyncSession
+) -> None:
+    a = await bank_account(household, db)
+    rule = CategorisationRule(household_id=household.id, pattern="x", action="exclude")
+    db.add(rule)
+    await db.flush()
+    by_rule = dict(classification="excluded", triage_source="rule", rule_id=rule.id)
+    await add_tx(db, a, "-1.00", date(2026, 1, 5), **by_rule)
+    await add_tx(db, a, "-1.00", date(2026, 3, 9), **by_rule)
+    await add_tx(db, a, "-1.00", date(2026, 3, 9))
+    assert await tx.sorted_counts_by_month(db, household.id, 2026) == {1: 1, 3: 1}
+    assert await tx.rule_usage(db, household.id, date(2026, 1, 1)) == {
+        rule.id: (2, date(2026, 3, 9))
+    }
+    assert await tx.rule_usage(db, household.id, date(2026, 2, 1)) == {
+        rule.id: (1, date(2026, 3, 9))
+    }

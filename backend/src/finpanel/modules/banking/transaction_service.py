@@ -14,7 +14,20 @@ from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any, Literal
 
-from sqlalchemy import ColumnElement, Select, and_, false, func, or_, select, tuple_, update
+from sqlalchemy import (
+    ColumnElement,
+    Date,
+    Select,
+    and_,
+    cast,
+    extract,
+    false,
+    func,
+    or_,
+    select,
+    tuple_,
+    update,
+)
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finpanel.core.errors import Conflict, NotFound
@@ -500,3 +513,118 @@ async def detach_rule(session: AsyncSession, household_id: uuid.UUID, rule_id: u
         .execution_options(synchronize_session=False)
     )
     await session.flush()
+
+
+@dataclass(frozen=True)
+class CategoryTotal:
+    month: date
+    category_id: uuid.UUID
+    total: Decimal
+
+
+@dataclass(frozen=True)
+class MonthStats:
+    booked: int
+    sorted: int
+    unsorted: int
+    unsorted_out_total: Decimal
+    pending_count: int
+    pending_total: Decimal
+    other_currency: int
+
+
+def _in_range(household_id: uuid.UUID, date_from: date, date_to: date) -> list[ColumnElement[bool]]:
+    return [
+        T.household_id == household_id,
+        T.effective_date >= date_from,
+        T.effective_date <= date_to,
+    ]
+
+
+async def category_totals(
+    session: AsyncSession, household_id: uuid.UUID, date_from: date, date_to: date, currency: str
+) -> list[CategoryTotal]:
+    month = cast(func.date_trunc("month", T.effective_date), Date).label("month")
+    stmt = (
+        select(month, T.category_id, func.sum(T.amount))
+        .where(
+            *_in_range(household_id, date_from, date_to),
+            T.status == "booked",
+            T.classification == "categorised",
+            T.currency == currency,
+        )
+        .group_by(month, T.category_id)
+        .order_by(month, T.category_id)
+    )
+    return [
+        CategoryTotal(m, cid, Decimal(total))
+        for m, cid, total in (await session.execute(stmt)).all()
+        if cid is not None
+    ]
+
+
+async def month_stats(
+    session: AsyncSession, household_id: uuid.UUID, date_from: date, date_to: date, currency: str
+) -> MonthStats:
+    booked = T.status == "booked"
+    zero = Decimal("0")
+    row = (
+        await session.execute(
+            select(
+                func.count().filter(booked),
+                func.count().filter(and_(booked, T.classification.is_not(None))),
+                func.count().filter(_UNSORTED),
+                func.coalesce(
+                    func.sum(T.amount).filter(
+                        and_(_UNSORTED, T.amount < 0, T.currency == currency)
+                    ),
+                    zero,
+                ),
+                func.count().filter(T.status == "pending"),
+                func.coalesce(
+                    func.sum(T.amount).filter(and_(T.status == "pending", T.currency == currency)),
+                    zero,
+                ),
+                func.count().filter(
+                    and_(booked, T.classification == "categorised", T.currency != currency)
+                ),
+            ).where(*_in_range(household_id, date_from, date_to))
+        )
+    ).one()
+    return MonthStats(
+        booked=int(row[0]),
+        sorted=int(row[1]),
+        unsorted=int(row[2]),
+        # Negating a zero sum would serialise as "-0".
+        unsorted_out_total=-Decimal(row[3]) if row[3] else Decimal("0"),
+        pending_count=int(row[4]),
+        pending_total=Decimal(row[5]),
+        other_currency=int(row[6]),
+    )
+
+
+async def sorted_counts_by_month(
+    session: AsyncSession, household_id: uuid.UUID, year: int
+) -> dict[int, int]:
+    month = extract("month", T.effective_date).label("m")
+    stmt = (
+        select(month, func.count())
+        .where(
+            *_in_range(household_id, date(year, 1, 1), date(year, 12, 31)),
+            T.status == "booked",
+            T.classification.is_not(None),
+        )
+        .group_by(month)
+    )
+    return {int(m): int(n) for m, n in (await session.execute(stmt)).all()}
+
+
+async def rule_usage(
+    session: AsyncSession, household_id: uuid.UUID, since: date
+) -> dict[uuid.UUID, tuple[int, date]]:
+    stmt = (
+        select(T.rule_id, func.count(), func.max(T.effective_date))
+        .where(T.household_id == household_id, T.rule_id.is_not(None), T.effective_date >= since)
+        .group_by(T.rule_id)
+    )
+    return {rid: (int(n), last) for rid, n, last in (await session.execute(stmt)).all() if rid}
