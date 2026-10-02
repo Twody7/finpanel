@@ -571,6 +571,15 @@
       "previous": "Previous month",
       "next": "Next month",
       "label": "Month"
+    },
+    "picker": {
+      "choose": "Choose…",
+      "label": "Category for {{description}}, {{amount}}, {{date}}",
+      "filter": "Filter: {{query}}",
+      "noMatch": "No category matches",
+      "transfer": "Internal transfer",
+      "exclude": "Exclude",
+      "possibleTransfer": "Possible transfer: {{account}} {{amount}}"
     }
   }
 }
