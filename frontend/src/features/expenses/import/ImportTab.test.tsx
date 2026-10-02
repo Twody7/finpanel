@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
-import { server } from "@/test/server";
+import { problem, server } from "@/test/server";
 import { renderExpenses } from "../testing";
 
 const preview = {
@@ -179,4 +179,89 @@ test("undo asks first", async () => {
     }),
   );
   await waitFor(() => expect(undone).toBe(true));
+});
+
+test("a failed undo says so and keeps the import listed", async () => {
+  server.use(
+    http.get("/api/v1/expenses/imports", () =>
+      HttpResponse.json([
+        {
+          id: "i1",
+          file_name: "2026.xlsx",
+          year: 2026,
+          created_at: "2026-10-02T10:00:00Z",
+          months: [1, 2],
+          net: "-210.0000",
+        },
+      ]),
+    ),
+    http.delete("/api/v1/expenses/imports/i1", () =>
+      problem(500, "internal", "Could not undo this import"),
+    ),
+  );
+  const { user } = renderExpenses("/expenses/import?month=2026-09");
+  await user.click(
+    await screen.findByRole("button", { name: "Undo 2026.xlsx" }),
+  );
+  await user.click(
+    within(await screen.findByRole("dialog")).getByRole("button", {
+      name: "Undo import",
+    }),
+  );
+  expect(
+    await screen.findByText("Could not undo this import"),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByRole("button", { name: "Undo 2026.xlsx" }),
+  ).toBeInTheDocument();
+});
+
+test("a month override can be changed and cleared", async () => {
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 9, 2) });
+  const NodeFile = await useNodeMultipart();
+  const odd = {
+    ...preview,
+    sheets: [
+      {
+        ...preview.sheets[0],
+        headers: [
+          { index: 1, text: "Jan", month: 1 },
+          { index: 2, text: "??", month: null },
+        ],
+        lines: [
+          {
+            ...preview.sheets[0]!.lines[0],
+            values: { "1": "100.00", "2": "5.00" },
+          },
+        ],
+      },
+    ],
+  };
+  server.use(
+    http.post("/api/v1/expenses/import/preview", () => HttpResponse.json(odd)),
+  );
+  const { user } = renderExpenses("/expenses/import?month=2026-09");
+  await user.click(await screen.findByRole("button", { name: "New import" }));
+  await user.upload(
+    screen.getByLabelText("Spreadsheet (.xlsx or .csv)"),
+    new NodeFile(["x"], "2026.csv", { type: "text/csv" }),
+  );
+  await user.click(await screen.findByRole("button", { name: "Next" }));
+  const pick = () =>
+    screen.getByRole("combobox", { name: "Not a month — assign one" });
+  await user.selectOptions(pick(), "3");
+  expect(pick()).toHaveValue("3");
+  await user.selectOptions(pick(), "4");
+  expect(pick()).toHaveValue("4");
+  await user.click(screen.getByRole("button", { name: "Next" }));
+  await user.click(screen.getByRole("button", { name: "Next" }));
+  expect(screen.getByRole("checkbox", { name: /April/ })).toBeChecked();
+  expect(screen.getByRole("checkbox", { name: /March/ })).not.toBeChecked();
+  await user.click(screen.getByRole("button", { name: "Back" }));
+  await user.click(screen.getByRole("button", { name: "Back" }));
+  await user.selectOptions(pick(), "");
+  expect(pick()).toHaveValue("");
+  await user.click(screen.getByRole("button", { name: "Next" }));
+  await user.click(screen.getByRole("button", { name: "Next" }));
+  expect(screen.getByRole("checkbox", { name: /April/ })).not.toBeChecked();
 });

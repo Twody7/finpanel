@@ -134,12 +134,15 @@ export function GridStep({
                       <th key={h.index} className="px-3 py-2 font-medium">
                         <div className="flex flex-col gap-1">
                           <span>{h.text}</span>
-                          {monthFor(s, choice, h.index) === null && (
+                          {(monthFor(s, choice, h.index) === null ||
+                            h.index in choice.monthOverrides) && (
                             <Select
                               hideLabel
                               label={t("expenses.import.ignoredHeader")}
                               className="max-w-xs"
-                              value=""
+                              value={String(
+                                choice.monthOverrides[h.index] ?? "",
+                              )}
                               onChange={(e) =>
                                 onMonthOverride(
                                   s.name,

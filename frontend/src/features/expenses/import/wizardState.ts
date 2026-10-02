@@ -71,6 +71,16 @@ export function conflicts(p: ImportPreview, c: Choices) {
     .map(([categoryId, sheets]) => ({ categoryId, sheets }));
 }
 
+/** Conflicts still waiting for a choice: none made, or one naming a sheet that no longer clashes. */
+export const pendingConflicts = (
+  p: ImportPreview,
+  c: Choices,
+  conflictChoice: Record<string, string>,
+) =>
+  conflicts(p, c).filter(
+    (x) => !x.sheets.includes(conflictChoice[x.categoryId] ?? ""),
+  );
+
 function mappedLines(
   p: ImportPreview,
   c: Choices,

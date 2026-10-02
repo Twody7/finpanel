@@ -3,6 +3,8 @@ import { useTranslation } from "react-i18next";
 import { useLocale } from "@/features/household/useLocale";
 import { useHousehold } from "@/features/household/useHousehold";
 import { displayLocale, formatMoney } from "@/shared/format";
+import { errorMessage } from "@/shared/api/errorMessage";
+import { useToast } from "@/shared/ui/Toast";
 import { Button } from "@/shared/ui/Button";
 import { ConfirmDialog } from "@/shared/ui/ConfirmDialog";
 import { Table } from "@/shared/ui/Table";
@@ -16,6 +18,7 @@ export function ImportsList() {
   const currency = useHousehold().data?.base_currency ?? "EUR";
   const imports = useImports();
   const { undo } = useImportMutations();
+  const toast = useToast();
   const [target, setTarget] = useState<ImportOut | null>(null);
 
   const shortMonth = (m: number) =>
@@ -79,7 +82,12 @@ export function ImportsList() {
         loading={undo.isPending}
         onCancel={() => setTarget(null)}
         onConfirm={() =>
-          target && undo.mutate(target.id, { onSettled: () => setTarget(null) })
+          target &&
+          undo.mutate(target.id, {
+            onError: (e) =>
+              toast.push({ kind: "error", message: errorMessage(e, t) }),
+            onSettled: () => setTarget(null),
+          })
         }
       />
     </>

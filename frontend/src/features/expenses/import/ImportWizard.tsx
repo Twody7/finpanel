@@ -11,7 +11,7 @@ import { MonthsStep } from "./MonthsStep";
 import { UploadStep } from "./UploadStep";
 import { useImportMutations } from "./useImportMutations";
 import {
-  conflicts,
+  pendingConflicts,
   includedSheets,
   initialChoices,
   monthTotals,
@@ -56,8 +56,8 @@ export function ImportWizard({ onClose }: { onClose: () => void }) {
   const months = Array.from({ length: 12 }, (_, i) => i + 1).filter(
     (m) => checked(m) && !isFuture(m),
   );
-  const pendingConflicts = preview
-    ? conflicts(preview, choices).filter((c) => !conflictChoice[c.categoryId])
+  const unresolved = preview
+    ? pendingConflicts(preview, choices, conflictChoice)
     : [];
 
   async function load(
@@ -113,7 +113,7 @@ export function ImportWizard({ onClose }: { onClose: () => void }) {
     (step === 0 &&
       (!preview || includedSheets(preview, choices).length === 0)) ||
     (step === 2 && !!preview && undecided(preview, choices).length > 0) ||
-    (step === 3 && (months.length === 0 || pendingConflicts.length > 0));
+    (step === 3 && (months.length === 0 || unresolved.length > 0));
 
   async function onNext() {
     if (step < 3) {

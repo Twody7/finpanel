@@ -4,6 +4,7 @@ import {
   initialChoices,
   monthFor,
   monthTotals,
+  pendingConflicts,
   toImportIn,
   undecided,
   type SheetChoice,
@@ -147,4 +148,36 @@ test("an excluded sheet contributes nothing", () => {
   const c = choicesFor(preview);
   c.Electricity.include = false;
   expect(undecided(preview, c).every((u) => u.sheet === "Resumo")).toBe(true);
+});
+
+test("a stale conflict choice no longer resolves the conflict", () => {
+  const c = choicesFor(preview);
+  c.Resumo.mapping.Electricity = "c-elec";
+  c.Electricity.mapping = { Cost: "c-elec", kWh: "skip" };
+  const stale = { "c-elec": "Electricity" };
+  expect(pendingConflicts(preview, c, stale)).toEqual([]);
+  c.Electricity.include = false;
+  // Only one sheet maps it now: no conflict, and the choice must not drop the Resumo line.
+  expect(conflicts(preview, c)).toEqual([]);
+  expect(
+    toImportIn(preview, c, {
+      fileName: "f",
+      year: 2026,
+      months: [1],
+      conflictChoice: stale,
+    }).lines.map((l) => l.label),
+  ).toEqual(["Food", "Electricity"]);
+  c.Electricity.include = true;
+  const gone = { "c-elec": "Gone" };
+  expect(pendingConflicts(preview, c, gone)).toEqual([
+    { categoryId: "c-elec", sheets: ["Resumo", "Electricity"] },
+  ]);
+  expect(
+    toImportIn(preview, c, {
+      fileName: "f",
+      year: 2026,
+      months: [1],
+      conflictChoice: gone,
+    }).lines.map((l) => l.label),
+  ).toEqual(["Food"]);
 });
