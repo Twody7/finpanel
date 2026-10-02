@@ -1,0 +1,92 @@
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { api, unwrap } from "@/shared/api/client";
+import type { components } from "@/shared/api/schema";
+import type { ExpensesView } from "./search";
+
+type S = components["schemas"];
+export type Txn = S["TransactionOut"];
+export type TxnPage = S["TransactionPageOut"];
+export type Counts = S["CountsOut"];
+export type Snapshot = S["TriageSnapshot"];
+export type Outcome = S["TriageIn"]["outcome"];
+export type TriageOut = S["TriageOut"];
+export type Rule = S["RuleOut"];
+export type RuleIn = S["RuleIn"];
+export type RulePatch = S["RulePatch"];
+export type RuleSaved = S["RuleSavedOut"];
+export type RulePreview = S["RulePreviewOut"];
+export type RulePreviewIn = S["RulePreviewIn"];
+export type Summary = S["MonthSummaryOut"];
+export type Year = S["YearOut"];
+
+export type TxnParams = {
+  month: string;
+  view: ExpensesView;
+  categoryId?: string;
+  accountId?: string;
+  ruleId?: string;
+  q?: string;
+  cursor?: string;
+};
+
+export const expensesKeys = {
+  all: ["expenses"] as const,
+  txns: (p: TxnParams) => ["expenses", "txns", p] as const,
+  counts: (month?: string) => ["expenses", "counts", month ?? null] as const,
+  summary: (month: string) => ["expenses", "summary", month] as const,
+  year: (year: number) => ["expenses", "year", year] as const,
+  rules: ["expenses", "rules"] as const,
+};
+
+export const useCounts = (month?: string) =>
+  useQuery({
+    queryKey: expensesKeys.counts(month),
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/transactions/counts", { params: { query: { month } } }),
+      ),
+  });
+
+export const useTransactions = (p: TxnParams) =>
+  useQuery({
+    queryKey: expensesKeys.txns(p),
+    placeholderData: keepPreviousData,
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/transactions", {
+          params: {
+            query: {
+              month: p.month,
+              view: p.view,
+              category_id: p.categoryId,
+              account_id: p.accountId,
+              rule_id: p.ruleId,
+              q: p.q || undefined,
+              cursor: p.cursor,
+            },
+          },
+        }),
+      ),
+  });
+
+export const useSummary = (month: string) =>
+  useQuery({
+    queryKey: expensesKeys.summary(month),
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/expenses/summary", { params: { query: { month } } }),
+      ),
+  });
+
+export const useYear = (year: number) =>
+  useQuery({
+    queryKey: expensesKeys.year(year),
+    queryFn: async () =>
+      unwrap(await api.GET("/expenses/year", { params: { query: { year } } })),
+  });
+
+export const useRules = () =>
+  useQuery({
+    queryKey: expensesKeys.rules,
+    queryFn: async () => unwrap(await api.GET("/rules")),
+  });

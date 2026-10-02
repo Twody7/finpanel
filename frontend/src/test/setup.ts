@@ -26,3 +26,19 @@ if (typeof HTMLDialogElement.prototype.close !== "function") {
 if (typeof Element.prototype.scrollIntoView !== "function") {
   Element.prototype.scrollIntoView = function () {};
 }
+
+// jsdom has no matchMedia. Default to a wide desktop so layouts render their desktop form;
+// phone-layout tests replace window.matchMedia themselves.
+if (typeof window.matchMedia !== "function") {
+  window.matchMedia = (query: string) =>
+    ({
+      matches: /min-width/.test(query),
+      media: query,
+      onchange: null,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      addListener: () => {},
+      removeListener: () => {},
+      dispatchEvent: () => false,
+    }) as MediaQueryList;
+}

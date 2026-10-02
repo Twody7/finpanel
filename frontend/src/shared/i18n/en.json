@@ -546,5 +546,19 @@
     "continueOnly": "Continue",
     "skipStep": "Skip this step",
     "skipRest": "Skip the rest and review"
+  },
+  "expenses": {
+    "title": "Expenses",
+    "tabs": {
+      "transactions": "Transactions",
+      "overview": "Overview",
+      "rules": "Rules",
+      "import": "Import"
+    },
+    "month": {
+      "previous": "Previous month",
+      "next": "Next month",
+      "label": "Month"
+    }
   }
 }

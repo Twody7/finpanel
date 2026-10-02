@@ -69,6 +69,7 @@ export const formatMoney = (
   amount: string | number,
   currency: string,
   locale: string,
+  opts: { signDisplay?: "auto" | "always" | "exceptZero" } = {},
 ) =>
   new Intl.NumberFormat(locale, {
     style: "currency",
@@ -77,7 +78,7 @@ export const formatMoney = (
     // cleaner — callers that show more than one currency at once must label each amount
     // with its currency explicitly rather than lean on this disambiguated prefix.
     currencyDisplay: "narrowSymbol",
-    signDisplay: "auto",
+    signDisplay: opts.signDisplay ?? "auto",
   }).format(amount as never);
 
 const RELATIVE_UNITS: [Intl.RelativeTimeFormatUnit, number][] = [
