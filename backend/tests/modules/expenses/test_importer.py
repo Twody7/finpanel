@@ -1,0 +1,118 @@
+from __future__ import annotations
+
+import io
+import zipfile
+from datetime import datetime
+from decimal import Decimal
+
+import openpyxl
+import pytest
+
+from finpanel.modules.expenses import importer
+from finpanel.modules.expenses.importer import ImportFileError, parse_upload
+
+MONTHS = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"]
+
+
+def _xlsx(build: object) -> bytes:
+    wb = openpyxl.Workbook()
+    build(wb)  # type: ignore[operator]
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+def _summary_and_utility(wb: openpyxl.Workbook) -> None:
+    ws = wb.active
+    ws.title = "Resumo"
+    ws.append(["Categoria", *MONTHS])
+    ws.append(["Food", 412.5, 0.1 + 0.2, *[None] * 10])
+    ws.append(["Total", 1000, *[None] * 11])
+    ws.append(["Formula", "=1+1", *[None] * 11])
+    elec = wb.create_sheet("Electricity")
+    elec.append(["Month", "Cost", "kWh"])
+    elec.append([datetime(2026, 1, 1), 61.02, 210])
+    elec.append([datetime(2026, 2, 1), 58.4, 198])
+
+
+def test_parses_every_sheet_and_detects_orientation() -> None:
+    parsed = parse_upload("2026.xlsx", _xlsx(_summary_and_utility), decimal_separator=",")
+    assert parsed.kind == "xlsx" and [s.name for s in parsed.sheets] == ["Resumo", "Electricity"]
+    resumo, elec = parsed.sheets
+    assert resumo.orientation == "columns"
+    assert [h.month for h in resumo.headers] == list(range(1, 13))
+    food = resumo.lines[0]
+    assert food.label == "Food"
+    assert food.values == {1: Decimal("412.50"), 2: Decimal("0.30")}  # never a float
+    assert elec.orientation == "rows"
+    assert [ln.label for ln in elec.lines] == ["Cost", "kWh"]
+    assert elec.lines[0].values == {1: Decimal("61.02"), 2: Decimal("58.40")}
+
+
+def test_formulas_without_a_saved_value_are_reported_not_zeroed() -> None:
+    parsed = parse_upload("2026.xlsx", _xlsx(_summary_and_utility), decimal_separator=",")
+    formula = next(ln for ln in parsed.sheets[0].lines if ln.label == "Formula")
+    assert formula.formula_cells == ("B4",)
+    assert formula.values == {}
+
+
+def test_openpyxl_parses_xml_through_defusedxml() -> None:
+    from openpyxl.xml import DEFUSEDXML
+
+    assert DEFUSEDXML is True
+
+
+def test_orientation_can_be_overridden() -> None:
+    parsed = parse_upload(
+        "2026.xlsx",
+        _xlsx(_summary_and_utility),
+        decimal_separator=",",
+        orientations={"Electricity": "columns"},
+    )
+    assert parsed.sheets[1].orientation == "columns"
+
+
+def test_portuguese_excel_csv_in_cp1252() -> None:
+    text = "Categoria;Jan;Fev\nAlimentação;1.234,56 €;(12,00)\nÁgua;-;7\n"
+    parsed = parse_upload("2026.csv", text.encode("cp1252"), decimal_separator=",")
+    (sheet,) = parsed.sheets
+    assert parsed.delimiter == ";"
+    assert sheet.lines[0].label == "Alimentação"
+    assert sheet.lines[0].values == {1: Decimal("1234.56"), 2: Decimal("-12.00")}
+    assert sheet.lines[1].values == {2: Decimal("7.00")}
+
+
+def test_unreadable_numbers_are_reported() -> None:
+    parsed = parse_upload("a.csv", b"x,Jan,Feb\nFood,12.3.4,abc\n", decimal_separator=".")
+    assert parsed.sheets[0].lines[0].unreadable_cells == ("B2", "C2")
+
+
+def test_a_sheet_without_months_warns() -> None:
+    parsed = parse_upload("a.csv", b"a,b\nc,1\n", decimal_separator=".")
+    assert parsed.sheets[0].warnings == ["No months were recognised in this sheet"]
+
+
+def test_rejects_oversized_files() -> None:
+    with pytest.raises(ImportFileError, match="1 MB"):
+        parse_upload("a.csv", b"x" * (importer.MAX_FILE_BYTES + 1), decimal_separator=".")
+
+
+def test_rejects_zip_bombs_before_parsing() -> None:
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("xl/bomb.xml", b"a" * (importer.MAX_UNCOMPRESSED + 1))
+    with pytest.raises(ImportFileError, match="20 MB"):
+        parse_upload("bomb.xlsx", buf.getvalue(), decimal_separator=".")
+
+
+def test_rejects_too_many_rows() -> None:
+    rows = "\n".join(f"Cat {i},1" for i in range(importer.MAX_ROWS + 1))
+    with pytest.raises(ImportFileError, match="60 rows"):
+        parse_upload("a.csv", f"x,Jan\n{rows}\n".encode(), decimal_separator=".")
+
+
+def test_rejects_garbage_and_unknown_types() -> None:
+    with pytest.raises(ImportFileError, match="Couldn't read"):
+        parse_upload("a.xlsx", b"not a zip", decimal_separator=".")
+    with pytest.raises(ImportFileError, match=r"\.xlsx or \.csv"):
+        parse_upload("a.pdf", b"%PDF", decimal_separator=".")
