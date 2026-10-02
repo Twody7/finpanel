@@ -20,6 +20,15 @@
   --on-accent: 255 255 255;
   --on-positive: 24 24 27;
   --on-negative: 255 255 255;
+  /* Chart palette: the dataviz skill's categorical slots 1-6 (light steps), then its muted
+     neutral for "other" and the uncategorised hatch. Marks only: text never wears these. */
+  --chart-1: 42 120 214;
+  --chart-2: 235 104 52;
+  --chart-3: 27 175 122;
+  --chart-4: 237 161 0;
+  --chart-5: 232 123 164;
+  --chart-6: 0 131 0;
+  --chart-other: 137 135 129;
 }
 :root[data-theme="dark"] {
   --surface: 24 24 27;
@@ -33,6 +42,13 @@
   --on-accent: 24 24 27;
   --on-positive: 24 24 27;
   --on-negative: 24 24 27;
+  --chart-1: 57 135 229;
+  --chart-2: 217 89 38;
+  --chart-3: 25 158 112;
+  --chart-4: 201 133 0;
+  --chart-5: 213 81 129;
+  --chart-6: 0 131 0;
+  --chart-other: 137 135 129;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
@@ -47,6 +63,13 @@
     --on-accent: 24 24 27;
     --on-positive: 24 24 27;
     --on-negative: 24 24 27;
+    --chart-1: 57 135 229;
+    --chart-2: 217 89 38;
+    --chart-3: 25 158 112;
+    --chart-4: 201 133 0;
+    --chart-5: 213 81 129;
+    --chart-6: 0 131 0;
+    --chart-other: 137 135 129;
   }
 }
 body {

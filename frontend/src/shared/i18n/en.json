@@ -615,6 +615,26 @@
       "pending": "Pending",
       "sortOnceBooked": "Sort once booked",
       "archived": "{{name}} (archived)"
+    },
+    "overview": {
+      "month": "{{month}}",
+      "uncategorised": "Uncategorised ({{count}})",
+      "refunds": "{{amount}} (refunds)",
+      "income": "Income",
+      "comparison": "Compared with {{month}}",
+      "noComparison": "No data for the same month last year.",
+      "year": "{{year}} by month",
+      "yearTable": "{{year}} by category",
+      "other": "Other",
+      "soFar": "so far",
+      "imported": "Imported",
+      "total": "Total",
+      "spent": "Spent",
+      "net": "Net",
+      "thisMonth": "This month",
+      "lastYear": "Same month last year",
+      "difference": "Difference",
+      "category": "Category"
     }
   }
 }

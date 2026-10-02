@@ -5,6 +5,7 @@ import { useDocumentTitle } from "@/app/useDocumentTitle";
 import { Tabs, tabId, tabPanelId } from "@/shared/ui/Tabs";
 import { useCounts } from "./api";
 import { MonthSwitcher } from "./MonthSwitcher";
+import { OverviewTab } from "./overview/OverviewTab";
 import { currentMonth, maxMonth } from "./month";
 import { TransactionsTab } from "./transactions/TransactionsTab";
 import {
@@ -87,7 +88,8 @@ export function ExpensesPage() {
 }
 
 function ExpensesTabBody({ tab, month }: { tab: ExpensesTab; month: string }) {
-  // The other tabs land in their own tasks; until then they render nothing.
+  // The remaining tabs land in their own tasks; until then they render nothing.
   if (tab === "transactions") return <TransactionsTab month={month} />;
+  if (tab === "overview") return <OverviewTab month={month} />;
   return null;
 }
