@@ -89,6 +89,10 @@ def test_the_worker_entrypoint_registers_every_mapped_table() -> None:
         "bank_connection",
         "bank_authorization",
         "bank_transaction",
+        "categorisation_rule",
+        "categorisation_rule_option",
+        "expense_import",
+        "imported_month_total",
     }
     missing = expected - tables
     assert not missing, (
