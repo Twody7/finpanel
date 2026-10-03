@@ -1408,6 +1408,8 @@ export interface components {
       text: string;
       /** Month */
       month: number | null;
+      /** Year */
+      year?: number | null;
     };
     /** ImportIn */
     ImportIn: {

@@ -231,3 +231,15 @@ async def test_import_rejects_summed_totals_too_large_to_store(
     r = await logged_in.post("/api/v1/expenses/import", headers=h, json=body)
     assert r.status_code == 422
     assert r.json()["detail"] == "An imported total is too large"
+
+
+async def test_import_rejects_the_same_sheet_and_label_twice(
+    app: FastAPI, household: Household, logged_in: httpx.AsyncClient
+) -> None:
+    async with committed(app) as s:
+        food = await category(s, household, "Food")
+    h = await csrf(logged_in)
+    line = {"sheet": "A", "label": "Food", "category_id": str(food), "values": {"1": "1"}}
+    body = {"file_name": "x.xlsx", "year": 2025, "months": [1], "lines": [line, line]}
+    r = await logged_in.post("/api/v1/expenses/import", headers=h, json=body)
+    assert r.status_code == 422 and "twice" in r.json()["detail"]

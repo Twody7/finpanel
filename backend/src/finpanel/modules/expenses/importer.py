@@ -22,7 +22,7 @@ from typing import Literal
 import openpyxl
 from openpyxl.utils import get_column_letter
 
-from finpanel.modules.expenses.months import month_of
+from finpanel.modules.expenses.months import month_of, month_year_of
 
 MAX_FILE_BYTES = 1_048_576
 MAX_UNCOMPRESSED = 20 * 1_048_576
@@ -36,6 +36,10 @@ _SCAN_COLS = 100
 _CENT = Decimal("0.01")
 UNREADABLE = "Couldn't read this file — save it as .xlsx or .csv and try again"
 
+_MONTH_NAMES = (
+    "January", "February", "March", "April", "May", "June",
+    "July", "August", "September", "October", "November", "December",
+)  # fmt: skip
 Cell = str | Decimal | date | None
 Orientation = Literal["columns", "rows"]
 
@@ -56,6 +60,7 @@ class Header:
     index: int
     text: str
     month: int | None
+    year: int | None = None
 
 
 @dataclass(frozen=True)
@@ -280,11 +285,25 @@ def _shape(grid: _Grid, decimal_separator: str, override: str | None) -> ParsedS
 
     width = len(cells[0]) if orientation == "columns" else len(cells)
     height = len(cells) if orientation == "columns" else len(cells[0])
-    headers = []
+    headers: list[Header] = []
+    warnings: list[str] = []
+    taken: set[tuple[int, int | None]] = set()
     for i in range(1, width):
         cell, _ = at(0, i)
-        month = None if isinstance(cell, _Formula) else month_of(cell)
-        headers.append(Header(i, _text(cell), month))
+        found = None if isinstance(cell, _Formula) else month_year_of(cell)
+        month, year = found if found else (None, None)
+        if month is not None and (month, year) in taken:
+            # The same month twice (same year, or neither carrying one) is never summed: the
+            # first column keeps it and the second is left for the user to place by hand.
+            warnings.append(
+                f"Two columns are both {_MONTH_NAMES[month - 1]}"
+                f"{f' {year}' if year else ''}; the second is ignored — "
+                "assign it by hand if needed."
+            )
+            month = None
+        elif month is not None:
+            taken.add((month, year))
+        headers.append(Header(i, _text(cell), month, year if month is not None else None))
     lines = []
     for r in range(1, height):
         label_cell, _ = at(r, 0)
@@ -307,5 +326,6 @@ def _shape(grid: _Grid, decimal_separator: str, override: str | None) -> ParsedS
         if not (label or values or formula or unreadable):
             continue
         lines.append(Line(label or f"Row {r + 1}", values, tuple(formula), tuple(unreadable)))
-    warnings = [] if any(h.month for h in headers) else ["No months were recognised in this sheet"]
+    if not any(h.month for h in headers):
+        warnings.append("No months were recognised in this sheet")
     return ParsedSheet(grid.name, orientation, headers, lines, warnings)

@@ -161,3 +161,53 @@ def test_ambiguous_thousands_separators_are_unreadable(text: str, separator: str
     parsed = parse_upload("a.csv", f"x;Jan\nFood;{text}\n".encode(), decimal_separator=separator)
     line = parsed.sheets[0].lines[0]
     assert line.values == {} and line.unreadable_cells == ("B2",)
+
+
+def _two_years(wb: openpyxl.Workbook) -> None:
+    ws = wb.active
+    ws.title = "Two years"
+    ws.append(["Categoria", "Jan 2025", "Feb 2025", "Jan 2026", "Feb 2026"])
+    ws.append(["Food", 10, 20, 30, 40])
+
+
+def test_headers_keep_their_year_and_the_same_month_of_another_year_is_not_dropped() -> None:
+    sheet = parse_upload("y.xlsx", _xlsx(_two_years), decimal_separator=",").sheets[0]
+    assert [(h.month, h.year) for h in sheet.headers] == [
+        (1, 2025),
+        (2, 2025),
+        (1, 2026),
+        (2, 2026),
+    ]
+    assert sheet.warnings == []
+
+
+def test_date_cells_carry_their_year() -> None:
+    def build(wb: openpyxl.Workbook) -> None:
+        ws = wb.active
+        ws.append(["Categoria", datetime(2025, 1, 1), datetime(2026, 1, 1)])
+        ws.append(["Food", 1, 2])
+
+    sheet = parse_upload("d.xlsx", _xlsx(build), decimal_separator=",").sheets[0]
+    assert [(h.month, h.year) for h in sheet.headers] == [(1, 2025), (1, 2026)]
+
+
+def test_a_second_header_for_the_same_month_is_left_unplaced_with_a_warning() -> None:
+    def build(wb: openpyxl.Workbook) -> None:
+        ws = wb.active
+        ws.append(["Categoria", "Jan", "Feb", "Jan"])
+        ws.append(["Food", 1, 2, 3])
+
+    sheet = parse_upload("dup.xlsx", _xlsx(build), decimal_separator=",").sheets[0]
+    assert [h.month for h in sheet.headers] == [1, 2, None]
+    assert any("both January" in w for w in sheet.warnings)
+
+
+def test_a_repeated_month_and_year_is_left_unplaced_with_a_warning() -> None:
+    def build(wb: openpyxl.Workbook) -> None:
+        ws = wb.active
+        ws.append(["Categoria", "Jan 2025", "January 2025"])
+        ws.append(["Food", 1, 3])
+
+    sheet = parse_upload("dup.xlsx", _xlsx(build), decimal_separator=",").sheets[0]
+    assert [h.month for h in sheet.headers] == [1, None]
+    assert any("both January 2025" in w for w in sheet.warnings)

@@ -255,6 +255,7 @@ class ImportHeaderOut(BaseModel):
     index: int
     text: str
     month: int | None
+    year: int | None = None
 
 
 class ImportLineOut(BaseModel):

@@ -81,7 +81,7 @@ async def preview(
                 name=sheet.name,
                 orientation=sheet.orientation,
                 headers=[
-                    ImportHeaderOut(index=h.index, text=h.text, month=h.month)
+                    ImportHeaderOut(index=h.index, text=h.text, month=h.month, year=h.year)
                     for h in sheet.headers
                 ],
                 lines=lines,
@@ -108,7 +108,13 @@ async def commit(
         raise Unprocessable("Future months cannot be imported")
     known = {c.id: c for c in await categories.list_categories(session, include_archived=True)}
     sheets_per_category: dict[uuid.UUID, set[str]] = defaultdict(set)
+    seen_lines: set[tuple[str, str]] = set()
     for line in body.lines:
+        # `values` is keyed by month, so one line cannot carry a month twice; the same
+        # (sheet, label) twice could, and would be summed below.
+        if (line.sheet, line.label) in seen_lines:
+            raise Unprocessable(f"'{line.label}' appears twice in '{line.sheet}'")
+        seen_lines.add((line.sheet, line.label))
         cat = known.get(line.category_id)
         if cat is None:
             raise NotFound("Category not found")

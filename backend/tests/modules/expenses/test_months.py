@@ -2,7 +2,7 @@ from datetime import date, datetime
 
 import pytest
 
-from finpanel.modules.expenses.months import month_of
+from finpanel.modules.expenses.months import month_of, month_year_of
 
 
 @pytest.mark.parametrize(
@@ -33,3 +33,19 @@ def test_recognised_month_headers(value: object, month: int) -> None:
 @pytest.mark.parametrize("value", [None, "", "Total", "Food", "2026-13", 7, "13/2026"])
 def test_not_months(value: object) -> None:
     assert month_of(value) is None
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        (datetime(2025, 1, 31), (1, 2025)),
+        ("2025-03", (3, 2025)),
+        ("04/2026", (4, 2026)),
+        ("Jan 2025", (1, 2025)),
+        ("January 2026", (1, 2026)),
+        ("jan-26", (1, 2026)),
+        ("Jun", (6, None)),
+    ],
+)
+def test_headers_report_their_year(value: object, expected: tuple[int, int | None]) -> None:
+    assert month_year_of(value) == expected
