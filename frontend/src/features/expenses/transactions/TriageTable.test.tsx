@@ -30,6 +30,10 @@ const rows = [
   }),
 ];
 
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 beforeEach(() => {
   server.use(
     http.get("/api/v1/transactions", () =>
@@ -302,6 +306,7 @@ test("Delete clears the active row's sorting", async () => {
 });
 
 test("] and [ step the month in the URL", async () => {
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 9, 2) });
   const { router, user } = renderExpenses("/expenses?month=2026-09&view=all");
   (
     await screen.findByRole("combobox", { name: /Category for Corner Grocer/ })
@@ -735,9 +740,61 @@ describe("sorting the last row on the default landing", () => {
       await screen.findByRole("combobox", { name: /Category for Corner Grocer/ }),
     ).toBeInTheDocument();
   });
+
+  test("after the undo from the sorted card the restored row has focus, and Cmd+Z keeps going", async () => {
+    const done = new Set<string>();
+    const restored: { previous: { id: string }[] }[] = [];
+    server.use(
+      http.get("/api/v1/transactions", () =>
+        HttpResponse.json(page([rows[0]!, rows[1]!], { total: 2 })),
+      ),
+      http.get("/api/v1/transactions/counts", () =>
+        HttpResponse.json(
+          counts({
+            triage: 2 - done.size,
+            all: 2,
+            latest_unsorted_month: "2026-09",
+          }),
+        ),
+      ),
+      http.put("/api/v1/transactions/:id/triage", ({ params }) => {
+        done.add(String(params.id));
+        return HttpResponse.json(undoOf(String(params.id)));
+      }),
+      http.post("/api/v1/transactions/triage/restore", async ({ request }) => {
+        const body = (await request.json()) as (typeof restored)[number];
+        restored.push(body);
+        body.previous.forEach((p) => done.delete(p.id));
+        return HttpResponse.json({});
+      }),
+    );
+    const { user } = renderExpenses("/expenses?month=2026-09&view=triage");
+    (
+      await screen.findByRole("combobox", { name: /Category for Corner Grocer/ })
+    ).focus();
+    await user.keyboard("fo{Enter}");
+    await waitFor(() =>
+      expect(
+        screen.getByRole("combobox", { name: /Category for Farmácia Silva/ }),
+      ).toHaveFocus(),
+    );
+    await user.keyboard("fo{Enter}");
+    await screen.findByText(/September is sorted/);
+    await user.keyboard("{Meta>}z{/Meta}");
+    await waitFor(() =>
+      expect(
+        screen.getByRole("combobox", { name: /Category for Farmácia Silva/ }),
+      ).toHaveFocus(),
+    );
+    expect(restored.map((r) => r.previous[0]!.id)).toEqual(["t2"]);
+    await user.keyboard("{Meta>}z{/Meta}");
+    await waitFor(() => expect(restored).toHaveLength(2));
+    expect(restored[1]!.previous[0]!.id).toBe("t1");
+  });
 });
 
 test("] stops at the latest month the switcher allows", async () => {
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 9, 2) });
   const { router, user } = renderExpenses("/expenses?month=2026-09&view=all");
   (
     await screen.findByRole("combobox", { name: /Category for Corner Grocer/ })
@@ -746,7 +803,7 @@ test("] stops at the latest month the switcher allows", async () => {
   await user.keyboard("]]]]");
   await waitFor(() => expect(max).toBeDisabled());
   const month = (router.state.location.search as { month: string }).month;
-  expect(month <= new Date().toISOString().slice(0, 7)).toBe(true);
+  expect(month).toBe("2026-10");
 });
 
 test("a toast's Undo restores its own entry, not the newest", async () => {

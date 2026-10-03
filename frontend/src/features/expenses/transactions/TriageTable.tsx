@@ -440,6 +440,16 @@ export function TriageTable({
     if (allSorted && (here === document.body || here === null))
       sortedRef.current?.focus();
   }, [allSorted]);
+  // The card gave way to the table again (an undo): focus fell to the body, so put it back on
+  // the restored row, or the first one, or the keys would do nothing until a click.
+  useEffect(() => {
+    if (allSorted) return;
+    const here = document.activeElement;
+    if (here === document.body || here === null)
+      (focusRefs.current[grid.row] ?? focusRefs.current[0])?.focus();
+    // Only when the card leaves; row moves are followed by the effect above.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [allSorted]);
   const sortedCard = allSorted && (
     <div
       ref={sortedRef}
