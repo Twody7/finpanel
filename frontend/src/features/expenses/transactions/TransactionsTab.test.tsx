@@ -257,3 +257,16 @@ describe("on a phone", () => {
     await waitFor(() => expect(calls).toBeGreaterThanOrEqual(2));
   });
 });
+
+test("a failed counts request shows an error instead of a blank body", async () => {
+  server.use(
+    http.get("/api/v1/transactions/counts", () =>
+      HttpResponse.json(
+        { title: "Boom", detail: "Counts unavailable" },
+        { status: 500 },
+      ),
+    ),
+  );
+  renderExpenses("/expenses?month=2026-09");
+  expect(await screen.findByRole("alert")).toBeInTheDocument();
+});

@@ -1,15 +1,16 @@
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { useAccounts } from "@/features/accounts/useAccounts";
 import { useCategories } from "@/features/categories/useCategories";
 import { useLocale } from "@/features/household/useLocale";
+import { errorMessage } from "@/shared/api/errorMessage";
 import { displayLocale, formatRelative } from "@/shared/format";
 import { Delayed } from "@/shared/ui/Delayed";
 import { EmptyState } from "@/shared/ui/EmptyState";
 import { TableSkeleton } from "@/shared/ui/TableSkeleton";
 import { useCounts, useSummary } from "../api";
-import { addMonths, monthName } from "../month";
+import { addMonths, currentMonth, maxMonth, monthName } from "../month";
 import type { ExpensesSearch, ExpensesView } from "../search";
 import { SummaryCard } from "./SummaryCard";
 import { TriageTable } from "./TriageTable";
@@ -29,8 +30,30 @@ export function TransactionsTab({ month }: { month: string }) {
   const navigate = useNavigate();
   const search = useSearch({ strict: false }) as ExpensesSearch;
   // Land on what needs doing: the To sort view while anything is left, else everything.
-  const view: ExpensesView =
-    search.view ?? ((counts.data?.triage ?? 0) > 0 ? "triage" : "all");
+  // Decided once, when the counts arrive, and written to the URL: sorting the last row must
+  // not flip the view out from under the person.
+  const landing: ExpensesView | undefined = counts.data
+    ? counts.data.triage > 0
+      ? "triage"
+      : "all"
+    : undefined;
+  useEffect(() => {
+    if (!search.view && landing) {
+      void navigate({
+        to: ".",
+        search: (prev: ExpensesSearch) => ({ ...prev, view: landing }),
+        replace: true,
+      });
+    }
+  }, [search.view, landing, navigate]);
+  const view: ExpensesView = search.view ?? landing ?? "all";
+  // Same ceiling as the month switcher's disabled arrow.
+  const overall = useCounts();
+  const max = maxMonth(
+    currentMonth(),
+    overall.data?.latest_unsorted_month,
+    search.month,
+  );
 
   // What stands in for the table, in the order a household would fix it: no bank, no
   // categories, a bank that has not synced yet, a month with nothing in it.
@@ -147,6 +170,11 @@ export function TransactionsTab({ month }: { month: string }) {
           </div>
         </Delayed>
       )}
+      {counts.isError && (
+        <p role="alert" className="text-sm text-negative xl:col-span-2">
+          {errorMessage(counts.error, t)}
+        </p>
+      )}
       {counts.data && !empty && !loading && (
         <TriageTable
           month={month}
@@ -162,15 +190,17 @@ export function TransactionsTab({ month }: { month: string }) {
               search: (prev: ExpensesSearch) => ({ ...prev, view: next }),
             })
           }
-          onMonthStep={(delta) =>
+          onMonthStep={(delta) => {
+            const next = addMonths(month, delta);
+            if (next > max) return;
             void navigate({
               to: ".",
               search: (prev: ExpensesSearch) => ({
                 ...prev,
-                month: addMonths(month, delta),
+                month: next,
               }),
-            })
-          }
+            });
+          }}
         />
       )}
     </div>
