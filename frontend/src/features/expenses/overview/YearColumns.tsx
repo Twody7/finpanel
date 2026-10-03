@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { Category } from "@/features/categories/useCategories";
 import { useLocale } from "@/features/household/useLocale";
@@ -6,18 +6,18 @@ import { ratio, sign } from "@/shared/decimal";
 import { displayLocale, formatMoney } from "@/shared/format";
 import type { Year } from "../api";
 import { currentMonth } from "../month";
-import { yearSeries } from "./chartData";
-import { CARD, monthName, seriesColour, SWATCH } from "./labels";
+import { OTHER, stackRects, UNCATEGORISED, type YearSeries } from "./chartData";
+import { CARD, monthName } from "./labels";
 
-const W = 720;
+const FALLBACK_W = 720; // used until the container has been measured (and in jsdom)
 const H = 240;
 const TOP = 24;
 const BASE = 200;
 const PLOT = BASE - TOP;
-const SLOT = W / 12;
 const COLUMN = 24; // marks are capped at 24px; the rest of the slot is air
 const GAP = 2; // surface-coloured gap between stacked segments
 const RADIUS = 4;
+const TICK_OVERHANG = 4; // income tick is 8px wider than the column (4px each side)
 
 /** A rect with only its top corners rounded: square at the baseline, round at the data end. */
 function topRounded(x: number, y: number, w: number, h: number) {
@@ -25,158 +25,242 @@ function topRounded(x: number, y: number, w: number, h: number) {
   return `M${x},${y + h}V${y + r}Q${x},${y} ${x + r},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${y + h}Z`;
 }
 
-const clamp01 = (n: number) => Math.min(1, Math.max(0, n));
+/** Container width in CSS px, so one SVG unit is one pixel and text keeps its real size. */
+function useWidth() {
+  const ref = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(FALLBACK_W);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const measure = () => {
+      const w = Math.round(el.getBoundingClientRect().width);
+      if (w > 0) setWidth(w);
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+  return [ref, width] as const;
+}
 
-type Props = { year: Year; categories: Category[] };
+type Props = { year: Year; categories: Category[]; series: YearSeries };
 
-export function YearColumns({ year, categories }: Props) {
+export function YearColumns({ year, categories, series }: Props) {
   const { t, i18n } = useTranslation();
   const locale = useLocale();
   const vocab = displayLocale(i18n.language, locale);
   const titleId = useId();
+  const headingId = useId();
   const hatchId = useId();
-  const { keys, months, max } = yearSeries(year, categories);
+  const uncatId = useId();
+  const [ref, W] = useWidth();
+  const SLOT = W / 12;
+  const { keys, months, max, half, colour, hasUncategorised } = series;
   const byId = new Map(categories.map((c) => [c.id, c]));
   const nameOf = (key: string) =>
-    key === "other"
-      ? t("expenses.overview.other")
-      : (byId.get(key)?.name ?? key);
+    key === OTHER ? t("expenses.overview.other") : (byId.get(key)?.name ?? key);
   const now = currentMonth();
   const hasImported = months.some((m) => m.source === "imported");
   const money = (a: string) => formatMoney(a, year.currency, locale);
+  const yOf = (a: string) => BASE - ratio(a, max) * PLOT;
+  const grid = [
+    { amount: max, y: TOP },
+    { amount: half, y: yOf(half) },
+  ];
 
   return (
-    <section className={`${CARD} xl:col-span-2`}>
-      <svg
-        viewBox={`0 0 ${W} ${H}`}
-        role="img"
-        aria-labelledby={titleId}
-        className="h-auto w-full"
-      >
-        <title id={titleId}>
-          {t("expenses.overview.year", { year: year.year })}
-        </title>
-        <defs>
-          <pattern
-            id={hatchId}
-            width="6"
-            height="6"
-            patternUnits="userSpaceOnUse"
-            patternTransform="rotate(45)"
-          >
-            <line
-              x1="0"
-              y1="0"
-              x2="0"
-              y2="6"
-              stroke="rgb(var(--surface))"
-              strokeWidth="2"
-              opacity="0.7"
-            />
-          </pattern>
-        </defs>
-        {/* One recessive gridline at the scale maximum, labelled; the table carries the rest. */}
-        <line
-          x1="0"
-          x2={W}
-          y1={TOP}
-          y2={TOP}
-          stroke="rgb(var(--text-muted) / 0.25)"
-          strokeWidth="1"
-        />
-        <text
-          x="0"
-          y={TOP - 6}
-          fontSize="11"
-          fill="rgb(var(--text-muted))"
-          className="tabular-nums"
+    <section aria-labelledby={headingId} className={`${CARD} xl:col-span-2`}>
+      <h2 id={headingId} className="mb-3 text-base font-semibold">
+        {t("expenses.overview.yearHeading", { year: year.year })}
+      </h2>
+      <div ref={ref}>
+        <svg
+          viewBox={`0 0 ${W} ${H}`}
+          width={W}
+          height={H}
+          role="img"
+          aria-labelledby={titleId}
+          className="block max-w-full"
         >
-          {money(max)}
-        </text>
-        {months.map((m, i) => {
-          const x = i * SLOT + (SLOT - COLUMN) / 2;
-          let cursor = BASE;
-          const heights = m.segments.map((s) =>
-            sign(s.amount) > 0 ? ratio(s.amount, max) * PLOT : 0,
-          );
-          const topIndex = heights.reduce((acc, h, k) => (h > 0 ? k : acc), -1);
-          const label = `${monthName(m.month, vocab, "short")}${
-            m.source === "imported" ? " ·" : ""
-          }${m.month === now ? ` · ${t("expenses.overview.soFar")}` : ""}`;
-          return (
-            <g key={m.month}>
-              <title>{`${monthName(m.month, vocab)}: ${money(m.spent)}`}</title>
-              {m.segments.map((s, k) => {
-                const h = heights[k] ?? 0;
-                if (h <= 0) return null;
-                cursor -= h;
-                const top = k === topIndex;
-                // The surface gap sits above every segment but the topmost.
-                const y = cursor + (top ? 0 : GAP);
-                const hh = top ? h : Math.max(h - GAP, 0.5);
-                const d = top
-                  ? topRounded(x, y, COLUMN, hh)
-                  : `M${x},${y}h${COLUMN}v${hh}h${-COLUMN}Z`;
-                return (
-                  <g key={s.key}>
-                    <path
-                      d={d}
-                      fill={seriesColour(s.key, keys.indexOf(s.key))}
-                    />
-                    {m.source === "imported" && (
-                      <path d={d} fill={`url(#${hatchId})`} />
-                    )}
-                  </g>
-                );
-              })}
-              {sign(m.income) > 0 && (
-                <circle
-                  cx={x + COLUMN / 2}
-                  cy={BASE - clamp01(ratio(m.income, max)) * PLOT}
-                  r="4"
-                  fill="rgb(var(--text))"
-                  stroke="rgb(var(--surface-muted))"
-                  strokeWidth="2"
-                />
-              )}
+          <title id={titleId}>
+            {t("expenses.overview.year", { year: year.year })}
+          </title>
+          <defs>
+            <pattern
+              id={hatchId}
+              width="6"
+              height="6"
+              patternUnits="userSpaceOnUse"
+              patternTransform="rotate(45)"
+            >
+              <line
+                x1="0"
+                y1="0"
+                x2="0"
+                y2="6"
+                stroke="rgb(var(--surface))"
+                strokeWidth="2"
+                opacity="0.7"
+              />
+            </pattern>
+            <pattern
+              id={uncatId}
+              width="6"
+              height="6"
+              patternUnits="userSpaceOnUse"
+              patternTransform="rotate(45)"
+            >
+              <line
+                x1="0"
+                y1="0"
+                x2="0"
+                y2="6"
+                stroke="rgb(var(--chart-other))"
+                strokeWidth="2"
+              />
+            </pattern>
+          </defs>
+          {/* Recessive gridlines at the scale maximum and half of it, labelled above the line. */}
+          {grid.map((g) => (
+            <g key={g.y}>
+              <line
+                x1="0"
+                x2={W}
+                y1={g.y}
+                y2={g.y}
+                stroke="rgb(var(--text-muted) / 0.25)"
+                strokeWidth="1"
+              />
               <text
-                x={i * SLOT + SLOT / 2}
-                y={BASE + 18}
-                textAnchor="middle"
-                fontSize="11"
+                x="0"
+                y={g.y - 6}
+                fontSize="12"
                 fill="rgb(var(--text-muted))"
+                className="tabular-nums"
               >
-                {label}
+                {money(g.amount)}
               </text>
             </g>
-          );
-        })}
-        <line
-          x1="0"
-          x2={W}
-          y1={BASE}
-          y2={BASE}
-          stroke="rgb(var(--text-muted) / 0.5)"
-          strokeWidth="1"
-        />
-      </svg>
+          ))}
+          {months.map((m, i) => {
+            const x = i * SLOT + (SLOT - COLUMN) / 2;
+            const heights = [
+              ...m.segments.map((s) =>
+                sign(s.amount) > 0 ? ratio(s.amount, max) * PLOT : 0,
+              ),
+              sign(m.uncategorised) > 0
+                ? ratio(m.uncategorised, max) * PLOT
+                : 0,
+            ];
+            const rects = stackRects(heights, BASE, GAP);
+            const isNow = m.month === now;
+            return (
+              <g key={m.month}>
+                <title>{`${monthName(m.month, vocab)}: ${money(m.spent)}`}</title>
+                {rects.map((r) => {
+                  const d = r.top
+                    ? topRounded(x, r.y, COLUMN, r.h)
+                    : `M${x},${r.y}h${COLUMN}v${r.h}h${-COLUMN}Z`;
+                  const seg = m.segments[r.index];
+                  const key = seg?.key ?? UNCATEGORISED;
+                  return (
+                    <g key={key}>
+                      <path
+                        d={d}
+                        fill={seg ? colour(seg.key).css : `url(#${uncatId})`}
+                      />
+                      {!seg && (
+                        <path
+                          d={d}
+                          fill="none"
+                          stroke="rgb(var(--chart-other))"
+                          strokeWidth="1"
+                        />
+                      )}
+                      {seg && m.source === "imported" && (
+                        <path d={d} fill={`url(#${hatchId})`} />
+                      )}
+                    </g>
+                  );
+                })}
+                {sign(m.income) > 0 && (
+                  <g data-testid="income-tick">
+                    {[
+                      ["rgb(var(--surface-muted))", 6],
+                      ["rgb(var(--text))", 2],
+                    ].map(([stroke, w]) => (
+                      <line
+                        key={String(w)}
+                        x1={x - TICK_OVERHANG}
+                        x2={x + COLUMN + TICK_OVERHANG}
+                        y1={yOf(m.income)}
+                        y2={yOf(m.income)}
+                        stroke={String(stroke)}
+                        strokeWidth={Number(w)}
+                      />
+                    ))}
+                  </g>
+                )}
+                <text
+                  x={i * SLOT + SLOT / 2}
+                  y={BASE + 18}
+                  textAnchor="middle"
+                  fontSize="12"
+                  fill="rgb(var(--text-muted))"
+                >
+                  {monthName(m.month, vocab, "short")}
+                </text>
+                {isNow && (
+                  <text
+                    x={i * SLOT + SLOT / 2}
+                    y={BASE + 32}
+                    textAnchor="middle"
+                    fontSize="12"
+                    fill="rgb(var(--text-muted))"
+                  >
+                    {t("expenses.overview.soFar")}
+                  </text>
+                )}
+              </g>
+            );
+          })}
+          <line
+            x1="0"
+            x2={W}
+            y1={BASE}
+            y2={BASE}
+            stroke="rgb(var(--text-muted) / 0.5)"
+            strokeWidth="1"
+          />
+        </svg>
+      </div>
       <ul className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-text-muted">
-        {keys.map((key, i) => (
+        {keys.map((key) => (
           <li key={key} className="flex items-center gap-1.5">
             <span
               aria-hidden="true"
-              className={`inline-block h-2.5 w-2.5 rounded-sm ${
-                key === "other" ? "bg-chart-other" : SWATCH[i]
-              }`}
+              className={`inline-block h-2.5 w-2.5 rounded-sm ${colour(key).swatch}`}
             />
             {nameOf(key)}
           </li>
         ))}
+        {hasUncategorised && (
+          <li className="flex items-center gap-1.5">
+            <span
+              aria-hidden="true"
+              className="inline-block h-2.5 w-2.5 rounded-sm"
+              style={{
+                backgroundImage:
+                  "repeating-linear-gradient(45deg, rgb(var(--chart-other)) 0 2px, transparent 2px 6px)",
+              }}
+            />
+            {t("expenses.overview.uncategorisedLegend")}
+          </li>
+        )}
         <li className="flex items-center gap-1.5">
-          <span
-            aria-hidden="true"
-            className="inline-block h-2 w-2 rounded-full bg-text"
-          />
+          <span aria-hidden="true" className="inline-block h-0.5 w-3 bg-text" />
           {t("expenses.overview.income")}
         </li>
         {hasImported && (

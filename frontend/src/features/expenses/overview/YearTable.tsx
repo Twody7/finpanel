@@ -6,17 +6,20 @@ import { negate, sign } from "@/shared/decimal";
 import { displayLocale, formatMoney } from "@/shared/format";
 import { Badge } from "@/shared/ui/Badge";
 import type { Year } from "../api";
+import type { YearSeries } from "./chartData";
 import { CARD, monthName } from "./labels";
 
-const cell = "px-3 py-1.5 text-right tabular-nums whitespace-nowrap";
+const cell = "px-2 py-1.5 text-right tabular-nums whitespace-nowrap";
 const sticky = "sticky left-0 bg-surface-muted px-3 py-1.5 text-left";
 
 export function YearTable({
   year,
   categories,
+  series,
 }: {
   year: Year;
   categories: Category[];
+  series: YearSeries;
 }) {
   const { t, i18n } = useTranslation();
   const locale = useLocale();
@@ -38,14 +41,17 @@ export function YearTable({
 
   return (
     <section aria-labelledby={headingId} className={`${CARD} xl:col-span-2`}>
-      <h2 id={headingId} className="sr-only">
+      <h2 id={headingId} className="mb-3 text-base font-semibold">
         {t("expenses.overview.yearTable", { year: year.year })}
       </h2>
       <div className="overflow-x-auto">
         <table
           aria-label={t("expenses.overview.yearTable", { year: year.year })}
-          className="w-full text-sm"
+          className="w-full min-w-[68rem] table-fixed text-sm"
         >
+          <colgroup>
+            <col className="w-44" />
+          </colgroup>
           <thead>
             <tr className="text-text-muted">
               <th scope="col" className={`${sticky} font-medium`}>
@@ -55,7 +61,7 @@ export function YearTable({
                 <th
                   key={m.month}
                   scope="col"
-                  className="px-3 py-1.5 text-right font-medium"
+                  className="px-2 py-1.5 text-right font-medium"
                 >
                   <div>{monthName(m.month, vocab, "short")}</div>
                   {m.source === "imported" && (
@@ -69,8 +75,14 @@ export function YearTable({
             {rows.map((c) => (
               <tr key={c.id} className="border-t border-text-muted/20">
                 <th scope="row" className={`${sticky} font-normal`}>
-                  <span aria-hidden="true">{c.emoji} </span>
-                  {c.name}
+                  <span className="inline-flex items-center gap-1.5">
+                    <span
+                      aria-hidden="true"
+                      className={`inline-block h-2.5 w-2.5 shrink-0 rounded-sm ${series.colour(c.id).swatch}`}
+                    />
+                    <span aria-hidden="true">{c.emoji}</span>
+                    <span className="truncate">{c.name}</span>
+                  </span>
                 </th>
                 {year.months.map((m) => {
                   const v = spend.get(c.id)?.get(m.month);

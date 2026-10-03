@@ -4,15 +4,20 @@ import type { Category } from "@/features/categories/useCategories";
 import { useLocale } from "@/features/household/useLocale";
 import { displayLocale, formatMoney } from "@/shared/format";
 import type { Summary } from "../api";
-import { monthBars } from "./chartData";
+import { monthBars, type Colour } from "./chartData";
 import { CARD, monthName } from "./labels";
 
-type Props = { month: string; summary: Summary; categories: Category[] };
+type Props = {
+  month: string;
+  summary: Summary;
+  categories: Category[];
+  colour?: (id: string) => Colour;
+};
 
 const HATCH =
   "repeating-linear-gradient(45deg, rgb(var(--chart-other)) 0 2px, transparent 2px 6px)";
 
-export function MonthBars({ month, summary, categories }: Props) {
+export function MonthBars({ month, summary, categories, colour }: Props) {
   const { t, i18n } = useTranslation();
   const locale = useLocale();
   const vocab = displayLocale(i18n.language, locale);
@@ -20,6 +25,7 @@ export function MonthBars({ month, summary, categories }: Props) {
   const { bars, refunds, income, uncategorised } = monthBars(
     summary,
     categories,
+    colour,
   );
   const money = (a: string, opts?: { signDisplay?: "always" }) =>
     formatMoney(a, summary.currency, locale, opts);
@@ -41,7 +47,9 @@ export function MonthBars({ month, summary, categories }: Props) {
             }
             amount={money(b.amount)}
             ratio={b.ratio}
-            fill={{ backgroundColor: "rgb(var(--chart-1))" }}
+            fill={{
+              backgroundColor: b.colour?.css ?? "rgb(var(--chart-other))",
+            }}
           />
         ))}
         {uncategorised && (

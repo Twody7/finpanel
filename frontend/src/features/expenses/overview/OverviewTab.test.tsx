@@ -92,9 +92,64 @@ describe("overview cases", () => {
     });
     renderExpenses("/expenses/overview?month=2026-09");
     const chart = await screen.findByRole("img", { name: "2026 by month" });
-    expect(within(chart).getByText(/^Sep\w* · so far$/)).toBeInTheDocument();
-    expect(within(chart).getByText("Jan ·")).toBeInTheDocument();
+    expect(within(chart).getByText("so far")).toBeInTheDocument();
+    // The imported axis suffix is gone: hatching, legend and table badges say "imported".
+    expect(within(chart).getByText("Jan")).toBeInTheDocument();
+    expect(within(chart).queryByText(/·/)).toBeNull();
     const legend = chart.closest("section")!;
     expect(within(legend).getByText("Imported")).toBeInTheDocument();
+  });
+
+  test("year card has its own heading, an income tick, and an uncategorised legend entry", async () => {
+    const base = year();
+    serve({
+      ...base,
+      months: base.months.map((m, i) =>
+        i === 1
+          ? {
+              ...m,
+              source: "live" as const,
+              spent: "100.0000",
+              income: "2950.0000",
+              unsorted_out_total: "60.0000",
+              categories: [{ category_id: "c-food", total: "-100.0000" }],
+            }
+          : m,
+      ),
+    });
+    renderExpenses("/expenses/overview?month=2026-09");
+    const heading = await screen.findByRole("heading", {
+      name: "Spending in 2026",
+    });
+    const card = heading.closest("section")!;
+    expect(within(card).getAllByTestId("income-tick")).toHaveLength(1);
+    expect(within(card).getByText("Uncategorised")).toBeInTheDocument();
+    // Gridlines are labelled at the nice maximum and its half.
+    expect(within(card).getByText("€3,000.00")).toBeInTheDocument();
+    expect(within(card).getByText("€1,500.00")).toBeInTheDocument();
+  });
+
+  test("a category keeps one colour in the month card and the year legend", async () => {
+    const base = year();
+    serve({
+      ...base,
+      months: base.months.map((m, i) =>
+        i === 0
+          ? {
+              ...m,
+              source: "live" as const,
+              spent: "300.0000",
+              categories: [{ category_id: "c-food", total: "-300.0000" }],
+            }
+          : m,
+      ),
+    });
+    renderExpenses("/expenses/overview?month=2026-09");
+    const month = await screen.findByRole("region", { name: "September" });
+    const bar = within(month)
+      .getByText("Food")
+      .closest("div")!
+      .querySelector<HTMLElement>("[style*='background-color']");
+    expect(bar?.style.backgroundColor).toBe("rgb(var(--chart-1))");
   });
 });

@@ -7,6 +7,7 @@ month's figures and live transactions for that month are ignored, so nothing is 
 from __future__ import annotations
 
 import uuid
+from calendar import monthrange
 from collections import defaultdict
 from collections.abc import Iterable
 from datetime import date
@@ -116,6 +117,11 @@ async def year_view(session: AsyncSession, household_id: uuid.UUID, year: int) -
         else:
             source, totals = "empty", []
         spent, income, net, cats = _figures(totals, kinds)
+        unsorted_out = ZERO
+        if source == "live":
+            last = date(year, m, monthrange(year, m)[1])
+            stats = await tx.month_stats(session, household_id, first, last, currency)
+            unsorted_out = stats.unsorted_out_total
         months.append(
             YearMonthOut(
                 month=first.strftime("%Y-%m"),
@@ -125,6 +131,7 @@ async def year_view(session: AsyncSession, household_id: uuid.UUID, year: int) -
                 net=net,
                 categories=cats,
                 sorted_count=sorted_counts.get(m, 0),
+                unsorted_out_total=unsorted_out,
             )
         )
     return YearOut(year=year, currency=currency, months=months)

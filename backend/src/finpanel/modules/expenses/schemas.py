@@ -242,6 +242,7 @@ class YearMonthOut(BaseModel):
     net: Decimal
     categories: list[CategoryAmountOut]
     sorted_count: int
+    unsorted_out_total: Decimal
 
 
 class YearOut(BaseModel):

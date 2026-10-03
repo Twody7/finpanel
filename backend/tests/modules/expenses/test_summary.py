@@ -73,6 +73,7 @@ async def test_imported_months_replace_live_data_in_the_year(
             category_id=food,
             triage_source="manual",
         )
+        await add_tx(s, a, "-7.50", date(2026, 2, 12))  # unsorted outflow in a live month
         imp = ExpenseImport(household_id=household.id, file_name="2026.xlsx", year=2026)
         s.add(imp)
         await s.flush()
@@ -92,6 +93,8 @@ async def test_imported_months_replace_live_data_in_the_year(
     assert (jan["source"], _d(jan["spent"])) == ("imported", _d("300"))
     assert (feb["source"], _d(feb["spent"]), feb["sorted_count"]) == ("live", _d("5"), 1)
     assert mar["source"] == "empty"
+    assert _d(feb["unsorted_out_total"]) == _d("7.50")
+    assert _d(jan["unsorted_out_total"]) == _d("0") and _d(mar["unsorted_out_total"]) == _d("0")
     summary = (await logged_in.get("/api/v1/expenses/summary", params={"month": "2026-01"})).json()
     assert summary["source"] == "imported" and _d(summary["spent"]) == _d("300")
 

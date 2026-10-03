@@ -707,11 +707,13 @@
     "overview": {
       "month": "{{month}}",
       "uncategorised": "Uncategorised ({{count}})",
+      "uncategorisedLegend": "Uncategorised",
       "refunds": "{{amount}} (refunds)",
       "income": "Income",
       "comparison": "Compared with {{month}}",
       "noComparison": "No data for the same month last year.",
       "year": "{{year}} by month",
+      "yearHeading": "Spending in {{year}}",
       "yearTable": "{{year}} by category",
       "other": "Other",
       "soFar": "so far",

@@ -1,6 +1,12 @@
 import { compare, ratio, sign, sum } from "@/shared/decimal";
 import { CATEGORIES, summary, year } from "../fixtures";
-import { monthBars, yearSeries } from "./chartData";
+import {
+  UNCATEGORISED,
+  monthBars,
+  niceMax,
+  stackRects,
+  yearSeries,
+} from "./chartData";
 
 test("month bars: spend sorted, refunds separate, income separate, uncategorised included in scale", () => {
   const s = summary({
@@ -59,7 +65,7 @@ test("year series keeps the top six expense categories and groups the rest", () 
     key: "other",
     amount: "3.0000",
   });
-  expect(out.max).toBe("36.0000");
+  expect(out.max).toBe("40.0000");
 });
 
 const withMonth0 = (
@@ -124,4 +130,94 @@ test("month bars: imported months never show an uncategorised bar", () => {
     CATEGORIES,
   );
   expect(out.uncategorised).toBeNull();
+});
+
+test("niceMax rounds up in decimal units to a readable number", () => {
+  expect(niceMax("2950.0000")).toBe("3000.0000");
+  expect(niceMax("1653.0000")).toBe("2000.0000");
+  expect(niceMax("36.0000")).toBe("40.0000");
+  expect(niceMax("150.0000")).toBe("150.0000");
+  expect(niceMax("0.0000")).toBe("0.0000");
+  expect(niceMax("0.0007")).toBe("0.0008");
+});
+
+test("year scale includes income and the uncategorised stack, not just spending", () => {
+  const y = withMonth0({
+    source: "live",
+    spent: "100.0000",
+    income: "2950.0000",
+    unsorted_out_total: "50.0000",
+    categories: [{ category_id: "c-food", total: "-100.0000" }],
+  });
+  const out = yearSeries(y, CATEGORIES);
+  expect(out.max).toBe("3000.0000");
+  expect(out.half).toBe("1500.0000");
+  const big = yearSeries(
+    withMonth0({
+      source: "live",
+      spent: "100.0000",
+      unsorted_out_total: "2900.0000",
+      categories: [{ category_id: "c-food", total: "-100.0000" }],
+    }),
+    CATEGORIES,
+  );
+  expect(big.max).toBe("3000.0000");
+  expect(big.months[0]?.uncategorised).toBe("2900.0000");
+});
+
+test("uncategorised spend only counts for live months", () => {
+  const out = yearSeries(
+    withMonth0({ source: "imported", unsorted_out_total: "80.0000" }),
+    CATEGORIES,
+  );
+  expect(out.months[0]?.uncategorised).toBe("0.0000");
+  expect(out.hasUncategorised).toBe(false);
+});
+
+test("one colour per category id, shared by month, year and legend", () => {
+  const cats = Array.from({ length: 8 }, (_, i) => ({
+    ...CATEGORIES[0]!,
+    id: `k${i}`,
+    name: `K${i}`,
+  }));
+  const base = year();
+  const y = {
+    ...base,
+    months: base.months.map((m, i) =>
+      i === 0
+        ? {
+            ...m,
+            source: "live" as const,
+            categories: cats.map((c, k) => ({
+              category_id: c.id,
+              total: `-${k + 1}.0000`,
+            })),
+          }
+        : m,
+    ),
+  };
+  const { colour, keys } = yearSeries(y, cats);
+  // Top six by annual spend: k7..k2 take chart-1..chart-6; the rest are Other.
+  expect(colour("k7").css).toBe("rgb(var(--chart-1))");
+  expect(colour("k2").css).toBe("rgb(var(--chart-6))");
+  expect(colour("k1").css).toBe("rgb(var(--chart-other))");
+  expect(colour("unknown").css).toBe("rgb(var(--chart-other))");
+  expect(colour(UNCATEGORISED).css).toBe("rgb(var(--chart-other))");
+  expect(colour("k7").swatch).toBe("bg-chart-1");
+  expect(keys.map((k) => colour(k).css)).toEqual([
+    ...[1, 2, 3, 4, 5, 6].map((n) => `rgb(var(--chart-${n}))`),
+    "rgb(var(--chart-other))",
+  ]);
+});
+
+test("stacked rects never dip below the baseline, even for slivers", () => {
+  const rects = stackRects([0.2, 1.5, 0, 50, 0.4], 200, 2);
+  expect(rects.length).toBe(4);
+  for (const r of rects) {
+    expect(r.h).toBeGreaterThanOrEqual(1);
+    expect(r.y + r.h).toBeLessThanOrEqual(200);
+  }
+  // A segment no thicker than the gap is drawn without the gap.
+  expect(rects[0]).toMatchObject({ index: 0, y: 199, h: 1 });
+  expect(rects.at(-1)?.top).toBe(true);
 });

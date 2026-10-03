@@ -2081,6 +2081,8 @@ export interface components {
       categories: components["schemas"]["CategoryAmountOut"][];
       /** Sorted Count */
       sorted_count: number;
+      /** Unsorted Out Total */
+      unsorted_out_total: string;
     };
     /** YearOut */
     YearOut: {
