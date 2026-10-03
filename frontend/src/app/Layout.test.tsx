@@ -31,6 +31,8 @@ test("the month header reads in English for a pt-PT household, not Portuguese", 
   // English — so a naive findByText("September 2026") would pass on the very first,
   // pre-fetch render even with the bug still present. Waiting on the household query's own
   // "success" status makes sure the assertion runs against the settled, locale-driven render.
+  // Pin the clock: the header shows the current month, and this test names one.
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 8, 15) });
   server.use(
     http.get("/api/v1/household", () =>
       HttpResponse.json({
@@ -53,4 +55,5 @@ test("the month header reads in English for a pt-PT household, not Portuguese", 
   );
   expect(await screen.findByText("September 2026")).toBeInTheDocument();
   expect(screen.queryByText(/setembro/i)).not.toBeInTheDocument();
+  vi.useRealTimers();
 });
