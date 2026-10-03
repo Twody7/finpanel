@@ -26,9 +26,10 @@ export function SummaryCard({ summary: s }: { summary: Summary }) {
   const notes = provisional || s.other_currency > 0;
   return (
     <div className={`${CARD} overflow-hidden`}>
-      {/* gap-px over a border-coloured ground draws the dividers at every breakpoint. */}
-      <dl className="grid grid-cols-1 gap-px bg-border sm:grid-cols-3">
-        <div className="bg-surface p-4 sm:p-5">
+      {/* gap-px over a border-coloured ground draws the dividers at every breakpoint. On a
+          phone Spent takes the full width and Income and Net share a row. */}
+      <dl className="grid grid-cols-2 gap-px bg-border sm:grid-cols-3">
+        <div className="col-span-2 bg-surface p-4 sm:col-span-1 sm:p-5">
           <Stat
             label={t("expenses.summary.spent")}
             value={`${money(s.spent)}${star}`}

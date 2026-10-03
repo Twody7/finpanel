@@ -22,15 +22,42 @@
     outline: 2px solid rgb(var(--focus-ring));
     outline-offset: 2px;
   }
-  /* Native checkboxes and radios take the brand colour instead of the browser's blue. */
+  /* Checkboxes and radios drawn from tokens: the native dark-mode box outlines at ~2:1 and
+     reads as disabled. The outline here is the muted text colour (4.5:1+ in both themes);
+     checked fills with primary and draws the mark in on-primary through a mask, so it takes
+     the theme's colour rather than a fixed one. */
   input[type="checkbox"],
   input[type="radio"] {
-    @apply h-4 w-4 shrink-0 cursor-pointer;
-    accent-color: rgb(var(--primary));
+    @apply inline-grid h-4 w-4 shrink-0 cursor-pointer appearance-none place-content-center border-[1.5px] border-text-muted bg-surface transition-colors;
+  }
+  input[type="checkbox"] {
+    @apply rounded-[4px];
+  }
+  input[type="radio"] {
+    @apply rounded-full;
+  }
+  input[type="checkbox"]:checked,
+  input[type="checkbox"]:indeterminate,
+  input[type="radio"]:checked {
+    @apply border-primary bg-primary;
+  }
+  input[type="checkbox"]:checked::before,
+  input[type="checkbox"]:indeterminate::before {
+    content: "";
+    @apply h-2.5 w-2.5 bg-on-primary;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 6.2 5 8.6l4.5-5' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
+      center / contain no-repeat;
+  }
+  input[type="checkbox"]:indeterminate::before {
+    mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M3 6h6' stroke='black' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E");
+  }
+  input[type="radio"]:checked::before {
+    content: "";
+    @apply h-1.5 w-1.5 rounded-full bg-on-primary;
   }
   input[type="checkbox"]:disabled,
   input[type="radio"]:disabled {
-    @apply cursor-not-allowed;
+    @apply cursor-not-allowed opacity-55;
   }
   /* Amounts, balances and counts line up digit for digit. */
   .tabular-nums,
@@ -50,6 +77,11 @@
      keeps every label starting at the same place. */
   .emoji {
     @apply inline-flex w-[1.25em] shrink-0 justify-center;
+  }
+  /* A standalone action link (a card header's "View all"): placement already says link, so
+     it underlines only on hover. Links inside running text use .link. */
+  .link-action {
+    @apply rounded-sm text-sm font-medium text-primary underline-offset-2 transition-colors hover:underline;
   }
   /* A keyboard key named in help text. */
   .kbd {

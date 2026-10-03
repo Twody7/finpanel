@@ -86,7 +86,7 @@ export function LoginPage() {
               action={
                 <button
                   type="button"
-                  className="link text-sm"
+                  className="link-action"
                   onClick={() => navigate({ to: "/setup" })}
                 >
                   {t("login.createAccount")}

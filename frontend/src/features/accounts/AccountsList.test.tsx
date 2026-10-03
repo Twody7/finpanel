@@ -471,3 +471,23 @@ test("each group stays a table to assistive tech, with one named row per account
     within(table).getByRole("row", { name: /current account/i }),
   ).toBeInTheDocument();
 });
+
+test("a bank's balance code is said in words, and an unknown one is shown as sent", async () => {
+  show(
+    [
+      bankAccount,
+      {
+        ...bankAccount,
+        id: "a2",
+        provider_uid: "p2",
+        display_name: "Card",
+        balance: { ...bankAccount.balance, balance_type: "ZZZZ" },
+      },
+    ],
+    [connection],
+  );
+  // ISO 20022's "CLBD" means nothing to a household; "Booked balance" does.
+  expect(await screen.findByText(/booked balance/i)).toBeInTheDocument();
+  expect(screen.queryByText(/CLBD/)).not.toBeInTheDocument();
+  expect(screen.getByText(/ZZZZ/)).toBeInTheDocument();
+});

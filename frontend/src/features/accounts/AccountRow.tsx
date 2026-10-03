@@ -8,7 +8,7 @@ import { IconButton } from "@/shared/ui/IconButton";
 import { formatDate, formatMoney, formatRelative } from "@/shared/format";
 import { useLocale } from "@/features/household/useLocale";
 import { balanceDisplayedAt, syncTone } from "./status";
-import type { Account } from "./useAccounts";
+import { useAccounts, type Account } from "./useAccounts";
 import type { SyncRowState } from "./useSyncTracking";
 
 export type AccountRowHandlers = {
@@ -185,6 +185,10 @@ function BalanceCell({
   uiLanguage: string;
 }) {
   const { t } = useTranslation();
+  // The ISO code only earns its place once currencies mix: with one currency the symbol is
+  // unambiguous and "EUR 2,480.15 €" just says it twice. (A cached query, no extra fetch.)
+  const accounts = useAccounts().data ?? [];
+  const mixed = new Set(accounts.map((x) => x.currency)).size > 1;
   if (!a.balance) {
     // Never "0.00" (a lie) and never a dash (reads as broken).
     return (
@@ -196,9 +200,12 @@ function BalanceCell({
   const displayedAt = balanceDisplayedAt(a, a.balance);
   return (
     <div className="flex flex-col items-end gap-0.5 pt-1 text-right">
-      {/* Each row says its own currency rather than leave a bare symbol to guess at. */}
+      {/* With mixed currencies each row says its own rather than leave a bare symbol to
+          guess at. */}
       <span className="flex items-baseline gap-1.5">
-        <span className="text-xs text-text-muted">{a.balance.currency}</span>
+        {mixed && (
+          <span className="text-xs text-text-muted">{a.balance.currency}</span>
+        )}
         <span className="text-sm font-semibold tabular-nums">
           {formatMoney(a.balance.amount, a.balance.currency, locale)}
         </span>
@@ -208,7 +215,7 @@ function BalanceCell({
             already says; repeating it here would just be noise. */}
         {a.balance.balance_type !== "manual" && (
           <>
-            {a.balance.balance_type}
+            {balanceTypeLabel(a.balance.balance_type, t)}
             {" · "}
           </>
         )}
@@ -218,6 +225,17 @@ function BalanceCell({
       </span>
     </div>
   );
+}
+
+// Banks report ISO 20022 balance codes (CLBD, ITAV...). Say what they mean in words; an
+// unrecognised code is shown as sent rather than guessed at.
+const BOOKED = ["CLBD", "ITBD", "OPBD", "PRCD"];
+const AVAILABLE = ["CLAV", "ITAV", "OPAV", "FWAV"];
+function balanceTypeLabel(code: string, t: (key: string) => string) {
+  if (BOOKED.includes(code)) return t("accounts.balanceType.booked");
+  if (AVAILABLE.includes(code)) return t("accounts.balanceType.available");
+  if (code === "XPCD") return t("accounts.balanceType.expected");
+  return code;
 }
 
 /**

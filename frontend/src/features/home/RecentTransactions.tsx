@@ -57,7 +57,7 @@ export function RecentTransactions({
           <AppLink
             to="/expenses"
             search={{ month, view: "all" }}
-            className="link text-sm"
+            className="link-action"
           >
             {t("home.recent.viewAll")}
           </AppLink>

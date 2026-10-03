@@ -42,7 +42,7 @@ export function TopCategories({
           <AppLink
             to="/expenses/overview"
             search={{ month }}
-            className="link text-sm"
+            className="link-action"
           >
             {t("home.categories.overview")}
           </AppLink>

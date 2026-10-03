@@ -34,11 +34,15 @@ export function RouteErrorPage({ error }: { error?: unknown }) {
   );
 }
 
-/** TanStack Router's `notFoundComponent`: the URL matched no route. */
+/** TanStack Router's `notFoundComponent`: the URL matched no route. An unmatched URL never
+ *  reaches Layout, so like the crash page it carries the logo to say whose page this is. */
 export function NotFoundPage() {
   const { t } = useTranslation();
   return (
-    <section className={PAGE}>
+    <main className="mx-auto flex min-h-screen w-full max-w-lg flex-col justify-center gap-8 px-4 py-12">
+      <div className="flex justify-center">
+        <Logo className="h-12" />
+      </div>
       <EmptyState
         titleAs="h1"
         icon={<Compass />}
@@ -46,7 +50,7 @@ export function NotFoundPage() {
         body={t("errors.notFoundBody")}
         action={<BackHome />}
       />
-    </section>
+    </main>
   );
 }
 

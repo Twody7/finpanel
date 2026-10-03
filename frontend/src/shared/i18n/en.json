@@ -56,12 +56,10 @@
       "income": "Income in {{month}}",
       "net": "Net in {{month}}",
       "nothingYet": "Nothing booked yet",
-      "more": "{{amount}} more than {{month}}",
-      "less": "{{amount}} less than {{month}}",
-      "same": "Same as {{month}}",
       "provisional": "Provisional",
       "toSort_one": "{{count}} entry still to sort",
-      "toSort_other": "{{count}} entries still to sort"
+      "toSort_other": "{{count}} entries still to sort",
+      "previous": "{{month}}: {{amount}}"
     },
     "trend": {
       "title": "Spending, last 12 months",
@@ -360,7 +358,12 @@
       "codeLabel": "Error code: {{code}}"
     },
     "description": "Bank connections and the accounts you update by hand.",
-    "notInTotals": "Not in totals"
+    "notInTotals": "Not in totals",
+    "balanceType": {
+      "booked": "Booked balance",
+      "available": "Available balance",
+      "expected": "Expected balance"
+    }
   },
   "settings": {
     "eb": {

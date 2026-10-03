@@ -52,15 +52,14 @@ const ICONS: Record<TabKey, LucideIcon> = {
   audit: ScrollText,
 };
 
-// Below xl: an underline strip like shared/ui/Tabs. From xl: the main sidebar's nav item
-// (primary-subtle ground, primary text, semibold). Either way the current section is marked
-// by weight as well as colour, never colour alone.
+// Below xl: an underline strip like shared/ui/Tabs. From xl: a column marked by a 2px primary
+// bar and weight, deliberately lighter than the main sidebar's filled item so the two
+// selections (Admin there, the section here) don't compete. Never colour alone.
 const ITEM_BASE =
   "group flex shrink-0 items-center gap-3 whitespace-nowrap text-sm transition-colors focus-visible:outline-offset-[-2px] " +
   "border-b-2 px-3 pb-2.5 pt-2 " +
-  "xl:min-h-10 xl:rounded-md xl:border-b-0 xl:py-0";
-const ITEM_ACTIVE =
-  "border-primary font-semibold text-text xl:bg-primary-subtle xl:text-primary-subtle-text";
+  "xl:min-h-10 xl:rounded-r-md xl:border-b-0 xl:border-l-2 xl:py-0";
+const ITEM_ACTIVE = "border-primary font-semibold text-text";
 const ITEM_IDLE =
   "border-transparent font-medium text-text-muted hover:border-border-strong hover:text-text xl:hover:bg-surface-subtle";
 
@@ -143,7 +142,7 @@ export function AdminPage() {
                             aria-hidden="true"
                             className={`hidden h-[18px] w-[18px] shrink-0 transition-colors xl:block ${
                               current
-                                ? "text-primary-subtle-text"
+                                ? "text-primary"
                                 : "text-text-muted group-hover:text-text"
                             }`}
                           />

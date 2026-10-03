@@ -5,7 +5,7 @@ import type { Account } from "@/features/accounts/useAccounts";
 import type { Summary } from "@/features/expenses/api";
 import { addMonths, monthName } from "@/features/expenses/month";
 import { useLocale } from "@/features/household/useLocale";
-import { abs, add, negate, sign } from "@/shared/decimal";
+import { sign } from "@/shared/decimal";
 import { displayLocale, formatMoney } from "@/shared/format";
 import { Badge } from "@/shared/ui/Badge";
 import { CARD } from "@/shared/ui/Card";
@@ -47,18 +47,15 @@ export function KpiBand({
   const provisional =
     !!summary && summary.source === "live" && summary.unsorted > 0;
 
-  let comparison: string | undefined;
-  // Nothing to compare against when last month had no spending sorted yet.
-  if (hasMonth && previousSpent !== undefined && sign(previousSpent) !== 0) {
-    const diff = add(summary!.spent, negate(previousSpent));
-    comparison =
-      sign(diff) === 0
-        ? t("home.kpi.same", { month: previousName })
-        : t(sign(diff) > 0 ? "home.kpi.more" : "home.kpi.less", {
-            amount: money(abs(diff)),
-            month: previousName,
-          });
-  }
+  // Last month's total as a reference, not a difference: early in a month a "less than
+  // September" is true of every partial month and says nothing.
+  const comparison =
+    hasMonth && previousSpent !== undefined && sign(previousSpent) !== 0
+      ? t("home.kpi.previous", {
+          month: previousName,
+          amount: money(previousSpent),
+        })
+      : undefined;
 
   return (
     <section aria-labelledby={headingId} className={`${CARD} overflow-hidden`}>

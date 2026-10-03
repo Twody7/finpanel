@@ -28,6 +28,8 @@ export function BalancesCard() {
   // moment later turns into a full list.
   if (accountsQuery.isPending) return null;
   const accounts = accountsQuery.data ?? [];
+  // The ISO code only earns its place once currencies mix; with one, the symbol says it.
+  const mixed = new Set(accounts.map((a) => a.currency)).size > 1;
 
   if (accounts.length === 0) {
     return (
@@ -51,7 +53,7 @@ export function BalancesCard() {
         title={t("home.balances.title")}
         className="px-4 pt-4 sm:px-5"
         actions={
-          <AppLink to={ACCOUNTS_ROUTE} className="link text-sm">
+          <AppLink to={ACCOUNTS_ROUTE} className="link-action">
             {t("home.balances.manage")}
           </AppLink>
         }
@@ -83,11 +85,14 @@ export function BalancesCard() {
             <div className="flex shrink-0 flex-col items-end gap-0.5 text-right">
               {a.balance ? (
                 <>
-                  {/* Each row says its own currency rather than leave a bare symbol. */}
+                  {/* With mixed currencies each row says its own rather than leave a bare
+                      symbol to guess at. */}
                   <span className="flex items-baseline gap-1.5">
-                    <span className="text-xs text-text-muted">
-                      {a.balance.currency}
-                    </span>
+                    {mixed && (
+                      <span className="text-xs text-text-muted">
+                        {a.balance.currency}
+                      </span>
+                    )}
                     <span className="text-sm font-medium tabular-nums">
                       {formatMoney(
                         a.balance.amount,

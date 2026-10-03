@@ -279,3 +279,28 @@ test("an expiring consent warns even with no accounts synced yet", async () => {
   expect(await screen.findByText(/expires in 6 days/i)).toBeInTheDocument();
   expect(screen.getByText(/no accounts yet/i)).toBeInTheDocument();
 });
+
+test("account rows name their currency only once currencies mix", async () => {
+  show([account({})]);
+  const rows = await screen.findByTestId("account-rows");
+  // One currency: the € says it; "EUR €2,480.15" would say it twice.
+  expect(within(rows).queryByText("EUR")).not.toBeInTheDocument();
+});
+
+test("with two currencies every account row names its own", async () => {
+  show([
+    account({}),
+    account({
+      id: "a2",
+      kind: "manual",
+      connection_id: null,
+      display_name: "Broker cash",
+      currency: "USD",
+      manual_kind: "broker_cash",
+      balance: { ...base.balance, amount: "10.0000", currency: "USD" },
+    }),
+  ]);
+  const rows = await screen.findByTestId("account-rows");
+  expect(within(rows).getByText("EUR")).toBeInTheDocument();
+  expect(within(rows).getByText("USD")).toBeInTheDocument();
+});
