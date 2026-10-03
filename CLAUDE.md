@@ -28,6 +28,13 @@ Self-hosted household finance control panel. Backend: FastAPI (`backend/src/finp
 - IDs are UUID v7; tables use `UUIDPrimaryKeyMixin` + `TimestampMixin`.
 - Errors: raise `finpanel.core.errors.*`; never return raw exceptions.
 
+## Frontend design system (Brand Kit v2)
+- Colours, radii, shadows and motion come only from `frontend/src/styles/tokens.css` (the brand kit's semantic light/dark values as RGB channels) through the names in `tailwind.config.ts` (`bg-background`, `bg-surface`, `text-text-muted`, `border-border`, `bg-primary`, `text-success`...). No raw hex, no Tailwind palette colours; `src/styles/tokens.test.ts` fails on them and on legacy tokens. `text-success`/`text-warning` deliberately map to AA-tuned steps, and light mode's focus ring is primary - both explained in `tokens.css`.
+- Build screens from `src/shared/ui` (Button/IconButton, Input/Select/Textarea via `field.tsx`, Card/SectionHeader, PageHeader + `PAGE`, Stat, Badge, Alert, EmptyState, Table, Tabs, Dialog...). Cards are border-led (`CARD`), never nested; one primary button per context; green is never a button.
+- Focus styling is global (`:focus-visible` in `index.css`); don't add per-element rings or `outline-none`.
+- Logos/favicons are the kit's files (`src/assets/brand/`, `public/`), rendered via `shared/ui/Logo`. Never redraw them.
+- Transaction amounts are always signed; money in may be `text-success`, money out stays `text-text`.
+
 ## Security rules (non-negotiable)
 - Secrets go through `SettingsService` with `is_secret=True`. Never log, return, or put them in OpenAPI examples.
 - Never log request bodies from auth or banking endpoints. Use `extra=` fields; the redaction filter runs on all logs.

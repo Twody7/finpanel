@@ -2,12 +2,14 @@ import { useEffect } from "react";
 import { useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { useDocumentTitle } from "@/app/useDocumentTitle";
+import { Card } from "@/shared/ui/Card";
 import { Delayed } from "@/shared/ui/Delayed";
+import { PAGE, PageHeader } from "@/shared/ui/PageHeader";
 import { TableSkeleton } from "@/shared/ui/TableSkeleton";
 import { Tabs, tabId, tabPanelId } from "@/shared/ui/Tabs";
 import { useCounts } from "./api";
 import { ImportTab } from "./import/ImportTab";
-import { MonthSwitcher } from "./MonthSwitcher";
+import { MONTH_SWITCHER_BOX, MonthSwitcher } from "./MonthSwitcher";
 import { RulesTab } from "./rules/RulesTab";
 import { OverviewTab } from "./overview/OverviewTab";
 import { currentMonth, maxMonth } from "./month";
@@ -58,45 +60,53 @@ export function ExpensesPage() {
   }
 
   return (
-    // Same shell as AdminPage: capped and left-aligned so content stays next to the sidebar.
-    <section className="flex w-full max-w-7xl flex-col gap-4 p-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-xl font-semibold">{t("expenses.title")}</h1>
-        {month ? (
-          <MonthSwitcher
-            month={month}
-            max={max}
-            onChange={(m) => go({ month: m })}
-          />
-        ) : (
-          // Holds the switcher's place while the landing month loads, so nothing shifts.
-          <div data-testid="month-placeholder" className="h-8 min-w-40" />
-        )}
-      </div>
-      <Tabs
-        tabs={EXPENSES_TABS.map((key) => ({
-          key,
-          label: t(`expenses.tabs.${key}`),
-        }))}
-        value={active}
-        onChange={(key) => go({}, key as ExpensesTab)}
+    // Layout owns the page's single <main>; pages are plain sections inside it.
+    <section className={PAGE}>
+      <PageHeader
+        title={t("expenses.title")}
+        actions={
+          month ? (
+            <MonthSwitcher
+              month={month}
+              max={max}
+              onChange={(m) => go({ month: m })}
+            />
+          ) : (
+            // Holds the switcher's place while the landing month loads, so nothing shifts.
+            <div
+              data-testid="month-placeholder"
+              className={MONTH_SWITCHER_BOX}
+            />
+          )
+        }
       />
-      <div
-        role="tabpanel"
-        id={tabPanelId(active)}
-        aria-labelledby={tabId(active)}
-        tabIndex={0}
-        className="outline-none"
-      >
-        {month ? (
-          <ExpensesTabBody tab={active} month={month} />
-        ) : (
-          <Delayed>
-            <div className="rounded-lg bg-surface-muted p-4">
-              <TableSkeleton rows={6} />
-            </div>
-          </Delayed>
-        )}
+      {/* Tabs and their panel stay together: the page's blocks are gap-6 apart, these are
+          one block. */}
+      <div className="flex flex-col gap-4">
+        <Tabs
+          tabs={EXPENSES_TABS.map((key) => ({
+            key,
+            label: t(`expenses.tabs.${key}`),
+          }))}
+          value={active}
+          onChange={(key) => go({}, key as ExpensesTab)}
+        />
+        <div
+          role="tabpanel"
+          id={tabPanelId(active)}
+          aria-labelledby={tabId(active)}
+          tabIndex={0}
+        >
+          {month ? (
+            <ExpensesTabBody tab={active} month={month} />
+          ) : (
+            <Delayed>
+              <Card>
+                <TableSkeleton rows={6} />
+              </Card>
+            </Delayed>
+          )}
+        </div>
       </div>
     </section>
   );

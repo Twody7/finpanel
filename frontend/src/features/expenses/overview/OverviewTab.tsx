@@ -14,7 +14,7 @@ export function OverviewTab({ month }: { month: string }) {
   // One colour key for the whole page, computed once from the year.
   const series = year.data ? yearSeries(year.data, categories) : null;
   return (
-    <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-2">
+    <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-2">
       {summary.data && !year.isPending && (
         <MonthBars
           month={month}

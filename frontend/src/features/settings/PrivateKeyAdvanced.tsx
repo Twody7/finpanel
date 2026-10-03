@@ -1,5 +1,11 @@
 import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import {
+  DISCLOSURE,
+  DISCLOSURE_BODY,
+  DISCLOSURE_SUMMARY,
+  DisclosureChevron,
+} from "./SettingGuide";
 
 type Props = {
   children: ReactNode;
@@ -21,21 +27,22 @@ export function PrivateKeyAdvanced({ children }: Props) {
     <details
       open={open}
       onToggle={(e) => setOpen(e.currentTarget.open)}
-      className="rounded border border-border p-3"
+      className={DISCLOSURE}
     >
-      <summary className="cursor-pointer text-sm font-medium">
+      <summary className={DISCLOSURE_SUMMARY}>
+        <DisclosureChevron />
         {t("settings.eb.advancedTitle")}
       </summary>
       {open && (
-        <div className="mt-3 flex flex-col gap-2 text-sm">
-          <p className="text-text-muted">{t("settings.eb.advancedIntro")}</p>
+        <div className={`${DISCLOSURE_BODY} flex flex-col gap-3 text-sm`}>
+          <p className="max-w-prose text-text-muted">
+            {t("settings.eb.advancedIntro")}
+          </p>
           {children}
-          <p className="text-xs text-text-muted">
-            {t("settings.eb.advancedReplaceHelp")}
-          </p>
-          <p className="text-xs text-text-muted">
-            {t("settings.eb.advancedClearHelp")}
-          </p>
+          <ul className="flex max-w-prose flex-col gap-1 text-xs text-text-muted">
+            <li>{t("settings.eb.advancedReplaceHelp")}</li>
+            <li>{t("settings.eb.advancedClearHelp")}</li>
+          </ul>
         </div>
       )}
     </details>

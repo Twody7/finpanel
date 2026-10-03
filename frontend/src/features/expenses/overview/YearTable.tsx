@@ -5,12 +5,21 @@ import { useLocale } from "@/features/household/useLocale";
 import { negate, sign } from "@/shared/decimal";
 import { displayLocale, formatMoney } from "@/shared/format";
 import { Badge } from "@/shared/ui/Badge";
+import { CARD, SectionHeader } from "@/shared/ui/Card";
+import { TD, TH, TR } from "@/shared/ui/Table";
 import type { Year } from "../api";
 import type { YearSeries } from "./chartData";
-import { CARD, monthName } from "./labels";
+import { monthName } from "./labels";
 
-const cell = "px-2 py-1.5 text-right tabular-nums whitespace-nowrap";
-const sticky = "sticky left-0 bg-surface-muted px-3 py-1.5 text-left";
+// Twelve money columns side by side: a tighter gutter than TD's, same row rhythm.
+const cell = "px-2 py-2.5 align-middle text-right whitespace-nowrap";
+const monthHead =
+  "px-2 text-right align-top text-xs font-medium text-text-muted whitespace-nowrap";
+const last = "pr-4 sm:pr-5";
+// The category column stays put while the months scroll under it, so it needs the card's
+// own colour; its inset matches the card padding so it lines up with the heading.
+const sticky = "sticky left-0 z-[1] bg-surface pl-4 text-left sm:pl-5";
+const empty = <span className="text-text-muted">—</span>;
 
 export function YearTable({
   year,
@@ -40,32 +49,44 @@ export function YearTable({
     .filter((c) => [...spend.get(c.id)!.values()].some((v) => sign(v) !== 0));
 
   return (
-    <section aria-labelledby={headingId} className={`${CARD} xl:col-span-2`}>
-      <h2 id={headingId} className="mb-3 text-base font-semibold">
-        {t("expenses.overview.yearTable", { year: year.year })}
-      </h2>
+    <section
+      aria-labelledby={headingId}
+      className={`${CARD} overflow-hidden pb-2 xl:col-span-2`}
+    >
+      <SectionHeader
+        titleId={headingId}
+        title={t("expenses.overview.yearTable", { year: year.year })}
+        className="px-4 pb-3 pt-4 sm:px-5 sm:pt-5"
+      />
       <div className="overflow-x-auto">
         <table
           aria-label={t("expenses.overview.yearTable", { year: year.year })}
-          className="w-full min-w-[68rem] table-fixed text-sm"
+          className="w-full min-w-[80rem] table-fixed text-sm"
         >
           <colgroup>
-            <col className="w-44" />
+            <col className="w-48" />
           </colgroup>
           <thead>
-            <tr className="text-text-muted">
-              <th scope="col" className={`${sticky} font-medium`}>
-                {t("expenses.overview.category")}
+            <tr>
+              <th scope="col" className={`${TH} ${sticky} align-top`}>
+                <div className="flex h-10 items-center">
+                  {t("expenses.overview.category")}
+                </div>
               </th>
-              {year.months.map((m) => (
+              {year.months.map((m, i) => (
                 <th
                   key={m.month}
                   scope="col"
-                  className="px-2 py-1.5 text-right font-medium"
+                  className={`${monthHead} ${i === year.months.length - 1 ? last : ""}`}
                 >
-                  <div>{monthName(m.month, vocab, "short")}</div>
+                  {/* Month names share one line; an imported badge hangs below its own. */}
+                  <div className="flex h-10 items-center justify-end">
+                    {monthName(m.month, vocab, "short")}
+                  </div>
                   {m.source === "imported" && (
-                    <Badge>{t("expenses.overview.imported")}</Badge>
+                    <div className="-mt-1 mb-2 flex justify-end">
+                      <Badge>{t("expenses.overview.imported")}</Badge>
+                    </div>
                   )}
                 </th>
               ))}
@@ -73,22 +94,27 @@ export function YearTable({
           </thead>
           <tbody>
             {rows.map((c) => (
-              <tr key={c.id} className="border-t border-border">
-                <th scope="row" className={`${sticky} font-normal`}>
+              <tr key={c.id} className={TR}>
+                <th scope="row" className={`${TD} ${sticky} font-normal`}>
                   <span className="inline-flex items-center gap-1.5">
                     <span
                       aria-hidden="true"
                       className={`inline-block h-2.5 w-2.5 shrink-0 rounded-sm ${series.colour(c.id).swatch}`}
                     />
-                    <span aria-hidden="true">{c.emoji}</span>
+                    <span aria-hidden="true" className="emoji">
+                      {c.emoji}
+                    </span>
                     <span className="truncate">{c.name}</span>
                   </span>
                 </th>
-                {year.months.map((m) => {
+                {year.months.map((m, i) => {
                   const v = spend.get(c.id)?.get(m.month);
                   return (
-                    <td key={m.month} className={cell}>
-                      {v && sign(v) !== 0 ? money(v) : "—"}
+                    <td
+                      key={m.month}
+                      className={`${cell} ${i === year.months.length - 1 ? last : ""}`}
+                    >
+                      {v && sign(v) !== 0 ? money(v) : empty}
                     </td>
                   );
                 })}
@@ -96,22 +122,28 @@ export function YearTable({
             ))}
           </tbody>
           <tfoot>
-            <tr className="border-t border-text-muted/40 font-medium">
-              <th scope="row" className={sticky}>
+            <tr className="border-t border-border-strong font-semibold">
+              <th scope="row" className={`${TD} ${sticky}`}>
                 {t("expenses.overview.total")}
               </th>
-              {year.months.map((m) => (
-                <td key={m.month} className={cell}>
-                  {m.source === "empty" ? "—" : money(m.spent)}
+              {year.months.map((m, i) => (
+                <td
+                  key={m.month}
+                  className={`${cell} ${i === year.months.length - 1 ? last : ""}`}
+                >
+                  {m.source === "empty" ? empty : money(m.spent)}
                 </td>
               ))}
             </tr>
-            <tr className="text-text-muted">
-              <th scope="row" className={`${sticky} font-normal`}>
+            <tr className={`${TR} text-text-muted`}>
+              <th scope="row" className={`${TD} ${sticky} font-normal`}>
                 {t("expenses.overview.income")}
               </th>
-              {year.months.map((m) => (
-                <td key={m.month} className={cell}>
+              {year.months.map((m, i) => (
+                <td
+                  key={m.month}
+                  className={`${cell} ${i === year.months.length - 1 ? last : ""}`}
+                >
                   {m.source === "empty" || sign(m.income) === 0
                     ? "—"
                     : money(m.income)}

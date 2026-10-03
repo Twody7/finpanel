@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
+import { Alert } from "@/shared/ui/Alert";
 import { Button } from "@/shared/ui/Button";
 import { useNavigateFn } from "@/app/navigate";
 import { CallbackUrl } from "@/features/settings/CallbackUrl";
@@ -65,16 +66,22 @@ export function ReturnPanel({
 
   if (connectedId) {
     return (
-      <div role="status" className="rounded-lg bg-surface-muted p-4">
-        <h3 ref={headingRef} tabIndex={-1} className="text-base font-semibold">
+      <Alert tone="success" role="status">
+        {/* Focused by script only (tabIndex -1), so it shows no ring: the move is for
+            screen readers and for where the page scrolls to, not a control to act on. */}
+        <h3
+          ref={headingRef}
+          tabIndex={-1}
+          className="text-sm font-semibold outline-none"
+        >
           {t("accounts.connected.title", {
             bank: bankName ?? t("accounts.connected.unknownBank"),
           })}
         </h3>
-        <p className="mt-1 text-sm text-text-muted">
+        <p className="mt-1">
           {t("accounts.connected.body", { count: accountCount })}
         </p>
-      </div>
+      </Alert>
     );
   }
 
@@ -86,13 +93,30 @@ export function ReturnPanel({
   const isRedirectMismatch = errorCode === "not_configured";
 
   return (
-    <div role={tone} className="rounded-lg bg-surface-muted p-4">
+    // A real failure is danger; a cancellation or a lapsed window is information, so it
+    // reads calm (info, not red) even though nothing was connected.
+    <Alert
+      tone={tone === "alert" ? "danger" : "info"}
+      role={tone}
+      action={
+        isRedirectMismatch ? (
+          <Button
+            size="sm"
+            onClick={() => navigate({ to: "/admin/integrations" })}
+          >
+            {t("accounts.error.goToIntegrations")}
+          </Button>
+        ) : (
+          <Button size="sm" onClick={onRetry}>
+            {t("accounts.error.tryAgain")}
+          </Button>
+        )
+      }
+    >
       <h3
         ref={headingRef}
         tabIndex={-1}
-        className={`text-base font-semibold ${
-          tone === "alert" ? "text-danger" : ""
-        }`}
+        className="text-sm font-semibold outline-none"
       >
         {t(copyKey)}
       </h3>
@@ -103,19 +127,10 @@ export function ReturnPanel({
         </div>
       )}
 
-      <div className="mt-3 flex items-center gap-2">
-        {isRedirectMismatch ? (
-          <Button onClick={() => navigate({ to: "/admin/integrations" })}>
-            {t("accounts.error.goToIntegrations")}
-          </Button>
-        ) : (
-          <Button onClick={onRetry}>{t("accounts.error.tryAgain")}</Button>
-        )}
-      </div>
-
-      <p className="mt-2 text-xs text-text-muted">
+      {/* Small print for a support conversation; the sentence above is the message. */}
+      <p className="mt-1 text-xs">
         {t("accounts.error.codeLabel", { code: errorCode })}
       </p>
-    </div>
+    </Alert>
   );
 }

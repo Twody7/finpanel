@@ -1,11 +1,15 @@
 import { useEffect, type ReactNode } from "react";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
+import { CalendarX2, Landmark, RefreshCw, Tags } from "lucide-react";
 import { useAccounts } from "@/features/accounts/useAccounts";
 import { useCategories } from "@/features/categories/useCategories";
 import { useLocale } from "@/features/household/useLocale";
 import { errorMessage } from "@/shared/api/errorMessage";
 import { displayLocale, formatRelative } from "@/shared/format";
+import { Alert } from "@/shared/ui/Alert";
+import { buttonClass } from "@/shared/ui/Button";
+import { Card } from "@/shared/ui/Card";
 import { Delayed } from "@/shared/ui/Delayed";
 import { EmptyState } from "@/shared/ui/EmptyState";
 import { TableSkeleton } from "@/shared/ui/TableSkeleton";
@@ -15,8 +19,6 @@ import type { ExpensesSearch, ExpensesView } from "../search";
 import { SummaryCard } from "./SummaryCard";
 import { TriageTable } from "./TriageTable";
 
-const primaryLink =
-  "inline-block rounded bg-primary px-3 py-2 text-sm font-medium text-on-primary hover:opacity-90";
 const secondaryLink = "text-sm link";
 
 export function TransactionsTab({ month }: { month: string }) {
@@ -64,13 +66,14 @@ export function TransactionsTab({ month }: { month: string }) {
     empty = (
       <EmptyState
         titleAs="h2"
+        icon={<Landmark />}
         title={t("expenses.empty.noAccounts")}
         action={
           <div className="flex flex-col items-center gap-2">
             <Link
               to="/admin/{-$tab}"
               params={{ tab: "accounts" }}
-              className={primaryLink}
+              className={buttonClass("primary")}
             >
               {t("expenses.empty.connect")}
             </Link>
@@ -93,12 +96,13 @@ export function TransactionsTab({ month }: { month: string }) {
     empty = (
       <EmptyState
         titleAs="h2"
+        icon={<Tags />}
         title={t("expenses.empty.noCategories")}
         action={
           <Link
             to="/admin/{-$tab}"
             params={{ tab: "categories" }}
-            className={primaryLink}
+            className={buttonClass("primary")}
           >
             {t("expenses.empty.manageCategories")}
           </Link>
@@ -116,13 +120,15 @@ export function TransactionsTab({ month }: { month: string }) {
       empty = (
         <EmptyState
           titleAs="h2"
+          icon={<RefreshCw />}
           title={t("expenses.empty.firstSync")}
           body={t("expenses.empty.firstSyncBody")}
           action={
             <Link
               to="/admin/{-$tab}"
               params={{ tab: "accounts" }}
-              className={primaryLink}
+              // Nothing is wrong and nothing has to be done: the sync will come on its own.
+              className={buttonClass("secondary")}
             >
               {t("expenses.empty.goToAccounts")}
             </Link>
@@ -133,6 +139,7 @@ export function TransactionsTab({ month }: { month: string }) {
       empty = (
         <EmptyState
           titleAs="h2"
+          icon={<CalendarX2 />}
           title={t("expenses.empty.noEntries", {
             month: monthName(month, displayLocale(i18n.language, locale)),
           })}
@@ -150,7 +157,7 @@ export function TransactionsTab({ month }: { month: string }) {
   const loading = accountsQuery.isPending || categoriesQuery.isPending;
 
   return (
-    <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-2">
+    <div className="flex flex-col gap-4">
       {summary.data && !empty && <SummaryCard summary={summary.data} />}
       {/* Card-shaped placeholders for a slow first load; a fast one shows no flash. */}
       {summary.isPending && !empty && (
@@ -158,22 +165,22 @@ export function TransactionsTab({ month }: { month: string }) {
           <div
             data-testid="summary-skeleton"
             aria-hidden="true"
-            className="h-24 animate-pulse rounded-lg bg-surface-muted xl:col-span-2"
+            className="h-36 animate-pulse rounded-lg bg-surface-subtle"
           />
         </Delayed>
       )}
-      {empty && <div className="xl:col-span-2">{empty}</div>}
+      {empty}
       {(counts.isPending || loading) && !empty && (
         <Delayed>
-          <div className="rounded-lg bg-surface-muted p-4 xl:col-span-2">
+          <Card>
             <TableSkeleton rows={6} />
-          </div>
+          </Card>
         </Delayed>
       )}
       {counts.isError && (
-        <p role="alert" className="text-sm text-danger xl:col-span-2">
+        <Alert tone="danger" role="alert">
           {errorMessage(counts.error, t)}
-        </p>
+        </Alert>
       )}
       {counts.data && !empty && !loading && (
         <TriageTable

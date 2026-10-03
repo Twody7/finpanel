@@ -12,5 +12,3 @@ export function monthName(
     timeZone: "UTC",
   }).format(date);
 }
-
-export const CARD = "rounded-lg bg-surface-muted p-4";

@@ -68,7 +68,8 @@ test("the heading, tabs and a held place for the month show before anything load
     await screen.findByRole("heading", { name: "Expenses" }),
   ).toBeInTheDocument();
   expect(screen.getAllByRole("tab")).toHaveLength(4);
-  expect(screen.getByTestId("month-placeholder")).toHaveClass("min-w-40");
+  // The switcher's own fixed box, so its arrival moves nothing.
+  expect(screen.getByTestId("month-placeholder")).toHaveClass("h-10", "w-60");
   // After a beat the body shows it is loading rather than sitting blank.
   expect(screen.queryByText("Loading…")).not.toBeInTheDocument();
   expect(

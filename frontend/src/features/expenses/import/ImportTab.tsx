@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Plus } from "lucide-react";
 import { Button } from "@/shared/ui/Button";
+import { Card, SectionHeader } from "@/shared/ui/Card";
 import { ImportsList } from "./ImportsList";
 import { ImportWizard } from "./ImportWizard";
 
@@ -8,25 +10,31 @@ export function ImportTab() {
   const { t } = useTranslation();
   const [wizard, setWizard] = useState(false);
   return (
-    <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-2">
-      <div className="rounded-lg bg-surface-muted p-4 xl:col-span-2">
-        <div className="mb-3 flex items-center justify-between gap-3">
-          <h2 className="text-base font-semibold">
-            {t("expenses.import.imports")}
-          </h2>
-          {!wizard && (
-            <Button onClick={() => setWizard(true)}>
-              {t("expenses.import.new")}
-            </Button>
-          )}
-        </div>
-        <ImportsList />
-      </div>
+    <div className="flex flex-col gap-6">
+      {/* The wizard is the task in hand, so it opens above the list rather than below it,
+          where on a short screen it would appear out of view. */}
       {wizard && (
-        <div className="rounded-lg bg-surface-muted p-4 xl:col-span-2">
+        <Card>
           <ImportWizard onClose={() => setWizard(false)} />
-        </div>
+        </Card>
       )}
+      <Card padded={false} className="flex flex-col pb-2">
+        <SectionHeader
+          title={t("expenses.import.imports")}
+          className="px-4 pb-3 pt-4 sm:px-5 sm:pt-5"
+          actions={
+            !wizard && (
+              <Button
+                icon={<Plus aria-hidden="true" className="h-4 w-4" />}
+                onClick={() => setWizard(true)}
+              >
+                {t("expenses.import.new")}
+              </Button>
+            )
+          }
+        />
+        <ImportsList />
+      </Card>
     </div>
   );
 }

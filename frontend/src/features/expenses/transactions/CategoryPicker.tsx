@@ -1,4 +1,5 @@
 import {
+  Fragment,
   forwardRef,
   useImperativeHandle,
   useLayoutEffect,
@@ -7,6 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import { useTranslation } from "react-i18next";
+import { ArrowLeftRight, Ban } from "lucide-react";
 import { SelectChevron } from "@/shared/ui/Select";
 import type { PickerOption } from "./pickerOptions";
 
@@ -27,7 +29,14 @@ type Props = {
   onToggle: () => void;
   onPick: (o: PickerOption) => void;
   onHover?: (index: number) => void;
+  /**
+   * A row that is already sorted: the trigger drops its outline until hovered, focused or
+   * open, so a sorted list reads as chips and the rows still to do stand out as controls.
+   */
+  quiet?: boolean;
 };
+
+const MARK = "flex w-5 shrink-0 items-center justify-center text-text-muted";
 
 /**
  * A select-only ARIA 1.2 combobox. Focus never leaves the button: typing filters (the table
@@ -66,9 +75,13 @@ export const CategoryPicker = forwardRef<HTMLButtonElement, Props>(
           tabIndex={p.tabIndex}
           onClick={p.onToggle}
           // The same chevron as every Select, inset like the text.
-          className="relative flex min-h-8 w-full items-center rounded-md border border-input bg-surface py-1 pl-2.5 pr-8 text-left text-sm transition-colors hover:border-text-muted"
+          className={`relative flex min-h-8 w-full items-center rounded-md border py-1 pl-2.5 pr-8 text-left text-sm transition-colors ${
+            p.quiet
+              ? "border-transparent hover:border-input hover:bg-surface focus-visible:border-input focus-visible:bg-surface aria-expanded:border-input aria-expanded:bg-surface"
+              : "border-input bg-surface text-text-muted hover:border-text-muted"
+          }`}
         >
-          <span className="truncate" title={p.displayTitle}>
+          <span className="block min-w-0 truncate" title={p.displayTitle}>
             {p.display}
           </span>
           <SelectChevron />
@@ -76,10 +89,10 @@ export const CategoryPicker = forwardRef<HTMLButtonElement, Props>(
         {p.open && (
           // The trigger's width, under (or over) it: the Amount column to its left stays visible.
           <div
-            className={`absolute left-0 z-20 w-full rounded-lg bg-surface shadow-lg ring-1 ring-border ${up ? "bottom-full mb-1" : "top-full mt-1"}`}
+            className={`absolute left-0 z-20 w-full rounded-md border border-border bg-surface p-1 shadow-md ${up ? "bottom-full mb-1" : "top-full mt-1"}`}
           >
             {p.query && (
-              <p className="px-3 pt-2 text-xs text-text-muted">
+              <p className="px-2.5 pb-1 pt-1.5 text-xs text-text-muted">
                 {t("expenses.picker.filter", { query: p.query })}
               </p>
             )}
@@ -87,7 +100,7 @@ export const CategoryPicker = forwardRef<HTMLButtonElement, Props>(
               role="listbox"
               id={listId}
               aria-label={p.label}
-              className="max-h-72 overflow-y-auto py-1"
+              className="max-h-72 overflow-y-auto"
             >
               {p.options.map((o, n) => {
                 const prev = p.options[n - 1];
@@ -96,43 +109,58 @@ export const CategoryPicker = forwardRef<HTMLButtonElement, Props>(
                   prev.group === "shortlist" &&
                   !(o.kind === "category" && o.group === "shortlist");
                 return (
-                  <li
-                    key={o.key}
-                    id={optionId(n)}
-                    role="option"
-                    // Long names truncate; the full one stays on hover.
-                    title={o.label}
-                    aria-selected={n === p.activeOption}
-                    onMouseDown={(e) => {
-                      e.preventDefault();
-                      p.onPick(o);
-                    }}
-                    onMouseEnter={() => p.onHover?.(n)}
-                    className={`flex cursor-pointer items-center gap-2 px-3 py-1.5 text-sm ${divider ? "border-t border-border" : ""} ${
-                      n === p.activeOption
-                        ? "bg-primary/15"
-                        : "hover:bg-surface-subtle"
-                    }`}
-                  >
-                    {o.kind === "category" && (
-                      <span aria-hidden="true">{o.emoji}</span>
+                  <Fragment key={o.key}>
+                    {/* Suggestions above, everything else below. Hidden from assistive
+                        tech: a listbox may only hold options. */}
+                    {divider && (
+                      <li
+                        aria-hidden="true"
+                        className="mx-1 my-1 h-px bg-border"
+                      />
                     )}
-                    {o.kind === "transfer" && <span aria-hidden="true">⇄</span>}
-                    {o.kind === "possible_transfer" && (
-                      <span aria-hidden="true">⇄</span>
-                    )}
-                    {o.kind === "excluded" && <span aria-hidden="true">⊘</span>}
-                    <span className="flex-1 truncate">{o.label}</span>
-                    {o.kind === "category" && o.shortcut && (
-                      <kbd className="rounded bg-surface-muted px-1 text-xs text-text-muted">
-                        {o.shortcut}
-                      </kbd>
-                    )}
-                  </li>
+                    <li
+                      id={optionId(n)}
+                      role="option"
+                      // Long names truncate; the full one stays on hover.
+                      title={o.label}
+                      aria-selected={n === p.activeOption}
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        p.onPick(o);
+                      }}
+                      onMouseEnter={() => p.onHover?.(n)}
+                      className={`flex min-h-9 cursor-pointer items-center gap-2 rounded px-2.5 text-sm text-text ${
+                        n === p.activeOption
+                          ? "bg-primary-subtle"
+                          : "hover:bg-surface-subtle"
+                      }`}
+                    >
+                      {o.kind === "category" && (
+                        <span aria-hidden="true" className={MARK}>
+                          {o.emoji}
+                        </span>
+                      )}
+                      {(o.kind === "transfer" ||
+                        o.kind === "possible_transfer") && (
+                        <span aria-hidden="true" className={MARK}>
+                          <ArrowLeftRight className="h-4 w-4" />
+                        </span>
+                      )}
+                      {o.kind === "excluded" && (
+                        <span aria-hidden="true" className={MARK}>
+                          <Ban className="h-4 w-4" />
+                        </span>
+                      )}
+                      <span className="flex-1 truncate">{o.label}</span>
+                      {o.kind === "category" && o.shortcut && (
+                        <kbd className="kbd">{o.shortcut}</kbd>
+                      )}
+                    </li>
+                  </Fragment>
                 );
               })}
               {p.options.length === 0 && (
-                <li className="px-3 py-2 text-sm text-text-muted">
+                <li className="px-2.5 py-2 text-sm text-text-muted">
                   {t("expenses.picker.noMatch")}
                 </li>
               )}

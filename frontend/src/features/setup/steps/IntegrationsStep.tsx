@@ -32,8 +32,10 @@ export function IntegrationsStep({
   const probe = useProbe();
 
   return (
-    <div className="flex flex-col gap-4">
-      <h2 className="text-lg font-semibold">{t("setup.integrations.title")}</h2>
+    <div className="flex flex-col gap-5">
+      <h2 className="text-lg font-semibold tracking-tight text-text">
+        {t("setup.integrations.title")}
+      </h2>
       <IntegrationsForm
         items={schema.data ?? []}
         groups={GROUPS}

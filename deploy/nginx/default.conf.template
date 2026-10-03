@@ -51,6 +51,15 @@ server {
         add_header Cache-Control "public, immutable" always;
     }
 
+    # nginx's mime.types has no entry for the PWA manifest, so it would go out as
+    # application/octet-stream - which `nosniff` tells browsers not to reinterpret.
+    location = /site.webmanifest {
+        types { application/manifest+json webmanifest; }
+        # add_header is not inherited once a location declares its own (see /assets/ above).
+        include /etc/nginx/security-headers.inc;
+        add_header Cache-Control "no-store" always;
+    }
+
     location / {
         try_files $uri /index.html;
         # See the /assets/ location above: add_header is not inherited once a location

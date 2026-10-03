@@ -19,8 +19,10 @@ export function HouseholdStep({
   const { t } = useTranslation();
 
   return (
-    <div className="flex flex-col gap-4">
-      <h2 className="text-lg font-semibold">{t("setup.household.title")}</h2>
+    <div className="flex flex-col gap-5">
+      <h2 className="text-lg font-semibold tracking-tight text-text">
+        {t("setup.household.title")}
+      </h2>
       <HouseholdForm
         submitLabel={t("common.continue")}
         onSaved={onDone}

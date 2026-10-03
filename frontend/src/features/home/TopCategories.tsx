@@ -58,7 +58,7 @@ export function TopCategories({
             <li key={b.categoryId} className="flex flex-col gap-1.5 text-sm">
               <div className="flex items-baseline justify-between gap-3">
                 <span className="truncate">
-                  <span aria-hidden="true" className="mr-1.5">
+                  <span aria-hidden="true" className="emoji mr-1">
                     {b.emoji}
                   </span>
                   {b.label}

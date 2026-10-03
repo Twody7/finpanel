@@ -181,7 +181,7 @@ test("cards show placeholders after a beat while the month loads, not a blank pa
   expect(screen.queryByText("Loading…")).not.toBeInTheDocument();
   // …but a slow one gets card-shaped placeholders.
   expect(await screen.findByTestId("summary-skeleton")).toHaveClass(
-    "h-24",
+    "h-36",
     "animate-pulse",
   );
   expect(screen.getByText("Loading…")).toBeInTheDocument();

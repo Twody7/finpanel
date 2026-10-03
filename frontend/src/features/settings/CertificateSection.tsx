@@ -1,7 +1,10 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Copy, RefreshCw } from "lucide-react";
+import { Alert } from "@/shared/ui/Alert";
 import { Button } from "@/shared/ui/Button";
-import { Dialog } from "@/shared/ui/Dialog";
+import { ConfirmDialog } from "@/shared/ui/ConfirmDialog";
+import { CONTROL } from "@/shared/ui/field";
 import { useToast } from "@/shared/ui/Toast";
 import { errorMessage } from "@/shared/api/errorMessage";
 import { useEnableBankingCertificate, useGenerateKeypair } from "./useSettings";
@@ -45,7 +48,7 @@ export function CertificateSection() {
   return (
     <div className="flex flex-col gap-3">
       {!certificate.data && (
-        <div>
+        <div className="flex flex-col items-start gap-2">
           <Button
             type="button"
             loading={generate.isPending}
@@ -53,13 +56,15 @@ export function CertificateSection() {
           >
             {t("settings.eb.generate")}
           </Button>
-          <p className="text-xs text-text-muted">
+          <p className="max-w-prose text-xs text-text-muted">
             {t("settings.eb.alternative")}
           </p>
         </div>
       )}
       {certificate.data && (
-        <div className="flex flex-col gap-2 rounded border border-border p-3">
+        // Key material: a calm panel that draws the eye without alarm. Body-colour text
+        // throughout, since muted text on this fill falls short of AA.
+        <div className="flex flex-col gap-3 rounded-md bg-surface-subtle p-4 text-text">
           <label htmlFor="eb-certificate-pem" className="text-sm font-medium">
             {t("settings.eb.certificate")}
           </label>
@@ -67,23 +72,29 @@ export function CertificateSection() {
             id="eb-certificate-pem"
             readOnly
             value={certificate.data.certificate_pem}
-            className="w-full max-w-xl min-h-24 rounded border border-input bg-surface-muted px-3 py-2 font-mono text-xs "
+            className={`${CONTROL} min-h-24 w-full max-w-xl py-2 font-mono text-xs`}
           />
-          <div className="flex items-center gap-2 text-xs text-text-muted">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
             <span>{t("settings.eb.fingerprint")}</span>
-            <code>{certificate.data.fingerprint}</code>
+            <code className="break-all font-mono">
+              {certificate.data.fingerprint}
+            </code>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Button
               type="button"
               variant="secondary"
+              icon={<Copy aria-hidden="true" className="h-4 w-4" />}
               onClick={() => void copy()}
             >
               {t("settings.eb.copy")}
             </Button>
+            {/* Regenerating invalidates the registered application: destructive, so
+                danger, behind the confirm below. */}
             <Button
               type="button"
-              variant="secondary"
+              variant="danger"
+              icon={<RefreshCw aria-hidden="true" className="h-4 w-4" />}
               onClick={() => setConfirmOpen(true)}
             >
               {t("settings.eb.regenerate")}
@@ -92,34 +103,19 @@ export function CertificateSection() {
         </div>
       )}
       {error && (
-        <p role="alert" className="text-sm text-danger">
+        <Alert tone="danger" role="alert">
           {error}
-        </p>
+        </Alert>
       )}
-      <Dialog
+      <ConfirmDialog
         open={confirmOpen}
-        onClose={() => setConfirmOpen(false)}
         title={t("settings.eb.regenerateTitle")}
-      >
-        <p className="text-sm">{t("settings.eb.regenerateWarning")}</p>
-        <div className="flex justify-end gap-2">
-          <Button
-            type="button"
-            variant="secondary"
-            onClick={() => setConfirmOpen(false)}
-          >
-            {t("common.cancel")}
-          </Button>
-          <Button
-            type="button"
-            variant="danger"
-            loading={generate.isPending}
-            onClick={() => void doGenerate()}
-          >
-            {t("settings.eb.regenerate")}
-          </Button>
-        </div>
-      </Dialog>
+        body={t("settings.eb.regenerateWarning")}
+        confirmLabel={t("settings.eb.regenerate")}
+        loading={generate.isPending}
+        onCancel={() => setConfirmOpen(false)}
+        onConfirm={() => void doGenerate()}
+      />
     </div>
   );
 }

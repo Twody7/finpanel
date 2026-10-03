@@ -123,8 +123,9 @@ test("table sits inside a card with a heading and an intro line above it, matchi
   const heading = await screen.findByRole("heading", {
     name: /scheduled jobs/i,
   });
-  const card = heading.closest(".rounded-lg.bg-surface-muted") as HTMLElement;
-  expect(card).not.toBeNull();
+  const card = screen.getByRole("region", { name: /scheduled jobs/i });
+  expect(card).toContainElement(heading);
+  expect(card).toHaveClass("rounded-lg", "border", "bg-surface");
   const table = within(card).getByRole("table");
   expect(table).toBeInTheDocument();
   expect(within(card).getByText(/run now.*queues a run/i)).toBeInTheDocument();
@@ -144,10 +145,8 @@ test("the card sits in the same items-start xl:grid-cols-2 grid every other tab 
   expect(root.className).toContain("grid");
   expect(root.className).toContain("xl:grid-cols-2");
   expect(root.className).toContain("items-start");
-  const heading = await screen.findByRole("heading", {
-    name: /scheduled jobs/i,
-  });
-  const card = heading.closest(".rounded-lg.bg-surface-muted") as HTMLElement;
+  await screen.findByRole("heading", { name: /scheduled jobs/i });
+  const card = screen.getByRole("region", { name: /scheduled jobs/i });
   expect(card.className).toContain("xl:col-span-2");
   expect(card.parentElement).toBe(root);
 });

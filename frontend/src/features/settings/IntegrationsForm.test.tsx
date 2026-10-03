@@ -226,3 +226,38 @@ test("Test connection shows and reports the result once a probe is registered fo
   );
   expect(await screen.findByText(/^connected$/i)).toBeInTheDocument();
 });
+
+// The setup wizard already puts its step in a card; there the groups follow one another as
+// plain sections, so no card lands inside that card. Only the admin tab's grid draws cards.
+test('cardLayout "stack" (the default) draws no card chrome; "grid" does', () => {
+  const { unmount } = render(
+    <TestProviders>
+      <IntegrationsForm
+        items={items}
+        onSave={vi.fn()}
+        onClear={vi.fn().mockResolvedValue(undefined)}
+        onProbe={vi.fn()}
+      />
+    </TestProviders>,
+  );
+  const stacked = screen.getByRole("region", { name: /enable banking/i });
+  expect(stacked).not.toHaveClass("rounded-lg");
+  unmount();
+
+  render(
+    <TestProviders>
+      <IntegrationsForm
+        items={items}
+        onSave={vi.fn()}
+        onClear={vi.fn().mockResolvedValue(undefined)}
+        onProbe={vi.fn()}
+        cardLayout="grid"
+      />
+    </TestProviders>,
+  );
+  expect(screen.getByRole("region", { name: /enable banking/i })).toHaveClass(
+    "rounded-lg",
+    "border",
+    "bg-surface",
+  );
+});

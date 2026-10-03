@@ -9,6 +9,7 @@ import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import { Input } from "@/shared/ui/Input";
 import { Select } from "@/shared/ui/Select";
+import { Alert } from "@/shared/ui/Alert";
 import { Button } from "@/shared/ui/Button";
 import { errorMessage } from "@/shared/api/errorMessage";
 import { CURRENCIES, currencyLabel } from "@/shared/currencies";
@@ -177,13 +178,17 @@ export function HouseholdForm({
         </p>
       </div>
       {error && (
-        <p role="alert" className="text-sm text-danger">
+        <Alert tone="danger" role="alert">
           {error}
-        </p>
+        </Alert>
       )}
       {(
         renderActions ??
-        ((submit) => <div className="flex gap-2 pt-2">{submit}</div>)
+        // Without a host's action row, Save closes the card on the right like every other
+        // admin card's primary action.
+        ((submit) => (
+          <div className="flex justify-end gap-2 pt-2">{submit}</div>
+        ))
       )(
         <Button type="submit" loading={update.isPending}>
           {submitLabel}

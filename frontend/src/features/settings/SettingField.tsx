@@ -1,10 +1,18 @@
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Upload } from "lucide-react";
 import type { SettingView } from "./useSettings";
+import {
+  DISCLOSURE,
+  DISCLOSURE_BODY,
+  DISCLOSURE_SUMMARY,
+  DisclosureChevron,
+} from "./SettingGuide";
 import { Button } from "@/shared/ui/Button";
 import { Input } from "@/shared/ui/Input";
 import { Badge } from "@/shared/ui/Badge";
 import { ConfirmDialog } from "@/shared/ui/ConfirmDialog";
+import { CONTROL, FieldError } from "@/shared/ui/field";
 import { Switch } from "@/shared/ui/Switch";
 
 type Props = {
@@ -38,17 +46,17 @@ export function SettingField({
   if (item.is_secret) {
     if (item.is_set && !replacing) {
       return (
-        <div className="flex flex-wrap items-center gap-3">
-          <span className="text-sm font-medium">{label}</span>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <span className="text-sm font-medium text-text">{label}</span>
           <Badge tone="success">{t("settings.configured")}</Badge>
-          <span className="text-xs text-text-muted">
+          <span className="font-mono text-xs text-text-muted">
             {t("settings.secretHint", { hint: item.hint ?? "" })}
           </span>
           {/* Pushed to the track's right edge: label-left / actions-right, like
               ConnectionGroup and the 2FA card already do. Without ml-auto the cluster's end
               x tracked the label's length, so it landed at a different x in every column. */}
-          <div className="ml-auto flex items-center gap-3">
-            <Button variant="ghost" onClick={onReplace}>
+          <div className="ml-auto flex items-center gap-2">
+            <Button variant="secondary" onClick={onReplace}>
               {t("settings.replace")}
             </Button>
             {/* Clearing deletes the stored secret for good: confirm it, and style it as what
@@ -75,24 +83,22 @@ export function SettingField({
       // In replace mode the editor is what the Replace button promised: opening it collapsed
       // made that button look like it had done nothing.
       return (
-        <details
-          open={replacing || undefined}
-          className="rounded border border-border p-3"
-        >
-          <summary className="cursor-pointer text-sm font-medium">
+        <details open={replacing || undefined} className={DISCLOSURE}>
+          <summary className={DISCLOSURE_SUMMARY}>
+            <DisclosureChevron />
             {t("settings.eb.manualEntry")}
           </summary>
-          <div className="mt-3 flex flex-col gap-2">
-            <label htmlFor={fieldId} className="text-sm font-medium">
+          <div className={`${DISCLOSURE_BODY} flex flex-col gap-3`}>
+            <label htmlFor={fieldId} className="text-sm font-medium text-text">
               {label}
             </label>
             <textarea
               id={fieldId}
               value={draft ?? ""}
               onChange={(e) => onDraft(e.target.value)}
-              className="w-full max-w-xl min-h-40 rounded border border-input bg-surface px-3 py-2 font-mono text-sm focus:border-primary"
+              className={`${CONTROL} min-h-40 w-full max-w-xl py-2 font-mono text-xs`}
             />
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <input
                 ref={fileInputRef}
                 type="file"
@@ -111,6 +117,7 @@ export function SettingField({
               <Button
                 type="button"
                 variant="secondary"
+                icon={<Upload aria-hidden="true" className="h-4 w-4" />}
                 onClick={() => fileInputRef.current?.click()}
               >
                 {t("settings.uploadPem")}
@@ -119,7 +126,12 @@ export function SettingField({
                 {fileName ?? t("settings.noFile")}
               </span>
               {replacing && (
-                <Button type="button" variant="ghost" onClick={onCancelReplace}>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  className="ml-auto"
+                  onClick={onCancelReplace}
+                >
                   {t("common.cancel")}
                 </Button>
               )}
@@ -158,11 +170,7 @@ export function SettingField({
           onChange={(next) => onDraft(String(next))}
           label={label}
         />
-        {error && (
-          <p role="alert" className="text-xs text-danger">
-            {error}
-          </p>
-        )}
+        {error && <FieldError>{error}</FieldError>}
       </div>
     );
   }

@@ -1,163 +1,223 @@
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
+import { CheckCircle2, RefreshCw, Settings2 } from "lucide-react";
 import { Badge } from "@/shared/ui/Badge";
 import { Switch } from "@/shared/ui/Switch";
-import { Button } from "@/shared/ui/Button";
+import { Button, Spinner } from "@/shared/ui/Button";
+import { IconButton } from "@/shared/ui/IconButton";
 import { formatDate, formatMoney, formatRelative } from "@/shared/format";
 import { useLocale } from "@/features/household/useLocale";
 import { balanceDisplayedAt, syncTone } from "./status";
 import type { Account } from "./useAccounts";
 import type { SyncRowState } from "./useSyncTracking";
 
-type Column = {
-  key: string;
-  header: string;
-  render: (a: Account) => ReactNode;
-};
-
-/**
- * One column definition per row, shared by every `Table<Account>` in the tab
- * (`ConnectionGroup` and the trailing manual group): the account identity, its balance, its
- * sync status collapsed by `syncTone`, the "in totals" switch, and the row actions.
- */
-export function useAccountColumns({
-  onManage,
-  onSyncNow,
-  onToggleTotals,
-  onRename,
-  syncState,
-}: {
+export type AccountRowHandlers = {
   onManage: (account: Account) => void;
   onSyncNow: (account: Account) => void;
   onToggleTotals: (account: Account, included: boolean) => void;
   onRename: (account: Account, name: string) => void;
   /** The in-flight (or just-finished) "Sync now" run for this account, if any. */
   syncState: (account: Account) => SyncRowState | undefined;
-}): Column[] {
+};
+
+/**
+ * A group's accounts as a divided list that is still a table to assistive tech (and to the
+ * end-to-end suite, which finds an account by its row): real `table`/`row`/`cell` roles on
+ * a grid of divs, with the column headers kept for screen readers only. Visually each row
+ * is two lines rather than five columns, so nothing scrolls sideways inside its card on a
+ * phone, and the bank's name is said once, on the group's header, not on every row.
+ */
+export function AccountRows({
+  label,
+  accounts,
+  handlers,
+}: {
+  /** Names the table: the bank, or the manual group's title. */
+  label: string;
+  accounts: Account[];
+  handlers: AccountRowHandlers;
+}) {
+  const { t } = useTranslation();
+  const headers = [
+    t("accounts.columns.account"),
+    t("accounts.columns.balance"),
+    t("accounts.columns.status"),
+    t("accounts.columns.totals"),
+    t("accounts.columns.actions"),
+  ];
+  return (
+    <div role="table" aria-label={label} className="border-t border-border">
+      <div role="rowgroup" className="sr-only">
+        <div role="row">
+          {headers.map((h) => (
+            <span key={h} role="columnheader">
+              {h}
+            </span>
+          ))}
+        </div>
+      </div>
+      <div role="rowgroup" className="divide-y divide-border">
+        {accounts.map((a) => (
+          <AccountRow key={a.id} account={a} {...handlers} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// Below lg: identity and balance, then the status line, then the switch and the actions.
+// From lg: identity and balance, then status, switch and actions on one line. Cells are
+// direct children of the row in column order, so the table reads the same either way.
+const ROW_GRID =
+  "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 [grid-template-areas:'id_bal'_'status_status'_'totals_actions'] lg:grid-cols-[minmax(0,1fr)_auto_auto] lg:[grid-template-areas:'id_id_bal'_'status_totals_actions']";
+
+function AccountRow({
+  account: a,
+  onManage,
+  onSyncNow,
+  onToggleTotals,
+  onRename,
+  syncState,
+}: { account: Account } & AccountRowHandlers) {
   const { t, i18n } = useTranslation();
   const locale = useLocale();
+  const syncRow = syncState(a);
+  const rateLimited = syncTone(a) === "warning";
+  const polling = syncRow?.phase === "polling";
 
-  return [
-    {
-      key: "account",
-      header: t("accounts.columns.account"),
-      render: (a) => (
-        <div>
-          <NameCell account={a} onCommit={(name) => onRename(a, name)} />
-          <div className="text-xs text-text-muted">
-            {/* Two "Current account" rows at the same bank are otherwise indistinguishable. */}
-            {a.iban_tail && <span>••••{a.iban_tail}</span>}
-            {a.kind === "manual" && a.manual_kind && (
-              <span>
-                {a.iban_tail ? " · " : ""}
-                {t(`accounts.manual.kind.${a.manual_kind}`, {
-                  defaultValue: a.manual_kind,
-                })}
-              </span>
-            )}
-          </div>
+  return (
+    <div
+      role="row"
+      className={`${ROW_GRID} px-4 py-3 transition-colors hover:bg-surface-subtle/40 sm:px-5`}
+    >
+      <div
+        role="cell"
+        className="flex min-w-0 flex-col gap-0.5 self-start [grid-area:id]"
+      >
+        <NameCell account={a} onCommit={(name) => onRename(a, name)} />
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-text-muted">
+          {/* Two "Current account" rows at the same bank are otherwise indistinguishable. */}
+          {a.iban_tail && <span>••••{a.iban_tail}</span>}
+          {a.kind === "manual" && a.manual_kind && (
+            <span>
+              {a.iban_tail ? "· " : ""}
+              {t(`accounts.manual.kind.${a.manual_kind}`, {
+                defaultValue: a.manual_kind,
+              })}
+            </span>
+          )}
+          {/* Said in words as well as by the switch: scanning a list for what the totals
+              leave out should not mean reading every switch. */}
+          {!a.include_in_totals && <Badge>{t("accounts.notInTotals")}</Badge>}
         </div>
-      ),
-    },
-    {
-      key: "balance",
-      header: t("accounts.columns.balance"),
-      render: (a) => {
-        if (!a.balance) {
-          // Never "0.00" (a lie) and never a dash (reads as broken).
-          return (
-            <div className="text-right text-text-muted">
-              {t("accounts.sync.waiting")}
-            </div>
-          );
-        }
-        const displayedAt = balanceDisplayedAt(a, a.balance);
-        return (
-          <div className="text-right tabular-nums">
-            <div>
-              {formatMoney(a.balance.amount, a.balance.currency, locale)}
-            </div>
-            <div className="text-xs text-text-muted">
-              {/* A manual balance's type is always the literal "manual", which the status
-                  cell already says; repeating it here would just be noise. */}
-              {a.balance.balance_type !== "manual" && (
-                <>
-                  {a.balance.balance_type}
-                  {" · "}
-                </>
-              )}
-              <time
-                dateTime={displayedAt}
-                title={formatDate(displayedAt, locale)}
-              >
-                {formatRelative(displayedAt, i18n.language)}
-              </time>
-            </div>
-          </div>
-        );
-      },
-    },
-    {
-      key: "status",
-      header: t("accounts.columns.status"),
-      render: (a) => (
+      </div>
+
+      <div role="cell" className="self-start justify-self-end [grid-area:bal]">
+        <BalanceCell account={a} locale={locale} uiLanguage={i18n.language} />
+      </div>
+
+      {/* As tall as the buttons beside it, so a badge replacing a line of text (or the other
+          way round) as a sync starts and finishes never moves the row. */}
+      <div
+        role="cell"
+        className="flex min-h-8 min-w-0 items-center [grid-area:status]"
+      >
         <StatusCell
           account={a}
           locale={locale}
           uiLanguage={i18n.language}
-          syncRow={syncState(a)}
+          syncRow={syncRow}
         />
-      ),
-    },
-    {
-      key: "totals",
-      header: t("accounts.columns.totals"),
-      render: (a) => (
-        <Switch
-          hideLabel
-          checked={a.include_in_totals}
-          label={t("accounts.includeNamed", { name: a.display_name })}
-          onChange={(next) => onToggleTotals(a, next)}
+      </div>
+
+      <div role="cell" className="[grid-area:totals]">
+        {/* A <label> around the switch makes the words clickable too; the switch keeps its
+            own per-account accessible name, which outranks the label's text. */}
+        <label className="flex w-fit cursor-pointer items-center gap-2 text-xs text-text-muted">
+          <Switch
+            hideLabel
+            checked={a.include_in_totals}
+            label={t("accounts.includeNamed", { name: a.display_name })}
+            onChange={(next) => onToggleTotals(a, next)}
+          />
+          <span aria-hidden="true">{t("accounts.columns.totals")}</span>
+        </label>
+      </div>
+
+      <div
+        role="cell"
+        className="flex items-center justify-end gap-2 [grid-area:actions]"
+      >
+        {a.kind !== "manual" && (
+          <Button
+            variant="secondary"
+            size="sm"
+            icon={<RefreshCw aria-hidden="true" className="h-4 w-4" />}
+            aria-label={t("accounts.syncNamed", { name: a.display_name })}
+            disabled={rateLimited || polling}
+            loading={polling}
+            // Retrying while rate-limited is exactly what makes it worse; say so on hover
+            // even though the button itself already refuses the click.
+            title={rateLimited ? t("accounts.sync.rateLimitedHint") : undefined}
+            onClick={() => onSyncNow(a)}
+          >
+            {t("accounts.syncNow")}
+          </Button>
+        )}
+        <IconButton
+          size="sm"
+          label={t("accounts.manageNamed", { name: a.display_name })}
+          icon={<Settings2 aria-hidden="true" className="h-4 w-4" />}
+          onClick={() => onManage(a)}
         />
-      ),
-    },
-    {
-      key: "actions",
-      header: "",
-      render: (a) => {
-        const tone = syncTone(a);
-        const rateLimited = tone === "warning";
-        const polling = syncState(a)?.phase === "polling";
-        return (
-          <div className="flex justify-end gap-2">
-            {a.kind !== "manual" && (
-              <Button
-                variant="ghost"
-                aria-label={t("accounts.syncNamed", { name: a.display_name })}
-                disabled={rateLimited || polling}
-                loading={polling}
-                // Retrying while rate-limited is exactly what makes it worse; say so on hover
-                // even though the button itself already refuses the click.
-                title={
-                  rateLimited ? t("accounts.sync.rateLimitedHint") : undefined
-                }
-                onClick={() => onSyncNow(a)}
-              >
-                {t("accounts.syncNow")}
-              </Button>
-            )}
-            <Button
-              variant="ghost"
-              aria-label={t("accounts.manageNamed", { name: a.display_name })}
-              onClick={() => onManage(a)}
-            >
-              {t("accounts.manageButton")}
-            </Button>
-          </div>
-        );
-      },
-    },
-  ];
+      </div>
+    </div>
+  );
+}
+
+function BalanceCell({
+  account: a,
+  locale,
+  uiLanguage,
+}: {
+  account: Account;
+  locale: string;
+  uiLanguage: string;
+}) {
+  const { t } = useTranslation();
+  if (!a.balance) {
+    // Never "0.00" (a lie) and never a dash (reads as broken).
+    return (
+      <div className="pt-1.5 text-right text-sm text-text-muted">
+        {t("accounts.sync.waiting")}
+      </div>
+    );
+  }
+  const displayedAt = balanceDisplayedAt(a, a.balance);
+  return (
+    <div className="flex flex-col items-end gap-0.5 pt-1 text-right">
+      {/* Each row says its own currency rather than leave a bare symbol to guess at. */}
+      <span className="flex items-baseline gap-1.5">
+        <span className="text-xs text-text-muted">{a.balance.currency}</span>
+        <span className="text-sm font-semibold tabular-nums">
+          {formatMoney(a.balance.amount, a.balance.currency, locale)}
+        </span>
+      </span>
+      <span className="text-xs text-text-muted">
+        {/* A manual balance's type is always the literal "manual", which the status line
+            already says; repeating it here would just be noise. */}
+        {a.balance.balance_type !== "manual" && (
+          <>
+            {a.balance.balance_type}
+            {" · "}
+          </>
+        )}
+        <time dateTime={displayedAt} title={formatDate(displayedAt, locale)}>
+          {formatRelative(displayedAt, uiLanguage)}
+        </time>
+      </span>
+    </div>
+  );
 }
 
 /**
@@ -206,7 +266,10 @@ function NameCell({
           setV(account.display_name);
         }
       }}
-      className="w-full max-w-xs rounded border border-transparent bg-transparent px-2 py-1 hover:border-input focus-visible:border-primary focus-visible:bg-surface"
+      // Reads as plain text until pointed at or focused, then becomes the shared control
+      // (outline, primary border on focus). The negative margin keeps the text itself flush
+      // with the line of metadata below it.
+      className="-ml-2 min-h-8 w-full max-w-xs rounded-md border border-transparent bg-transparent px-2 text-sm font-medium text-text transition-colors hover:border-input focus-visible:border-primary focus-visible:bg-surface"
     />
   );
 }
@@ -223,7 +286,7 @@ function StatusCell({
    * follow the UI language rather than the household's locale (dates/money still do). */
   uiLanguage: string;
   /** The in-flight (or just-finished) "Sync now" run for this row, if any; takes over the
-   * cell while it applies, ahead of the usual tone-based rendering below. */
+   * line while it applies, ahead of the usual tone-based rendering below. */
   syncRow: SyncRowState | undefined;
 }) {
   const { t } = useTranslation();
@@ -233,13 +296,13 @@ function StatusCell({
     // by hand instead, and never a badge, since nothing here is a bank's doing.
     if (!account.balance) {
       return (
-        <span className="text-text-muted">
+        <span className="text-xs text-text-muted">
           {t("accounts.sync.manualNoBalance")}
         </span>
       );
     }
     return (
-      <span className="text-text-muted">
+      <span className="text-xs text-text-muted">
         <Trans
           i18nKey="accounts.sync.manual"
           values={{
@@ -256,16 +319,22 @@ function StatusCell({
   if (syncRow) {
     switch (syncRow.phase) {
       case "polling":
+        // Alive but calm: a slow spinner inside a quiet badge, the same height as the line
+        // of text it replaces.
         return (
-          <span className="text-text-muted">{t("accounts.sync.running")}</span>
+          <Badge tone="info" icon={<Spinner className="h-3 w-3" />}>
+            {t("accounts.sync.running")}
+          </Badge>
         );
       case "timeout":
         return (
-          <span className="text-text-muted">{t("accounts.sync.slow")}</span>
+          <span className="text-xs text-text-muted">
+            {t("accounts.sync.slow")}
+          </span>
         );
       case "done":
         return (
-          <span className="text-text-muted">
+          <span className="text-xs font-medium text-text">
             {syncRow.created > 0
               ? t("accounts.sync.doneNew", { count: syncRow.created })
               : t("accounts.sync.doneNone")}
@@ -282,42 +351,53 @@ function StatusCell({
   switch (tone) {
     case "ok":
       // No badge: a column of green badges is noise, and noise hides the one that matters.
+      // A small tick says "fine" without competing with the rows that are not.
       return (
-        <span className="text-text-muted">
-          <Trans
-            i18nKey="accounts.sync.ok"
-            values={{ relative }}
-            components={
-              account.last_synced_at
-                ? { time: relativeTimeElement(account.last_synced_at, locale) }
-                : { time: <time /> }
-            }
+        <span className="flex items-center gap-1.5 text-xs text-text-muted">
+          <CheckCircle2
+            aria-hidden="true"
+            className="h-3.5 w-3.5 shrink-0 text-success"
           />
+          <span>
+            <Trans
+              i18nKey="accounts.sync.ok"
+              values={{ relative }}
+              components={
+                account.last_synced_at
+                  ? {
+                      time: relativeTimeElement(account.last_synced_at, locale),
+                    }
+                  : { time: <time /> }
+              }
+            />
+          </span>
         </span>
       );
     case "warning":
       return <Badge tone="warning">{t("accounts.sync.rateLimited")}</Badge>;
     case "negative":
       return (
-        <div>
-          <Badge tone="danger">{t("accounts.sync.failed")}</Badge>
-          {account.last_synced_at && (
-            <div className="mt-1 text-xs text-text-muted">
-              <Trans
-                i18nKey="accounts.sync.staleSince"
-                values={{ relative }}
-                components={{
-                  time: relativeTimeElement(account.last_synced_at, locale),
-                }}
-              />
-            </div>
-          )}
+        <div className="flex min-w-0 flex-col gap-1 py-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge tone="danger">{t("accounts.sync.failed")}</Badge>
+            {account.last_synced_at && (
+              <span className="text-xs text-text-muted">
+                <Trans
+                  i18nKey="accounts.sync.staleSince"
+                  values={{ relative }}
+                  components={{
+                    time: relativeTimeElement(account.last_synced_at, locale),
+                  }}
+                />
+              </span>
+            )}
+          </div>
           {account.last_sync_error && (
-            <details className="mt-1">
-              <summary className="cursor-pointer text-xs text-text-muted">
+            <details>
+              <summary className="w-fit cursor-pointer text-xs text-text-muted">
                 {t("accounts.sync.details")}
               </summary>
-              <pre className="mt-1 overflow-x-auto text-xs text-text-muted">
+              <pre className="mt-1 max-w-full overflow-x-auto whitespace-pre-wrap break-words font-mono text-xs text-text-muted">
                 {account.last_sync_error}
               </pre>
             </details>
@@ -326,15 +406,9 @@ function StatusCell({
       );
     case "paused":
       // The fix (Reconnect) lives on the connection header, once, not on every row.
-      return (
-        <span className="text-text-muted">{t("accounts.sync.paused")}</span>
-      );
+      return <Badge>{t("accounts.sync.paused")}</Badge>;
     case "waiting":
     default:
-      return (
-        <span className="text-text-muted">
-          {t("accounts.sync.waitingStatus")}
-        </span>
-      );
+      return <Badge>{t("accounts.sync.waitingStatus")}</Badge>;
   }
 }

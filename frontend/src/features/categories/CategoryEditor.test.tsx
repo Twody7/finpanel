@@ -58,7 +58,7 @@ beforeEach(() => {
   Element.prototype.scrollIntoView = vi.fn();
 });
 
-function setup() {
+function setup(props: { framed?: boolean } = {}) {
   const handlers = {
     onUpdate: vi.fn(),
     onReorder: vi.fn(),
@@ -68,7 +68,7 @@ function setup() {
   };
   render(
     <TestProviders>
-      <CategoryEditor categories={cats} {...handlers} />
+      <CategoryEditor categories={cats} {...handlers} {...props} />
     </TestProviders>,
   );
   return handlers;
@@ -125,36 +125,69 @@ test("lists archived categories apart and restores them", async () => {
 // capped-width column: this asserts the structural replacement instead - a grid root
 // (never `max-w-3xl`) with the list in its own card and Add/Archived pinned in a second,
 // `20rem` sticky aside card.
-test("root is a grid with a 20rem sticky aside, not a max-w-3xl flex-col stack", () => {
-  setup();
+test("framed, the root is a grid of two cards with a 20rem sticky aside", () => {
+  setup({ framed: true });
 
   // The table sits in its own card, the first grid child.
-  const table = screen.getByRole("table");
-  const listCard = table.closest(".rounded-lg.bg-surface-muted") as HTMLElement;
+  const listCard = screen.getByRole("region", { name: "Category list" });
+  expect(listCard).toContainElement(screen.getByRole("table"));
+  expect(listCard).toHaveClass("rounded-lg", "border", "bg-surface");
   const root = listCard.parentElement as HTMLElement;
   expect(root.className).toContain("grid");
-  expect(root.className).toContain("xl:grid-cols-[minmax(0,1fr)_20rem]");
+  expect(root.className).toContain("2xl:grid-cols-[minmax(0,1fr)_20rem]");
   expect(root.className).not.toContain("max-w-3xl");
   expect(root.className).not.toContain("flex-col");
-  expect(listCard.parentElement).toBe(root);
 
   // Add category and the archived disclosure share a second card, the other grid child,
-  // sticky at `xl`.
-  const addButton = screen.getByRole("button", { name: /add category/i });
-  const asideCard = addButton.closest(
-    ".rounded-lg.bg-surface-muted",
-  ) as HTMLElement;
+  // sticky at `2xl`.
+  const asideCard = screen.getByRole("region", { name: "Manage categories" });
   expect(asideCard).not.toBe(listCard);
   expect(asideCard.parentElement).toBe(root);
-  expect(asideCard.className).toContain("xl:sticky");
-  const archivedSummary = screen.getByText("1 archived category");
-  expect(within(asideCard).getByText(archivedSummary.textContent!)).toBe(
-    archivedSummary,
+  expect(asideCard).toHaveClass("rounded-lg", "border", "bg-surface");
+  expect(asideCard.className).toContain("2xl:sticky");
+  expect(
+    within(asideCard).getByRole("button", { name: /add category/i }),
+  ).toBeInTheDocument();
+  expect(
+    within(asideCard).getByText("1 archived category"),
+  ).toBeInTheDocument();
+});
+
+// The setup wizard already puts its step in a card: there the editor must not add cards of
+// its own inside it.
+test("unframed (the default), neither block draws card chrome", () => {
+  setup();
+  for (const name of ["Category list", "Manage categories"]) {
+    const region = screen.getByRole("region", { name });
+    expect(region).not.toHaveClass("rounded-lg");
+    expect(region).not.toHaveClass("bg-surface");
+  }
+});
+
+test("an empty list says so and offers the caller's action, not a bare header row", () => {
+  render(
+    <TestProviders>
+      <CategoryEditor
+        categories={[]}
+        onUpdate={vi.fn()}
+        onReorder={vi.fn()}
+        onArchive={vi.fn()}
+        onRestore={vi.fn()}
+        onCreate={vi.fn()}
+        emptyAction={<button type="button">Add default categories</button>}
+      />
+    </TestProviders>,
   );
+  expect(screen.queryByRole("table")).toBeNull();
+  const list = screen.getByRole("region", { name: "Category list" });
+  expect(within(list).getByText("No categories yet")).toBeInTheDocument();
+  expect(
+    within(list).getByRole("button", { name: "Add default categories" }),
+  ).toBeInTheDocument();
 });
 
 // "New category name" gained a bare `w-full` when the aside was introduced: inside the
-// 20rem aside at `xl` that is fine, but below `xl` the aside is a full-width grid row and an
+// 20rem aside at `2xl` that is fine, but below it the aside is a full-width grid row and an
 // uncapped text input stretches to the page width. A human-typed single-line value needs
 // `max-w-sm` regardless of which track it sits in.
 test("the new-category name field is capped, not a bare w-full", async () => {

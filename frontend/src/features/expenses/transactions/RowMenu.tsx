@@ -7,10 +7,12 @@ import {
   type CSSProperties,
   type KeyboardEvent,
 } from "react";
+import { MoreHorizontal } from "lucide-react";
+import { IconButton } from "@/shared/ui/IconButton";
 
 // Estimated popup height (item height x items + padding), used until the real one can be measured.
-const ITEM_HEIGHT = 32;
-const MENU_PADDING = 8;
+const ITEM_HEIGHT = 36;
+const MENU_PADDING = 10;
 const GAP = 4;
 
 export type MenuItem = { label: string; onSelect: () => void };
@@ -116,33 +118,28 @@ export function RowMenu({ label, items, tabbable, open, onOpenChange }: Props) {
 
   // Nothing to offer yet: hold the column's place unseen, so sorting a row moves nothing.
   if (items.length === 0)
-    return (
-      <span aria-hidden="true" className="invisible block px-2 py-1">
-        ⋯
-      </span>
-    );
+    return <span aria-hidden="true" className="invisible block h-8 w-8" />;
   return (
     <div ref={root} className="relative" onKeyDown={onKeyDown}>
-      <button
+      <IconButton
         ref={button}
-        type="button"
+        size="sm"
         tabIndex={tabbable ? 0 : -1}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
-        aria-label={label}
+        label={label}
         onClick={() => onOpenChange(!open)}
-        className="rounded px-2 py-1 text-text-muted hover:bg-surface hover:text-text"
-      >
-        <span aria-hidden="true">⋯</span>
-      </button>
+        className="aria-expanded:bg-surface-subtle aria-expanded:text-text"
+        icon={<MoreHorizontal aria-hidden="true" className="h-4 w-4" />}
+      />
       {open && (
         <ul
           id={menuId}
           ref={popup}
           role="menu"
           style={place}
-          className="fixed z-20 min-w-48 rounded-lg bg-surface p-1 shadow-lg ring-1 ring-border"
+          className="fixed z-20 min-w-48 rounded-md border border-border bg-surface p-1 shadow-md"
         >
           {items.map((i, n) => (
             <li key={i.label} role="none">
@@ -158,7 +155,9 @@ export function RowMenu({ label, items, tabbable, open, onOpenChange }: Props) {
                   button.current?.focus();
                   i.onSelect();
                 }}
-                className="w-full rounded px-3 py-1.5 text-left text-sm hover:bg-surface-subtle"
+                // Focus moves item to item with the arrows: the ring sits inside, where the
+                // menu's padding cannot clip it, and the fill marks the item as well.
+                className="flex min-h-9 w-full items-center rounded px-2.5 text-left text-sm text-text transition-colors hover:bg-surface-subtle focus:bg-surface-subtle focus-visible:outline-offset-[-2px]"
               >
                 {i.label}
               </button>

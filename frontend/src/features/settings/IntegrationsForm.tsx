@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import type { SettingView, ProbeResult } from "./useSettings";
@@ -7,8 +7,10 @@ import { SettingField } from "./SettingField";
 import { SettingGuide } from "./SettingGuide";
 import { ProviderIcon, type ProviderId } from "./ProviderIcon";
 import { EnableBankingCard } from "./EnableBankingCard";
+import { Alert } from "@/shared/ui/Alert";
 import { Badge } from "@/shared/ui/Badge";
 import { Button } from "@/shared/ui/Button";
+import { CARD, CARD_PADDING } from "@/shared/ui/Card";
 import { useToast } from "@/shared/ui/Toast";
 import { errorMessage } from "@/shared/api/errorMessage";
 
@@ -48,10 +50,11 @@ type Props = {
    */
   fieldLayout?: "stack" | "inline" | "grid";
   /**
-   * `"stack"` (the default) keeps every other consumer exactly as it was: one group card
-   * under another. `"grid"` is the admin IntegrationsTab's arrangement - the governing
-   * grid-of-cards rule, with each group's card spanning both columns (Enable Banking and
-   * Price providers are both full-width blocks here, not single-column fields).
+   * `"stack"` (the default) is for a host that already supplies the card (the setup
+   * wizard's step): groups follow one another as plain sections divided by a rule, so no
+   * card lands inside a card. `"grid"` is the admin IntegrationsTab's arrangement, straight
+   * on the page - the governing grid-of-cards rule, each group its own card spanning both
+   * columns (Enable Banking and Price providers are both full-width blocks here).
    */
   cardLayout?: "stack" | "grid";
 };
@@ -257,11 +260,16 @@ export function IntegrationsForm({
     }
   }
 
+  const headingBase = useId();
+  // On the page each group is a card under the page's h1; inside a host's step it sits
+  // under that step's own h2.
+  const Heading = cardLayout === "grid" ? "h2" : "h3";
+
   return (
     <div
       className={
         cardLayout === "grid"
-          ? "grid grid-cols-1 items-start gap-4 xl:grid-cols-2"
+          ? "grid grid-cols-1 items-start gap-6 xl:grid-cols-2"
           : "flex flex-col gap-6"
       }
     >
@@ -270,16 +278,19 @@ export function IntegrationsForm({
         const dirty = groupItems.some((item) =>
           Object.prototype.hasOwnProperty.call(drafts, item.key),
         );
-        // Pressing Save with nothing edited used to do nothing at all, silently.
+        const headingId = `${headingBase}-${group}`;
+        // Pressing Save with nothing edited used to do nothing at all, silently. The probe
+        // result reads first (it reports on what is saved); then the supporting Test
+        // connection, then Save, the primary, rightmost.
         const actions = (
-          <>
-            <Button
-              disabled={!!saving[group] || !dirty}
-              loading={!!saving[group]}
-              onClick={() => void saveGroup(group, groupItems)}
-            >
-              {t("common.save")}
-            </Button>
+          <div className="flex w-full flex-wrap items-center justify-end gap-2">
+            {probeResults[group] && (
+              <span className="mr-auto">
+                <Badge tone={probeTone(probeResults[group]!)}>
+                  {probeResultText(t, probeResults[group]!)}
+                </Badge>
+              </span>
+            )}
             {canProbe && (
               <Button
                 variant="secondary"
@@ -289,29 +300,37 @@ export function IntegrationsForm({
                 {t("settings.test")}
               </Button>
             )}
-            {probeResults[group] && (
-              <Badge tone={probeTone(probeResults[group]!)}>
-                {probeResultText(t, probeResults[group]!)}
-              </Badge>
-            )}
-          </>
+            <Button
+              disabled={!!saving[group] || !dirty}
+              loading={!!saving[group]}
+              onClick={() => void saveGroup(group, groupItems)}
+            >
+              {t("common.save")}
+            </Button>
+          </div>
         );
+        const chrome = !renderHeading
+          ? ""
+          : cardLayout === "grid"
+            ? `${CARD} ${CARD_PADDING} xl:col-span-2`
+            : // A rule between consecutive groups stands in for the card edge.
+              "border-t border-border pt-6 first:border-t-0 first:pt-0";
         return (
-          <div
+          <section
             key={group}
-            className={
-              renderHeading
-                ? `rounded-lg bg-surface-muted p-4${cardLayout === "grid" ? " xl:col-span-2" : ""}`
-                : ""
-            }
+            aria-labelledby={renderHeading ? headingId : undefined}
+            className={`flex flex-col gap-4 ${chrome}`}
           >
             {renderHeading && (
-              <h3 className="mb-3 flex items-center gap-2 text-sm font-semibold">
+              <Heading
+                id={headingId}
+                className="flex items-center gap-2 text-base font-semibold text-text"
+              >
                 {group === "enable_banking" && (
                   <ProviderIcon provider="enable_banking" />
                 )}
                 {t(`settings.groups.${group}`)}
-              </h3>
+              </Heading>
             )}
             {group === "enable_banking" ? (
               (() => {
@@ -328,9 +347,7 @@ export function IntegrationsForm({
                     privateKeyField={renderField(privateKey)}
                     // The group's Save/Test row sits under the Application ID field inside
                     // the card's right-hand column instead of below the whole card.
-                    actions={
-                      <div className="flex items-center gap-2">{actions}</div>
-                    }
+                    actions={actions}
                   />
                 );
               })()
@@ -347,7 +364,7 @@ export function IntegrationsForm({
                       ? "grid w-full grid-cols-2 items-end gap-4"
                       : fieldLayout === "grid"
                         ? "grid w-full gap-6 xl:grid-cols-2"
-                        : "flex w-full max-w-2xl flex-col gap-3"
+                        : "flex w-full max-w-2xl flex-col gap-4"
                   }
                 >
                   {groupItems.map((item) => {
@@ -357,7 +374,7 @@ export function IntegrationsForm({
                       // columns' controls regardless of how many lines their prose wraps to.
                       <div
                         key={item.key}
-                        className="flex h-full flex-col gap-2"
+                        className="flex h-full flex-col gap-3"
                       >
                         {fieldGuide && (
                           <SettingGuide
@@ -370,15 +387,15 @@ export function IntegrationsForm({
                     );
                   })}
                 </div>
-                <div className="mt-3 flex items-center gap-2">{actions}</div>
+                {actions}
               </>
             )}
             {saveErrors[group] && (
-              <p role="alert" className="mt-2 text-sm text-danger">
+              <Alert tone="danger" role="alert">
                 {saveErrors[group]}
-              </p>
+              </Alert>
             )}
-          </div>
+          </section>
         );
       })}
     </div>

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Alert } from "@/shared/ui/Alert";
 import { Dialog } from "@/shared/ui/Dialog";
 import { Button } from "@/shared/ui/Button";
 import { Input } from "@/shared/ui/Input";
@@ -97,15 +98,17 @@ export function ManualAccountDialog({ open, onClose }: Props) {
       onClose={handleClose}
       title={t("accounts.manual.addTitle")}
     >
-      <div className="flex flex-col gap-4">
+      {/* A fixed column on wider screens: the dialog sizes to its content, and bare inputs
+          alone would leave it narrower than the labels and options deserve. */}
+      <div className="flex flex-col gap-4 sm:w-96">
         <Input
-          className="w-full max-w-sm"
+          className="w-full"
           label={t("accounts.manual.name")}
           value={name}
           onChange={(e) => setName(e.target.value)}
         />
         <Select
-          className="w-full max-w-xs"
+          className="w-full"
           label={t("accounts.manual.kindLabel")}
           value={kind}
           onChange={(e) =>
@@ -117,14 +120,14 @@ export function ManualAccountDialog({ open, onClose }: Props) {
           }))}
         />
         <Select
-          className="w-full max-w-xs"
+          className="w-full"
           label={t("accounts.manual.currency")}
           value={currency}
           onChange={(e) => setCurrency(e.target.value)}
           options={currencyOptions}
         />
         <Input
-          className="w-40"
+          className="w-full text-right tabular-nums sm:w-48"
           label={t("accounts.manual.openingBalance")}
           inputMode="decimal"
           value={amount}
@@ -132,12 +135,12 @@ export function ManualAccountDialog({ open, onClose }: Props) {
         />
 
         {createManual.isError && (
-          <p role="alert" className="text-sm text-danger">
+          <Alert tone="danger" role="alert">
             {errorMessage(createManual.error, t)}
-          </p>
+          </Alert>
         )}
 
-        <div className="flex justify-between gap-2">
+        <div className="flex flex-wrap justify-end gap-2 pt-1">
           <Button type="button" variant="secondary" onClick={handleClose}>
             {t("common.cancel")}
           </Button>

@@ -8,15 +8,19 @@ import {
 import { Link } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
+import { CheckCircle2, Search } from "lucide-react";
 import { errorMessage } from "@/shared/api/errorMessage";
 import { useToast } from "@/shared/ui/Toast";
 import { useCategories } from "@/features/categories/useCategories";
 import { useLocale } from "@/features/household/useLocale";
 import { displayLocale, formatMoney } from "@/shared/format";
-import { Button } from "@/shared/ui/Button";
+import { Button, buttonClass } from "@/shared/ui/Button";
+import { CARD } from "@/shared/ui/Card";
 import { Input } from "@/shared/ui/Input";
 import { Delayed } from "@/shared/ui/Delayed";
+import { EmptyState } from "@/shared/ui/EmptyState";
 import { Select } from "@/shared/ui/Select";
+import { TH } from "@/shared/ui/Table";
 import { TableSkeleton } from "@/shared/ui/TableSkeleton";
 import { useMediaQuery } from "@/shared/useMediaQuery";
 import { BulkBar } from "./BulkBar";
@@ -67,6 +71,10 @@ function rowOutcome(row: Txn): Outcome | null {
 
 const VIEWS: ExpensesView[] = ["triage", "rule", "all"];
 
+// TH without its padding, for the columns whose padding lines the header up with a control
+// (the checkbox, the picker's text, the menu button) rather than with plain text.
+const HEAD = "h-10 text-xs font-medium text-text-muted whitespace-nowrap";
+
 export function TriageTable({
   month,
   view,
@@ -81,7 +89,9 @@ export function TriageTable({
   const locale = useLocale();
   const words = displayLocale(i18n.language, locale);
   const summaryQuery = useSummary(month);
-  const wide = useMediaQuery("(min-width: 768px)");
+  // The table's fixed columns need ~550px; beside the 248px sidebar that only fits from
+  // 1024px. Narrower screens, tablets included, get the touch list.
+  const wide = useMediaQuery("(min-width: 1024px)");
   const [selectMode, setSelectMode] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const categoryData = useCategories(true).data;
@@ -343,14 +353,14 @@ export function TriageTable({
   const data = list.data;
   const viewCount = (v: ExpensesView) => countsQuery.data?.[v] ?? 0;
 
+  const clearSelection = () =>
+    setGrid((g) => ({ ...g, selected: new Set(), anchor: null }));
   const bulkBar = (
     <BulkBar
       count={grid.selected.size}
       categories={categories}
       onAssign={(o) => void assignSelected(o)}
-      onClear={() =>
-        setGrid((g) => ({ ...g, selected: new Set(), anchor: null }))
-      }
+      onClear={clearSelection}
     />
   );
   // On the wide toolbar the fields sit on one line, so their labels are for assistive tech
@@ -398,20 +408,15 @@ export function TriageTable({
         placeholder={t("expenses.table.filters.searchPlaceholder")}
         value={search}
         onChange={(e) => setSearch(e.target.value)}
-        className="w-full pl-8"
+        className="w-full pl-9"
       />
-      <svg
+      {/* Pinned to the control's own 40px at the bottom, below the label when one shows. */}
+      <span
         aria-hidden="true"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinecap="round"
-        className="pointer-events-none absolute bottom-0 left-2.5 h-[2.375rem] w-4 text-text-muted"
+        className="pointer-events-none absolute bottom-0 left-3 flex h-10 items-center text-text-muted"
       >
-        <circle cx="11" cy="11" r="7" />
-        <line x1="16.5" y1="16.5" x2="21" y2="21" />
-      </svg>
+        <Search className="h-4 w-4" />
+      </span>
     </div>
   );
   const counted = countsQuery.data;
@@ -455,10 +460,12 @@ export function TriageTable({
       ref={sortedRef}
       tabIndex={-1}
       onKeyDown={onSortedKeyDown}
-      className="mt-3 flex flex-col items-center gap-3 rounded-lg bg-surface p-8 text-center outline-none"
+      className="outline-none"
     >
-      <p className="text-base font-semibold">
-        {t(
+      <EmptyState
+        variant="inline"
+        icon={<CheckCircle2 />}
+        title={t(
           summaryQuery.data
             ? "expenses.empty.sorted"
             : "expenses.empty.sortedNoSpent",
@@ -474,36 +481,41 @@ export function TriageTable({
               : "",
           },
         )}
-      </p>
-      <Link
-        to="/expenses/{-$tab}"
-        params={{ tab: "overview" }}
-        search={{ month }}
-        className="inline-block rounded bg-primary px-3 py-2 text-sm font-medium text-on-primary hover:opacity-90"
-      >
-        {t("expenses.empty.seeOverview")}
-      </Link>
-      {nextMonth && (
-        <Link
-          to="/expenses/{-$tab}"
-          params={{ tab: undefined }}
-          search={{ month: nextMonth, view: "triage" }}
-          className="text-sm link"
-        >
-          {t("expenses.empty.nextToSort", {
-            month: nextCounts
-              ? `${monthName(nextMonth, words)} (${nextCounts.triage})`
-              : monthName(nextMonth, words),
-          })}
-        </Link>
-      )}
+        action={
+          <div className="flex flex-col items-center gap-3">
+            <Link
+              to="/expenses/{-$tab}"
+              params={{ tab: "overview" }}
+              search={{ month }}
+              className={buttonClass("primary")}
+            >
+              {t("expenses.empty.seeOverview")}
+            </Link>
+            {nextMonth && (
+              <Link
+                to="/expenses/{-$tab}"
+                params={{ tab: undefined }}
+                search={{ month: nextMonth, view: "triage" }}
+                className="link text-sm"
+              >
+                {t("expenses.empty.nextToSort", {
+                  month: nextCounts
+                    ? `${monthName(nextMonth, words)} (${nextCounts.triage})`
+                    : monthName(nextMonth, words),
+                })}
+              </Link>
+            )}
+          </div>
+        }
+      />
     </div>
   );
+  // A segmented control: the chosen view is raised onto the surface, ringed and set in a
+  // heavier weight, so it never rests on the tint alone. Every label stays in body text
+  // because muted text on the subtle fill falls short of AA.
   const presets = (
     <div
-      className={
-        wide ? "flex gap-1" : "-mx-4 flex gap-2 overflow-x-auto px-4 pb-1"
-      }
+      className={`flex rounded-md border border-border bg-surface-subtle p-0.5 ${wide ? "h-10" : "w-full"}`}
       role="group"
       aria-label={t("expenses.table.views")}
     >
@@ -513,46 +525,49 @@ export function TriageTable({
           type="button"
           aria-pressed={v === view}
           onClick={() => onViewChange(v)}
-          className={`shrink-0 rounded-full px-3 text-sm ${wide ? "py-1" : "min-h-11"} ${v === view ? "bg-primary text-on-primary" : "bg-surface text-text ring-1 ring-inset ring-border"}`}
+          className={`flex items-center justify-center whitespace-nowrap rounded px-3 text-sm text-text transition-colors ${wide ? "" : "min-h-11 flex-1 px-2"} ${v === view ? "bg-surface font-medium shadow-sm ring-1 ring-border" : "hover:bg-surface/60"}`}
         >
           {t(`expenses.views.${v}`)}{" "}
-          <span className="tabular-nums">{viewCount(v)}</span>
+          <span className="ml-1.5 tabular-nums">{viewCount(v)}</span>
         </button>
       ))}
     </div>
   );
-  const footer = (
-    <div className="mt-3">
-      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-text-muted">
-        {wide && <span>{t("expenses.table.hint")}</span>}
-        {data && data.total > 0 && (
-          <div className="flex items-center gap-2">
-            <span className="tabular-nums">
-              {t("expenses.table.range", {
-                from: data.start_index + 1,
-                to: data.start_index + data.items.length,
-                total: data.total,
-              })}
-            </span>
-            <Button
-              variant="secondary"
-              className={wide ? "" : "min-h-11"}
-              disabled={!data.prev_cursor}
-              onClick={() => goPage(data.prev_cursor ?? undefined)}
-            >
-              {t("expenses.table.previous")}
-            </Button>
-            <Button
-              variant="secondary"
-              className={wide ? "" : "min-h-11"}
-              disabled={!data.next_cursor}
-              onClick={() => goPage(data.next_cursor ?? undefined)}
-            >
-              {t("expenses.table.next")}
-            </Button>
-          </div>
-        )}
-      </div>
+  // The phone has no key hint, so with nothing to page through it has no footer at all.
+  const footer = (wide || (!!data && data.total > 0)) && (
+    <div
+      className={`flex flex-wrap items-center justify-between gap-2 border-t border-border text-xs text-text-muted ${wide ? "px-4 py-3" : "-mx-4 mt-3 px-4 pt-3"}`}
+    >
+      {wide && <span>{t("expenses.table.hint")}</span>}
+      {data && data.total > 0 && (
+        <div className="ml-auto flex items-center gap-2">
+          <span className="tabular-nums">
+            {t("expenses.table.range", {
+              from: data.start_index + 1,
+              to: data.start_index + data.items.length,
+              total: data.total,
+            })}
+          </span>
+          <Button
+            variant="secondary"
+            size={wide ? "sm" : "md"}
+            className={wide ? "" : "min-h-11"}
+            disabled={!data.prev_cursor}
+            onClick={() => goPage(data.prev_cursor ?? undefined)}
+          >
+            {t("expenses.table.previous")}
+          </Button>
+          <Button
+            variant="secondary"
+            size={wide ? "sm" : "md"}
+            className={wide ? "" : "min-h-11"}
+            disabled={!data.next_cursor}
+            onClick={() => goPage(data.next_cursor ?? undefined)}
+          >
+            {t("expenses.table.next")}
+          </Button>
+        </div>
+      )}
     </div>
   );
   const dialogs = (
@@ -579,15 +594,17 @@ export function TriageTable({
       setGrid((g) => ({ ...g, selected: new Set(), anchor: null }));
     };
     return (
-      <div className="rounded-lg bg-surface-muted p-4 xl:col-span-2">
+      <div className={`${CARD} p-4`}>
         {ruleId && (
-          <RuleFilterChip
-            pattern={rules?.find((r) => r.id === ruleId)?.pattern}
-          />
+          <div className="mb-3">
+            <RuleFilterChip
+              pattern={rules?.find((r) => r.id === ruleId)?.pattern}
+            />
+          </div>
         )}
         {presets}
         {hideSorted && <div className="mt-2">{hideSorted}</div>}
-        <div className="mt-2 flex items-center justify-between gap-2">
+        <div className="mt-3 flex items-center justify-between gap-2">
           <Button
             variant="secondary"
             className="min-h-11"
@@ -643,11 +660,20 @@ export function TriageTable({
           />
         )}
         {selectMode && grid.selected.size > 0 && (
+          // Floats just above the bottom edge while the list scrolls under it.
           <div
             data-testid="bulk-dock"
-            className="sticky bottom-0 -mx-4 mt-3 border-t border-border bg-surface px-4 py-3 shadow-[0_-2px_6px_rgb(0_0_0/0.08)]"
+            className="sticky bottom-0 z-10 pb-3 pt-3"
           >
-            {bulkBar}
+            <div className="rounded-lg border border-border bg-surface p-3 shadow-md">
+              <BulkBar
+                layout="dock"
+                count={grid.selected.size}
+                categories={categories}
+                onAssign={(o) => void assignSelected(o)}
+                onClear={clearSelection}
+              />
+            </div>
           </div>
         )}
         {dialogs}
@@ -656,29 +682,39 @@ export function TriageTable({
     );
   }
 
+  const bulk = grid.selected.size > 0;
   return (
-    <div className="rounded-lg bg-surface-muted p-4 xl:col-span-2">
-      {ruleId && (
-        <RuleFilterChip
-          pattern={rules?.find((r) => r.id === ruleId)?.pattern}
-        />
-      )}
-      {/* One slot of one height for the filters and the bulk bar, so selecting moves nothing. */}
+    <div className={CARD}>
+      {/* While rows are selected the header takes their tint and stays in view, so the bulk
+          actions are at hand however far down the selection went. */}
       <div
-        data-testid="table-toolbar"
-        className="flex min-h-10 flex-col justify-center"
+        className={`flex flex-col gap-3 border-b border-border px-4 py-3 ${bulk ? "sticky top-0 z-20 rounded-t-lg bg-primary-subtle" : ""}`}
       >
-        {grid.selected.size > 0 ? (
-          bulkBar
-        ) : (
-          <div className="flex flex-wrap items-end gap-3">
-            {presets}
-            {hideSorted}
-            {categoryFilter}
-            {accountFilter}
-            {searchFilter}
-          </div>
+        {ruleId && (
+          <RuleFilterChip
+            pattern={rules?.find((r) => r.id === ruleId)?.pattern}
+          />
         )}
+        {/* One slot of one height for the filters and the bulk bar, so selecting moves nothing. */}
+        <div
+          data-testid="table-toolbar"
+          className="flex min-h-10 flex-col justify-center"
+        >
+          {bulk ? (
+            bulkBar
+          ) : (
+            <div className="flex flex-wrap items-end gap-3">
+              {presets}
+              {hideSorted}
+              {/* The filters gather on the right; on a narrow screen they wrap as a group. */}
+              <div className="flex flex-1 flex-wrap items-end justify-end gap-3">
+                {categoryFilter}
+                {accountFilter}
+                {searchFilter}
+              </div>
+            </div>
+          )}
+        </div>
       </div>
       {sortedCard}
       {!allSorted && (
@@ -688,28 +724,30 @@ export function TriageTable({
           aria-label={t("expenses.table.label")}
           onKeyDown={onKeyDown}
           // Fixed layout: sorting or selecting a row never moves a column.
-          className="mt-3 w-full table-fixed text-sm"
+          className="w-full table-fixed text-sm"
         >
-          <thead className="sticky top-0 bg-surface-muted text-left text-xs text-text-muted">
-            <tr>
-              <th scope="col" className="w-8 px-2 py-1">
+          <thead className="text-left">
+            {/* Sticky per cell (Safari ignores it on <thead>); the inset line keeps the
+                header's edge once the rows' own top borders have scrolled away under it. */}
+            <tr className="[&>th]:sticky [&>th]:top-0 [&>th]:z-10 [&>th]:bg-surface [&>th]:shadow-[inset_0_-1px_0_rgb(var(--border))]">
+              <th scope="col" className={`${HEAD} w-10 pl-4 pr-2`}>
                 <span className="sr-only">
                   {t("expenses.table.selectColumn")}
                 </span>
               </th>
-              <th scope="col" className="w-24 px-2 py-1">
+              <th scope="col" className={`${TH} w-24`}>
                 {t("expenses.table.date")}
               </th>
-              <th scope="col" className="px-2 py-1">
+              <th scope="col" className={TH}>
                 {t("expenses.table.description")}
               </th>
-              <th scope="col" className="w-28 px-2 py-1 text-right">
+              <th scope="col" className={`${TH} w-32 text-right`}>
                 {t("expenses.table.amount")}
               </th>
-              <th scope="col" className="w-60 px-2 py-1">
+              <th scope="col" className={`${HEAD} w-60 pl-[19px] pr-2`}>
                 {t("expenses.table.category")}
               </th>
-              <th scope="col" className="w-10 px-1 py-1">
+              <th scope="col" className={`${HEAD} w-12 pl-1 pr-3`}>
                 <span className="sr-only">{t("expenses.table.actions")}</span>
               </th>
             </tr>
@@ -767,7 +805,7 @@ export function TriageTable({
       )}
       {list.isPending && (
         <Delayed>
-          <div className="mt-2">
+          <div className="px-4 py-3">
             <TableSkeleton rows={6} />
           </div>
         </Delayed>

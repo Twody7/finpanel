@@ -70,15 +70,12 @@ test("the filter row and the table each sit in their own card, not bare on the p
     </TestProviders>,
   );
   const actionInput = await screen.findByLabelText(/^action/i);
-  const filterCard = actionInput.closest(
-    ".rounded-lg.bg-surface-muted",
-  ) as HTMLElement;
-  expect(filterCard).not.toBeNull();
+  const filterCard = screen.getByRole("search", { name: /filter events/i });
+  expect(filterCard).toContainElement(actionInput);
+  expect(filterCard).toHaveClass("rounded-lg", "border", "bg-surface");
 
-  const table = screen.getByRole("table");
-  const tableCard = table.closest(
-    ".rounded-lg.bg-surface-muted",
-  ) as HTMLElement;
-  expect(tableCard).not.toBeNull();
+  const tableCard = screen.getByRole("region", { name: /audit log/i });
+  expect(tableCard).toContainElement(screen.getByRole("table"));
+  expect(tableCard).toHaveClass("rounded-lg", "border", "bg-surface");
   expect(tableCard).not.toBe(filterCard);
 });

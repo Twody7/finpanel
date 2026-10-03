@@ -2,6 +2,7 @@ import { useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Dialog } from "@/shared/ui/Dialog";
 import { EMOJI } from "@/shared/ui/emoji";
+import { CONTROL } from "@/shared/ui/field";
 
 type Props = { value: string; onChange: (v: string) => void; label: string };
 
@@ -49,7 +50,7 @@ export function EmojiPicker({ value, onChange, label }: Props) {
         type="button"
         aria-label={label}
         onClick={() => setOpen(true)}
-        className="flex h-9 w-9 items-center justify-center rounded border border-input bg-surface text-lg"
+        className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md border border-input bg-surface text-lg transition-colors hover:border-text-muted"
       >
         {value}
       </button>
@@ -62,7 +63,7 @@ export function EmojiPicker({ value, onChange, label }: Props) {
           aria-label={t("categories.searchEmoji")}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          className="rounded border border-input bg-surface px-3 py-2 text-sm focus-visible:border-primary"
+          className={CONTROL}
           autoFocus
         />
         {filtered.length === 0 ? (
@@ -94,7 +95,7 @@ export function EmojiPicker({ value, onChange, label }: Props) {
                               onChange(e.char);
                               setOpen(false);
                             }}
-                            className="flex h-9 w-9 items-center justify-center rounded text-lg hover:bg-surface-subtle"
+                            className="flex h-9 w-9 items-center justify-center rounded-md text-lg transition-colors hover:bg-surface-subtle"
                           >
                             {e.char}
                           </button>

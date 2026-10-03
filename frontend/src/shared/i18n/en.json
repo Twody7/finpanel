@@ -41,7 +41,9 @@
     "totpInvalid": "That code was not accepted. Check your authenticator app and try again.",
     "totpExpired": "Your sign-in timed out, please enter your password again.",
     "noAccount": "This instance has no login yet.",
-    "createAccount": "Create it in the setup wizard"
+    "createAccount": "Create it in the setup wizard",
+    "intro": "Use the account you created during setup.",
+    "totpIntro": "Two-factor authentication is on for this account."
   },
   "home": {
     "attention": { "title": "Needs attention" },
@@ -188,7 +190,8 @@
       "hide": "Hide key",
       "hidden": "Key hidden.",
       "handleFirst": "Reveal or copy the key first.",
-      "expired": "The key can no longer be shown here: setup has finished, or more than a day has passed since the login was created. On the server, run `docker compose exec api cat /data/master.key` to read it, save it somewhere safe, then confirm below."
+      "expired": "The key can no longer be shown here: setup has finished, or more than a day has passed since the login was created. On the server, run `docker compose exec api cat /data/master.key` to read it, save it somewhere safe, then confirm below.",
+      "onceTitle": "Shown only once"
     }
   },
   "categories": {
@@ -218,7 +221,10 @@
     "archivedHint": "Archived categories keep their history and their name. Restore one instead of creating it again.",
     "restore": "Restore",
     "restoreNamed": "Restore {{name}}",
-    "archived": "Category archived"
+    "archived": "Category archived",
+    "emptyTitle": "No categories yet",
+    "emptyBody": "Start from the default set and adjust it, or add your own.",
+    "emptyBodyNoDefaults": "Add one with Add category, or restore an archived one."
   },
   "accounts": {
     "title": "Accounts",
@@ -236,10 +242,11 @@
     "archivedCount_other": "{{count}} archived accounts",
     "archivedHint": "Archived accounts keep their history and their name. Restore one instead of connecting or adding it again.",
     "columns": {
+      "totals": "In totals",
       "account": "Account",
       "balance": "Balance",
       "status": "Status",
-      "totals": "In totals"
+      "actions": "Actions"
     },
     "sync": {
       "running": "Syncing…",
@@ -265,18 +272,31 @@
       "search": "Search banks",
       "duration": "This connection lasts until {{date}}. You'll sign in at the bank again to renew it.",
       "continue": "Continue to {{bank}}",
-      "leaving": "Taking you to {{bank}}'s sign-in page…"
+      "leaving": "Taking you to {{bank}}'s sign-in page…",
+      "loading": "Loading banks…",
+      "noMatch": "No banks match your search.",
+      "changeBank": "Choose another bank"
     },
     "connection": {
       "expires": "Valid until {{date}}",
-      "expiresSoon": "{{bank}}'s access expires in {{days}} days. Reconnect to keep it going.",
-      "expired": "{{bank}}'s access expired on {{date}}. Reconnect to resume syncing.",
+      "expired": "Access to {{bank}} ended on {{date}}. Balances stop updating until you reconnect.",
       "disconnected": "Disconnected",
       "reconnect": "Reconnect",
       "syncAll": "Sync all",
       "remove": "Remove",
       "removeTitle": "Remove {{bank}}?",
-      "removeWarning": "Your accounts and their history stay, but they stop updating. You can connect again later."
+      "removeWarning": "Your accounts and their history stay, but they stop updating. You can connect again later.",
+      "badge": {
+        "active": "Active",
+        "expiresIn_one": "Expires in {{count}} day",
+        "expiresIn_other": "Expires in {{count}} days",
+        "expired": "Expired",
+        "failed": "Failed"
+      },
+      "expiresSoon_one": "Access to {{bank}} ends in {{count}} day. After that, balances stop updating until you reconnect.",
+      "expiresSoon_other": "Access to {{bank}} ends in {{count}} days. After that, balances stop updating until you reconnect.",
+      "ended": "Access to {{bank}} has ended. Balances stop updating until you reconnect.",
+      "failed": "{{bank}} stopped accepting this connection. Balances stop updating until you reconnect."
     },
     "manual": {
       "title": "Manual accounts",
@@ -291,7 +311,8 @@
       "kindLabel": "Kind",
       "currency": "Currency",
       "openingBalance": "Opening balance",
-      "add": "Add account"
+      "add": "Add account",
+      "description": "Balances you update by hand."
     },
     "manage": {
       "interval": "How often it syncs",
@@ -337,7 +358,9 @@
       "tryAgain": "Try again",
       "goToIntegrations": "Go to Integrations",
       "codeLabel": "Error code: {{code}}"
-    }
+    },
+    "description": "Bank connections and the accounts you update by hand.",
+    "notInTotals": "Not in totals"
   },
   "settings": {
     "eb": {
@@ -358,7 +381,7 @@
       "alternative": "Prefer to let Enable Banking create the key? Choose \"Generate in the browser and export private key\" in the control panel, download the private key, and upload it under \"I already have a private key\".",
       "keyStatus": "Signing key: configured (fingerprint {{fingerprint}})",
       "connected": "Connected to application {{id}}",
-      "nextStep": "Next: connect your bank accounts →",
+      "nextStep": "Next: connect your bank accounts",
       "advancedTitle": "Advanced: bring your own private key",
       "advancedIntro": "finpanel signs Enable Banking requests with this RSA private key. Generate key pair above creates it for you. Use this section only if Enable Banking generated the key for you (\"Generate in the browser and export private key\") or you manage keys yourself.",
       "advancedReplaceHelp": "Store a different private key; the certificate above changes with it.",
@@ -466,10 +489,17 @@
     "general": {
       "household": "Household",
       "menu": "Menu entries",
-      "alwaysVisible": "Always visible"
+      "alwaysVisible": "Always visible",
+      "householdDescription": "Name, currency and how numbers and dates appear.",
+      "menuDescription": "Pages shown in the sidebar. Admin is always there."
     },
     "categories": {
-      "seedDefaults": "Seed defaults"
+      "seedDefaults": "Add default categories"
+    },
+    "nav": {
+      "label": "Admin sections",
+      "household": "Household",
+      "system": "System"
     }
   },
   "security": {
@@ -488,7 +518,7 @@
       "enabledBody": "You'll be asked for a code from your authenticator app after your password.",
       "disabledBadge": "Not enabled",
       "disabledBody": "Add a second step to signing in: a code from an authenticator app on your phone.",
-      "manualSecret": "Manual entry secret:",
+      "manualSecret": "Can't scan? Enter this key in the app instead:",
       "code": "Authentication code",
       "confirm": "Confirm",
       "recoveryIntro": "Save these recovery codes somewhere safe. Each one can be used once if you lose access to your authenticator app.",
@@ -499,7 +529,10 @@
       "done": "Done",
       "disable": "Disable two-factor authentication",
       "password": "Password",
-      "confirmDisable": "Disable"
+      "confirmDisable": "Disable",
+      "scanIntro": "Scan this code with your authenticator app, then enter the code it shows to finish.",
+      "recoveryTitle": "Save your recovery codes",
+      "disableBody": "Enter your password to turn it off. Signing in will then need only your password."
     },
     "sessions": {
       "title": "Active sessions",
@@ -514,18 +547,19 @@
       "revokeTitle": "Sign this device out?",
       "revokeWarning": "{{agent}} is signed out immediately and has to sign in again.",
       "revokeConfirm": "Revoke",
-      "empty": "No other devices are signed in."
+      "empty": "No other devices are signed in.",
+      "description": "Devices signed in to this account. Revoking one signs it out straight away."
     },
     "settings": {
-      "title": "Sessions & retention"
+      "title": "Sessions & retention",
+      "description": "How long a sign-in lasts, and how long the audit log keeps events."
     }
   },
   "jobs": {
     "title": "Scheduled jobs",
     "intro": "Jobs run in the worker's scheduler and are re-registered on every restart. \"Run now\" queues a run; the worker picks it up within ten seconds.",
     "name": "Job",
-    "description": "Description",
-    "trigger": "Trigger",
+    "trigger": "Schedule",
     "lastRun": "Last run",
     "never": "Never run",
     "runNow": "Run now",
@@ -550,7 +584,8 @@
       "error": "Error",
       "running": "Running",
       "queued": "Queued"
-    }
+    },
+    "noRuns": "This job hasn't run yet."
   },
   "audit": {
     "action": "Action",
@@ -566,7 +601,9 @@
     "prev": "Previous",
     "next": "Next",
     "empty": "No events match these filters.",
-    "pageInfo": "{{from}}–{{to}} of {{total}}"
+    "pageInfo": "{{from}}–{{to}} of {{total}}",
+    "title": "Audit log",
+    "filters": "Filter events"
   },
   "common": {
     "showPassword": "Show password",
@@ -579,7 +616,7 @@
     "notAvailable": "—",
     "error": "Something went wrong",
     "comingSoon": "Coming soon",
-    "comingSoonBody": "This page arrives with a later release.",
+    "comingSoonBody": "This section is planned for a later release. Nothing here is live yet.",
     "close": "Close",
     "dismiss": "Dismiss",
     "undo": "Undo",
@@ -643,7 +680,9 @@
       "exclude": "Exclude",
       "toggle": "Enable rule {{pattern}}",
       "filterChip": "Rule: “{{pattern}}”",
-      "clearFilter": "Show all entries"
+      "clearFilter": "Show all entries",
+      "description": "Rules sort matching entries as they arrive. Turning one off keeps what it already sorted.",
+      "noMatch": "No rules match “{{query}}”."
     },
     "menu": {
       "label": "More actions for {{description}}",
@@ -744,7 +783,7 @@
       "byRuleLabel": "Sorted by rule: {{pattern}}",
       "byRuleLabelNoPattern": "Sorted by rule",
       "transfer": "Internal transfer",
-      "transferTo": "⇄ {{from}} → {{to}}, {{date}}",
+      "transferTo": "{{from}} → {{to}}, {{date}}",
       "excluded": "Excluded",
       "pending": "Pending",
       "sortOnceBooked": "Sort once booked",
@@ -770,7 +809,9 @@
       "thisMonth": "This month",
       "lastYear": "Same month last year",
       "difference": "Difference",
-      "category": "Category"
+      "category": "Category",
+      "yearHint": "Each column is a month’s spending by category; the line across it marks that month’s income.",
+      "monthEmpty": "Nothing sorted into a spending category this month."
     },
     "import": {
       "imports": "Imports",
@@ -820,7 +861,9 @@
       "back": "Back",
       "next": "Next",
       "import": "Import",
-      "done": "Imported {{count}} months from {{file}}"
+      "done": "Imported {{count}} months from {{file}}",
+      "noneBody": "Import monthly totals from a spreadsheet to fill in months your bank connection doesn’t cover.",
+      "orientation": "Layout"
     },
     "remember": {
       "title": "Remember for similar entries",

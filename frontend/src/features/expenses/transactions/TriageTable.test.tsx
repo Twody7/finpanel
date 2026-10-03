@@ -611,7 +611,7 @@ describe("a still table", () => {
     const widths = within(grid)
       .getAllByRole("columnheader")
       .map((th) => th.className.match(/\bw-\S+/)?.[0] ?? null);
-    expect(widths).toEqual(["w-8", "w-24", null, "w-28", "w-60", "w-10"]);
+    expect(widths).toEqual(["w-10", "w-24", null, "w-32", "w-60", "w-12"]);
     // An unsorted row has no actions yet; its ⋯ keeps the column's place, unseen.
     const unsorted = within(grid)
       .getByRole("combobox", { name: /Category for Corner Grocer/ })

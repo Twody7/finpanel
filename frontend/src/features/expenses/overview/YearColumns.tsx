@@ -5,9 +5,10 @@ import { useLocale } from "@/features/household/useLocale";
 import { ratio, sign } from "@/shared/decimal";
 import { displayLocale, formatMoney } from "@/shared/format";
 import type { Year } from "../api";
+import { CARD, CARD_PADDING, SectionHeader } from "@/shared/ui/Card";
 import { currentMonth } from "../month";
 import { OTHER, stackRects, UNCATEGORISED, type YearSeries } from "./chartData";
-import { CARD, monthName } from "./labels";
+import { monthName } from "./labels";
 
 const FALLBACK_W = 720; // used until the container has been measured (and in jsdom)
 const H = 240;
@@ -47,6 +48,12 @@ function useWidth() {
 
 type Props = { year: Year; categories: Category[]; series: YearSeries };
 
+/**
+ * The year as twelve stacked columns, one segment per top category. Several series, so a
+ * legend names them; the colours follow the kit's categorical order and everything else is
+ * Slate. Hovering a month gives its figures; the table below is the same data in full, and
+ * the accessible alternative to the drawing.
+ */
 export function YearColumns({ year, categories, series }: Props) {
   const { t, i18n } = useTranslation();
   const locale = useLocale();
@@ -65,16 +72,29 @@ export function YearColumns({ year, categories, series }: Props) {
   const hasImported = months.some((m) => m.source === "imported");
   const money = (a: string) => formatMoney(a, year.currency, locale);
   const yOf = (a: string) => BASE - ratio(a, max) * PLOT;
+  // The hover text for a month: what it spent and, when there was any, what came in.
+  const tip = (m: (typeof months)[number]) =>
+    [
+      `${monthName(m.month, vocab)}: ${money(m.spent)}`,
+      ...(sign(m.income) > 0
+        ? [`${t("expenses.overview.income")}: ${money(m.income)}`]
+        : []),
+    ].join("\n");
   const grid = [
     { amount: max, y: TOP },
     { amount: half, y: yOf(half) },
   ];
 
   return (
-    <section aria-labelledby={headingId} className={`${CARD} xl:col-span-2`}>
-      <h2 id={headingId} className="mb-3 text-base font-semibold">
-        {t("expenses.overview.yearHeading", { year: year.year })}
-      </h2>
+    <section
+      aria-labelledby={headingId}
+      className={`${CARD} ${CARD_PADDING} flex flex-col gap-4 xl:col-span-2`}
+    >
+      <SectionHeader
+        titleId={headingId}
+        title={t("expenses.overview.yearHeading", { year: year.year })}
+        description={t("expenses.overview.yearHint")}
+      />
       <div ref={ref}>
         <svg
           viewBox={`0 0 ${W} ${H}`}
@@ -122,16 +142,34 @@ export function YearColumns({ year, categories, series }: Props) {
               />
             </pattern>
           </defs>
-          {/* Recessive gridlines at the scale maximum and half of it, labelled above the line. */}
+          {/* Each month's whole slot answers the pointer, not just its painted marks, and tints
+              on hover so it is clear which month the tooltip describes. Everything drawn on
+              top lets the pointer through to it. */}
+          {months.map((m, i) => (
+            <rect
+              key={m.month}
+              x={i * SLOT + 1}
+              y={TOP - 8}
+              width={Math.max(SLOT - 2, 0)}
+              height={BASE - TOP + 8}
+              rx="4"
+              fill="transparent"
+              className="transition-colors hover:fill-surface-subtle"
+            >
+              <title>{tip(m)}</title>
+            </rect>
+          ))}
+          {/* Recessive dashed gridlines at the scale maximum and half of it, labelled above. */}
           {grid.map((g) => (
-            <g key={g.y}>
+            <g key={g.y} pointerEvents="none">
               <line
                 x1="0"
                 x2={W}
                 y1={g.y}
                 y2={g.y}
-                stroke="rgb(var(--text-muted) / 0.25)"
+                stroke="rgb(var(--border))"
                 strokeWidth="1"
+                strokeDasharray="4 4"
               />
               <text
                 x="0"
@@ -157,8 +195,7 @@ export function YearColumns({ year, categories, series }: Props) {
             const rects = stackRects(heights, BASE, GAP);
             const isNow = m.month === now;
             return (
-              <g key={m.month}>
-                <title>{`${monthName(m.month, vocab)}: ${money(m.spent)}`}</title>
+              <g key={m.month} pointerEvents="none">
                 {rects.map((r) => {
                   const d = r.top
                     ? topRounded(x, r.y, COLUMN, r.h)
@@ -188,7 +225,7 @@ export function YearColumns({ year, categories, series }: Props) {
                 {sign(m.income) > 0 && (
                   <g data-testid="income-tick">
                     {[
-                      ["rgb(var(--surface-subtle))", 6],
+                      ["rgb(var(--surface))", 6],
                       ["rgb(var(--text))", 2],
                     ].map(([stroke, w]) => (
                       <line
@@ -208,7 +245,8 @@ export function YearColumns({ year, categories, series }: Props) {
                   y={BASE + 18}
                   textAnchor="middle"
                   fontSize="12"
-                  fill="rgb(var(--text-muted))"
+                  fontWeight={isNow ? 500 : undefined}
+                  fill={isNow ? "rgb(var(--text))" : "rgb(var(--text-muted))"}
                 >
                   {monthName(m.month, vocab, "short")}
                 </text>
@@ -231,12 +269,13 @@ export function YearColumns({ year, categories, series }: Props) {
             x2={W}
             y1={BASE}
             y2={BASE}
-            stroke="rgb(var(--text-muted) / 0.5)"
+            pointerEvents="none"
+            stroke="rgb(var(--border-strong))"
             strokeWidth="1"
           />
         </svg>
       </div>
-      <ul className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-text-muted">
+      <ul className="flex flex-wrap gap-x-4 gap-y-1.5 text-xs text-text-muted">
         {keys.map((key) => (
           <li key={key} className="flex items-center gap-1.5">
             <span

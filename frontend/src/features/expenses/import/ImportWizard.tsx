@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { errorMessage } from "@/shared/api/errorMessage";
 import { Button } from "@/shared/ui/Button";
+import { SectionHeader } from "@/shared/ui/Card";
 import { Stepper } from "@/shared/ui/Stepper";
 import { useToast } from "@/shared/ui/Toast";
 import { useYear, type ImportPreview } from "../api";
@@ -158,6 +159,19 @@ export function ImportWizard({ onClose }: { onClose: () => void }) {
 
   return (
     <div className="flex flex-col gap-6">
+      <SectionHeader
+        title={t("expenses.import.new")}
+        // The stepper is hidden on a phone; this line carries the progress there instead.
+        description={
+          <span className="sm:hidden">
+            {t("common.stepOf", {
+              current: step + 1,
+              total: STEPS.length,
+              step: t(`expenses.import.steps.${STEPS[step]}`),
+            })}
+          </span>
+        }
+      />
       <Stepper
         label={t("expenses.import.stepsLabel")}
         steps={STEPS.map((key, i) => ({
@@ -239,7 +253,8 @@ export function ImportWizard({ onClose }: { onClose: () => void }) {
           }
         />
       )}
-      <div className="flex justify-between">
+      {/* Back on the left, the one primary action on the right. */}
+      <div className="flex justify-between gap-3 border-t border-border pt-4">
         <Button
           variant="secondary"
           onClick={() => {

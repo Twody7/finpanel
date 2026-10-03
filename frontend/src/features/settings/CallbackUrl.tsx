@@ -1,5 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
+import { Copy } from "lucide-react";
+import { Alert } from "@/shared/ui/Alert";
 import { Button } from "@/shared/ui/Button";
 import { useToast } from "@/shared/ui/Toast";
 import { api, unwrap } from "@/shared/api/client";
@@ -34,28 +36,38 @@ export function CallbackUrl() {
     }
   }
 
+  // The Copy button is the same in every state; only whether it works changes.
+  const copyButton = (url?: string) => (
+    <Button
+      type="button"
+      variant="secondary"
+      size="sm"
+      icon={<Copy aria-hidden="true" className="h-4 w-4" />}
+      disabled={!url}
+      onClick={url ? () => void copy(url) : undefined}
+    >
+      {t("settings.eb.copy")}
+    </Button>
+  );
+
   if (isPending) {
     return (
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <span className="text-xs text-text-muted">
           {t("settings.eb.callbackLoading")}
         </span>
-        <Button type="button" variant="secondary" disabled>
-          {t("settings.eb.copy")}
-        </Button>
+        {copyButton()}
       </div>
     );
   }
 
   if (isError || !data) {
     return (
-      <div className="flex items-center gap-2">
-        <p role="alert" className="text-sm text-danger">
+      <div className="flex flex-col items-start gap-2">
+        <Alert tone="danger" role="alert" className="w-full max-w-xl">
           {t("settings.eb.callbackError")}
-        </p>
-        <Button type="button" variant="secondary" disabled>
-          {t("settings.eb.copy")}
-        </Button>
+        </Alert>
+        {copyButton()}
       </div>
     );
   }
@@ -63,11 +75,12 @@ export function CallbackUrl() {
   const url = data.url;
 
   return (
-    <div className="flex items-center gap-2">
-      <code className="rounded bg-surface-muted px-2 py-1 text-xs">{url}</code>
-      <Button type="button" variant="secondary" onClick={() => void copy(url)}>
-        {t("settings.eb.copy")}
-      </Button>
+    // The exact string to paste: a calm panel, monospaced, with the copy action beside it.
+    <div className="flex w-full max-w-xl flex-wrap items-center gap-2 rounded-md bg-surface-subtle py-1.5 pl-3 pr-1.5">
+      <code className="min-w-0 flex-1 break-all font-mono text-xs text-text">
+        {url}
+      </code>
+      {copyButton(url)}
     </div>
   );
 }

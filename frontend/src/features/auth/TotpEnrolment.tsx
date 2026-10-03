@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { QRCodeSVG } from "qrcode.react";
+import { Copy } from "lucide-react";
+import { Alert } from "@/shared/ui/Alert";
 import { Badge } from "@/shared/ui/Badge";
 import { Button } from "@/shared/ui/Button";
 import { Input } from "@/shared/ui/Input";
@@ -81,14 +83,28 @@ export function TotpEnrolment({ enabled }: Props) {
     }
   }
 
+  // Errors from the server, in the same calm-but-clear box in every state.
+  const errorAlert = error && (
+    <Alert tone="danger" role="alert" className="w-full">
+      {error}
+    </Alert>
+  );
+
   if (recoveryCodes) {
     return (
       // `items-start` stops Button's uncapped width stretching to the card: without it,
       // both Copy codes and Done become as wide as the card (`align-items: stretch` on a
       // flex-col container is the default).
-      <div className="flex flex-col items-start gap-3">
-        <p className="text-sm">{t("security.totp.recoveryIntro")}</p>
-        <ul className="flex flex-col gap-1 font-mono text-sm">
+      <div className="flex flex-col items-start gap-4">
+        {/* High attention but calm: these are credentials to keep, not an error. */}
+        <Alert
+          tone="info"
+          title={t("security.totp.recoveryTitle")}
+          className="w-full"
+        >
+          {t("security.totp.recoveryIntro")}
+        </Alert>
+        <ul className="grid w-full grid-cols-1 gap-x-6 gap-y-1 rounded-md bg-surface-subtle p-4 font-mono text-sm text-text sm:grid-cols-2">
           {recoveryCodes.map((c) => (
             <li key={c} data-testid="recovery-code">
               {c}
@@ -98,11 +114,12 @@ export function TotpEnrolment({ enabled }: Props) {
         <Button
           type="button"
           variant="secondary"
+          icon={<Copy aria-hidden="true" className="h-4 w-4" />}
           onClick={() => void copyRecoveryCodes()}
         >
           {t("security.totp.copyCodes")}
         </Button>
-        <label className="flex items-center gap-2 text-sm">
+        <label className="flex cursor-pointer items-center gap-2 text-sm">
           <input
             type="checkbox"
             checked={saved}
@@ -123,7 +140,7 @@ export function TotpEnrolment({ enabled }: Props) {
       // its consent state. `items-start` on the column keeps the rows below from
       // stretching to the card width.
       <div className="flex flex-col items-start gap-3">
-        <div className="flex w-full items-center justify-between gap-3">
+        <div className="flex w-full flex-wrap items-center justify-between gap-3">
           <Badge tone="success">{t("security.totp.enabledBadge")}</Badge>
           {!showDisable && (
             // Disabling 2FA is a real security downgrade, so it keeps `variant="danger"` -
@@ -142,7 +159,11 @@ export function TotpEnrolment({ enabled }: Props) {
           {t("security.totp.enabledBody")}
         </p>
         {showDisable && (
-          <div className="flex w-full flex-col items-start gap-2">
+          <div className="flex w-full flex-col items-start gap-3 border-t border-border pt-4">
+            {/* Say what turning it off costs before asking for the password. */}
+            <p className="max-w-prose text-sm text-text">
+              {t("security.totp.disableBody")}
+            </p>
             <PasswordInput
               className="w-full max-w-sm"
               label={t("security.totp.password")}
@@ -154,7 +175,7 @@ export function TotpEnrolment({ enabled }: Props) {
             <div className="flex gap-2">
               <Button
                 type="button"
-                variant="ghost"
+                variant="secondary"
                 onClick={() => setShowDisable(false)}
               >
                 {t("common.cancel")}
@@ -170,11 +191,7 @@ export function TotpEnrolment({ enabled }: Props) {
             </div>
           </div>
         )}
-        {error && (
-          <p role="alert" className="text-sm text-danger">
-            {error}
-          </p>
-        )}
+        {errorAlert}
       </div>
     );
   }
@@ -182,17 +199,34 @@ export function TotpEnrolment({ enabled }: Props) {
   if (otpauthUri) {
     const secret = new URL(otpauthUri).searchParams.get("secret") ?? "";
     return (
-      <div className="flex flex-col items-start gap-3">
-        {/* Quiet zone (4 modules) and a generous size: without them authenticator cameras
-            cannot lock onto the code against the dark card. */}
-        <QRCodeSVG value={otpauthUri} size={224} marginSize={4} />
-        <p className="text-sm">
-          {t("security.totp.manualSecret")}{" "}
-          <code data-testid="totp-secret">{secret}</code>
+      <div className="flex flex-col items-start gap-4">
+        <p className="max-w-prose text-sm text-text">
+          {t("security.totp.scanIntro")}
         </p>
+        {/* Quiet zone (4 modules) and a generous size: without them authenticator cameras
+            cannot lock onto the code against the dark card. The code draws its own white
+            ground, so it reads the same in both themes. */}
+        <QRCodeSVG
+          value={otpauthUri}
+          size={224}
+          marginSize={4}
+          className="rounded-md border border-border"
+        />
+        {/* A key to type in by hand: a calm panel, monospaced so 0/O and 1/l stay apart. */}
+        <div className="flex w-full max-w-md flex-col gap-1 rounded-md bg-surface-subtle p-3 text-sm text-text">
+          <span>{t("security.totp.manualSecret")}</span>
+          <code
+            data-testid="totp-secret"
+            className="break-all font-mono text-sm font-medium"
+          >
+            {secret}
+          </code>
+        </div>
         <Input
-          className="w-32"
+          className="w-40"
           label={t("security.totp.code")}
+          inputMode="numeric"
+          autoComplete="one-time-code"
           value={code}
           onChange={(e) => setCode(e.target.value)}
         />
@@ -203,18 +237,14 @@ export function TotpEnrolment({ enabled }: Props) {
         >
           {t("security.totp.confirm")}
         </Button>
-        {error && (
-          <p role="alert" className="text-sm text-danger">
-            {error}
-          </p>
-        )}
+        {errorAlert}
       </div>
     );
   }
 
   return (
     <div className="flex flex-col items-start gap-3">
-      <div className="flex w-full items-center justify-between gap-3">
+      <div className="flex w-full flex-wrap items-center justify-between gap-3">
         <Badge tone="neutral">{t("security.totp.disabledBadge")}</Badge>
         <Button
           type="button"
@@ -228,11 +258,7 @@ export function TotpEnrolment({ enabled }: Props) {
       <p className="max-w-prose text-sm text-text-muted">
         {t("security.totp.disabledBody")}
       </p>
-      {error && (
-        <p role="alert" className="text-sm text-danger">
-          {error}
-        </p>
-      )}
+      {errorAlert}
     </div>
   );
 }

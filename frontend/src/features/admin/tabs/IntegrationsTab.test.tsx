@@ -69,17 +69,17 @@ test("tab body is an xl:grid-cols-2 grid with each group card spanning both colu
   expect(root.className).toContain("grid");
   expect(root.className).toContain("xl:grid-cols-2");
 
-  const ebHeading = await screen.findByRole("heading", {
+  const ebCard = await screen.findByRole("region", {
     name: /enable banking/i,
   });
-  const ebCard = ebHeading.closest("div")!;
+  expect(ebCard).toHaveClass("rounded-lg", "border", "bg-surface");
   expect(ebCard.className).toContain("xl:col-span-2");
   expect(ebCard.parentElement).toBe(root);
 
-  const pricingHeading = screen.getByRole("heading", {
+  const pricingCard = screen.getByRole("region", {
     name: /price providers/i,
   });
-  const pricingCard = pricingHeading.closest("div")!;
+  expect(pricingCard).toHaveClass("rounded-lg", "border", "bg-surface");
   expect(pricingCard.className).toContain("xl:col-span-2");
   expect(pricingCard.parentElement).toBe(root);
 });

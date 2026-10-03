@@ -1,7 +1,9 @@
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { ChevronRight, ExternalLink } from "lucide-react";
+import { Alert } from "@/shared/ui/Alert";
 import { Dialog } from "@/shared/ui/Dialog";
-import { Button } from "@/shared/ui/Button";
+import { Button, Spinner } from "@/shared/ui/Button";
 import { Input } from "@/shared/ui/Input";
 import { Select } from "@/shared/ui/Select";
 import { displayLocale, formatDate } from "@/shared/format";
@@ -128,103 +130,168 @@ export function ConnectDialog({ open, onClose }: Props) {
 
   return (
     <Dialog open={open} onClose={handleClose} title={t("accounts.connect")}>
-      <Select
-        className="w-full max-w-xs"
-        label={t("accounts.connectDialog.country")}
-        value={country}
-        onChange={(e) => {
-          setCountry(e.target.value);
-          setSelectedBank(null);
-        }}
-        options={countries.map((code) => ({
-          value: code,
-          label: countryLabel(code, i18n.language),
-        }))}
-      />
+      {/* A fixed column on wider screens: the dialog sizes to its content, and a bank list
+          that changed the dialog's width with every keystroke of the search would jump. */}
+      <div className="flex flex-col gap-4 sm:w-[28rem]">
+        <Select
+          className="w-full"
+          label={t("accounts.connectDialog.country")}
+          value={country}
+          onChange={(e) => {
+            setCountry(e.target.value);
+            setSelectedBank(null);
+          }}
+          options={countries.map((code) => ({
+            value: code,
+            label: countryLabel(code, i18n.language),
+          }))}
+        />
 
-      {!selectedBank && banksQuery.isError && (
-        <p role="alert" className="text-sm text-danger">
-          {errorMessage(banksQuery.error, t)}
-        </p>
-      )}
-
-      {!selectedBank && banksQuery.data && (
-        <>
-          <Input
-            className="w-full max-w-sm"
-            label={t("accounts.connectDialog.search")}
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-          <div className="flex max-h-64 flex-col gap-1 overflow-y-auto">
-            {filtered.map((bank) => (
-              <button
-                key={`${bank.country}-${bank.name}`}
-                type="button"
-                onClick={() => setSelectedBank(bank)}
-                className="flex items-center gap-2 rounded px-2 py-2 text-left text-sm hover:bg-surface-subtle"
-              >
-                {bank.logo && (
-                  <img
-                    src={bank.logo}
-                    // Decorative: the name is right beside it as real text.
-                    alt=""
-                    className="h-6 w-6 shrink-0 rounded object-contain"
-                    onError={(e) => {
-                      e.currentTarget.style.display = "none";
-                    }}
-                  />
-                )}
-                <span className="flex-1">{bank.name}</span>
-                <span className="text-xs text-text-muted">{bank.bic}</span>
-              </button>
-            ))}
-          </div>
-        </>
-      )}
-
-      {selectedBank && (
-        <>
-          <p className="text-sm">
-            {t("accounts.connectDialog.duration", {
-              // A long date spells the month, which is vocabulary, but keeps the
-              // household's own day-first ordering — the composed-tag case: the UI's
-              // English inside an otherwise English sentence, e.g. "23 March 2027", not
-              // the household locale's "23 de março de 2027".
-              date: formatDate(
-                daysFromNow(selectedBank.max_consent_days),
-                displayLocale(i18n.language, locale),
-                { dateStyle: "long" },
-              ),
-            })}
-          </p>
-          {authorize.isError && (
-            <p role="alert" className="text-sm text-danger">
-              {errorMessage(authorize.error, t)}
-            </p>
-          )}
-          {leaving && (
-            <p role="status" className="text-sm text-text-muted">
-              {t("accounts.connectDialog.leaving", { bank: selectedBank.name })}
-            </p>
-          )}
-        </>
-      )}
-
-      <div className="flex justify-end gap-2">
-        <Button type="button" variant="secondary" onClick={handleClose}>
-          {t("common.cancel")}
-        </Button>
-        {selectedBank && (
-          <Button
-            type="button"
-            onClick={goToBank}
-            disabled={leaving || authorize.isPending || authorize.isSuccess}
-          >
-            {t("accounts.connectDialog.continue", { bank: selectedBank.name })}
-          </Button>
+        {!selectedBank && banksQuery.isError && (
+          <Alert tone="danger" role="alert">
+            {errorMessage(banksQuery.error, t)}
+          </Alert>
         )}
+
+        {!selectedBank && banksQuery.isLoading && (
+          <p className="flex items-center gap-2 text-sm text-text-muted">
+            <Spinner />
+            {t("accounts.connectDialog.loading")}
+          </p>
+        )}
+
+        {!selectedBank && banksQuery.data && (
+          <>
+            <Input
+              className="w-full"
+              label={t("accounts.connectDialog.search")}
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+            {filtered.length > 0 ? (
+              <div className="flex max-h-72 flex-col divide-y divide-border overflow-y-auto rounded-md border border-border">
+                {filtered.map((bank) => (
+                  <button
+                    key={`${bank.country}-${bank.name}`}
+                    type="button"
+                    onClick={() => setSelectedBank(bank)}
+                    // Inside a scrolling box an offset ring would be clipped; draw it inset.
+                    className="flex min-h-12 items-center gap-3 px-3 py-2 text-left text-sm transition-colors hover:bg-surface-subtle/60 focus-visible:outline-offset-[-2px]"
+                  >
+                    <BankMark name={bank.name} logo={bank.logo} />
+                    <span className="min-w-0 flex-1 font-medium">
+                      {bank.name}
+                    </span>
+                    <span className="text-xs text-text-muted">{bank.bic}</span>
+                    <ChevronRight
+                      aria-hidden="true"
+                      className="h-4 w-4 shrink-0 text-text-muted"
+                    />
+                  </button>
+                ))}
+              </div>
+            ) : (
+              search.trim() && (
+                <p className="rounded-md border border-border px-3 py-6 text-center text-sm text-text-muted">
+                  {t("accounts.connectDialog.noMatch")}
+                </p>
+              )
+            )}
+          </>
+        )}
+
+        {selectedBank && (
+          <>
+            <div className="flex items-center gap-3 rounded-md border border-border px-3 py-2">
+              <BankMark name={selectedBank.name} logo={selectedBank.logo} />
+              <span className="min-w-0 flex-1 text-sm font-medium">
+                {selectedBank.name}
+              </span>
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={leaving}
+                onClick={() => setSelectedBank(null)}
+              >
+                {t("accounts.connectDialog.changeBank")}
+              </Button>
+            </div>
+            <Alert tone="info">
+              {t("accounts.connectDialog.duration", {
+                // A long date spells the month, which is vocabulary, but keeps the
+                // household's own day-first ordering — the composed-tag case: the UI's
+                // English inside an otherwise English sentence, e.g. "23 March 2027", not
+                // the household locale's "23 de março de 2027".
+                date: formatDate(
+                  daysFromNow(selectedBank.max_consent_days),
+                  displayLocale(i18n.language, locale),
+                  { dateStyle: "long" },
+                ),
+              })}
+            </Alert>
+            {authorize.isError && (
+              <Alert tone="danger" role="alert">
+                {errorMessage(authorize.error, t)}
+              </Alert>
+            )}
+            {leaving && (
+              <p role="status" className="text-sm text-text-muted">
+                {t("accounts.connectDialog.leaving", {
+                  bank: selectedBank.name,
+                })}
+              </p>
+            )}
+          </>
+        )}
+
+        <div className="flex flex-wrap justify-end gap-2 pt-1">
+          <Button type="button" variant="secondary" onClick={handleClose}>
+            {t("common.cancel")}
+          </Button>
+          {selectedBank && (
+            <Button
+              type="button"
+              icon={<ExternalLink aria-hidden="true" className="h-4 w-4" />}
+              onClick={goToBank}
+              // Spins while the browser is on its way out; once an error has been shown
+              // it stops spinning but stays disabled (see goToBank).
+              loading={leaving && !authorize.isError}
+              disabled={leaving || authorize.isPending || authorize.isSuccess}
+            >
+              {t("accounts.connectDialog.continue", {
+                bank: selectedBank.name,
+              })}
+            </Button>
+          )}
+        </div>
       </div>
     </Dialog>
+  );
+}
+
+/**
+ * The bank's own logo, untouched (a third-party mark is never recoloured or cropped into a
+ * tint), or its initial when it has none or the image fails. Decorative either way: the name
+ * is right beside it as real text.
+ */
+function BankMark({ name, logo }: { name: string; logo: string | null }) {
+  const [failed, setFailed] = useState(false);
+  if (logo && !failed) {
+    return (
+      <img
+        src={logo}
+        alt=""
+        className="h-8 w-8 shrink-0 rounded border border-border bg-surface object-contain p-0.5"
+        onError={() => setFailed(true)}
+      />
+    );
+  }
+  return (
+    <span
+      aria-hidden="true"
+      className="flex h-8 w-8 shrink-0 items-center justify-center rounded border border-border bg-surface-subtle text-xs font-semibold text-text"
+    >
+      {name.trim().charAt(0).toUpperCase()}
+    </span>
   );
 }

@@ -4,7 +4,9 @@ import { useHousehold } from "@/features/household/useHousehold";
 import { useLocale } from "@/features/household/useLocale";
 import { sum } from "@/shared/decimal";
 import { formatMoney } from "@/shared/format";
+import { Alert } from "@/shared/ui/Alert";
 import { Select } from "@/shared/ui/Select";
+import { TD, TH, TR } from "@/shared/ui/Table";
 import type { ImportPreview } from "../api";
 import { includedSheets, undecided, type Choices } from "./wizardState";
 
@@ -28,62 +30,73 @@ export function MatchStep({ preview, choices, onChange }: Props) {
   return (
     <div className="flex flex-col gap-6">
       {open > 0 && (
-        <p className="text-sm text-text-muted">
+        <Alert tone="info" className="max-w-prose">
           {t("expenses.import.decideAll")}
-        </p>
+        </Alert>
       )}
       {includedSheets(preview, choices).map((s) => (
         <section key={s.name} className="flex flex-col gap-2">
           {preview.sheets.length > 1 && (
-            <h3 className="text-sm font-semibold">{s.name}</h3>
+            <h3 className="text-base font-semibold text-text">{s.name}</h3>
           )}
-          <table className="w-full max-w-3xl text-left text-sm">
-            <thead className="sr-only">
-              <tr>
-                <th>{t("expenses.import.colLabel")}</th>
-                <th>{t("expenses.import.colTotal")}</th>
-                <th>{t("expenses.import.colCategory")}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {s.lines.map((l) => {
-                const locked = l.formula_cells.length > 0;
-                return (
-                  <tr key={l.label} className="border-b border-border">
-                    <th scope="row" className="py-2 pr-4 font-medium">
-                      {l.label}
-                    </th>
-                    <td className="px-4 py-2 text-right tabular-nums text-text-muted">
-                      {formatMoney(
-                        sum(Object.values(l.values)),
-                        currency,
-                        locale,
-                      )}
-                    </td>
-                    <td className="py-2 pl-4">
-                      <Select
-                        hideLabel
-                        label={t("expenses.import.categoryFor", {
-                          label: l.label,
-                        })}
-                        className="max-w-xs"
-                        disabled={locked}
-                        value={
-                          locked
-                            ? "skip"
-                            : (choices[s.name]?.mapping[l.label] ?? "")
-                        }
-                        onChange={(e) =>
-                          onChange(s.name, l.label, e.target.value)
-                        }
-                        options={options}
-                      />
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+          <div className="-mx-3 overflow-x-auto">
+            <table className="w-full max-w-3xl text-sm">
+              <thead>
+                <tr>
+                  <th scope="col" className={`${TH} text-left`}>
+                    {t("expenses.import.colLabel")}
+                  </th>
+                  <th scope="col" className={`${TH} text-right`}>
+                    {t("expenses.import.colTotal")}
+                  </th>
+                  <th scope="col" className={`${TH} text-left`}>
+                    {t("expenses.import.colCategory")}
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {s.lines.map((l) => {
+                  const locked = l.formula_cells.length > 0;
+                  return (
+                    <tr key={l.label} className={TR}>
+                      <th scope="row" className={`${TD} text-left font-medium`}>
+                        {l.label}
+                      </th>
+                      <td
+                        className={`${TD} whitespace-nowrap text-right tabular-nums text-text-muted`}
+                      >
+                        {formatMoney(
+                          sum(Object.values(l.values)),
+                          currency,
+                          locale,
+                        )}
+                      </td>
+                      {/* A 40px select fills the row on its own: less padding than TD's. */}
+                      <td className="px-3 py-1.5 align-middle">
+                        <Select
+                          hideLabel
+                          label={t("expenses.import.categoryFor", {
+                            label: l.label,
+                          })}
+                          className="min-w-44 max-w-xs"
+                          disabled={locked}
+                          value={
+                            locked
+                              ? "skip"
+                              : (choices[s.name]?.mapping[l.label] ?? "")
+                          }
+                          onChange={(e) =>
+                            onChange(s.name, l.label, e.target.value)
+                          }
+                          options={options}
+                        />
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         </section>
       ))}
     </div>

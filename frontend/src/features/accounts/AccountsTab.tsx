@@ -1,7 +1,11 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Landmark, Plus } from "lucide-react";
 import { Button } from "@/shared/ui/Button";
+import { SectionHeader } from "@/shared/ui/Card";
+import { Delayed } from "@/shared/ui/Delayed";
 import { EmptyState } from "@/shared/ui/EmptyState";
+import { Skeleton } from "@/shared/ui/Skeleton";
 import { useNavigateFn } from "@/app/navigate";
 import { AccountsList } from "./AccountsList";
 import { ArchivedAccounts } from "./ArchivedAccounts";
@@ -36,22 +40,33 @@ export function AccountsTab() {
   );
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex items-center justify-between">
-        <h2 className="text-base font-semibold">{t("accounts.title")}</h2>
-        {!loading && hasAnything && (
-          <div className="flex gap-2">
-            <Button variant="secondary" onClick={() => setManualOpen(true)}>
-              {t("accounts.addManual")}
-            </Button>
-            {configured && (
-              <Button onClick={() => setConnectOpen(true)}>
-                {t("accounts.connect")}
+    <div className="flex flex-col gap-6">
+      <SectionHeader
+        title={t("accounts.title")}
+        description={t("accounts.description")}
+        actions={
+          !loading &&
+          hasAnything && (
+            <>
+              <Button
+                variant="secondary"
+                icon={<Plus aria-hidden="true" className="h-4 w-4" />}
+                onClick={() => setManualOpen(true)}
+              >
+                {t("accounts.addManual")}
               </Button>
-            )}
-          </div>
-        )}
-      </div>
+              {configured && (
+                <Button
+                  icon={<Landmark aria-hidden="true" className="h-4 w-4" />}
+                  onClick={() => setConnectOpen(true)}
+                >
+                  {t("accounts.connect")}
+                </Button>
+              )}
+            </>
+          )
+        }
+      />
 
       {(connectedId || errorCode) && (
         <ReturnPanel
@@ -63,14 +78,25 @@ export function AccountsTab() {
         />
       )}
 
+      {loading && (
+        // Only after a beat, so a fast answer doesn't flash a placeholder.
+        <Delayed>
+          <div aria-hidden="true" className="flex flex-col gap-4">
+            <Skeleton className="h-36 rounded-lg" />
+            <Skeleton className="h-24 rounded-lg" />
+          </div>
+        </Delayed>
+      )}
+
       {!loading && !hasAnything && !configured && (
         // The prerequisite lives in a different tab, and nothing else says so. Routing
         // there beats a button that fails on click.
         <EmptyState
+          icon={<Landmark />}
           title={t("accounts.empty.notConfigured.title")}
           body={t("accounts.empty.notConfigured.body")}
           action={
-            <div className="flex gap-2">
+            <div className="flex flex-wrap justify-center gap-2">
               <Button variant="secondary" onClick={() => setManualOpen(true)}>
                 {t("accounts.addManual")}
               </Button>
@@ -84,10 +110,11 @@ export function AccountsTab() {
 
       {!loading && !hasAnything && configured && (
         <EmptyState
+          icon={<Landmark />}
           title={t("accounts.empty.none.title")}
           body={t("accounts.empty.none.body")}
           action={
-            <div className="flex gap-2">
+            <div className="flex flex-wrap justify-center gap-2">
               <Button variant="secondary" onClick={() => setManualOpen(true)}>
                 {t("accounts.addManual")}
               </Button>

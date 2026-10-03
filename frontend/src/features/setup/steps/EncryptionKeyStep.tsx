@@ -1,5 +1,7 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Copy, Eye, EyeOff, KeyRound } from "lucide-react";
+import { Alert } from "@/shared/ui/Alert";
 import { Button } from "@/shared/ui/Button";
 import { TableSkeleton } from "@/shared/ui/TableSkeleton";
 import { useToast } from "@/shared/ui/Toast";
@@ -32,8 +34,10 @@ export function EncryptionKeyStep({ onDone }: Props) {
   // A blank card while the key loads reads as a broken wizard; show its shape instead.
   if (!info.data)
     return (
-      <div className="flex flex-col gap-4">
-        <h2 className="text-lg font-semibold">{t("setup.encryption.title")}</h2>
+      <div className="flex flex-col gap-5">
+        <h2 className="text-lg font-semibold tracking-tight text-text">
+          {t("setup.encryption.title")}
+        </h2>
         <TableSkeleton rows={3} />
       </div>
     );
@@ -73,21 +77,37 @@ export function EncryptionKeyStep({ onDone }: Props) {
   }
 
   return (
-    <div className="flex flex-col gap-4">
-      <h2 className="text-lg font-semibold">{t("setup.encryption.title")}</h2>
-      <p className="text-sm text-text-muted">
-        {t(
-          generated ? "setup.encryption.intro1" : "setup.encryption.envIntro1",
-        )}
-      </p>
-      <p className="text-sm text-text-muted">
-        {t(
-          generated ? "setup.encryption.intro2" : "setup.encryption.envIntro2",
-        )}
-      </p>
+    <div className="flex flex-col gap-5">
+      <div className="flex flex-col gap-1">
+        <h2 className="text-lg font-semibold tracking-tight text-text">
+          {t("setup.encryption.title")}
+        </h2>
+        <p className="text-sm text-text-muted">
+          {t(
+            generated
+              ? "setup.encryption.intro1"
+              : "setup.encryption.envIntro1",
+          )}
+        </p>
+      </div>
+      {/* What losing the key costs. A warning while the key is still on screen, not danger:
+          nothing has gone wrong, and the kit keeps credential panels calm. */}
+      {!generated ? (
+        <Alert tone="info">{t("setup.encryption.envIntro2")}</Alert>
+      ) : key ? (
+        <Alert tone="warning" title={t("setup.encryption.onceTitle")}>
+          {t("setup.encryption.intro2")}
+        </Alert>
+      ) : (
+        <p className="text-sm text-text-muted">
+          {t("setup.encryption.intro2")}
+        </p>
+      )}
       {key && (
-        <div className="flex flex-col gap-2 rounded border border-border p-3">
-          <span className="text-sm font-medium">
+        // Body text on the quiet fill: muted text fails AA on surface-subtle.
+        <div className="flex flex-col gap-3 rounded-md border border-border bg-surface-subtle p-4">
+          <span className="flex items-center gap-2 text-sm font-medium text-text">
+            <KeyRound aria-hidden="true" className="h-4 w-4 shrink-0" />
             {t("setup.encryption.keyLabel")}
           </span>
           {/* Same box, same length whether masked or not, so revealing swaps content, not layout. */}
@@ -96,7 +116,7 @@ export function EncryptionKeyStep({ onDone }: Props) {
             data-testid="encryption-key"
             aria-label={t("setup.encryption.keyLabel")}
             aria-live="polite"
-            className="break-all rounded bg-surface px-3 py-2 font-mono text-xs"
+            className="break-all font-mono text-sm leading-relaxed tracking-wide text-text"
           >
             {revealed ? (
               grouped(key)
@@ -107,12 +127,20 @@ export function EncryptionKeyStep({ onDone }: Props) {
               </>
             )}
           </code>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Button
               type="button"
               variant="secondary"
+              size="sm"
               aria-pressed={revealed}
               aria-controls="encryption-key-value"
+              icon={
+                revealed ? (
+                  <EyeOff aria-hidden="true" className="h-4 w-4" />
+                ) : (
+                  <Eye aria-hidden="true" className="h-4 w-4" />
+                )
+              }
               onClick={toggleReveal}
             >
               {t(
@@ -122,6 +150,8 @@ export function EncryptionKeyStep({ onDone }: Props) {
             <Button
               type="button"
               variant="secondary"
+              size="sm"
+              icon={<Copy aria-hidden="true" className="h-4 w-4" />}
               onClick={() => void copy()}
             >
               {t("setup.encryption.copy")}
@@ -135,17 +165,20 @@ export function EncryptionKeyStep({ onDone }: Props) {
         </p>
       )}
       {info.data.expired && (
-        <p role="status" className="text-sm">
+        <Alert tone="info" role="status">
           {t("setup.encryption.expired")}
-        </p>
+        </Alert>
       )}
-      <div className="flex flex-col gap-1">
-        <label className="flex items-start gap-2 text-sm">
+      <div className="flex flex-col gap-1.5">
+        <label className="flex cursor-pointer items-start gap-3 text-sm font-medium text-text has-[:disabled]:cursor-not-allowed">
           <input
             type="checkbox"
             className="mt-0.5"
             checked={canContinue}
             disabled={info.data.acknowledged || !canConfirm}
+            aria-describedby={
+              !canConfirm ? "encryption-confirm-hint" : undefined
+            }
             onChange={(e) => setSaved(e.target.checked)}
           />
           <span>
@@ -157,15 +190,18 @@ export function EncryptionKeyStep({ onDone }: Props) {
           </span>
         </label>
         {!canConfirm && (
-          <p className="pl-6 text-xs text-text-muted">
+          <p
+            id="encryption-confirm-hint"
+            className="pl-7 text-xs text-text-muted"
+          >
             {t("setup.encryption.handleFirst")}
           </p>
         )}
       </div>
       {error && (
-        <p role="alert" className="text-sm text-danger">
+        <Alert tone="danger" role="alert">
           {error}
-        </p>
+        </Alert>
       )}
       <WizardActions
         primary={

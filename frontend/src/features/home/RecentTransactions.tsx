@@ -38,7 +38,7 @@ export function RecentTransactions({
     if (c)
       return (
         <span>
-          <span aria-hidden="true" className="mr-1.5">
+          <span aria-hidden="true" className="emoji mr-1">
             {c.emoji}
           </span>
           {c.name}

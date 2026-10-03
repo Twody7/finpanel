@@ -52,9 +52,9 @@ test("columns=2 pairs the fields in a sub-grid and lets the track bound them", a
   const { currency, row } = await renderForm(2);
   await waitFor(() => expect(row?.className).toContain("sm:grid-cols-2"));
   expect(row?.className).not.toContain("flex-wrap");
-  // The cap only binds at `xl`, where the sub-grid track (~280px) is narrower than it - below
-  // `xl`, GeneralTab's own grid is one column and the card is full width, so an uncapped
-  // field renders 320-600px wide. The cap must stay in both branches; it is inert at `xl`
+  // The cap only binds at `2xl`, where the sub-grid track (~280px) is narrower than it - below
+  // `2xl`, GeneralTab's own grid is one column and the card is full width, so an uncapped
+  // field renders 320-600px wide. The cap must stay in both branches; it is inert at `2xl`
   // (280 < 320) and load-bearing everywhere below it.
   expect(currency.className).toContain("max-w-xs");
 });

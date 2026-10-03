@@ -66,8 +66,12 @@ export function KpiBand({
         {t("home.kpi.title")}
       </h2>
       {/* gap-px over a border-coloured ground draws the dividers at every breakpoint. */}
-      <dl className="grid grid-cols-1 gap-px bg-border sm:grid-cols-2 xl:grid-cols-[1.4fr_1fr_1fr_1fr]">
-        <div data-testid="currency-totals" className="bg-surface p-4 sm:p-5">
+      {/* Phone: cash and spent full width, income and net share a row. */}
+      <dl className="grid grid-cols-2 gap-px bg-border xl:grid-cols-[1.4fr_1fr_1fr_1fr]">
+        <div
+          data-testid="currency-totals"
+          className="col-span-2 bg-surface p-4 sm:col-span-1 sm:p-5 xl:col-span-1"
+        >
           <Stat
             emphasis
             label={t("home.kpi.cash")}
@@ -101,7 +105,10 @@ export function KpiBand({
           />
         </div>
         {(["spent", "income", "net"] as const).map((key) => (
-          <div key={key} className="bg-surface p-4 sm:p-5">
+          <div
+            key={key}
+            className={`bg-surface p-4 sm:p-5 ${key === "spent" ? "col-span-2 sm:col-span-1" : ""}`}
+          >
             <Stat
               label={t(`home.kpi.${key}`, { month: name })}
               value={

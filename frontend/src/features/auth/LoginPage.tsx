@@ -1,8 +1,12 @@
 import { useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
+import { Alert } from "@/shared/ui/Alert";
 import { Button } from "@/shared/ui/Button";
+import { Card } from "@/shared/ui/Card";
 import { Input } from "@/shared/ui/Input";
+import { Logo } from "@/shared/ui/Logo";
 import { PasswordInput } from "@/shared/ui/PasswordInput";
+import { ThemeToggle } from "@/shared/ui/ThemeToggle";
 import { isApiError } from "@/shared/api/errors";
 import { useLogin, useSetupStatus, useTotpLogin } from "./useSession";
 import { useNavigateFn } from "@/app/navigate";
@@ -56,66 +60,100 @@ export function LoginPage() {
   }
 
   return (
-    <main className="mx-auto mt-24 max-w-sm rounded-lg bg-surface-muted p-6">
-      <h1 className="mb-4 text-xl font-semibold">{t("login.title")}</h1>
-      {noAccount && (
-        <p role="status" className="mb-4 text-sm">
-          {t("login.noAccount")}{" "}
-          <button
-            type="button"
-            className="underline"
-            onClick={() => navigate({ to: "/setup" })}
-          >
-            {t("login.createAccount")}
-          </button>
-        </p>
-      )}
-      <form onSubmit={submit} className="flex flex-col gap-3">
-        {stage === "password" ? (
-          <>
-            <Input
-              label={t("login.username")}
-              type="text"
-              autoComplete="username"
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              required
+    // Rendered outside Layout, so this is the page's own <main> and its own theme control.
+    <main className="relative flex min-h-screen flex-col items-center justify-center bg-background px-4 py-16">
+      <div className="absolute right-4 top-4">
+        <ThemeToggle compact />
+      </div>
+      <div className="flex w-full max-w-sm flex-col items-center gap-6">
+        {/* The artwork carries its own clear space; h-14 keeps it well above the 120px floor. */}
+        <Logo className="h-14" />
+        <Card padded={false} className="w-full p-6 sm:p-8">
+          <div className="flex flex-col gap-1">
+            <h1 className="text-2xl font-semibold tracking-tight text-text">
+              {t("login.title")}
+            </h1>
+            <p className="text-sm text-text-muted">
+              {t(stage === "password" ? "login.intro" : "login.totpIntro")}
+            </p>
+          </div>
+          {noAccount && (
+            <Alert
+              tone="info"
+              role="status"
+              className="mt-6"
+              title={t("login.noAccount")}
+              action={
+                <button
+                  type="button"
+                  className="link text-sm"
+                  onClick={() => navigate({ to: "/setup" })}
+                >
+                  {t("login.createAccount")}
+                </button>
+              }
             />
-            <PasswordInput
-              label={t("login.password")}
-              autoComplete="current-password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              required
-            />
-            <Button type="submit" loading={login.isPending}>
-              {t("login.submit")}
-            </Button>
-          </>
-        ) : (
-          <>
-            <Input
-              ref={codeRef}
-              label={t("login.totp")}
-              inputMode="numeric"
-              autoComplete="one-time-code"
-              hint={t("login.totpHint")}
-              value={code}
-              onChange={(e) => setCode(e.target.value)}
-              required
-              autoFocus
-            />
-            <Button type="submit" loading={totp.isPending}>
-              {t("login.verify")}
-            </Button>
-          </>
-        )}
-        {error && (
-          <p role="alert" className="text-sm text-danger">
-            {error}
-          </p>
-        )}
-      </form>
+          )}
+          <form onSubmit={submit} className="mt-6 flex flex-col gap-4">
+            {/* Above the fields, where the eye lands first after a failed attempt. */}
+            {error && (
+              <Alert tone="danger" role="alert">
+                {error}
+              </Alert>
+            )}
+            {stage === "password" ? (
+              <>
+                <Input
+                  label={t("login.username")}
+                  type="text"
+                  autoComplete="username"
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  required
+                />
+                <PasswordInput
+                  label={t("login.password")}
+                  autoComplete="current-password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  required
+                />
+                <Button
+                  type="submit"
+                  className="mt-2 w-full"
+                  loading={login.isPending}
+                >
+                  {t("login.submit")}
+                </Button>
+              </>
+            ) : (
+              <>
+                <Input
+                  ref={codeRef}
+                  label={t("login.totp")}
+                  // Text, not numeric: the hint invites a recovery code, which has letters, and a
+                  // numeric keypad on a phone cannot type one.
+                  inputMode="text"
+                  autoComplete="one-time-code"
+                  hint={t("login.totpHint")}
+                  className="font-mono tracking-widest"
+                  value={code}
+                  onChange={(e) => setCode(e.target.value)}
+                  required
+                  autoFocus
+                />
+                <Button
+                  type="submit"
+                  className="mt-2 w-full"
+                  loading={totp.isPending}
+                >
+                  {t("login.verify")}
+                </Button>
+              </>
+            )}
+          </form>
+        </Card>
+      </div>
     </main>
   );
 }

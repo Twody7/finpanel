@@ -77,48 +77,64 @@ export const TriageRow = forwardRef<HTMLElement, Props>(
       r.classification === "categorised"
         ? p.categories.find((c) => c.id === r.category_id)?.name
         : undefined;
+    // Sorted and pending rows step back so the ones still to do lead; a selected row keeps
+    // body text, because muted text on the primary tint falls short of AA.
+    const recede = (sorted || pending) && !p.selected;
+    const meta = [r.remittance_information, p.showAccount && r.account_name]
+      .filter(Boolean)
+      .join(" · ");
     return (
       <tr
         aria-selected={p.selected}
         onClick={p.onActivate}
         // Focus landing anywhere in a row (Tab, a click, a test's .focus()) makes it the active row.
         onFocus={p.onActivate}
-        className={`border-t border-border ${p.active ? "shadow-[inset_3px_0_0_rgb(var(--primary))]" : ""} ${sorted || pending ? "text-text-muted" : ""}`}
+        // The active row (the one the keys act on) carries a primary bar on its leading edge,
+        // whether or not it is also selected.
+        className={`border-t border-border transition-colors first:border-t-0 ${p.selected ? "bg-primary-subtle" : "hover:bg-surface-subtle/60"} ${p.active ? "shadow-[inset_3px_0_0_rgb(var(--primary))]" : ""} ${recede ? "text-text-muted" : "text-text"}`}
       >
-        <td role="gridcell" className="px-2 py-2 align-top">
-          <input
-            type="checkbox"
-            tabIndex={-1}
-            checked={p.selected}
-            onChange={p.onToggleSelect}
-            aria-label={t("expenses.table.select", {
-              description: r.description,
-            })}
-          />
+        {/* Text cells start 10px down and the controls' cells 4px: a 32px control centred
+            on the same line as the first line of text, so each row reads straight across. */}
+        <td role="gridcell" className="py-2.5 pl-4 pr-2 align-top">
+          <span className="flex h-5 items-center">
+            <input
+              type="checkbox"
+              tabIndex={-1}
+              checked={p.selected}
+              onChange={p.onToggleSelect}
+              aria-label={t("expenses.table.select", {
+                description: r.description,
+              })}
+            />
+          </span>
         </td>
         <td
           role="gridcell"
-          className="whitespace-nowrap px-2 py-2 align-top tabular-nums"
+          className="whitespace-nowrap px-3 py-2.5 align-top text-xs leading-5 tabular-nums text-text-muted"
         >
           {sorted && <span aria-hidden="true">✓ </span>}
           {date}
           {!pending && <RuleNote row={r} />}
         </td>
-        <td role="gridcell" className="px-2 py-2 align-top">
-          <div className="truncate" title={r.description}>
+        <td role="gridcell" className="px-3 py-2.5 align-top">
+          <div
+            className={`truncate leading-5 ${sorted || pending ? "" : "font-medium"}`}
+            title={r.description}
+          >
             {r.description}
           </div>
-          <div
-            className="truncate text-xs text-text-muted"
-            title={r.remittance_information ?? undefined}
-          >
-            {r.remittance_information}
-            {p.showAccount && ` · ${r.account_name}`}
-          </div>
+          {meta && (
+            <div
+              className="truncate text-xs text-text-muted"
+              title={r.remittance_information ?? undefined}
+            >
+              {meta}
+            </div>
+          )}
         </td>
         <td
           role="gridcell"
-          className={`whitespace-nowrap px-2 py-2 text-right align-top tabular-nums ${sign(r.amount) > 0 ? "text-success" : ""}`}
+          className={`whitespace-nowrap px-3 py-2.5 text-right align-top font-medium leading-5 tabular-nums ${sign(r.amount) > 0 ? "text-success" : ""}`}
         >
           {amount}
         </td>
@@ -128,7 +144,7 @@ export const TriageRow = forwardRef<HTMLElement, Props>(
             <span
               ref={ref}
               tabIndex={p.active ? 0 : -1}
-              className="flex items-center gap-2 py-1 text-sm"
+              className="flex min-h-8 items-center gap-2 rounded-md px-0.5 text-xs text-text-muted"
             >
               <Badge tone="warning">{t("expenses.outcome.pending")}</Badge>
               {t("expenses.outcome.sortOnceBooked")}
@@ -146,6 +162,7 @@ export const TriageRow = forwardRef<HTMLElement, Props>(
                 )
               }
               displayTitle={sorted ? outcomeTitle : undefined}
+              quiet={sorted}
               options={p.options}
               open={p.open}
               query={p.query}
@@ -157,7 +174,7 @@ export const TriageRow = forwardRef<HTMLElement, Props>(
             />
           )}
         </td>
-        <td role="gridcell" className="px-1 py-2 align-top">
+        <td role="gridcell" className="py-1 pl-1 pr-3 align-top">
           <RowMenu
             label={t("expenses.menu.label", { description: r.description })}
             items={menuItems}

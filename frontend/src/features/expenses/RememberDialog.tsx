@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { AlertTriangle } from "lucide-react";
 import { useNavigateFn } from "@/app/navigate";
 import { useCategories } from "@/features/categories/useCategories";
 import { useLocale } from "@/features/household/useLocale";
 import { errorMessage } from "@/shared/api/errorMessage";
 import { displayLocale, formatMoney } from "@/shared/format";
+import { Alert } from "@/shared/ui/Alert";
 import { Button } from "@/shared/ui/Button";
 import { Dialog } from "@/shared/ui/Dialog";
 import { Input } from "@/shared/ui/Input";
@@ -251,7 +253,7 @@ export function RememberDialog({ open, onClose, month, mode }: Props) {
             checked={recurring}
             onChange={edit(setRecurring)}
           />
-          <p className="pl-[3.25rem] text-xs text-text-muted">
+          <p className="mt-1 pl-14 text-xs text-text-muted">
             {t("expenses.remember.recurringHint")}
           </p>
         </div>
@@ -260,9 +262,11 @@ export function RememberDialog({ open, onClose, month, mode }: Props) {
           checked={apply}
           onChange={edit(setApply)}
         />
+        {/* A quiet panel on the subtle fill: everything on it is body text, because muted
+            text there falls short of AA. */}
         {p && debounced.trim() && (
-          <div className="max-w-prose rounded bg-surface-muted p-3 text-sm">
-            <p>
+          <div className="flex max-w-prose flex-col gap-1 rounded-md bg-surface-subtle p-3 text-sm text-text">
+            <p className="font-medium">
               {t("expenses.remember.matches", {
                 count: p.matches,
                 unsorted: p.unsorted_in_month,
@@ -270,38 +274,46 @@ export function RememberDialog({ open, onClose, month, mode }: Props) {
               })}
             </p>
             {p.already_sorted > 0 && (
-              <p className="text-text-muted">
+              <p>
                 {t("expenses.remember.alreadySorted", {
                   count: p.already_sorted,
                 })}
               </p>
             )}
             {p.overlaps.map((o) => (
-              <p key={o.id} className="text-danger">
+              <p key={o.id} className="flex items-start gap-1.5">
+                <AlertTriangle
+                  aria-hidden="true"
+                  className="mt-0.5 h-4 w-4 shrink-0 text-warning"
+                />
                 {t("expenses.remember.overlap", { pattern: o.pattern })}
               </p>
             ))}
-            <ul className="mt-2 text-xs text-text-muted">
-              {p.samples.map((s) => (
-                <li key={s.id}>
-                  {sampleDate.format(new Date(`${s.effective_date}T00:00:00Z`))}
-                  {" · "}
-                  {s.description}
-                  {" · "}
-                  {formatMoney(s.amount, s.currency, householdLocale, {
-                    signDisplay: "exceptZero",
-                  })}
-                </li>
-              ))}
-            </ul>
+            {p.samples.length > 0 && (
+              <ul className="mt-1 flex flex-col gap-0.5 border-t border-border pt-2 text-xs">
+                {p.samples.map((s) => (
+                  <li key={s.id} className="tabular-nums">
+                    {sampleDate.format(
+                      new Date(`${s.effective_date}T00:00:00Z`),
+                    )}
+                    {" · "}
+                    {s.description}
+                    {" · "}
+                    {formatMoney(s.amount, s.currency, householdLocale, {
+                      signDisplay: "exceptZero",
+                    })}
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
         )}
         {error && (
-          <p role="alert" className="max-w-prose text-sm text-danger">
+          <Alert tone="danger" role="alert" className="max-w-prose">
             {error}
-          </p>
+          </Alert>
         )}
-        <div className="flex justify-between gap-2">
+        <div className="flex justify-end gap-2">
           <Button variant="secondary" onClick={onClose}>
             {t("common.cancel")}
           </Button>

@@ -45,6 +45,12 @@
   .link {
     @apply rounded-sm font-medium text-primary underline decoration-primary/40 underline-offset-2 transition-colors hover:decoration-primary;
   }
+  /* A category emoji beside its name. Some emoji (🍽️ with its presentation selector) draw
+     wider than the advance the browser reserves for them and run into the text; a fixed box
+     keeps every label starting at the same place. */
+  .emoji {
+    @apply inline-flex w-[1.25em] shrink-0 justify-center;
+  }
   /* A keyboard key named in help text. */
   .kbd {
     @apply inline-flex min-w-[1.5rem] items-center justify-center rounded border border-border-strong bg-surface-subtle px-1.5 py-0.5 font-mono text-xs text-text;

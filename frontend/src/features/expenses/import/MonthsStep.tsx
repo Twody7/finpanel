@@ -3,6 +3,7 @@ import { useCategories } from "@/features/categories/useCategories";
 import { useHousehold } from "@/features/household/useHousehold";
 import { useLocale } from "@/features/household/useLocale";
 import { displayLocale, formatMoney } from "@/shared/format";
+import { Alert } from "@/shared/ui/Alert";
 import { Select } from "@/shared/ui/Select";
 import type { ImportPreview, Year } from "../api";
 import {
@@ -12,6 +13,7 @@ import {
   type Choices,
 } from "./wizardState";
 import { sign } from "@/shared/decimal";
+import { OPTION_ROW } from "./UploadStep";
 
 type Props = {
   preview: ImportPreview;
@@ -53,24 +55,22 @@ export function MonthsStep(p: Props) {
   return (
     <div className="flex flex-col gap-6">
       {p.error && (
-        <div
-          role="alert"
-          className="max-w-prose rounded bg-danger/10 p-3 text-sm text-danger"
-        >
+        <Alert tone="danger" role="alert" className="max-w-prose">
           {p.error}
-        </div>
+        </Alert>
       )}
       {duplicates.map((d) => (
-        <div
+        <Alert
           key={`${d.sheet}-${d.month}`}
+          tone="danger"
           role="alert"
-          className="max-w-prose rounded bg-danger/10 p-3 text-sm text-danger"
+          className="max-w-prose"
         >
           {t("expenses.import.duplicateMonth", {
             sheet: d.sheet,
             month: monthName(d.month),
           })}
-        </div>
+        </Alert>
       ))}
       <Select
         label={t("expenses.import.year")}
@@ -79,25 +79,32 @@ export function MonthsStep(p: Props) {
         onChange={(e) => p.onYear(Number(e.target.value))}
         options={p.years.map((y) => ({ value: String(y), label: String(y) }))}
       />
-      <fieldset className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3">
-        <legend className="mb-2 text-sm font-medium">
+      <fieldset className="grid grid-cols-1 gap-x-6 sm:grid-cols-2 xl:grid-cols-3">
+        <legend className="mb-1 text-sm font-medium text-text">
           {t("expenses.import.months")}
         </legend>
         {Array.from({ length: 12 }, (_, i) => i + 1).map((m) => {
           const live = p.yearData?.months[m - 1]?.sorted_count ?? 0;
           const noteId = `live-${m}`;
           return (
-            <label key={m} className="flex items-start gap-2 text-sm">
+            <label
+              key={m}
+              className="flex min-h-11 cursor-pointer items-start gap-3 py-2 text-sm text-text has-[:disabled]:cursor-not-allowed"
+            >
               <input
                 type="checkbox"
-                className="mt-1"
+                className="mt-0.5"
                 checked={p.checked(m)}
                 disabled={p.isFuture(m)}
                 aria-describedby={live > 0 ? noteId : undefined}
                 onChange={(e) => p.onToggle(m, e.target.checked)}
               />
-              <span className="flex flex-col">
-                <span>{monthName(m)}</span>
+              <span className="flex flex-col gap-0.5">
+                <span
+                  className={p.isFuture(m) ? "text-text-muted" : "font-medium"}
+                >
+                  {monthName(m)}
+                </span>
                 {categoriesQuery.isSuccess && flows[m] !== undefined && (
                   <span className="tabular-nums">
                     {t("expenses.import.spent", {
@@ -131,12 +138,12 @@ export function MonthsStep(p: Props) {
         const name =
           categories.find((x) => x.id === c.categoryId)?.name ?? c.categoryId;
         return (
-          <fieldset key={c.categoryId} className="flex flex-col gap-2">
-            <legend className="mb-1 max-w-prose text-sm font-medium">
+          <fieldset key={c.categoryId} className="flex flex-col">
+            <legend className="mb-1 max-w-prose text-sm font-medium text-text">
               {t("expenses.import.conflict", { category: name })}
             </legend>
             {c.sheets.map((sheet) => (
-              <label key={sheet} className="flex items-center gap-2 text-sm">
+              <label key={sheet} className={OPTION_ROW}>
                 <input
                   type="radio"
                   name={`conflict-${c.categoryId}`}
