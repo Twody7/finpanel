@@ -27,3 +27,14 @@ running with `FINPANEL_ENV=development` on a network-reachable host).
 Security fixes are released as a new tagged version with a note in the release
 description. Because finpanel is self-hosted, you are responsible for pulling the new
 images; the `/api/v1/ready` endpoint reports the running version.
+
+## Accepted dependency advisories
+
+CI fails on any `high` dependency advisory (`pnpm audit --audit-level high`, `pip-audit`). An
+advisory is only ignored when no fixed release exists and the vulnerable code cannot see
+untrusted input. Each one is listed here and in `pnpm.auditConfig.ignoreGhsas` in
+`frontend/package.json`. Remove the entry as soon as a fix ships.
+
+| Advisory | Package | Why it is accepted | Revisit when |
+|---|---|---|---|
+| [GHSA-vfj7-8cjw-p6xm](https://github.com/advisories/GHSA-vfj7-8cjw-p6xm) | `braces` ≤ 3.0.3 (no fixed release) | A denial of service from deeply nested brace patterns. It is reached only through Tailwind CSS 3's build-time tooling (`chokidar`, `fast-glob`, `micromatch`), which expands the glob patterns in our own Tailwind config. It is a dev dependency, it is not in the shipped image, and it never sees user input. | `braces` publishes a fix, or the front end moves to Tailwind CSS 4. |
