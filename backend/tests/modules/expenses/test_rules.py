@@ -350,3 +350,21 @@ async def test_preview_excludes_the_rule_being_edited(
         db, household.id, RulePreviewIn(pattern="corner grocer", month="2026-09"), today=TODAY
     )
     assert p2.already_sorted == 2 and [o.id for o in p2.overlaps] == [out.id]
+
+
+async def test_applied_ids_only_hold_rows_the_saved_rule_decided(
+    household: Household, db: AsyncSession
+) -> None:
+    a = await bank_account(household, db)
+    mine = await add_tx(db, a, "-1.00", date(2026, 9, 1), counterparty="Doce Lar")
+    theirs = await add_tx(db, a, "-1.00", date(2026, 9, 1), counterparty="Corner Grocer")
+    first, _ = await rules.create_rule(
+        db, household.id, household.id, RuleIn(pattern="corner", action="exclude", apply=False)
+    )
+    second, applied = await rules.create_rule(
+        db, household.id, household.id, RuleIn(pattern="doce", action="transfer")
+    )
+    assert applied == [mine.id]
+    assert (mine.classification, mine.rule_id) == ("transfer", second.id)
+    # The earlier rule's row is still sorted by it, just not reported for the new one.
+    assert (theirs.classification, theirs.rule_id) == ("excluded", first.id)

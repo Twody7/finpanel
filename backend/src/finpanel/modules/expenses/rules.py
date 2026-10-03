@@ -156,9 +156,10 @@ async def apply_rules(
 ) -> list[uuid.UUID]:
     """Decide every candidate row again and write only what changed.
 
-    Returns the rows now sorted by a rule that were not before: their count is the "applied
-    to N other entries" figure the Remember dialog reports, and the ids let the list show
-    them sorted in place.
+    Returns the rows now sorted by a rule that were not before (by `rule_id` itself when it is
+    given, so rows another rule sorted are not reported): their count is the "applied to N
+    other entries" figure the Remember dialog reports, and the ids let the list show them
+    sorted in place.
     """
     specs = await load_specs(session, household_id)
     rows = await tx.rule_candidates(session, household_id, ids=ids, include_rule_id=rule_id)
@@ -169,7 +170,11 @@ async def apply_rules(
         if want == _current(row):
             continue
         changes.append(want)
-        if want.classification is not None and row.classification is None:
+        if (
+            want.classification is not None
+            and row.classification is None
+            and (rule_id is None or want.rule_id == rule_id)
+        ):
             newly_sorted.append(row.id)
     await tx.write_rule_states(session, household_id, changes)
     return newly_sorted
