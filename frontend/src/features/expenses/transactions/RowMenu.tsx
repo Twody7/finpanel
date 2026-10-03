@@ -1,4 +1,17 @@
-import { useEffect, useId, useRef, type KeyboardEvent } from "react";
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent,
+} from "react";
+
+// Estimated popup height (item height x items + padding), used until the real one can be measured.
+const ITEM_HEIGHT = 32;
+const MENU_PADDING = 8;
+const GAP = 4;
 
 export type MenuItem = { label: string; onSelect: () => void };
 
@@ -19,6 +32,36 @@ export function RowMenu({ label, items, tabbable, open, onOpenChange }: Props) {
   const itemRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const root = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
+  const popup = useRef<HTMLUListElement>(null);
+  const [place, setPlace] = useState<CSSProperties>({});
+
+  // The popup is fixed to the viewport so no scrolling ancestor (the table wrapper) can clip it.
+  useLayoutEffect(() => {
+    if (!open || !button.current) return;
+    const r = button.current.getBoundingClientRect();
+    const height =
+      popup.current?.offsetHeight || items.length * ITEM_HEIGHT + MENU_PADDING;
+    const right = window.innerWidth - r.right;
+    const below = window.innerHeight - r.bottom - GAP;
+    const above = r.top - GAP;
+    setPlace(
+      below < height && above > below
+        ? { right, bottom: window.innerHeight - r.top + GAP }
+        : { right, top: r.bottom + GAP },
+    );
+  }, [open, items.length]);
+
+  // A fixed popup would stay behind as the page moves under it: close on any scroll or resize.
+  useEffect(() => {
+    if (!open) return;
+    const close = () => change.current(false);
+    window.addEventListener("scroll", close, true);
+    window.addEventListener("resize", close);
+    return () => {
+      window.removeEventListener("scroll", close, true);
+      window.removeEventListener("resize", close);
+    };
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -96,8 +139,10 @@ export function RowMenu({ label, items, tabbable, open, onOpenChange }: Props) {
       {open && (
         <ul
           id={menuId}
+          ref={popup}
           role="menu"
-          className="absolute right-0 z-20 mt-1 min-w-48 rounded-lg bg-surface p-1 shadow-lg ring-1 ring-text-muted/20"
+          style={place}
+          className="fixed z-20 min-w-48 rounded-lg bg-surface p-1 shadow-lg ring-1 ring-text-muted/20"
         >
           {items.map((i, n) => (
             <li key={i.label} role="none">
