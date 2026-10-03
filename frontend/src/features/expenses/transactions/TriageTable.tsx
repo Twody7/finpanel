@@ -15,7 +15,9 @@ import { useLocale } from "@/features/household/useLocale";
 import { displayLocale, formatMoney } from "@/shared/format";
 import { Button } from "@/shared/ui/Button";
 import { Input } from "@/shared/ui/Input";
+import { Delayed } from "@/shared/ui/Delayed";
 import { Select } from "@/shared/ui/Select";
+import { TableSkeleton } from "@/shared/ui/TableSkeleton";
 import { useMediaQuery } from "@/shared/useMediaQuery";
 import { BulkBar } from "./BulkBar";
 import { RememberDialog, type RememberMode } from "../RememberDialog";
@@ -571,6 +573,13 @@ export function TriageTable({
           </div>
         )}
         {sortedCard}
+        {list.isPending && (
+          <Delayed>
+            <div className="mt-3">
+              <TableSkeleton rows={6} />
+            </div>
+          </Delayed>
+        )}
         {!allSorted && (
           <MobileList
             rows={rows}
@@ -713,6 +722,13 @@ export function TriageTable({
             ))}
           </tbody>
         </table>
+      )}
+      {list.isPending && (
+        <Delayed>
+          <div className="mt-2">
+            <TableSkeleton rows={6} />
+          </div>
+        </Delayed>
       )}
       {dialogs}
       <ShortcutsDialog open={helpOpen} onClose={() => setHelpOpen(false)} />

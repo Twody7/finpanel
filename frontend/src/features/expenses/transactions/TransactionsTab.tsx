@@ -5,7 +5,9 @@ import { useAccounts } from "@/features/accounts/useAccounts";
 import { useCategories } from "@/features/categories/useCategories";
 import { useLocale } from "@/features/household/useLocale";
 import { displayLocale, formatRelative } from "@/shared/format";
+import { Delayed } from "@/shared/ui/Delayed";
 import { EmptyState } from "@/shared/ui/EmptyState";
+import { TableSkeleton } from "@/shared/ui/TableSkeleton";
 import { useCounts, useSummary } from "../api";
 import { addMonths, monthName } from "../month";
 import type { ExpensesSearch, ExpensesView } from "../search";
@@ -127,7 +129,24 @@ export function TransactionsTab({ month }: { month: string }) {
   return (
     <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-2">
       {summary.data && !empty && <SummaryCard summary={summary.data} />}
+      {/* Card-shaped placeholders for a slow first load; a fast one shows no flash. */}
+      {summary.isPending && !empty && (
+        <Delayed>
+          <div
+            data-testid="summary-skeleton"
+            aria-hidden="true"
+            className="h-24 animate-pulse rounded-lg bg-surface-muted xl:col-span-2"
+          />
+        </Delayed>
+      )}
       {empty && <div className="xl:col-span-2">{empty}</div>}
+      {(counts.isPending || loading) && !empty && (
+        <Delayed>
+          <div className="rounded-lg bg-surface-muted p-4 xl:col-span-2">
+            <TableSkeleton rows={6} />
+          </div>
+        </Delayed>
+      )}
       {counts.data && !empty && !loading && (
         <TriageTable
           month={month}

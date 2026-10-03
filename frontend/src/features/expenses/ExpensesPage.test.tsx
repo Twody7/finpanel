@@ -1,5 +1,5 @@
 import { screen, waitFor } from "@testing-library/react";
-import { http, HttpResponse } from "msw";
+import { delay, http, HttpResponse } from "msw";
 import { server } from "@/test/server";
 import { counts } from "./fixtures";
 import { renderExpenses } from "./testing";
@@ -54,4 +54,24 @@ test("the switcher reaches a later month that still has entries to sort", async 
   expect(await screen.findByText("November 2026")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Next month" })).toBeDisabled();
   vi.useRealTimers();
+});
+
+test("the heading, tabs and a held place for the month show before anything loads", async () => {
+  server.use(
+    http.get("/api/v1/transactions/counts", async () => {
+      await delay("infinite");
+      return HttpResponse.json(counts());
+    }),
+  );
+  renderExpenses("/expenses");
+  expect(
+    await screen.findByRole("heading", { name: "Expenses" }),
+  ).toBeInTheDocument();
+  expect(screen.getAllByRole("tab")).toHaveLength(4);
+  expect(screen.getByTestId("month-placeholder")).toHaveClass("min-w-40");
+  // After a beat the body shows it is loading rather than sitting blank.
+  expect(screen.queryByText("Loading…")).not.toBeInTheDocument();
+  expect(
+    await screen.findByText("Loading…", {}, { timeout: 1000 }),
+  ).toBeInTheDocument();
 });

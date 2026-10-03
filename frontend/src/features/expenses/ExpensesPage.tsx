@@ -2,6 +2,8 @@ import { useEffect } from "react";
 import { useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { useDocumentTitle } from "@/app/useDocumentTitle";
+import { Delayed } from "@/shared/ui/Delayed";
+import { TableSkeleton } from "@/shared/ui/TableSkeleton";
 import { Tabs, tabId, tabPanelId } from "@/shared/ui/Tabs";
 import { useCounts } from "./api";
 import { ImportTab } from "./import/ImportTab";
@@ -60,12 +62,15 @@ export function ExpensesPage() {
     <section className="flex w-full max-w-7xl flex-col gap-4 p-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-xl font-semibold">{t("expenses.title")}</h1>
-        {month && (
+        {month ? (
           <MonthSwitcher
             month={month}
             max={max}
             onChange={(m) => go({ month: m })}
           />
+        ) : (
+          // Holds the switcher's place while the landing month loads, so nothing shifts.
+          <div data-testid="month-placeholder" className="h-8 min-w-40" />
         )}
       </div>
       <Tabs
@@ -83,7 +88,15 @@ export function ExpensesPage() {
         tabIndex={0}
         className="outline-none"
       >
-        {month && <ExpensesTabBody tab={active} month={month} />}
+        {month ? (
+          <ExpensesTabBody tab={active} month={month} />
+        ) : (
+          <Delayed>
+            <div className="rounded-lg bg-surface-muted p-4">
+              <TableSkeleton rows={6} />
+            </div>
+          </Delayed>
+        )}
       </div>
     </section>
   );

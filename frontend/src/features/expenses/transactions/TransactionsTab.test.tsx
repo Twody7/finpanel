@@ -1,5 +1,5 @@
 import { screen, waitFor } from "@testing-library/react";
-import { http, HttpResponse } from "msw";
+import { delay, http, HttpResponse } from "msw";
 import { server } from "@/test/server";
 import { counts, page, summary, txn } from "../fixtures";
 import { renderExpenses } from "../testing";
@@ -161,6 +161,45 @@ test("the sorted card shows without the spent figure while the summary fails", a
   expect(
     await screen.findByText("September is sorted ✓ — 1 entry"),
   ).toBeInTheDocument();
+});
+
+test("cards show placeholders after a beat while the month loads, not a blank page", async () => {
+  server.use(
+    http.get("/api/v1/expenses/summary", async () => {
+      await delay("infinite");
+      return HttpResponse.json(summary());
+    }),
+    http.get("/api/v1/transactions/counts", async () => {
+      await delay("infinite");
+      return HttpResponse.json(counts());
+    }),
+  );
+  renderExpenses("/expenses?month=2026-09");
+  await screen.findByRole("tablist");
+  // Nothing flashes for a fast answer…
+  expect(screen.queryByTestId("summary-skeleton")).not.toBeInTheDocument();
+  expect(screen.queryByText("Loading…")).not.toBeInTheDocument();
+  // …but a slow one gets card-shaped placeholders.
+  expect(await screen.findByTestId("summary-skeleton")).toHaveClass(
+    "h-24",
+    "animate-pulse",
+  );
+  expect(screen.getByText("Loading…")).toBeInTheDocument();
+});
+
+test("the table body shows a placeholder while its first page loads", async () => {
+  server.use(
+    http.get("/api/v1/transactions/counts", () =>
+      HttpResponse.json(counts({ triage: 1, all: 1 })),
+    ),
+    http.get("/api/v1/transactions", async () => {
+      await delay("infinite");
+      return HttpResponse.json(page([]));
+    }),
+  );
+  renderExpenses("/expenses?month=2026-09");
+  await screen.findByRole("grid", { name: "Transactions" });
+  expect(await screen.findByText("Loading…")).toBeInTheDocument();
 });
 
 describe("on a phone", () => {
