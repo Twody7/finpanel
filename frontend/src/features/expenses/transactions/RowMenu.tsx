@@ -1,63 +1,24 @@
 import { useEffect, useId, useRef, type KeyboardEvent } from "react";
-import { useTranslation } from "react-i18next";
-import type { Txn } from "../api";
+
+export type MenuItem = { label: string; onSelect: () => void };
 
 type Props = {
-  row: Txn;
+  /** Names the trigger button, e.g. "More actions for Corner Grocer". */
+  label: string;
+  items: MenuItem[];
   /** Tabbable only on the active row, like the picker. */
   tabbable: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onEditRule?: (row: Txn) => void;
-  onRemember?: (row: Txn) => void;
-  onUnpair?: (row: Txn) => void;
-  onClear?: (row: Txn) => void;
 };
 
-export function RowMenu({
-  row,
-  tabbable,
-  open,
-  onOpenChange,
-  onEditRule,
-  onRemember,
-  onUnpair,
-  onClear,
-}: Props) {
-  const { t } = useTranslation();
+export function RowMenu({ label, items, tabbable, open, onOpenChange }: Props) {
   const menuId = useId();
   const change = useRef(onOpenChange);
   change.current = onOpenChange;
   const itemRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const root = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
-  const sorted = row.classification !== null;
-  const items: { key: string; label: string; run: () => void }[] = [];
-  if (row.rule && onEditRule)
-    items.push({
-      key: "editRule",
-      label: t("expenses.menu.editRule"),
-      run: () => onEditRule(row),
-    });
-  if (sorted && row.status === "booked" && onRemember)
-    items.push({
-      key: "remember",
-      label: t("expenses.menu.remember"),
-      run: () => onRemember(row),
-    });
-  // Unpair and Clear are the same call: the API releases the peer along with the outcome.
-  if (row.transfer_peer && onUnpair)
-    items.push({
-      key: "unpair",
-      label: t("expenses.menu.unpair"),
-      run: () => onUnpair(row),
-    });
-  if (sorted && onClear)
-    items.push({
-      key: "clear",
-      label: t("expenses.menu.clear"),
-      run: () => onClear(row),
-    });
 
   useEffect(() => {
     if (!open) return;
@@ -120,7 +81,7 @@ export function RowMenu({
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
-        aria-label={t("expenses.menu.label", { description: row.description })}
+        aria-label={label}
         onClick={() => onOpenChange(!open)}
         className="rounded px-2 py-1 text-text-muted hover:bg-surface hover:text-text"
       >
@@ -133,7 +94,7 @@ export function RowMenu({
           className="absolute right-0 z-20 mt-1 min-w-48 rounded-lg bg-surface p-1 shadow-lg ring-1 ring-text-muted/20"
         >
           {items.map((i, n) => (
-            <li key={i.key} role="none">
+            <li key={i.label} role="none">
               <button
                 ref={(el) => {
                   itemRefs.current[n] = el;
@@ -144,7 +105,7 @@ export function RowMenu({
                 onClick={() => {
                   onOpenChange(false);
                   button.current?.focus();
-                  i.run();
+                  i.onSelect();
                 }}
                 className="w-full rounded px-3 py-1.5 text-left text-sm hover:bg-surface-muted"
               >

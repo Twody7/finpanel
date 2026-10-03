@@ -36,6 +36,7 @@ import {
   type PickerOption,
 } from "./pickerOptions";
 import { MobileList } from "./MobileList";
+import { RuleFilterChip } from "./RuleFilterChip";
 import { TriageRow } from "./TriageRow";
 import { useTriageActions } from "./useTriageActions";
 
@@ -444,6 +445,11 @@ export function TriageTable({
     };
     return (
       <div className="rounded-lg bg-surface-muted p-4 xl:col-span-2">
+        {ruleId && (
+          <RuleFilterChip
+            pattern={rules?.find((r) => r.id === ruleId)?.pattern}
+          />
+        )}
         {presets}
         <div className="mt-2 flex items-center justify-between gap-2">
           <Button
@@ -506,6 +512,11 @@ export function TriageTable({
 
   return (
     <div className="rounded-lg bg-surface-muted p-4 xl:col-span-2">
+      {ruleId && (
+        <RuleFilterChip
+          pattern={rules?.find((r) => r.id === ruleId)?.pattern}
+        />
+      )}
       {grid.selected.size > 0 ? (
         bulkBar
       ) : (

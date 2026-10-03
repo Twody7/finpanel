@@ -559,6 +559,28 @@
       "cleared": "Cleared"
     },
     "announce": { "assigned": "{{outcome}} assigned. {{count}} left." },
+    "rules": {
+      "label": "Rules",
+      "search": "Search rules",
+      "enabled": "Enabled",
+      "match": "Match",
+      "outcome": "Outcome",
+      "recurring": "Recurring",
+      "matched": "Matched this year",
+      "lastMatch": "Last match",
+      "paused": "Paused: category archived",
+      "empty": "No rules yet",
+      "emptyBody": "Sort an entry and press ⇧↵ to remember it.",
+      "delete": "Delete",
+      "deleteTitle": "Delete this rule?",
+      "deleteBody": "Entries sorted by this rule keep their category.",
+      "deleteConfirm": "Delete rule",
+      "edit": "Edit",
+      "exclude": "Exclude",
+      "toggle": "Enable rule {{pattern}}",
+      "filterChip": "Rule: “{{pattern}}”",
+      "clearFilter": "Show all entries"
+    },
     "menu": {
       "label": "More actions for {{description}}",
       "editRule": "Edit rule",

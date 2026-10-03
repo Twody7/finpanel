@@ -6,6 +6,7 @@ import { Tabs, tabId, tabPanelId } from "@/shared/ui/Tabs";
 import { useCounts } from "./api";
 import { ImportTab } from "./import/ImportTab";
 import { MonthSwitcher } from "./MonthSwitcher";
+import { RulesTab } from "./rules/RulesTab";
 import { OverviewTab } from "./overview/OverviewTab";
 import { currentMonth, maxMonth } from "./month";
 import { TransactionsTab } from "./transactions/TransactionsTab";
@@ -89,9 +90,8 @@ export function ExpensesPage() {
 }
 
 function ExpensesTabBody({ tab, month }: { tab: ExpensesTab; month: string }) {
-  // The Rules tab lands in its own task; until then it renders nothing.
   if (tab === "transactions") return <TransactionsTab month={month} />;
   if (tab === "overview") return <OverviewTab month={month} />;
-  if (tab === "import") return <ImportTab />;
-  return null;
+  if (tab === "rules") return <RulesTab month={month} />;
+  return <ImportTab />;
 }

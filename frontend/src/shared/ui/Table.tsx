@@ -2,6 +2,8 @@ import type { ReactNode } from "react";
 
 type Column<T> = { key: string; header: string; render: (row: T) => ReactNode };
 type Props<T> = {
+  /** Names the table for assistive tech; give one whenever the page holds more than one. */
+  label?: string;
   columns: Column<T>[];
   rows: T[];
   /** While true the rows are placeholders: "still fetching" must not look like "nothing here". */
@@ -21,10 +23,17 @@ const SKELETON_ROWS = 4;
 
 /* No `onRowClick`: a clickable <tr> is unreachable by keyboard and announces nothing.
    Rows that need an action carry a real <button> in a column of their own. */
-export function Table<T>({ columns, rows, loading, empty, rowKey }: Props<T>) {
+export function Table<T>({
+  columns,
+  rows,
+  loading,
+  empty,
+  rowKey,
+  label,
+}: Props<T>) {
   return (
     <div className="overflow-x-auto">
-      <table className="w-full text-left text-sm">
+      <table aria-label={label} className="w-full text-left text-sm">
         <thead>
           <tr className="border-b border-text-muted/20 text-text-muted">
             {columns.map((c) => (

@@ -9,7 +9,7 @@ import type { Txn } from "../api";
 import { CategoryPicker } from "./CategoryPicker";
 import { OutcomeLabel, RuleBadge } from "./OutcomeTag";
 import type { PickerOption } from "./pickerOptions";
-import { RowMenu } from "./RowMenu";
+import { RowMenu, type MenuItem } from "./RowMenu";
 
 type Props = {
   row: Txn;
@@ -54,6 +54,25 @@ export const TriageRow = forwardRef<HTMLElement, Props>(
       amount,
       date,
     });
+    const menuItems: MenuItem[] = [];
+    if (r.rule && p.onEditRule)
+      menuItems.push({
+        label: t("expenses.menu.editRule"),
+        onSelect: p.onEditRule,
+      });
+    if (sorted && r.status === "booked" && p.onRemember)
+      menuItems.push({
+        label: t("expenses.menu.remember"),
+        onSelect: p.onRemember,
+      });
+    // Unpair and Clear are the same call: the API releases the peer along with the outcome.
+    if (r.transfer_peer)
+      menuItems.push({
+        label: t("expenses.menu.unpair"),
+        onSelect: p.onClear,
+      });
+    if (sorted)
+      menuItems.push({ label: t("expenses.menu.clear"), onSelect: p.onClear });
     return (
       <tr
         aria-selected={p.selected}
@@ -136,14 +155,11 @@ export const TriageRow = forwardRef<HTMLElement, Props>(
         </td>
         <td role="gridcell" className="w-10 px-1 py-2 align-top">
           <RowMenu
-            row={r}
+            label={t("expenses.menu.label", { description: r.description })}
+            items={menuItems}
             tabbable={p.active}
             open={p.menuOpen}
             onOpenChange={p.onMenuOpenChange}
-            onEditRule={p.onEditRule}
-            onRemember={p.onRemember}
-            onUnpair={p.onClear}
-            onClear={p.onClear}
           />
         </td>
       </tr>
