@@ -407,3 +407,88 @@ test("Shift+Enter assigns, then opens the Remember dialog prefilled from the row
   ).toHaveValue("corner grocer");
   expect(screen.getByRole("button", { name: "Save rule" })).toBeInTheDocument();
 });
+
+describe("opening the Remember dialog", () => {
+  const rule = {
+    id: "r1",
+    pattern: "edp",
+    action: "categorise",
+    category_ids: ["c-food"],
+    is_recurring: false,
+    enabled: true,
+    paused: false,
+    matched_this_year: 3,
+    last_match: "2026-09-01",
+    created_at: "2026-01-01T00:00:00Z",
+  };
+  beforeEach(() => {
+    server.use(http.get("/api/v1/rules", () => HttpResponse.json([rule])));
+  });
+
+  test("Remember on a sorted row's menu prefills from its outcome", async () => {
+    const { user } = renderExpenses("/expenses?month=2026-09&view=all");
+    await user.click(
+      await screen.findByRole("button", { name: /More actions for EDP/ }),
+    );
+    await user.click(
+      await screen.findByRole("menuitem", {
+        name: "Remember for similar entries",
+      }),
+    );
+    expect(
+      await screen.findByRole("dialog", {
+        name: "Remember for similar entries",
+      }),
+    ).toBeInTheDocument();
+    expect(
+      within(screen.getByRole("dialog")).getByLabelText("Category"),
+    ).toHaveValue("c:c-food");
+  });
+
+  test("Edit rule on a rule-sorted row opens that rule", async () => {
+    const { user } = renderExpenses("/expenses?month=2026-09&view=all");
+    await user.click(
+      await screen.findByRole("button", { name: /More actions for EDP/ }),
+    );
+    await user.click(
+      await screen.findByRole("menuitem", { name: "Edit rule" }),
+    );
+    expect(
+      await screen.findByRole("dialog", { name: "Edit rule" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByLabelText("Matches when the description contains"),
+    ).toHaveValue("edp");
+  });
+
+  test("the assignment toast's Remember action opens the dialog", async () => {
+    server.use(
+      http.put("/api/v1/transactions/t1/triage", () =>
+        HttpResponse.json({
+          previous: [
+            {
+              id: "t1",
+              classification: null,
+              category_id: null,
+              triage_source: null,
+              rule_id: null,
+              suggested_rule_id: null,
+              transfer_peer_id: null,
+            },
+          ],
+          rule: null,
+          applied: 0,
+        }),
+      ),
+    );
+    const { user } = renderExpenses("/expenses?month=2026-09&view=triage");
+    (
+      await screen.findByRole("combobox", { name: /Category for Corner Grocer/ })
+    ).focus();
+    await user.keyboard("fo{Enter}");
+    await user.click(await screen.findByRole("button", { name: "Remember" }));
+    expect(
+      await screen.findByLabelText("Matches when the description contains"),
+    ).toHaveValue("corner grocer");
+  });
+});

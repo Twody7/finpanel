@@ -70,6 +70,8 @@ export function RememberDialog({ open, onClose, month, mode }: Props) {
   const [categoryIds, setCategoryIds] = useState(start.categoryIds);
   const [recurring, setRecurring] = useState(start.recurring);
   const [apply, setApply] = useState(true);
+  // Shown inside the dialog: a toast sits beneath the modal's top layer and would go unseen.
+  const [error, setError] = useState<string>();
   const debounced = useDebounced(pattern, 300);
   const preview = useRulePreview(
     open
@@ -104,7 +106,16 @@ export function RememberDialog({ open, onClose, month, mode }: Props) {
     }
   }
 
+  // Any edit starts the person's next attempt, so the last failure stops being news.
+  const edit =
+    <A,>(set: (v: A) => void) =>
+    (v: A) => {
+      setError(undefined);
+      set(v);
+    };
+
   async function save() {
+    setError(undefined);
     const body = {
       pattern: pattern.trim(),
       action,
@@ -135,7 +146,7 @@ export function RememberDialog({ open, onClose, month, mode }: Props) {
       });
       onClose();
     } catch (e) {
-      toast.push({ kind: "error", message: errorMessage(e, t) });
+      setError(errorMessage(e, t));
     }
   }
 
@@ -164,7 +175,7 @@ export function RememberDialog({ open, onClose, month, mode }: Props) {
             label={t("expenses.remember.pattern")}
             hint={t("expenses.remember.patternHint")}
             value={pattern}
-            onChange={(e) => setPattern(e.target.value)}
+            onChange={(e) => edit(setPattern)(e.target.value)}
             className="w-full"
           />
         </div>
@@ -173,7 +184,10 @@ export function RememberDialog({ open, onClose, month, mode }: Props) {
             <Select
               label={t("expenses.remember.outcome")}
               value={firstValue}
-              onChange={(e) => setFirst(e.target.value)}
+              onChange={(e) => {
+                setError(undefined);
+                setFirst(e.target.value);
+              }}
               options={outcomeOptions}
               className="w-full"
             />
@@ -184,7 +198,7 @@ export function RememberDialog({ open, onClose, month, mode }: Props) {
                 label={t("expenses.remember.outcomeN", { n: n + 2 })}
                 value={id}
                 onChange={(e) =>
-                  setCategoryIds(
+                  edit(setCategoryIds)(
                     categoryIds.map((c, i) =>
                       i === n + 1 ? e.target.value : c,
                     ),
@@ -199,7 +213,7 @@ export function RememberDialog({ open, onClose, month, mode }: Props) {
             <Button
               variant="ghost"
               className="self-start"
-              onClick={() => setCategoryIds([...categoryIds, ""])}
+              onClick={() => edit(setCategoryIds)([...categoryIds, ""])}
             >
               {t("expenses.remember.another")}
             </Button>
@@ -209,7 +223,7 @@ export function RememberDialog({ open, onClose, month, mode }: Props) {
           <Switch
             label={t("expenses.remember.recurring")}
             checked={recurring}
-            onChange={setRecurring}
+            onChange={edit(setRecurring)}
           />
           <p className="pl-[3.25rem] text-xs text-text-muted">
             {t("expenses.remember.recurringHint")}
@@ -218,9 +232,9 @@ export function RememberDialog({ open, onClose, month, mode }: Props) {
         <Switch
           label={t("expenses.remember.apply")}
           checked={apply}
-          onChange={setApply}
+          onChange={edit(setApply)}
         />
-        {p && (
+        {p && debounced.trim() && (
           <div className="max-w-prose rounded bg-surface-muted p-3 text-sm">
             <p>
               {t("expenses.remember.matches", {
@@ -249,6 +263,11 @@ export function RememberDialog({ open, onClose, month, mode }: Props) {
               ))}
             </ul>
           </div>
+        )}
+        {error && (
+          <p role="alert" className="max-w-prose text-sm text-negative">
+            {error}
+          </p>
         )}
         <div className="flex justify-between gap-2">
           <Button variant="secondary" onClick={onClose}>

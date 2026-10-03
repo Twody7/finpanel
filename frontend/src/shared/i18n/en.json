@@ -558,9 +558,7 @@
       "assignedOne": "{{outcome}} assigned",
       "cleared": "Cleared"
     },
-    "announce": {
-      "assigned": "{{outcome}} assigned. {{count}} left."
-    },
+    "announce": { "assigned": "{{outcome}} assigned. {{count}} left." },
     "menu": {
       "label": "More actions for {{description}}",
       "editRule": "Edit rule",

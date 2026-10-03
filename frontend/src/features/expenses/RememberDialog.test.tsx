@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { server } from "@/test/server";
@@ -117,4 +117,191 @@ test("offering another category turns the rule into a shortlist", async () => {
     await screen.findByRole("button", { name: "+ Offer another category" }),
   );
   expect(screen.getAllByLabelText(/^Category/)).toHaveLength(2);
+});
+
+const savedRule = {
+  id: "r1",
+  pattern: "corner grocer",
+  action: "categorise" as const,
+  category_ids: ["c-food"],
+  is_recurring: false,
+  enabled: true,
+  paused: false,
+  matched_this_year: 23,
+  last_match: "2026-09-27",
+  created_at: "2026-09-30T00:00:00Z",
+};
+const createMode = (category_id = "c-food") =>
+  ({
+    kind: "create",
+    row,
+    outcome: { kind: "category", category_id },
+  }) as const;
+
+test("a failed save shows its message inside the dialog and keeps it open", async () => {
+  server.use(
+    http.post("/api/v1/rules/preview", () => HttpResponse.json(preview)),
+    http.post("/api/v1/rules", () =>
+      HttpResponse.json(
+        {
+          type: "https://finpanel.dev/problems/conflict",
+          title: "Conflict",
+          status: 409,
+          detail: "A rule with this pattern already exists",
+        },
+        { status: 409 },
+      ),
+    ),
+  );
+  const onClose = vi.fn();
+  const user = userEvent.setup();
+  render(
+    <TestProviders>
+      <RememberDialog
+        open
+        onClose={onClose}
+        month="2026-09"
+        mode={createMode()}
+      />
+    </TestProviders>,
+  );
+  await user.click(await screen.findByRole("button", { name: "Save rule" }));
+  const dialog = screen.getByRole("dialog");
+  const alert = await within(dialog).findByRole("alert");
+  expect(alert).toHaveTextContent("A rule with this pattern already exists");
+  expect(onClose).not.toHaveBeenCalled();
+  await user.type(
+    screen.getByLabelText("Matches when the description contains"),
+    "x",
+  );
+  expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
+});
+
+test("editing a rule patches it and previews without counting the rule itself", async () => {
+  const previews: { exclude_rule_id?: string | null }[] = [];
+  let patched: unknown;
+  server.use(
+    http.post("/api/v1/rules/preview", async ({ request }) => {
+      previews.push((await request.json()) as never);
+      return HttpResponse.json(preview);
+    }),
+    http.patch("/api/v1/rules/r1", async ({ request }) => {
+      patched = await request.json();
+      return HttpResponse.json({ rule: savedRule, applied: 0 });
+    }),
+  );
+  const user = userEvent.setup();
+  render(
+    <TestProviders>
+      <RememberDialog
+        open
+        onClose={() => {}}
+        month="2026-09"
+        mode={{ kind: "edit", rule: savedRule }}
+      />
+    </TestProviders>,
+  );
+  const pattern = await screen.findByLabelText(
+    "Matches when the description contains",
+  );
+  expect(pattern).toHaveValue("corner grocer");
+  await waitFor(() => expect(previews.length).toBeGreaterThan(0));
+  expect(previews[0]?.exclude_rule_id).toBe("r1");
+  await user.type(pattern, " braga");
+  await user.click(screen.getByRole("button", { name: "Save rule" }));
+  await waitFor(() =>
+    expect(patched).toEqual({
+      pattern: "corner grocer braga",
+      action: "categorise",
+      category_ids: ["c-food"],
+      is_recurring: false,
+      apply: true,
+    }),
+  );
+});
+
+test("the toast's View action goes to the rule's entries", async () => {
+  server.use(
+    http.post("/api/v1/rules/preview", () => HttpResponse.json(preview)),
+    http.post("/api/v1/rules", () =>
+      HttpResponse.json({ rule: savedRule, applied: 4 }, { status: 201 }),
+    ),
+  );
+  const navigate = vi.fn();
+  const user = userEvent.setup();
+  render(
+    <TestProviders navigate={navigate}>
+      <RememberDialog
+        open
+        onClose={() => {}}
+        month="2026-09"
+        mode={createMode()}
+      />
+    </TestProviders>,
+  );
+  await user.click(await screen.findByRole("button", { name: "Save rule" }));
+  await user.click(await screen.findByRole("button", { name: "View" }));
+  const call = navigate.mock.calls[0]?.[0] as {
+    search: (p: Record<string, unknown>) => unknown;
+  };
+  expect(call.search({ month: "2026-09" })).toEqual({
+    month: "2026-09",
+    view: "rule",
+    rule: "r1",
+  });
+});
+
+test("another category can be offered up to nine times, then the button goes", async () => {
+  const user = userEvent.setup();
+  render(
+    <TestProviders>
+      <RememberDialog
+        open
+        onClose={() => {}}
+        month="2026-09"
+        mode={createMode()}
+      />
+    </TestProviders>,
+  );
+  const more = () =>
+    screen.queryByRole("button", { name: "+ Offer another category" });
+  for (let n = 1; n < 9; n++) {
+    await user.click(await screen.findByRole("button", { name: /Offer/ }));
+  }
+  expect(screen.getAllByLabelText(/^Category/)).toHaveLength(9);
+  expect(more()).not.toBeInTheDocument();
+});
+
+test("only the final pattern is previewed after quick typing, and nothing for an empty one", async () => {
+  const previews: { pattern: string }[] = [];
+  server.use(
+    http.post("/api/v1/rules/preview", async ({ request }) => {
+      previews.push((await request.json()) as never);
+      return HttpResponse.json(preview);
+    }),
+  );
+  const user = userEvent.setup();
+  render(
+    <TestProviders>
+      <RememberDialog
+        open
+        onClose={() => {}}
+        month="2026-09"
+        mode={createMode()}
+      />
+    </TestProviders>,
+  );
+  const pattern = await screen.findByLabelText(
+    "Matches when the description contains",
+  );
+  await screen.findByText(/Matches 23 entries/);
+  previews.length = 0;
+  await user.clear(pattern);
+  await user.type(pattern, "edp");
+  await waitFor(() => expect(previews.map((p) => p.pattern)).toEqual(["edp"]));
+  await user.clear(pattern);
+  await waitFor(() =>
+    expect(screen.queryByText(/Matches 23 entries/)).not.toBeInTheDocument(),
+  );
+  expect(previews.map((p) => p.pattern)).toEqual(["edp"]);
 });
