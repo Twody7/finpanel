@@ -1,11 +1,24 @@
-import { forwardRef, type ReactNode } from "react";
+import {
+  forwardRef,
+  useImperativeHandle,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { useTranslation } from "react-i18next";
+import { CHEVRON } from "@/shared/ui/Select";
 import type { PickerOption } from "./pickerOptions";
+
+// The popover's tallest: the list's max-h-72 (18rem) plus the filter line and padding.
+const POPOVER_HEIGHT = 340;
 
 type Props = {
   id: string;
   label: string;
   display: ReactNode;
+  /** The full text of `display`, for when the trigger truncates it. */
+  displayTitle?: string;
   options: PickerOption[];
   open: boolean;
   query: string;
@@ -25,10 +38,22 @@ export const CategoryPicker = forwardRef<HTMLButtonElement, Props>(
     const { t } = useTranslation();
     const listId = `${p.id}-list`;
     const optionId = (n: number) => `${p.id}-opt-${n}`;
+    const button = useRef<HTMLButtonElement>(null);
+    useImperativeHandle(ref, () => button.current as HTMLButtonElement);
+    // Near the bottom of the viewport the list opens upwards rather than off the screen.
+    const [up, setUp] = useState(false);
+    useLayoutEffect(() => {
+      if (!p.open || !button.current) return;
+      const r = button.current.getBoundingClientRect();
+      setUp(
+        window.innerHeight - r.bottom < POPOVER_HEIGHT &&
+          r.top > POPOVER_HEIGHT,
+      );
+    }, [p.open]);
     return (
-      <div className="relative w-60">
+      <div className="relative w-full">
         <button
-          ref={ref}
+          ref={button}
           type="button"
           role="combobox"
           aria-label={p.label}
@@ -40,15 +65,19 @@ export const CategoryPicker = forwardRef<HTMLButtonElement, Props>(
           }
           tabIndex={p.tabIndex}
           onClick={p.onToggle}
-          className="flex w-full items-center justify-between gap-2 rounded border border-text-muted/30 bg-surface px-2 py-1 text-left text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
+          // The same chevron as every Select, inset like the text.
+          className="flex w-full items-center rounded border border-text-muted/30 bg-surface bg-[length:1rem_1rem] bg-[right_0.5rem_center] bg-no-repeat py-1 pl-2 pr-8 text-left text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
+          style={{ backgroundImage: CHEVRON }}
         >
-          <span className="truncate">{p.display}</span>
-          <span aria-hidden="true" className="text-text-muted">
-            ▾
+          <span className="truncate" title={p.displayTitle}>
+            {p.display}
           </span>
         </button>
         {p.open && (
-          <div className="absolute right-0 z-20 mt-1 w-72 rounded-lg bg-surface shadow-lg ring-1 ring-text-muted/20">
+          // The trigger's width, under (or over) it: the Amount column to its left stays visible.
+          <div
+            className={`absolute left-0 z-20 w-full rounded-lg bg-surface shadow-lg ring-1 ring-text-muted/20 ${up ? "bottom-full mb-1" : "top-full mt-1"}`}
+          >
             {p.query && (
               <p className="px-3 pt-2 text-xs text-text-muted">
                 {t("expenses.picker.filter", { query: p.query })}
@@ -71,6 +100,8 @@ export const CategoryPicker = forwardRef<HTMLButtonElement, Props>(
                     key={o.key}
                     id={optionId(n)}
                     role="option"
+                    // Long names truncate; the full one stays on hover.
+                    title={o.label}
                     aria-selected={n === p.activeOption}
                     onMouseDown={(e) => {
                       e.preventDefault();

@@ -61,3 +61,62 @@ test("picking with the mouse reports the option", async () => {
     expect.objectContaining({ categoryId: "c-food" }),
   );
 });
+
+const renderOpen = () =>
+  render(
+    <TestProviders>
+      <CategoryPicker
+        id="p"
+        label="x"
+        display="Choose…"
+        options={options}
+        open
+        query=""
+        activeOption={0}
+        tabIndex={0}
+        onToggle={() => {}}
+        onPick={() => {}}
+      />
+    </TestProviders>,
+  );
+
+test("the popover hangs under the trigger at its width, so the Amount column stays visible", () => {
+  renderOpen();
+  const popover = screen.getByRole("listbox").parentElement!;
+  expect(popover).toHaveClass("left-0", "w-full", "top-full");
+  expect(popover).not.toHaveClass("right-0");
+  expect(popover).not.toHaveClass("w-72");
+  // Long names truncate; the full name stays reachable.
+  expect(screen.getByRole("option", { name: /Child health/ })).toHaveAttribute(
+    "title",
+    "Child health",
+  );
+});
+
+test("near the bottom of the viewport the popover opens upwards", () => {
+  const rect = vi
+    .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+    .mockReturnValue({
+      top: window.innerHeight - 40,
+      bottom: window.innerHeight - 10,
+      left: 0,
+      right: 240,
+      width: 240,
+      height: 30,
+      x: 0,
+      y: window.innerHeight - 40,
+      toJSON: () => ({}),
+    });
+  renderOpen();
+  const popover = screen.getByRole("listbox").parentElement!;
+  expect(popover).toHaveClass("bottom-full");
+  expect(popover).not.toHaveClass("top-full");
+  rect.mockRestore();
+});
+
+test("the trigger draws the shared select chevron, not a text glyph", () => {
+  renderOpen();
+  const box = screen.getByRole("combobox");
+  expect(box).not.toHaveTextContent("▾");
+  expect(box.style.backgroundImage).toContain("polyline");
+});

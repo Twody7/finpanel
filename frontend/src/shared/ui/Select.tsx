@@ -3,7 +3,8 @@ import { forwardRef, useId, type SelectHTMLAttributes } from "react";
 type Option = { value: string; label: string };
 
 // currentColor is not available in a data URI, so use a mid grey that reads on both themes.
-const CHEVRON =
+// Exported for select-like triggers (the category picker) so every dropdown looks the same.
+export const CHEVRON =
   "url(\"data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23888' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><polyline points='6 9 12 15 18 9'/></svg>\")";
 type Props = SelectHTMLAttributes<HTMLSelectElement> & {
   label: string;
