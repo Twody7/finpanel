@@ -305,3 +305,73 @@ test("only the final pattern is previewed after quick typing, and nothing for an
   );
   expect(previews.map((p) => p.pattern)).toEqual(["edp"]);
 });
+
+test("opens with the caret at the end of the pattern and Enter saves the rule", async () => {
+  let created: unknown;
+  server.use(
+    http.post("/api/v1/rules/preview", () => HttpResponse.json(preview)),
+    http.post("/api/v1/rules", async ({ request }) => {
+      created = await request.json();
+      return HttpResponse.json(
+        { rule: savedRule, applied: 0 },
+        { status: 201 },
+      );
+    }),
+  );
+  const user = userEvent.setup();
+  render(
+    <TestProviders>
+      <RememberDialog
+        open
+        onClose={() => {}}
+        month="2026-09"
+        mode={createMode()}
+      />
+    </TestProviders>,
+  );
+  const pattern = await screen.findByLabelText(
+    "Matches when the description contains",
+  );
+  expect(pattern).toHaveFocus();
+  expect(pattern).toHaveProperty("selectionStart", "corner grocer braga".length);
+  expect(pattern).toHaveProperty("selectionEnd", "corner grocer braga".length);
+  await user.keyboard("{Enter}");
+  await waitFor(() =>
+    expect(created).toMatchObject({ pattern: "corner grocer braga" }),
+  );
+});
+
+test("preview sample rows use short dates and household-locale money", async () => {
+  server.use(
+    http.post("/api/v1/rules/preview", () =>
+      HttpResponse.json({
+        ...preview,
+        samples: [
+          {
+            id: "s1",
+            effective_date: "2026-09-29",
+            description: "CORNER GROCER",
+            amount: "-1234.5000",
+            currency: "EUR",
+            classification: null,
+            category_id: null,
+          },
+        ],
+      }),
+    ),
+  );
+  render(
+    <TestProviders>
+      <RememberDialog
+        open
+        onClose={() => {}}
+        month="2026-09"
+        mode={createMode()}
+      />
+    </TestProviders>,
+  );
+  const item = await screen.findByText(/CORNER GROCER/);
+  expect(item).toHaveTextContent(/^29 Sept? · CORNER GROCER · /);
+  expect(item.textContent).not.toContain("2026-09-29");
+  expect(item.textContent).toMatch(/1,234\.50/);
+});

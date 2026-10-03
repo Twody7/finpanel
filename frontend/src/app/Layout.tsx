@@ -91,11 +91,21 @@ export function Layout({ children }: { children: ReactNode }) {
       >
         <span className="mb-4 text-lg font-semibold">{t("app.name")}</span>
         {visiblePages.map((p) => (
-          <Link key={p.key} to={p.path} className={navLink}>
+          <Link
+            key={p.key}
+            to={p.path}
+            // A nav link opens the section, not whichever tab the current page is on.
+            params={{ tab: undefined }}
+            className={navLink}
+          >
             {t(p.labelKey)}
           </Link>
         ))}
-        <Link to="/admin/{-$tab}" className={navLink}>
+        <Link
+          to="/admin/{-$tab}"
+          params={{ tab: undefined }}
+          className={navLink}
+        >
           {t("nav.admin")}
         </Link>
       </nav>

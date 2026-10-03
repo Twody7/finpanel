@@ -1,10 +1,10 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigateFn } from "@/app/navigate";
 import { useCategories } from "@/features/categories/useCategories";
 import { useLocale } from "@/features/household/useLocale";
 import { errorMessage } from "@/shared/api/errorMessage";
-import { displayLocale } from "@/shared/format";
+import { displayLocale, formatMoney } from "@/shared/format";
 import { Button } from "@/shared/ui/Button";
 import { Dialog } from "@/shared/ui/Dialog";
 import { Input } from "@/shared/ui/Input";
@@ -83,6 +83,13 @@ export function RememberDialog({ open, onClose, month, mode }: Props) {
       : null,
   );
   const { create, update } = useRuleMutations();
+  const householdLocale = useLocale();
+  const patternRef = useRef<HTMLInputElement>(null);
+  // Dialog focuses the field; the caret goes to the end so typing extends the pattern.
+  useEffect(() => {
+    const el = patternRef.current;
+    if (open && el) el.setSelectionRange(el.value.length, el.value.length);
+  }, [open]);
 
   const categoryOptions = categories.map((c) => ({
     value: c.id,
@@ -158,11 +165,17 @@ export function RememberDialog({ open, onClose, month, mode }: Props) {
       Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)) - 1, 1),
     ),
   );
+  const sampleDate = new Intl.DateTimeFormat(words, {
+    day: "numeric",
+    month: "short",
+    timeZone: "UTC",
+  });
   const p = preview.data;
   return (
     <Dialog
       open={open}
       onClose={onClose}
+      initialFocus={patternRef}
       title={t(
         mode.kind === "edit"
           ? "expenses.remember.editTitle"
@@ -175,7 +188,20 @@ export function RememberDialog({ open, onClose, month, mode }: Props) {
             label={t("expenses.remember.pattern")}
             hint={t("expenses.remember.patternHint")}
             value={pattern}
+            ref={patternRef}
             onChange={(e) => edit(setPattern)(e.target.value)}
+            onKeyDown={(e) => {
+              if (
+                e.key === "Enter" &&
+                !e.nativeEvent.isComposing &&
+                pattern.trim() &&
+                !create.isPending &&
+                !update.isPending
+              ) {
+                e.preventDefault();
+                void save();
+              }
+            }}
             className="w-full"
           />
         </div>
@@ -258,7 +284,13 @@ export function RememberDialog({ open, onClose, month, mode }: Props) {
             <ul className="mt-2 text-xs text-text-muted">
               {p.samples.map((s) => (
                 <li key={s.id}>
-                  {s.effective_date} · {s.description}
+                  {sampleDate.format(new Date(`${s.effective_date}T00:00:00Z`))}
+                  {" · "}
+                  {s.description}
+                  {" · "}
+                  {formatMoney(s.amount, s.currency, householdLocale, {
+                    signDisplay: "exceptZero",
+                  })}
                 </li>
               ))}
             </ul>
