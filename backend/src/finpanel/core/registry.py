@@ -94,7 +94,10 @@ job_registry = JobRegistry()
 
 @dataclass(frozen=True)
 class SyncHookContext:
-    """What one account's sync just wrote: the rows it created or updated, nothing else."""
+    """What one account's sync just wrote: rows it created, or whose booking content changed.
+
+    A row re-read unchanged from the sync's overlap window is not included.
+    """
 
     household_id: uuid.UUID
     account_id: uuid.UUID

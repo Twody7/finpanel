@@ -270,7 +270,11 @@ async def _sync_balances(session: AsyncSession, provider: BankProvider, account:
 
 
 async def _run_hooks(session: AsyncSession, account: Account, touched: list[uuid.UUID]) -> None:
-    """Hand the rows this run wrote to the registered hooks, each in its own savepoint.
+    """Hand the rows this run created or changed to the registered hooks, each in a savepoint.
+
+    "Changed" means status, amount, currency or effective date (`_booking_content`), not a
+    `last_seen_at` bump: a row re-read unchanged from the overlap keeps whatever the household
+    decided about it, including a deliberate Unpair or Clear.
 
     A hook is downstream bookkeeping (expenses sorts the new entries). Its failure must not
     cost the household the transactions this run just stored, nor mark the account as failing
@@ -336,8 +340,10 @@ async def _sync_transactions(
                 touched.append(row.id)
                 created += 1
             else:
+                before = _booking_content(existing)
                 _refresh_row(existing, tx, effective, run_at)
-                touched.append(existing.id)
+                if _booking_content(existing) != before:
+                    touched.append(existing.id)
                 updated += 1
         await session.flush()
         continuation = page.continuation_key
@@ -395,6 +401,15 @@ def _new_row(
         raw=tx.raw,
         last_seen_at=run_at,
     )
+
+
+def _booking_content(row: BankTransaction) -> tuple[str, Decimal, str, date]:
+    """What a sorting decision rests on. A change here is why a row goes back to the hooks.
+
+    Every run re-reads a week of overlap and bumps `last_seen_at` on each row it sees; handing
+    all of those to the hooks would re-decide rows a person deliberately unpaired or cleared.
+    """
+    return (row.status, row.amount, row.currency, row.effective_date)
 
 
 def _refresh_row(
