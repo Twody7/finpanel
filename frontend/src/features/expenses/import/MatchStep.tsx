@@ -37,38 +37,53 @@ export function MatchStep({ preview, choices, onChange }: Props) {
           {preview.sheets.length > 1 && (
             <h3 className="text-sm font-semibold">{s.name}</h3>
           )}
-          <ul className="flex flex-col gap-2">
-            {s.lines.map((l) => {
-              const locked = l.formula_cells.length > 0;
-              return (
-                <li key={l.label} className="flex flex-wrap items-center gap-3">
-                  <span className="min-w-40 flex-1 text-sm font-medium">
-                    {l.label}
-                  </span>
-                  <span className="w-28 text-right text-sm tabular-nums text-text-muted">
-                    {formatMoney(
-                      sum(Object.values(l.values)),
-                      currency,
-                      locale,
-                    )}
-                  </span>
-                  <Select
-                    hideLabel
-                    label={t("expenses.import.categoryFor", { label: l.label })}
-                    className="max-w-xs"
-                    disabled={locked}
-                    value={
-                      locked
-                        ? "skip"
-                        : (choices[s.name]?.mapping[l.label] ?? "")
-                    }
-                    onChange={(e) => onChange(s.name, l.label, e.target.value)}
-                    options={options}
-                  />
-                </li>
-              );
-            })}
-          </ul>
+          <table className="w-full max-w-3xl text-left text-sm">
+            <thead className="sr-only">
+              <tr>
+                <th>{t("expenses.import.colLabel")}</th>
+                <th>{t("expenses.import.colTotal")}</th>
+                <th>{t("expenses.import.colCategory")}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {s.lines.map((l) => {
+                const locked = l.formula_cells.length > 0;
+                return (
+                  <tr key={l.label} className="border-b border-text-muted/10">
+                    <th scope="row" className="py-2 pr-4 font-medium">
+                      {l.label}
+                    </th>
+                    <td className="px-4 py-2 text-right tabular-nums text-text-muted">
+                      {formatMoney(
+                        sum(Object.values(l.values)),
+                        currency,
+                        locale,
+                      )}
+                    </td>
+                    <td className="py-2 pl-4">
+                      <Select
+                        hideLabel
+                        label={t("expenses.import.categoryFor", {
+                          label: l.label,
+                        })}
+                        className="max-w-xs"
+                        disabled={locked}
+                        value={
+                          locked
+                            ? "skip"
+                            : (choices[s.name]?.mapping[l.label] ?? "")
+                        }
+                        onChange={(e) =>
+                          onChange(s.name, l.label, e.target.value)
+                        }
+                        options={options}
+                      />
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
         </section>
       ))}
     </div>

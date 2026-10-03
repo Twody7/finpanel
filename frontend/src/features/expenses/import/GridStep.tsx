@@ -2,6 +2,7 @@ import { useTranslation } from "react-i18next";
 import { displayLocale } from "@/shared/format";
 import { useLocale } from "@/features/household/useLocale";
 import { Select } from "@/shared/ui/Select";
+import { formatDecimal, formatHeader } from "./figures";
 import type { ImportPreview } from "../api";
 import {
   includedSheets,
@@ -34,7 +35,8 @@ export function GridStep({
   onMonthOverride,
 }: Props) {
   const { t, i18n } = useTranslation();
-  const vocab = displayLocale(i18n.language, useLocale());
+  const locale = useLocale();
+  const vocab = displayLocale(i18n.language, locale);
   const monthName = (m: number) =>
     new Intl.DateTimeFormat(vocab, { month: "long", timeZone: "UTC" }).format(
       new Date(Date.UTC(2000, m - 1, 1)),
@@ -133,7 +135,7 @@ export function GridStep({
                     {s.headers.map((h) => (
                       <th key={h.index} className="px-3 py-2 font-medium">
                         <div className="flex flex-col gap-1">
-                          <span>{h.text}</span>
+                          <span>{formatHeader(h.text, vocab)}</span>
                           {(monthFor(s, choice, h.index) === null ||
                             h.index in choice.monthOverrides) && (
                             <Select
@@ -168,7 +170,10 @@ export function GridStep({
                       </th>
                       {s.headers.map((h) => (
                         <td key={h.index} className="px-3 py-2 tabular-nums">
-                          {l.values[String(h.index)] ?? ""}
+                          {formatDecimal(
+                            l.values[String(h.index)] ?? "",
+                            locale,
+                          )}
                         </td>
                       ))}
                     </tr>

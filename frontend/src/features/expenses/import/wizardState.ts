@@ -136,3 +136,21 @@ export function toImportIn(
     lines: mappedLines(p, c, o.conflictChoice),
   };
 }
+
+/** Per month: what the matched expense categories spent and what income categories earned. */
+export function monthFlows(
+  p: ImportPreview,
+  c: Choices,
+  conflictChoice: Record<string, string>,
+  kindOf: (categoryId: string) => "expense" | "income",
+) {
+  const out: Record<number, { spent: string; income: string }> = {};
+  for (const line of mappedLines(p, c, conflictChoice)) {
+    const key = kindOf(line.category_id) === "income" ? "income" : "spent";
+    for (const [month, value] of Object.entries(line.values)) {
+      const row = (out[Number(month)] ??= { spent: "0", income: "0" });
+      row[key] = add(row[key], value);
+    }
+  }
+  return out;
+}

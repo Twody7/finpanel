@@ -5,7 +5,8 @@ import { useLocale } from "@/features/household/useLocale";
 import { displayLocale, formatMoney } from "@/shared/format";
 import { Select } from "@/shared/ui/Select";
 import type { ImportPreview, Year } from "../api";
-import { conflicts, type Choices } from "./wizardState";
+import { conflicts, monthFlows, type Choices } from "./wizardState";
+import { sign } from "@/shared/decimal";
 
 type Props = {
   preview: ImportPreview;
@@ -29,6 +30,11 @@ export function MonthsStep(p: Props) {
   const vocab = displayLocale(i18n.language, locale);
   const currency = useHousehold().data?.base_currency ?? "EUR";
   const categories = useCategories().data ?? [];
+  const flows = monthFlows(p.preview, p.choices, p.conflictChoice, (id) =>
+    categories.find((x) => x.id === id)?.kind === "income"
+      ? "income"
+      : "expense",
+  );
   const monthName = (m: number) =>
     new Intl.DateTimeFormat(vocab, { month: "long", timeZone: "UTC" }).format(
       new Date(Date.UTC(2000, m - 1, 1)),
@@ -68,14 +74,18 @@ export function MonthsStep(p: Props) {
                 onChange={(e) => p.onToggle(m, e.target.checked)}
               />
               <span className="flex flex-col">
-                <span>
-                  {monthName(m)}
-                  {p.totals[m] !== undefined && (
-                    <span className="ml-2 tabular-nums text-text-muted">
-                      {formatMoney(p.totals[m] ?? "0", currency, locale)}
-                    </span>
-                  )}
-                </span>
+                <span>{monthName(m)}</span>
+                {flows[m] !== undefined && (
+                  <span className="tabular-nums text-text-muted">
+                    {t("expenses.import.spent", {
+                      amount: formatMoney(flows[m].spent, currency, locale),
+                    })}
+                    {sign(flows[m].income) !== 0 &&
+                      ` · ${t("expenses.import.incomeAmount", {
+                        amount: formatMoney(flows[m].income, currency, locale),
+                      })}`}
+                  </span>
+                )}
                 {live > 0 && (
                   <span id={noteId} className="text-xs text-text-muted">
                     {t("expenses.import.live", { count: live })}

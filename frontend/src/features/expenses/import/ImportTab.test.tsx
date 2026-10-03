@@ -35,7 +35,7 @@ const preview = {
  * empty "blob" part. The component is right; the test swaps in Node's native classes so the
  * mock server receives a real multipart upload.
  */
-async function useNodeMultipart() {
+async function installNodeMultipart() {
   const { Blob: NodeBlob, File: NodeFile } = (await import(
     /* @vite-ignore */ "node:" + "buffer"
   )) as { Blob: typeof Blob; File: typeof File };
@@ -55,7 +55,7 @@ afterEach(() => {
 
 test("upload, check, match, choose months and import", async () => {
   vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 9, 2) });
-  const NodeFile = await useNodeMultipart();
+  const NodeFile = await installNodeMultipart();
   let uploaded: FormData | undefined;
   let committed: unknown;
   server.use(
@@ -136,7 +136,7 @@ test("an unreadable file stays on the upload step with the server's message", as
       ),
     ),
   );
-  const NodeFile = await useNodeMultipart();
+  const NodeFile = await installNodeMultipart();
   const { user } = renderExpenses("/expenses/import?month=2026-09");
   await user.click(await screen.findByRole("button", { name: "New import" }));
   await user.upload(
@@ -218,7 +218,7 @@ test("a failed undo says so and keeps the import listed", async () => {
 
 test("a month override can be changed and cleared", async () => {
   vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 9, 2) });
-  const NodeFile = await useNodeMultipart();
+  const NodeFile = await installNodeMultipart();
   const odd = {
     ...preview,
     sheets: [
@@ -264,4 +264,97 @@ test("a month override can be changed and cleared", async () => {
   await user.click(screen.getByRole("button", { name: "Next" }));
   await user.click(screen.getByRole("button", { name: "Next" }));
   expect(screen.getByRole("checkbox", { name: /April/ })).not.toBeChecked();
+});
+
+async function reachStep(
+  data: Record<string, unknown>,
+  steps: number,
+  locale = "en-GB",
+) {
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 9, 2) });
+  const NodeFile = await installNodeMultipart();
+  server.use(
+    http.get("/api/v1/household", () =>
+      HttpResponse.json({
+        id: "h",
+        name: "H",
+        base_currency: "EUR",
+        locale,
+        number_format: "auto",
+        setup_completed: true,
+        setup_progress: {},
+      }),
+    ),
+    http.post("/api/v1/expenses/import/preview", () => HttpResponse.json(data)),
+  );
+  const { user } = renderExpenses("/expenses/import?month=2026-09");
+  await user.click(await screen.findByRole("button", { name: "New import" }));
+  const input = screen.getByLabelText("Spreadsheet (.xlsx or .csv)");
+  await user.upload(
+    input,
+    new NodeFile(["x"], "2026.csv", { type: "text/csv" }),
+  );
+  for (let i = 0; i < steps; i++)
+    await user.click(await screen.findByRole("button", { name: "Next" }));
+  return { user, input };
+}
+
+test("the file input carries the styled file button classes", async () => {
+  const { input } = await reachStep(preview, 0);
+  expect(input).toHaveAttribute("accept", ".xlsx,.csv");
+  expect(input.className).toContain("file:rounded-md");
+  expect(input.className).toContain("file:bg-surface");
+});
+
+test("the grid shows figures in the household format and date headers as month and year", async () => {
+  const iso = {
+    ...preview,
+    sheets: [
+      {
+        ...preview.sheets[0],
+        headers: [{ index: 1, text: "2026-01-01", month: 1 }],
+        lines: [{ ...preview.sheets[0]!.lines[0], values: { "1": "410.00" } }],
+      },
+    ],
+  };
+  await reachStep(iso, 1, "pt-PT");
+  expect(await screen.findByText("410,00")).toBeInTheDocument();
+  expect(screen.getByText("Jan 2026")).toBeInTheDocument();
+});
+
+test("match step is a table: label, total, category select", async () => {
+  await reachStep(preview, 2);
+  const row = screen.getByRole("row", { name: /Food/ });
+  const cells = Array.from(row.children) as HTMLElement[];
+  expect(cells).toHaveLength(3);
+  expect(cells[0]).toHaveTextContent("Food");
+  expect(cells[1]).toHaveTextContent("210.00");
+  expect(
+    within(cells[2]!).getByRole("combobox", { name: "Category for Food" }),
+  ).toBeInTheDocument();
+});
+
+test("months step splits spending from income by category kind", async () => {
+  const mixed = {
+    ...preview,
+    sheets: [
+      {
+        ...preview.sheets[0],
+        headers: [{ index: 1, text: "Jan", month: 1 }],
+        lines: [
+          { ...preview.sheets[0]!.lines[0], values: { "1": "1510.00" } },
+          {
+            ...preview.sheets[0]!.lines[0],
+            label: "Pay",
+            values: { "1": "2950.00" },
+            suggested_category_id: "c-salary",
+          },
+        ],
+      },
+    ],
+  };
+  await reachStep(mixed, 3, "pt-PT");
+  expect(
+    await screen.findByText(/1510,00.*spent · .*2950,00.*income/s),
+  ).toBeInTheDocument();
 });
