@@ -37,7 +37,15 @@ export function Layout({ children }: { children: ReactNode }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   useEffect(() => setMenuOpen(false), [pathname]);
-  const page = PAGES.find((p) => p.path === pathname);
+  // Sub-paths count: /expenses/rules is still the Expenses page. A route with an optional
+  // tab segment ("/expenses/{-$tab}") matches on the prefix before that segment.
+  const page = PAGES.find((p) => {
+    const prefix = p.path.replace("/{-$tab}", "");
+    return (
+      prefix === pathname ||
+      (prefix !== "/" && pathname.startsWith(`${prefix}/`))
+    );
+  });
   useDocumentTitle(
     t(
       page
@@ -83,11 +91,21 @@ export function Layout({ children }: { children: ReactNode }) {
       >
         <span className="mb-4 text-lg font-semibold">{t("app.name")}</span>
         {visiblePages.map((p) => (
-          <Link key={p.key} to={p.path} className={navLink}>
+          <Link
+            key={p.key}
+            to={p.path}
+            // A nav link opens the section, not whichever tab the current page is on.
+            params={{ tab: undefined }}
+            className={navLink}
+          >
             {t(p.labelKey)}
           </Link>
         ))}
-        <Link to="/admin/{-$tab}" className={navLink}>
+        <Link
+          to="/admin/{-$tab}"
+          params={{ tab: undefined }}
+          className={navLink}
+        >
           {t("nav.admin")}
         </Link>
       </nav>
@@ -115,7 +133,8 @@ export function Layout({ children }: { children: ReactNode }) {
                 <path d="M4 6h16M4 12h16M4 18h16" />
               </svg>
             </button>
-            <MonthCyclePlaceholder />
+            {/* Pages that own a month switcher hide this; sub-project 4 replaces it with the real cycle. */}
+            {!pathname.startsWith("/expenses") && <MonthCyclePlaceholder />}
           </div>
           <div className="flex items-center gap-3">
             <ThemeToggle />

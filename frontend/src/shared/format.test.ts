@@ -73,3 +73,9 @@ test("relative times read the way a person would say them", () => {
     "3 days ago",
   );
 });
+
+test("formatMoney can opt in to an explicit plus sign", () => {
+  expect(formatMoney("12.5", "EUR", "pt-PT", { signDisplay: "always" })).toBe(
+    "+12,50\u00a0€",
+  );
+});

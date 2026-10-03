@@ -1,3 +1,4 @@
+import { createRef } from "react";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Dialog } from "./Dialog";
@@ -37,4 +38,18 @@ test("clicking the backdrop closes it, clicking the content does not", async () 
   // A click on the <dialog> element itself can only be a click on its backdrop.
   await user.click(screen.getByRole("dialog"));
   expect(onClose).toHaveBeenCalledTimes(1);
+});
+
+test("initialFocus puts focus on the given element after opening", () => {
+  const ref = createRef<HTMLButtonElement>();
+  render(
+    <TestProviders>
+      <Dialog open onClose={() => {}} title="T" initialFocus={ref}>
+        <button type="button" ref={ref}>
+          target
+        </button>
+      </Dialog>
+    </TestProviders>,
+  );
+  expect(screen.getByRole("button", { name: "target" })).toHaveFocus();
 });

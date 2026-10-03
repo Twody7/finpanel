@@ -9,6 +9,8 @@ import { SetupWizard } from "@/features/setup/SetupWizard";
 import { HomePage } from "@/features/home/HomePage";
 import { ComingSoon } from "@/features/placeholder/ComingSoon";
 import { AdminPage } from "@/features/admin/AdminPage";
+import { ExpensesPage } from "@/features/expenses/ExpensesPage";
+import { validateExpensesSearch } from "@/features/expenses/search";
 import { Layout } from "./Layout";
 import { AuthGuard } from "./AuthGuard";
 import { NotFoundPage, RouteErrorPage } from "./ErrorPages";
@@ -50,7 +52,9 @@ const setupRoute = createRoute({
 });
 
 const homeRoute = protectedRoute("/", HomePage);
-const expensesRoute = protectedRoute("/expenses", ComingSoon);
+const expensesRoute = protectedRoute("/expenses/{-$tab}", ExpensesPage, {
+  validateSearch: validateExpensesSearch,
+});
 const transfersRoute = protectedRoute("/transfers", ComingSoon);
 const investmentsRoute = protectedRoute("/investments", ComingSoon);
 // The bank sends the browser back here after a connection attempt via a full page load,

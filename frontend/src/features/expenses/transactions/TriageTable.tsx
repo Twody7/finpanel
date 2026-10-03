@@ -1,0 +1,780 @@
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+} from "react";
+import { Link } from "@tanstack/react-router";
+import { useQueryClient } from "@tanstack/react-query";
+import { useTranslation } from "react-i18next";
+import { errorMessage } from "@/shared/api/errorMessage";
+import { useToast } from "@/shared/ui/Toast";
+import { useCategories } from "@/features/categories/useCategories";
+import { useLocale } from "@/features/household/useLocale";
+import { displayLocale, formatMoney } from "@/shared/format";
+import { Button } from "@/shared/ui/Button";
+import { Input } from "@/shared/ui/Input";
+import { Delayed } from "@/shared/ui/Delayed";
+import { Select } from "@/shared/ui/Select";
+import { TableSkeleton } from "@/shared/ui/TableSkeleton";
+import { useMediaQuery } from "@/shared/useMediaQuery";
+import { BulkBar } from "./BulkBar";
+import { RememberDialog, type RememberMode } from "../RememberDialog";
+import { ShortcutsDialog } from "./ShortcutsDialog";
+import {
+  expensesKeys,
+  useCounts,
+  useRules,
+  useSummary,
+  type Outcome,
+  useTransactions,
+  type Txn,
+  type TxnParams,
+} from "../api";
+import { monthName } from "../month";
+import type { ExpensesView } from "../search";
+import { initialGrid, reduce, type Command, type GridState } from "./gridKeys";
+import {
+  filterOptions,
+  optionsForRow,
+  outcomeOf,
+  shortcutOption,
+  type PickerOption,
+} from "./pickerOptions";
+import { MobileList } from "./MobileList";
+import { RuleFilterChip } from "./RuleFilterChip";
+import { TriageRow } from "./TriageRow";
+import { useTriageActions } from "./useTriageActions";
+
+type Props = {
+  month: string;
+  view: ExpensesView;
+  ruleId?: string;
+  onViewChange: (view: ExpensesView) => void;
+  onMonthStep: (delta: -1 | 1) => void;
+  accounts: { id: string; display_name: string }[];
+};
+
+/** The outcome a sorted row currently has, in the shape the Remember dialog starts from. */
+function rowOutcome(row: Txn): Outcome | null {
+  if (row.classification === "categorised" && row.category_id)
+    return { kind: "category", category_id: row.category_id };
+  if (row.classification === "transfer") return { kind: "transfer" };
+  if (row.classification === "excluded") return { kind: "excluded" };
+  return null;
+}
+
+const VIEWS: ExpensesView[] = ["triage", "rule", "all"];
+
+export function TriageTable({
+  month,
+  view,
+  ruleId,
+  onViewChange,
+  onMonthStep,
+  accounts,
+}: Props) {
+  const { t, i18n } = useTranslation();
+  const toast = useToast();
+  const qc = useQueryClient();
+  const locale = useLocale();
+  const words = displayLocale(i18n.language, locale);
+  const summaryQuery = useSummary(month);
+  const wide = useMediaQuery("(min-width: 768px)");
+  const [selectMode, setSelectMode] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const categoryData = useCategories(true).data;
+  const categories = useMemo(() => categoryData ?? [], [categoryData]);
+  const [categoryId, setCategoryId] = useState<string>();
+  const [accountId, setAccountId] = useState<string>();
+  const [search, setSearch] = useState("");
+  const [q, setQ] = useState("");
+  const [cursor, setCursor] = useState<string>();
+  const [grid, setGrid] = useState<GridState>(initialGrid);
+  const [announcement, setAnnouncement] = useState("");
+  const [helpOpen, setHelpOpen] = useState(false);
+  const [menuRow, setMenuRow] = useState<string>();
+  const [remember, setRemember] = useState<{
+    mode: RememberMode;
+    n: number;
+  } | null>(null);
+  const rules = useRules().data;
+  const openRemember = (mode: RememberMode) =>
+    setRemember((r) => ({ mode, n: (r?.n ?? 0) + 1 }));
+  const tableRef = useRef<HTMLTableElement>(null);
+  const sortedRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const id = setTimeout(() => setQ(search), 300);
+    return () => clearTimeout(id);
+  }, [search]);
+  // A new filter is a new list: start at its first page and its first row.
+  useEffect(() => {
+    setCursor(undefined);
+    setGrid(initialGrid);
+  }, [month, view, categoryId, accountId, ruleId, q]);
+
+  // A page is a new list: land on its first row with nothing selected.
+  const goPage = (next: string | undefined) => {
+    setCursor(next);
+    setGrid((g) => ({
+      ...g,
+      row: 0,
+      selected: new Set(),
+      anchor: null,
+      open: false,
+      query: "",
+      option: 0,
+    }));
+  };
+
+  const params: TxnParams = {
+    month,
+    view,
+    categoryId,
+    accountId,
+    ruleId,
+    q,
+    cursor,
+  };
+  const list = useTransactions(params);
+  const countsQuery = useCounts(month);
+  const labelFor = (outcome: Outcome | null, count: number) => {
+    if (outcome === null) return t("expenses.undo.cleared");
+    const name = outcomeName(outcome);
+    return count === 1
+      ? t("expenses.undo.assignedOne", { outcome: name })
+      : t("expenses.undo.assigned", { outcome: name, count });
+  };
+  const outcomeName = (outcome: Outcome) =>
+    outcome.kind === "category"
+      ? (categories.find((c) => c.id === outcome.category_id)?.name ?? "")
+      : outcome.kind === "transfer"
+        ? t("expenses.picker.transfer")
+        : t("expenses.picker.exclude");
+  const actions = useTriageActions(expensesKeys.txns(params), labelFor);
+  const rows = useMemo(() => list.data?.items ?? [], [list.data]);
+  const focusRefs = useRef<(HTMLElement | null)[]>([]);
+
+  const active: Txn | undefined = rows[grid.row];
+  const options = useMemo(() => {
+    if (!active) return [];
+    return optionsForRow({ row: active, categories, locale, t });
+  }, [active, categories, locale, t]);
+  const filtered = useMemo(
+    () => filterOptions(options, grid.query),
+    [options, grid.query],
+  );
+
+  // Follow the active row with focus, unless the person is typing in a filter field.
+  useEffect(() => {
+    const here = document.activeElement;
+    const el = focusRefs.current[grid.row];
+    if (
+      el &&
+      (here === document.body ||
+        here === null ||
+        tableRef.current?.contains(here))
+    )
+      el.focus();
+  }, [grid.row, rows]);
+
+  // Click away from an open picker closes it.
+  useEffect(() => {
+    if (!grid.open) return;
+    const close = (e: MouseEvent) => {
+      if (!tableRef.current?.contains(e.target as Node))
+        setGrid((g) => ({ ...g, open: false, query: "", option: 0 }));
+    };
+    document.addEventListener("mousedown", close);
+    return () => document.removeEventListener("mousedown", close);
+  }, [grid.open]);
+
+  const nextUnsorted = (from: number) => {
+    const i = rows.findIndex(
+      (r, n) => n > from && r.classification === null && r.status === "booked",
+    );
+    return i === -1 ? from : i;
+  };
+
+  const selectedBooked = () =>
+    rows.filter((r) => grid.selected.has(r.id) && r.status === "booked");
+  const fail = (e: unknown) =>
+    toast.push({ kind: "error", message: errorMessage(e, t) });
+  const announce = (outcome: Outcome, count: number) =>
+    setAnnouncement(
+      t("expenses.announce.assigned", {
+        outcome: outcomeName(outcome),
+        count: Math.max((countsQuery.data?.triage ?? 1) - count, 0),
+      }),
+    );
+
+  async function assignSelected(outcome: Outcome) {
+    const targets = selectedBooked();
+    if (!targets.length) return;
+    setGrid((g) => ({ ...g, selected: new Set(), anchor: null }));
+    try {
+      await actions.assign(targets, outcome);
+      announce(outcome, targets.length);
+    } catch (e) {
+      fail(e);
+    }
+  }
+
+  /** `target` is a row the phone list chose; on the table the active row is the target. */
+  async function pick(
+    option: PickerOption,
+    andRemember = false,
+    target = active,
+  ) {
+    if (!target) return;
+    const picked = target === active ? selectedBooked() : [];
+    const targets = picked.length ? picked : [target];
+    const from = grid.row;
+    setGrid((g) => ({
+      ...g,
+      open: false,
+      query: "",
+      option: 0,
+      selected: new Set(),
+      anchor: null,
+      row: target === active ? nextUnsorted(from) : g.row,
+    }));
+    const outcome = outcomeOf(option);
+    const only = targets.length === 1 ? targets[0] : undefined;
+    const learn = only
+      ? () => openRemember({ kind: "create", row: only, outcome })
+      : undefined;
+    try {
+      await actions.assign(targets, outcome, learn);
+      announce(outcome, targets.length);
+      // ⇧↵ is assign-then-remember, for a single entry.
+      if (andRemember) learn?.();
+    } catch (e) {
+      fail(e);
+    }
+  }
+
+  function rememberFromMenu(row: Txn) {
+    const outcome = rowOutcome(row);
+    if (outcome) openRemember({ kind: "create", row, outcome });
+  }
+
+  function editRuleOf(row: Txn) {
+    const rule = rules?.find((r) => r.id === row.rule?.id);
+    if (rule) openRemember({ kind: "edit", rule });
+  }
+
+  function run(command: Command) {
+    switch (command.type) {
+      case "assign": {
+        const option = filtered[command.option];
+        if (option) void pick(option, command.remember);
+        return;
+      }
+      case "shortcut": {
+        const option = shortcutOption(options, command.n);
+        if (option) void pick(option);
+        return;
+      }
+      case "clear":
+        if (active) void actions.clear(active).catch(fail);
+        return;
+      case "undo":
+        actions.undo();
+        return;
+      case "month":
+        onMonthStep(command.delta);
+        return;
+      case "page":
+        if (list.data?.next_cursor) goPage(list.data.next_cursor);
+        return;
+      case "help":
+        setHelpOpen(true);
+        return;
+      case "menu":
+        setMenuRow(active?.id);
+        return;
+    }
+  }
+
+  function onKeyDown(e: KeyboardEvent<HTMLTableElement>) {
+    const result = reduce(
+      grid,
+      {
+        key: e.key,
+        shift: e.shiftKey,
+        mod: e.metaKey || e.ctrlKey,
+        alt: e.altKey,
+        composing: e.nativeEvent.isComposing,
+      },
+      {
+        rowIds: rows.map((r) => r.id),
+        optionCount: filtered.length,
+        sortable: active?.status === "booked",
+      },
+    );
+    if (!result.handled) return;
+    e.preventDefault();
+    setGrid(result.state);
+    if (result.command) run(result.command);
+  }
+
+  // While the sorted card stands in for the table it takes the keys that still mean
+  // something there: undo, stepping months and the shortcut list.
+  function onSortedKeyDown(e: KeyboardEvent<HTMLDivElement>) {
+    if (e.nativeEvent.isComposing) return;
+    const mod = e.metaKey || e.ctrlKey;
+    if (mod && e.key.toLowerCase() === "z" && !e.shiftKey) {
+      e.preventDefault();
+      actions.undo();
+    } else if (!mod && !e.altKey && e.key === "[") {
+      e.preventDefault();
+      onMonthStep(-1);
+    } else if (!mod && !e.altKey && e.key === "]") {
+      e.preventDefault();
+      onMonthStep(1);
+    } else if (!mod && !e.altKey && e.key === "?") {
+      e.preventDefault();
+      setHelpOpen(true);
+    }
+  }
+
+  const data = list.data;
+  const viewCount = (v: ExpensesView) => countsQuery.data?.[v] ?? 0;
+
+  const bulkBar = (
+    <BulkBar
+      count={grid.selected.size}
+      categories={categories}
+      onAssign={(o) => void assignSelected(o)}
+      onClear={() =>
+        setGrid((g) => ({ ...g, selected: new Set(), anchor: null }))
+      }
+    />
+  );
+  // On the wide toolbar the fields sit on one line, so their labels are for assistive tech
+  // only and the empty options say what is shown; the phone's disclosure keeps its labels.
+  const fieldWidth = wide ? "w-48" : "w-full";
+  const categoryFilter = (
+    <div className={fieldWidth}>
+      <Select
+        label={t("expenses.table.filters.category")}
+        hideLabel={wide}
+        value={categoryId ?? ""}
+        onChange={(e) => setCategoryId(e.target.value || undefined)}
+        options={[
+          { value: "", label: t("expenses.table.filters.allCategories") },
+          ...categories.map((c) => ({
+            value: c.id,
+            label: `${c.emoji} ${c.name}`,
+          })),
+        ]}
+        className="w-full"
+      />
+    </div>
+  );
+  const accountFilter = accounts.length > 1 && (
+    <div className={fieldWidth}>
+      <Select
+        label={t("expenses.table.filters.account")}
+        hideLabel={wide}
+        value={accountId ?? ""}
+        onChange={(e) => setAccountId(e.target.value || undefined)}
+        options={[
+          { value: "", label: t("expenses.table.filters.allAccounts") },
+          ...accounts.map((a) => ({ value: a.id, label: a.display_name })),
+        ]}
+        className="w-full"
+      />
+    </div>
+  );
+  const searchFilter = (
+    <div className={`relative ${wide ? "min-w-48 max-w-sm flex-1" : "w-full"}`}>
+      <Input
+        label={t("expenses.table.filters.search")}
+        hideLabel={wide}
+        type="search"
+        placeholder={t("expenses.table.filters.searchPlaceholder")}
+        value={search}
+        onChange={(e) => setSearch(e.target.value)}
+        className="w-full pl-8"
+      />
+      <svg
+        aria-hidden="true"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        className="pointer-events-none absolute bottom-0 left-2.5 h-[2.375rem] w-4 text-text-muted"
+      >
+        <circle cx="11" cy="11" r="7" />
+        <line x1="16.5" y1="16.5" x2="21" y2="21" />
+      </svg>
+    </div>
+  );
+  const counted = countsQuery.data;
+  const allSorted =
+    view === "triage" && !!counted && counted.triage === 0 && counted.all > 0;
+  const sortedOnPage = rows.filter((r) => r.classification !== null).length;
+  // The list keeps rows where they are once sorted; this is how a person lets them go.
+  const hideSorted = view === "triage" && sortedOnPage > 0 && !allSorted && (
+    <Button
+      variant="ghost"
+      className={wide ? "" : "min-h-11"}
+      onClick={() =>
+        void qc.invalidateQueries({ queryKey: expensesKeys.txns(params) })
+      }
+    >
+      {t("expenses.empty.hideSorted", { count: sortedOnPage })}
+    </Button>
+  );
+  const latest = counted?.latest_unsorted_month;
+  const nextMonth = latest && latest !== month ? latest : undefined;
+  // Its own counts, so the link can say how much is waiting there.
+  const nextCounts = useCounts(nextMonth, nextMonth !== undefined).data;
+  // The row that had focus is gone; keep the keyboard on the card that replaced it.
+  useEffect(() => {
+    const here = document.activeElement;
+    if (allSorted && (here === document.body || here === null))
+      sortedRef.current?.focus();
+  }, [allSorted]);
+  // The card gave way to the table again (an undo): focus fell to the body, so put it back on
+  // the restored row, or the first one, or the keys would do nothing until a click.
+  useEffect(() => {
+    if (allSorted) return;
+    const here = document.activeElement;
+    if (here === document.body || here === null)
+      (focusRefs.current[grid.row] ?? focusRefs.current[0])?.focus();
+    // Only when the card leaves; row moves are followed by the effect above.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [allSorted]);
+  const sortedCard = allSorted && (
+    <div
+      ref={sortedRef}
+      tabIndex={-1}
+      onKeyDown={onSortedKeyDown}
+      className="mt-3 flex flex-col items-center gap-3 rounded-lg bg-surface p-8 text-center outline-none"
+    >
+      <p className="text-base font-semibold">
+        {t(
+          summaryQuery.data
+            ? "expenses.empty.sorted"
+            : "expenses.empty.sortedNoSpent",
+          {
+            month: monthName(month, words),
+            count: counted.all,
+            spent: summaryQuery.data
+              ? formatMoney(
+                  summaryQuery.data.spent,
+                  summaryQuery.data.currency,
+                  locale,
+                )
+              : "",
+          },
+        )}
+      </p>
+      <Link
+        to="/expenses/{-$tab}"
+        params={{ tab: "overview" }}
+        search={{ month }}
+        className="inline-block rounded bg-accent px-3 py-2 text-sm font-medium text-on-accent hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
+      >
+        {t("expenses.empty.seeOverview")}
+      </Link>
+      {nextMonth && (
+        <Link
+          to="/expenses/{-$tab}"
+          params={{ tab: undefined }}
+          search={{ month: nextMonth, view: "triage" }}
+          className="text-sm text-accent underline"
+        >
+          {t("expenses.empty.nextToSort", {
+            month: nextCounts
+              ? `${monthName(nextMonth, words)} (${nextCounts.triage})`
+              : monthName(nextMonth, words),
+          })}
+        </Link>
+      )}
+    </div>
+  );
+  const presets = (
+    <div
+      className={
+        wide ? "flex gap-1" : "-mx-4 flex gap-2 overflow-x-auto px-4 pb-1"
+      }
+      role="group"
+      aria-label={t("expenses.table.views")}
+    >
+      {VIEWS.map((v) => (
+        <button
+          key={v}
+          type="button"
+          aria-pressed={v === view}
+          onClick={() => onViewChange(v)}
+          className={`shrink-0 rounded-full px-3 text-sm ${wide ? "py-1" : "min-h-11"} ${v === view ? "bg-accent text-on-accent" : "bg-surface text-text ring-1 ring-inset ring-text-muted/20"}`}
+        >
+          {t(`expenses.views.${v}`)}{" "}
+          <span className="tabular-nums">{viewCount(v)}</span>
+        </button>
+      ))}
+    </div>
+  );
+  const footer = (
+    <div className="mt-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-text-muted">
+        {wide && <span>{t("expenses.table.hint")}</span>}
+        {data && data.total > 0 && (
+          <div className="flex items-center gap-2">
+            <span className="tabular-nums">
+              {t("expenses.table.range", {
+                from: data.start_index + 1,
+                to: data.start_index + data.items.length,
+                total: data.total,
+              })}
+            </span>
+            <Button
+              variant="secondary"
+              className={wide ? "" : "min-h-11"}
+              disabled={!data.prev_cursor}
+              onClick={() => goPage(data.prev_cursor ?? undefined)}
+            >
+              {t("expenses.table.previous")}
+            </Button>
+            <Button
+              variant="secondary"
+              className={wide ? "" : "min-h-11"}
+              disabled={!data.next_cursor}
+              onClick={() => goPage(data.next_cursor ?? undefined)}
+            >
+              {t("expenses.table.next")}
+            </Button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+  const dialogs = (
+    <>
+      <div role="status" aria-live="polite" className="sr-only">
+        {announcement}
+      </div>
+      {remember && (
+        <RememberDialog
+          key={remember.n}
+          open
+          onClose={() => setRemember(null)}
+          month={month}
+          mode={remember.mode}
+        />
+      )}
+    </>
+  );
+
+  if (!wide) {
+    const filterCount = [categoryId, accountId, q].filter(Boolean).length;
+    const leaveSelect = () => {
+      setSelectMode(false);
+      setGrid((g) => ({ ...g, selected: new Set(), anchor: null }));
+    };
+    return (
+      <div className="rounded-lg bg-surface-muted p-4 xl:col-span-2">
+        {ruleId && (
+          <RuleFilterChip
+            pattern={rules?.find((r) => r.id === ruleId)?.pattern}
+          />
+        )}
+        {presets}
+        {hideSorted && <div className="mt-2">{hideSorted}</div>}
+        <div className="mt-2 flex items-center justify-between gap-2">
+          <Button
+            variant="secondary"
+            className="min-h-11"
+            aria-expanded={filtersOpen}
+            onClick={() => setFiltersOpen((o) => !o)}
+          >
+            {t("expenses.mobile.filters", { count: filterCount })}
+          </Button>
+          <Button
+            variant={selectMode ? "primary" : "secondary"}
+            className="min-h-11"
+            aria-pressed={selectMode}
+            onClick={() => (selectMode ? leaveSelect() : setSelectMode(true))}
+          >
+            {selectMode
+              ? t("expenses.mobile.done")
+              : t("expenses.mobile.select")}
+          </Button>
+        </div>
+        {filtersOpen && (
+          <div className="mt-3 flex flex-col gap-3">
+            {categoryFilter}
+            {accountFilter}
+            {searchFilter}
+          </div>
+        )}
+        {sortedCard}
+        {list.isPending && (
+          <Delayed>
+            <div className="mt-3">
+              <TableSkeleton rows={6} />
+            </div>
+          </Delayed>
+        )}
+        {!allSorted && (
+          <MobileList
+            rows={rows}
+            categories={categories}
+            showAccount={accounts.length > 1}
+            onPick={(row, o) => void pick(o, false, row)}
+            onRemember={(row, o) => void pick(o, true, row)}
+            onClear={(row) => void actions.clear(row).catch(fail)}
+            selectMode={selectMode}
+            selected={grid.selected}
+            onToggleSelect={(row) =>
+              setGrid((g) => {
+                const selected = new Set(g.selected);
+                if (selected.has(row.id)) selected.delete(row.id);
+                else selected.add(row.id);
+                return { ...g, selected };
+              })
+            }
+          />
+        )}
+        {selectMode && grid.selected.size > 0 && (
+          <div
+            data-testid="bulk-dock"
+            className="sticky bottom-0 -mx-4 mt-3 border-t border-text-muted/20 bg-surface px-4 py-3 shadow-[0_-2px_6px_rgb(0_0_0/0.08)]"
+          >
+            {bulkBar}
+          </div>
+        )}
+        {dialogs}
+        {footer}
+      </div>
+    );
+  }
+
+  return (
+    <div className="rounded-lg bg-surface-muted p-4 xl:col-span-2">
+      {ruleId && (
+        <RuleFilterChip
+          pattern={rules?.find((r) => r.id === ruleId)?.pattern}
+        />
+      )}
+      {/* One slot of one height for the filters and the bulk bar, so selecting moves nothing. */}
+      <div
+        data-testid="table-toolbar"
+        className="flex min-h-10 flex-col justify-center"
+      >
+        {grid.selected.size > 0 ? (
+          bulkBar
+        ) : (
+          <div className="flex flex-wrap items-end gap-3">
+            {presets}
+            {hideSorted}
+            {categoryFilter}
+            {accountFilter}
+            {searchFilter}
+          </div>
+        )}
+      </div>
+      {sortedCard}
+      {!allSorted && (
+        <table
+          ref={tableRef}
+          role="grid"
+          aria-label={t("expenses.table.label")}
+          onKeyDown={onKeyDown}
+          // Fixed layout: sorting or selecting a row never moves a column.
+          className="mt-3 w-full table-fixed text-sm"
+        >
+          <thead className="sticky top-0 bg-surface-muted text-left text-xs text-text-muted">
+            <tr>
+              <th scope="col" className="w-8 px-2 py-1">
+                <span className="sr-only">
+                  {t("expenses.table.selectColumn")}
+                </span>
+              </th>
+              <th scope="col" className="w-24 px-2 py-1">
+                {t("expenses.table.date")}
+              </th>
+              <th scope="col" className="px-2 py-1">
+                {t("expenses.table.description")}
+              </th>
+              <th scope="col" className="w-28 px-2 py-1 text-right">
+                {t("expenses.table.amount")}
+              </th>
+              <th scope="col" className="w-60 px-2 py-1">
+                {t("expenses.table.category")}
+              </th>
+              <th scope="col" className="w-10 px-1 py-1">
+                <span className="sr-only">{t("expenses.table.actions")}</span>
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r, i) => (
+              <TriageRow
+                key={r.id}
+                ref={(el) => {
+                  focusRefs.current[i] = el;
+                }}
+                row={r}
+                active={i === grid.row}
+                selected={grid.selected.has(r.id)}
+                showAccount={accounts.length > 1}
+                categories={categories}
+                options={i === grid.row ? filtered : []}
+                open={i === grid.row && grid.open}
+                query={grid.query}
+                activeOption={Math.min(
+                  grid.option,
+                  Math.max(filtered.length - 1, 0),
+                )}
+                onActivate={() =>
+                  setGrid((g) => (g.row === i ? g : { ...g, row: i }))
+                }
+                onToggleSelect={() =>
+                  setGrid((g) => {
+                    const selected = new Set(g.selected);
+                    if (selected.has(r.id)) selected.delete(r.id);
+                    else selected.add(r.id);
+                    return { ...g, selected, anchor: i };
+                  })
+                }
+                onTogglePicker={() =>
+                  setGrid((g) => ({
+                    ...g,
+                    row: i,
+                    open: !(g.open && g.row === i),
+                    query: "",
+                    option: 0,
+                  }))
+                }
+                onPick={(o) => void pick(o)}
+                menuOpen={menuRow === r.id}
+                onMenuOpenChange={(o) => setMenuRow(o ? r.id : undefined)}
+                onClear={() => void actions.clear(r).catch(fail)}
+                onEditRule={() => editRuleOf(r)}
+                onRemember={() => rememberFromMenu(r)}
+                onHoverOption={(n) => setGrid((g) => ({ ...g, option: n }))}
+              />
+            ))}
+          </tbody>
+        </table>
+      )}
+      {list.isPending && (
+        <Delayed>
+          <div className="mt-2">
+            <TableSkeleton rows={6} />
+          </div>
+        </Delayed>
+      )}
+      {dialogs}
+      <ShortcutsDialog open={helpOpen} onClose={() => setHelpOpen(false)} />
+      {footer}
+    </div>
+  );
+}

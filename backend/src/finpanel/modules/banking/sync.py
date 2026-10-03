@@ -19,6 +19,7 @@ from typing import Any, cast
 from sqlalchemy import CursorResult, delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from finpanel.core.registry import SyncHookContext, sync_hooks
 from finpanel.modules.banking import service
 from finpanel.modules.banking.models import Account, BankConnection, BankTransaction
 from finpanel.modules.banking.provider import (
@@ -141,10 +142,11 @@ async def sync_account(
     try:
         result.balances = await _sync_balances(session, provider, account)
         date_from, date_to = sync_window(account, today=moment.date())
-        result.created, result.updated = await _sync_transactions(
+        result.created, result.updated, touched = await _sync_transactions(
             session, provider, account, date_from, date_to, run_at=moment
         )
         result.removed = await _sweep_pending(session, account, date_from, date_to, run_at=moment)
+        await _run_hooks(session, account, touched)
     except ProviderRateLimited as exc:
         # No state change at all: the next cycle simply tries again.
         return await _record_failure(session, account, result, "rate_limited", exc)
@@ -267,6 +269,37 @@ async def _sync_balances(session: AsyncSession, provider: BankProvider, account:
     return written
 
 
+async def _run_hooks(session: AsyncSession, account: Account, touched: list[uuid.UUID]) -> None:
+    """Hand the rows this run created or changed to the registered hooks, each in a savepoint.
+
+    "Changed" means status, amount, currency or effective date (`_booking_content`), not a
+    `last_seen_at` bump: a row re-read unchanged from the overlap keeps whatever the household
+    decided about it, including a deliberate Unpair or Clear.
+
+    A hook is downstream bookkeeping (expenses sorts the new entries). Its failure must not
+    cost the household the transactions this run just stored, nor mark the account as failing
+    to sync, so the savepoint is rolled back alone and the entries simply stay unsorted. Only
+    identifiers and the exception type are logged: an IntegrityError's message carries the
+    statement parameters, which can include amounts and descriptions.
+    """
+    if not touched:
+        return
+    ctx = SyncHookContext(account.household_id, account.id, tuple(dict.fromkeys(touched)))
+    for name, hook in sync_hooks.all():
+        try:
+            async with session.begin_nested():
+                await hook(session, ctx)
+        except Exception as exc:
+            log.warning(
+                "sync hook failed",
+                extra={
+                    "account_id": str(ctx.account_id),
+                    "hook": name,
+                    "error_type": type(exc).__name__,
+                },
+            )
+
+
 async def _sync_transactions(
     session: AsyncSession,
     provider: BankProvider,
@@ -275,8 +308,9 @@ async def _sync_transactions(
     date_to: date,
     *,
     run_at: datetime,
-) -> tuple[int, int]:
+) -> tuple[int, int, list[uuid.UUID]]:
     created = updated = 0
+    touched: list[uuid.UUID] = []
     continuation: str | None = None
     for _ in range(MAX_PAGES):
         page = await provider.fetch_transactions(
@@ -301,10 +335,15 @@ async def _sync_transactions(
                     # the stronger key so later runs match on it directly.
                     existing.dedupe_key = key
             if existing is None:
-                session.add(_new_row(account, tx, key, effective, run_at))
+                row = _new_row(account, tx, key, effective, run_at)
+                session.add(row)
+                touched.append(row.id)
                 created += 1
             else:
+                before = _booking_content(existing)
                 _refresh_row(existing, tx, effective, run_at)
+                if _booking_content(existing) != before:
+                    touched.append(existing.id)
                 updated += 1
         await session.flush()
         continuation = page.continuation_key
@@ -315,7 +354,7 @@ async def _sync_transactions(
             "transaction paging hit the page cap",
             extra={"account_id": str(account.id), "max_pages": MAX_PAGES},
         )
-    return created, updated
+    return created, updated, touched
 
 
 async def _find_by_key(
@@ -362,6 +401,15 @@ def _new_row(
         raw=tx.raw,
         last_seen_at=run_at,
     )
+
+
+def _booking_content(row: BankTransaction) -> tuple[str, Decimal, str, date]:
+    """What a sorting decision rests on. A change here is why a row goes back to the hooks.
+
+    Every run re-reads a week of overlap and bumps `last_seen_at` on each row it sees; handing
+    all of those to the hooks would re-decide rows a person deliberately unpaired or cleared.
+    """
+    return (row.status, row.amount, row.currency, row.effective_date)
 
 
 def _refresh_row(

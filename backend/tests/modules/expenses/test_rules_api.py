@@ -1,0 +1,80 @@
+from __future__ import annotations
+
+from datetime import date
+
+import httpx
+from fastapi import FastAPI
+from sqlalchemy import select
+
+from finpanel.core.audit import AuditLog
+from finpanel.modules.household.models import Household
+from tests.modules.expenses.conftest import add_tx, bank_account, category, committed, csrf
+
+
+async def test_rule_lifecycle_over_http(
+    app: FastAPI, household: Household, logged_in: httpx.AsyncClient
+) -> None:
+    async with committed(app) as s:
+        a = await bank_account(household, s)
+        food = await category(s, household, "Food")
+        hit = await add_tx(s, a, "-1.00", date(2026, 9, 1), counterparty="Corner Grocer")
+        hit_id = str(hit.id)
+    h = await csrf(logged_in)
+    preview = await logged_in.post(
+        "/api/v1/rules/preview", headers=h, json={"pattern": "Corner Grocer", "month": "2026-09"}
+    )
+    assert preview.json()["matches"] == 1
+    created = await logged_in.post(
+        "/api/v1/rules",
+        headers=h,
+        json={
+            "pattern": "Corner Grocer",
+            "action": "categorise",
+            "category_ids": [str(food)],
+            "is_recurring": True,
+        },
+    )
+    assert created.status_code == 201
+    assert created.json()["applied"] == 1
+    # The ids let the list show the newly sorted rows in place instead of refetching.
+    assert created.json()["applied_ids"] == [hit_id]
+    rule = created.json()["rule"]
+    assert (rule["pattern"], rule["is_recurring"]) == ("corner grocer", True)
+    patched = await logged_in.patch(
+        f"/api/v1/rules/{rule['id']}", headers=h, json={"enabled": False}
+    )
+    assert patched.json()["rule"]["enabled"] is False
+    assert (patched.json()["applied"], patched.json()["applied_ids"]) == (0, [])
+    listed = (await logged_in.get("/api/v1/rules")).json()
+    assert [r["id"] for r in listed] == [rule["id"]]
+    assert (await logged_in.delete(f"/api/v1/rules/{rule['id']}", headers=h)).status_code == 204
+    assert (await logged_in.get("/api/v1/rules")).json() == []
+
+
+async def test_rule_audit_rows_carry_no_pattern(
+    app: FastAPI, household: Household, logged_in: httpx.AsyncClient
+) -> None:
+    h = await csrf(logged_in)
+    await logged_in.post(
+        "/api/v1/rules", headers=h, json={"pattern": "secret shop", "action": "exclude"}
+    )
+    async with app.state.session_factory() as s:
+        rows = (
+            (await s.execute(select(AuditLog).where(AuditLog.action == "rule.created")))
+            .scalars()
+            .all()
+        )
+    assert len(rows) == 1
+    assert "secret" not in str(rows[0].metadata_)
+
+
+async def test_validation_errors(logged_in: httpx.AsyncClient) -> None:
+    h = await csrf(logged_in)
+    no_cat = await logged_in.post(
+        "/api/v1/rules", headers=h, json={"pattern": "x", "action": "categorise"}
+    )
+    assert no_cat.status_code == 422
+    digits = await logged_in.post(
+        "/api/v1/rules", headers=h, json={"pattern": "1234", "action": "exclude"}
+    )
+    assert digits.status_code == 400

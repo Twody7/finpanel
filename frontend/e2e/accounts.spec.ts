@@ -117,7 +117,14 @@ test("renames the account in place and the name persists across a reload", async
 
   const nameField = page.getByLabel(`Rename ${EUR_ACCOUNT_NAME}`);
   await nameField.fill(RENAMED_ACCOUNT_NAME);
+  // The row's accessible name already carries the typed text, so the visibility check below
+  // passes before the save lands; wait for the PATCH itself, or the reload aborts it.
+  const saved = page.waitForResponse(
+    (r) =>
+      r.request().method() === "PATCH" && /\/api\/v1\/accounts\//.test(r.url()),
+  );
   await nameField.press("Enter");
+  expect((await saved).ok()).toBe(true);
 
   await expect(
     page.getByRole("row", { name: new RegExp(RENAMED_ACCOUNT_NAME) }),

@@ -3,6 +3,7 @@ import {
   useId,
   useRef,
   type MouseEvent,
+  type RefObject,
   type ReactNode,
 } from "react";
 import { useTranslation } from "react-i18next";
@@ -12,9 +13,17 @@ type Props = {
   onClose: () => void;
   title: string;
   children: ReactNode;
+  /** Opt-in: focus this element on open instead of the browser default (the close button). */
+  initialFocus?: RefObject<HTMLElement>;
 };
 
-export function Dialog({ open, onClose, title, children }: Props) {
+export function Dialog({
+  open,
+  onClose,
+  title,
+  children,
+  initialFocus,
+}: Props) {
   const { t } = useTranslation();
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -22,8 +31,13 @@ export function Dialog({ open, onClose, title, children }: Props) {
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
-    if (open && !el.open) el.showModal();
+    if (open && !el.open) {
+      el.showModal();
+      initialFocus?.current?.focus();
+    }
     if (!open && el.open) el.close();
+    // initialFocus is read only at the moment of opening.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
   // The <dialog> box itself has no padding, so a click whose target is the dialog element

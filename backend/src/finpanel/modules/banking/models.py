@@ -7,6 +7,7 @@ from typing import Any
 
 from sqlalchemy import (
     Boolean,
+    CheckConstraint,
     Date,
     DateTime,
     ForeignKey,
@@ -16,6 +17,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
@@ -141,6 +143,27 @@ class BankTransaction(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "bank_transaction"
     __table_args__ = (
         UniqueConstraint("account_id", "dedupe_key", name="bank_transaction_dedupe_uq"),
+        CheckConstraint(
+            "classification IS NULL OR classification IN ('categorised', 'transfer', 'excluded')",
+            name="bank_transaction_classification_ck",
+        ),
+        CheckConstraint(
+            "triage_source IS NULL OR triage_source IN ('manual', 'rule', 'transfer_match')",
+            name="bank_transaction_triage_source_ck",
+        ),
+        # coalesce, because `NULL = 'categorised'` is NULL and a NULL check passes.
+        CheckConstraint(
+            "(coalesce(classification, '') = 'categorised') = (category_id IS NOT NULL)",
+            name="bank_transaction_category_ck",
+        ),
+        CheckConstraint(
+            "(classification IS NULL) = (triage_source IS NULL)",
+            name="bank_transaction_triage_source_set_ck",
+        ),
+        CheckConstraint(
+            "transfer_peer_id IS NULL OR coalesce(classification, '') = 'transfer'",
+            name="bank_transaction_peer_ck",
+        ),
     )
     household_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("household.id"), nullable=False)
     account_id: Mapped[uuid.UUID] = mapped_column(
@@ -170,6 +193,26 @@ class BankTransaction(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     # did not return, which is what stops pending entries with no booking date piling up.
     last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
+    # Triage (sub-project 3). These columns live here so the transaction list, its filters and
+    # the keyset indexes stay single-table; what an outcome *means* lives in modules/expenses.
+    # A null classification is an entry nobody has sorted yet.
+    classification: Mapped[str | None] = mapped_column(String(12))
+    category_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("category.id", ondelete="RESTRICT")
+    )
+    triage_source: Mapped[str | None] = mapped_column(String(16))
+    rule_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("categorisation_rule.id", ondelete="SET NULL")
+    )
+    # A shortlist rule matched: the entry waits in the queue with those options offered first.
+    suggested_rule_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("categorisation_rule.id", ondelete="SET NULL")
+    )
+    transfer_peer_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("bank_transaction.id", ondelete="SET NULL")
+    )
+    triaged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
 
 Index(
     "bank_transaction_account_date_idx",
@@ -182,4 +225,17 @@ Index(
     BankTransaction.household_id,
     BankTransaction.effective_date.desc(),
     BankTransaction.id.desc(),
+)
+# The "To sort" queue: unsorted, booked, newest first.
+Index(
+    "bank_transaction_unsorted_idx",
+    BankTransaction.household_id,
+    BankTransaction.effective_date.desc(),
+    BankTransaction.id.desc(),
+    postgresql_where=text("classification IS NULL AND status = 'booked'"),
+)
+Index(
+    "bank_transaction_rule_idx",
+    BankTransaction.rule_id,
+    postgresql_where=BankTransaction.rule_id.is_not(None),
 )

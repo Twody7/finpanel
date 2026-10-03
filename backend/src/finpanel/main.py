@@ -28,6 +28,7 @@ from finpanel.core.security import (
 from finpanel.modules.banking import jobs as banking_jobs
 from finpanel.modules.banking.descriptors import register_probes as register_banking_probes
 from finpanel.modules.banking.service import CALLBACK_RATE_PER_MINUTE
+from finpanel.modules.expenses import descriptors as expenses_descriptors
 from finpanel.modules.settings.descriptors import register_all
 from finpanel.modules.settings.service import DataKeyProvider
 from finpanel.worker import maintenance
@@ -48,6 +49,7 @@ register_banking_probes(settings_registry)
 # without risk of a duplicate-job-name error.
 maintenance.register()
 banking_jobs.register()
+expenses_descriptors.register()
 
 
 @asynccontextmanager
@@ -166,6 +168,9 @@ def _include_module_routers(api: APIRouter) -> None:
     from finpanel.modules.banking.accounts_router import router as accounts_router
     from finpanel.modules.banking.router import router as banking_router
     from finpanel.modules.categories.router import router as categories_router
+    from finpanel.modules.expenses.expenses_router import router as expenses_router
+    from finpanel.modules.expenses.router import router as transactions_router
+    from finpanel.modules.expenses.rules_router import router as rules_router
     from finpanel.modules.household.router import router as household_router
     from finpanel.modules.jobs.router import router as jobs_router
     from finpanel.modules.settings.router import router as settings_router
@@ -178,3 +183,6 @@ def _include_module_routers(api: APIRouter) -> None:
     api.include_router(jobs_router)
     api.include_router(banking_router)
     api.include_router(accounts_router)
+    api.include_router(transactions_router)
+    api.include_router(rules_router)
+    api.include_router(expenses_router)

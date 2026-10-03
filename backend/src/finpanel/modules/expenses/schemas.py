@@ -1,0 +1,325 @@
+from __future__ import annotations
+
+import uuid
+from datetime import date, datetime
+from decimal import Decimal
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, Field, model_validator
+
+MONTH_PATTERN = r"^\d{4}-(0[1-9]|1[0-2])$"
+RuleAction = Literal["categorise", "transfer", "exclude"]
+
+
+def _check_options(action: str | None, category_ids: list[uuid.UUID] | None) -> None:
+    if action is None or category_ids is None:
+        return
+    if len(set(category_ids)) != len(category_ids):
+        raise ValueError("Each category can be offered once")
+    if action == "categorise" and not category_ids:
+        raise ValueError("Choose at least one category")
+    if action != "categorise" and category_ids:
+        raise ValueError("Only a categorise rule offers categories")
+
+
+class RuleIn(BaseModel):
+    pattern: str = Field(min_length=1, max_length=200)
+    action: RuleAction
+    category_ids: list[uuid.UUID] = Field(default_factory=list, max_length=9)
+    is_recurring: bool = False
+    enabled: bool = True
+    apply: bool = True
+
+    @model_validator(mode="after")
+    def _options(self) -> RuleIn:
+        _check_options(self.action, self.category_ids)
+        return self
+
+
+class RulePatch(BaseModel):
+    pattern: str | None = Field(default=None, min_length=1, max_length=200)
+    action: RuleAction | None = None
+    category_ids: list[uuid.UUID] | None = Field(default=None, max_length=9)
+    is_recurring: bool | None = None
+    enabled: bool | None = None
+    apply: bool = True
+
+
+class RuleOut(BaseModel):
+    id: uuid.UUID
+    pattern: str
+    action: RuleAction
+    category_ids: list[uuid.UUID]
+    is_recurring: bool
+    enabled: bool
+    paused: bool
+    matched_this_year: int
+    last_match: date | None
+    created_at: datetime
+
+
+class RuleSavedOut(BaseModel):
+    rule: RuleOut
+    applied: int
+    # The rows this save newly sorted, so the list can show them sorted where they stand.
+    applied_ids: list[uuid.UUID]
+
+
+class RulePreviewIn(BaseModel):
+    pattern: str = Field(min_length=1, max_length=200)
+    month: str | None = Field(default=None, pattern=MONTH_PATTERN)
+    exclude_rule_id: uuid.UUID | None = None
+
+
+class PreviewRowOut(BaseModel):
+    id: uuid.UUID
+    effective_date: date
+    description: str
+    amount: Decimal
+    currency: str
+    classification: str | None
+    category_id: uuid.UUID | None
+
+
+class RuleOverlapOut(BaseModel):
+    id: uuid.UUID
+    pattern: str
+
+
+class RulePreviewOut(BaseModel):
+    pattern: str
+    matches: int
+    unsorted_in_month: int
+    samples: list[PreviewRowOut]
+    already_sorted: int
+    already_sorted_samples: list[PreviewRowOut]
+    overlaps: list[RuleOverlapOut]
+
+
+class OutcomeCategory(BaseModel):
+    kind: Literal["category"]
+    category_id: uuid.UUID
+
+
+class OutcomeTransfer(BaseModel):
+    kind: Literal["transfer"]
+    peer_id: uuid.UUID | None = None
+
+
+class OutcomeExcluded(BaseModel):
+    kind: Literal["excluded"]
+
+
+Outcome = Annotated[
+    OutcomeCategory | OutcomeTransfer | OutcomeExcluded, Field(discriminator="kind")
+]
+
+
+class TriageIn(BaseModel):
+    outcome: Outcome
+    remember: RuleIn | None = None
+
+
+class BulkTriageIn(BaseModel):
+    ids: list[uuid.UUID] = Field(min_length=1, max_length=100)
+    outcome: Outcome
+
+    @model_validator(mode="after")
+    def _no_pairs(self) -> BulkTriageIn:
+        if isinstance(self.outcome, OutcomeTransfer) and self.outcome.peer_id is not None:
+            raise ValueError("Pair transfers one entry at a time")
+        return self
+
+
+class TriageSnapshot(BaseModel):
+    """An entry's triage state before a write: what undo puts back. Mirrors the table's checks."""
+
+    id: uuid.UUID
+    classification: Literal["categorised", "transfer", "excluded"] | None
+    category_id: uuid.UUID | None
+    triage_source: Literal["manual", "rule", "transfer_match"] | None
+    rule_id: uuid.UUID | None
+    suggested_rule_id: uuid.UUID | None
+    transfer_peer_id: uuid.UUID | None
+
+    @model_validator(mode="after")
+    def _consistent(self) -> TriageSnapshot:
+        if (self.classification == "categorised") != (self.category_id is not None):
+            raise ValueError("A category goes with a categorised entry, and only with one")
+        if (self.classification is None) != (self.triage_source is None):
+            raise ValueError("A sorted entry has a source, an unsorted one has none")
+        if self.transfer_peer_id is not None and self.classification != "transfer":
+            raise ValueError("Only a transfer has a peer")
+        return self
+
+
+class TriageOut(BaseModel):
+    previous: list[TriageSnapshot]
+    rule: RuleOut | None
+    applied: int
+
+
+class RestoreIn(BaseModel):
+    previous: list[TriageSnapshot] = Field(min_length=1, max_length=200)
+
+
+class RuleRefOut(BaseModel):
+    id: uuid.UUID
+    pattern: str
+
+
+class PeerOut(BaseModel):
+    id: uuid.UUID
+    account_name: str
+    amount: Decimal
+    currency: str
+    effective_date: date
+
+
+class TransactionOut(BaseModel):
+    id: uuid.UUID
+    account_id: uuid.UUID
+    account_name: str
+    effective_date: date
+    booking_date: date | None
+    amount: Decimal
+    currency: str
+    status: Literal["booked", "pending"]
+    description: str
+    counterparty_name: str | None
+    remittance_information: str | None
+    classification: Literal["categorised", "transfer", "excluded"] | None
+    category_id: uuid.UUID | None
+    triage_source: Literal["manual", "rule", "transfer_match"] | None
+    rule: RuleRefOut | None
+    shortlist: list[uuid.UUID]
+    transfer_peer: PeerOut | None
+    possible_transfer: PeerOut | None
+
+
+class TransactionPageOut(BaseModel):
+    items: list[TransactionOut]
+    total: int
+    start_index: int
+    next_cursor: str | None
+    prev_cursor: str | None
+
+
+class CountsOut(BaseModel):
+    triage: int
+    rule: int
+    all: int
+    latest_unsorted_month: str | None
+
+
+class CategoryAmountOut(BaseModel):
+    category_id: uuid.UUID
+    total: Decimal
+
+
+class MonthSummaryOut(BaseModel):
+    month: str
+    source: Literal["live", "imported"]
+    currency: str
+    spent: Decimal
+    income: Decimal
+    net: Decimal
+    categories: list[CategoryAmountOut]
+    booked: int
+    sorted: int
+    unsorted: int
+    unsorted_out_total: Decimal
+    pending_count: int
+    pending_total: Decimal
+    other_currency: int
+
+
+class YearMonthOut(BaseModel):
+    month: str
+    source: Literal["live", "imported", "empty"]
+    spent: Decimal
+    income: Decimal
+    net: Decimal
+    categories: list[CategoryAmountOut]
+    sorted_count: int
+    unsorted_out_total: Decimal
+
+
+class YearOut(BaseModel):
+    year: int
+    currency: str
+    months: list[YearMonthOut]
+
+
+class ImportHeaderOut(BaseModel):
+    index: int
+    text: str
+    month: int | None
+    year: int | None = None
+
+
+class ImportLineOut(BaseModel):
+    label: str
+    values: dict[str, Decimal]
+    formula_cells: list[str]
+    unreadable_cells: list[str]
+    suggested_category_id: uuid.UUID | None
+    suggested_skip: bool
+
+
+class ImportSheetOut(BaseModel):
+    name: str
+    orientation: Literal["columns", "rows"]
+    headers: list[ImportHeaderOut]
+    lines: list[ImportLineOut]
+    warnings: list[str]
+
+
+class ImportPreviewOut(BaseModel):
+    kind: Literal["xlsx", "csv"]
+    delimiter: str | None
+    decimal_separator: Literal[",", "."]
+    sheets: list[ImportSheetOut]
+
+
+_MAX_AMOUNT = Decimal("1e12")
+
+
+class ImportLineIn(BaseModel):
+    sheet: str = Field(min_length=1, max_length=100)
+    label: str = Field(min_length=1, max_length=200)
+    category_id: uuid.UUID
+    values: dict[int, Decimal]
+
+    @model_validator(mode="after")
+    def _values(self) -> ImportLineIn:
+        for month, value in self.values.items():
+            if not 1 <= month <= 12:
+                raise ValueError("Months are 1 to 12")
+            if not value.is_finite() or abs(value) >= _MAX_AMOUNT:
+                raise ValueError("Amount out of range")
+            if value != value.quantize(Decimal("0.01")):
+                raise ValueError("Amounts have at most two decimal places")
+        return self
+
+
+class ImportIn(BaseModel):
+    file_name: str = Field(min_length=1, max_length=255)
+    year: int = Field(ge=2000, le=2100)
+    months: list[int] = Field(min_length=1, max_length=12)
+    lines: list[ImportLineIn] = Field(min_length=1, max_length=1200)
+
+    @model_validator(mode="after")
+    def _months(self) -> ImportIn:
+        if len(set(self.months)) != len(self.months) or not all(1 <= m <= 12 for m in self.months):
+            raise ValueError("Months are distinct numbers from 1 to 12")
+        return self
+
+
+class ImportOut(BaseModel):
+    id: uuid.UUID
+    file_name: str
+    year: int
+    created_at: datetime
+    months: list[int]
+    net: Decimal

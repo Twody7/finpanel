@@ -1,0 +1,687 @@
+"""Banking's query and write surface for transactions, used by modules/expenses.
+
+Deliberately generic: it knows the triage columns exist but not what a rule is, which
+categories are income, or how totals are presented. That meaning lives in modules/expenses,
+which reaches this table only through these functions.
+"""
+
+from __future__ import annotations
+
+import uuid
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
+from typing import Any, Literal
+
+from sqlalchemy import (
+    ColumnElement,
+    Date,
+    Select,
+    and_,
+    cast,
+    extract,
+    false,
+    func,
+    or_,
+    select,
+    tuple_,
+    update,
+)
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from finpanel.core.errors import Conflict, NotFound
+from finpanel.modules.banking.models import Account, BankTransaction
+
+View = Literal["triage", "rule", "all"]
+T = BankTransaction
+
+
+@dataclass(frozen=True)
+class TxFilter:
+    household_id: uuid.UUID
+    date_from: date | None = None
+    date_to: date | None = None
+    view: View = "all"
+    category_id: uuid.UUID | None = None
+    account_id: uuid.UUID | None = None
+    rule_id: uuid.UUID | None = None
+    q: str | None = None
+
+
+@dataclass(frozen=True)
+class Position:
+    effective_date: date
+    id: uuid.UUID
+
+
+@dataclass(frozen=True)
+class TxRow:
+    id: uuid.UUID
+    account_id: uuid.UUID
+    account_name: str
+    amount: Decimal
+    currency: str
+    status: str
+    effective_date: date
+    booking_date: date | None
+    counterparty_name: str | None
+    remittance_information: str | None
+    classification: str | None
+    category_id: uuid.UUID | None
+    triage_source: str | None
+    rule_id: uuid.UUID | None
+    suggested_rule_id: uuid.UUID | None
+    transfer_peer_id: uuid.UUID | None
+
+    @property
+    def position(self) -> Position:
+        return Position(self.effective_date, self.id)
+
+
+@dataclass(frozen=True)
+class TxPage:
+    rows: list[TxRow]
+    total: int
+    start_index: int
+    has_newer: bool
+    has_older: bool
+
+
+def _row(t: BankTransaction, account_name: str) -> TxRow:
+    return TxRow(
+        id=t.id,
+        account_id=t.account_id,
+        account_name=account_name,
+        amount=t.amount,
+        currency=t.currency,
+        status=t.status,
+        effective_date=t.effective_date,
+        booking_date=t.booking_date,
+        counterparty_name=t.counterparty_name,
+        remittance_information=t.remittance_information,
+        classification=t.classification,
+        category_id=t.category_id,
+        triage_source=t.triage_source,
+        rule_id=t.rule_id,
+        suggested_rule_id=t.suggested_rule_id,
+        transfer_peer_id=t.transfer_peer_id,
+    )
+
+
+def _select() -> Select[tuple[BankTransaction, str]]:
+    return select(T, Account.display_name).join(Account, Account.id == T.account_id)
+
+
+_UNSORTED = and_(T.classification.is_(None), T.status == "booked")
+_KEY = tuple_(T.effective_date, T.id)
+
+
+def _escape_like(text: str) -> str:
+    return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+def _conditions(f: TxFilter) -> list[ColumnElement[bool]]:
+    c: list[ColumnElement[bool]] = [T.household_id == f.household_id]
+    if f.date_from is not None:
+        c.append(T.effective_date >= f.date_from)
+    if f.date_to is not None:
+        c.append(T.effective_date <= f.date_to)
+    if f.view == "triage":
+        c.append(_UNSORTED)
+    elif f.view == "rule":
+        c.append(T.triage_source.in_(("rule", "transfer_match")))
+    if f.category_id is not None:
+        c.append(T.category_id == f.category_id)
+    if f.account_id is not None:
+        c.append(T.account_id == f.account_id)
+    if f.rule_id is not None:
+        c.append(T.rule_id == f.rule_id)
+    if f.q and f.q.strip():
+        needle = f"%{_escape_like(f.q.strip())}%"
+        c.append(
+            or_(
+                T.counterparty_name.ilike(needle, escape="\\"),
+                T.remittance_information.ilike(needle, escape="\\"),
+            )
+        )
+    return c
+
+
+async def _count(session: AsyncSession, conds: Sequence[ColumnElement[bool]]) -> int:
+    return int(
+        (await session.execute(select(func.count()).select_from(T).where(*conds))).scalar_one()
+    )
+
+
+async def list_transactions(
+    session: AsyncSession,
+    f: TxFilter,
+    *,
+    older_than: Position | None = None,
+    newer_than: Position | None = None,
+    limit: int = 100,
+) -> TxPage:
+    """One page, newest first, positioned by (effective_date, id) rather than by offset.
+
+    Keyset positions are why sorting the rows on page 1 does not shift page 2: the next page
+    starts after a row, not after a count of rows that may since have left the filter.
+    """
+    conds = _conditions(f)
+    q = _select().where(*conds)
+    if newer_than is not None:
+        stmt = (
+            q.where(_KEY > (newer_than.effective_date, newer_than.id))
+            .order_by(T.effective_date.asc(), T.id.asc())
+            .limit(limit)
+        )
+        result = list(reversed((await session.execute(stmt)).all()))
+    else:
+        if older_than is not None:
+            q = q.where(_KEY < (older_than.effective_date, older_than.id))
+        stmt = q.order_by(T.effective_date.desc(), T.id.desc()).limit(limit)
+        result = list((await session.execute(stmt)).all())
+    rows = [_row(t, name) for t, name in result]
+    total = await _count(session, conds)
+    if not rows:
+        return TxPage([], total, 0, False, False)
+    first = rows[0].position
+    start = await _count(session, [*conds, _KEY > (first.effective_date, first.id)])
+    return TxPage(rows, total, start, start > 0, start + len(rows) < total)
+
+
+async def count_views(
+    session: AsyncSession, household_id: uuid.UUID, date_from: date | None, date_to: date | None
+) -> dict[str, int]:
+    conds = _conditions(TxFilter(household_id, date_from, date_to))
+    triage, rule, total = (
+        await session.execute(
+            select(
+                func.count().filter(_UNSORTED),
+                func.count().filter(T.triage_source.in_(("rule", "transfer_match"))),
+                func.count(),
+            ).where(*conds)
+        )
+    ).one()
+    return {"triage": int(triage), "rule": int(rule), "all": int(total)}
+
+
+async def latest_unsorted_date(session: AsyncSession, household_id: uuid.UUID) -> date | None:
+    value: date | None = (
+        await session.execute(
+            select(func.max(T.effective_date)).where(T.household_id == household_id, _UNSORTED)
+        )
+    ).scalar_one()
+    return value
+
+
+async def _rows(session: AsyncSession, *conds: ColumnElement[bool]) -> list[TxRow]:
+    stmt = _select().where(*conds).order_by(T.effective_date.desc(), T.id.desc())
+    return [_row(t, name) for t, name in (await session.execute(stmt)).all()]
+
+
+async def rows_by_ids(
+    session: AsyncSession, household_id: uuid.UUID, ids: Sequence[uuid.UUID]
+) -> list[TxRow]:
+    if not ids:
+        return []
+    return await _rows(session, T.household_id == household_id, T.id.in_(list(ids)))
+
+
+async def booked_rows(
+    session: AsyncSession, household_id: uuid.UUID, date_from: date, date_to: date
+) -> list[TxRow]:
+    return await _rows(
+        session,
+        T.household_id == household_id,
+        T.status == "booked",
+        T.effective_date >= date_from,
+        T.effective_date <= date_to,
+    )
+
+
+async def rule_candidates(
+    session: AsyncSession,
+    household_id: uuid.UUID,
+    *,
+    ids: Sequence[uuid.UUID] | None = None,
+    include_rule_id: uuid.UUID | None = None,
+) -> list[TxRow]:
+    """Booked rows a rule may (re)decide: unsorted ones, plus those `include_rule_id` sorted.
+
+    Manual choices and transfer pairings are never candidates, which is how "rules never
+    overwrite a manual choice" is enforced in one place.
+    """
+    owned: ColumnElement[bool] = (
+        and_(T.rule_id == include_rule_id, T.triage_source == "rule")
+        if include_rule_id is not None
+        else false()
+    )
+    conds: list[ColumnElement[bool]] = [
+        T.household_id == household_id,
+        T.status == "booked",
+        or_(T.classification.is_(None), owned),
+    ]
+    if ids is not None:
+        if not ids:
+            return []
+        conds.append(T.id.in_(list(ids)))
+    return await _rows(session, *conds)
+
+
+async def transfer_candidates(
+    session: AsyncSession, household_id: uuid.UUID, row: TxRow, *, days: int
+) -> list[TxRow]:
+    """Booked rows that could be the other side of `row` moving between own accounts."""
+    distance: Any = func.abs(T.effective_date - row.effective_date)
+    stmt = (
+        _select()
+        .where(
+            T.household_id == household_id,
+            T.status == "booked",
+            T.id != row.id,
+            T.account_id != row.account_id,
+            T.currency == row.currency,
+            T.amount == -row.amount,
+            T.effective_date >= row.effective_date - timedelta(days=days),
+            T.effective_date <= row.effective_date + timedelta(days=days),
+            or_(
+                T.classification.is_(None),
+                and_(T.classification == "transfer", T.transfer_peer_id.is_(None)),
+            ),
+        )
+        .order_by(distance, T.id)
+    )
+    return [_row(t, name) for t, name in (await session.execute(stmt)).all()]
+
+
+Classification = Literal["categorised", "transfer", "excluded"]
+Source = Literal["manual", "rule", "transfer_match"]
+
+
+class PendingTransaction(Conflict):
+    def __init__(self) -> None:
+        super().__init__("Pending entries can be sorted once they are booked")
+
+
+@dataclass(frozen=True)
+class Snapshot:
+    id: uuid.UUID
+    classification: str | None
+    category_id: uuid.UUID | None
+    triage_source: str | None
+    rule_id: uuid.UUID | None
+    suggested_rule_id: uuid.UUID | None
+    transfer_peer_id: uuid.UUID | None
+
+
+@dataclass(frozen=True)
+class RuleState:
+    id: uuid.UUID
+    classification: Classification | None
+    category_id: uuid.UUID | None
+    rule_id: uuid.UUID | None
+    suggested_rule_id: uuid.UUID | None
+
+
+def _snap(t: BankTransaction) -> Snapshot:
+    return Snapshot(
+        t.id,
+        t.classification,
+        t.category_id,
+        t.triage_source,
+        t.rule_id,
+        t.suggested_rule_id,
+        t.transfer_peer_id,
+    )
+
+
+def _clear(t: BankTransaction) -> None:
+    t.classification = None
+    t.category_id = None
+    t.triage_source = None
+    t.rule_id = None
+    t.transfer_peer_id = None
+    t.triaged_at = None
+
+
+async def _lock(
+    session: AsyncSession, household_id: uuid.UUID, ids: Sequence[uuid.UUID]
+) -> tuple[list[BankTransaction], dict[uuid.UUID, BankTransaction]]:
+    """Lock the rows in `ids` and the far side of any pair they belong to.
+
+    Both are taken in one statement ordered by id, so two writes on opposite sides of a pair
+    queue behind each other instead of deadlocking. `populate_existing` overwrites any ORM
+    object the session already holds with the locked row; without it a stale in-memory copy
+    would be returned and every check made "under the lock" would read the old state.
+
+    Returns the batch in request order (de-duplicated) and every locked row by id. If a pair
+    changed between the unlocked peer read and the lock, the set is widened and locked again.
+    """
+    unique = list(dict.fromkeys(ids))
+    wanted = set(unique) | set(
+        (
+            await session.execute(
+                select(T.transfer_peer_id).where(
+                    T.household_id == household_id,
+                    T.id.in_(unique),
+                    T.transfer_peer_id.is_not(None),
+                )
+            )
+        ).scalars()
+    )
+    while True:
+        locked = {
+            t.id: t
+            for t in (
+                await session.execute(
+                    select(T)
+                    .where(T.household_id == household_id, T.id.in_(wanted))
+                    .order_by(T.id)
+                    .with_for_update()
+                    .execution_options(populate_existing=True)
+                )
+            ).scalars()
+        }
+        if any(i not in locked for i in unique):
+            raise NotFound("Transaction not found")
+        peers = {p for i in unique if (p := locked[i].transfer_peer_id) is not None}
+        if peers <= wanted:
+            return [locked[i] for i in unique], locked
+        wanted |= peers
+
+
+async def _load(
+    session: AsyncSession, household_id: uuid.UUID, ids: Sequence[uuid.UUID]
+) -> list[BankTransaction]:
+    return (await _lock(session, household_id, ids))[0]
+
+
+def _release_peers(
+    rows: Sequence[BankTransaction],
+    locked: dict[uuid.UUID, BankTransaction],
+    snaps: list[Snapshot],
+) -> None:
+    """Unsort the far side of any pair being changed, recording its prior state for undo."""
+    in_batch = {r.id for r in rows}
+    for t in rows:
+        peer_id = t.transfer_peer_id
+        if peer_id is None or peer_id in in_batch:
+            continue
+        peer = locked.get(peer_id)
+        if peer is not None and peer.transfer_peer_id == t.id:
+            snaps.append(_snap(peer))
+            _clear(peer)
+
+
+async def set_outcome(
+    session: AsyncSession,
+    household_id: uuid.UUID,
+    ids: Sequence[uuid.UUID],
+    *,
+    classification: Classification,
+    category_id: uuid.UUID | None = None,
+    source: Source = "manual",
+    rule_id: uuid.UUID | None = None,
+) -> list[Snapshot]:
+    rows, locked = await _lock(session, household_id, ids)
+    if any(t.status != "booked" for t in rows):
+        raise PendingTransaction()
+    snaps = [_snap(t) for t in rows]
+    _release_peers(rows, locked, snaps)
+    moment = datetime.now(UTC)
+    for t in rows:
+        t.classification = classification
+        t.category_id = category_id if classification == "categorised" else None
+        t.triage_source = source
+        t.rule_id = rule_id
+        t.suggested_rule_id = None
+        t.transfer_peer_id = None
+        t.triaged_at = moment
+    await session.flush()
+    return snaps
+
+
+async def clear_outcome(
+    session: AsyncSession, household_id: uuid.UUID, ids: Sequence[uuid.UUID]
+) -> list[Snapshot]:
+    rows, locked = await _lock(session, household_id, ids)
+    snaps = [_snap(t) for t in rows]
+    _release_peers(rows, locked, snaps)
+    for t in rows:
+        _clear(t)
+    await session.flush()
+    return snaps
+
+
+def _open_to_pairing(t: BankTransaction) -> bool:
+    return t.classification is None or (
+        t.classification == "transfer" and t.transfer_peer_id is None
+    )
+
+
+async def pair_transfer(
+    session: AsyncSession,
+    household_id: uuid.UUID,
+    a_id: uuid.UUID,
+    b_id: uuid.UUID,
+    *,
+    source: Source,
+) -> list[Snapshot]:
+    """Pair two rows as one transfer, releasing whatever either was paired with before.
+
+    An automatic pairing (`transfer_match`) decided on rows it read without a lock. It goes
+    ahead only if both sides are still unsorted, or still a transfer with no peer; if anyone
+    sorted either side in between, it writes nothing and returns no snapshots.
+    """
+    rows, locked = await _lock(session, household_id, [a_id, b_id])
+    if any(t.status != "booked" for t in rows):
+        raise PendingTransaction()
+    if source == "transfer_match" and not all(_open_to_pairing(t) for t in rows):
+        return []
+    snaps = [_snap(t) for t in rows]
+    _release_peers(rows, locked, snaps)
+    a, b = rows
+    moment = datetime.now(UTC)
+    for t, peer in ((a, b), (b, a)):
+        t.classification = "transfer"
+        t.category_id = None
+        t.triage_source = source
+        t.rule_id = None
+        t.suggested_rule_id = None
+        t.transfer_peer_id = peer.id
+        t.triaged_at = moment
+    await session.flush()
+    return snaps
+
+
+async def restore(
+    session: AsyncSession,
+    household_id: uuid.UUID,
+    snapshots: Sequence[Snapshot],
+    *,
+    valid_rule_ids: set[uuid.UUID],
+) -> None:
+    """Put rows back exactly as an earlier write found them (undo).
+
+    A rule deleted in between restores as a manual choice; a peer that no longer exists is
+    dropped, as is any peer not restored alongside it with a reciprocal pointer. A row paired
+    since with a row outside the batch releases that row. Only booked rows can be restored.
+    The caller validates categories; snapshots are validated for internal
+    consistency by the request schema, so the table's check constraints cannot fire here.
+    """
+    rows, locked = await _lock(session, household_id, [s.id for s in snapshots])
+    if any(t.status != "booked" for t in rows):
+        raise PendingTransaction()
+    # A row paired since the snapshot (with a row this undo does not restore) must not leave
+    # that row pointing at it.
+    _release_peers(rows, locked, [])
+    by_id = {t.id: t for t in rows}
+    # A pairing survives only when both sides are restored with reciprocal pointers.
+    pointers = {s_.id: s_.transfer_peer_id for s_ in snapshots}
+    moment = datetime.now(UTC)
+    for s in snapshots:
+        t = by_id[s.id]
+        rule_ok = s.rule_id is not None and s.rule_id in valid_rule_ids
+        t.classification = s.classification
+        t.category_id = s.category_id
+        t.rule_id = s.rule_id if rule_ok else None
+        t.triage_source = "manual" if s.triage_source == "rule" and not rule_ok else s.triage_source
+        t.suggested_rule_id = s.suggested_rule_id if s.suggested_rule_id in valid_rule_ids else None
+        t.transfer_peer_id = (
+            s.transfer_peer_id
+            if s.transfer_peer_id is not None and pointers.get(s.transfer_peer_id) == s.id
+            else None
+        )
+        t.triaged_at = moment if s.classification is not None else None
+    await session.flush()
+
+
+async def write_rule_states(
+    session: AsyncSession, household_id: uuid.UUID, states: Sequence[RuleState]
+) -> None:
+    if not states:
+        return
+    rows = {t.id: t for t in await _load(session, household_id, [s.id for s in states])}
+    moment = datetime.now(UTC)
+    for s in states:
+        t = rows[s.id]
+        if t.classification is not None and t.triage_source != "rule":
+            continue  # a manual choice or a pairing landed in between: leave it
+        if s.classification is None:
+            _clear(t)
+        else:
+            t.classification = s.classification
+            t.category_id = s.category_id if s.classification == "categorised" else None
+            t.triage_source = "rule"
+            t.rule_id = s.rule_id
+            t.transfer_peer_id = None
+            t.triaged_at = moment
+        t.suggested_rule_id = s.suggested_rule_id
+    await session.flush()
+
+
+async def detach_rule(session: AsyncSession, household_id: uuid.UUID, rule_id: uuid.UUID) -> None:
+    """Before a rule is deleted: what it sorted stays sorted, now owned by the household."""
+    await session.execute(
+        update(T)
+        .where(T.household_id == household_id, T.rule_id == rule_id, T.triage_source == "rule")
+        .values(triage_source="manual")
+        .execution_options(synchronize_session=False)
+    )
+    await session.flush()
+
+
+@dataclass(frozen=True)
+class CategoryTotal:
+    month: date
+    category_id: uuid.UUID
+    total: Decimal
+
+
+@dataclass(frozen=True)
+class MonthStats:
+    booked: int
+    sorted: int
+    unsorted: int
+    unsorted_out_total: Decimal
+    pending_count: int
+    pending_total: Decimal
+    other_currency: int
+
+
+def _in_range(household_id: uuid.UUID, date_from: date, date_to: date) -> list[ColumnElement[bool]]:
+    return [
+        T.household_id == household_id,
+        T.effective_date >= date_from,
+        T.effective_date <= date_to,
+    ]
+
+
+async def category_totals(
+    session: AsyncSession, household_id: uuid.UUID, date_from: date, date_to: date, currency: str
+) -> list[CategoryTotal]:
+    month = cast(func.date_trunc("month", T.effective_date), Date).label("month")
+    stmt = (
+        select(month, T.category_id, func.sum(T.amount))
+        .where(
+            *_in_range(household_id, date_from, date_to),
+            T.status == "booked",
+            T.classification == "categorised",
+            T.currency == currency,
+        )
+        .group_by(month, T.category_id)
+        .order_by(month, T.category_id)
+    )
+    return [
+        CategoryTotal(m, cid, Decimal(total))
+        for m, cid, total in (await session.execute(stmt)).all()
+        if cid is not None
+    ]
+
+
+async def month_stats(
+    session: AsyncSession, household_id: uuid.UUID, date_from: date, date_to: date, currency: str
+) -> MonthStats:
+    booked = T.status == "booked"
+    zero = Decimal("0")
+    row = (
+        await session.execute(
+            select(
+                func.count().filter(booked),
+                func.count().filter(and_(booked, T.classification.is_not(None))),
+                func.count().filter(_UNSORTED),
+                func.coalesce(
+                    func.sum(T.amount).filter(
+                        and_(_UNSORTED, T.amount < 0, T.currency == currency)
+                    ),
+                    zero,
+                ),
+                func.count().filter(T.status == "pending"),
+                func.coalesce(
+                    func.sum(T.amount).filter(and_(T.status == "pending", T.currency == currency)),
+                    zero,
+                ),
+                func.count().filter(
+                    and_(booked, T.classification == "categorised", T.currency != currency)
+                ),
+            ).where(*_in_range(household_id, date_from, date_to))
+        )
+    ).one()
+    return MonthStats(
+        booked=int(row[0]),
+        sorted=int(row[1]),
+        unsorted=int(row[2]),
+        # Negating a zero sum would serialise as "-0".
+        unsorted_out_total=-Decimal(row[3]) if row[3] else Decimal("0"),
+        pending_count=int(row[4]),
+        pending_total=Decimal(row[5]),
+        other_currency=int(row[6]),
+    )
+
+
+async def sorted_counts_by_month(
+    session: AsyncSession, household_id: uuid.UUID, year: int
+) -> dict[int, int]:
+    month = extract("month", T.effective_date).label("m")
+    stmt = (
+        select(month, func.count())
+        .where(
+            *_in_range(household_id, date(year, 1, 1), date(year, 12, 31)),
+            T.status == "booked",
+            T.classification.is_not(None),
+        )
+        .group_by(month)
+    )
+    return {int(m): int(n) for m, n in (await session.execute(stmt)).all()}
+
+
+async def rule_usage(
+    session: AsyncSession, household_id: uuid.UUID, since: date
+) -> dict[uuid.UUID, tuple[int, date]]:
+    stmt = (
+        select(T.rule_id, func.count(), func.max(T.effective_date))
+        .where(T.household_id == household_id, T.rule_id.is_not(None), T.effective_date >= since)
+        .group_by(T.rule_id)
+    )
+    return {rid: (int(n), last) for rid, n, last in (await session.execute(stmt)).all() if rid}

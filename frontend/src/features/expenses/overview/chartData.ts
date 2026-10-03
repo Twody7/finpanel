@@ -1,0 +1,199 @@
+import type { Category } from "@/features/categories/useCategories";
+import {
+  abs,
+  compare,
+  fromUnits,
+  negate,
+  ratio,
+  sign,
+  sum,
+  toUnits,
+} from "@/shared/decimal";
+import type { Summary, Year } from "../api";
+
+export type Bar = {
+  categoryId: string;
+  colour?: Colour;
+  label: string;
+  emoji: string;
+  amount: string;
+  ratio: number;
+};
+export const TOP_CATEGORIES = 6;
+
+const byDesc = (a: { amount: string }, b: { amount: string }) =>
+  compare(b.amount, a.amount);
+const larger = (a: string, b: string) => (compare(a, b) >= 0 ? a : b);
+
+export const UNCATEGORISED = "uncategorised";
+export const OTHER = "other";
+
+export type Colour = {
+  /** CSS colour for SVG fills and inline styles. */
+  css: string;
+  /** Literal Tailwind class (kept by the scanner) for HTML swatches. */
+  swatch: string;
+};
+const SWATCHES = [
+  "bg-chart-1",
+  "bg-chart-2",
+  "bg-chart-3",
+  "bg-chart-4",
+  "bg-chart-5",
+  "bg-chart-6",
+] as const;
+const GREY: Colour = {
+  css: "rgb(var(--chart-other))",
+  swatch: "bg-chart-other",
+};
+
+/** Round a positive amount up to a readable scale maximum (1, 1.5, 2, 2.5, 3, 4, 5, 6, 8 x 10^n). */
+export function niceMax(amount: string): string {
+  const u = toUnits(amount);
+  if (u <= 0n) return fromUnits(0n);
+  let p = 1n;
+  while (p * 10n <= u) p *= 10n;
+  for (const m of [10n, 15n, 20n, 25n, 30n, 40n, 50n, 60n, 80n, 100n]) {
+    if (p * m >= u * 10n) return fromUnits((p * m + 9n) / 10n);
+  }
+  return fromUnits(p * 10n);
+}
+
+/**
+ * Stack segment heights (px, bottom to top) from `base` upwards. Zero heights are skipped. A
+ * surface gap separates segments, except where a segment is no thicker than the gap; every
+ * rect is at least 1px and never extends below the baseline.
+ */
+export function stackRects(heights: number[], base: number, gap: number) {
+  const last = heights.reduce((acc, h, k) => (h > 0 ? k : acc), -1);
+  const rects: { index: number; y: number; h: number; top: boolean }[] = [];
+  let cursor = base;
+  heights.forEach((h, index) => {
+    if (h <= 0) return;
+    cursor -= h;
+    const top = index === last;
+    const gapped = !top && h > gap;
+    const hh = Math.max(gapped ? h - gap : h, 1);
+    const y = Math.min(cursor + (gapped ? gap : 0), base - hh);
+    rects.push({ index, y, h: hh, top });
+  });
+  return rects;
+}
+
+export function monthBars(
+  s: Summary,
+  categories: Category[],
+  colour: (id: string) => Colour = () => GREY,
+) {
+  const byId = new Map(categories.map((c) => [c.id, c]));
+  const bars: Bar[] = [];
+  const refunds: Bar[] = [];
+  const income: Bar[] = [];
+  for (const { category_id, total } of s.categories) {
+    const c = byId.get(category_id);
+    if (!c) continue;
+    const bar = {
+      categoryId: c.id,
+      label: c.name,
+      emoji: c.emoji,
+      amount: abs(total),
+      ratio: 0,
+      colour: colour(c.id),
+    };
+    if (c.kind === "income") income.push(bar);
+    else if (sign(total) < 0) bars.push(bar);
+    else if (sign(total) > 0) refunds.push(bar);
+  }
+  bars.sort(byDesc);
+  income.sort(byDesc);
+  const showUncategorised = s.source === "live" && s.unsorted > 0;
+  const scale = [
+    ...bars.map((b) => b.amount),
+    showUncategorised ? s.unsorted_out_total : "0",
+  ].reduce(larger, "0");
+  for (const b of bars) b.ratio = ratio(b.amount, scale);
+  return {
+    bars,
+    refunds,
+    income,
+    uncategorised: showUncategorised
+      ? {
+          amount: s.unsorted_out_total,
+          count: s.unsorted,
+          ratio: ratio(s.unsorted_out_total, scale),
+        }
+      : null,
+  };
+}
+
+export function yearSeries(y: Year, categories: Category[]) {
+  const expense = new Set(
+    categories.filter((c) => c.kind !== "income").map((c) => c.id),
+  );
+  const annual = new Map<string, string>();
+  for (const m of y.months)
+    for (const { category_id, total } of m.categories)
+      if (expense.has(category_id))
+        annual.set(
+          category_id,
+          sum([annual.get(category_id) ?? "0", negate(total)]),
+        );
+  const top = [...annual.entries()]
+    .sort((a, b) => compare(b[1], a[1]))
+    .slice(0, TOP_CATEGORIES)
+    .map(([id]) => id);
+  const keys = [...top, OTHER];
+  // The single colour key for the page: the year's top categories get a slot, all else is grey.
+  const colour = (id: string): Colour => {
+    const slot = top.indexOf(id);
+    return slot < 0
+      ? GREY
+      : { css: `rgb(var(--chart-${slot + 1}))`, swatch: SWATCHES[slot]! };
+  };
+  const months = y.months.map((m) => {
+    const spend = new Map<string, string>();
+    for (const { category_id, total } of m.categories) {
+      if (!expense.has(category_id)) continue;
+      const key = top.includes(category_id) ? category_id : OTHER;
+      spend.set(key, sum([spend.get(key) ?? "0", negate(total)]));
+    }
+    return {
+      month: m.month,
+      source: m.source,
+      segments: keys.map((key) => ({
+        key,
+        amount: spend.get(key) ?? "0.0000",
+      })),
+      // Unsorted outflow is real spending not yet in a category; only live months have it.
+      uncategorised:
+        m.source === "live" && sign(m.unsorted_out_total) > 0
+          ? m.unsorted_out_total
+          : "0.0000",
+      income: m.income,
+      spent: m.spent,
+    };
+  });
+  // Refund categories are clamped to zero height, so a stack can exceed its net `spent`; the
+  // scale covers every stack (uncategorised on top), every income tick and `spent`, so
+  // nothing is clamped and nothing overflows.
+  const stackOf = (m: (typeof months)[number]) =>
+    sum([
+      ...m.segments.filter((s) => sign(s.amount) > 0).map((s) => s.amount),
+      m.uncategorised,
+    ]);
+  const tallest = months
+    .flatMap((m) => [m.spent, stackOf(m), m.income])
+    .reduce(larger, "0.0000");
+  const max = niceMax(tallest);
+  const half = fromUnits(toUnits(max) / 2n);
+  return {
+    keys,
+    months,
+    max,
+    half,
+    colour,
+    hasUncategorised: months.some((m) => sign(m.uncategorised) > 0),
+  };
+}
+
+export type YearSeries = ReturnType<typeof yearSeries>;

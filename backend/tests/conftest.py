@@ -107,9 +107,10 @@ async def household(app: FastAPI) -> AsyncIterator[Household]:
     async with factory() as s:
         await s.execute(
             text(
-                "truncate bank_transaction, account_balance, account, bank_authorization, "
-                'bank_connection, audit_log, session, pre_auth, setting, category, "user", '
-                "household, job_run cascade"
+                "truncate imported_month_total, expense_import, categorisation_rule_option, "
+                "categorisation_rule, bank_transaction, account_balance, account, "
+                "bank_authorization, bank_connection, audit_log, session, pre_auth, setting, "
+                'category, "user", household, job_run cascade'
             )
         )
         await s.commit()

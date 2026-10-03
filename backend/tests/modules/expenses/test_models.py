@@ -1,0 +1,141 @@
+from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal
+
+import pytest
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from finpanel.modules.expenses.models import (
+    CategorisationRule,
+    CategorisationRuleOption,
+    ExpenseImport,
+    ImportedMonthTotal,
+)
+from finpanel.modules.household.models import Household
+from tests.modules.expenses.conftest import add_tx, bank_account, category
+
+
+async def test_a_categorised_row_needs_a_category(household: Household, db: AsyncSession) -> None:
+    account = await bank_account(household, db)
+    with pytest.raises(IntegrityError):
+        await add_tx(
+            db,
+            account,
+            "-1.00",
+            date(2026, 9, 1),
+            classification="categorised",
+            triage_source="manual",
+        )
+
+
+async def test_a_category_without_classification_is_rejected(
+    household: Household, db: AsyncSession
+) -> None:
+    account = await bank_account(household, db)
+    food = await category(db, household, "Food")
+    with pytest.raises(IntegrityError):
+        await add_tx(db, account, "-1.00", date(2026, 9, 1), category_id=food)
+
+
+async def test_source_and_classification_are_set_together(
+    household: Household, db: AsyncSession
+) -> None:
+    account = await bank_account(household, db)
+    with pytest.raises(IntegrityError):
+        await add_tx(db, account, "-1.00", date(2026, 9, 1), triage_source="manual")
+
+
+async def test_only_transfers_have_a_peer(household: Household, db: AsyncSession) -> None:
+    account = await bank_account(household, db)
+    other = await add_tx(db, account, "1.00", date(2026, 9, 1))
+    with pytest.raises(IntegrityError):
+        await add_tx(
+            db,
+            account,
+            "-1.00",
+            date(2026, 9, 1),
+            classification="excluded",
+            triage_source="manual",
+            transfer_peer_id=other.id,
+        )
+
+
+async def test_a_valid_categorised_row_saves(household: Household, db: AsyncSession) -> None:
+    account = await bank_account(household, db)
+    food = await category(db, household, "Food")
+    row = await add_tx(
+        db,
+        account,
+        "-1.00",
+        date(2026, 9, 1),
+        classification="categorised",
+        category_id=food,
+        triage_source="manual",
+    )
+    assert row.category_id == food
+
+
+async def test_rule_patterns_are_unique_per_household(
+    household: Household, db: AsyncSession
+) -> None:
+    db.add(CategorisationRule(household_id=household.id, pattern="corner grocer", action="exclude"))
+    await db.flush()
+    db.add(CategorisationRule(household_id=household.id, pattern="corner grocer", action="exclude"))
+    with pytest.raises(IntegrityError):
+        await db.flush()
+
+
+async def test_rule_options_are_unique_per_rule(household: Household, db: AsyncSession) -> None:
+    food = await category(db, household, "Food")
+    rule = CategorisationRule(household_id=household.id, pattern="x", action="categorise")
+    db.add(rule)
+    await db.flush()
+    db.add(CategorisationRuleOption(rule_id=rule.id, category_id=food, position=0))
+    db.add(CategorisationRuleOption(rule_id=rule.id, category_id=food, position=1))
+    with pytest.raises(IntegrityError):
+        await db.flush()
+
+
+async def test_imported_totals_are_unique_per_month_and_category(
+    household: Household, db: AsyncSession
+) -> None:
+    food = await category(db, household, "Food")
+    imp = ExpenseImport(household_id=household.id, file_name="a.xlsx", year=2026)
+    db.add(imp)
+    await db.flush()
+    for _ in range(2):
+        db.add(
+            ImportedMonthTotal(
+                import_id=imp.id,
+                household_id=household.id,
+                month=date(2026, 1, 1),
+                category_id=food,
+                amount=Decimal("-10"),
+                currency="EUR",
+            )
+        )
+    with pytest.raises(IntegrityError):
+        await db.flush()
+
+
+async def test_imported_month_must_be_the_first_of_the_month(
+    household: Household, db: AsyncSession
+) -> None:
+    food = await category(db, household, "Food")
+    imp = ExpenseImport(household_id=household.id, file_name="a.xlsx", year=2026)
+    db.add(imp)
+    await db.flush()
+    db.add(
+        ImportedMonthTotal(
+            import_id=imp.id,
+            household_id=household.id,
+            month=date(2026, 1, 2),
+            category_id=food,
+            amount=Decimal("-10"),
+            currency="EUR",
+        )
+    )
+    with pytest.raises(IntegrityError):
+        await db.flush()

@@ -1,0 +1,211 @@
+from __future__ import annotations
+
+import uuid
+from datetime import date
+
+import httpx
+from fastapi import FastAPI
+from sqlalchemy import select
+
+from finpanel.modules.banking.models import Account
+from finpanel.modules.categories import service as categories
+from finpanel.modules.household.models import Household
+from tests.modules.expenses.conftest import add_tx, bank_account, category, committed, csrf
+
+BASE = "/api/v1/transactions"
+
+
+async def _setup(app: FastAPI, household: Household) -> dict[str, uuid.UUID]:
+    async with committed(app) as s:
+        cgd = await bank_account(household, s, name="CGD", uid="u1")
+        rev = await bank_account(household, s, name="Revolut", uid="u2")
+        food = await category(s, household, "Food")
+        old = await category(s, household, "Old")
+        await categories.archive_category(s, household.id, old)
+        a = await add_tx(s, cgd, "-42.10", date(2026, 9, 27), counterparty="Corner Grocer")
+        b = await add_tx(s, cgd, "-12.40", date(2026, 9, 26), counterparty="Farmácia Silva")
+        p = await add_tx(s, cgd, "-3.00", date(2026, 9, 29), status="pending")
+        out = await add_tx(
+            s, cgd, "-500.00", date(2026, 9, 25), counterparty=None, remittance="TRF 1"
+        )
+        into = await add_tx(
+            s, rev, "500.00", date(2026, 9, 25), counterparty=None, remittance="TRF 2"
+        )
+        await add_tx(s, rev, "500.00", date(2026, 9, 24), counterparty=None, remittance="TRF 3")
+        return {
+            "a": a.id,
+            "b": b.id,
+            "p": p.id,
+            "out": out.id,
+            "into": into.id,
+            "food": food,
+            "old": old,
+        }
+
+
+async def test_lists_a_month_with_descriptions_and_suggestions(
+    app: FastAPI, household: Household, logged_in: httpx.AsyncClient
+) -> None:
+    ids = await _setup(app, household)
+    r = await logged_in.get(BASE, params={"month": "2026-09", "view": "triage"})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["total"] == 5 and body["start_index"] == 0
+    first = body["items"][0]
+    assert (first["id"], first["description"], first["account_name"], first["amount"]) == (
+        str(ids["a"]),
+        "Corner Grocer",
+        "CGD",
+        "-42.1000",
+    )
+    out = next(i for i in body["items"] if i["id"] == str(ids["out"]))
+    assert out["possible_transfer"]["id"] == str(ids["into"])
+    counts = (await logged_in.get(f"{BASE}/counts", params={"month": "2026-09"})).json()
+    assert counts == {"triage": 5, "rule": 0, "all": 6, "latest_unsorted_month": "2026-09"}
+
+
+async def test_cursors_walk_both_ways(
+    app: FastAPI, household: Household, logged_in: httpx.AsyncClient
+) -> None:
+    await _setup(app, household)
+    p1 = (await logged_in.get(BASE, params={"limit": 2})).json()
+    assert p1["prev_cursor"] is None and p1["next_cursor"]
+    p2 = (await logged_in.get(BASE, params={"limit": 2, "cursor": p1["next_cursor"]})).json()
+    assert p2["start_index"] == 2
+    back = (await logged_in.get(BASE, params={"limit": 2, "cursor": p2["prev_cursor"]})).json()
+    assert [i["id"] for i in back["items"]] == [i["id"] for i in p1["items"]]
+    assert (await logged_in.get(BASE, params={"cursor": "garbage"})).status_code == 400
+
+
+async def test_sort_undo_and_clear(
+    app: FastAPI, household: Household, logged_in: httpx.AsyncClient
+) -> None:
+    ids = await _setup(app, household)
+    h = await csrf(logged_in)
+    r = await logged_in.put(
+        f"{BASE}/{ids['a']}/triage",
+        headers=h,
+        json={"outcome": {"kind": "category", "category_id": str(ids["food"])}},
+    )
+    assert r.status_code == 200
+    previous = r.json()["previous"]
+    assert previous[0]["classification"] is None
+    row = (await logged_in.get(BASE, params={"view": "all"})).json()["items"]
+    assert next(i for i in row if i["id"] == str(ids["a"]))["category_id"] == str(ids["food"])
+    url = f"{BASE}/triage/restore"
+    restored = await logged_in.post(url, headers=h, json={"previous": previous})
+    assert restored.status_code == 204
+    counts = (await logged_in.get(f"{BASE}/counts")).json()
+    assert counts["triage"] == 5
+    await logged_in.put(
+        f"{BASE}/{ids['a']}/triage", headers=h, json={"outcome": {"kind": "excluded"}}
+    )
+    cleared = await logged_in.delete(f"{BASE}/{ids['a']}/triage", headers=h)
+    assert cleared.json()["previous"][0]["classification"] == "excluded"
+
+
+async def test_refusals(app: FastAPI, household: Household, logged_in: httpx.AsyncClient) -> None:
+    ids = await _setup(app, household)
+    h = await csrf(logged_in)
+
+    def cat(c: uuid.UUID) -> dict[str, object]:
+        return {"outcome": {"kind": "category", "category_id": str(c)}}
+
+    async def put(tx_id: uuid.UUID, body: dict[str, object]) -> int:
+        return (await logged_in.put(f"{BASE}/{tx_id}/triage", headers=h, json=body)).status_code
+
+    assert await put(ids["p"], cat(ids["food"])) == 409
+    assert await put(ids["a"], cat(ids["old"])) == 409
+    assert await put(ids["a"], cat(uuid.uuid4())) == 404
+    assert await put(uuid.uuid4(), cat(ids["food"])) == 404
+    bad_peer = {"outcome": {"kind": "transfer", "peer_id": str(ids["b"])}}
+    assert await put(ids["out"], bad_peer) == 409
+
+
+async def test_remember_creates_a_rule_and_reports_what_else_it_sorted(
+    app: FastAPI, household: Household, logged_in: httpx.AsyncClient
+) -> None:
+    ids = await _setup(app, household)
+    async with committed(app) as s:
+        cgd = (await s.execute(select(Account).where(Account.display_name == "CGD"))).scalar_one()
+        await add_tx(s, cgd, "-7.00", date(2026, 9, 20), counterparty="CORNER GROCER BRAGA")
+    h = await csrf(logged_in)
+    r = await logged_in.put(
+        f"{BASE}/{ids['a']}/triage",
+        headers=h,
+        json={
+            "outcome": {"kind": "category", "category_id": str(ids["food"])},
+            "remember": {
+                "pattern": "corner grocer",
+                "action": "categorise",
+                "category_ids": [str(ids["food"])],
+            },
+        },
+    )
+    assert r.json()["applied"] == 1
+    assert r.json()["rule"]["pattern"] == "corner grocer"
+    by_rule = (await logged_in.get(BASE, params={"view": "rule"})).json()
+    assert by_rule["items"][0]["rule"]["pattern"] == "corner grocer"
+
+
+async def test_manual_pairing_and_unpairing(
+    app: FastAPI, household: Household, logged_in: httpx.AsyncClient
+) -> None:
+    ids = await _setup(app, household)
+    h = await csrf(logged_in)
+    r = await logged_in.put(
+        f"{BASE}/{ids['out']}/triage",
+        headers=h,
+        json={"outcome": {"kind": "transfer", "peer_id": str(ids["into"])}},
+    )
+    assert r.status_code == 200
+    items = (await logged_in.get(BASE)).json()["items"]
+    out = next(i for i in items if i["id"] == str(ids["out"]))
+    assert out["transfer_peer"]["account_name"] == "Revolut"
+    cleared = (await logged_in.delete(f"{BASE}/{ids['into']}/triage", headers=h)).json()
+    assert {p["id"] for p in cleared["previous"]} == {str(ids["out"]), str(ids["into"])}
+
+
+async def test_bulk_sorting(
+    app: FastAPI, household: Household, logged_in: httpx.AsyncClient
+) -> None:
+    ids = await _setup(app, household)
+    h = await csrf(logged_in)
+    r = await logged_in.post(
+        f"{BASE}/triage",
+        headers=h,
+        json={"ids": [str(ids["a"]), str(ids["b"])], "outcome": {"kind": "excluded"}},
+    )
+    assert len(r.json()["previous"]) == 2
+    peer = {"ids": [str(ids["a"])], "outcome": {"kind": "transfer", "peer_id": str(ids["into"])}}
+    assert (await logged_in.post(f"{BASE}/triage", headers=h, json=peer)).status_code == 422
+
+
+async def test_restore_rejects_inconsistent_snapshots_and_survives_deleted_rules(
+    app: FastAPI, household: Household, logged_in: httpx.AsyncClient
+) -> None:
+    ids = await _setup(app, household)
+    h = await csrf(logged_in)
+    forged = {
+        "id": str(ids["a"]),
+        "classification": "categorised",
+        "category_id": None,
+        "triage_source": "manual",
+        "rule_id": None,
+        "suggested_rule_id": None,
+        "transfer_peer_id": None,
+    }
+    url = f"{BASE}/triage/restore"
+    assert (await logged_in.post(url, headers=h, json={"previous": [forged]})).status_code == 422
+    gone = dict(
+        forged, category_id=str(ids["food"]), triage_source="rule", rule_id=str(uuid.uuid4())
+    )
+    assert (await logged_in.post(url, headers=h, json={"previous": [gone]})).status_code == 204
+    item = next(i for i in (await logged_in.get(BASE)).json()["items"] if i["id"] == str(ids["a"]))
+    assert (item["triage_source"], item["rule"]) == ("manual", None)
+    unknown_cat = dict(forged, category_id=str(uuid.uuid4()))
+    assert (
+        await logged_in.post(url, headers=h, json={"previous": [unknown_cat]})
+    ).status_code == 404
+    pending = dict(forged, id=str(ids["p"]), classification="excluded")
+    assert (await logged_in.post(url, headers=h, json={"previous": [pending]})).status_code == 409

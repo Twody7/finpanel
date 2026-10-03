@@ -1,0 +1,212 @@
+"""Triage orchestration: turning requests into banking writes, rules and page responses."""
+
+from __future__ import annotations
+
+import base64
+import binascii
+import uuid
+from datetime import date
+from typing import Literal, cast
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from finpanel.core.errors import BadRequest, Conflict, NotFound
+from finpanel.modules.banking import transaction_service as tx
+from finpanel.modules.categories import service as categories
+from finpanel.modules.expenses import rules, transfers
+from finpanel.modules.expenses.normalise import display_description
+from finpanel.modules.expenses.rules import month_bounds
+from finpanel.modules.expenses.schemas import (
+    BulkTriageIn,
+    CountsOut,
+    Outcome,
+    OutcomeCategory,
+    OutcomeTransfer,
+    PeerOut,
+    RestoreIn,
+    RuleOut,
+    RuleRefOut,
+    TransactionOut,
+    TransactionPageOut,
+    TriageIn,
+    TriageOut,
+    TriageSnapshot,
+)
+
+Direction = Literal["older", "newer"]
+
+
+def encode_cursor(direction: Direction, pos: tx.Position) -> str:
+    raw = f"{direction}|{pos.effective_date.isoformat()}|{pos.id}".encode()
+    return base64.urlsafe_b64encode(raw).decode().rstrip("=")
+
+
+def decode_cursor(raw: str) -> tuple[Direction, tx.Position]:
+    try:
+        text = base64.urlsafe_b64decode(raw + "=" * (-len(raw) % 4)).decode()
+        direction, day, id_ = text.split("|")
+        if direction not in ("older", "newer"):
+            raise ValueError(direction)
+        return cast(Direction, direction), tx.Position(date.fromisoformat(day), uuid.UUID(id_))
+    except (ValueError, binascii.Error) as exc:  # UnicodeDecodeError is a ValueError
+        raise BadRequest("Invalid cursor") from exc
+
+
+def _peer(row: tx.TxRow | None) -> PeerOut | None:
+    if row is None:
+        return None
+    return PeerOut(
+        id=row.id,
+        account_name=row.account_name,
+        amount=row.amount,
+        currency=row.currency,
+        effective_date=row.effective_date,
+    )
+
+
+def _snapshot(s: tx.Snapshot) -> TriageSnapshot:
+    return TriageSnapshot.model_validate(s, from_attributes=True)
+
+
+async def transaction_page(
+    session: AsyncSession,
+    household_id: uuid.UUID,
+    *,
+    month: str | None,
+    view: tx.View,
+    category_id: uuid.UUID | None,
+    account_id: uuid.UUID | None,
+    rule_id: uuid.UUID | None,
+    q: str | None,
+    cursor: str | None,
+    limit: int,
+) -> TransactionPageOut:
+    date_from, date_to = month_bounds(month) if month else (None, None)
+    f = tx.TxFilter(household_id, date_from, date_to, view, category_id, account_id, rule_id, q)
+    older = newer = None
+    if cursor:
+        direction, pos = decode_cursor(cursor)
+        older, newer = (pos, None) if direction == "older" else (None, pos)
+    page = await tx.list_transactions(session, f, older_than=older, newer_than=newer, limit=limit)
+    rule_by_id = await rules.rule_map(session, household_id)
+    peer_ids = [r.transfer_peer_id for r in page.rows if r.transfer_peer_id]
+    peers = {r.id: r for r in await tx.rows_by_ids(session, household_id, peer_ids)}
+    possible = await transfers.possible_transfers(session, household_id, page.rows)
+    items = []
+    for r in page.rows:
+        rule = rule_by_id.get(r.rule_id) if r.rule_id else None
+        suggested = rule_by_id.get(r.suggested_rule_id) if r.suggested_rule_id else None
+        items.append(
+            TransactionOut(
+                id=r.id,
+                account_id=r.account_id,
+                account_name=r.account_name,
+                effective_date=r.effective_date,
+                booking_date=r.booking_date,
+                amount=r.amount,
+                currency=r.currency,
+                status=cast(Literal["booked", "pending"], r.status),
+                description=display_description(r.counterparty_name, r.remittance_information),
+                counterparty_name=r.counterparty_name,
+                remittance_information=r.remittance_information,
+                classification=cast(
+                    Literal["categorised", "transfer", "excluded"] | None, r.classification
+                ),
+                category_id=r.category_id,
+                triage_source=cast(
+                    Literal["manual", "rule", "transfer_match"] | None, r.triage_source
+                ),
+                rule=RuleRefOut(id=rule.id, pattern=rule.pattern) if rule else None,
+                shortlist=suggested.category_ids if suggested and r.classification is None else [],
+                transfer_peer=_peer(peers.get(r.transfer_peer_id)) if r.transfer_peer_id else None,
+                possible_transfer=_peer(possible.get(r.id)),
+            )
+        )
+    return TransactionPageOut(
+        items=items,
+        total=page.total,
+        start_index=page.start_index,
+        next_cursor=encode_cursor("older", page.rows[-1].position) if page.has_older else None,
+        prev_cursor=encode_cursor("newer", page.rows[0].position) if page.has_newer else None,
+    )
+
+
+async def counts(session: AsyncSession, household_id: uuid.UUID, month: str | None) -> CountsOut:
+    date_from, date_to = month_bounds(month) if month else (None, None)
+    c = await tx.count_views(session, household_id, date_from, date_to)
+    latest = await tx.latest_unsorted_date(session, household_id)
+    return CountsOut(**c, latest_unsorted_month=latest.strftime("%Y-%m") if latest else None)
+
+
+async def _usable_category(session: AsyncSession, category_id: uuid.UUID) -> None:
+    for c in await categories.list_categories(session, include_archived=True):
+        if c.id == category_id:
+            if c.archived_at is not None:
+                raise Conflict(f"'{c.name}' is archived; restore it to use it")
+            return
+    raise NotFound("Category not found")
+
+
+async def _write(
+    session: AsyncSession, household_id: uuid.UUID, ids: list[uuid.UUID], outcome: Outcome
+) -> list[tx.Snapshot]:
+    if isinstance(outcome, OutcomeCategory):
+        await _usable_category(session, outcome.category_id)
+        return await tx.set_outcome(
+            session,
+            household_id,
+            ids,
+            classification="categorised",
+            category_id=outcome.category_id,
+        )
+    if isinstance(outcome, OutcomeTransfer):
+        if outcome.peer_id is not None:
+            await transfers.check_pair(session, household_id, ids[0], outcome.peer_id)
+            return await tx.pair_transfer(
+                session, household_id, ids[0], outcome.peer_id, source="manual"
+            )
+        return await tx.set_outcome(session, household_id, ids, classification="transfer")
+    return await tx.set_outcome(session, household_id, ids, classification="excluded")
+
+
+async def triage_one(
+    session: AsyncSession,
+    household_id: uuid.UUID,
+    actor_id: uuid.UUID,
+    transaction_id: uuid.UUID,
+    body: TriageIn,
+) -> TriageOut:
+    snaps = await _write(session, household_id, [transaction_id], body.outcome)
+    rule: RuleOut | None = None
+    applied = 0
+    if body.remember is not None:
+        rule, applied_ids = await rules.create_rule(session, household_id, actor_id, body.remember)
+        applied = len(applied_ids)
+    return TriageOut(previous=[_snapshot(s) for s in snaps], rule=rule, applied=applied)
+
+
+async def triage_bulk(
+    session: AsyncSession, household_id: uuid.UUID, body: BulkTriageIn
+) -> TriageOut:
+    snaps = await _write(session, household_id, list(body.ids), body.outcome)
+    return TriageOut(previous=[_snapshot(s) for s in snaps], rule=None, applied=0)
+
+
+async def clear(
+    session: AsyncSession, household_id: uuid.UUID, transaction_id: uuid.UUID
+) -> TriageOut:
+    snaps = await tx.clear_outcome(session, household_id, [transaction_id])
+    return TriageOut(previous=[_snapshot(s) for s in snaps], rule=None, applied=0)
+
+
+async def restore(session: AsyncSession, household_id: uuid.UUID, body: RestoreIn) -> None:
+    known = {c.id for c in await categories.list_categories(session, include_archived=True)}
+    if any(s.category_id is not None and s.category_id not in known for s in body.previous):
+        raise NotFound("Category not found")
+    valid_rules = set(await rules.rule_map(session, household_id))
+    await tx.restore(
+        session,
+        household_id,
+        [tx.Snapshot(**s.model_dump()) for s in body.previous],
+        valid_rule_ids=valid_rules,
+    )
