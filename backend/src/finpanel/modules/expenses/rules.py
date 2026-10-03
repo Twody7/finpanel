@@ -153,23 +153,24 @@ async def apply_rules(
     *,
     ids: Sequence[uuid.UUID] | None = None,
     rule_id: uuid.UUID | None = None,
-) -> int:
+) -> list[uuid.UUID]:
     """Decide every candidate row again and write only what changed.
 
-    Returns how many rows are now sorted by a rule that were not before, which is the
-    "applied to N other entries" figure the Remember dialog reports.
+    Returns the rows now sorted by a rule that were not before: their count is the "applied
+    to N other entries" figure the Remember dialog reports, and the ids let the list show
+    them sorted in place.
     """
     specs = await load_specs(session, household_id)
     rows = await tx.rule_candidates(session, household_id, ids=ids, include_rule_id=rule_id)
     changes: list[tx.RuleState] = []
-    newly_sorted = 0
+    newly_sorted: list[uuid.UUID] = []
     for row in rows:
         want = _desired(row, specs)
         if want == _current(row):
             continue
         changes.append(want)
         if want.classification is not None and row.classification is None:
-            newly_sorted += 1
+            newly_sorted.append(row.id)
     await tx.write_rule_states(session, household_id, changes)
     return newly_sorted
 
@@ -231,7 +232,7 @@ async def _saved(session: AsyncSession, household_id: uuid.UUID, rule_id: uuid.U
 
 async def create_rule(
     session: AsyncSession, household_id: uuid.UUID, actor_id: uuid.UUID, body: RuleIn
-) -> tuple[RuleOut, int]:
+) -> tuple[RuleOut, list[uuid.UUID]]:
     pattern = _pattern(body.pattern)
     await _check_categories(session, body.category_ids)
     rule = CategorisationRule(
@@ -244,14 +245,14 @@ async def create_rule(
     async with _unique_guard(session):
         session.add(rule)
     await _replace_options(session, rule.id, body.category_ids)
-    applied = await apply_rules(session, household_id, rule_id=rule.id) if body.apply else 0
+    applied = await apply_rules(session, household_id, rule_id=rule.id) if body.apply else []
     await audit(
         session,
         "rule.created",
         actor_user_id=actor_id,
         target_type="categorisation_rule",
         target_id=str(rule.id),
-        metadata={"applied": applied},
+        metadata={"applied": len(applied)},
     )
     await session.flush()
     return await _saved(session, household_id, rule.id), applied
@@ -263,7 +264,7 @@ async def update_rule(
     actor_id: uuid.UUID,
     rule_id: uuid.UUID,
     body: RulePatch,
-) -> tuple[RuleOut, int]:
+) -> tuple[RuleOut, list[uuid.UUID]]:
     rule = await _get(session, household_id, rule_id)
     action = body.action or rule.action
     current = (await _options(session, [rule.id]))[rule.id]
@@ -284,14 +285,14 @@ async def update_rule(
         if body.enabled is not None:
             rule.enabled = body.enabled
     await _replace_options(session, rule.id, category_ids)
-    applied = await apply_rules(session, household_id, rule_id=rule.id) if body.apply else 0
+    applied = await apply_rules(session, household_id, rule_id=rule.id) if body.apply else []
     await audit(
         session,
         "rule.updated",
         actor_user_id=actor_id,
         target_type="categorisation_rule",
         target_id=str(rule.id),
-        metadata={"applied": applied},
+        metadata={"applied": len(applied)},
     )
     await session.flush()
     return await _saved(session, household_id, rule.id), applied

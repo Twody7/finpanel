@@ -487,3 +487,74 @@ describe("opening the Remember dialog", () => {
     ).toHaveValue("corner grocer");
   });
 });
+
+test("rows a new rule sorts stay in place, shown sorted by it, without refetching the list", async () => {
+  const twin = txn({
+    id: "t5",
+    description: "Corner Grocer Braga",
+    counterparty_name: "Corner Grocer Braga",
+  });
+  let gets = 0;
+  server.use(
+    http.get("/api/v1/transactions", () => {
+      gets += 1;
+      // A refetch would drop every sorted row out of the To sort list.
+      return HttpResponse.json(
+        page(gets === 1 ? [...rows, twin] : [rows[1]!], { total: 5 }),
+      );
+    }),
+    http.put("/api/v1/transactions/t1/triage", () =>
+      HttpResponse.json({ previous: [], rule: null, applied: 0 }),
+    ),
+    http.post("/api/v1/rules/preview", () =>
+      HttpResponse.json({
+        pattern: "corner grocer",
+        matches: 2,
+        unsorted_in_month: 1,
+        samples: [],
+        already_sorted: 0,
+        already_sorted_samples: [],
+        overlaps: [],
+      }),
+    ),
+    http.post("/api/v1/rules", () =>
+      HttpResponse.json(
+        {
+          rule: {
+            id: "r7",
+            pattern: "corner grocer",
+            action: "categorise",
+            category_ids: ["c-food"],
+            is_recurring: false,
+            enabled: true,
+            paused: false,
+            matched_this_year: 2,
+            last_match: "2026-09-27",
+            created_at: "2026-09-30T00:00:00Z",
+          },
+          applied: 1,
+          applied_ids: ["t5"],
+        },
+        { status: 201 },
+      ),
+    ),
+  );
+  const { user } = renderExpenses("/expenses?month=2026-09&view=triage");
+  (
+    await screen.findByRole("combobox", { name: /Category for Corner Grocer,/ })
+  ).focus();
+  await user.keyboard("fo{Shift>}{Enter}{/Shift}");
+  await user.click(await screen.findByRole("button", { name: "Save rule" }));
+  await screen.findByText(/Rule saved · applied to 1 other entry/);
+  await new Promise((r) => setTimeout(r, 80));
+  expect(gets).toBe(1);
+  const grid = screen.getByRole("grid", { name: "Transactions" });
+  const twinRow = within(grid)
+    .getByRole("combobox", { name: /Category for Corner Grocer Braga/ })
+    .closest("tr")!;
+  expect(within(twinRow).getByText(/Food/)).toBeInTheDocument();
+  expect(within(twinRow).getByText("by rule")).toBeInTheDocument();
+  expect(
+    within(grid).getByRole("combobox", { name: /Category for Corner Grocer,/ }),
+  ).toBeInTheDocument();
+});

@@ -1,15 +1,41 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api, unwrap } from "@/shared/api/client";
-import type { RuleIn, RulePatch } from "../api";
+import type { RuleIn, RulePatch, RuleSaved, TxnPage } from "../api";
+import { applyRule } from "../transactions/useTriageActions";
+
+const TXNS = ["expenses", "txns"] as const;
 
 export function useRuleMutations() {
   const qc = useQueryClient();
   const refresh = () => void qc.invalidateQueries({ queryKey: ["expenses"] });
+  // Sorted rows stay where they are until the person moves on, as after a single assign: the
+  // rows this save sorted are shown sorted in place instead of the list being refetched.
+  const settle = async (saved: RuleSaved) => {
+    await qc.cancelQueries({ queryKey: TXNS });
+    const ids = new Set(saved.applied_ids);
+    if (ids.size)
+      qc.setQueriesData<TxnPage>({ queryKey: TXNS }, (old) =>
+        old
+          ? {
+              ...old,
+              items: old.items.map((r) =>
+                ids.has(r.id) ? applyRule(r, saved.rule) : r,
+              ),
+            }
+          : old,
+      );
+    // Lists open later fetch afresh; the one on screen keeps its rows.
+    void qc.invalidateQueries({ queryKey: TXNS, refetchType: "none" });
+    void qc.invalidateQueries({
+      queryKey: ["expenses"],
+      predicate: (q) => q.queryKey[1] !== "txns",
+    });
+  };
   return {
     create: useMutation({
       mutationFn: async (body: RuleIn) =>
         unwrap(await api.POST("/rules", { body })),
-      onSuccess: refresh,
+      onSuccess: settle,
     }),
     update: useMutation({
       mutationFn: async ({ id, patch }: { id: string; patch: RulePatch }) =>
@@ -19,7 +45,7 @@ export function useRuleMutations() {
             body: patch,
           }),
         ),
-      onSuccess: refresh,
+      onSuccess: settle,
     }),
     remove: useMutation({
       mutationFn: async (id: string) => {

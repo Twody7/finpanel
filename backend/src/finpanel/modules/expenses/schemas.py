@@ -61,6 +61,8 @@ class RuleOut(BaseModel):
 class RuleSavedOut(BaseModel):
     rule: RuleOut
     applied: int
+    # The rows this save newly sorted, so the list can show them sorted where they stand.
+    applied_ids: list[uuid.UUID]
 
 
 class RulePreviewIn(BaseModel):

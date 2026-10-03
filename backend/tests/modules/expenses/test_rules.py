@@ -32,7 +32,7 @@ async def test_a_single_category_rule_sorts_unsorted_rows(
         db, household.id, household.id, _cat("Corner  Doce", food)
     )
     assert out.pattern == "corner grocer"
-    assert applied == 1
+    assert applied == [hit.id]
     assert (hit.classification, hit.category_id, hit.triage_source, hit.rule_id) == (
         "categorised",
         food,
@@ -50,7 +50,7 @@ async def test_a_shortlist_rule_only_suggests(household: Household, db: AsyncSes
     out, applied = await rules.create_rule(
         db, household.id, household.id, _cat("farmacia silva", health, child)
     )
-    assert applied == 0
+    assert applied == []
     assert (row.classification, row.suggested_rule_id) == (None, out.id)
 
 
@@ -90,7 +90,7 @@ async def test_apply_false_saves_without_touching_rows(
     _, applied = await rules.create_rule(
         db, household.id, household.id, _cat("corner grocer", food, apply=False)
     )
-    assert applied == 0 and row.classification is None
+    assert applied == [] and row.classification is None
 
 
 async def test_rows_with_no_meaningful_text_never_match(
@@ -209,7 +209,7 @@ async def test_changing_the_action_redecides_sorted_rows(
         db, household.id, household.id, out.id, RulePatch(action="exclude")
     )
     assert (row.classification, row.category_id, row.rule_id) == ("excluded", None, out.id)
-    assert applied == 0  # already sorted by this rule, not newly sorted
+    assert applied == []  # already sorted by this rule, not newly sorted
     back, _ = await rules.update_rule(
         db, household.id, household.id, out.id, RulePatch(action="categorise", category_ids=[food])
     )
@@ -238,7 +238,7 @@ async def test_editing_options_moves_rows_between_sorted_and_suggested(
     _, applied = await rules.update_rule(
         db, household.id, household.id, out.id, RulePatch(category_ids=[child])
     )
-    assert applied == 1
+    assert len(applied) == 1
     assert (row.classification, row.category_id, row.suggested_rule_id) == (
         "categorised",
         child,
@@ -269,13 +269,13 @@ async def test_a_disabled_rule_never_matches(household: Household, db: AsyncSess
         household.id,
         RuleIn(pattern="corner grocer", action="exclude", enabled=False),
     )
-    assert applied == 0 and row.classification is None
+    assert applied == [] and row.classification is None
     await rules.apply_rules(db, household.id, ids=[row.id])
     assert row.classification is None
     _, applied = await rules.update_rule(
         db, household.id, household.id, out.id, RulePatch(enabled=True)
     )
-    assert applied == 1
+    assert len(applied) == 1
     assert row.classification == "excluded"
 
 

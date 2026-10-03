@@ -8,7 +8,7 @@ import { useTranslation } from "react-i18next";
 import { api, unwrap } from "@/shared/api/client";
 import { errorMessage } from "@/shared/api/errorMessage";
 import { useToast } from "@/shared/ui/Toast";
-import type { Outcome, Snapshot, TriageOut, Txn, TxnPage } from "../api";
+import type { Outcome, Rule, Snapshot, TriageOut, Txn, TxnPage } from "../api";
 import { pop, push, type UndoEntry } from "./undoStack";
 
 /** What a row looks like once the outcome lands, so the table can show it before the server answers. */
@@ -41,6 +41,21 @@ export function applyOutcome(row: Txn, outcome: Outcome | null): Txn {
     };
   }
   return { ...base, classification: "excluded", triage_source: "manual" };
+}
+
+/** What a row looks like once a single-outcome rule has sorted it. */
+export function applyRule(row: Txn, rule: Rule): Txn {
+  const outcome: Outcome =
+    rule.action === "categorise"
+      ? { kind: "category", category_id: rule.category_ids[0] ?? "" }
+      : rule.action === "transfer"
+        ? { kind: "transfer" }
+        : { kind: "excluded" };
+  return {
+    ...applyOutcome(row, outcome),
+    triage_source: "rule",
+    rule: { id: rule.id, pattern: rule.pattern },
+  };
 }
 
 export function applySnapshot(row: Txn, s: Snapshot): Txn {

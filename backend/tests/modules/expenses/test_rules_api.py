@@ -17,7 +17,8 @@ async def test_rule_lifecycle_over_http(
     async with committed(app) as s:
         a = await bank_account(household, s)
         food = await category(s, household, "Food")
-        await add_tx(s, a, "-1.00", date(2026, 9, 1), counterparty="Corner Grocer")
+        hit = await add_tx(s, a, "-1.00", date(2026, 9, 1), counterparty="Corner Grocer")
+        hit_id = str(hit.id)
     h = await csrf(logged_in)
     preview = await logged_in.post(
         "/api/v1/rules/preview", headers=h, json={"pattern": "Corner Grocer", "month": "2026-09"}
@@ -35,12 +36,15 @@ async def test_rule_lifecycle_over_http(
     )
     assert created.status_code == 201
     assert created.json()["applied"] == 1
+    # The ids let the list show the newly sorted rows in place instead of refetching.
+    assert created.json()["applied_ids"] == [hit_id]
     rule = created.json()["rule"]
     assert (rule["pattern"], rule["is_recurring"]) == ("corner grocer", True)
     patched = await logged_in.patch(
         f"/api/v1/rules/{rule['id']}", headers=h, json={"enabled": False}
     )
     assert patched.json()["rule"]["enabled"] is False
+    assert (patched.json()["applied"], patched.json()["applied_ids"]) == (0, [])
     listed = (await logged_in.get("/api/v1/rules")).json()
     assert [r["id"] for r in listed] == [rule["id"]]
     assert (await logged_in.delete(f"/api/v1/rules/{rule['id']}", headers=h)).status_code == 204

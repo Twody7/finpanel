@@ -40,7 +40,7 @@ async def create(
 ) -> RuleSavedOut:
     rule, applied = await rules.create_rule(db, user.household_id, user.id, body)
     await db.commit()
-    return RuleSavedOut(rule=rule, applied=applied)
+    return RuleSavedOut(rule=rule, applied=len(applied), applied_ids=applied)
 
 
 @router.post("/preview", response_model=RulePreviewOut, dependencies=[Depends(require_csrf)])
@@ -59,7 +59,7 @@ async def patch(
 ) -> RuleSavedOut:
     rule, applied = await rules.update_rule(db, user.household_id, user.id, rule_id, body)
     await db.commit()
-    return RuleSavedOut(rule=rule, applied=applied)
+    return RuleSavedOut(rule=rule, applied=len(applied), applied_ids=applied)
 
 
 @router.delete(

@@ -1853,6 +1853,8 @@ export interface components {
       rule: components["schemas"]["RuleOut"];
       /** Applied */
       applied: number;
+      /** Applied Ids */
+      applied_ids: string[];
     };
     /** SessionInfo */
     SessionInfo: {
