@@ -607,6 +607,13 @@
       "next": "Next month",
       "label": "Month"
     },
+    "mobile": {
+      "filters": "Filters ({{count}})",
+      "select": "Select",
+      "done": "Done",
+      "search": "Search categories",
+      "remember": "Remember for similar entries"
+    },
     "picker": {
       "choose": "Choose…",
       "label": "Category for {{description}}, {{amount}}, {{date}}",

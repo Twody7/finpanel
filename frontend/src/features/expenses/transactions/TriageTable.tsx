@@ -10,10 +10,10 @@ import { errorMessage } from "@/shared/api/errorMessage";
 import { useToast } from "@/shared/ui/Toast";
 import { useCategories } from "@/features/categories/useCategories";
 import { useLocale } from "@/features/household/useLocale";
-import { formatMoney } from "@/shared/format";
 import { Button } from "@/shared/ui/Button";
 import { Input } from "@/shared/ui/Input";
 import { Select } from "@/shared/ui/Select";
+import { useMediaQuery } from "@/shared/useMediaQuery";
 import { BulkBar } from "./BulkBar";
 import { RememberDialog, type RememberMode } from "../RememberDialog";
 import { ShortcutsDialog } from "./ShortcutsDialog";
@@ -29,12 +29,13 @@ import {
 import type { ExpensesView } from "../search";
 import { initialGrid, reduce, type Command, type GridState } from "./gridKeys";
 import {
-  buildOptions,
   filterOptions,
+  optionsForRow,
   outcomeOf,
   shortcutOption,
   type PickerOption,
 } from "./pickerOptions";
+import { MobileList } from "./MobileList";
 import { TriageRow } from "./TriageRow";
 import { useTriageActions } from "./useTriageActions";
 
@@ -69,6 +70,9 @@ export function TriageTable({
   const { t } = useTranslation();
   const toast = useToast();
   const locale = useLocale();
+  const wide = useMediaQuery("(min-width: 768px)");
+  const [selectMode, setSelectMode] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const categoryData = useCategories(true).data;
   const categories = useMemo(() => categoryData ?? [], [categoryData]);
   const [categoryId, setCategoryId] = useState<string>();
@@ -143,27 +147,7 @@ export function TriageTable({
   const active: Txn | undefined = rows[grid.row];
   const options = useMemo(() => {
     if (!active) return [];
-    const peer = active.possible_transfer;
-    return buildOptions({
-      categories,
-      amount: active.amount,
-      shortlist: active.shortlist,
-      possibleTransfer: peer
-        ? {
-            id: peer.id,
-            label: t("expenses.picker.possibleTransfer", {
-              account: peer.account_name,
-              amount: formatMoney(peer.amount, peer.currency, locale, {
-                signDisplay: "exceptZero",
-              }),
-            }),
-          }
-        : null,
-      labels: {
-        transfer: t("expenses.picker.transfer"),
-        exclude: t("expenses.picker.exclude"),
-      },
-    });
+    return optionsForRow({ row: active, categories, locale, t });
   }, [active, categories, locale, t]);
   const filtered = useMemo(
     () => filterOptions(options, grid.query),
@@ -225,10 +209,15 @@ export function TriageTable({
     }
   }
 
-  async function pick(option: PickerOption, andRemember = false) {
-    if (!active) return;
-    const picked = selectedBooked();
-    const targets = picked.length ? picked : [active];
+  /** `target` is a row the phone list chose; on the table the active row is the target. */
+  async function pick(
+    option: PickerOption,
+    andRemember = false,
+    target = active,
+  ) {
+    if (!target) return;
+    const picked = target === active ? selectedBooked() : [];
+    const targets = picked.length ? picked : [target];
     const from = grid.row;
     setGrid((g) => ({
       ...g,
@@ -237,7 +226,7 @@ export function TriageTable({
       option: 0,
       selected: new Set(),
       anchor: null,
-      row: nextUnsorted(from),
+      row: target === active ? nextUnsorted(from) : g.row,
     }));
     const outcome = outcomeOf(option);
     const only = targets.length === 1 ? targets[0] : undefined;
@@ -322,77 +311,203 @@ export function TriageTable({
   const data = list.data;
   const viewCount = (v: ExpensesView) => countsQuery.data?.[v] ?? 0;
   const anyOption = { value: "", label: t("expenses.table.filters.any") };
+  const bulkBar = (
+    <BulkBar
+      count={grid.selected.size}
+      categories={categories}
+      onAssign={(o) => void assignSelected(o)}
+      onClear={() =>
+        setGrid((g) => ({ ...g, selected: new Set(), anchor: null }))
+      }
+    />
+  );
+  const fieldWidth = wide ? "w-full max-w-xs" : "w-full";
+  const categoryFilter = (
+    <div className={fieldWidth}>
+      <Select
+        label={t("expenses.table.filters.category")}
+        value={categoryId ?? ""}
+        onChange={(e) => setCategoryId(e.target.value || undefined)}
+        options={[
+          anyOption,
+          ...categories.map((c) => ({
+            value: c.id,
+            label: `${c.emoji} ${c.name}`,
+          })),
+        ]}
+        className="w-full"
+      />
+    </div>
+  );
+  const accountFilter = accounts.length > 1 && (
+    <div className={fieldWidth}>
+      <Select
+        label={t("expenses.table.filters.account")}
+        value={accountId ?? ""}
+        onChange={(e) => setAccountId(e.target.value || undefined)}
+        options={[
+          anyOption,
+          ...accounts.map((a) => ({ value: a.id, label: a.display_name })),
+        ]}
+        className="w-full"
+      />
+    </div>
+  );
+  const searchFilter = (
+    <div className={wide ? "w-full max-w-sm" : "w-full"}>
+      <Input
+        label={t("expenses.table.filters.search")}
+        type="search"
+        value={search}
+        onChange={(e) => setSearch(e.target.value)}
+      />
+    </div>
+  );
+  const presets = (
+    <div
+      className={
+        wide ? "flex gap-1" : "-mx-4 flex gap-2 overflow-x-auto px-4 pb-1"
+      }
+      role="group"
+      aria-label={t("expenses.table.views")}
+    >
+      {VIEWS.map((v) => (
+        <button
+          key={v}
+          type="button"
+          aria-pressed={v === view}
+          onClick={() => onViewChange(v)}
+          className={`shrink-0 rounded-full px-3 text-sm ${wide ? "py-1" : "min-h-11"} ${v === view ? "bg-accent text-on-accent" : "bg-surface text-text ring-1 ring-inset ring-text-muted/20"}`}
+        >
+          {t(`expenses.views.${v}`)}{" "}
+          <span className="tabular-nums">{viewCount(v)}</span>
+        </button>
+      ))}
+    </div>
+  );
+  const footer = (
+    <div className="mt-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-text-muted">
+        {wide && <span>{t("expenses.table.hint")}</span>}
+        {data && data.total > 0 && (
+          <div className="flex items-center gap-2">
+            <span className="tabular-nums">
+              {t("expenses.table.range", {
+                from: data.start_index + 1,
+                to: data.start_index + data.items.length,
+                total: data.total,
+              })}
+            </span>
+            <Button
+              variant="secondary"
+              className={wide ? "" : "min-h-11"}
+              disabled={!data.prev_cursor}
+              onClick={() => goPage(data.prev_cursor ?? undefined)}
+            >
+              {t("expenses.table.previous")}
+            </Button>
+            <Button
+              variant="secondary"
+              className={wide ? "" : "min-h-11"}
+              disabled={!data.next_cursor}
+              onClick={() => goPage(data.next_cursor ?? undefined)}
+            >
+              {t("expenses.table.next")}
+            </Button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+  const dialogs = (
+    <>
+      <div role="status" aria-live="polite" className="sr-only">
+        {announcement}
+      </div>
+      {remember && (
+        <RememberDialog
+          key={remember.n}
+          open
+          onClose={() => setRemember(null)}
+          month={month}
+          mode={remember.mode}
+        />
+      )}
+    </>
+  );
+
+  if (!wide) {
+    const filterCount = [categoryId, accountId, q].filter(Boolean).length;
+    const leaveSelect = () => {
+      setSelectMode(false);
+      setGrid((g) => ({ ...g, selected: new Set(), anchor: null }));
+    };
+    return (
+      <div className="rounded-lg bg-surface-muted p-4 xl:col-span-2">
+        {presets}
+        <div className="mt-2 flex items-center justify-between gap-2">
+          <Button
+            variant="secondary"
+            className="min-h-11"
+            aria-expanded={filtersOpen}
+            onClick={() => setFiltersOpen((o) => !o)}
+          >
+            {t("expenses.mobile.filters", { count: filterCount })}
+          </Button>
+          <Button
+            variant={selectMode ? "primary" : "secondary"}
+            className="min-h-11"
+            aria-pressed={selectMode}
+            onClick={() => (selectMode ? leaveSelect() : setSelectMode(true))}
+          >
+            {selectMode
+              ? t("expenses.mobile.done")
+              : t("expenses.mobile.select")}
+          </Button>
+        </div>
+        {filtersOpen && (
+          <div className="mt-3 flex flex-col gap-3">
+            {categoryFilter}
+            {accountFilter}
+            {searchFilter}
+          </div>
+        )}
+        {selectMode && grid.selected.size > 0 && (
+          <div className="mt-3">{bulkBar}</div>
+        )}
+        <MobileList
+          rows={rows}
+          categories={categories}
+          showAccount={accounts.length > 1}
+          onPick={(row, o) => void pick(o, false, row)}
+          onRemember={(row, o) => void pick(o, true, row)}
+          selectMode={selectMode}
+          selected={grid.selected}
+          onToggleSelect={(row) =>
+            setGrid((g) => {
+              const selected = new Set(g.selected);
+              if (selected.has(row.id)) selected.delete(row.id);
+              else selected.add(row.id);
+              return { ...g, selected };
+            })
+          }
+        />
+        {dialogs}
+        {footer}
+      </div>
+    );
+  }
+
   return (
     <div className="rounded-lg bg-surface-muted p-4 xl:col-span-2">
       {grid.selected.size > 0 ? (
-        <BulkBar
-          count={grid.selected.size}
-          categories={categories}
-          onAssign={(o) => void assignSelected(o)}
-          onClear={() =>
-            setGrid((g) => ({ ...g, selected: new Set(), anchor: null }))
-          }
-        />
+        bulkBar
       ) : (
         <div className="flex flex-wrap items-end gap-3">
-          <div
-            className="flex gap-1"
-            role="group"
-            aria-label={t("expenses.table.views")}
-          >
-            {VIEWS.map((v) => (
-              <button
-                key={v}
-                type="button"
-                aria-pressed={v === view}
-                onClick={() => onViewChange(v)}
-                className={`rounded-full px-3 py-1 text-sm ${v === view ? "bg-accent text-on-accent" : "bg-surface text-text ring-1 ring-inset ring-text-muted/20"}`}
-              >
-                {t(`expenses.views.${v}`)}{" "}
-                <span className="tabular-nums">{viewCount(v)}</span>
-              </button>
-            ))}
-          </div>
-          <div className="w-full max-w-xs">
-            <Select
-              label={t("expenses.table.filters.category")}
-              value={categoryId ?? ""}
-              onChange={(e) => setCategoryId(e.target.value || undefined)}
-              options={[
-                anyOption,
-                ...categories.map((c) => ({
-                  value: c.id,
-                  label: `${c.emoji} ${c.name}`,
-                })),
-              ]}
-              className="w-full"
-            />
-          </div>
-          {accounts.length > 1 && (
-            <div className="w-full max-w-xs">
-              <Select
-                label={t("expenses.table.filters.account")}
-                value={accountId ?? ""}
-                onChange={(e) => setAccountId(e.target.value || undefined)}
-                options={[
-                  anyOption,
-                  ...accounts.map((a) => ({
-                    value: a.id,
-                    label: a.display_name,
-                  })),
-                ]}
-                className="w-full"
-              />
-            </div>
-          )}
-          <div className="w-full max-w-sm">
-            <Input
-              label={t("expenses.table.filters.search")}
-              type="search"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
-          </div>
+          {presets}
+          {categoryFilter}
+          {accountFilter}
+          {searchFilter}
         </div>
       )}
       <table
@@ -476,49 +591,9 @@ export function TriageTable({
           ))}
         </tbody>
       </table>
-      <div role="status" aria-live="polite" className="sr-only">
-        {announcement}
-      </div>
-      {remember && (
-        <RememberDialog
-          key={remember.n}
-          open
-          onClose={() => setRemember(null)}
-          month={month}
-          mode={remember.mode}
-        />
-      )}
+      {dialogs}
       <ShortcutsDialog open={helpOpen} onClose={() => setHelpOpen(false)} />
-      <div className="mt-3">
-        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-text-muted">
-          <span>{t("expenses.table.hint")}</span>
-          {data && data.total > 0 && (
-            <div className="flex items-center gap-2">
-              <span className="tabular-nums">
-                {t("expenses.table.range", {
-                  from: data.start_index + 1,
-                  to: data.start_index + data.items.length,
-                  total: data.total,
-                })}
-              </span>
-              <Button
-                variant="secondary"
-                disabled={!data.prev_cursor}
-                onClick={() => goPage(data.prev_cursor ?? undefined)}
-              >
-                {t("expenses.table.previous")}
-              </Button>
-              <Button
-                variant="secondary"
-                disabled={!data.next_cursor}
-                onClick={() => goPage(data.next_cursor ?? undefined)}
-              >
-                {t("expenses.table.next")}
-              </Button>
-            </div>
-          )}
-        </div>
-      </div>
+      {footer}
     </div>
   );
 }

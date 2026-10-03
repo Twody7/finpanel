@@ -1,6 +1,8 @@
 import type { Category } from "@/features/categories/useCategories";
 import { sign } from "@/shared/decimal";
-import type { Outcome } from "../api";
+import type { TFunction } from "i18next";
+import { formatMoney } from "@/shared/format";
+import type { Outcome, Txn } from "../api";
 
 export type PickerOption =
   | { kind: "possible_transfer"; key: string; peerId: string; label: string }
@@ -105,4 +107,36 @@ export function outcomeOf(o: PickerOption): Outcome {
     case "excluded":
       return { kind: "excluded" };
   }
+}
+
+type RowOptionsInput = {
+  row: Txn;
+  categories: Category[];
+  locale: string;
+  t: TFunction;
+};
+
+/** The options for one row, with the possible-transfer peer labelled in the household's format. */
+export function optionsForRow({ row, categories, locale, t }: RowOptionsInput) {
+  const peer = row.possible_transfer;
+  return buildOptions({
+    categories,
+    amount: row.amount,
+    shortlist: row.shortlist,
+    possibleTransfer: peer
+      ? {
+          id: peer.id,
+          label: t("expenses.picker.possibleTransfer", {
+            account: peer.account_name,
+            amount: formatMoney(peer.amount, peer.currency, locale, {
+              signDisplay: "exceptZero",
+            }),
+          }),
+        }
+      : null,
+    labels: {
+      transfer: t("expenses.picker.transfer"),
+      exclude: t("expenses.picker.exclude"),
+    },
+  });
 }
