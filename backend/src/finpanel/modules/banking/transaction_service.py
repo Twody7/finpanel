@@ -345,31 +345,61 @@ def _clear(t: BankTransaction) -> None:
     t.triaged_at = None
 
 
-async def _load(
+async def _lock(
     session: AsyncSession, household_id: uuid.UUID, ids: Sequence[uuid.UUID]
-) -> list[BankTransaction]:
+) -> tuple[list[BankTransaction], dict[uuid.UUID, BankTransaction]]:
+    """Lock the rows in `ids` and the far side of any pair they belong to.
+
+    Both are taken in one statement ordered by id, so two writes on opposite sides of a pair
+    queue behind each other instead of deadlocking. `populate_existing` overwrites any ORM
+    object the session already holds with the locked row; without it a stale in-memory copy
+    would be returned and every check made "under the lock" would read the old state.
+
+    Returns the batch in request order (de-duplicated) and every locked row by id. If a pair
+    changed between the unlocked peer read and the lock, the set is widened and locked again.
+    """
     unique = list(dict.fromkeys(ids))
-    rows = list(
+    wanted = set(unique) | set(
         (
             await session.execute(
-                select(T)
-                .where(T.household_id == household_id, T.id.in_(unique))
-                .order_by(T.id)
-                .with_for_update()
+                select(T.transfer_peer_id).where(
+                    T.household_id == household_id,
+                    T.id.in_(unique),
+                    T.transfer_peer_id.is_not(None),
+                )
             )
         ).scalars()
     )
-    if len(rows) != len(unique):
-        raise NotFound("Transaction not found")
-    order = {id_: n for n, id_ in enumerate(unique)}
-    rows.sort(key=lambda r: order[r.id])
-    return rows
+    while True:
+        locked = {
+            t.id: t
+            for t in (
+                await session.execute(
+                    select(T)
+                    .where(T.household_id == household_id, T.id.in_(wanted))
+                    .order_by(T.id)
+                    .with_for_update()
+                    .execution_options(populate_existing=True)
+                )
+            ).scalars()
+        }
+        if any(i not in locked for i in unique):
+            raise NotFound("Transaction not found")
+        peers = {p for i in unique if (p := locked[i].transfer_peer_id) is not None}
+        if peers <= wanted:
+            return [locked[i] for i in unique], locked
+        wanted |= peers
 
 
-async def _release_peers(
-    session: AsyncSession,
-    household_id: uuid.UUID,
+async def _load(
+    session: AsyncSession, household_id: uuid.UUID, ids: Sequence[uuid.UUID]
+) -> list[BankTransaction]:
+    return (await _lock(session, household_id, ids))[0]
+
+
+def _release_peers(
     rows: Sequence[BankTransaction],
+    locked: dict[uuid.UUID, BankTransaction],
     snaps: list[Snapshot],
 ) -> None:
     """Unsort the far side of any pair being changed, recording its prior state for undo."""
@@ -378,11 +408,7 @@ async def _release_peers(
         peer_id = t.transfer_peer_id
         if peer_id is None or peer_id in in_batch:
             continue
-        peer = (
-            await session.execute(
-                select(T).where(T.household_id == household_id, T.id == peer_id).with_for_update()
-            )
-        ).scalar_one_or_none()
+        peer = locked.get(peer_id)
         if peer is not None and peer.transfer_peer_id == t.id:
             snaps.append(_snap(peer))
             _clear(peer)
@@ -398,11 +424,11 @@ async def set_outcome(
     source: Source = "manual",
     rule_id: uuid.UUID | None = None,
 ) -> list[Snapshot]:
-    rows = await _load(session, household_id, ids)
+    rows, locked = await _lock(session, household_id, ids)
     if any(t.status != "booked" for t in rows):
         raise PendingTransaction()
     snaps = [_snap(t) for t in rows]
-    await _release_peers(session, household_id, rows, snaps)
+    _release_peers(rows, locked, snaps)
     moment = datetime.now(UTC)
     for t in rows:
         t.classification = classification
@@ -419,13 +445,19 @@ async def set_outcome(
 async def clear_outcome(
     session: AsyncSession, household_id: uuid.UUID, ids: Sequence[uuid.UUID]
 ) -> list[Snapshot]:
-    rows = await _load(session, household_id, ids)
+    rows, locked = await _lock(session, household_id, ids)
     snaps = [_snap(t) for t in rows]
-    await _release_peers(session, household_id, rows, snaps)
+    _release_peers(rows, locked, snaps)
     for t in rows:
         _clear(t)
     await session.flush()
     return snaps
+
+
+def _open_to_pairing(t: BankTransaction) -> bool:
+    return t.classification is None or (
+        t.classification == "transfer" and t.transfer_peer_id is None
+    )
 
 
 async def pair_transfer(
@@ -436,11 +468,19 @@ async def pair_transfer(
     *,
     source: Source,
 ) -> list[Snapshot]:
-    rows = await _load(session, household_id, [a_id, b_id])
+    """Pair two rows as one transfer, releasing whatever either was paired with before.
+
+    An automatic pairing (`transfer_match`) decided on rows it read without a lock. It goes
+    ahead only if both sides are still unsorted, or still a transfer with no peer; if anyone
+    sorted either side in between, it writes nothing and returns no snapshots.
+    """
+    rows, locked = await _lock(session, household_id, [a_id, b_id])
     if any(t.status != "booked" for t in rows):
         raise PendingTransaction()
+    if source == "transfer_match" and not all(_open_to_pairing(t) for t in rows):
+        return []
     snaps = [_snap(t) for t in rows]
-    await _release_peers(session, household_id, rows, snaps)
+    _release_peers(rows, locked, snaps)
     a, b = rows
     moment = datetime.now(UTC)
     for t, peer in ((a, b), (b, a)):

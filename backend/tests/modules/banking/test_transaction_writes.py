@@ -4,7 +4,8 @@ import uuid
 from datetime import date
 
 import pytest
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import event, update
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from finpanel.core.errors import NotFound
 from finpanel.modules.banking import transaction_service as tx
@@ -205,3 +206,99 @@ async def test_restoring_a_lone_snapshot_never_creates_an_asymmetric_pair(
     await tx.restore(db, household.id, lone, valid_rule_ids=set())
     assert (out.classification, out.transfer_peer_id) == ("transfer", None)
     assert (into.classification, into.transfer_peer_id) == ("excluded", None)
+
+
+async def _behind_the_session(db: AsyncSession, row: BankTransaction, **values: object) -> None:
+    """Change a row in the database without the session's identity map noticing.
+
+    Stands in for another session committing while this one still holds the ORM object, fully
+    loaded, so a re-select that does not overwrite it would act on stale state.
+    """
+    await db.refresh(row)
+    await db.execute(
+        update(BankTransaction)
+        .where(BankTransaction.id == row.id)
+        .values(**values)
+        .execution_options(synchronize_session=False)
+    )
+
+
+async def test_write_rule_states_sees_a_manual_choice_made_behind_a_held_row(
+    household: Household, db: AsyncSession
+) -> None:
+    a = await bank_account(household, db)
+    food = await category(db, household, "Food")
+    rule = await _rule(db, household)
+    row = await add_tx(db, a, "-1.00", date(2026, 9, 1))
+    await _behind_the_session(db, row, classification="excluded", triage_source="manual")
+    await tx.write_rule_states(
+        db, household.id, [tx.RuleState(row.id, "categorised", food, rule, None)]
+    )
+    assert (row.classification, row.triage_source, row.rule_id) == ("excluded", "manual", None)
+
+
+async def test_an_automatic_pairing_leaves_a_side_sorted_in_between(
+    household: Household, db: AsyncSession
+) -> None:
+    a = await bank_account(household, db, uid="u1")
+    b = await bank_account(household, db, uid="u2")
+    out = await add_tx(db, a, "-5.00", date(2026, 9, 1))
+    into = await add_tx(db, b, "5.00", date(2026, 9, 1))
+    await _behind_the_session(db, into, classification="excluded", triage_source="manual")
+    snaps = await tx.pair_transfer(db, household.id, out.id, into.id, source="transfer_match")
+    assert snaps == []
+    assert (out.classification, out.transfer_peer_id) == (None, None)
+    assert (into.classification, into.triage_source) == ("excluded", "manual")
+
+
+async def test_an_automatic_pairing_may_complete_a_lone_transfer(
+    household: Household, db: AsyncSession
+) -> None:
+    a = await bank_account(household, db, uid="u1")
+    b = await bank_account(household, db, uid="u2")
+    out = await add_tx(db, a, "-5.00", date(2026, 9, 1))
+    into = await add_tx(
+        db, b, "5.00", date(2026, 9, 1), classification="transfer", triage_source="manual"
+    )
+    snaps = await tx.pair_transfer(db, household.id, out.id, into.id, source="transfer_match")
+    assert {s.id for s in snaps} == {out.id, into.id}
+    assert (out.transfer_peer_id, into.transfer_peer_id) == (into.id, out.id)
+
+
+async def test_an_automatic_pairing_never_steals_a_paired_side(
+    household: Household, db: AsyncSession
+) -> None:
+    a = await bank_account(household, db, uid="u1")
+    b = await bank_account(household, db, uid="u2")
+    c = await bank_account(household, db, uid="u3")
+    out = await add_tx(db, a, "-5.00", date(2026, 9, 1))
+    into = await add_tx(db, b, "5.00", date(2026, 9, 1))
+    other = await add_tx(db, c, "-5.00", date(2026, 9, 1))
+    await tx.pair_transfer(db, household.id, other.id, into.id, source="manual")
+    assert await tx.pair_transfer(db, household.id, out.id, into.id, source="transfer_match") == []
+    assert (into.transfer_peer_id, other.transfer_peer_id) == (other.id, into.id)
+    assert out.classification is None
+
+
+async def test_a_write_locks_the_batch_and_its_peers_in_one_ordered_statement(
+    engine: AsyncEngine, household: Household, db: AsyncSession
+) -> None:
+    a = await bank_account(household, db, uid="u1")
+    b = await bank_account(household, db, uid="u2")
+    out = await add_tx(db, a, "-5.00", date(2026, 9, 1))
+    into = await add_tx(db, b, "5.00", date(2026, 9, 1))
+    await tx.pair_transfer(db, household.id, out.id, into.id, source="manual")
+    locks: list[str] = []
+
+    def capture(_conn: object, _cursor: object, statement: str, *_: object) -> None:
+        if "FOR UPDATE" in statement:
+            locks.append(statement)
+
+    event.listen(engine.sync_engine, "before_cursor_execute", capture)
+    try:
+        await tx.set_outcome(db, household.id, [out.id], classification="excluded")
+    finally:
+        event.remove(engine.sync_engine, "before_cursor_execute", capture)
+    assert len(locks) == 1
+    assert "ORDER BY bank_transaction.id" in locks[0]
+    assert (into.classification, into.transfer_peer_id) == (None, None)

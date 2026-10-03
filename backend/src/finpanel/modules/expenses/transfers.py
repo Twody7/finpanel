@@ -33,9 +33,10 @@ async def pair_transfers(
         back = await tx.transfer_candidates(session, household_id, other, days=WINDOW_DAYS)
         if [r.id for r in back] != [row.id]:
             continue
-        await tx.pair_transfer(session, household_id, row.id, other.id, source="transfer_match")
-        done |= {row.id, other.id}
-        paired += 1
+        # Empty when either side was sorted after the candidates were read: nothing paired.
+        if await tx.pair_transfer(session, household_id, row.id, other.id, source="transfer_match"):
+            done |= {row.id, other.id}
+            paired += 1
     return paired
 
 
