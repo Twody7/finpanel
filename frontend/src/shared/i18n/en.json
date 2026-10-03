@@ -739,7 +739,7 @@
       "undo": "Undo {{file}}",
       "undoShort": "Undo",
       "undoTitle": "Undo this import?",
-      "undoBody": "Its month totals are removed from the charts. Bank transactions are not affected.",
+      "undoBody": "Its month totals are removed from the charts. Figures it replaced are not restored — import the earlier file again if you need them. Bank transactions are not affected.",
       "undoConfirm": "Undo import",
       "steps": {
         "upload": "Upload",
