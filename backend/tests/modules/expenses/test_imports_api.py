@@ -233,13 +233,16 @@ async def test_import_rejects_summed_totals_too_large_to_store(
     assert r.json()["detail"] == "An imported total is too large"
 
 
-async def test_import_rejects_the_same_sheet_and_label_twice(
+async def test_import_sums_two_rows_with_the_same_sheet_and_label(
     app: FastAPI, household: Household, logged_in: httpx.AsyncClient
 ) -> None:
     async with committed(app) as s:
         food = await category(s, household, "Food")
     h = await csrf(logged_in)
-    line = {"sheet": "A", "label": "Food", "category_id": str(food), "values": {"1": "1"}}
-    body = {"file_name": "x.xlsx", "year": 2025, "months": [1], "lines": [line, line]}
+    first = {"sheet": "A", "label": "Outros", "category_id": str(food), "values": {"1": "10"}}
+    second = {"sheet": "A", "label": "Outros", "category_id": str(food), "values": {"1": "5"}}
+    body = {"file_name": "x.xlsx", "year": 2025, "months": [1], "lines": [first, second]}
     r = await logged_in.post("/api/v1/expenses/import", headers=h, json=body)
-    assert r.status_code == 422 and "twice" in r.json()["detail"]
+    assert r.status_code == 201
+    year = (await logged_in.get("/api/v1/expenses/year", params={"year": 2025})).json()
+    assert Decimal(year["months"][0]["spent"]) == Decimal("15")
