@@ -312,7 +312,7 @@ test("the grid shows figures in the household format and date headers as month a
     sheets: [
       {
         ...preview.sheets[0],
-        headers: [{ index: 1, text: "2026-01-01", month: 1 }],
+        headers: [{ index: 1, text: "2026-01-01", month: 1, year: 2026 }],
         lines: [{ ...preview.sheets[0]!.lines[0], values: { "1": "410.00" } }],
       },
     ],
@@ -369,8 +369,8 @@ test("headers are labelled from the detected month, with the year when readable"
       {
         ...preview.sheets[0],
         headers: [
-          { index: 1, text: "2026-01-01", month: 1 },
-          { index: 2, text: "02/2026", month: 2 },
+          { index: 1, text: "2026-01-01", month: 1, year: 2026 },
+          { index: 2, text: "02/2026", month: 2, year: 2026 },
           { index: 3, text: "Mar", month: 3 },
         ],
         lines: [
@@ -386,4 +386,31 @@ test("headers are labelled from the detected month, with the year when readable"
   expect(await screen.findByText("Jan 2026")).toBeInTheDocument();
   expect(screen.getByText("Feb 2026")).toBeInTheDocument();
   expect(screen.getByText("Mar")).toBeInTheDocument();
+});
+
+test("headers of two years stay apart and the other year's one is flagged, not summed", async () => {
+  const hs = {
+    ...preview,
+    sheets: [
+      {
+        ...preview.sheets[0],
+        headers: [
+          { index: 1, text: "Jan 2025", month: 1, year: 2025 },
+          { index: 2, text: "Jan 2026", month: 1, year: 2026 },
+        ],
+        lines: [
+          {
+            ...preview.sheets[0]!.lines[0],
+            values: { "1": "1.00", "2": "2.00" },
+          },
+        ],
+      },
+    ],
+  };
+  await reachStep(hs, 1);
+  expect(await screen.findByText("Jan 2025")).toBeInTheDocument();
+  expect(screen.getByText("Jan 2026")).toBeInTheDocument();
+  expect(
+    screen.getByText(/“Jan 2025” is from 2025, not 2026; it is ignored/),
+  ).toBeInTheDocument();
 });

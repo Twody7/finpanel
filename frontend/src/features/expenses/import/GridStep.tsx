@@ -5,8 +5,10 @@ import { Select } from "@/shared/ui/Select";
 import { formatDecimal, formatHeader } from "./figures";
 import type { ImportPreview } from "../api";
 import {
+  duplicateMonths,
   includedSheets,
   monthFor,
+  otherYearHeaders,
   sheetChoice,
   type Choices,
 } from "./wizardState";
@@ -14,6 +16,7 @@ import {
 type Props = {
   preview: ImportPreview;
   choices: Choices;
+  year: number;
   busy: boolean;
   error: string | null;
   onDecimal: (d: "," | ".") => void;
@@ -28,6 +31,7 @@ type Props = {
 export function GridStep({
   preview,
   choices,
+  year,
   busy,
   error,
   onDecimal,
@@ -49,6 +53,7 @@ export function GridStep({
     })),
   ];
 
+  const duplicates = duplicateMonths(preview, choices, year);
   return (
     <div className="flex flex-col gap-6">
       {error && (
@@ -107,6 +112,33 @@ export function GridStep({
                 {w}
               </p>
             ))}
+            {otherYearHeaders(s, choice, year).map((h) => (
+              <p
+                key={`year-${h.index}`}
+                role="alert"
+                className="max-w-prose text-sm text-text-muted"
+              >
+                {t("expenses.import.otherYear", {
+                  header: h.text,
+                  year: h.year,
+                  importYear: year,
+                })}
+              </p>
+            ))}
+            {duplicates
+              .filter((d) => d.sheet === s.name)
+              .map((d) => (
+                <p
+                  key={`dup-${d.month}`}
+                  role="alert"
+                  className="max-w-prose rounded bg-negative/10 p-3 text-sm text-negative"
+                >
+                  {t("expenses.import.duplicateMonth", {
+                    sheet: s.name,
+                    month: monthName(d.month),
+                  })}
+                </p>
+              ))}
             {formulas.length > 0 && (
               <p
                 role="alert"
@@ -138,11 +170,12 @@ export function GridStep({
                           <span>
                             {formatHeader(
                               h.text,
-                              monthFor(s, choice, h.index),
+                              monthFor(s, choice, h.index, year),
                               vocab,
+                              h.index in choice.monthOverrides ? null : h.year,
                             )}
                           </span>
-                          {(monthFor(s, choice, h.index) === null ||
+                          {(monthFor(s, choice, h.index, year) === null ||
                             h.index in choice.monthOverrides) && (
                             <Select
                               hideLabel

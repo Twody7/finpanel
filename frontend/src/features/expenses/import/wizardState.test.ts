@@ -1,6 +1,7 @@
 import type { ImportPreview } from "../api";
 import {
   conflicts,
+  duplicateMonths,
   initialChoices,
   monthFor,
   monthTotals,
@@ -138,7 +139,7 @@ test("the same category from two sheets is a conflict until one sheet is chosen"
       values: { 1: "61.02" },
     },
   ]);
-  expect(monthTotals(preview, c, { "c-elec": "Electricity" })).toEqual({
+  expect(monthTotals(preview, c, { "c-elec": "Electricity" }, 2026)).toEqual({
     1: "161.0200",
     2: "110.0000",
   });
@@ -180,4 +181,72 @@ test("a stale conflict choice no longer resolves the conflict", () => {
       conflictChoice: gone,
     }).lines.map((l) => l.label),
   ).toEqual(["Food"]);
+});
+
+const twoYears: ImportPreview = {
+  ...preview,
+  sheets: [
+    {
+      name: "Resumo",
+      orientation: "columns",
+      warnings: [],
+      headers: [
+        { index: 1, text: "Jan 2025", month: 1, year: 2025 },
+        { index: 2, text: "Jan 2026", month: 1, year: 2026 },
+        { index: 3, text: "Feb", month: 2 },
+      ],
+      lines: [
+        {
+          label: "Food",
+          values: { "1": "10.00", "2": "20.00", "3": "30.00" },
+          formula_cells: [],
+          unreadable_cells: [],
+          suggested_category_id: "c-food",
+          suggested_skip: false,
+        },
+      ],
+    },
+  ],
+};
+
+test("only headers of the import year are placed, never summed with another year", () => {
+  const c = initialChoices(twoYears);
+  expect(duplicateMonths(twoYears, c, 2026)).toEqual([]);
+  expect(monthTotals(twoYears, c, {}, 2026)).toEqual({
+    1: "20.0000",
+    2: "30.0000",
+  });
+  expect(monthTotals(twoYears, c, {}, 2025)).toEqual({
+    1: "10.0000",
+    2: "30.0000",
+  });
+});
+
+test("two headers mapped to one month, by override, are a duplicate and are not summed", () => {
+  const c = initialChoices(twoYears);
+  c.Resumo!.monthOverrides[1] = 1; // hand-assign the 2025 column to January as well
+  expect(duplicateMonths(twoYears, c, 2026)).toEqual([
+    { sheet: "Resumo", month: 1 },
+  ]);
+  const line = toImportIn(twoYears, c, {
+    fileName: "f",
+    year: 2026,
+    months: [1],
+    conflictChoice: {},
+  }).lines[0]!;
+  expect(line.values[1]).toBe("10.00");
+});
+
+test("two undated headers detected as the same month are a duplicate", () => {
+  const sheet = {
+    ...twoYears.sheets[0]!,
+    headers: [
+      { index: 1, text: "Jan", month: 1 },
+      { index: 2, text: "Jan", month: 1 },
+    ],
+  };
+  const p = { ...twoYears, sheets: [sheet] };
+  expect(duplicateMonths(p, initialChoices(p), 2026)).toEqual([
+    { sheet: "Resumo", month: 1 },
+  ]);
 });

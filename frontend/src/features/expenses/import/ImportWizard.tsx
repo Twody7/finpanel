@@ -11,6 +11,8 @@ import { MonthsStep } from "./MonthsStep";
 import { UploadStep } from "./UploadStep";
 import { useImportMutations } from "./useImportMutations";
 import {
+  dominantYear,
+  duplicateMonths,
   pendingConflicts,
   includedSheets,
   initialChoices,
@@ -47,7 +49,9 @@ export function ImportWizard({ onClose }: { onClose: () => void }) {
   );
   const yearData = useYear(year).data;
 
-  const totals = preview ? monthTotals(preview, choices, conflictChoice) : {};
+  const totals = preview
+    ? monthTotals(preview, choices, conflictChoice, year)
+    : {};
   const isFuture = (m: number) =>
     year > thisYear || (year === thisYear && m > thisMonth);
   const live = (m: number) => (yearData?.months[m - 1]?.sorted_count ?? 0) > 0;
@@ -56,6 +60,7 @@ export function ImportWizard({ onClose }: { onClose: () => void }) {
   const months = Array.from({ length: 12 }, (_, i) => i + 1).filter(
     (m) => checked(m) && !isFuture(m),
   );
+  const duplicates = preview ? duplicateMonths(preview, choices, year) : [];
   const unresolved = preview
     ? pendingConflicts(preview, choices, conflictChoice)
     : [];
@@ -97,7 +102,11 @@ export function ImportWizard({ onClose }: { onClose: () => void }) {
     setOrientations({});
     setConflictChoice({});
     setTouched({});
-    await load(f, {});
+    const next = await load(f, {});
+    // A sheet of dated headers names its own year; start there when it is one the wizard offers.
+    const named = next ? dominantYear(next) : null;
+    if (named !== null && named <= thisYear && named >= thisYear - 2)
+      setYear(named);
   }
 
   function patchSheet(
@@ -112,8 +121,10 @@ export function ImportWizard({ onClose }: { onClose: () => void }) {
     commit.isPending ||
     (step === 0 &&
       (!preview || includedSheets(preview, choices).length === 0)) ||
+    (step === 1 && duplicates.length > 0) ||
     (step === 2 && !!preview && undecided(preview, choices).length > 0) ||
-    (step === 3 && (months.length === 0 || unresolved.length > 0));
+    (step === 3 &&
+      (months.length === 0 || unresolved.length > 0 || duplicates.length > 0));
 
   async function onNext() {
     if (step < 3) {
@@ -171,6 +182,7 @@ export function ImportWizard({ onClose }: { onClose: () => void }) {
         <GridStep
           preview={preview}
           choices={choices}
+          year={year}
           busy={busy}
           error={error}
           onDecimal={(d) =>

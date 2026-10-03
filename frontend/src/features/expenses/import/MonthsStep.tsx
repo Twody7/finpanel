@@ -5,7 +5,12 @@ import { useLocale } from "@/features/household/useLocale";
 import { displayLocale, formatMoney } from "@/shared/format";
 import { Select } from "@/shared/ui/Select";
 import type { ImportPreview, Year } from "../api";
-import { conflicts, monthFlows, type Choices } from "./wizardState";
+import {
+  conflicts,
+  duplicateMonths,
+  monthFlows,
+  type Choices,
+} from "./wizardState";
 import { sign } from "@/shared/decimal";
 
 type Props = {
@@ -30,11 +35,17 @@ export function MonthsStep(p: Props) {
   const currency = useHousehold().data?.base_currency ?? "EUR";
   const categoriesQuery = useCategories();
   const categories = categoriesQuery.data ?? [];
-  const flows = monthFlows(p.preview, p.choices, p.conflictChoice, (id) =>
-    categories.find((x) => x.id === id)?.kind === "income"
-      ? "income"
-      : "expense",
+  const flows = monthFlows(
+    p.preview,
+    p.choices,
+    p.conflictChoice,
+    (id) =>
+      categories.find((x) => x.id === id)?.kind === "income"
+        ? "income"
+        : "expense",
+    p.year,
   );
+  const duplicates = duplicateMonths(p.preview, p.choices, p.year);
   const monthName = (m: number) =>
     new Intl.DateTimeFormat(vocab, { month: "long", timeZone: "UTC" }).format(
       new Date(Date.UTC(2000, m - 1, 1)),
@@ -49,6 +60,18 @@ export function MonthsStep(p: Props) {
           {p.error}
         </div>
       )}
+      {duplicates.map((d) => (
+        <div
+          key={`${d.sheet}-${d.month}`}
+          role="alert"
+          className="max-w-prose rounded bg-negative/10 p-3 text-sm text-negative"
+        >
+          {t("expenses.import.duplicateMonth", {
+            sheet: d.sheet,
+            month: monthName(d.month),
+          })}
+        </div>
+      ))}
       <Select
         label={t("expenses.import.year")}
         className="max-w-xs"
