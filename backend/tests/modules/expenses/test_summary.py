@@ -99,6 +99,23 @@ async def test_imported_months_replace_live_data_in_the_year(
     assert summary["source"] == "imported" and _d(summary["spent"]) == _d("300")
 
 
+async def test_a_month_with_only_unsorted_entries_is_live_in_the_year(
+    app: FastAPI, household: Household, logged_in: httpx.AsyncClient
+) -> None:
+    async with committed(app) as s:
+        a = await bank_account(household, s)
+        await add_tx(s, a, "-7.50", date(2026, 3, 12))
+        await add_tx(
+            s, a, "-500.00", date(2026, 3, 13), classification="transfer", triage_source="manual"
+        )
+        await add_tx(s, a, "-4.00", date(2026, 4, 2), status="pending")
+    year = (await logged_in.get("/api/v1/expenses/year", params={"year": 2026})).json()
+    mar, apr = year["months"][2:4]
+    assert (mar["source"], _d(mar["spent"]), mar["categories"]) == ("live", _d("0"), [])
+    assert _d(mar["unsorted_out_total"]) == _d("7.50")
+    assert (apr["source"], _d(apr["unsorted_out_total"])) == ("empty", _d("0"))
+
+
 async def test_month_is_required_and_validated(logged_in: httpx.AsyncClient) -> None:
     assert (await logged_in.get("/api/v1/expenses/summary")).status_code == 422
     assert (

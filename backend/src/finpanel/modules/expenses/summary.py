@@ -110,18 +110,20 @@ async def year_view(session: AsyncSession, household_id: uuid.UUID, year: int) -
     for m in range(1, 13):
         first = date(year, m, 1)
         source: Literal["live", "imported", "empty"]
+        unsorted_out = ZERO
         if first in imported:
             source, totals = "imported", imported[first]
-        elif first in live:
-            source, totals = "live", live[first]
         else:
-            source, totals = "empty", []
-        spent, income, net, cats = _figures(totals, kinds)
-        unsorted_out = ZERO
-        if source == "live":
+            # Live as soon as anything is booked, not only once something is categorised: a
+            # month of unsorted entries (or only transfers) still has spending to show hatched.
             last = date(year, m, monthrange(year, m)[1])
             stats = await tx.month_stats(session, household_id, first, last, currency)
-            unsorted_out = stats.unsorted_out_total
+            if first in live or stats.booked > 0:
+                source, totals = "live", live[first]
+                unsorted_out = stats.unsorted_out_total
+            else:
+                source, totals = "empty", []
+        spent, income, net, cats = _figures(totals, kinds)
         months.append(
             YearMonthOut(
                 month=first.strftime("%Y-%m"),
