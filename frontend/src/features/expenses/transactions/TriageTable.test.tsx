@@ -795,3 +795,48 @@ test("a toast's Undo restores its own entry, not the newest", async () => {
   await waitFor(() => expect(restored).toHaveLength(2));
   expect(restored[1]).toEqual({ previous: [snap("t2")] });
 });
+
+test("after an undo the list is marked stale without refetching under the person", async () => {
+  let gets = 0;
+  server.use(
+    http.get("/api/v1/transactions", () => {
+      gets += 1;
+      return HttpResponse.json(page(rows, { total: 4 }));
+    }),
+    http.put("/api/v1/transactions/t1/triage", () =>
+      HttpResponse.json({
+        previous: [
+          {
+            id: "t1",
+            classification: null,
+            category_id: null,
+            triage_source: null,
+            rule_id: null,
+            suggested_rule_id: null,
+            transfer_peer_id: null,
+          },
+        ],
+        rule: null,
+        applied: 0,
+      }),
+    ),
+    http.post("/api/v1/transactions/triage/restore", () =>
+      HttpResponse.json({}),
+    ),
+  );
+  const { user } = renderExpenses("/expenses?month=2026-09&view=triage");
+  (
+    await screen.findByRole("combobox", { name: /Category for Corner Grocer/ })
+  ).focus();
+  await user.keyboard("fo{Enter}");
+  await user.click(await screen.findByRole("button", { name: "Undo" }));
+  await new Promise((r) => setTimeout(r, 80));
+  // Not refetched straight away: the optimistic rows stay put...
+  expect(gets).toBe(1);
+  // ...but stale, so coming back to the list brings back what the snapshot cannot, such as
+  // a transfer pair's ⇄ label.
+  await user.click(screen.getByRole("button", { name: "Previous month" }));
+  await waitFor(() => expect(gets).toBe(2));
+  await user.click(await screen.findByRole("button", { name: "Next month" }));
+  await waitFor(() => expect(gets).toBe(3));
+});

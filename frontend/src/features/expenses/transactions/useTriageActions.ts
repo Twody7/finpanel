@@ -201,7 +201,15 @@ export function useTriageActions(
       });
       return ctx;
     },
-    onSuccess: refreshTotals,
+    onSuccess: () => {
+      // A snapshot cannot rebuild a transfer's peer; mark the list stale so the next refetch
+      // (returning to the tab) does, without swapping rows under the person now.
+      void qc.invalidateQueries({
+        queryKey: ["expenses", "txns"],
+        refetchType: "none",
+      });
+      refreshTotals();
+    },
     onError: rollback,
   });
 
