@@ -411,7 +411,9 @@ test("headers of two years stay apart and the other year's one is flagged, not s
   expect(await screen.findByText("Jan 2025")).toBeInTheDocument();
   expect(screen.getByText("Jan 2026")).toBeInTheDocument();
   expect(
-    screen.getByText(/“Jan 2025” is from 2025, not 2026; it is ignored — choose 2025 as the import year to use it/),
+    screen.getByText(
+      /“Jan 2025” is from 2025, not 2026; it is ignored — choose 2025 as the import year to use it/,
+    ),
   ).toBeInTheDocument();
 });
 
