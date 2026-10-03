@@ -84,6 +84,7 @@ export function useTriageActions(
   // The toast's Undo button outlives the render that made it; it reads the latest stack here.
   const stackRef = useRef<UndoEntry[]>([]);
   const restoring = useRef(false);
+  const entrySeq = useRef(0);
   const update = (next: UndoEntry[]) => {
     stackRef.current = next;
     setStack(next);
@@ -93,11 +94,14 @@ export function useTriageActions(
     previous: Snapshot[],
     onRemember?: () => void,
   ) => {
-    update(push(stackRef.current, { label, previous }));
+    // The toast's Undo reverses this entry, whatever has been sorted since.
+    const entry: UndoEntry = { label, previous };
+    update(push(stackRef.current, entry));
     toast.push({
       kind: "success",
       message: label,
-      action: { label: t("common.undo"), onClick: () => undo() },
+      dedupeKey: String(++entrySeq.current),
+      action: { label: t("common.undo"), onClick: () => undo(entry) },
       secondaryAction: onRemember && {
         label: t("expenses.remember.remember"),
         onClick: onRemember,
@@ -201,9 +205,11 @@ export function useTriageActions(
     onError: rollback,
   });
 
-  function undo() {
-    const [top] = pop(stackRef.current);
-    if (!top || restoring.current) return;
+  function undo(entry?: UndoEntry) {
+    const [newest] = pop(stackRef.current);
+    const top = entry ?? newest;
+    // An entry already undone (or pushed out of the stack) has nothing left to restore.
+    if (!top || !stackRef.current.includes(top) || restoring.current) return;
     restoring.current = true;
     // The entry leaves the stack only once the server has restored it.
     restoreMutation

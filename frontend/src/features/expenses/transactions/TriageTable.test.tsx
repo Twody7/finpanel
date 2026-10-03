@@ -748,3 +748,50 @@ test("] stops at the latest month the switcher allows", async () => {
   const month = (router.state.location.search as { month: string }).month;
   expect(month <= new Date().toISOString().slice(0, 7)).toBe(true);
 });
+
+test("a toast's Undo restores its own entry, not the newest", async () => {
+  const snap = (id: string) => ({
+    id,
+    classification: null,
+    category_id: null,
+    triage_source: null,
+    rule_id: null,
+    suggested_rule_id: null,
+    transfer_peer_id: null,
+  });
+  const restored: unknown[] = [];
+  server.use(
+    http.put("/api/v1/transactions/:id/triage", ({ params }) =>
+      HttpResponse.json({
+        previous: [snap(String(params.id))],
+        rule: null,
+        applied: 0,
+      }),
+    ),
+    http.post("/api/v1/transactions/triage/restore", async ({ request }) => {
+      restored.push(await request.json());
+      return HttpResponse.json({});
+    }),
+  );
+  const { user } = renderExpenses("/expenses?month=2026-09&view=triage");
+  (
+    await screen.findByRole("combobox", { name: /Category for Corner Grocer/ })
+  ).focus();
+  await user.keyboard("fo{Enter}");
+  await waitFor(() =>
+    expect(
+      screen.getByRole("combobox", { name: /Category for Farmácia Silva/ }),
+    ).toHaveFocus(),
+  );
+  await user.keyboard("fo{Enter}");
+  // Two sortings with the same wording: both toasts stay, each with its own Undo.
+  const undos = await screen.findAllByRole("button", { name: "Undo" });
+  expect(undos).toHaveLength(2);
+  await user.click(undos[0]!);
+  await waitFor(() => expect(restored).toHaveLength(1));
+  expect(restored[0]).toEqual({ previous: [snap("t1")] });
+  // The newest entry is still on the stack for Cmd+Z.
+  await user.keyboard("{Meta>}z{/Meta}");
+  await waitFor(() => expect(restored).toHaveLength(2));
+  expect(restored[1]).toEqual({ previous: [snap("t2")] });
+});

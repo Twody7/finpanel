@@ -19,6 +19,8 @@ type ToastInput = {
   action?: ToastAction;
   /** A second choice beside the first, e.g. Remember next to Undo. */
   secondaryAction?: ToastAction;
+  /** Toasts with the same kind and message collapse into one unless their keys differ. */
+  dedupeKey?: string;
 };
 type Toast = ToastInput & { id: number };
 type ToastApi = { push: (t: ToastInput) => void };
@@ -42,9 +44,15 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const push = useCallback((t: ToastInput) => {
     const id = Date.now() + Math.random();
     // Saving a settings group issues one request per dirty field; showing "Saved" once per
-    // request would stack three identical toasts, so an identical one already on screen wins.
+    // request would stack three identical toasts, so an identical one already on screen wins. A caller whose toasts carry different actions
+    // (e.g. one Undo per entry) sets `dedupeKey` to keep them apart.
     setToasts((prev) =>
-      prev.some((x) => x.kind === t.kind && x.message === t.message)
+      prev.some(
+        (x) =>
+          x.kind === t.kind &&
+          x.message === t.message &&
+          x.dedupeKey === t.dedupeKey,
+      )
         ? prev
         : [...prev, { id, ...t }],
     );
