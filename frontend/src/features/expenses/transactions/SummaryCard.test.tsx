@@ -64,3 +64,22 @@ test("final totals carry no asterisk; other currencies and imports are called ou
   ).toBeInTheDocument();
   expect(screen.getByText("Imported")).toBeInTheDocument();
 });
+
+test("spent says how much is still waiting to be sorted", async () => {
+  show({
+    spent: "1842.3000",
+    booked: 58,
+    sorted: 46,
+    unsorted: 12,
+    unsorted_out_total: "2648.1800",
+  });
+  expect(
+    await screen.findByText("+ 2648,18 € not yet sorted"),
+  ).toBeInTheDocument();
+});
+
+test("nothing waiting, no not-yet-sorted line", async () => {
+  show({ spent: "10.0000", booked: 3, sorted: 3 });
+  expect(await screen.findByText("10,00 €")).toBeInTheDocument();
+  expect(screen.queryByText(/not yet sorted/)).not.toBeInTheDocument();
+});

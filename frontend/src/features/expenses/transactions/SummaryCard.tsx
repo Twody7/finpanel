@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { useLocale } from "@/features/household/useLocale";
+import { sign } from "@/shared/decimal";
 import { formatMoney } from "@/shared/format";
 import { Badge } from "@/shared/ui/Badge";
 import type { Summary } from "../api";
@@ -19,6 +20,14 @@ export function SummaryCard({ summary: s }: { summary: Summary }) {
         <Figure
           label={t("expenses.summary.spent")}
           value={`${money(s.spent)}${star}`}
+          // The asterisk alone undersells it: say how much spending is still unsorted.
+          note={
+            provisional && sign(s.unsorted_out_total) > 0
+              ? t("expenses.summary.notYetSorted", {
+                  amount: money(s.unsorted_out_total),
+                })
+              : undefined
+          }
         />
         <Figure
           label={t("expenses.summary.income")}
@@ -80,13 +89,22 @@ export function SummaryCard({ summary: s }: { summary: Summary }) {
   );
 }
 
-function Figure({ label, value }: { label: string; value: string }) {
+function Figure({
+  label,
+  value,
+  note,
+}: {
+  label: string;
+  value: string;
+  note?: string;
+}) {
   return (
     <div>
       <dt className="text-xs uppercase tracking-wide text-text-muted">
         {label}
       </dt>
       <dd className="text-lg font-semibold tabular-nums">{value}</dd>
+      {note && <dd className="text-xs tabular-nums text-text-muted">{note}</dd>}
     </div>
   );
 }

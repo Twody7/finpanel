@@ -633,6 +633,7 @@
       "toSort": "{{count}} to sort",
       "provisional": "Provisional until {{count}} are sorted",
       "pending": "{{amount}} pending",
+      "notYetSorted": "+ {{amount}} not yet sorted",
       "otherCurrency_one": "{{count}} entry in another currency is not included",
       "otherCurrency_other": "{{count}} entries in other currencies are not included",
       "imported": "Imported"
