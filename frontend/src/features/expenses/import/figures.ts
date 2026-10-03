@@ -1,5 +1,4 @@
 const DECIMAL = /^[+-]?\d+(\.\d+)?$/;
-const ISO_DATE = /^(\d{4})-(\d{2})-\d{2}/;
 
 /** A decimal string in the household's number format, two decimals minimum. Never via Number. */
 export function formatDecimal(value: string, locale: string): string {
@@ -9,15 +8,23 @@ export function formatDecimal(value: string, locale: string): string {
   );
 }
 
-/** "Jan 2026" for an ISO date header; any other header text is shown as it came. */
-export function formatHeader(text: string, vocab: string): string {
-  const m = ISO_DATE.exec(text.trim());
-  if (!m) return text;
-  const date = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, 1));
-  if (Number.isNaN(date.getTime())) return text;
+const YEAR_PATTERNS = [/^(\d{4})-\d{2}/, /^\d{1,2}\/(\d{4})$/];
+
+/**
+ * Short month name for a header the parser read as a month, with the year when the header
+ * text carries one (ISO date, YYYY-MM, MM/YYYY). No month: the raw text.
+ */
+export function formatHeader(
+  text: string,
+  month: number | null,
+  vocab: string,
+): string {
+  if (month === null) return text;
+  const year = YEAR_PATTERNS.map((p) => p.exec(text.trim())?.[1]).find(Boolean);
+  const date = new Date(Date.UTC(year ? Number(year) : 2000, month - 1, 1));
   return new Intl.DateTimeFormat(vocab, {
     month: "short",
-    year: "numeric",
+    ...(year ? { year: "numeric" as const } : {}),
     timeZone: "UTC",
   }).format(date);
 }

@@ -213,7 +213,6 @@ export function ImportWizard({ onClose }: { onClose: () => void }) {
           year={year}
           years={[thisYear, thisYear - 1, thisYear - 2]}
           yearData={yearData}
-          totals={totals}
           checked={checked}
           isFuture={isFuture}
           conflictChoice={conflictChoice}

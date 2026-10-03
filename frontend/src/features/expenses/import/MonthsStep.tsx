@@ -14,7 +14,6 @@ type Props = {
   year: number;
   years: number[];
   yearData: Year | undefined;
-  totals: Record<number, string>;
   checked: (m: number) => boolean;
   isFuture: (m: number) => boolean;
   conflictChoice: Record<string, string>;
@@ -29,7 +28,8 @@ export function MonthsStep(p: Props) {
   const locale = useLocale();
   const vocab = displayLocale(i18n.language, locale);
   const currency = useHousehold().data?.base_currency ?? "EUR";
-  const categories = useCategories().data ?? [];
+  const categoriesQuery = useCategories();
+  const categories = categoriesQuery.data ?? [];
   const flows = monthFlows(p.preview, p.choices, p.conflictChoice, (id) =>
     categories.find((x) => x.id === id)?.kind === "income"
       ? "income"
@@ -75,15 +75,23 @@ export function MonthsStep(p: Props) {
               />
               <span className="flex flex-col">
                 <span>{monthName(m)}</span>
-                {flows[m] !== undefined && (
-                  <span className="tabular-nums text-text-muted">
+                {categoriesQuery.isSuccess && flows[m] !== undefined && (
+                  <span className="tabular-nums">
                     {t("expenses.import.spent", {
                       amount: formatMoney(flows[m].spent, currency, locale),
                     })}
-                    {sign(flows[m].income) !== 0 &&
-                      ` · ${t("expenses.import.incomeAmount", {
-                        amount: formatMoney(flows[m].income, currency, locale),
-                      })}`}
+                    {sign(flows[m].income) !== 0 && (
+                      <span className="text-text-muted">
+                        {" · "}
+                        {t("expenses.import.incomeAmount", {
+                          amount: formatMoney(
+                            flows[m].income,
+                            currency,
+                            locale,
+                          ),
+                        })}
+                      </span>
+                    )}
                   </span>
                 )}
                 {live > 0 && (

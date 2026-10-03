@@ -354,7 +354,36 @@ test("months step splits spending from income by category kind", async () => {
     ],
   };
   await reachStep(mixed, 3, "pt-PT");
-  expect(
-    await screen.findByText(/1510,00.*spent · .*2950,00.*income/s),
-  ).toBeInTheDocument();
+  const label = (
+    await screen.findByRole("checkbox", { name: /January/ })
+  ).closest("label");
+  await waitFor(() =>
+    expect(label?.textContent).toMatch(/1510,00.*spent · .*2950,00.*income/s),
+  );
+});
+
+test("headers are labelled from the detected month, with the year when readable", async () => {
+  const hs = {
+    ...preview,
+    sheets: [
+      {
+        ...preview.sheets[0],
+        headers: [
+          { index: 1, text: "2026-01-01", month: 1 },
+          { index: 2, text: "02/2026", month: 2 },
+          { index: 3, text: "Mar", month: 3 },
+        ],
+        lines: [
+          {
+            ...preview.sheets[0]!.lines[0],
+            values: { "1": "1.00", "2": "2.00", "3": "3.00" },
+          },
+        ],
+      },
+    ],
+  };
+  await reachStep(hs, 1);
+  expect(await screen.findByText("Jan 2026")).toBeInTheDocument();
+  expect(screen.getByText("Feb 2026")).toBeInTheDocument();
+  expect(screen.getByText("Mar")).toBeInTheDocument();
 });

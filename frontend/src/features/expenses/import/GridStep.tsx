@@ -135,7 +135,13 @@ export function GridStep({
                     {s.headers.map((h) => (
                       <th key={h.index} className="px-3 py-2 font-medium">
                         <div className="flex flex-col gap-1">
-                          <span>{formatHeader(h.text, vocab)}</span>
+                          <span>
+                            {formatHeader(
+                              h.text,
+                              monthFor(s, choice, h.index),
+                              vocab,
+                            )}
+                          </span>
                           {(monthFor(s, choice, h.index) === null ||
                             h.index in choice.monthOverrides) && (
                             <Select
