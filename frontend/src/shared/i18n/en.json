@@ -756,7 +756,7 @@
       "decimalComma": "Comma (1.234,56)",
       "decimalDot": "Point (1,234.56)",
       "ignoredHeader": "Not a month — assign one",
-      "otherYear": "Column “{{header}}” is from {{year}}, not {{importYear}}; it is ignored — assign it by hand if needed.",
+      "otherYear": "Column “{{header}}” is from {{year}}, not {{importYear}}; it is ignored — choose {{year}} as the import year to use it.",
       "duplicateMonth": "In “{{sheet}}”, more than one column is set to {{month}}. Assign one of them to another month or leave it unassigned; they are never added together.",
       "formulaCells": "Cells {{cells}} are formulas with no saved result. Open the file in Excel or LibreOffice, save it, and upload it again. These rows are left out.",
       "unreadableCells": "Cells {{cells}} could not be read as amounts. Check the decimal separator.",

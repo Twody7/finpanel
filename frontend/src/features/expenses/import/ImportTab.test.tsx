@@ -411,6 +411,40 @@ test("headers of two years stay apart and the other year's one is flagged, not s
   expect(await screen.findByText("Jan 2025")).toBeInTheDocument();
   expect(screen.getByText("Jan 2026")).toBeInTheDocument();
   expect(
-    screen.getByText(/“Jan 2025” is from 2025, not 2026; it is ignored/),
+    screen.getByText(/“Jan 2025” is from 2025, not 2026; it is ignored — choose 2025 as the import year to use it/),
   ).toBeInTheDocument();
+});
+
+test("the months step cannot go on while two headers share a month, and can once resolved", async () => {
+  const hs = {
+    ...preview,
+    sheets: [
+      {
+        ...preview.sheets[0],
+        headers: [
+          { index: 1, text: "Jan 2025", month: 1, year: 2025 },
+          { index: 2, text: "Jan", month: 1 },
+          { index: 3, text: "Feb 2026", month: 2, year: 2026 },
+          { index: 4, text: "Mar 2026", month: 3, year: 2026 },
+        ],
+        lines: [
+          {
+            ...preview.sheets[0]!.lines[0],
+            values: { "1": "1.00", "2": "2.00", "3": "3.00", "4": "4.00" },
+          },
+        ],
+      },
+    ],
+  };
+  // The 2026 majority is preselected, so 2025's January stays out of the way.
+  const { user } = await reachStep(hs, 3);
+  const next = () => screen.getByRole("button", { name: "Import" });
+  expect(next()).toBeEnabled();
+  await user.selectOptions(screen.getByLabelText("Year"), "2025");
+  expect(
+    await screen.findByText(/more than one column is set to January/),
+  ).toBeInTheDocument();
+  expect(next()).toBeDisabled();
+  await user.selectOptions(screen.getByLabelText("Year"), "2026");
+  expect(next()).toBeEnabled();
 });
