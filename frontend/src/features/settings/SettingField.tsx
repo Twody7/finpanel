@@ -40,7 +40,7 @@ export function SettingField({
       return (
         <div className="flex flex-wrap items-center gap-3">
           <span className="text-sm font-medium">{label}</span>
-          <Badge tone="positive">{t("settings.configured")}</Badge>
+          <Badge tone="success">{t("settings.configured")}</Badge>
           <span className="text-xs text-text-muted">
             {t("settings.secretHint", { hint: item.hint ?? "" })}
           </span>
@@ -77,7 +77,7 @@ export function SettingField({
       return (
         <details
           open={replacing || undefined}
-          className="rounded border border-text-muted/20 p-3"
+          className="rounded border border-border p-3"
         >
           <summary className="cursor-pointer text-sm font-medium">
             {t("settings.eb.manualEntry")}
@@ -90,7 +90,7 @@ export function SettingField({
               id={fieldId}
               value={draft ?? ""}
               onChange={(e) => onDraft(e.target.value)}
-              className="w-full max-w-xl min-h-40 rounded border border-text-muted/30 bg-surface px-3 py-2 font-mono text-sm outline-none focus:border-accent"
+              className="w-full max-w-xl min-h-40 rounded border border-input bg-surface px-3 py-2 font-mono text-sm focus:border-primary"
             />
             <div className="flex items-center gap-2">
               <input
@@ -159,7 +159,7 @@ export function SettingField({
           label={label}
         />
         {error && (
-          <p role="alert" className="text-xs text-negative">
+          <p role="alert" className="text-xs text-danger">
             {error}
           </p>
         )}

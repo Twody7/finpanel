@@ -277,7 +277,7 @@ export function RememberDialog({ open, onClose, month, mode }: Props) {
               </p>
             )}
             {p.overlaps.map((o) => (
-              <p key={o.id} className="text-negative">
+              <p key={o.id} className="text-danger">
                 {t("expenses.remember.overlap", { pattern: o.pattern })}
               </p>
             ))}
@@ -297,7 +297,7 @@ export function RememberDialog({ open, onClose, month, mode }: Props) {
           </div>
         )}
         {error && (
-          <p role="alert" className="max-w-prose text-sm text-negative">
+          <p role="alert" className="max-w-prose text-sm text-danger">
             {error}
           </p>
         )}

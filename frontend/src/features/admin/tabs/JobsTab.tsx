@@ -17,11 +17,11 @@ import {
   type JobRun,
 } from "@/features/jobs/useJobs";
 
-type Tone = "neutral" | "positive" | "negative" | "warning";
+type Tone = "neutral" | "success" | "danger" | "warning";
 
 function statusTone(status: string): Tone {
-  if (status === "success") return "positive";
-  if (status === "failed" || status === "error") return "negative";
+  if (status === "success") return "success";
+  if (status === "failed" || status === "error") return "danger";
   if (status === "running" || status === "queued") return "warning";
   return "neutral";
 }
@@ -108,7 +108,7 @@ function JobRunsDialog({
                   : t("common.notAvailable")}
               </span>
             </div>
-            {r.error && <p className="mt-1 text-negative">{r.error}</p>}
+            {r.error && <p className="mt-1 text-danger">{r.error}</p>}
             {/* The raw payload is for debugging, so it stays folded away. */}
             <details className="mt-1">
               <summary className="cursor-pointer text-xs text-text-muted">
@@ -204,7 +204,7 @@ export function JobsTab() {
           empty={t("jobs.empty")}
         />
         {error && (
-          <p role="alert" className="mt-2 text-sm text-negative">
+          <p role="alert" className="mt-2 text-sm text-danger">
             {error}
           </p>
         )}

@@ -1,80 +1,56 @@
+@import "./styles/tokens.css";
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
-/* The --on-* tokens are the foreground colour for text sitting ON a filled --accent,
-   --positive or --negative surface. Each one is whichever of white / near-black clears
-   WCAG AA (4.5:1) against that fill in that theme, measured rather than assumed:
-   light accent #2563eb→white 5.2:1, light negative #dc2626→white 4.8:1, but light
-   positive #16a34a→white is only 3.3:1, so it takes near-black (5.4:1). Every dark-theme
-   fill is a 400-weight colour and takes near-black (7.0:1, 10.2:1 and 6.4:1). */
-:root {
-  --surface: 255 255 255;
-  --surface-muted: 244 244 245;
-  --text: 24 24 27;
-  --text-muted: 113 113 122;
-  --accent: 37 99 235;
-  --positive: 22 163 74;
-  --negative: 220 38 38;
-  --warning: 217 119 6;
-  --on-accent: 255 255 255;
-  --on-positive: 24 24 27;
-  --on-negative: 255 255 255;
-  /* Chart palette: the dataviz skill's categorical slots 1-6 (light steps), then its muted
-     neutral for "other" and the uncategorised hatch. Marks only: text never wears these. */
-  --chart-1: 42 120 214;
-  --chart-2: 235 104 52;
-  --chart-3: 27 175 122;
-  --chart-4: 237 161 0;
-  --chart-5: 232 123 164;
-  --chart-6: 0 131 0;
-  --chart-other: 137 135 129;
-}
-:root[data-theme="dark"] {
-  --surface: 24 24 27;
-  --surface-muted: 39 39 42;
-  --text: 244 244 245;
-  --text-muted: 161 161 170;
-  --accent: 96 165 250;
-  --positive: 74 222 128;
-  --negative: 248 113 113;
-  --warning: 251 191 36;
-  --on-accent: 24 24 27;
-  --on-positive: 24 24 27;
-  --on-negative: 24 24 27;
-  --chart-1: 57 135 229;
-  --chart-2: 217 89 38;
-  --chart-3: 25 158 112;
-  --chart-4: 201 133 0;
-  --chart-5: 213 81 129;
-  --chart-6: 0 131 0;
-  --chart-other: 137 135 129;
-}
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    --surface: 24 24 27;
-    --surface-muted: 39 39 42;
-    --text: 244 244 245;
-    --text-muted: 161 161 170;
-    --accent: 96 165 250;
-    --positive: 74 222 128;
-    --negative: 248 113 113;
-    --warning: 251 191 36;
-    --on-accent: 24 24 27;
-    --on-positive: 24 24 27;
-    --on-negative: 24 24 27;
-    --chart-1: 57 135 229;
-    --chart-2: 217 89 38;
-    --chart-3: 25 158 112;
-    --chart-4: 201 133 0;
-    --chart-5: 213 81 129;
-    --chart-6: 0 131 0;
-    --chart-other: 137 135 129;
+@layer base {
+  html {
+    /* A sticky header must never hide the control that just took focus (WCAG 2.4.11). */
+    scroll-padding-top: 5rem;
+  }
+  body {
+    @apply bg-background font-sans text-text antialiased;
+  }
+  ::selection {
+    @apply bg-primary-subtle text-text;
+  }
+  /* One focus indicator for the whole app, so no control can forget it: 2px, offset from the
+     element, in --focus-ring (see tokens.css for why light mode rings in primary). A control
+     that draws its own ring opts out with `focus-visible:outline-none` and must replace it. */
+  :focus-visible {
+    outline: 2px solid rgb(var(--focus-ring));
+    outline-offset: 2px;
+  }
+  /* Native checkboxes and radios take the brand colour instead of the browser's blue. */
+  input[type="checkbox"],
+  input[type="radio"] {
+    @apply h-4 w-4 shrink-0 cursor-pointer;
+    accent-color: rgb(var(--primary));
+  }
+  input[type="checkbox"]:disabled,
+  input[type="radio"]:disabled {
+    @apply cursor-not-allowed;
+  }
+  /* Amounts, balances and counts line up digit for digit. */
+  .tabular-nums,
+  td,
+  th {
+    font-variant-numeric: tabular-nums;
   }
 }
-body {
-  @apply bg-surface text-text antialiased;
+
+@layer components {
+  /* A link inside text: primary, and underlined so it is not told apart by colour alone. */
+  .link {
+    @apply rounded-sm font-medium text-primary underline decoration-primary/40 underline-offset-2 transition-colors hover:decoration-primary;
+  }
+  /* A keyboard key named in help text. */
+  .kbd {
+    @apply inline-flex min-w-[1.5rem] items-center justify-center rounded border border-border-strong bg-surface-subtle px-1.5 py-0.5 font-mono text-xs text-text;
+  }
 }
+
 /* Chrome paints autofilled inputs with its own light background regardless of theme;
    this keeps them on the surface colour instead, delaying the "yellow flash" indefinitely
    via a very long background-color transition (there is no direct way to disable it). */
@@ -85,4 +61,16 @@ input:-webkit-autofill:focus {
   -webkit-box-shadow: 0 0 0 1000px rgb(var(--surface)) inset;
   transition: background-color 9999s ease-in-out 0s;
   caret-color: rgb(var(--text));
+}
+
+/* Motion is feedback, never a wait: with reduced motion asked for, it is all but removed. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

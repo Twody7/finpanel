@@ -55,7 +55,7 @@ export function MonthsStep(p: Props) {
       {p.error && (
         <div
           role="alert"
-          className="max-w-prose rounded bg-negative/10 p-3 text-sm text-negative"
+          className="max-w-prose rounded bg-danger/10 p-3 text-sm text-danger"
         >
           {p.error}
         </div>
@@ -64,7 +64,7 @@ export function MonthsStep(p: Props) {
         <div
           key={`${d.sheet}-${d.month}`}
           role="alert"
-          className="max-w-prose rounded bg-negative/10 p-3 text-sm text-negative"
+          className="max-w-prose rounded bg-danger/10 p-3 text-sm text-danger"
         >
           {t("expenses.import.duplicateMonth", {
             sheet: d.sheet,

@@ -66,11 +66,7 @@ export function ReturnPanel({
   if (connectedId) {
     return (
       <div role="status" className="rounded-lg bg-surface-muted p-4">
-        <h3
-          ref={headingRef}
-          tabIndex={-1}
-          className="text-base font-semibold focus-visible:outline-none"
-        >
+        <h3 ref={headingRef} tabIndex={-1} className="text-base font-semibold">
           {t("accounts.connected.title", {
             bank: bankName ?? t("accounts.connected.unknownBank"),
           })}
@@ -94,8 +90,8 @@ export function ReturnPanel({
       <h3
         ref={headingRef}
         tabIndex={-1}
-        className={`text-base font-semibold focus-visible:outline-none ${
-          tone === "alert" ? "text-negative" : ""
+        className={`text-base font-semibold ${
+          tone === "alert" ? "text-danger" : ""
         }`}
       >
         {t(copyKey)}

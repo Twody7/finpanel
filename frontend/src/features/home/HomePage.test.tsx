@@ -1,4 +1,5 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
+import { QueryClient } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
 import { HomePage } from "./HomePage";
 import { TestProviders } from "@/test/providers";
@@ -110,4 +111,43 @@ test("a household with no accounts sees BalancesCard's own empty state, not a ge
   // "Welcome to finpanel" placeholder said neither and is gone.
   expect(await screen.findByText(/no accounts yet/i)).toBeInTheDocument();
   expect(screen.queryByText(/welcome to finpanel/i)).not.toBeInTheDocument();
+});
+
+test("the page's month reads in English for a pt-PT household, not Portuguese", async () => {
+  // The UI is English-only; a long month name is vocabulary and must follow the UI
+  // language, not the household's locale. Before the fix this rendered "setembro de 2026".
+  //
+  // useLocale() falls back to "en-GB" before the household query settles, which is itself
+  // English — so a naive findByText("September 2026") would pass on the very first,
+  // pre-fetch render even with the bug still present. Waiting on the household query's own
+  // "success" status makes sure the assertion runs against the settled, locale-driven render.
+  // Pin the clock: the header shows the current month, and this test names one.
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 8, 15) });
+  server.use(
+    http.get("/api/v1/household", () =>
+      HttpResponse.json({
+        id: "h",
+        name: "My household",
+        base_currency: "EUR",
+        locale: "pt-PT",
+        number_format: "auto",
+        setup_completed: true,
+        setup_progress: {},
+      }),
+    ),
+  );
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
+  render(
+    <TestProviders queryClient={queryClient}>
+      <HomePage />
+    </TestProviders>,
+  );
+  await waitFor(() =>
+    expect(queryClient.getQueryState(["household"])?.status).toBe("success"),
+  );
+  expect(await screen.findByText("September 2026")).toBeInTheDocument();
+  expect(screen.queryByText(/setembro/i)).not.toBeInTheDocument();
+  vi.useRealTimers();
 });

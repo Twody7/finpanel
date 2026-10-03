@@ -124,7 +124,7 @@ export function TotpEnrolment({ enabled }: Props) {
       // stretching to the card width.
       <div className="flex flex-col items-start gap-3">
         <div className="flex w-full items-center justify-between gap-3">
-          <Badge tone="positive">{t("security.totp.enabledBadge")}</Badge>
+          <Badge tone="success">{t("security.totp.enabledBadge")}</Badge>
           {!showDisable && (
             // Disabling 2FA is a real security downgrade, so it keeps `variant="danger"` -
             // just capped to its label (`w-fit`) instead of the card's full width.
@@ -171,7 +171,7 @@ export function TotpEnrolment({ enabled }: Props) {
           </div>
         )}
         {error && (
-          <p role="alert" className="text-sm text-negative">
+          <p role="alert" className="text-sm text-danger">
             {error}
           </p>
         )}
@@ -204,7 +204,7 @@ export function TotpEnrolment({ enabled }: Props) {
           {t("security.totp.confirm")}
         </Button>
         {error && (
-          <p role="alert" className="text-sm text-negative">
+          <p role="alert" className="text-sm text-danger">
             {error}
           </p>
         )}
@@ -229,7 +229,7 @@ export function TotpEnrolment({ enabled }: Props) {
         {t("security.totp.disabledBody")}
       </p>
       {error && (
-        <p role="alert" className="text-sm text-negative">
+        <p role="alert" className="text-sm text-danger">
           {error}
         </p>
       )}

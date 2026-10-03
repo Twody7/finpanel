@@ -188,7 +188,7 @@ export function YearColumns({ year, categories, series }: Props) {
                 {sign(m.income) > 0 && (
                   <g data-testid="income-tick">
                     {[
-                      ["rgb(var(--surface-muted))", 6],
+                      ["rgb(var(--surface-subtle))", 6],
                       ["rgb(var(--text))", 2],
                     ].map(([stroke, w]) => (
                       <line

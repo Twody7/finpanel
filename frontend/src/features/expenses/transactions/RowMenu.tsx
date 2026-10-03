@@ -142,7 +142,7 @@ export function RowMenu({ label, items, tabbable, open, onOpenChange }: Props) {
           ref={popup}
           role="menu"
           style={place}
-          className="fixed z-20 min-w-48 rounded-lg bg-surface p-1 shadow-lg ring-1 ring-text-muted/20"
+          className="fixed z-20 min-w-48 rounded-lg bg-surface p-1 shadow-lg ring-1 ring-border"
         >
           {items.map((i, n) => (
             <li key={i.label} role="none">
@@ -158,7 +158,7 @@ export function RowMenu({ label, items, tabbable, open, onOpenChange }: Props) {
                   button.current?.focus();
                   i.onSelect();
                 }}
-                className="w-full rounded px-3 py-1.5 text-left text-sm hover:bg-surface-muted"
+                className="w-full rounded px-3 py-1.5 text-left text-sm hover:bg-surface-subtle"
               >
                 {i.label}
               </button>

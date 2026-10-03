@@ -59,7 +59,7 @@ export function GridStep({
       {error && (
         <div
           role="alert"
-          className="max-w-prose rounded bg-negative/10 p-3 text-sm text-negative"
+          className="max-w-prose rounded bg-danger/10 p-3 text-sm text-danger"
         >
           {error}
         </div>
@@ -131,7 +131,7 @@ export function GridStep({
                 <p
                   key={`dup-${d.month}`}
                   role="alert"
-                  className="max-w-prose rounded bg-negative/10 p-3 text-sm text-negative"
+                  className="max-w-prose rounded bg-danger/10 p-3 text-sm text-danger"
                 >
                   {t("expenses.import.duplicateMonth", {
                     sheet: s.name,
@@ -142,7 +142,7 @@ export function GridStep({
             {formulas.length > 0 && (
               <p
                 role="alert"
-                className="max-w-prose rounded bg-negative/10 p-3 text-sm"
+                className="max-w-prose rounded bg-danger/10 p-3 text-sm"
               >
                 {t("expenses.import.formulaCells", {
                   cells: formulas.join(", "),
@@ -152,7 +152,7 @@ export function GridStep({
             {unreadable.length > 0 && (
               <p
                 role="alert"
-                className="max-w-prose rounded bg-negative/10 p-3 text-sm"
+                className="max-w-prose rounded bg-danger/10 p-3 text-sm"
               >
                 {t("expenses.import.unreadableCells", {
                   cells: unreadable.join(", "),
@@ -162,7 +162,7 @@ export function GridStep({
             <div className="overflow-x-auto">
               <table className="w-full text-left text-sm">
                 <thead>
-                  <tr className="border-b border-text-muted/20 text-text-muted">
+                  <tr className="border-b border-border text-text-muted">
                     <th className="px-3 py-2" />
                     {s.headers.map((h) => (
                       <th key={h.index} className="px-3 py-2 font-medium">
@@ -203,7 +203,7 @@ export function GridStep({
                 </thead>
                 <tbody>
                   {s.lines.map((l) => (
-                    <tr key={l.label} className="border-b border-text-muted/10">
+                    <tr key={l.label} className="border-b border-border">
                       <th scope="row" className="px-3 py-2 font-medium">
                         {l.label}
                       </th>

@@ -55,7 +55,7 @@ export function SummaryCard({ summary: s }: { summary: Summary }) {
             className="h-2 w-48 overflow-hidden rounded-full bg-surface"
           >
             <div
-              className="h-full bg-accent"
+              className="h-full bg-primary"
               style={{ width: `${percent}%` }}
             />
           </div>

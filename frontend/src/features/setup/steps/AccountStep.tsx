@@ -133,12 +133,12 @@ export function AccountStep({ onDone }: Props) {
         {/* Re-rendering under the same heading read as "the form vanished"; say what
             happened instead. */}
         <div className="flex items-center gap-2">
-          <Badge tone="positive">✓</Badge>
+          <Badge tone="success">✓</Badge>
           <h2 className="text-lg font-semibold">
             {t("setup.account.created", { username: username.trim() })}
           </h2>
         </div>
-        <details className="rounded border border-text-muted/20 p-3">
+        <details className="rounded border border-border p-3">
           <summary className="cursor-pointer text-sm font-medium">
             {t("setup.account.totpPrompt")}
           </summary>
@@ -190,7 +190,7 @@ export function AccountStep({ onDone }: Props) {
               className={`h-1 flex-1 rounded ${
                 i < score
                   ? score >= MIN_SCORE
-                    ? "bg-positive"
+                    ? "bg-success"
                     : "bg-warning"
                   : "bg-text-muted/30"
               }`}
@@ -228,7 +228,7 @@ export function AccountStep({ onDone }: Props) {
         />
       )}
       {error && (
-        <p role="alert" className="text-sm text-negative">
+        <p role="alert" className="text-sm text-danger">
           {error}
         </p>
       )}

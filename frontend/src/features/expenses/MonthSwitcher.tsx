@@ -6,7 +6,7 @@ import { addMonths, monthLabel } from "./month";
 type Props = { month: string; max: string; onChange: (month: string) => void };
 
 const arrow =
-  "rounded p-1.5 text-text-muted hover:bg-surface-muted hover:text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60 disabled:opacity-40 disabled:hover:bg-transparent";
+  "rounded p-1.5 text-text-muted hover:bg-surface-subtle hover:text-text disabled:opacity-40 disabled:hover:bg-transparent";
 
 /** ◀ September 2026 ▶. Later months are reachable only up to `max` (see ExpensesPage). */
 export function MonthSwitcher({ month, max, onChange }: Props) {

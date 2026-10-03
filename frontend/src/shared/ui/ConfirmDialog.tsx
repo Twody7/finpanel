@@ -1,3 +1,4 @@
+import { useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "./Button";
 import { Dialog } from "./Dialog";
@@ -27,11 +28,23 @@ export function ConfirmDialog({
   onCancel,
 }: Props) {
   const { t } = useTranslation();
+  // Focus starts on the safe choice: Enter on a freshly opened confirm must not destroy.
+  const cancelRef = useRef<HTMLButtonElement>(null);
   return (
-    <Dialog open={open} onClose={onCancel} title={title}>
-      <p className="text-sm">{body}</p>
+    <Dialog
+      open={open}
+      onClose={onCancel}
+      title={title}
+      initialFocus={cancelRef}
+    >
+      <p className="max-w-prose text-sm text-text">{body}</p>
       <div className="flex justify-end gap-2">
-        <Button type="button" variant="secondary" onClick={onCancel}>
+        <Button
+          ref={cancelRef}
+          type="button"
+          variant="secondary"
+          onClick={onCancel}
+        >
           {t("common.cancel")}
         </Button>
         <Button

@@ -1,34 +1,135 @@
 import type { Config } from "tailwindcss";
 
+/** A colour from src/styles/tokens.css that still honours opacity modifiers (`bg-primary/10`). */
+const token = (name: string) => `rgb(var(--${name}) / <alpha-value>)`;
+
+// Brand Kit v2's semantic tokens. Components use these names, never raw hex: see
+// src/styles/tokens.css for the values and src/styles/tokens.test.ts for the guard.
+const colors = {
+  background: token("background"),
+  surface: token("surface"),
+  "surface-subtle": token("surface-subtle"),
+  text: token("text"),
+  "text-muted": token("text-muted"),
+  border: token("border"),
+  "border-strong": token("border-strong"),
+  // An outline that has to identify a control on its own (an empty text field): 3:1.
+  input: "rgb(var(--text-muted) / 0.75)",
+  primary: {
+    DEFAULT: token("primary"),
+    hover: token("primary-hover"),
+    subtle: token("primary-subtle"),
+    "subtle-text": token("primary-subtle-text"),
+  },
+  focus: token("focus"),
+  "focus-ring": token("focus-ring"),
+  success: token("success"),
+  warning: token("warning"),
+  danger: token("danger"),
+  info: token("info"),
+  // Foreground for text sitting ON a filled primary/danger surface.
+  "on-primary": token("on-primary"),
+  "on-danger": token("on-danger"),
+  brand: {
+    navy: token("brand-navy"),
+    blue: token("brand-blue"),
+    cyan: token("brand-cyan"),
+    teal: token("brand-teal"),
+    green: token("brand-green"),
+  },
+  chart: {
+    1: token("chart-1"),
+    2: token("chart-2"),
+    3: token("chart-3"),
+    4: token("chart-4"),
+    5: token("chart-5"),
+    6: token("chart-6"),
+    other: token("chart-other"),
+  },
+};
+
 export default {
   content: ["./index.html", "./src/**/*.{ts,tsx}"],
-  darkMode: ["class", '[data-theme="dark"]'],
+  // `dark:` follows the same rule as tokens.css: an explicit choice, else the OS preference.
+  darkMode: [
+    "variant",
+    [
+      '&:is([data-theme="dark"] *)',
+      '@media (prefers-color-scheme: dark) { &:not([data-theme="light"] *) }',
+    ],
+  ],
   theme: {
     extend: {
-      colors: {
-        surface: "rgb(var(--surface) / <alpha-value>)",
-        "surface-muted": "rgb(var(--surface-muted) / <alpha-value>)",
-        text: "rgb(var(--text) / <alpha-value>)",
-        "text-muted": "rgb(var(--text-muted) / <alpha-value>)",
-        accent: "rgb(var(--accent) / <alpha-value>)",
-        positive: "rgb(var(--positive) / <alpha-value>)",
-        negative: "rgb(var(--negative) / <alpha-value>)",
-        warning: "rgb(var(--warning) / <alpha-value>)",
-        // Foreground colours for text on a filled accent/positive/negative surface.
-        "on-accent": "rgb(var(--on-accent) / <alpha-value>)",
-        "on-positive": "rgb(var(--on-positive) / <alpha-value>)",
-        "on-negative": "rgb(var(--on-negative) / <alpha-value>)",
-        chart: {
-          1: "rgb(var(--chart-1) / <alpha-value>)",
-          2: "rgb(var(--chart-2) / <alpha-value>)",
-          3: "rgb(var(--chart-3) / <alpha-value>)",
-          4: "rgb(var(--chart-4) / <alpha-value>)",
-          5: "rgb(var(--chart-5) / <alpha-value>)",
-          6: "rgb(var(--chart-6) / <alpha-value>)",
-          other: "rgb(var(--chart-other) / <alpha-value>)",
+      colors,
+      // The kit's success and warning are too light to read as text on white, so text in
+      // those tones takes the AA step defined beside them (tokens.css explains the numbers).
+      // Fills, borders and icons keep the kit value.
+      textColor: {
+        success: token("success-text"),
+        warning: token("warning-text"),
+      },
+      fontFamily: {
+        sans: [
+          '"Inter Variable"',
+          "Inter",
+          "ui-sans-serif",
+          "system-ui",
+          "-apple-system",
+          "BlinkMacSystemFont",
+          '"Segoe UI"',
+          "sans-serif",
+        ],
+        mono: [
+          '"JetBrains Mono"',
+          "ui-monospace",
+          "SFMono-Regular",
+          "Menlo",
+          "monospace",
+        ],
+      },
+      borderRadius: {
+        sm: "var(--radius-sm)",
+        DEFAULT: "var(--radius-sm)",
+        md: "var(--radius-md)",
+        lg: "var(--radius-lg)",
+        xl: "var(--radius-xl)",
+      },
+      boxShadow: {
+        sm: "var(--shadow-sm)",
+        DEFAULT: "var(--shadow-sm)",
+        md: "var(--shadow-md)",
+        lg: "var(--shadow-lg)",
+      },
+      transitionDuration: {
+        DEFAULT: "120ms",
+        fast: "120ms",
+        normal: "180ms",
+        slow: "260ms",
+      },
+      transitionTimingFunction: {
+        DEFAULT: "cubic-bezier(0.2, 0.8, 0.2, 1)",
+      },
+      maxWidth: { content: "1440px" },
+      keyframes: {
+        "dialog-in": {
+          from: { opacity: "0", transform: "translateY(4px) scale(0.98)" },
+          to: { opacity: "1", transform: "none" },
+        },
+        "toast-in": {
+          from: { opacity: "0", transform: "translateY(8px)" },
+          to: { opacity: "1", transform: "none" },
+        },
+        "drawer-in": {
+          from: { transform: "translateX(-100%)" },
+          to: { transform: "none" },
         },
       },
-      borderRadius: { DEFAULT: "0.5rem", lg: "0.75rem" },
+      animation: {
+        "dialog-in": "dialog-in 180ms cubic-bezier(0.2, 0.8, 0.2, 1)",
+        "toast-in": "toast-in 180ms cubic-bezier(0.2, 0.8, 0.2, 1)",
+        "drawer-in": "drawer-in 180ms cubic-bezier(0.2, 0.8, 0.2, 1)",
+      },
+      spacing: { sidebar: "248px" },
     },
   },
   plugins: [],

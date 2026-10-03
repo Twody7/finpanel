@@ -16,8 +16,8 @@ import { SummaryCard } from "./SummaryCard";
 import { TriageTable } from "./TriageTable";
 
 const primaryLink =
-  "inline-block rounded bg-accent px-3 py-2 text-sm font-medium text-on-accent hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60";
-const secondaryLink = "text-sm text-accent underline";
+  "inline-block rounded bg-primary px-3 py-2 text-sm font-medium text-on-primary hover:opacity-90";
+const secondaryLink = "text-sm link";
 
 export function TransactionsTab({ month }: { month: string }) {
   const { t, i18n } = useTranslation();
@@ -171,7 +171,7 @@ export function TransactionsTab({ month }: { month: string }) {
         </Delayed>
       )}
       {counts.isError && (
-        <p role="alert" className="text-sm text-negative xl:col-span-2">
+        <p role="alert" className="text-sm text-danger xl:col-span-2">
           {errorMessage(counts.error, t)}
         </p>
       )}

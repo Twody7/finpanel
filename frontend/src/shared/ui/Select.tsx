@@ -1,11 +1,21 @@
 import { forwardRef, useId, type SelectHTMLAttributes } from "react";
+import { ChevronDown } from "lucide-react";
+import { CONTROL, Field } from "./field";
 
 type Option = { value: string; label: string };
 
-// currentColor is not available in a data URI, so use a mid grey that reads on both themes.
-// Exported for select-like triggers (the category picker) so every dropdown looks the same.
-export const CHEVRON =
-  "url(\"data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23888' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><polyline points='6 9 12 15 18 9'/></svg>\")";
+/** The chevron every dropdown draws, inset like the text. Exported for select-like triggers
+ *  (the category picker) so every dropdown looks the same. Position it inside a `relative`
+ *  wrapper; it ignores the pointer so clicks reach the control beneath. */
+export function SelectChevron() {
+  return (
+    <ChevronDown
+      aria-hidden="true"
+      className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-text-muted"
+    />
+  );
+}
+
 type Props = SelectHTMLAttributes<HTMLSelectElement> & {
   label: string;
   options: Option[];
@@ -24,43 +34,38 @@ export const Select = forwardRef<HTMLSelectElement, Props>(function Select(
   const hintId = `${selectId}-hint`;
   const errorId = `${selectId}-err`;
   return (
-    <div className="flex flex-col gap-1">
-      {!hideLabel && (
-        <label htmlFor={selectId} className="text-sm font-medium">
-          {label}
-        </label>
-      )}
-      <select
-        ref={ref}
-        id={selectId}
-        // Without a visible label the accessible name has to come from somewhere; in a table
-        // cell the column header carries the meaning for sighted users only.
-        aria-label={hideLabel ? label : undefined}
-        aria-invalid={!!error}
-        // The hint used to have no id and was referenced by nothing, so every constraint
-        // written as a hint was announced to nobody.
-        aria-describedby={error ? errorId : hint ? hintId : undefined}
-        // Native arrows sit flush against the edge; draw our own chevron inset like the text.
-        className={`appearance-none rounded border border-text-muted/30 bg-surface bg-[length:1rem_1rem] bg-[right_0.75rem_center] bg-no-repeat py-2 pl-3 pr-9 text-sm outline-none focus-visible:border-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60 ${className}`}
-        style={{ backgroundImage: CHEVRON }}
-        {...rest}
-      >
-        {options.map((o) => (
-          <option key={o.value} value={o.value}>
-            {o.label}
-          </option>
-        ))}
-      </select>
-      {hint && !error && (
-        <p id={hintId} className="text-xs text-text-muted">
-          {hint}
-        </p>
-      )}
-      {error && (
-        <p id={errorId} role="alert" className="text-xs text-negative">
-          {error}
-        </p>
-      )}
-    </div>
+    <Field
+      id={selectId}
+      label={label}
+      hideLabel={hideLabel}
+      hint={hint}
+      hintId={hintId}
+      error={error}
+      errorId={errorId}
+    >
+      {/* The wrapper takes the caller's width so the chevron stays inside the control. */}
+      <div className={`relative ${className}`}>
+        <select
+          ref={ref}
+          id={selectId}
+          // Without a visible label the accessible name has to come from somewhere; in a table
+          // cell the column header carries the meaning for sighted users only.
+          aria-label={hideLabel ? label : undefined}
+          aria-invalid={!!error}
+          // The hint used to have no id and was referenced by nothing, so every constraint
+          // written as a hint was announced to nobody.
+          aria-describedby={error ? errorId : hint ? hintId : undefined}
+          className={`${CONTROL} w-full cursor-pointer appearance-none pr-9`}
+          {...rest}
+        >
+          {options.map((o) => (
+            <option key={o.value} value={o.value}>
+              {o.label}
+            </option>
+          ))}
+        </select>
+        <SelectChevron />
+      </div>
+    </Field>
   );
 });

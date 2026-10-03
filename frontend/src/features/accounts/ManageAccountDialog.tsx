@@ -155,7 +155,7 @@ export function ManageAccountDialog({ account, onClose }: Props) {
             </div>
           )}
 
-          <div className="flex items-center justify-between gap-2 border-t border-text-muted/20 pt-4">
+          <div className="flex items-center justify-between gap-2 border-t border-border pt-4">
             <Button variant="ghost" onClick={() => setConfirmingArchive(true)}>
               {t("accounts.manage.archive")}
             </Button>

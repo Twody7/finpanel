@@ -27,11 +27,11 @@ export function SettingGuide({ i18nKey, provider }: Props) {
         href={t(`${i18nKey}.link.href`)}
         target="_blank"
         rel="noreferrer noopener"
-        className="text-accent underline"
+        className="link"
       >
         {t(`${i18nKey}.link.text`)}
       </a>
-      <details className="mt-auto rounded border border-text-muted/20 bg-surface p-3">
+      <details className="mt-auto rounded border border-border bg-surface p-3">
         <summary className="cursor-pointer font-medium">
           {t("settings.guide.title")}
         </summary>

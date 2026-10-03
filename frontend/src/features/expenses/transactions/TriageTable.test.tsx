@@ -664,8 +664,13 @@ describe("a still table", () => {
       "flex-wrap",
       "items-end",
     );
-    expect(category.parentElement!.parentElement).toHaveClass("w-48");
-    expect(account.parentElement!.parentElement).toHaveClass("w-48");
+    // select -> Select's chevron wrapper -> Select's field -> the toolbar's fixed-width slot.
+    expect(category.parentElement!.parentElement!.parentElement).toHaveClass(
+      "w-48",
+    );
+    expect(account.parentElement!.parentElement!.parentElement).toHaveClass(
+      "w-48",
+    );
     expect(searchbox.closest(".flex-1")).toHaveClass("min-w-48", "max-w-sm");
   });
 });

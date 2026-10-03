@@ -56,7 +56,7 @@ export function ComparisonCard({ month }: { month: string }) {
             </thead>
             <tbody>
               {rows.map((r) => (
-                <tr key={r.key} className="border-t border-text-muted/20">
+                <tr key={r.key} className="border-t border-border">
                   <th scope="row" className="py-1.5 pr-3 text-left font-medium">
                     {t(`expenses.overview.${r.key}`)}
                   </th>

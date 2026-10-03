@@ -132,7 +132,7 @@ export function ManualAccountDialog({ open, onClose }: Props) {
         />
 
         {createManual.isError && (
-          <p role="alert" className="text-sm text-negative">
+          <p role="alert" className="text-sm text-danger">
             {errorMessage(createManual.error, t)}
           </p>
         )}

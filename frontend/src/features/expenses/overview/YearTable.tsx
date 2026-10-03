@@ -73,7 +73,7 @@ export function YearTable({
           </thead>
           <tbody>
             {rows.map((c) => (
-              <tr key={c.id} className="border-t border-text-muted/20">
+              <tr key={c.id} className="border-t border-border">
                 <th scope="row" className={`${sticky} font-normal`}>
                   <span className="inline-flex items-center gap-1.5">
                     <span

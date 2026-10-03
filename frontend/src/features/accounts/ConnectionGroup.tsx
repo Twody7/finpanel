@@ -103,7 +103,7 @@ export function ConnectionGroup({
       break;
     case "negative":
       consentLine = (
-        <Badge tone="negative">
+        <Badge tone="danger">
           {t("accounts.connection.expired", {
             bank: connection.aspsp_name,
             date: validDate,
@@ -121,7 +121,7 @@ export function ConnectionGroup({
   return (
     <div
       className={`flex flex-col gap-3 rounded-lg bg-surface-muted p-4 ${
-        highlighted ? "ring-2 ring-accent/60" : ""
+        highlighted ? "ring-2 ring-primary/60" : ""
       }`}
     >
       <div className="flex flex-wrap items-center justify-between gap-3">

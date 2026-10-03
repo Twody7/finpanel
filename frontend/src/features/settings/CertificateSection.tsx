@@ -59,7 +59,7 @@ export function CertificateSection() {
         </div>
       )}
       {certificate.data && (
-        <div className="flex flex-col gap-2 rounded border border-text-muted/20 p-3">
+        <div className="flex flex-col gap-2 rounded border border-border p-3">
           <label htmlFor="eb-certificate-pem" className="text-sm font-medium">
             {t("settings.eb.certificate")}
           </label>
@@ -67,7 +67,7 @@ export function CertificateSection() {
             id="eb-certificate-pem"
             readOnly
             value={certificate.data.certificate_pem}
-            className="w-full max-w-xl min-h-24 rounded border border-text-muted/30 bg-surface-muted px-3 py-2 font-mono text-xs outline-none"
+            className="w-full max-w-xl min-h-24 rounded border border-input bg-surface-muted px-3 py-2 font-mono text-xs "
           />
           <div className="flex items-center gap-2 text-xs text-text-muted">
             <span>{t("settings.eb.fingerprint")}</span>
@@ -92,7 +92,7 @@ export function CertificateSection() {
         </div>
       )}
       {error && (
-        <p role="alert" className="text-sm text-negative">
+        <p role="alert" className="text-sm text-danger">
           {error}
         </p>
       )}

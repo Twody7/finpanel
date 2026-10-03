@@ -59,7 +59,7 @@ export function CategoriesStep({
         onReorder={(ids) => reorder.mutate(ids, { onSuccess, onError })}
       />
       {error && (
-        <p role="alert" className="text-sm text-negative">
+        <p role="alert" className="text-sm text-danger">
           {error}
         </p>
       )}

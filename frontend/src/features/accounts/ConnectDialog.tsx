@@ -143,7 +143,7 @@ export function ConnectDialog({ open, onClose }: Props) {
       />
 
       {!selectedBank && banksQuery.isError && (
-        <p role="alert" className="text-sm text-negative">
+        <p role="alert" className="text-sm text-danger">
           {errorMessage(banksQuery.error, t)}
         </p>
       )}
@@ -162,7 +162,7 @@ export function ConnectDialog({ open, onClose }: Props) {
                 key={`${bank.country}-${bank.name}`}
                 type="button"
                 onClick={() => setSelectedBank(bank)}
-                className="flex items-center gap-2 rounded px-2 py-2 text-left text-sm hover:bg-surface-muted"
+                className="flex items-center gap-2 rounded px-2 py-2 text-left text-sm hover:bg-surface-subtle"
               >
                 {bank.logo && (
                   <img
@@ -199,7 +199,7 @@ export function ConnectDialog({ open, onClose }: Props) {
             })}
           </p>
           {authorize.isError && (
-            <p role="alert" className="text-sm text-negative">
+            <p role="alert" className="text-sm text-danger">
               {errorMessage(authorize.error, t)}
             </p>
           )}

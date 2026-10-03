@@ -49,7 +49,7 @@ export function EmojiPicker({ value, onChange, label }: Props) {
         type="button"
         aria-label={label}
         onClick={() => setOpen(true)}
-        className="flex h-9 w-9 items-center justify-center rounded border border-text-muted/30 bg-surface text-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
+        className="flex h-9 w-9 items-center justify-center rounded border border-input bg-surface text-lg"
       >
         {value}
       </button>
@@ -62,7 +62,7 @@ export function EmojiPicker({ value, onChange, label }: Props) {
           aria-label={t("categories.searchEmoji")}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          className="rounded border border-text-muted/30 bg-surface px-3 py-2 text-sm outline-none focus-visible:border-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
+          className="rounded border border-input bg-surface px-3 py-2 text-sm focus-visible:border-primary"
           autoFocus
         />
         {filtered.length === 0 ? (
@@ -94,7 +94,7 @@ export function EmojiPicker({ value, onChange, label }: Props) {
                               onChange(e.char);
                               setOpen(false);
                             }}
-                            className="flex h-9 w-9 items-center justify-center rounded text-lg hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
+                            className="flex h-9 w-9 items-center justify-center rounded text-lg hover:bg-surface-subtle"
                           >
                             {e.char}
                           </button>

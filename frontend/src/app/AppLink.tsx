@@ -1,0 +1,32 @@
+import type { AnchorHTMLAttributes, MouseEvent, ReactNode } from "react";
+import { useNavigateFn } from "./navigate";
+
+/**
+ * A real link (it has an href, so it opens in a new tab and announces as a link) that
+ * navigates inside the app on a plain click instead of reloading the page. For components
+ * that also render outside the router, where `<Link>` cannot be used.
+ */
+export function AppLink({
+  to,
+  search,
+  children,
+  ...rest
+}: Omit<AnchorHTMLAttributes<HTMLAnchorElement>, "href"> & {
+  to: string;
+  search?: Record<string, string>;
+  children: ReactNode;
+}) {
+  const navigate = useNavigateFn();
+  const query = search ? `?${new URLSearchParams(search).toString()}` : "";
+  const onClick = (e: MouseEvent<HTMLAnchorElement>) => {
+    if (e.defaultPrevented || e.button !== 0) return;
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    navigate(search ? { to, search: () => search } : { to });
+  };
+  return (
+    <a href={`${to}${query}`} onClick={onClick} {...rest}>
+      {children}
+    </a>
+  );
+}

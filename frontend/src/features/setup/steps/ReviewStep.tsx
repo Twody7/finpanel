@@ -46,10 +46,10 @@ export function ReviewStep({
         <caption className="sr-only">{t("setup.review.caption")}</caption>
         <tbody>
           {steps.map((s) => (
-            <tr key={s} className="border-t border-text-muted/10">
+            <tr key={s} className="border-t border-border">
               <td className="py-2">{t(`setup.steps.${s}`)}</td>
               <td className="py-2">
-                <Badge tone={outcome[s] === "done" ? "positive" : "neutral"}>
+                <Badge tone={outcome[s] === "done" ? "success" : "neutral"}>
                   {outcome[s] === "done" ? t("setup.done") : t("setup.skipped")}
                 </Badge>
               </td>
@@ -65,7 +65,7 @@ export function ReviewStep({
         </tbody>
       </table>
       {error && (
-        <p role="alert" className="text-sm text-negative">
+        <p role="alert" className="text-sm text-danger">
           {error}
         </p>
       )}

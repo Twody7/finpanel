@@ -49,7 +49,7 @@ export function MatchStep({ preview, choices, onChange }: Props) {
               {s.lines.map((l) => {
                 const locked = l.formula_cells.length > 0;
                 return (
-                  <tr key={l.label} className="border-b border-text-muted/10">
+                  <tr key={l.label} className="border-b border-border">
                     <th scope="row" className="py-2 pr-4 font-medium">
                       {l.label}
                     </th>

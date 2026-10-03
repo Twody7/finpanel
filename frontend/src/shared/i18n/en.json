@@ -10,8 +10,14 @@
     "admin": "Admin",
     "logout": "Log out",
     "toggleTheme": "Toggle theme",
+    "theme": "Theme",
+    "themeSystem": "System",
+    "themeLight": "Light",
+    "themeDark": "Dark",
     "main": "Main",
     "menu": "Menu",
+    "closeMenu": "Close menu",
+    "signedInAs": "Signed in as {{name}}",
     "skipToContent": "Skip to content"
   },
   "errors": {
@@ -38,10 +44,48 @@
     "createAccount": "Create it in the setup wizard"
   },
   "home": {
+    "attention": { "title": "Needs attention" },
+    "kpi": {
+      "title": "This month at a glance",
+      "cash": "Cash available",
+      "accounts_one": "Across {{count}} account",
+      "accounts_other": "Across {{count}} accounts",
+      "spent": "Spent in {{month}}",
+      "income": "Income in {{month}}",
+      "net": "Net in {{month}}",
+      "nothingYet": "Nothing booked yet",
+      "more": "{{amount}} more than {{month}}",
+      "less": "{{amount}} less than {{month}}",
+      "same": "Same as {{month}}",
+      "provisional": "Provisional",
+      "toSort_one": "{{count}} entry still to sort",
+      "toSort_other": "{{count}} entries still to sort"
+    },
+    "trend": {
+      "title": "Spending, last 12 months",
+      "overview": "See overview",
+      "empty": "Monthly spending appears here once transactions sync or you import past months.",
+      "noData": "No data",
+      "soFar": "{{amount}} so far",
+      "month": "Month",
+      "spent": "Spent"
+    },
+    "recent": {
+      "title": "Recent transactions",
+      "viewAll": "View all",
+      "empty": "No transactions this month yet.",
+      "unsorted": "To sort"
+    },
+    "categories": {
+      "title": "Top categories this month",
+      "overview": "See overview",
+      "empty": "Nothing sorted into a spending category yet."
+    },
     "finishSetup": "Finish setting up",
     "finishSetupBody": "You skipped these during setup. You can pick them up whenever you like.",
     "balances": {
-      "title": "Balances",
+      "title": "Accounts",
+      "manage": "Manage",
       "notInTotals": "Not in totals",
       "noConversion": "finpanel doesn't convert between currencies yet, so each is totalled on its own.",
       "currencyTotal": "{{currency}} total",

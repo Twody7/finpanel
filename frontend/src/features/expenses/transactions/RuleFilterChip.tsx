@@ -9,7 +9,7 @@ export function RuleFilterChip({ pattern }: { pattern?: string }) {
   if (pattern === undefined) return null;
   return (
     <div className="mb-3">
-      <span className="inline-flex items-center gap-1 rounded bg-surface px-2 py-1 text-sm ring-1 ring-inset ring-text-muted/20">
+      <span className="inline-flex items-center gap-1 rounded bg-surface px-2 py-1 text-sm ring-1 ring-inset ring-border">
         {t("expenses.rules.filterChip", { pattern })}
         <button
           type="button"

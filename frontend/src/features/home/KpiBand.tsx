@@ -1,0 +1,149 @@
+import { useId } from "react";
+import { useTranslation } from "react-i18next";
+import { AppLink } from "@/app/AppLink";
+import type { Account } from "@/features/accounts/useAccounts";
+import type { Summary } from "@/features/expenses/api";
+import { addMonths, monthName } from "@/features/expenses/month";
+import { useLocale } from "@/features/household/useLocale";
+import { abs, add, negate, sign } from "@/shared/decimal";
+import { displayLocale, formatMoney } from "@/shared/format";
+import { Badge } from "@/shared/ui/Badge";
+import { CARD } from "@/shared/ui/Card";
+import { Stat } from "@/shared/ui/Stat";
+import { totalsByCurrency } from "./balances";
+
+/**
+ * Home's headline figures, as one card divided into cells rather than four look-alike cards:
+ * cash available now (the lead figure), then this month's spending, income and net. Month
+ * figures that still depend on unsorted entries say so in a badge, with a way to sort them.
+ */
+export function KpiBand({
+  accounts,
+  month,
+  summary,
+  previousSpent,
+}: {
+  accounts: Account[];
+  month: string;
+  /** Absent while expenses are hidden or still loading. */
+  summary?: Summary;
+  /** Last month's spending, when there is a month to compare with. */
+  previousSpent?: string;
+}) {
+  const { t, i18n } = useTranslation();
+  const locale = useLocale();
+  const vocab = displayLocale(i18n.language, locale);
+  const headingId = useId();
+  const totals = totalsByCurrency(accounts);
+  const counted = accounts.filter((a) => a.include_in_totals && a.balance);
+  const name = monthName(month, vocab);
+  const previousName = monthName(addMonths(month, -1), vocab);
+  const money = (v: string, signDisplay?: "exceptZero") =>
+    formatMoney(v, summary?.currency ?? totals[0]?.currency ?? "EUR", locale, {
+      signDisplay,
+    });
+  const hasMonth =
+    !!summary && (summary.booked > 0 || summary.source === "imported");
+  const provisional =
+    !!summary && summary.source === "live" && summary.unsorted > 0;
+
+  let comparison: string | undefined;
+  // Nothing to compare against when last month had no spending sorted yet.
+  if (hasMonth && previousSpent !== undefined && sign(previousSpent) !== 0) {
+    const diff = add(summary!.spent, negate(previousSpent));
+    comparison =
+      sign(diff) === 0
+        ? t("home.kpi.same", { month: previousName })
+        : t(sign(diff) > 0 ? "home.kpi.more" : "home.kpi.less", {
+            amount: money(abs(diff)),
+            month: previousName,
+          });
+  }
+
+  return (
+    <section aria-labelledby={headingId} className={`${CARD} overflow-hidden`}>
+      <h2 id={headingId} className="sr-only">
+        {t("home.kpi.title")}
+      </h2>
+      {/* gap-px over a border-coloured ground draws the dividers at every breakpoint. */}
+      <dl className="grid grid-cols-1 gap-px bg-border sm:grid-cols-2 xl:grid-cols-[1.4fr_1fr_1fr_1fr]">
+        <div data-testid="currency-totals" className="bg-surface p-4 sm:p-5">
+          <Stat
+            emphasis
+            label={t("home.kpi.cash")}
+            value={
+              <span className="flex flex-col">
+                {totals.length === 0
+                  ? "—"
+                  : totals.map((g) => (
+                      <span
+                        key={g.currency}
+                        aria-label={
+                          totals.length > 1
+                            ? t("home.balances.currencyTotal", {
+                                currency: g.currency,
+                              })
+                            : undefined
+                        }
+                      >
+                        {formatMoney(g.total, g.currency, locale)}
+                      </span>
+                    ))}
+              </span>
+            }
+            note={
+              // A permanent note about a problem the household does not have is noise, so it
+              // only appears once there is more than one currency to not add up.
+              totals.length > 1
+                ? t("home.balances.noConversion")
+                : t("home.kpi.accounts", { count: counted.length })
+            }
+          />
+        </div>
+        {(["spent", "income", "net"] as const).map((key) => (
+          <div key={key} className="bg-surface p-4 sm:p-5">
+            <Stat
+              label={t(`home.kpi.${key}`, { month: name })}
+              value={
+                hasMonth
+                  ? money(
+                      summary![key],
+                      key === "net" ? "exceptZero" : undefined,
+                    )
+                  : "—"
+              }
+              note={
+                !summary
+                  ? undefined
+                  : !hasMonth
+                    ? t("home.kpi.nothingYet")
+                    : key === "spent"
+                      ? comparison
+                      : undefined
+              }
+            />
+          </div>
+        ))}
+      </dl>
+      {(provisional || (summary && summary.other_currency > 0)) && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-border px-4 py-2.5 text-sm text-text-muted sm:px-5">
+          {provisional && (
+            <>
+              <Badge tone="warning">{t("home.kpi.provisional")}</Badge>
+              <AppLink to="/expenses" search={{ month }} className="link">
+                {t("home.kpi.toSort", { count: summary!.unsorted })}
+              </AppLink>
+            </>
+          )}
+          {summary && summary.other_currency > 0 && (
+            <span>
+              {t("expenses.summary.otherCurrency", {
+                count: summary.other_currency,
+              })}
+            </span>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}

@@ -50,7 +50,7 @@ export function CallbackUrl() {
   if (isError || !data) {
     return (
       <div className="flex items-center gap-2">
-        <p role="alert" className="text-sm text-negative">
+        <p role="alert" className="text-sm text-danger">
           {t("settings.eb.callbackError")}
         </p>
         <Button type="button" variant="secondary" disabled>

@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { useTranslation } from "react-i18next";
+import { AlertCircle, CheckCircle2, Info, X } from "lucide-react";
 
 type ToastKind = "success" | "error" | "info";
 /** An optional single action, e.g. the Undo that restores a category just archived. */
@@ -28,11 +29,15 @@ type ToastApi = { push: (t: ToastInput) => void };
 const ToastContext = createContext<ToastApi | null>(null);
 
 const TIMEOUT_MS = 5000;
+/** More than this on screen at once stops being feedback; the oldest polite one gives way. */
+const MAX_VISIBLE = 3;
 
-const tone: Record<ToastKind, string> = {
-  success: "bg-positive text-on-positive",
-  error: "bg-negative text-on-negative",
-  info: "bg-surface-muted text-text",
+// A toast is a surface card whose icon carries the tone: a full coloured fill made every
+// confirmation shout, and no fill colour suits white text in both themes.
+const tone: Record<ToastKind, { Icon: typeof Info; icon: string }> = {
+  success: { Icon: CheckCircle2, icon: "text-success" },
+  error: { Icon: AlertCircle, icon: "text-danger" },
+  info: { Icon: Info, icon: "text-info" },
 };
 
 export function ToastProvider({ children }: { children: ReactNode }) {
@@ -58,14 +63,16 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     );
   }, []);
   const api = useMemo(() => ({ push }), [push]);
-  const polite = toasts.filter((t) => t.kind !== "error");
   const errors = toasts.filter((t) => t.kind === "error");
+  const polite = toasts
+    .filter((t) => t.kind !== "error")
+    .slice(-Math.max(MAX_VISIBLE - errors.length, 1));
   return (
     <ToastContext.Provider value={api}>
       {children}
       {/* pointer-events-none on the stack, auto on each toast: the live regions sit over the
           bottom-right corner permanently and must not swallow clicks meant for the page. */}
-      <div className="pointer-events-none fixed bottom-4 right-4 z-50 flex flex-col gap-2">
+      <div className="pointer-events-none fixed inset-x-4 bottom-4 z-50 flex flex-col items-center gap-2 sm:inset-x-auto sm:right-6 sm:bottom-6 sm:items-end">
         {/* Errors interrupt; everything else waits its turn. */}
         <div role="status" aria-live="polite" className="flex flex-col gap-2">
           {polite.map((t) => (
@@ -94,19 +101,22 @@ function ToastItem({
   const { t } = useTranslation();
   const [paused, setPaused] = useState(false);
   // Hovering or focusing a toast holds it open, and what is left of the five seconds
-  // resumes afterwards rather than starting again.
+  // resumes afterwards rather than starting again. An error stays until it is dismissed:
+  // something that went wrong must not vanish while the person is still reading it.
   const remaining = useRef(TIMEOUT_MS);
   const latest = useRef(onDismiss);
   latest.current = onDismiss;
+  const sticky = toast.kind === "error";
   useEffect(() => {
-    if (paused) return;
+    if (paused || sticky) return;
     const startedAt = Date.now();
     const timer = setTimeout(() => latest.current(toast.id), remaining.current);
     return () => {
       clearTimeout(timer);
       remaining.current -= Date.now() - startedAt;
     };
-  }, [paused, toast.id]);
+  }, [paused, sticky, toast.id]);
+  const { Icon, icon } = tone[toast.kind];
 
   return (
     <div
@@ -114,9 +124,10 @@ function ToastItem({
       onMouseLeave={() => setPaused(false)}
       onFocusCapture={() => setPaused(true)}
       onBlurCapture={() => setPaused(false)}
-      className={`pointer-events-auto flex items-center gap-3 rounded px-4 py-2 text-sm shadow ${tone[toast.kind]}`}
+      className="pointer-events-auto flex w-full max-w-sm animate-toast-in items-start gap-3 rounded-lg border border-border bg-surface py-3 pl-4 pr-2 text-sm text-text shadow-md sm:w-96"
     >
-      <span>{toast.message}</span>
+      <Icon aria-hidden="true" className={`mt-0.5 h-4 w-4 shrink-0 ${icon}`} />
+      <span className="min-w-0 flex-1 pt-px">{toast.message}</span>
       {[toast.action, toast.secondaryAction].map(
         (a) =>
           a && (
@@ -127,7 +138,7 @@ function ToastItem({
                 a.onClick();
                 onDismiss(toast.id);
               }}
-              className="shrink-0 font-semibold underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-current"
+              className="shrink-0 rounded px-1 pt-px font-semibold text-primary hover:underline"
             >
               {a.label}
             </button>
@@ -137,20 +148,9 @@ function ToastItem({
         type="button"
         aria-label={t("common.dismiss")}
         onClick={() => onDismiss(toast.id)}
-        className="-mr-1 shrink-0 rounded p-1 opacity-70 hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-current"
+        className="-my-1 shrink-0 rounded-md p-1.5 text-text-muted hover:bg-surface-subtle hover:text-text"
       >
-        <svg
-          aria-hidden="true"
-          width="14"
-          height="14"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2.5"
-          strokeLinecap="round"
-        >
-          <path d="M6 6l12 12M18 6L6 18" />
-        </svg>
+        <X aria-hidden="true" className="h-4 w-4" />
       </button>
     </div>
   );

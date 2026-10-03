@@ -75,7 +75,7 @@ export function GeneralTab() {
           )}
         </div>
         {error && (
-          <p role="alert" className="mt-2 text-sm text-negative">
+          <p role="alert" className="mt-2 text-sm text-danger">
             {error}
           </p>
         )}

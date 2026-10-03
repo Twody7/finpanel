@@ -148,7 +148,7 @@ export function RulesTab({ month }: { month: string }) {
                   to="/expenses/{-$tab}"
                   params={{ tab: undefined }}
                   search={{ month, view: "all", rule: r.id }}
-                  className="text-accent underline"
+                  className="link"
                 >
                   {r.matched_this_year}
                 </Link>

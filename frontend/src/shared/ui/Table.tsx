@@ -1,6 +1,13 @@
 import type { ReactNode } from "react";
+import { Skeleton } from "./Skeleton";
 
-type Column<T> = { key: string; header: string; render: (row: T) => ReactNode };
+type Column<T> = {
+  key: string;
+  header: string;
+  render: (row: T) => ReactNode;
+  /** Amounts and counts align right so their digits line up. */
+  align?: "left" | "right";
+};
 type Props<T> = {
   /** Names the table for assistive tech; give one whenever the page holds more than one. */
   label?: string;
@@ -21,6 +28,12 @@ type Props<T> = {
 
 const SKELETON_ROWS = 4;
 
+/** Shared cell rhythm, exported for the hand-built tables that need their own markup. */
+export const TH =
+  "h-10 px-3 text-xs font-medium text-text-muted whitespace-nowrap";
+export const TD = "px-3 py-2.5 align-middle";
+export const TR = "border-t border-border transition-colors";
+
 /* No `onRowClick`: a clickable <tr> is unreachable by keyboard and announces nothing.
    Rows that need an action carry a real <button> in a column of their own. */
 export function Table<T>({
@@ -31,13 +44,15 @@ export function Table<T>({
   rowKey,
   label,
 }: Props<T>) {
+  const align = (c: Column<T>) =>
+    c.align === "right" ? "text-right" : "text-left";
   return (
     <div className="overflow-x-auto">
-      <table aria-label={label} className="w-full text-left text-sm">
+      <table aria-label={label} className="w-full text-sm">
         <thead>
-          <tr className="border-b border-text-muted/20 text-text-muted">
+          <tr>
             {columns.map((c) => (
-              <th key={c.key} className="px-3 py-2 font-medium">
+              <th key={c.key} scope="col" className={`${TH} ${align(c)}`}>
                 {c.header}
               </th>
             ))}
@@ -46,13 +61,10 @@ export function Table<T>({
         <tbody aria-busy={loading || undefined}>
           {loading
             ? Array.from({ length: SKELETON_ROWS }, (_, i) => (
-                <tr
-                  key={`skeleton-${i}`}
-                  className="border-b border-text-muted/10"
-                >
+                <tr key={`skeleton-${i}`} className={TR}>
                   {columns.map((c) => (
-                    <td key={c.key} className="px-3 py-2">
-                      <span className="block h-4 animate-pulse rounded bg-text-muted/10" />
+                    <td key={c.key} className={TD}>
+                      <Skeleton />
                     </td>
                   ))}
                 </tr>
@@ -60,20 +72,20 @@ export function Table<T>({
             : rows.map((row, i) => (
                 <tr
                   key={rowKey ? rowKey(row) : i}
-                  className="border-b border-text-muted/10"
+                  className={`${TR} hover:bg-surface-subtle/60`}
                 >
                   {columns.map((c) => (
-                    <td key={c.key} className="px-3 py-2">
+                    <td key={c.key} className={`${TD} ${align(c)}`}>
                       {c.render(row)}
                     </td>
                   ))}
                 </tr>
               ))}
           {!loading && rows.length === 0 && empty && (
-            <tr>
+            <tr className={TR}>
               <td
                 colSpan={columns.length}
-                className="px-3 py-6 text-center text-text-muted"
+                className="px-3 py-8 text-center text-text-muted"
               >
                 {empty}
               </td>

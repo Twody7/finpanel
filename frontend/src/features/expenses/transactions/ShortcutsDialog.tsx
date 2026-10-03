@@ -14,7 +14,7 @@ export function ShortcutsDialog({ open, onClose }: Props) {
       <table className="w-full text-sm">
         <tbody>
           {rows.map(([keys, what]) => (
-            <tr key={keys} className="border-t border-text-muted/10">
+            <tr key={keys} className="border-t border-border">
               <td className="whitespace-nowrap py-2 pr-4 align-top">
                 <kbd className="rounded bg-surface-muted px-1.5 py-0.5 font-mono text-xs">
                   {keys}

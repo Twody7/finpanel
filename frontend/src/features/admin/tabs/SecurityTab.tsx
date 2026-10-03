@@ -118,7 +118,7 @@ function ChangePasswordForm() {
         error={confirmError ?? undefined}
       />
       {error && (
-        <p role="alert" className="text-sm text-negative">
+        <p role="alert" className="text-sm text-danger">
           {error}
         </p>
       )}
@@ -172,9 +172,7 @@ function SessionsCard({ className = "" }: { className?: string }) {
                   {s.user_agent ?? t("security.sessions.unknown")}
                 </span>
                 {s.current && (
-                  <Badge tone="positive">
-                    {t("security.sessions.current")}
-                  </Badge>
+                  <Badge tone="success">{t("security.sessions.current")}</Badge>
                 )}
               </span>
             ),
@@ -217,7 +215,7 @@ function SessionsCard({ className = "" }: { className?: string }) {
         empty={t("security.sessions.empty")}
       />
       {error && (
-        <p role="alert" className="mt-2 text-sm text-negative">
+        <p role="alert" className="mt-2 text-sm text-danger">
           {error}
         </p>
       )}

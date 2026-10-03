@@ -1,0 +1,70 @@
+import type { ElementType, ReactNode } from "react";
+
+/**
+ * The one card look: white surface, 1px border, 14px radius, no shadow (Brand Kit v2 is
+ * border-led). Exported as a class for the few containers that must stay a specific element
+ * (a <section aria-labelledby>, a <form>). Never nest a card inside a card; divide a card
+ * with a rule or whitespace instead.
+ */
+export const CARD = "rounded-lg border border-border bg-surface";
+export const CARD_PADDING = "p-4 sm:p-5";
+
+export function Card({
+  as: Tag = "div",
+  className = "",
+  padded = true,
+  children,
+  ...rest
+}: {
+  as?: ElementType;
+  className?: string;
+  /** Off for a card whose content runs edge to edge (a table, a divided list). */
+  padded?: boolean;
+  children: ReactNode;
+} & Record<string, unknown>) {
+  return (
+    <Tag
+      className={`${CARD} ${padded ? CARD_PADDING : ""} ${className}`}
+      {...rest}
+    >
+      {children}
+    </Tag>
+  );
+}
+
+/** A section's title row: heading, an optional one-line description, actions on the right. */
+export function SectionHeader({
+  title,
+  titleId,
+  description,
+  actions,
+  as: Heading = "h2",
+  className = "",
+}: {
+  title: ReactNode;
+  titleId?: string;
+  description?: ReactNode;
+  actions?: ReactNode;
+  as?: "h2" | "h3";
+  className?: string;
+}) {
+  return (
+    <div
+      className={`flex flex-wrap items-start justify-between gap-x-4 gap-y-2 ${className}`}
+    >
+      <div className="flex min-w-0 flex-col gap-0.5">
+        <Heading id={titleId} className="text-base font-semibold text-text">
+          {title}
+        </Heading>
+        {description && (
+          <p className="text-sm text-text-muted">{description}</p>
+        )}
+      </div>
+      {actions && (
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
+          {actions}
+        </div>
+      )}
+    </div>
+  );
+}

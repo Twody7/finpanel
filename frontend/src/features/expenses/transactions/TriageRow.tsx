@@ -83,7 +83,7 @@ export const TriageRow = forwardRef<HTMLElement, Props>(
         onClick={p.onActivate}
         // Focus landing anywhere in a row (Tab, a click, a test's .focus()) makes it the active row.
         onFocus={p.onActivate}
-        className={`border-t border-text-muted/10 ${p.active ? "shadow-[inset_3px_0_0_rgb(var(--accent))]" : ""} ${sorted || pending ? "text-text-muted" : ""}`}
+        className={`border-t border-border ${p.active ? "shadow-[inset_3px_0_0_rgb(var(--primary))]" : ""} ${sorted || pending ? "text-text-muted" : ""}`}
       >
         <td role="gridcell" className="px-2 py-2 align-top">
           <input
@@ -118,7 +118,7 @@ export const TriageRow = forwardRef<HTMLElement, Props>(
         </td>
         <td
           role="gridcell"
-          className={`whitespace-nowrap px-2 py-2 text-right align-top tabular-nums ${sign(r.amount) > 0 ? "text-positive" : ""}`}
+          className={`whitespace-nowrap px-2 py-2 text-right align-top tabular-nums ${sign(r.amount) > 0 ? "text-success" : ""}`}
         >
           {amount}
         </td>

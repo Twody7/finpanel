@@ -33,7 +33,7 @@ export function UploadStep({
           type="file"
           accept=".xlsx,.csv"
           disabled={busy}
-          className="w-full max-w-sm text-sm file:mr-3 file:rounded-md file:border file:border-text-muted/30 file:bg-surface file:px-3 file:py-1.5 file:text-sm file:text-text"
+          className="w-full max-w-sm text-sm file:mr-3 file:rounded-md file:border file:border-input file:bg-surface file:px-3 file:py-1.5 file:text-sm file:text-text"
           onChange={(e) => {
             const f = e.target.files?.[0];
             if (f) onFile(f);
@@ -43,7 +43,7 @@ export function UploadStep({
       {error && (
         <div
           role="alert"
-          className="max-w-prose rounded bg-negative/10 p-3 text-sm text-negative"
+          className="max-w-prose rounded bg-danger/10 p-3 text-sm text-danger"
         >
           {error}
         </div>

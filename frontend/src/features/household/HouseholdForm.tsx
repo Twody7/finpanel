@@ -177,7 +177,7 @@ export function HouseholdForm({
         </p>
       </div>
       {error && (
-        <p role="alert" className="text-sm text-negative">
+        <p role="alert" className="text-sm text-danger">
           {error}
         </p>
       )}

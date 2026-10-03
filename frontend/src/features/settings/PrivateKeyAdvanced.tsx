@@ -21,7 +21,7 @@ export function PrivateKeyAdvanced({ children }: Props) {
     <details
       open={open}
       onToggle={(e) => setOpen(e.currentTarget.open)}
-      className="rounded border border-text-muted/20 p-3"
+      className="rounded border border-border p-3"
     >
       <summary className="cursor-pointer text-sm font-medium">
         {t("settings.eb.advancedTitle")}

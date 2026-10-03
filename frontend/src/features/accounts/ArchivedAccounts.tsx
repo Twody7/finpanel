@@ -17,7 +17,7 @@ export function ArchivedAccounts() {
   if (archived.length === 0) return null;
 
   return (
-    <details className="rounded border border-text-muted/20 p-3 text-sm">
+    <details className="rounded border border-border p-3 text-sm">
       <summary className="cursor-pointer font-medium">
         {t("accounts.archivedCount", { count: archived.length })}
       </summary>

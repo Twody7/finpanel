@@ -1,7 +1,7 @@
 import { render, screen, within } from "@testing-library/react";
 import { TestProviders } from "@/test/providers";
 import { server, http, HttpResponse } from "@/test/server";
-import { BalancesCard } from "./BalancesCard";
+import { HomePage } from "./HomePage";
 
 const base = {
   id: "a1",
@@ -41,7 +41,9 @@ function show(accounts: unknown[], connections: unknown[] = []) {
       HttpResponse.json(connections),
     ),
   );
-  render(<BalancesCard />, { wrapper: TestProviders });
+  // The whole Home page: totals live in its KPI band, warnings in Needs attention and the
+  // account list in BalancesCard, and these tests are about how they read together.
+  render(<HomePage />, { wrapper: TestProviders });
 }
 
 test("shows one total per currency and never a combined figure", async () => {
@@ -108,7 +110,8 @@ test("one account per currency still totals each currency, not just the one with
 
 test("a single-currency household gets one number and no disclaimer", async () => {
   show([account({})]);
-  expect(await screen.findByText("€2,480.15")).toBeInTheDocument();
+  const totals = await screen.findByTestId("currency-totals");
+  expect(within(totals).getByText("€2,480.15")).toBeInTheDocument();
   // A permanent disclaimer about a problem the user does not have is noise.
   expect(screen.queryByText(/doesn't convert/i)).not.toBeInTheDocument();
 });
@@ -127,7 +130,8 @@ test("accounts excluded from totals stay visible and say so", async () => {
   // looking like a bug.
   expect(await screen.findByText("Joint account")).toBeInTheDocument();
   expect(screen.getByText(/not in totals/i)).toBeInTheDocument();
-  expect(screen.getByText("€2,480.15")).toBeInTheDocument();
+  const totals = screen.getByTestId("currency-totals");
+  expect(within(totals).getByText("€2,480.15")).toBeInTheDocument();
   expect(screen.queryByText("€2,980.15")).not.toBeInTheDocument();
 });
 

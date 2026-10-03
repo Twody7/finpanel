@@ -479,7 +479,7 @@ export function TriageTable({
         to="/expenses/{-$tab}"
         params={{ tab: "overview" }}
         search={{ month }}
-        className="inline-block rounded bg-accent px-3 py-2 text-sm font-medium text-on-accent hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
+        className="inline-block rounded bg-primary px-3 py-2 text-sm font-medium text-on-primary hover:opacity-90"
       >
         {t("expenses.empty.seeOverview")}
       </Link>
@@ -488,7 +488,7 @@ export function TriageTable({
           to="/expenses/{-$tab}"
           params={{ tab: undefined }}
           search={{ month: nextMonth, view: "triage" }}
-          className="text-sm text-accent underline"
+          className="text-sm link"
         >
           {t("expenses.empty.nextToSort", {
             month: nextCounts
@@ -513,7 +513,7 @@ export function TriageTable({
           type="button"
           aria-pressed={v === view}
           onClick={() => onViewChange(v)}
-          className={`shrink-0 rounded-full px-3 text-sm ${wide ? "py-1" : "min-h-11"} ${v === view ? "bg-accent text-on-accent" : "bg-surface text-text ring-1 ring-inset ring-text-muted/20"}`}
+          className={`shrink-0 rounded-full px-3 text-sm ${wide ? "py-1" : "min-h-11"} ${v === view ? "bg-primary text-on-primary" : "bg-surface text-text ring-1 ring-inset ring-border"}`}
         >
           {t(`expenses.views.${v}`)}{" "}
           <span className="tabular-nums">{viewCount(v)}</span>
@@ -645,7 +645,7 @@ export function TriageTable({
         {selectMode && grid.selected.size > 0 && (
           <div
             data-testid="bulk-dock"
-            className="sticky bottom-0 -mx-4 mt-3 border-t border-text-muted/20 bg-surface px-4 py-3 shadow-[0_-2px_6px_rgb(0_0_0/0.08)]"
+            className="sticky bottom-0 -mx-4 mt-3 border-t border-border bg-surface px-4 py-3 shadow-[0_-2px_6px_rgb(0_0_0/0.08)]"
           >
             {bulkBar}
           </div>

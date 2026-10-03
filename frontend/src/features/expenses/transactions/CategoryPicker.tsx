@@ -7,7 +7,7 @@ import {
   type ReactNode,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { CHEVRON } from "@/shared/ui/Select";
+import { SelectChevron } from "@/shared/ui/Select";
 import type { PickerOption } from "./pickerOptions";
 
 // The popover's tallest: the list's max-h-72 (18rem) plus the filter line and padding.
@@ -66,17 +66,17 @@ export const CategoryPicker = forwardRef<HTMLButtonElement, Props>(
           tabIndex={p.tabIndex}
           onClick={p.onToggle}
           // The same chevron as every Select, inset like the text.
-          className="flex w-full items-center rounded border border-text-muted/30 bg-surface bg-[length:1rem_1rem] bg-[right_0.5rem_center] bg-no-repeat py-1 pl-2 pr-8 text-left text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
-          style={{ backgroundImage: CHEVRON }}
+          className="relative flex min-h-8 w-full items-center rounded-md border border-input bg-surface py-1 pl-2.5 pr-8 text-left text-sm transition-colors hover:border-text-muted"
         >
           <span className="truncate" title={p.displayTitle}>
             {p.display}
           </span>
+          <SelectChevron />
         </button>
         {p.open && (
           // The trigger's width, under (or over) it: the Amount column to its left stays visible.
           <div
-            className={`absolute left-0 z-20 w-full rounded-lg bg-surface shadow-lg ring-1 ring-text-muted/20 ${up ? "bottom-full mb-1" : "top-full mt-1"}`}
+            className={`absolute left-0 z-20 w-full rounded-lg bg-surface shadow-lg ring-1 ring-border ${up ? "bottom-full mb-1" : "top-full mt-1"}`}
           >
             {p.query && (
               <p className="px-3 pt-2 text-xs text-text-muted">
@@ -108,10 +108,10 @@ export const CategoryPicker = forwardRef<HTMLButtonElement, Props>(
                       p.onPick(o);
                     }}
                     onMouseEnter={() => p.onHover?.(n)}
-                    className={`flex cursor-pointer items-center gap-2 px-3 py-1.5 text-sm ${divider ? "border-t border-text-muted/20" : ""} ${
+                    className={`flex cursor-pointer items-center gap-2 px-3 py-1.5 text-sm ${divider ? "border-t border-border" : ""} ${
                       n === p.activeOption
-                        ? "bg-accent/15"
-                        : "hover:bg-surface-muted"
+                        ? "bg-primary/15"
+                        : "hover:bg-surface-subtle"
                     }`}
                   >
                     {o.kind === "category" && (

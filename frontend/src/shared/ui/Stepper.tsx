@@ -15,13 +15,15 @@ type Props = {
   label?: string;
 };
 
+// Done is green (the kit's completed-step colour), current is the one blue, the rest stay
+// quiet. Done is a tint with a green check rather than a solid fill: no fill green carries a
+// readable mark in both themes.
 const circle: Record<StepState, string> = {
-  done: "bg-positive text-on-positive",
+  done: "bg-success/15 text-success ring-1 ring-inset ring-success/40",
   // Dashed outline plus a "Skipped" caption: a struck-through number read as a rendering glitch.
-  skipped:
-    "border border-dashed border-text-muted/60 bg-transparent text-text-muted",
-  current: "bg-accent text-on-accent ring-4 ring-accent/25",
-  todo: "bg-surface-muted text-text-muted",
+  skipped: "border border-dashed border-input bg-surface text-text-muted",
+  current: "bg-primary text-on-primary ring-4 ring-primary/20",
+  todo: "bg-surface text-text-muted ring-1 ring-inset ring-border-strong",
 };
 
 const labelTone: Record<StepState, string> = {
@@ -59,22 +61,22 @@ export function Stepper({ steps, onSelect, label }: Props) {
                     "aria-label": t("common.goToStep", { step: s.label }),
                   }
                 : {})}
-              className={`group flex w-full flex-col items-center gap-2 focus-visible:outline-none ${clickable ? "cursor-pointer" : ""}`}
+              className={`group flex w-full flex-col items-center gap-2 rounded-md ${clickable ? "cursor-pointer" : ""}`}
             >
               <div className="flex w-full items-center">
                 {/* The connector into the current step is tinted so progress reads at a glance. */}
                 <span
                   aria-hidden="true"
-                  className={`h-px flex-1 ${i === 0 ? "invisible" : s.state === "current" ? "bg-accent/40" : "bg-text-muted/30"}`}
+                  className={`h-px flex-1 ${i === 0 ? "invisible" : s.state === "current" ? "bg-primary/50" : "bg-border-strong"}`}
                 />
                 <span
-                  className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-sm font-medium ${circle[s.state]} ${clickable ? "group-hover:ring-2 group-hover:ring-accent/40 group-focus-visible:ring-2 group-focus-visible:ring-accent/60" : ""}`}
+                  className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-sm font-semibold tabular-nums ${circle[s.state]} ${clickable ? "transition-shadow group-hover:ring-2 group-hover:ring-primary/40" : ""}`}
                 >
                   {s.state === "done" ? "✓" : i + 1}
                 </span>
                 <span
                   aria-hidden="true"
-                  className={`h-px flex-1 ${i === steps.length - 1 ? "invisible" : steps[i + 1]?.state === "current" ? "bg-accent/40" : "bg-text-muted/30"}`}
+                  className={`h-px flex-1 ${i === steps.length - 1 ? "invisible" : steps[i + 1]?.state === "current" ? "bg-primary/50" : "bg-border-strong"}`}
                 />
               </div>
               <span

@@ -53,7 +53,7 @@ export function EnableBankingCard({
           href={t(`${GUIDE_KEY}.link.href`)}
           target="_blank"
           rel="noreferrer noopener"
-          className="text-accent underline"
+          className="link"
         >
           {t(`${GUIDE_KEY}.link.text`)}
         </a>
@@ -65,13 +65,13 @@ export function EnableBankingCard({
             {/* w-fit, not items-start on the column: the column also stretches the App ID
                 field above to max-w-xl, and items-start would collapse that too. */}
             <div className="w-fit">
-              <Badge tone="positive">
+              <Badge tone="success">
                 {t("settings.eb.connected", { id: String(appId.value) })}
               </Badge>
             </div>
             {/* Without this, the operator finishes setup here with no signal that the next
                 step - connecting an actual bank - lives in a different tab. */}
-            <a href="/admin/accounts" className="text-accent underline w-fit">
+            <a href="/admin/accounts" className="link w-fit">
               {t("settings.eb.nextStep")}
             </a>
           </>
@@ -81,7 +81,7 @@ export function EnableBankingCard({
       <details
         open={guideOpen}
         onToggle={(e) => setGuideOpen(e.currentTarget.open)}
-        className="rounded border border-text-muted/20 bg-surface p-3 xl:col-span-2"
+        className="rounded border border-border bg-surface p-3 xl:col-span-2"
       >
         <summary className="cursor-pointer font-medium">
           {t("settings.guide.title")}

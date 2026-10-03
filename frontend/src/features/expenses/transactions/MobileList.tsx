@@ -74,7 +74,7 @@ export function MobileList({
 
   return (
     <>
-      <ul className="mt-3 divide-y divide-text-muted/10">
+      <ul className="mt-3 divide-y divide-border">
         {rows.map((r) => {
           const date = new Intl.DateTimeFormat(words, {
             day: "numeric",
@@ -91,7 +91,7 @@ export function MobileList({
               <span className="flex items-baseline justify-between gap-3">
                 <span className="truncate">{r.description}</span>
                 <span
-                  className={`shrink-0 tabular-nums ${sign(r.amount) > 0 ? "text-positive" : ""}`}
+                  className={`shrink-0 tabular-nums ${sign(r.amount) > 0 ? "text-success" : ""}`}
                 >
                   {amount}
                 </span>
@@ -164,7 +164,7 @@ export function MobileList({
                       key={o.key}
                       type="button"
                       onClick={() => onPick(r, o)}
-                      className="min-h-11 rounded-full bg-surface px-4 text-sm ring-1 ring-inset ring-text-muted/20"
+                      className="min-h-11 rounded-full bg-surface px-4 text-sm ring-1 ring-inset ring-border"
                     >
                       {optionText(o)}
                     </button>
@@ -188,7 +188,7 @@ export function MobileList({
               placeholder={t("expenses.mobile.search")}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              className="min-h-11 rounded border border-text-muted/30 bg-surface px-3 text-base outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
+              className="min-h-11 rounded border border-input bg-surface px-3 text-base "
             />
             <Switch
               checked={learn}
@@ -206,7 +206,7 @@ export function MobileList({
                   <button
                     type="button"
                     onClick={() => choose(sheetRow, o)}
-                    className="min-h-11 w-full rounded px-3 text-left text-sm hover:bg-surface-muted"
+                    className="min-h-11 w-full rounded px-3 text-left text-sm hover:bg-surface-subtle"
                   >
                     {optionText(o)}
                   </button>
@@ -220,7 +220,7 @@ export function MobileList({
                   close();
                   onClear(sheetRow);
                 }}
-                className="min-h-11 w-full rounded border border-text-muted/30 bg-surface px-3 text-sm"
+                className="min-h-11 w-full rounded border border-input bg-surface px-3 text-sm"
               >
                 {t("expenses.menu.clear")}
               </button>

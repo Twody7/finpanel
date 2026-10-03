@@ -111,7 +111,7 @@ export function LoginPage() {
           </>
         )}
         {error && (
-          <p role="alert" className="text-sm text-negative">
+          <p role="alert" className="text-sm text-danger">
             {error}
           </p>
         )}

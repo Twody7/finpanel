@@ -96,7 +96,7 @@ export function CategoryEditor({
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
-                <tr className="border-b border-text-muted/20 text-left text-text-muted">
+                <tr className="border-b border-border text-left text-text-muted">
                   <th className="w-8 px-3 py-2">
                     <span className="sr-only">{t("categories.order")}</span>
                   </th>
@@ -130,7 +130,7 @@ export function CategoryEditor({
         {/* Rendered inside the card so it never sits directly on the page background. */}
         {emptyAction && <div className="mt-4">{emptyAction}</div>}
         {error && (
-          <p role="alert" className="mt-2 text-sm text-negative">
+          <p role="alert" className="mt-2 text-sm text-danger">
             {error}
           </p>
         )}
@@ -189,7 +189,7 @@ export function CategoryEditor({
             mouse user. */}
         <p className="text-xs text-text-muted">{t("categories.dragHint")}</p>
         {archived.length > 0 && (
-          <details className="border-t border-text-muted/20 pt-3 text-sm">
+          <details className="border-t border-border pt-3 text-sm">
             <summary className="cursor-pointer font-medium">
               {t("categories.archivedCount", { count: archived.length })}
             </summary>
@@ -242,7 +242,7 @@ function SortableRow({
     <tr
       ref={setNodeRef}
       style={{ transform: CSS.Transform.toString(transform), transition }}
-      className={`border-t border-text-muted/10 ${isDragging ? "relative z-10 bg-surface-muted" : ""}`}
+      className={`border-t border-border ${isDragging ? "relative z-10 bg-surface-muted" : ""}`}
     >
       <td className="px-3 py-2">
         <button
@@ -277,7 +277,7 @@ function SortableRow({
           onChange={(e) =>
             onUpdate(c.id, { kind: e.target.value as "expense" | "income" })
           }
-          className="rounded border border-transparent bg-surface px-2 py-1 outline-none hover:border-text-muted/30 focus-visible:border-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
+          className="rounded border border-transparent bg-surface px-2 py-1 hover:border-input focus-visible:border-primary"
         >
           <option value="expense">{t("categories.expense")}</option>
           <option value="income">{t("categories.income")}</option>
@@ -330,7 +330,7 @@ function NameCell({
         }
       }}
       // A resting border plus a hover one so the cell reads as editable before it is touched.
-      className="w-full rounded border border-transparent bg-transparent px-2 py-1 outline-none hover:border-text-muted/30 focus-visible:border-accent focus-visible:bg-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
+      className="w-full rounded border border-transparent bg-transparent px-2 py-1 hover:border-input focus-visible:border-primary focus-visible:bg-surface"
     />
   );
 }

@@ -86,7 +86,7 @@ export function EncryptionKeyStep({ onDone }: Props) {
         )}
       </p>
       {key && (
-        <div className="flex flex-col gap-2 rounded border border-text-muted/20 p-3">
+        <div className="flex flex-col gap-2 rounded border border-border p-3">
           <span className="text-sm font-medium">
             {t("setup.encryption.keyLabel")}
           </span>
@@ -163,7 +163,7 @@ export function EncryptionKeyStep({ onDone }: Props) {
         )}
       </div>
       {error && (
-        <p role="alert" className="text-sm text-negative">
+        <p role="alert" className="text-sm text-danger">
           {error}
         </p>
       )}

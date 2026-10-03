@@ -162,7 +162,7 @@ export function SetupWizard() {
     <>
       {/* The wizard renders outside Layout, so it carries its own way out and its own
           theme toggle: stopping halfway used to leave closing the tab as the only exit. */}
-      <header className="flex items-center justify-between gap-3 border-b border-text-muted/10 px-4 py-3">
+      <header className="flex items-center justify-between gap-3 border-b border-border px-4 py-3">
         <span className="text-lg font-semibold">{t("app.name")}</span>
         <div className="flex items-center gap-3">
           <ThemeToggle />
@@ -178,7 +178,7 @@ export function SetupWizard() {
         {reusedExisting && (
           <p
             role="status"
-            className="mt-3 rounded border border-text-muted/20 bg-surface p-3 text-sm"
+            className="mt-3 rounded border border-border bg-surface p-3 text-sm"
           >
             {t("setup.accountReset")}
           </p>

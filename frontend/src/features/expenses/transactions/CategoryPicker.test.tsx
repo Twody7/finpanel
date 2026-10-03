@@ -118,5 +118,5 @@ test("the trigger draws the shared select chevron, not a text glyph", () => {
   renderOpen();
   const box = screen.getByRole("combobox");
   expect(box).not.toHaveTextContent("▾");
-  expect(box.style.backgroundImage).toContain("polyline");
+  expect(box.querySelector("svg.lucide-chevron-down")).toBeInTheDocument();
 });

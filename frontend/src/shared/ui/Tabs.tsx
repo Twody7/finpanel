@@ -45,7 +45,7 @@ export function Tabs({ tabs, value, onChange }: Props) {
     <div
       role="tablist"
       onKeyDown={onKeyDown}
-      className="flex gap-1 overflow-x-auto border-b border-text-muted/20"
+      className="flex gap-1 overflow-x-auto border-b border-border"
     >
       {tabs.map((t) => {
         const selected = t.key === value;
@@ -59,10 +59,11 @@ export function Tabs({ tabs, value, onChange }: Props) {
             aria-controls={tabPanelId(t.key)}
             tabIndex={selected ? 0 : -1}
             onClick={() => onChange(t.key)}
-            className={`px-3 py-2 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60 ${
+            // The selected tab is marked by weight and a 2px bar as well as colour.
+            className={`-mb-px shrink-0 whitespace-nowrap border-b-2 px-3 pb-2.5 pt-2 text-sm transition-colors focus-visible:outline-offset-[-2px] ${
               selected
-                ? "border-b-2 border-accent text-text"
-                : "text-text-muted hover:text-text"
+                ? "border-primary font-semibold text-text"
+                : "border-transparent font-medium text-text-muted hover:border-border-strong hover:text-text"
             }`}
           >
             {t.label}
