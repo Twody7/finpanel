@@ -101,3 +101,12 @@ export const year = (o: Partial<Year> = {}): Year => ({
   })),
   ...o,
 });
+
+/** One synced bank account: with it, a month with entries shows the table, not an empty state. */
+export const SYNCED_ACCOUNT = {
+  id: "a-cgd",
+  kind: "bank",
+  display_name: "CGD",
+  last_synced_at: "2026-09-30T07:00:00Z",
+  archived_at: null,
+};

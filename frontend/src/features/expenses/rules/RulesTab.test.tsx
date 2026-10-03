@@ -1,6 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { server } from "@/test/server";
+import { counts } from "../fixtures";
 import { renderExpenses } from "../testing";
 
 const rule = (o: Record<string, unknown> = {}) => ({
@@ -113,7 +114,12 @@ test("enabling a rule applies it; search filters by pattern; the filter chip cle
 });
 
 test("a rule filter in the URL shows a removable chip on the entries", async () => {
-  server.use(http.get("/api/v1/rules", () => HttpResponse.json([rule()])));
+  server.use(
+    http.get("/api/v1/rules", () => HttpResponse.json([rule()])),
+    http.get("/api/v1/transactions/counts", () =>
+      HttpResponse.json(counts({ all: 1, rule: 1 })),
+    ),
+  );
   const { user, router } = renderExpenses(
     "/expenses?month=2026-09&view=all&rule=r1",
   );

@@ -2,7 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import { focusManager } from "@tanstack/react-query";
 import { http, HttpResponse } from "msw";
 import { server } from "@/test/server";
-import { counts, page, summary, txn } from "../fixtures";
+import { counts, page, summary, SYNCED_ACCOUNT, txn } from "../fixtures";
 import { renderExpenses } from "../testing";
 
 const rows = [
@@ -302,26 +302,21 @@ test("] and [ step the month in the URL", async () => {
 });
 
 test("the account filter only appears with more than one account", async () => {
-  const acct = (id: string) => ({ id, display_name: `Acc ${id}` });
-  server.use(
-    http.get("/api/v1/accounts", () => HttpResponse.json([acct("a1")])),
-  );
-  const first = renderExpenses("/expenses?month=2026-09&view=all");
+  const first = renderExpenses("/expenses?month=2026-09&view=all", {
+    accounts: [{ ...SYNCED_ACCOUNT, id: "a1", display_name: "Acc a1" }],
+  });
   await screen.findByRole("grid", { name: "Transactions" });
   expect(screen.queryByLabelText("Account")).not.toBeInTheDocument();
   void first;
 });
 
 test("with two accounts the account filter is offered", async () => {
-  server.use(
-    http.get("/api/v1/accounts", () =>
-      HttpResponse.json([
-        { id: "a1", display_name: "CGD" },
-        { id: "a2", display_name: "Revolut" },
-      ]),
-    ),
-  );
-  renderExpenses("/expenses?month=2026-09&view=all");
+  renderExpenses("/expenses?month=2026-09&view=all", {
+    accounts: [
+      { ...SYNCED_ACCOUNT, id: "a1" },
+      { ...SYNCED_ACCOUNT, id: "a2", display_name: "Revolut" },
+    ],
+  });
   expect(await screen.findByLabelText("Account")).toBeInTheDocument();
 });
 

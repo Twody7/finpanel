@@ -42,8 +42,9 @@ export const expensesKeys = {
   imports: ["expenses", "imports"] as const,
 };
 
-export const useCounts = (month?: string) =>
+export const useCounts = (month?: string, enabled = true) =>
   useQuery({
+    enabled,
     queryKey: expensesKeys.counts(month),
     queryFn: async () =>
       unwrap(

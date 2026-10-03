@@ -5,11 +5,14 @@ import {
   useState,
   type KeyboardEvent,
 } from "react";
+import { Link } from "@tanstack/react-router";
+import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { errorMessage } from "@/shared/api/errorMessage";
 import { useToast } from "@/shared/ui/Toast";
 import { useCategories } from "@/features/categories/useCategories";
 import { useLocale } from "@/features/household/useLocale";
+import { displayLocale, formatMoney } from "@/shared/format";
 import { Button } from "@/shared/ui/Button";
 import { Input } from "@/shared/ui/Input";
 import { Select } from "@/shared/ui/Select";
@@ -21,11 +24,13 @@ import {
   expensesKeys,
   useCounts,
   useRules,
+  useSummary,
   type Outcome,
   useTransactions,
   type Txn,
   type TxnParams,
 } from "../api";
+import { monthName } from "../month";
 import type { ExpensesView } from "../search";
 import { initialGrid, reduce, type Command, type GridState } from "./gridKeys";
 import {
@@ -68,9 +73,12 @@ export function TriageTable({
   onMonthStep,
   accounts,
 }: Props) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const toast = useToast();
+  const qc = useQueryClient();
   const locale = useLocale();
+  const words = displayLocale(i18n.language, locale);
+  const summaryQuery = useSummary(month);
   const wide = useMediaQuery("(min-width: 768px)");
   const [selectMode, setSelectMode] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -364,6 +372,63 @@ export function TriageTable({
       />
     </div>
   );
+  const counted = countsQuery.data;
+  const allSorted =
+    view === "triage" && !!counted && counted.triage === 0 && counted.all > 0;
+  const sortedOnPage = rows.filter((r) => r.classification !== null).length;
+  // The list keeps rows where they are once sorted; this is how a person lets them go.
+  const hideSorted = view === "triage" && sortedOnPage > 0 && !allSorted && (
+    <Button
+      variant="ghost"
+      className={wide ? "" : "min-h-11"}
+      onClick={() =>
+        void qc.invalidateQueries({ queryKey: expensesKeys.txns(params) })
+      }
+    >
+      {t("expenses.empty.hideSorted", { count: sortedOnPage })}
+    </Button>
+  );
+  const latest = counted?.latest_unsorted_month;
+  const nextMonth = latest && latest !== month ? latest : undefined;
+  // Its own counts, so the link can say how much is waiting there.
+  const nextCounts = useCounts(nextMonth, nextMonth !== undefined).data;
+  const sortedCard = allSorted && summaryQuery.data && (
+    <div className="mt-3 flex flex-col items-center gap-3 rounded-lg bg-surface p-8 text-center">
+      <p className="text-base font-semibold">
+        {t("expenses.empty.sorted", {
+          month: monthName(month, words),
+          count: counted.all,
+          spent: formatMoney(
+            summaryQuery.data.spent,
+            summaryQuery.data.currency,
+            locale,
+          ),
+        })}
+      </p>
+      <Link
+        to="/expenses/{-$tab}"
+        params={{ tab: "overview" }}
+        search={{ month }}
+        className="inline-block rounded bg-accent px-3 py-2 text-sm font-medium text-on-accent hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
+      >
+        {t("expenses.empty.seeOverview")}
+      </Link>
+      {nextMonth && (
+        <Link
+          to="/expenses/{-$tab}"
+          params={{ tab: undefined }}
+          search={{ month: nextMonth, view: "triage" }}
+          className="text-sm text-accent underline"
+        >
+          {t("expenses.empty.nextToSort", {
+            month: nextCounts
+              ? `${monthName(nextMonth, words)} (${nextCounts.triage})`
+              : monthName(nextMonth, words),
+          })}
+        </Link>
+      )}
+    </div>
+  );
   const presets = (
     <div
       className={
@@ -451,6 +516,7 @@ export function TriageTable({
           />
         )}
         {presets}
+        {hideSorted && <div className="mt-2">{hideSorted}</div>}
         <div className="mt-2 flex items-center justify-between gap-2">
           <Button
             variant="secondary"
@@ -478,24 +544,27 @@ export function TriageTable({
             {searchFilter}
           </div>
         )}
-        <MobileList
-          rows={rows}
-          categories={categories}
-          showAccount={accounts.length > 1}
-          onPick={(row, o) => void pick(o, false, row)}
-          onRemember={(row, o) => void pick(o, true, row)}
-          onClear={(row) => void actions.clear(row).catch(fail)}
-          selectMode={selectMode}
-          selected={grid.selected}
-          onToggleSelect={(row) =>
-            setGrid((g) => {
-              const selected = new Set(g.selected);
-              if (selected.has(row.id)) selected.delete(row.id);
-              else selected.add(row.id);
-              return { ...g, selected };
-            })
-          }
-        />
+        {sortedCard}
+        {!allSorted && (
+          <MobileList
+            rows={rows}
+            categories={categories}
+            showAccount={accounts.length > 1}
+            onPick={(row, o) => void pick(o, false, row)}
+            onRemember={(row, o) => void pick(o, true, row)}
+            onClear={(row) => void actions.clear(row).catch(fail)}
+            selectMode={selectMode}
+            selected={grid.selected}
+            onToggleSelect={(row) =>
+              setGrid((g) => {
+                const selected = new Set(g.selected);
+                if (selected.has(row.id)) selected.delete(row.id);
+                else selected.add(row.id);
+                return { ...g, selected };
+              })
+            }
+          />
+        )}
         {selectMode && grid.selected.size > 0 && (
           <div
             data-testid="bulk-dock"
@@ -522,92 +591,96 @@ export function TriageTable({
       ) : (
         <div className="flex flex-wrap items-end gap-3">
           {presets}
+          {hideSorted}
           {categoryFilter}
           {accountFilter}
           {searchFilter}
         </div>
       )}
-      <table
-        ref={tableRef}
-        role="grid"
-        aria-label={t("expenses.table.label")}
-        onKeyDown={onKeyDown}
-        className="mt-3 w-full text-sm"
-      >
-        <thead className="sticky top-0 bg-surface-muted text-left text-xs text-text-muted">
-          <tr>
-            <th scope="col" className="w-8 px-2 py-1">
-              <span className="sr-only">
-                {t("expenses.table.selectColumn")}
-              </span>
-            </th>
-            <th scope="col" className="px-2 py-1">
-              {t("expenses.table.date")}
-            </th>
-            <th scope="col" className="px-2 py-1">
-              {t("expenses.table.description")}
-            </th>
-            <th scope="col" className="px-2 py-1 text-right">
-              {t("expenses.table.amount")}
-            </th>
-            <th scope="col" className="px-2 py-1">
-              {t("expenses.table.category")}
-            </th>
-            <th scope="col" className="w-10 px-1 py-1">
-              <span className="sr-only">{t("expenses.table.actions")}</span>
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((r, i) => (
-            <TriageRow
-              key={r.id}
-              ref={(el) => {
-                focusRefs.current[i] = el;
-              }}
-              row={r}
-              active={i === grid.row}
-              selected={grid.selected.has(r.id)}
-              showAccount={accounts.length > 1}
-              categories={categories}
-              options={i === grid.row ? filtered : []}
-              open={i === grid.row && grid.open}
-              query={grid.query}
-              activeOption={Math.min(
-                grid.option,
-                Math.max(filtered.length - 1, 0),
-              )}
-              onActivate={() =>
-                setGrid((g) => (g.row === i ? g : { ...g, row: i }))
-              }
-              onToggleSelect={() =>
-                setGrid((g) => {
-                  const selected = new Set(g.selected);
-                  if (selected.has(r.id)) selected.delete(r.id);
-                  else selected.add(r.id);
-                  return { ...g, selected, anchor: i };
-                })
-              }
-              onTogglePicker={() =>
-                setGrid((g) => ({
-                  ...g,
-                  row: i,
-                  open: !(g.open && g.row === i),
-                  query: "",
-                  option: 0,
-                }))
-              }
-              onPick={(o) => void pick(o)}
-              menuOpen={menuRow === r.id}
-              onMenuOpenChange={(o) => setMenuRow(o ? r.id : undefined)}
-              onClear={() => void actions.clear(r).catch(fail)}
-              onEditRule={() => editRuleOf(r)}
-              onRemember={() => rememberFromMenu(r)}
-              onHoverOption={(n) => setGrid((g) => ({ ...g, option: n }))}
-            />
-          ))}
-        </tbody>
-      </table>
+      {sortedCard}
+      {!allSorted && (
+        <table
+          ref={tableRef}
+          role="grid"
+          aria-label={t("expenses.table.label")}
+          onKeyDown={onKeyDown}
+          className="mt-3 w-full text-sm"
+        >
+          <thead className="sticky top-0 bg-surface-muted text-left text-xs text-text-muted">
+            <tr>
+              <th scope="col" className="w-8 px-2 py-1">
+                <span className="sr-only">
+                  {t("expenses.table.selectColumn")}
+                </span>
+              </th>
+              <th scope="col" className="px-2 py-1">
+                {t("expenses.table.date")}
+              </th>
+              <th scope="col" className="px-2 py-1">
+                {t("expenses.table.description")}
+              </th>
+              <th scope="col" className="px-2 py-1 text-right">
+                {t("expenses.table.amount")}
+              </th>
+              <th scope="col" className="px-2 py-1">
+                {t("expenses.table.category")}
+              </th>
+              <th scope="col" className="w-10 px-1 py-1">
+                <span className="sr-only">{t("expenses.table.actions")}</span>
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r, i) => (
+              <TriageRow
+                key={r.id}
+                ref={(el) => {
+                  focusRefs.current[i] = el;
+                }}
+                row={r}
+                active={i === grid.row}
+                selected={grid.selected.has(r.id)}
+                showAccount={accounts.length > 1}
+                categories={categories}
+                options={i === grid.row ? filtered : []}
+                open={i === grid.row && grid.open}
+                query={grid.query}
+                activeOption={Math.min(
+                  grid.option,
+                  Math.max(filtered.length - 1, 0),
+                )}
+                onActivate={() =>
+                  setGrid((g) => (g.row === i ? g : { ...g, row: i }))
+                }
+                onToggleSelect={() =>
+                  setGrid((g) => {
+                    const selected = new Set(g.selected);
+                    if (selected.has(r.id)) selected.delete(r.id);
+                    else selected.add(r.id);
+                    return { ...g, selected, anchor: i };
+                  })
+                }
+                onTogglePicker={() =>
+                  setGrid((g) => ({
+                    ...g,
+                    row: i,
+                    open: !(g.open && g.row === i),
+                    query: "",
+                    option: 0,
+                  }))
+                }
+                onPick={(o) => void pick(o)}
+                menuOpen={menuRow === r.id}
+                onMenuOpenChange={(o) => setMenuRow(o ? r.id : undefined)}
+                onClear={() => void actions.clear(r).catch(fail)}
+                onEditRule={() => editRuleOf(r)}
+                onRemember={() => rememberFromMenu(r)}
+                onHoverOption={(n) => setGrid((g) => ({ ...g, option: n }))}
+              />
+            ))}
+          </tbody>
+        </table>
+      )}
       {dialogs}
       <ShortcutsDialog open={helpOpen} onClose={() => setHelpOpen(false)} />
       {footer}

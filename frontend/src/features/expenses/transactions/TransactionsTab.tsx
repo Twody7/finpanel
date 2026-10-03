@@ -1,24 +1,128 @@
-import { useNavigate, useSearch } from "@tanstack/react-router";
+import type { ReactNode } from "react";
+import { Link, useNavigate, useSearch } from "@tanstack/react-router";
+import { useTranslation } from "react-i18next";
 import { useAccounts } from "@/features/accounts/useAccounts";
+import { useCategories } from "@/features/categories/useCategories";
+import { useLocale } from "@/features/household/useLocale";
+import { displayLocale, formatRelative } from "@/shared/format";
+import { EmptyState } from "@/shared/ui/EmptyState";
 import { useCounts, useSummary } from "../api";
-import { addMonths } from "../month";
+import { addMonths, monthName } from "../month";
 import type { ExpensesSearch, ExpensesView } from "../search";
 import { SummaryCard } from "./SummaryCard";
 import { TriageTable } from "./TriageTable";
 
+const primaryLink =
+  "inline-block rounded bg-accent px-3 py-2 text-sm font-medium text-on-accent hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60";
+const secondaryLink = "text-sm text-accent underline";
+
 export function TransactionsTab({ month }: { month: string }) {
+  const { t, i18n } = useTranslation();
+  const locale = useLocale();
   const summary = useSummary(month);
   const counts = useCounts(month);
-  const accounts = useAccounts().data ?? [];
+  const accountsQuery = useAccounts();
+  const categoriesQuery = useCategories();
+  const accounts = (accountsQuery.data ?? []).filter((a) => !a.archived_at);
   const navigate = useNavigate();
   const search = useSearch({ strict: false }) as ExpensesSearch;
   // Land on what needs doing: the To sort view while anything is left, else everything.
   const view: ExpensesView =
     search.view ?? ((counts.data?.triage ?? 0) > 0 ? "triage" : "all");
+
+  // What stands in for the table, in the order a household would fix it: no bank, no
+  // categories, a bank that has not synced yet, a month with nothing in it.
+  let empty: ReactNode = null;
+  if (accountsQuery.data && accounts.length === 0) {
+    empty = (
+      <EmptyState
+        titleAs="h2"
+        title={t("expenses.empty.noAccounts")}
+        action={
+          <div className="flex flex-col items-center gap-2">
+            <Link
+              to="/admin/{-$tab}"
+              params={{ tab: "accounts" }}
+              className={primaryLink}
+            >
+              {t("expenses.empty.connect")}
+            </Link>
+            <Link
+              to="/expenses/{-$tab}"
+              params={{ tab: "import" }}
+              className={secondaryLink}
+            >
+              {t("expenses.empty.orImport")}
+            </Link>
+          </div>
+        }
+      />
+    );
+  } else if (categoriesQuery.data && categoriesQuery.data.length === 0) {
+    empty = (
+      <EmptyState
+        titleAs="h2"
+        title={t("expenses.empty.noCategories")}
+        action={
+          <Link
+            to="/admin/{-$tab}"
+            params={{ tab: "categories" }}
+            className={primaryLink}
+          >
+            {t("expenses.empty.manageCategories")}
+          </Link>
+        }
+      />
+    );
+  } else if (counts.data && counts.data.all === 0 && accounts.length > 0) {
+    const banks = accounts.filter((a) => a.kind === "bank");
+    const synced = accounts
+      .map((a) => a.last_synced_at)
+      .filter((v): v is string => v !== null)
+      .sort()
+      .at(-1);
+    if (banks.length > 0 && banks.every((a) => a.last_synced_at === null)) {
+      empty = (
+        <EmptyState
+          titleAs="h2"
+          title={t("expenses.empty.firstSync")}
+          body={t("expenses.empty.firstSyncBody")}
+          action={
+            <Link
+              to="/admin/{-$tab}"
+              params={{ tab: "accounts" }}
+              className={primaryLink}
+            >
+              {t("expenses.empty.goToAccounts")}
+            </Link>
+          }
+        />
+      );
+    } else {
+      empty = (
+        <EmptyState
+          titleAs="h2"
+          title={t("expenses.empty.noEntries", {
+            month: monthName(month, displayLocale(i18n.language, locale)),
+          })}
+          body={
+            synced
+              ? t("expenses.empty.lastSynced", {
+                  when: formatRelative(synced, i18n.language),
+                })
+              : undefined
+          }
+        />
+      );
+    }
+  }
+  const loading = accountsQuery.isPending || categoriesQuery.isPending;
+
   return (
     <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-2">
-      {summary.data && <SummaryCard summary={summary.data} />}
-      {counts.data && (
+      {summary.data && !empty && <SummaryCard summary={summary.data} />}
+      {empty && <div className="xl:col-span-2">{empty}</div>}
+      {counts.data && !empty && !loading && (
         <TriageTable
           month={month}
           view={view}

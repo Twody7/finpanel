@@ -548,6 +548,22 @@
     "skipRest": "Skip the rest and review"
   },
   "expenses": {
+    "empty": {
+      "noAccounts": "Connect a bank to see your transactions",
+      "connect": "Connect a bank",
+      "orImport": "or import past months",
+      "noCategories": "Add categories to start sorting",
+      "manageCategories": "Manage categories",
+      "firstSync": "Waiting for the first sync",
+      "firstSyncBody": "Your bank’s entries appear here after the first sync.",
+      "goToAccounts": "Go to Accounts",
+      "noEntries": "No entries in {{month}}",
+      "lastSynced": "Last synced {{when}}",
+      "sorted": "{{month}} is sorted ✓ — {{count}} entries, {{spent}} spent",
+      "seeOverview": "See overview",
+      "nextToSort": "Next month to sort: {{month}}",
+      "hideSorted": "Hide sorted ({{count}})"
+    },
     "bulk": {
       "selected": "{{count}} selected",
       "assign": "Assign",
