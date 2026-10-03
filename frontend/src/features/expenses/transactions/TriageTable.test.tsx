@@ -664,3 +664,87 @@ describe("a still table", () => {
     expect(searchbox.closest(".flex-1")).toHaveClass("min-w-48", "max-w-sm");
   });
 });
+
+describe("sorting the last row on the default landing", () => {
+  const undoOf = (id: string) => ({
+    previous: [
+      {
+        id,
+        classification: null,
+        category_id: null,
+        triage_source: null,
+        rule_id: null,
+        suggested_rule_id: null,
+        transfer_peer_id: null,
+      },
+    ],
+    rule: null,
+    applied: 0,
+  });
+  function lastRow() {
+    let sorted = false;
+    server.use(
+      http.get("/api/v1/transactions", () =>
+        HttpResponse.json(page([rows[0]!], { total: 1 })),
+      ),
+      http.get("/api/v1/transactions/counts", () =>
+        HttpResponse.json(
+          counts({
+            triage: sorted ? 0 : 1,
+            all: 1,
+            latest_unsorted_month: "2026-09",
+          }),
+        ),
+      ),
+      http.put("/api/v1/transactions/t1/triage", () => {
+        sorted = true;
+        return HttpResponse.json(undoOf("t1"));
+      }),
+      http.post("/api/v1/transactions/triage/restore", () => {
+        sorted = false;
+        return HttpResponse.json({});
+      }),
+    );
+  }
+
+  test("the view is written to the URL once, and the sorted card shows", async () => {
+    lastRow();
+    const { router, user } = renderExpenses("/expenses?month=2026-09");
+    const first = await screen.findByRole("combobox", {
+      name: /Category for Corner Grocer/,
+    });
+    await waitFor(() =>
+      expect(router.state.location.search).toMatchObject({ view: "triage" }),
+    );
+    first.focus();
+    await user.keyboard("fo{Enter}");
+    expect(await screen.findByText(/September is sorted/)).toBeInTheDocument();
+    expect(router.state.location.search).toMatchObject({ view: "triage" });
+  });
+
+  test("Cmd+Z still undoes after the sorted card replaced the table", async () => {
+    lastRow();
+    const { user } = renderExpenses("/expenses?month=2026-09");
+    (
+      await screen.findByRole("combobox", { name: /Category for Corner Grocer/ })
+    ).focus();
+    await user.keyboard("fo{Enter}");
+    await screen.findByText(/September is sorted/);
+    await user.keyboard("{Meta>}z{/Meta}");
+    expect(
+      await screen.findByRole("combobox", { name: /Category for Corner Grocer/ }),
+    ).toBeInTheDocument();
+  });
+});
+
+test("] stops at the latest month the switcher allows", async () => {
+  const { router, user } = renderExpenses("/expenses?month=2026-09&view=all");
+  (
+    await screen.findByRole("combobox", { name: /Category for Corner Grocer/ })
+  ).focus();
+  const max = await screen.findByRole("button", { name: "Next month" });
+  await user.keyboard("]]]]");
+  await waitFor(() => expect(max).toBeDisabled());
+  const month = (router.state.location.search as { month: string }).month;
+  expect(month <= new Date().toISOString().slice(0, 7)).toBe(true);
+});

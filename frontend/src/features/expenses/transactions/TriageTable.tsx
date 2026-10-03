@@ -103,6 +103,7 @@ export function TriageTable({
   const openRemember = (mode: RememberMode) =>
     setRemember((r) => ({ mode, n: (r?.n ?? 0) + 1 }));
   const tableRef = useRef<HTMLTableElement>(null);
+  const sortedRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const id = setTimeout(() => setQ(search), 300);
     return () => clearTimeout(id);
@@ -319,6 +320,26 @@ export function TriageTable({
     if (result.command) run(result.command);
   }
 
+  // While the sorted card stands in for the table it takes the keys that still mean
+  // something there: undo, stepping months and the shortcut list.
+  function onSortedKeyDown(e: KeyboardEvent<HTMLDivElement>) {
+    if (e.nativeEvent.isComposing) return;
+    const mod = e.metaKey || e.ctrlKey;
+    if (mod && e.key.toLowerCase() === "z" && !e.shiftKey) {
+      e.preventDefault();
+      actions.undo();
+    } else if (!mod && !e.altKey && e.key === "[") {
+      e.preventDefault();
+      onMonthStep(-1);
+    } else if (!mod && !e.altKey && e.key === "]") {
+      e.preventDefault();
+      onMonthStep(1);
+    } else if (!mod && !e.altKey && e.key === "?") {
+      e.preventDefault();
+      setHelpOpen(true);
+    }
+  }
+
   const data = list.data;
   const viewCount = (v: ExpensesView) => countsQuery.data?.[v] ?? 0;
 
@@ -413,8 +434,19 @@ export function TriageTable({
   const nextMonth = latest && latest !== month ? latest : undefined;
   // Its own counts, so the link can say how much is waiting there.
   const nextCounts = useCounts(nextMonth, nextMonth !== undefined).data;
+  // The row that had focus is gone; keep the keyboard on the card that replaced it.
+  useEffect(() => {
+    const here = document.activeElement;
+    if (allSorted && (here === document.body || here === null))
+      sortedRef.current?.focus();
+  }, [allSorted]);
   const sortedCard = allSorted && (
-    <div className="mt-3 flex flex-col items-center gap-3 rounded-lg bg-surface p-8 text-center">
+    <div
+      ref={sortedRef}
+      tabIndex={-1}
+      onKeyDown={onSortedKeyDown}
+      className="mt-3 flex flex-col items-center gap-3 rounded-lg bg-surface p-8 text-center outline-none"
+    >
       <p className="text-base font-semibold">
         {t(
           summaryQuery.data
