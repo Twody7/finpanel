@@ -67,3 +67,28 @@ export function RuleBadge({ row }: { row: Txn }) {
     </span>
   );
 }
+
+/** Plain muted second line for the date cell; takes no extra row height beside the picker. */
+export function RuleNote({ row }: { row: Txn }) {
+  const { t } = useTranslation();
+  if (row.triage_source !== "rule" && row.triage_source !== "transfer_match")
+    return null;
+  return (
+    <span
+      role="note"
+      aria-label={
+        row.rule
+          ? t("expenses.outcome.byRuleLabel", { pattern: row.rule.pattern })
+          : t("expenses.outcome.byRuleLabelNoPattern")
+      }
+      title={
+        row.rule
+          ? t("expenses.outcome.byRuleTitle", { pattern: row.rule.pattern })
+          : undefined
+      }
+      className="block cursor-help pl-[1.1em] text-xs leading-4 text-text-muted"
+    >
+      {t("expenses.outcome.byRule")}
+    </span>
+  );
+}

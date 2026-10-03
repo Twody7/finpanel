@@ -51,6 +51,21 @@ beforeEach(() => {
   );
 });
 
+test("the by-rule note sits in the date cell as plain text, not under the picker", async () => {
+  renderExpenses("/expenses?month=2026-09&view=all");
+  const grid = await screen.findByRole("grid", { name: "Transactions" });
+  const note = within(grid).getByLabelText("Sorted by rule: edp");
+  expect(note).toHaveTextContent("by rule");
+  expect(note).toHaveAttribute("title", "Sorted by rule “edp”");
+  expect(note).toHaveClass("text-text-muted", "text-xs", "cursor-help");
+  expect(note.className).not.toMatch(/rounded|bg-|border/);
+  const cells = within(note.closest("tr") as HTMLElement).getAllByRole(
+    "gridcell",
+  );
+  expect(cells[1]).toContainElement(note);
+  expect(cells[4]).not.toContainElement(note);
+});
+
 test("presets show counts and the rows render with their outcome", async () => {
   renderExpenses("/expenses?month=2026-09&view=all");
   const grid = await screen.findByRole("grid", { name: "Transactions" });
@@ -614,9 +629,10 @@ describe("a still table", () => {
     });
     const cell = box.closest("td")!;
     expect(cell).toHaveClass("align-top");
-    // The rule badge goes under the picker, so the picker keeps the column's width.
-    expect(cell.firstElementChild).toHaveClass("flex-col");
-    expect(within(cell).getByText("by rule")).toBeInTheDocument();
+    // The picker is alone in its cell; the by-rule note lives in the date cell.
+    expect(cell.firstElementChild).toBe(box.closest("div"));
+    expect(cell).toHaveClass("py-1");
+    expect(within(cell).queryByText("by rule")).not.toBeInTheDocument();
   });
 
   test("filters share one line: hidden labels, options that say what they show", async () => {

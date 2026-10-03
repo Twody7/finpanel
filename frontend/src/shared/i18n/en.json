@@ -697,6 +697,8 @@
     "outcome": {
       "byRule": "by rule",
       "byRuleTitle": "Sorted by rule “{{pattern}}”",
+      "byRuleLabel": "Sorted by rule: {{pattern}}",
+      "byRuleLabelNoPattern": "Sorted by rule",
       "transfer": "Internal transfer",
       "transferTo": "⇄ {{from}} → {{to}}, {{date}}",
       "excluded": "Excluded",

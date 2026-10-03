@@ -7,7 +7,7 @@ import { sign } from "@/shared/decimal";
 import { Badge } from "@/shared/ui/Badge";
 import type { Txn } from "../api";
 import { CategoryPicker } from "./CategoryPicker";
-import { OutcomeLabel, RuleBadge } from "./OutcomeTag";
+import { OutcomeLabel, RuleNote } from "./OutcomeTag";
 import type { PickerOption } from "./pickerOptions";
 import { RowMenu, type MenuItem } from "./RowMenu";
 
@@ -102,6 +102,7 @@ export const TriageRow = forwardRef<HTMLElement, Props>(
         >
           {sorted && <span aria-hidden="true">✓ </span>}
           {date}
+          {!pending && <RuleNote row={r} />}
         </td>
         <td role="gridcell" className="px-2 py-2 align-top">
           <div className="truncate" title={r.description}>
@@ -133,31 +134,27 @@ export const TriageRow = forwardRef<HTMLElement, Props>(
               {t("expenses.outcome.sortOnceBooked")}
             </span>
           ) : (
-            // The badge goes under the picker, so the picker keeps the column's whole width.
-            <div className="flex flex-col items-start gap-1">
-              <CategoryPicker
-                ref={ref as React.Ref<HTMLButtonElement>}
-                id={`pick-${r.id}`}
-                label={label}
-                display={
-                  sorted ? (
-                    <OutcomeLabel row={r} categories={p.categories} />
-                  ) : (
-                    t("expenses.picker.choose")
-                  )
-                }
-                displayTitle={sorted ? outcomeTitle : undefined}
-                options={p.options}
-                open={p.open}
-                query={p.query}
-                activeOption={p.activeOption}
-                tabIndex={p.active ? 0 : -1}
-                onToggle={p.onTogglePicker}
-                onPick={p.onPick}
-                onHover={p.onHoverOption}
-              />
-              <RuleBadge row={r} />
-            </div>
+            <CategoryPicker
+              ref={ref as React.Ref<HTMLButtonElement>}
+              id={`pick-${r.id}`}
+              label={label}
+              display={
+                sorted ? (
+                  <OutcomeLabel row={r} categories={p.categories} />
+                ) : (
+                  t("expenses.picker.choose")
+                )
+              }
+              displayTitle={sorted ? outcomeTitle : undefined}
+              options={p.options}
+              open={p.open}
+              query={p.query}
+              activeOption={p.activeOption}
+              tabIndex={p.active ? 0 : -1}
+              onToggle={p.onTogglePicker}
+              onPick={p.onPick}
+              onHover={p.onHoverOption}
+            />
           )}
         </td>
         <td role="gridcell" className="px-1 py-2 align-top">
