@@ -495,7 +495,24 @@ test("rows a new rule sorts stay in place, shown sorted by it, without refetchin
     counterparty_name: "Corner Grocer Braga",
   });
   let gets = 0;
+  let countsGets = 0;
+  let summaryGets = 0;
   server.use(
+    http.get("/api/v1/transactions/counts", () => {
+      countsGets += 1;
+      return HttpResponse.json(
+        counts({
+          triage: 2,
+          rule: 1,
+          all: 4,
+          latest_unsorted_month: "2026-09",
+        }),
+      );
+    }),
+    http.get("/api/v1/expenses/summary", () => {
+      summaryGets += 1;
+      return HttpResponse.json(summary({ booked: 3, sorted: 1, unsorted: 2 }));
+    }),
     http.get("/api/v1/transactions", () => {
       gets += 1;
       // A refetch would drop every sorted row out of the To sort list.
@@ -544,8 +561,15 @@ test("rows a new rule sorts stay in place, shown sorted by it, without refetchin
     await screen.findByRole("combobox", { name: /Category for Corner Grocer,/ })
   ).focus();
   await user.keyboard("fo{Shift>}{Enter}{/Shift}");
-  await user.click(await screen.findByRole("button", { name: "Save rule" }));
+  const save = await screen.findByRole("button", { name: "Save rule" });
+  const countsBefore = countsGets;
+  const summaryBefore = summaryGets;
+  await user.click(save);
   await screen.findByText(/Rule saved · applied to 1 other entry/);
+  await waitFor(() => {
+    expect(countsGets).toBeGreaterThan(countsBefore);
+    expect(summaryGets).toBeGreaterThan(summaryBefore);
+  });
   await new Promise((r) => setTimeout(r, 80));
   expect(gets).toBe(1);
   const grid = screen.getByRole("grid", { name: "Transactions" });
@@ -567,7 +591,7 @@ describe("a still table", () => {
     const widths = within(grid)
       .getAllByRole("columnheader")
       .map((th) => th.className.match(/\bw-\S+/)?.[0] ?? null);
-    expect(widths).toEqual(["w-8", "w-20", null, "w-28", "w-60", "w-10"]);
+    expect(widths).toEqual(["w-8", "w-24", null, "w-28", "w-60", "w-10"]);
     // An unsorted row has no actions yet; its ⋯ keeps the column's place, unseen.
     const unsorted = within(grid)
       .getByRole("combobox", { name: /Category for Corner Grocer/ })

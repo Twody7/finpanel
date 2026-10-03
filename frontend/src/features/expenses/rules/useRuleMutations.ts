@@ -11,7 +11,8 @@ export function useRuleMutations() {
   // Sorted rows stay where they are until the person moves on, as after a single assign: the
   // rows this save sorted are shown sorted in place instead of the list being refetched.
   const settle = async (saved: RuleSaved) => {
-    await qc.cancelQueries({ queryKey: TXNS });
+    // Only the list on screen can be mid-fetch; other cached pages are just patched below.
+    await qc.cancelQueries({ queryKey: TXNS, type: "active" });
     const ids = new Set(saved.applied_ids);
     if (ids.size)
       qc.setQueriesData<TxnPage>({ queryKey: TXNS }, (old) =>
@@ -45,7 +46,9 @@ export function useRuleMutations() {
             body: patch,
           }),
         ),
-      onSuccess: settle,
+      // An edit re-decides rows the rule already owns, which `applied_ids` leaves out, so the
+      // list is refetched rather than patched.
+      onSuccess: refresh,
     }),
     remove: useMutation({
       mutationFn: async (id: string) => {
