@@ -11,9 +11,12 @@ Self-hosted household finance control panel. Backend: FastAPI (`backend/src/finp
 - `cd backend && uv run alembic revision --autogenerate -m "<msg>"` — after model changes; review the generated file by hand. One migration per PR.
 
 ## Architecture rules
-- `core/` holds cross-cutting primitives only (config, db, security, crypto, logging, errors, the settings/job registries, audit). Each domain lives in `modules/<name>/` with `models.py`, `schemas.py`, `service.py`, `router.py`, `tests/`. Current modules: `auth`, `household`, `settings`, `categories`, `jobs`, `banking`.
+- `core/` holds cross-cutting primitives only (config, db, security, crypto, logging, errors, the settings/job registries, audit). Each domain lives in `modules/<name>/` with `models.py`, `schemas.py`, `service.py`, `router.py`, `tests/`. Current modules: `auth`, `household`, `settings`, `categories`, `jobs`, `banking`, `expenses`.
 - Never import another module's `models`; call its `service` functions instead.
 - `modules/banking/` owns connections, accounts, balances and transactions. `provider.py` is the port and `enablebanking.py` the only file that knows the provider's field names, URLs and units — `maximum_consent_validity` is in SECONDS and is converted to days there. Tests drive `FakeBankProvider` through the `get_provider` dependency override; nothing in the suite reaches the network.
+- `modules/banking/transaction_service.py` is banking's generic query/write surface for transactions (lists, outcome writes with undo snapshots, aggregates). `modules/expenses/` owns what triage means — normalisation, rules, transfer pairing, summaries, the spreadsheet import — and reaches `bank_transaction` only through it.
+- Bank sync calls the hooks registered in `sync_hooks` (`core/registry.py`) after storing each account's rows, each in its own savepoint; a failing hook never fails the sync. `expenses/descriptors.py` registers transfer pairing then rules. The worker registers them in `register_registries()`; a subprocess test guards it.
+- Rules never overwrite a manual choice or a transfer pairing; pending entries are never sorted (they are reissued under new keys and swept).
 - Transactions carry a non-null `effective_date` (booking, else value, else transaction date, else the run date). Sort, filter and dedupe on it: pending entries routinely have no booking date.
 - The sync's pending sweep keys on `last_seen_at`, not on dates alone. Booked rows are never deleted by a sync.
 - Register new settings in a module's `descriptors.py` via `settings_registry` (`core/registry.py`); register new scheduled jobs via `job_registry`; register new frontend pages in `frontend/src/app/navigation.ts` and in `PAGES` in `modules/settings/descriptors.py`.
@@ -33,6 +36,7 @@ Self-hosted household finance control panel. Backend: FastAPI (`backend/src/finp
 
 ## Testing conventions
 - TDD: failing test first. Backend API tests use the `logged_in` fixture and a real Postgres (via testcontainers). Frontend tests mock the API with MSW handlers in `src/test/server.ts`.
+- Frontend money arithmetic goes through `shared/decimal.ts` (BigInt minor units); `ratio()` is the only float and is for geometry.
 - Security behaviours have explicit tests (cookie flags, CSRF, lockout, redaction, encryption at rest). Keep them green.
 
 ## Common mistakes
