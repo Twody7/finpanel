@@ -207,3 +207,5 @@ async def test_restore_rejects_inconsistent_snapshots_and_survives_deleted_rules
     assert (
         await logged_in.post(url, headers=h, json={"previous": [unknown_cat]})
     ).status_code == 404
+    pending = dict(forged, id=str(ids["p"]), classification="excluded")
+    assert (await logged_in.post(url, headers=h, json={"previous": [pending]})).status_code == 409

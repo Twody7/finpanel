@@ -7,7 +7,7 @@ import pytest
 from sqlalchemy import event, update
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
-from finpanel.core.errors import NotFound
+from finpanel.core.errors import Conflict, NotFound
 from finpanel.modules.banking import transaction_service as tx
 from finpanel.modules.banking.models import BankTransaction
 from finpanel.modules.expenses.models import CategorisationRule
@@ -278,6 +278,34 @@ async def test_an_automatic_pairing_never_steals_a_paired_side(
     assert await tx.pair_transfer(db, household.id, out.id, into.id, source="transfer_match") == []
     assert (into.transfer_peer_id, other.transfer_peer_id) == (other.id, into.id)
     assert out.classification is None
+
+
+async def test_restore_releases_a_peer_the_row_was_paired_with_since(
+    household: Household, db: AsyncSession
+) -> None:
+    a = await bank_account(household, db, uid="u1")
+    b = await bank_account(household, db, uid="u2")
+    c = await bank_account(household, db, uid="u3")
+    x = await add_tx(db, a, "-5.00", date(2026, 9, 1))
+    y = await add_tx(db, b, "5.00", date(2026, 9, 1))
+    z = await add_tx(db, c, "-5.00", date(2026, 9, 1))
+    await tx.pair_transfer(db, household.id, x.id, y.id, source="manual")
+    undo = await tx.clear_outcome(db, household.id, [x.id])
+    await tx.pair_transfer(db, household.id, y.id, z.id, source="manual")
+    await tx.restore(db, household.id, undo, valid_rule_ids=set())
+    assert (x.transfer_peer_id, y.transfer_peer_id) == (y.id, x.id)
+    assert (z.classification, z.transfer_peer_id) == (None, None)
+
+
+async def test_restore_refuses_a_row_that_is_not_booked(
+    household: Household, db: AsyncSession
+) -> None:
+    a = await bank_account(household, db)
+    row = await add_tx(db, a, "-1.00", date(2026, 9, 1), status="pending")
+    snap = tx.Snapshot(row.id, "excluded", None, "manual", None, None, None)
+    with pytest.raises(Conflict):
+        await tx.restore(db, household.id, [snap], valid_rule_ids=set())
+    assert row.classification is None
 
 
 async def test_a_write_locks_the_batch_and_its_peers_in_one_ordered_statement(

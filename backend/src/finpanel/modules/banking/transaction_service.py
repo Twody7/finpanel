@@ -505,11 +505,17 @@ async def restore(
     """Put rows back exactly as an earlier write found them (undo).
 
     A rule deleted in between restores as a manual choice; a peer that no longer exists is
-    dropped, as is any peer not restored alongside it with a reciprocal pointer.
+    dropped, as is any peer not restored alongside it with a reciprocal pointer. A row paired
+    since with a row outside the batch releases that row. Only booked rows can be restored.
     The caller validates categories; snapshots are validated for internal
     consistency by the request schema, so the table's check constraints cannot fire here.
     """
-    rows = await _load(session, household_id, [s.id for s in snapshots])
+    rows, locked = await _lock(session, household_id, [s.id for s in snapshots])
+    if any(t.status != "booked" for t in rows):
+        raise PendingTransaction()
+    # A row paired since the snapshot (with a row this undo does not restore) must not leave
+    # that row pointing at it.
+    _release_peers(rows, locked, [])
     by_id = {t.id: t for t in rows}
     # A pairing survives only when both sides are restored with reciprocal pointers.
     pointers = {s_.id: s_.transfer_peer_id for s_ in snapshots}
