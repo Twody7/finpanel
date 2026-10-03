@@ -655,7 +655,7 @@ export function TriageTable({
                   {t("expenses.table.selectColumn")}
                 </span>
               </th>
-              <th scope="col" className="w-20 px-2 py-1">
+              <th scope="col" className="w-24 px-2 py-1">
                 {t("expenses.table.date")}
               </th>
               <th scope="col" className="px-2 py-1">
