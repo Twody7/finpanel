@@ -11,28 +11,29 @@ type Props = {
   onClear: () => void;
 };
 
-/** Replaces the filter row while rows are selected. */
+/** Replaces the filter row while rows are selected, on one line of the same height. */
 export function BulkBar({ count, categories, onAssign, onClear }: Props) {
   const { t } = useTranslation();
   return (
     <div
-      className="flex flex-wrap items-end gap-3"
+      className="flex flex-wrap items-center gap-3"
       role="toolbar"
       aria-label={t("expenses.bulk.selected", { count })}
     >
-      <span className="pb-2 text-sm font-medium">
+      <span className="text-sm font-medium">
         {t("expenses.bulk.selected", { count })}
       </span>
-      <div className="w-full max-w-xs">
+      <div className="w-48">
         <Select
           label={t("expenses.bulk.assign")}
+          hideLabel
           value=""
           onChange={(e) =>
             e.target.value &&
             onAssign({ kind: "category", category_id: e.target.value })
           }
           options={[
-            { value: "", label: "—" },
+            { value: "", label: t("expenses.bulk.assignPlaceholder") },
             ...categories
               .filter((c) => !c.archived_at)
               .map((c) => ({ value: c.id, label: `${c.emoji} ${c.name}` })),

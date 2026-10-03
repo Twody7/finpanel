@@ -319,7 +319,7 @@ export function TriageTable({
 
   const data = list.data;
   const viewCount = (v: ExpensesView) => countsQuery.data?.[v] ?? 0;
-  const anyOption = { value: "", label: t("expenses.table.filters.any") };
+
   const bulkBar = (
     <BulkBar
       count={grid.selected.size}
@@ -330,15 +330,18 @@ export function TriageTable({
       }
     />
   );
-  const fieldWidth = wide ? "w-full max-w-xs" : "w-full";
+  // On the wide toolbar the fields sit on one line, so their labels are for assistive tech
+  // only and the empty options say what is shown; the phone's disclosure keeps its labels.
+  const fieldWidth = wide ? "w-48" : "w-full";
   const categoryFilter = (
     <div className={fieldWidth}>
       <Select
         label={t("expenses.table.filters.category")}
+        hideLabel={wide}
         value={categoryId ?? ""}
         onChange={(e) => setCategoryId(e.target.value || undefined)}
         options={[
-          anyOption,
+          { value: "", label: t("expenses.table.filters.allCategories") },
           ...categories.map((c) => ({
             value: c.id,
             label: `${c.emoji} ${c.name}`,
@@ -352,10 +355,11 @@ export function TriageTable({
     <div className={fieldWidth}>
       <Select
         label={t("expenses.table.filters.account")}
+        hideLabel={wide}
         value={accountId ?? ""}
         onChange={(e) => setAccountId(e.target.value || undefined)}
         options={[
-          anyOption,
+          { value: "", label: t("expenses.table.filters.allAccounts") },
           ...accounts.map((a) => ({ value: a.id, label: a.display_name })),
         ]}
         className="w-full"
@@ -363,13 +367,28 @@ export function TriageTable({
     </div>
   );
   const searchFilter = (
-    <div className={wide ? "w-full max-w-sm" : "w-full"}>
+    <div className={`relative ${wide ? "min-w-48 max-w-sm flex-1" : "w-full"}`}>
       <Input
         label={t("expenses.table.filters.search")}
+        hideLabel={wide}
         type="search"
+        placeholder={t("expenses.table.filters.searchPlaceholder")}
         value={search}
         onChange={(e) => setSearch(e.target.value)}
+        className="w-full pl-8"
       />
+      <svg
+        aria-hidden="true"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        className="pointer-events-none absolute bottom-0 left-2.5 h-[2.375rem] w-4 text-text-muted"
+      >
+        <circle cx="11" cy="11" r="7" />
+        <line x1="16.5" y1="16.5" x2="21" y2="21" />
+      </svg>
     </div>
   );
   const counted = countsQuery.data;
@@ -593,17 +612,23 @@ export function TriageTable({
           pattern={rules?.find((r) => r.id === ruleId)?.pattern}
         />
       )}
-      {grid.selected.size > 0 ? (
-        bulkBar
-      ) : (
-        <div className="flex flex-wrap items-end gap-3">
-          {presets}
-          {hideSorted}
-          {categoryFilter}
-          {accountFilter}
-          {searchFilter}
-        </div>
-      )}
+      {/* One slot of one height for the filters and the bulk bar, so selecting moves nothing. */}
+      <div
+        data-testid="table-toolbar"
+        className="flex min-h-10 flex-col justify-center"
+      >
+        {grid.selected.size > 0 ? (
+          bulkBar
+        ) : (
+          <div className="flex flex-wrap items-end gap-3">
+            {presets}
+            {hideSorted}
+            {categoryFilter}
+            {accountFilter}
+            {searchFilter}
+          </div>
+        )}
+      </div>
       {sortedCard}
       {!allSorted && (
         <table
@@ -611,7 +636,8 @@ export function TriageTable({
           role="grid"
           aria-label={t("expenses.table.label")}
           onKeyDown={onKeyDown}
-          className="mt-3 w-full text-sm"
+          // Fixed layout: sorting or selecting a row never moves a column.
+          className="mt-3 w-full table-fixed text-sm"
         >
           <thead className="sticky top-0 bg-surface-muted text-left text-xs text-text-muted">
             <tr>
@@ -620,16 +646,16 @@ export function TriageTable({
                   {t("expenses.table.selectColumn")}
                 </span>
               </th>
-              <th scope="col" className="px-2 py-1">
+              <th scope="col" className="w-20 px-2 py-1">
                 {t("expenses.table.date")}
               </th>
               <th scope="col" className="px-2 py-1">
                 {t("expenses.table.description")}
               </th>
-              <th scope="col" className="px-2 py-1 text-right">
+              <th scope="col" className="w-28 px-2 py-1 text-right">
                 {t("expenses.table.amount")}
               </th>
-              <th scope="col" className="px-2 py-1">
+              <th scope="col" className="w-60 px-2 py-1">
                 {t("expenses.table.category")}
               </th>
               <th scope="col" className="w-10 px-1 py-1">

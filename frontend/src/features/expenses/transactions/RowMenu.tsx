@@ -71,7 +71,13 @@ export function RowMenu({ label, items, tabbable, open, onOpenChange }: Props) {
     }
   }
 
-  if (items.length === 0) return null;
+  // Nothing to offer yet: hold the column's place unseen, so sorting a row moves nothing.
+  if (items.length === 0)
+    return (
+      <span aria-hidden="true" className="invisible block px-2 py-1">
+        ⋯
+      </span>
+    );
   return (
     <div ref={root} className="relative" onKeyDown={onKeyDown}>
       <button

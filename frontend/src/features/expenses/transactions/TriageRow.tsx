@@ -73,6 +73,10 @@ export const TriageRow = forwardRef<HTMLElement, Props>(
       });
     if (sorted)
       menuItems.push({ label: t("expenses.menu.clear"), onSelect: p.onClear });
+    const outcomeTitle =
+      r.classification === "categorised"
+        ? p.categories.find((c) => c.id === r.category_id)?.name
+        : undefined;
     return (
       <tr
         aria-selected={p.selected}
@@ -81,7 +85,7 @@ export const TriageRow = forwardRef<HTMLElement, Props>(
         onFocus={p.onActivate}
         className={`border-t border-text-muted/10 ${p.active ? "shadow-[inset_3px_0_0_rgb(var(--accent))]" : ""} ${sorted || pending ? "text-text-muted" : ""}`}
       >
-        <td role="gridcell" className="w-8 px-2 py-2 align-top">
+        <td role="gridcell" className="px-2 py-2 align-top">
           <input
             type="checkbox"
             tabIndex={-1}
@@ -99,7 +103,7 @@ export const TriageRow = forwardRef<HTMLElement, Props>(
           {sorted && <span aria-hidden="true">✓ </span>}
           {date}
         </td>
-        <td role="gridcell" className="w-full max-w-0 px-2 py-2 align-top">
+        <td role="gridcell" className="px-2 py-2 align-top">
           <div className="truncate" title={r.description}>
             {r.description}
           </div>
@@ -117,18 +121,20 @@ export const TriageRow = forwardRef<HTMLElement, Props>(
         >
           {amount}
         </td>
-        <td role="gridcell" className="px-2 py-2 align-top">
+        {/* py-1: the trigger's own border and padding put its text on the row's first line. */}
+        <td role="gridcell" className="px-2 py-1 align-top">
           {pending ? (
             <span
               ref={ref}
               tabIndex={p.active ? 0 : -1}
-              className="flex items-center gap-2 text-sm"
+              className="flex items-center gap-2 py-1 text-sm"
             >
               <Badge tone="warning">{t("expenses.outcome.pending")}</Badge>
               {t("expenses.outcome.sortOnceBooked")}
             </span>
           ) : (
-            <div className="flex items-center gap-2">
+            // The badge goes under the picker, so the picker keeps the column's whole width.
+            <div className="flex flex-col items-start gap-1">
               <CategoryPicker
                 ref={ref as React.Ref<HTMLButtonElement>}
                 id={`pick-${r.id}`}
@@ -140,6 +146,7 @@ export const TriageRow = forwardRef<HTMLElement, Props>(
                     t("expenses.picker.choose")
                   )
                 }
+                displayTitle={sorted ? outcomeTitle : undefined}
                 options={p.options}
                 open={p.open}
                 query={p.query}
@@ -153,7 +160,7 @@ export const TriageRow = forwardRef<HTMLElement, Props>(
             </div>
           )}
         </td>
-        <td role="gridcell" className="w-10 px-1 py-2 align-top">
+        <td role="gridcell" className="px-1 py-2 align-top">
           <RowMenu
             label={t("expenses.menu.label", { description: r.description })}
             items={menuItems}

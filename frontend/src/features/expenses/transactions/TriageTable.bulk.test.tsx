@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { server } from "@/test/server";
 import { counts, page, txn } from "../fixtures";
@@ -183,4 +183,21 @@ describe("row menu keyboard", () => {
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
     expect(trigger()).toHaveFocus();
   });
+});
+
+test("the bulk bar takes the filters' slot at the same height, so the table does not jump", async () => {
+  const { user } = renderExpenses("/expenses?month=2026-09&view=triage");
+  (await screen.findByRole("combobox", { name: /Category for One/ })).focus();
+  const slot = screen.getByTestId("table-toolbar");
+  expect(slot).toHaveClass("min-h-10");
+  expect(within(slot).getByRole("group", { name: "Show" })).toBeInTheDocument();
+  await user.keyboard(" ");
+  expect(screen.getByTestId("table-toolbar")).toBe(slot);
+  expect(within(slot).getByRole("toolbar")).toHaveTextContent("1 selected");
+  expect(within(slot).queryByRole("group")).not.toBeInTheDocument();
+  // One line: the assign select is labelled for assistive tech only.
+  expect(
+    within(slot).getByRole("combobox", { name: "Assign" }),
+  ).toBeInTheDocument();
+  expect(slot.querySelector("label")).toBeNull();
 });

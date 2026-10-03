@@ -570,6 +570,7 @@
     "bulk": {
       "selected": "{{count}} selected",
       "assign": "Assign",
+      "assignPlaceholder": "Assign category…",
       "clear": "Clear selection"
     },
     "undo": {
@@ -682,8 +683,10 @@
       "filters": {
         "category": "Category",
         "account": "Account",
-        "any": "Any",
-        "search": "Search"
+        "allCategories": "All categories",
+        "allAccounts": "All accounts",
+        "search": "Search",
+        "searchPlaceholder": "Search descriptions"
       },
       "range": "{{from}}–{{to}} of {{total}}",
       "previous": "Previous",

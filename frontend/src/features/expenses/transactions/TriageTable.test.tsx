@@ -558,3 +558,69 @@ test("rows a new rule sorts stay in place, shown sorted by it, without refetchin
     within(grid).getByRole("combobox", { name: /Category for Corner Grocer,/ }),
   ).toBeInTheDocument();
 });
+
+describe("a still table", () => {
+  test("fixed layout with set column widths, and the actions column on every row", async () => {
+    renderExpenses("/expenses?month=2026-09&view=all");
+    const grid = await screen.findByRole("grid", { name: "Transactions" });
+    expect(grid).toHaveClass("table-fixed", "w-full");
+    const widths = within(grid)
+      .getAllByRole("columnheader")
+      .map((th) => th.className.match(/\bw-\S+/)?.[0] ?? null);
+    expect(widths).toEqual(["w-8", "w-20", null, "w-28", "w-60", "w-10"]);
+    // An unsorted row has no actions yet; its ⋯ keeps the column's place, unseen.
+    const unsorted = within(grid)
+      .getByRole("combobox", { name: /Category for Corner Grocer/ })
+      .closest("tr")!;
+    const spacer = unsorted.querySelectorAll("td")[5]!.firstElementChild;
+    expect(spacer).toHaveClass("invisible");
+    expect(spacer).toHaveAttribute("aria-hidden", "true");
+    expect(
+      screen.queryByRole("button", { name: /More actions for Corner Grocer/ }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /More actions for EDP/ }),
+    ).toBeInTheDocument();
+  });
+
+  test("the picker sits at the top of its cell like the row's first line", async () => {
+    renderExpenses("/expenses?month=2026-09&view=all");
+    const box = await screen.findByRole("combobox", {
+      name: /Category for EDP/,
+    });
+    const cell = box.closest("td")!;
+    expect(cell).toHaveClass("align-top");
+    // The rule badge goes under the picker, so the picker keeps the column's width.
+    expect(cell.firstElementChild).toHaveClass("flex-col");
+    expect(within(cell).getByText("by rule")).toBeInTheDocument();
+  });
+
+  test("filters share one line: hidden labels, options that say what they show", async () => {
+    renderExpenses("/expenses?month=2026-09&view=all", {
+      accounts: [
+        { ...SYNCED_ACCOUNT, id: "a1" },
+        { ...SYNCED_ACCOUNT, id: "a2", display_name: "Revolut" },
+      ],
+    });
+    const category = await screen.findByRole("combobox", { name: "Category" });
+    const account = screen.getByRole("combobox", { name: "Account" });
+    expect(
+      within(category).getByRole("option", { name: "All categories" }),
+    ).toBeInTheDocument();
+    expect(category).toHaveDisplayValue("All categories");
+    expect(account).toHaveDisplayValue("All accounts");
+    expect(document.querySelector("label")).toBeNull();
+    const searchbox = screen.getByRole("searchbox", { name: "Search" });
+    expect(searchbox).toHaveAttribute("placeholder", "Search descriptions");
+    const toolbar = screen.getByTestId("table-toolbar");
+    expect(toolbar).toHaveClass("min-h-10");
+    expect(toolbar.firstElementChild).toHaveClass(
+      "flex",
+      "flex-wrap",
+      "items-end",
+    );
+    expect(category.parentElement!.parentElement).toHaveClass("w-48");
+    expect(account.parentElement!.parentElement).toHaveClass("w-48");
+    expect(searchbox.closest(".flex-1")).toHaveClass("min-w-48", "max-w-sm");
+  });
+});
