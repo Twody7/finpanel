@@ -15,10 +15,12 @@ import { Button } from "@/shared/ui/Button";
 import { Input } from "@/shared/ui/Input";
 import { Select } from "@/shared/ui/Select";
 import { BulkBar } from "./BulkBar";
+import { RememberDialog, type RememberMode } from "../RememberDialog";
 import { ShortcutsDialog } from "./ShortcutsDialog";
 import {
   expensesKeys,
   useCounts,
+  useRules,
   type Outcome,
   useTransactions,
   type Txn,
@@ -45,6 +47,15 @@ type Props = {
   accounts: { id: string; display_name: string }[];
 };
 
+/** The outcome a sorted row currently has, in the shape the Remember dialog starts from. */
+function rowOutcome(row: Txn): Outcome | null {
+  if (row.classification === "categorised" && row.category_id)
+    return { kind: "category", category_id: row.category_id };
+  if (row.classification === "transfer") return { kind: "transfer" };
+  if (row.classification === "excluded") return { kind: "excluded" };
+  return null;
+}
+
 const VIEWS: ExpensesView[] = ["triage", "rule", "all"];
 
 export function TriageTable({
@@ -69,6 +80,13 @@ export function TriageTable({
   const [announcement, setAnnouncement] = useState("");
   const [helpOpen, setHelpOpen] = useState(false);
   const [menuRow, setMenuRow] = useState<string>();
+  const [remember, setRemember] = useState<{
+    mode: RememberMode;
+    n: number;
+  } | null>(null);
+  const rules = useRules().data;
+  const openRemember = (mode: RememberMode) =>
+    setRemember((r) => ({ mode, n: (r?.n ?? 0) + 1 }));
   const tableRef = useRef<HTMLTableElement>(null);
   useEffect(() => {
     const id = setTimeout(() => setQ(search), 300);
@@ -207,7 +225,7 @@ export function TriageTable({
     }
   }
 
-  async function pick(option: PickerOption) {
+  async function pick(option: PickerOption, andRemember = false) {
     if (!active) return;
     const picked = selectedBooked();
     const targets = picked.length ? picked : [active];
@@ -222,19 +240,35 @@ export function TriageTable({
       row: nextUnsorted(from),
     }));
     const outcome = outcomeOf(option);
+    const only = targets.length === 1 ? targets[0] : undefined;
+    const learn = only
+      ? () => openRemember({ kind: "create", row: only, outcome })
+      : undefined;
     try {
-      await actions.assign(targets, outcome);
+      await actions.assign(targets, outcome, learn);
       announce(outcome, targets.length);
+      // ⇧↵ is assign-then-remember, for a single entry.
+      if (andRemember) learn?.();
     } catch (e) {
       fail(e);
     }
+  }
+
+  function rememberFromMenu(row: Txn) {
+    const outcome = rowOutcome(row);
+    if (outcome) openRemember({ kind: "create", row, outcome });
+  }
+
+  function editRuleOf(row: Txn) {
+    const rule = rules?.find((r) => r.id === row.rule?.id);
+    if (rule) openRemember({ kind: "edit", rule });
   }
 
   function run(command: Command) {
     switch (command.type) {
       case "assign": {
         const option = filtered[command.option];
-        if (option) void pick(option);
+        if (option) void pick(option, command.remember);
         return;
       }
       case "shortcut": {
@@ -435,6 +469,8 @@ export function TriageTable({
               menuOpen={menuRow === r.id}
               onMenuOpenChange={(o) => setMenuRow(o ? r.id : undefined)}
               onClear={() => void actions.clear(r).catch(fail)}
+              onEditRule={() => editRuleOf(r)}
+              onRemember={() => rememberFromMenu(r)}
               onHoverOption={(n) => setGrid((g) => ({ ...g, option: n }))}
             />
           ))}
@@ -443,6 +479,15 @@ export function TriageTable({
       <div role="status" aria-live="polite" className="sr-only">
         {announcement}
       </div>
+      {remember && (
+        <RememberDialog
+          key={remember.n}
+          open
+          onClose={() => setRemember(null)}
+          month={month}
+          mode={remember.mode}
+        />
+      )}
       <ShortcutsDialog open={helpOpen} onClose={() => setHelpOpen(false)} />
       <div className="mt-3">
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-text-muted">

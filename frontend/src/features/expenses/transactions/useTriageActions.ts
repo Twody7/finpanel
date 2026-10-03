@@ -73,12 +73,20 @@ export function useTriageActions(
     stackRef.current = next;
     setStack(next);
   };
-  const remember = (label: string, previous: Snapshot[]) => {
+  const remember = (
+    label: string,
+    previous: Snapshot[],
+    onRemember?: () => void,
+  ) => {
     update(push(stackRef.current, { label, previous }));
     toast.push({
       kind: "success",
       message: label,
       action: { label: t("common.undo"), onClick: () => undo() },
+      secondaryAction: onRemember && {
+        label: t("expenses.remember.remember"),
+        onClick: onRemember,
+      },
     });
   };
 
@@ -108,6 +116,7 @@ export function useTriageActions(
     }: {
       rows: Txn[];
       outcome: Outcome;
+      onRemember?: () => void;
     }): Promise<TriageOut> =>
       rows.length === 1 && rows[0]
         ? unwrap(
@@ -127,8 +136,13 @@ export function useTriageActions(
       patch((r) => (ids.has(r.id) ? applyOutcome(r, outcome) : r));
       return ctx;
     },
-    onSuccess: (out, { rows, outcome }) => {
-      remember(labelFor(outcome, rows.length), out.previous);
+    onSuccess: (out, { rows, outcome, onRemember }) => {
+      remember(
+        labelFor(outcome, rows.length),
+        out.previous,
+        // Remember is offered for one entry: a rule is learned from a single description.
+        rows.length === 1 ? onRemember : undefined,
+      );
       refreshTotals();
     },
     onError: rollback,
@@ -189,8 +203,8 @@ export function useTriageActions(
   }
 
   return {
-    assign: (rows: Txn[], outcome: Outcome) =>
-      assignMutation.mutateAsync({ rows, outcome }),
+    assign: (rows: Txn[], outcome: Outcome, onRemember?: () => void) =>
+      assignMutation.mutateAsync({ rows, outcome, onRemember }),
     clear: (row: Txn) => clearMutation.mutateAsync(row),
     undo,
     canUndo: stack.length > 0,

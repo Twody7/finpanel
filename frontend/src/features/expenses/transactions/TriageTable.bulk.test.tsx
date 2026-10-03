@@ -165,9 +165,11 @@ describe("row menu keyboard", () => {
     (await screen.findByRole("combobox", { name: /Category for One/ })).focus();
     await user.keyboard("{Shift>}{F10}{/Shift}");
     expect(
-      await screen.findByRole("menuitem", { name: "Clear" }),
+      await screen.findByRole("menuitem", {
+        name: "Remember for similar entries",
+      }),
     ).toHaveFocus();
-    await user.keyboard("{ArrowDown}{ArrowUp}{Enter}");
+    await user.keyboard("{ArrowDown}{ArrowDown}{ArrowUp}{Enter}");
     await waitFor(() => expect(cleared).toBe(true));
     expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
   });

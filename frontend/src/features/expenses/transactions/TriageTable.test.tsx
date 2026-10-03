@@ -376,3 +376,34 @@ test("a failed assignment shows the error and does not throw", async () => {
   window.removeEventListener("unhandledrejection", unhandled);
   expect(unhandled).not.toHaveBeenCalled();
 });
+
+test("Shift+Enter assigns, then opens the Remember dialog prefilled from the row", async () => {
+  server.use(
+    http.put("/api/v1/transactions/t1/triage", () =>
+      HttpResponse.json({
+        previous: [
+          {
+            id: "t1",
+            classification: null,
+            category_id: null,
+            triage_source: null,
+            rule_id: null,
+            suggested_rule_id: null,
+            transfer_peer_id: null,
+          },
+        ],
+        rule: null,
+        applied: 0,
+      }),
+    ),
+  );
+  const { user } = renderExpenses("/expenses?month=2026-09&view=triage");
+  (
+    await screen.findByRole("combobox", { name: /Category for Corner Grocer/ })
+  ).focus();
+  await user.keyboard("fo{Shift>}{Enter}{/Shift}");
+  expect(
+    await screen.findByLabelText("Matches when the description contains"),
+  ).toHaveValue("corner grocer");
+  expect(screen.getByRole("button", { name: "Save rule" })).toBeInTheDocument();
+});

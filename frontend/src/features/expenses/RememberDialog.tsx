@@ -1,0 +1,268 @@
+import { useState } from "react";
+import { useTranslation } from "react-i18next";
+import { useNavigateFn } from "@/app/navigate";
+import { useCategories } from "@/features/categories/useCategories";
+import { useLocale } from "@/features/household/useLocale";
+import { errorMessage } from "@/shared/api/errorMessage";
+import { displayLocale } from "@/shared/format";
+import { Button } from "@/shared/ui/Button";
+import { Dialog } from "@/shared/ui/Dialog";
+import { Input } from "@/shared/ui/Input";
+import { Select } from "@/shared/ui/Select";
+import { Switch } from "@/shared/ui/Switch";
+import { useToast } from "@/shared/ui/Toast";
+import { useRulePreview, type Outcome, type Rule, type Txn } from "./api";
+import { matchText } from "./normalise";
+import { useRuleMutations } from "./rules/useRuleMutations";
+import { useDebounced } from "./useDebounced";
+
+export type RememberMode =
+  { kind: "create"; row: Txn; outcome: Outcome } | { kind: "edit"; rule: Rule };
+type Props = {
+  open: boolean;
+  onClose: () => void;
+  month: string;
+  mode: RememberMode;
+};
+type Action = "categorise" | "transfer" | "exclude";
+
+function initial(mode: RememberMode): {
+  pattern: string;
+  action: Action;
+  categoryIds: string[];
+  recurring: boolean;
+} {
+  if (mode.kind === "edit") {
+    return {
+      pattern: mode.rule.pattern,
+      action: mode.rule.action,
+      categoryIds: mode.rule.category_ids,
+      recurring: mode.rule.is_recurring,
+    };
+  }
+  const o = mode.outcome;
+  return {
+    pattern: matchText(
+      mode.row.counterparty_name,
+      mode.row.remittance_information,
+    ),
+    action:
+      o.kind === "category"
+        ? "categorise"
+        : o.kind === "transfer"
+          ? "transfer"
+          : "exclude",
+    categoryIds: o.kind === "category" ? [o.category_id] : [],
+    recurring: false,
+  };
+}
+
+/** Callers remount this per open (a `key`), so its state starts from `mode` each time. */
+export function RememberDialog({ open, onClose, month, mode }: Props) {
+  const { t, i18n } = useTranslation();
+  const toast = useToast();
+  const navigate = useNavigateFn();
+  const words = displayLocale(i18n.language, useLocale());
+  const categories = (useCategories().data ?? []).filter((c) => !c.archived_at);
+  const [start] = useState(() => initial(mode));
+  const [pattern, setPattern] = useState(start.pattern);
+  const [action, setAction] = useState<Action>(start.action);
+  const [categoryIds, setCategoryIds] = useState(start.categoryIds);
+  const [recurring, setRecurring] = useState(start.recurring);
+  const [apply, setApply] = useState(true);
+  const debounced = useDebounced(pattern, 300);
+  const preview = useRulePreview(
+    open
+      ? {
+          pattern: debounced,
+          month,
+          exclude_rule_id: mode.kind === "edit" ? mode.rule.id : null,
+        }
+      : null,
+  );
+  const { create, update } = useRuleMutations();
+
+  const categoryOptions = categories.map((c) => ({
+    value: c.id,
+    label: `${c.emoji} ${c.name}`,
+  }));
+  const outcomeOptions = [
+    ...categoryOptions.map((o) => ({ ...o, value: `c:${o.value}` })),
+    { value: "transfer", label: `⇄ ${t("expenses.picker.transfer")}` },
+    { value: "exclude", label: `⊘ ${t("expenses.picker.exclude")}` },
+  ];
+  const firstValue =
+    action === "categorise" ? `c:${categoryIds[0] ?? ""}` : action;
+
+  function setFirst(value: string) {
+    if (value.startsWith("c:")) {
+      setAction("categorise");
+      setCategoryIds([value.slice(2), ...categoryIds.slice(1)]);
+    } else {
+      setAction(value as Action);
+      setCategoryIds([]);
+    }
+  }
+
+  async function save() {
+    const body = {
+      pattern: pattern.trim(),
+      action,
+      category_ids: action === "categorise" ? categoryIds.filter(Boolean) : [],
+      is_recurring: recurring,
+      apply,
+    };
+    try {
+      const saved =
+        mode.kind === "edit"
+          ? await update.mutateAsync({ id: mode.rule.id, patch: body })
+          : await create.mutateAsync({ ...body, enabled: true });
+      toast.push({
+        kind: "success",
+        message: t("expenses.remember.saved", { count: saved.applied }),
+        action: {
+          label: t("expenses.remember.view"),
+          onClick: () =>
+            navigate({
+              to: ".",
+              search: (prev) => ({
+                ...prev,
+                view: "rule",
+                rule: saved.rule.id,
+              }),
+            }),
+        },
+      });
+      onClose();
+    } catch (e) {
+      toast.push({ kind: "error", message: errorMessage(e, t) });
+    }
+  }
+
+  const monthName = new Intl.DateTimeFormat(words, {
+    month: "long",
+    timeZone: "UTC",
+  }).format(
+    new Date(
+      Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)) - 1, 1),
+    ),
+  );
+  const p = preview.data;
+  return (
+    <Dialog
+      open={open}
+      onClose={onClose}
+      title={t(
+        mode.kind === "edit"
+          ? "expenses.remember.editTitle"
+          : "expenses.remember.title",
+      )}
+    >
+      <div className="flex flex-col gap-4">
+        <div className="w-full max-w-sm">
+          <Input
+            label={t("expenses.remember.pattern")}
+            hint={t("expenses.remember.patternHint")}
+            value={pattern}
+            onChange={(e) => setPattern(e.target.value)}
+            className="w-full"
+          />
+        </div>
+        <div className="flex flex-col gap-2">
+          <div className="w-full max-w-xs">
+            <Select
+              label={t("expenses.remember.outcome")}
+              value={firstValue}
+              onChange={(e) => setFirst(e.target.value)}
+              options={outcomeOptions}
+              className="w-full"
+            />
+          </div>
+          {categoryIds.slice(1).map((id, n) => (
+            <div key={n} className="w-full max-w-xs">
+              <Select
+                label={t("expenses.remember.outcomeN", { n: n + 2 })}
+                value={id}
+                onChange={(e) =>
+                  setCategoryIds(
+                    categoryIds.map((c, i) =>
+                      i === n + 1 ? e.target.value : c,
+                    ),
+                  )
+                }
+                options={[{ value: "", label: "—" }, ...categoryOptions]}
+                className="w-full"
+              />
+            </div>
+          ))}
+          {action === "categorise" && categoryIds.length < 9 && (
+            <Button
+              variant="ghost"
+              className="self-start"
+              onClick={() => setCategoryIds([...categoryIds, ""])}
+            >
+              {t("expenses.remember.another")}
+            </Button>
+          )}
+        </div>
+        <div>
+          <Switch
+            label={t("expenses.remember.recurring")}
+            checked={recurring}
+            onChange={setRecurring}
+          />
+          <p className="pl-[3.25rem] text-xs text-text-muted">
+            {t("expenses.remember.recurringHint")}
+          </p>
+        </div>
+        <Switch
+          label={t("expenses.remember.apply")}
+          checked={apply}
+          onChange={setApply}
+        />
+        {p && (
+          <div className="max-w-prose rounded bg-surface-muted p-3 text-sm">
+            <p>
+              {t("expenses.remember.matches", {
+                count: p.matches,
+                unsorted: p.unsorted_in_month,
+                month: monthName,
+              })}
+            </p>
+            {p.already_sorted > 0 && (
+              <p className="text-text-muted">
+                {t("expenses.remember.alreadySorted", {
+                  count: p.already_sorted,
+                })}
+              </p>
+            )}
+            {p.overlaps.map((o) => (
+              <p key={o.id} className="text-negative">
+                {t("expenses.remember.overlap", { pattern: o.pattern })}
+              </p>
+            ))}
+            <ul className="mt-2 text-xs text-text-muted">
+              {p.samples.map((s) => (
+                <li key={s.id}>
+                  {s.effective_date} · {s.description}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        <div className="flex justify-between gap-2">
+          <Button variant="secondary" onClick={onClose}>
+            {t("common.cancel")}
+          </Button>
+          <Button
+            onClick={() => void save()}
+            loading={create.isPending || update.isPending}
+            disabled={!pattern.trim()}
+          >
+            {t("expenses.remember.save")}
+          </Button>
+        </div>
+      </div>
+    </Dialog>
+  );
+}

@@ -1,7 +1,10 @@
 import { createContext, useContext } from "react";
 import { useNavigate } from "@tanstack/react-router";
 
-export type NavigateFn = (opts: { to: string }) => void;
+export type NavigateFn = (opts: {
+  to: string;
+  search?: (prev: Record<string, unknown>) => Record<string, unknown>;
+}) => void;
 
 export const NavigateContext = createContext<NavigateFn | null>(null);
 

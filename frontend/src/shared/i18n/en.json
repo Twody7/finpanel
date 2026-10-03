@@ -558,7 +558,9 @@
       "assignedOne": "{{outcome}} assigned",
       "cleared": "Cleared"
     },
-    "announce": { "assigned": "{{outcome}} assigned. {{count}} left." },
+    "announce": {
+      "assigned": "{{outcome}} assigned. {{count}} left."
+    },
     "menu": {
       "label": "More actions for {{description}}",
       "editRule": "Edit rule",
@@ -714,6 +716,27 @@
       "next": "Next",
       "import": "Import",
       "done": "Imported {{count}} months from {{file}}"
+    },
+    "remember": {
+      "title": "Remember for similar entries",
+      "editTitle": "Edit rule",
+      "pattern": "Matches when the description contains",
+      "patternHint": "Trim it to the words that always appear, like “corner grocer”.",
+      "outcome": "Category",
+      "outcomeN": "Category {{n}}",
+      "another": "+ Offer another category",
+      "recurring": "Recurring bill",
+      "recurringHint": "Used to predict next month’s bills.",
+      "apply": "Apply to matching unsorted entries",
+      "matches_one": "Matches {{count}} entry in the last 12 months · {{unsorted}} unsorted in {{month}}",
+      "matches_other": "Matches {{count}} entries in the last 12 months · {{unsorted}} unsorted in {{month}}",
+      "alreadySorted": "{{count}} already sorted differently — they won’t change",
+      "overlap": "Overlaps the rule “{{pattern}}”",
+      "save": "Save rule",
+      "saved_one": "Rule saved · applied to {{count}} other entry",
+      "saved_other": "Rule saved · applied to {{count}} other entries",
+      "view": "View",
+      "remember": "Remember"
     }
   }
 }

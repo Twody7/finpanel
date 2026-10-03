@@ -104,3 +104,12 @@ export const useImports = () =>
     queryKey: expensesKeys.imports,
     queryFn: async () => unwrap(await api.GET("/expenses/imports")),
   });
+
+export const useRulePreview = (body: RulePreviewIn | null) =>
+  useQuery({
+    queryKey: ["expenses", "rulePreview", body],
+    enabled: !!body?.pattern.trim(),
+    placeholderData: keepPreviousData,
+    queryFn: async () =>
+      unwrap(await api.POST("/rules/preview", { body: body! })),
+  });

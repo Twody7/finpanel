@@ -13,7 +13,13 @@ import { useTranslation } from "react-i18next";
 type ToastKind = "success" | "error" | "info";
 /** An optional single action, e.g. the Undo that restores a category just archived. */
 type ToastAction = { label: string; onClick: () => void };
-type ToastInput = { kind: ToastKind; message: string; action?: ToastAction };
+type ToastInput = {
+  kind: ToastKind;
+  message: string;
+  action?: ToastAction;
+  /** A second choice beside the first, e.g. Remember next to Undo. */
+  secondaryAction?: ToastAction;
+};
 type Toast = ToastInput & { id: number };
 type ToastApi = { push: (t: ToastInput) => void };
 
@@ -103,17 +109,21 @@ function ToastItem({
       className={`pointer-events-auto flex items-center gap-3 rounded px-4 py-2 text-sm shadow ${tone[toast.kind]}`}
     >
       <span>{toast.message}</span>
-      {toast.action && (
-        <button
-          type="button"
-          onClick={() => {
-            toast.action?.onClick();
-            onDismiss(toast.id);
-          }}
-          className="shrink-0 font-semibold underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-current"
-        >
-          {toast.action.label}
-        </button>
+      {[toast.action, toast.secondaryAction].map(
+        (a) =>
+          a && (
+            <button
+              key={a.label}
+              type="button"
+              onClick={() => {
+                a.onClick();
+                onDismiss(toast.id);
+              }}
+              className="shrink-0 font-semibold underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-current"
+            >
+              {a.label}
+            </button>
+          ),
       )}
       <button
         type="button"
