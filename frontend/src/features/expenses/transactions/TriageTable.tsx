@@ -472,15 +472,13 @@ export function TriageTable({
             {searchFilter}
           </div>
         )}
-        {selectMode && grid.selected.size > 0 && (
-          <div className="mt-3">{bulkBar}</div>
-        )}
         <MobileList
           rows={rows}
           categories={categories}
           showAccount={accounts.length > 1}
           onPick={(row, o) => void pick(o, false, row)}
           onRemember={(row, o) => void pick(o, true, row)}
+          onClear={(row) => void actions.clear(row).catch(fail)}
           selectMode={selectMode}
           selected={grid.selected}
           onToggleSelect={(row) =>
@@ -492,6 +490,14 @@ export function TriageTable({
             })
           }
         />
+        {selectMode && grid.selected.size > 0 && (
+          <div
+            data-testid="bulk-dock"
+            className="sticky bottom-0 -mx-4 mt-3 border-t border-text-muted/20 bg-surface px-4 py-3 shadow-[0_-2px_6px_rgb(0_0_0/0.08)]"
+          >
+            {bulkBar}
+          </div>
+        )}
         {dialogs}
         {footer}
       </div>

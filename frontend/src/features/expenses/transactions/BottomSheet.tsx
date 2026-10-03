@@ -23,9 +23,9 @@ export function BottomSheet({ open, onClose, title, children }: Props) {
       aria-labelledby={titleId}
       onClose={onClose}
       onClick={(e) => e.target === ref.current && onClose()}
-      className="fixed inset-x-0 bottom-0 m-0 mt-auto max-h-[85vh] w-full max-w-none overflow-y-auto rounded-t-xl bg-surface p-0 text-text backdrop:bg-black/40"
+      className="fixed inset-x-0 bottom-0 m-0 mt-auto max-h-[85vh] w-full max-w-none rounded-t-xl open:flex open:flex-col bg-surface p-0 text-text backdrop:bg-black/40"
     >
-      <div className="flex flex-col gap-3 p-4">
+      <div className="flex min-h-0 flex-1 flex-col gap-3 p-4">
         <h2 id={titleId} className="truncate text-base font-semibold">
           {title}
         </h2>

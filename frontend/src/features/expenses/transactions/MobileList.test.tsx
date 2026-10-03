@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { server } from "@/test/server";
 import { counts, page, txn } from "../fixtures";
@@ -117,6 +117,13 @@ test("select mode taps toggle rows and the bulk bar assigns them", async () => {
   await user.click(screen.getByRole("checkbox", { name: /Corner Grocer/ }));
   await user.click(screen.getByRole("checkbox", { name: /Farmácia Silva/ }));
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  const dock = screen.getByTestId("bulk-dock");
+  const list = screen.getAllByRole("list")[0]!;
+  expect(
+    list.compareDocumentPosition(dock) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  expect(dock).toHaveClass("sticky", "bottom-0");
+  expect(within(dock).getByRole("toolbar")).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Exclude" }));
   await waitFor(() =>
     expect(body).toEqual({ ids: ["t1", "t2"], outcome: { kind: "excluded" } }),
@@ -144,4 +151,46 @@ test("the remember switch opens the rule dialog after picking", async () => {
       name: "Remember for similar entries",
     }),
   ).toBeInTheDocument();
+});
+
+test("the sheet keeps search and Remember fixed; only the options scroll", async () => {
+  const { user } = renderExpenses("/expenses?month=2026-09&view=triage");
+  await user.click(await screen.findByRole("button", { name: /Corner Grocer/ }));
+  const sheet = await screen.findByRole("dialog", { name: "Corner Grocer" });
+  expect(sheet).toHaveClass("open:flex", "open:flex-col");
+  const search = within(sheet).getByRole("searchbox");
+  const remember = within(sheet).getByRole("switch");
+  const scroller = within(sheet)
+    .getByRole("button", { name: /Food/ })
+    .closest("ul")!;
+  expect(scroller).toHaveClass("overflow-y-auto", "min-h-0", "flex-1");
+  expect(scroller).not.toContainElement(search);
+  expect(scroller).not.toContainElement(remember);
+});
+
+test("a sorted row's sheet can clear the outcome", async () => {
+  let called = false;
+  server.use(
+    http.get("/api/v1/transactions", () =>
+      HttpResponse.json(
+        page([
+          txn({
+            id: "t9",
+            description: "EDP",
+            classification: "categorised",
+            category_id: "c-food",
+            triage_source: "manual",
+          }),
+        ]),
+      ),
+    ),
+    http.delete("/api/v1/transactions/t9/triage", () => {
+      called = true;
+      return HttpResponse.json({ previous: [], rule: null, applied: 0 });
+    }),
+  );
+  const { user } = renderExpenses("/expenses?month=2026-09&view=all");
+  await user.click(await screen.findByRole("button", { name: /EDP/ }));
+  await user.click(await screen.findByRole("button", { name: "Clear" }));
+  await waitFor(() => expect(called).toBe(true));
 });

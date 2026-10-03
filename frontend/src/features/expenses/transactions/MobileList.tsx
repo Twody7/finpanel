@@ -21,6 +21,7 @@ type Props = {
   showAccount: boolean;
   onPick: (row: Txn, option: PickerOption) => void;
   onRemember: (row: Txn, option: PickerOption) => void;
+  onClear: (row: Txn) => void;
   selectMode: boolean;
   selected: ReadonlySet<string>;
   onToggleSelect: (row: Txn) => void;
@@ -36,6 +37,7 @@ export function MobileList({
   showAccount,
   onPick,
   onRemember,
+  onClear,
   selectMode,
   selected,
   onToggleSelect,
@@ -193,7 +195,7 @@ export function MobileList({
               onChange={setLearn}
               label={t("expenses.mobile.remember")}
             />
-            <ul className="-mx-1 flex flex-col overflow-y-auto">
+            <ul className="-mx-1 flex min-h-0 flex-1 flex-col overflow-y-auto">
               {sheetOptions.length === 0 && (
                 <li className="px-3 py-2 text-sm text-text-muted">
                   {t("expenses.picker.noMatch")}
@@ -211,6 +213,18 @@ export function MobileList({
                 </li>
               ))}
             </ul>
+            {sheetRow.classification !== null && (
+              <button
+                type="button"
+                onClick={() => {
+                  close();
+                  onClear(sheetRow);
+                }}
+                className="min-h-11 w-full rounded border border-text-muted/30 bg-surface px-3 text-sm"
+              >
+                {t("expenses.menu.clear")}
+              </button>
+            )}
           </>
         )}
       </BottomSheet>
