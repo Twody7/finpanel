@@ -392,18 +392,25 @@ export function TriageTable({
   const nextMonth = latest && latest !== month ? latest : undefined;
   // Its own counts, so the link can say how much is waiting there.
   const nextCounts = useCounts(nextMonth, nextMonth !== undefined).data;
-  const sortedCard = allSorted && summaryQuery.data && (
+  const sortedCard = allSorted && (
     <div className="mt-3 flex flex-col items-center gap-3 rounded-lg bg-surface p-8 text-center">
       <p className="text-base font-semibold">
-        {t("expenses.empty.sorted", {
-          month: monthName(month, words),
-          count: counted.all,
-          spent: formatMoney(
-            summaryQuery.data.spent,
-            summaryQuery.data.currency,
-            locale,
-          ),
-        })}
+        {t(
+          summaryQuery.data
+            ? "expenses.empty.sorted"
+            : "expenses.empty.sortedNoSpent",
+          {
+            month: monthName(month, words),
+            count: counted.all,
+            spent: summaryQuery.data
+              ? formatMoney(
+                  summaryQuery.data.spent,
+                  summaryQuery.data.currency,
+                  locale,
+                )
+              : "",
+          },
+        )}
       </p>
       <Link
         to="/expenses/{-$tab}"

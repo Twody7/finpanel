@@ -77,7 +77,9 @@ test("a fully sorted month celebrates quietly and points at the next one", async
   );
   renderExpenses("/expenses?month=2026-09&view=triage");
   expect(
-    await screen.findByText(/September is sorted ✓ — 58 entries/),
+    await screen.findByText(
+      "September is sorted ✓ — 58 entries, €1,842.30 spent",
+    ),
   ).toBeInTheDocument();
   expect(screen.getByRole("link", { name: "See overview" })).toHaveAttribute(
     "href",
@@ -114,8 +116,51 @@ test("hide sorted refetches the page", async () => {
   await user.click(
     await screen.findByRole("button", { name: "Hide sorted (1)" }),
   );
-  await screen.findByRole("grid");
-  expect(calls).toBeGreaterThanOrEqual(2);
+  await waitFor(() => expect(calls).toBeGreaterThanOrEqual(2));
+});
+
+test("archived-only accounts with entries still show the table", async () => {
+  server.use(
+    http.get("/api/v1/transactions/counts", () =>
+      HttpResponse.json(counts({ triage: 1, all: 1 })),
+    ),
+    http.get("/api/v1/transactions", () =>
+      HttpResponse.json(page([txn({ id: "t1" })])),
+    ),
+  );
+  renderExpenses("/expenses?month=2026-09&view=triage", {
+    accounts: [account({ archived_at: "2026-01-01T00:00:00Z" })],
+  });
+  expect(await screen.findByRole("grid")).toBeInTheDocument();
+});
+
+test("no categories with entries still show the table", async () => {
+  server.use(
+    http.get("/api/v1/categories", () => HttpResponse.json([])),
+    http.get("/api/v1/transactions/counts", () =>
+      HttpResponse.json(counts({ triage: 1, all: 1 })),
+    ),
+    http.get("/api/v1/transactions", () =>
+      HttpResponse.json(page([txn({ id: "t1" })])),
+    ),
+  );
+  renderExpenses("/expenses?month=2026-09&view=triage");
+  expect(await screen.findByRole("grid")).toBeInTheDocument();
+});
+
+test("the sorted card shows without the spent figure while the summary fails", async () => {
+  server.use(
+    http.get("/api/v1/transactions/counts", () =>
+      HttpResponse.json(counts({ triage: 0, all: 1 })),
+    ),
+    http.get("/api/v1/expenses/summary", () =>
+      HttpResponse.json({}, { status: 500 }),
+    ),
+  );
+  renderExpenses("/expenses?month=2026-09&view=triage");
+  expect(
+    await screen.findByText("September is sorted ✓ — 1 entry"),
+  ).toBeInTheDocument();
 });
 
 describe("on a phone", () => {

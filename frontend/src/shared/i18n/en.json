@@ -559,7 +559,10 @@
       "goToAccounts": "Go to Accounts",
       "noEntries": "No entries in {{month}}",
       "lastSynced": "Last synced {{when}}",
-      "sorted": "{{month}} is sorted ✓ — {{count}} entries, {{spent}} spent",
+      "sorted_one": "{{month}} is sorted ✓ — {{count}} entry, {{spent}} spent",
+      "sorted_other": "{{month}} is sorted ✓ — {{count}} entries, {{spent}} spent",
+      "sortedNoSpent_one": "{{month}} is sorted ✓ — {{count}} entry",
+      "sortedNoSpent_other": "{{month}} is sorted ✓ — {{count}} entries",
       "seeOverview": "See overview",
       "nextToSort": "Next month to sort: {{month}}",
       "hideSorted": "Hide sorted ({{count}})"

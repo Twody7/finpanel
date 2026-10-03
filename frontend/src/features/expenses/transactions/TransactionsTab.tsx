@@ -33,7 +33,9 @@ export function TransactionsTab({ month }: { month: string }) {
   // What stands in for the table, in the order a household would fix it: no bank, no
   // categories, a bank that has not synced yet, a month with nothing in it.
   let empty: ReactNode = null;
-  if (accountsQuery.data && accounts.length === 0) {
+  const hasEntries = (counts.data?.all ?? 0) > 0;
+  // Existing history is never hidden behind a setup prompt (e.g. every account archived).
+  if (accountsQuery.data && accounts.length === 0 && !hasEntries) {
     empty = (
       <EmptyState
         titleAs="h2"
@@ -58,7 +60,11 @@ export function TransactionsTab({ month }: { month: string }) {
         }
       />
     );
-  } else if (categoriesQuery.data && categoriesQuery.data.length === 0) {
+  } else if (
+    categoriesQuery.data &&
+    categoriesQuery.data.length === 0 &&
+    !hasEntries
+  ) {
     empty = (
       <EmptyState
         titleAs="h2"
