@@ -266,6 +266,8 @@ class ImportHeaderOut(BaseModel):
     text: str
     month: int | None
     year: int | None = None
+    # A column of totals: the wizard starts it as Skip.
+    suggested_skip: bool = False
 
 
 class ImportLineOut(BaseModel):

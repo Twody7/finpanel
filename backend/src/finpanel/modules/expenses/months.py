@@ -1,4 +1,8 @@
-"""Recognising a spreadsheet header as a month, in English or Portuguese."""
+"""Recognising a spreadsheet header as a month, in the common European languages.
+
+Names are stored folded (lower case, accents dropped), as headers are compared that way, and
+each one means a single month in every language listed.
+"""
 
 from __future__ import annotations
 
@@ -6,19 +10,66 @@ import re
 import unicodedata
 from datetime import date, datetime
 
+# English, Portuguese, Spanish, French, Italian, German, Dutch: full names and the usual
+# abbreviations.
 _NAMES: dict[int, tuple[str, ...]] = {
-    1: ("jan", "january", "janeiro"),
-    2: ("feb", "fev", "february", "fevereiro"),
-    3: ("mar", "march", "marco"),
-    4: ("apr", "abr", "april", "abril"),
-    5: ("may", "mai", "maio"),
-    6: ("jun", "june", "junho"),
-    7: ("jul", "july", "julho"),
-    8: ("aug", "ago", "august", "agosto"),
-    9: ("sep", "sept", "set", "september", "setembro"),
-    10: ("oct", "out", "october", "outubro"),
-    11: ("nov", "november", "novembro"),
-    12: ("dec", "dez", "december", "dezembro"),
+    1: (
+        "jan",
+        "january",
+        "janeiro",
+        "ene",
+        "enero",
+        "janv",
+        "janvier",
+        "gen",
+        "gennaio",
+        "januar",
+        "jaen",
+        "januari",
+    ),
+    2: (
+        "feb",
+        "fev",
+        "february",
+        "fevereiro",
+        "febrero",
+        "fevr",
+        "fevrier",
+        "febbraio",
+        "februar",
+        "februari",
+    ),
+    3: ("mar", "march", "marco", "marzo", "mars", "marz", "maerz", "mrz", "maart", "mrt"),
+    4: ("apr", "abr", "april", "abril", "avr", "avril", "aprile"),
+    5: ("may", "mai", "maio", "mayo", "maggio", "mag", "mei"),
+    6: ("jun", "june", "junho", "junio", "juin", "giu", "giugno", "juni"),
+    7: ("jul", "july", "julho", "julio", "juil", "juillet", "lug", "luglio", "juli"),
+    8: ("aug", "ago", "august", "agosto", "aout", "augustus"),
+    9: ("sep", "sept", "set", "september", "setembro", "septiembre", "septembre", "settembre"),
+    10: (
+        "oct",
+        "out",
+        "october",
+        "outubro",
+        "octubre",
+        "octobre",
+        "ott",
+        "ottobre",
+        "okt",
+        "oktober",
+    ),
+    11: ("nov", "november", "novembro", "noviembre", "novembre"),
+    12: (
+        "dec",
+        "dez",
+        "december",
+        "dezembro",
+        "dic",
+        "diciembre",
+        "decembre",
+        "dicembre",
+        "dezember",
+    ),
 }
 _LOOKUP = {name: month for month, names in _NAMES.items() for name in names}
 _YEAR_MONTH = re.compile(r"^(\d{4})[-/.](\d{1,2})$")

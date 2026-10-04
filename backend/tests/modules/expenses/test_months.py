@@ -49,3 +49,49 @@ def test_not_months(value: object) -> None:
 )
 def test_headers_report_their_year(value: object, expected: tuple[int, int | None]) -> None:
     assert month_year_of(value) == expected
+
+
+@pytest.mark.parametrize(
+    ("header", "month"),
+    [
+        ("Enero", 1),
+        ("ene", 1),
+        ("gennaio", 1),
+        ("Januar", 1),
+        ("janvier", 1),
+        ("januari", 1),
+        ("févr.", 2),
+        ("Februar", 2),
+        ("März", 3),
+        ("maart", 3),
+        ("avril", 4),
+        ("Mai", 5),
+        ("maggio", 5),
+        ("mei", 5),
+        ("juin", 6),
+        ("giugno", 6),
+        ("juillet", 7),
+        ("luglio", 7),
+        ("août", 8),
+        ("agosto", 8),
+        ("septiembre", 9),
+        ("settembre", 9),
+        ("Oktober", 10),
+        ("ottobre", 10),
+        ("noviembre", 11),
+        ("diciembre", 12),
+        ("Dezember", 12),
+        ("décembre", 12),
+    ],
+)
+def test_month_names_in_the_common_european_languages(header: str, month: int) -> None:
+    assert month_of(header) == month
+
+
+def test_every_name_means_one_month_only() -> None:
+    from finpanel.modules.expenses.months import _NAMES
+
+    seen: dict[str, int] = {}
+    for month, names in _NAMES.items():
+        for name in names:
+            assert seen.setdefault(name, month) == month, name

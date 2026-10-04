@@ -31,7 +31,17 @@ from finpanel.modules.household import service as household_service
 
 # Numeric(18,4) holds below 1e14; many lines can sum into one category.
 _MAX_TOTAL = Decimal("1e14")
-_TOTAL_LABELS = {"total", "totals", "soma", "subtotal"}
+# Rows and columns that add the others up start skipped, so nothing is counted twice. One list
+# for both, in the languages month names are recognised in (normalised: lower case, no accents).
+_TOTAL_LABELS = {
+    "total", "totals", "subtotal", "sum", "grand total",
+    "totais", "soma", "subtotais",
+    "suma", "totales",
+    "somme", "sous total",
+    "totale", "somma", "subtotale",
+    "gesamt", "summe", "zwischensumme",
+    "totaal", "som", "subtotaal",
+}  # fmt: skip
 _COMMA_LANGUAGES = {
     "pt", "de", "fr", "es", "it", "nl", "da", "fi", "sv", "nb", "pl", "cs", "ru", "tr",
 }  # fmt: skip
@@ -82,7 +92,13 @@ async def preview(
                 name=sheet.name,
                 orientation=sheet.orientation,
                 headers=[
-                    ImportHeaderOut(index=h.index, text=h.text, month=h.month, year=h.year)
+                    ImportHeaderOut(
+                        index=h.index,
+                        text=h.text,
+                        month=h.month,
+                        year=h.year,
+                        suggested_skip=h.month is None and normalise(h.text) in _TOTAL_LABELS,
+                    )
                     for h in sheet.headers
                 ],
                 lines=lines,

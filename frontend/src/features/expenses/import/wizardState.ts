@@ -11,16 +11,12 @@ export type SheetChoice = {
 };
 export type Choices = Record<string, SheetChoice>;
 
-// A column headed like a total is the other columns added up: it starts as Skip.
-const TOTAL_HEADER = /^\s*(total|totals|totais|soma|subtotal)\s*$/i;
-
 export function initialSheetChoice(s: Sheet): SheetChoice {
   return {
     include: true,
     monthOverrides: Object.fromEntries(
-      s.headers
-        .filter((h) => h.month == null && TOTAL_HEADER.test(h.text))
-        .map((h) => [h.index, null]),
+      // A column of totals (the server knows the words) starts as Skip.
+      s.headers.filter((h) => h.suggested_skip).map((h) => [h.index, null]),
     ),
     mapping: Object.fromEntries(
       s.lines.map((l) => [

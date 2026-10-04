@@ -1376,6 +1376,11 @@ export interface components {
       month: number | null;
       /** Year */
       year?: number | null;
+      /**
+       * Suggested Skip
+       * @default false
+       */
+      suggested_skip: boolean;
     };
     /** ImportIn */
     ImportIn: {

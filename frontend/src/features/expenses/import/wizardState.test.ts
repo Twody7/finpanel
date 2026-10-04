@@ -24,9 +24,9 @@ const preview: ImportPreview = {
       orientation: "columns",
       warnings: [],
       headers: [
-        { index: 1, text: "Jan", month: 1 },
-        { index: 2, text: "Fev", month: 2 },
-        { index: 3, text: "??", month: null },
+        { index: 1, text: "Jan", month: 1, suggested_skip: false },
+        { index: 2, text: "Fev", month: 2, suggested_skip: false },
+        { index: 3, text: "??", month: null, suggested_skip: false },
       ],
       lines: [
         {
@@ -67,7 +67,9 @@ const preview: ImportPreview = {
       name: "Electricity",
       orientation: "rows",
       warnings: [],
-      headers: [{ index: 1, text: "2026-01-01", month: 1 }],
+      headers: [
+        { index: 1, text: "2026-01-01", month: 1, suggested_skip: false },
+      ],
       lines: [
         {
           label: "Cost",
@@ -191,9 +193,21 @@ const twoYears: ImportPreview = {
       orientation: "columns",
       warnings: [],
       headers: [
-        { index: 1, text: "Jan 2025", month: 1, year: 2025 },
-        { index: 2, text: "Jan 2026", month: 1, year: 2026 },
-        { index: 3, text: "Feb", month: 2 },
+        {
+          index: 1,
+          text: "Jan 2025",
+          month: 1,
+          year: 2025,
+          suggested_skip: false,
+        },
+        {
+          index: 2,
+          text: "Jan 2026",
+          month: 1,
+          year: 2026,
+          suggested_skip: false,
+        },
+        { index: 3, text: "Feb", month: 2, suggested_skip: false },
       ],
       lines: [
         {
@@ -241,8 +255,8 @@ test("two undated headers detected as the same month are a duplicate", () => {
   const sheet = {
     ...twoYears.sheets[0]!,
     headers: [
-      { index: 1, text: "Jan", month: 1 },
-      { index: 2, text: "Jan", month: 1 },
+      { index: 1, text: "Jan", month: 1, suggested_skip: false },
+      { index: 2, text: "Jan", month: 1, suggested_skip: false },
     ],
   };
   const p = { ...twoYears, sheets: [sheet] };

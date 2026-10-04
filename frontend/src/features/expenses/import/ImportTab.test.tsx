@@ -460,7 +460,7 @@ test("rows are ticked to import, totals start unticked, and the summary counts b
         headers: [
           { index: 1, text: "Jan", month: 1 },
           { index: 2, text: "Fev", month: 2 },
-          { index: 3, text: "Total", month: null },
+          { index: 3, text: "Total", month: null, suggested_skip: true },
           { index: 4, text: "", month: null },
         ],
         lines: [

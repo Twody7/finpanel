@@ -290,3 +290,35 @@ async def test_importing_a_month_deletes_its_bank_transactions(
             .one()
         )
     assert audit.metadata_["deleted_transactions"] == 2
+
+
+async def test_totals_are_recognised_in_any_supported_language_for_rows_and_columns(
+    logged_in: httpx.AsyncClient,
+) -> None:
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Ausgaben"
+    ws.append(["Kategorie", "Januar", "Februar", "Gesamt"])
+    ws.append(["Miete", 900, 900, 1800])
+    ws.append(["Summe", 900, 900, 1800])
+    buf = io.BytesIO()
+    wb.save(buf)
+    h = await csrf(logged_in)
+    r = await logged_in.post(
+        "/api/v1/expenses/import/preview",
+        headers=h,
+        files={
+            "file": (
+                "2026.xlsx",
+                buf.getvalue(),
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            )
+        },
+    )
+    sheet = r.json()["sheets"][0]
+    assert [(x["month"], x["suggested_skip"]) for x in sheet["headers"]] == [
+        (1, False),
+        (2, False),
+        (None, True),
+    ]
+    assert [x["suggested_skip"] for x in sheet["lines"]] == [False, True]
