@@ -233,3 +233,62 @@ def test_real_values_beyond_the_limits_are_still_rejected() -> None:
 
     with pytest.raises(ImportFileError, match="more than"):
         parse_upload("2026.xlsx", _xlsx(build), decimal_separator=",")
+
+
+def test_title_rows_above_the_months_are_skipped_and_empty_rows_dropped() -> None:
+    def build(wb: openpyxl.Workbook) -> None:
+        ws = wb.active
+        ws.title = "Expenses"
+        ws.append(["Household 2025"])
+        ws.append([None])
+        ws.append([None, "Janeiro", "Fevereiro", "Total"])
+        ws.append(["Rent", 500, 500, 1000])
+        ws.append([None, None, None, None])
+        ws.append(["Total", 500, 500, 1000])
+
+    sheet = parse_upload("2025.xlsx", _xlsx(build), decimal_separator=",").sheets[0]
+    assert sheet.orientation == "columns"
+    assert [(h.text, h.month) for h in sheet.headers] == [
+        ("Janeiro", 1),
+        ("Fevereiro", 2),
+        ("Total", None),
+    ]
+    assert [ln.label for ln in sheet.lines] == ["Rent", "Total"]
+    assert sheet.lines[0].values == {
+        1: Decimal("500.00"),
+        2: Decimal("500.00"),
+        3: Decimal("1000.00"),
+    }
+    # The month names were the header, not a row of unreadable amounts.
+    assert all(not ln.unreadable_cells for ln in sheet.lines)
+    assert sheet.warnings == []
+
+
+def test_months_from_the_first_column_with_no_labels_take_the_title_as_label() -> None:
+    def build(wb: openpyxl.Workbook) -> None:
+        ws = wb.active
+        ws.title = "Electricity"
+        ws.append(["Amount paid"])
+        ws.append(["Janeiro", "Fevereiro", "Março"])
+        ws.append([41.50, 62.25, 50.10])
+
+    sheet = parse_upload("2025.xlsx", _xlsx(build), decimal_separator=",").sheets[0]
+    assert [h.month for h in sheet.headers] == [1, 2, 3]
+    assert [ln.label for ln in sheet.lines] == ["Amount paid"]
+    assert list(sheet.lines[0].values.values()) == [
+        Decimal("41.50"),
+        Decimal("62.25"),
+        Decimal("50.10"),
+    ]
+    assert sheet.warnings == []
+
+
+def test_without_a_title_a_label_less_sheet_is_named_after_the_sheet() -> None:
+    def build(wb: openpyxl.Workbook) -> None:
+        ws = wb.active
+        ws.title = "Água"
+        ws.append(["Jan", "Fev"])
+        ws.append([12.5, 13])
+
+    sheet = parse_upload("2025.xlsx", _xlsx(build), decimal_separator=",").sheets[0]
+    assert [ln.label for ln in sheet.lines] == ["Água"]

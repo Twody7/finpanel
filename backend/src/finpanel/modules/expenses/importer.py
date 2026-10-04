@@ -289,15 +289,36 @@ def _value(cell: Cell, decimal_separator: str) -> Decimal | None:
         raise ValueError(str(cell)) from exc
 
 
+# Title rows can sit above the months; the header is looked for this far down (or across).
+_HEADER_SCAN = 10
+
+
+def _is_month(cell: Cell | _Formula) -> bool:
+    return not isinstance(cell, _Formula) and month_of(cell) is not None
+
+
+def _header_row(rows: list[list[Cell | _Formula]]) -> tuple[int, int]:
+    """The row naming the most months near the top, and how many it names (earliest wins)."""
+    best, best_count = 0, 0
+    for r, row in enumerate(rows[:_HEADER_SCAN]):
+        count = sum(1 for c in row if _is_month(c))
+        if count > best_count:
+            best, best_count = r, count
+    return best, best_count
+
+
 def _shape(grid: _Grid, decimal_separator: str, override: str | None) -> ParsedSheet:
     cells = grid.cells
-    across = sum(1 for c in cells[0][1:] if not isinstance(c, _Formula) and month_of(c))
-    down = sum(1 for row in cells[1:] if not isinstance(row[0], _Formula) and month_of(row[0]))
+    columns = [[row[c] if c < len(row) else None for row in cells] for c in range(len(cells[0]))]
+    across = _header_row(cells)
+    down = _header_row(columns)
     orientation: Orientation
     if override in ("columns", "rows"):
         orientation = override  # type: ignore[assignment]
     else:
-        orientation = "rows" if down > across else "columns"
+        orientation = "rows" if down[1] > across[1] else "columns"
+    oriented = cells if orientation == "columns" else columns
+    header_row = (across if orientation == "columns" else down)[0]
 
     def at(r: int, c: int) -> tuple[Cell | _Formula, str]:
         """Cell at (r, c) of the oriented grid, and its address in the original sheet."""
@@ -306,13 +327,22 @@ def _shape(grid: _Grid, decimal_separator: str, override: str | None) -> ParsedS
         value = row[src_c] if src_c < len(row) else None
         return value, f"{get_column_letter(grid.left + src_c + 1)}{grid.top + src_r + 1}"
 
+    # Months from the very first column leave no room for labels: the sheet is one series,
+    # named by the title above it (or by the sheet itself).
+    months_at = [c for c, v in enumerate(oriented[header_row]) if _is_month(v)]
+    label_col: int | None = None if months_at and months_at[0] == 0 else 0
+    title = next(
+        (t for r in range(header_row) if (t := _text(at(r, 0)[0]).strip())),
+        grid.name,
+    )
     width = len(cells[0]) if orientation == "columns" else len(cells)
     height = len(cells) if orientation == "columns" else len(cells[0])
     headers: list[Header] = []
     warnings: list[str] = []
     taken: set[tuple[int, int | None]] = set()
-    for i in range(1, width):
-        cell, _ = at(0, i)
+    first = 0 if label_col is None else label_col + 1
+    for i in range(first, width):
+        cell, _ = at(header_row, i)
         found = None if isinstance(cell, _Formula) else month_year_of(cell)
         month, year = found if found else (None, None)
         if month is not None and (month, year) in taken:
@@ -327,10 +357,12 @@ def _shape(grid: _Grid, decimal_separator: str, override: str | None) -> ParsedS
         elif month is not None:
             taken.add((month, year))
         headers.append(Header(i, _text(cell), month, year if month is not None else None))
-    lines = []
-    for r in range(1, height):
-        label_cell, _ = at(r, 0)
-        label = _text(label_cell).strip()
+    lines: list[Line] = []
+    for r in range(header_row + 1, height):
+        if label_col is None:
+            label = title if not lines else ""
+        else:
+            label = _text(at(r, label_col)[0]).strip()
         values: dict[int, Decimal] = {}
         formula: list[str] = []
         unreadable: list[str] = []

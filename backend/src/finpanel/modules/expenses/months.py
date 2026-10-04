@@ -50,6 +50,8 @@ def month_year_of(value: object) -> tuple[int, int | None] | None:
         month = _valid(int(m.group(1)))
         return None if month is None else (month, int(m.group(2)))
     tokens = [t for t in re.split(r"[\s\-/]+", text) if t]
+    if not tokens:  # only separators, such as a lone "-"
+        return None
     month = _LOOKUP.get(tokens[0].rstrip("."))
     if month is None:
         return None
