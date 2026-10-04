@@ -51,6 +51,19 @@ function PageLoading() {
 
 const rootRoute = createRootRoute({ component: () => <Outlet /> });
 
+// One shell for every signed-in page, mounted once: navigating swaps only the page inside
+// it. When each route rendered its own <Layout>, every click on the sidebar tore the shell
+// down and rebuilt it collapsed, under a pointer that was still hovering it.
+const appRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  id: "app",
+  component: () => (
+    <Layout>
+      <Outlet />
+    </Layout>
+  ),
+});
+
 function protectedRoute<T extends string>(
   path: T,
   Component: ComponentType,
@@ -59,17 +72,15 @@ function protectedRoute<T extends string>(
   },
 ) {
   return createRoute({
-    getParentRoute: () => rootRoute,
+    getParentRoute: () => appRoute,
     path,
     validateSearch: options?.validateSearch,
     component: () => (
-      <Layout>
-        <AuthGuard pathname={path}>
-          <Suspense fallback={<PageLoading />}>
-            <Component />
-          </Suspense>
-        </AuthGuard>
-      </Layout>
+      <AuthGuard pathname={path}>
+        <Suspense fallback={<PageLoading />}>
+          <Component />
+        </Suspense>
+      </AuthGuard>
     ),
   });
 }
@@ -111,14 +122,16 @@ const adminRoute = protectedRoute("/admin/{-$tab}", AdminPage, {
   }),
 });
 
-const routeTree = rootRoute.addChildren([
+export const routeTree = rootRoute.addChildren([
   loginRoute,
   setupRoute,
-  homeRoute,
-  expensesRoute,
-  transfersRoute,
-  investmentsRoute,
-  adminRoute,
+  appRoute.addChildren([
+    homeRoute,
+    expensesRoute,
+    transfersRoute,
+    investmentsRoute,
+    adminRoute,
+  ]),
 ]);
 
 // Both render inside Layout when the failing route is a protected one, so the user keeps

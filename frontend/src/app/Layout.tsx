@@ -103,7 +103,11 @@ export function Layout({ children }: { children: ReactNode }) {
   const [accountOpen, setAccountOpen] = useState(false);
   const expanded = !desktop || pinned || hovered || focused || accountOpen;
   const timer = useRef<ReturnType<typeof setTimeout>>();
+  // After Esc the rail stays shut until the pointer leaves and comes back: the pointer that
+  // is still resting on it must not reopen what the person just dismissed.
+  const dismissed = useRef(false);
   const schedule = (open: boolean) => {
+    if (open && dismissed.current) return;
     clearTimeout(timer.current);
     timer.current = setTimeout(
       () => setHovered(open),
@@ -260,12 +264,15 @@ export function Layout({ children }: { children: ReactNode }) {
         }}
         onMouseLeave={() => {
           pointerInside.current = false;
+          dismissed.current = false;
           if (canHover && !pinned) schedule(false);
         }}
         onFocus={desktop && !pinned ? onRailFocus : undefined}
         onBlur={desktop && !pinned ? onRailBlur : undefined}
         onKeyDown={(e) => {
           if (e.key === "Escape" && desktop && !pinned) {
+            clearTimeout(timer.current);
+            dismissed.current = true;
             setFocused(false);
             setHovered(false);
           }
@@ -281,15 +288,20 @@ export function Layout({ children }: { children: ReactNode }) {
             : ""
         }`}
       >
-        <div className="relative flex h-16 shrink-0 items-center justify-between gap-2 px-3">
+        <div className="relative flex h-20 shrink-0 items-center justify-between gap-2 px-3">
           {/* The mark and the full logo are stacked and crossfade, the mark on the same
               column in both, so the wordmark seems to grow out of it as the rail opens. */}
           <Link
             to="/"
-            className="relative flex h-[52px] items-center rounded-md"
+            // A fixed box: the SVGs carry no intrinsic width (a squeezed flex item would
+            // collapse to nothing in the 64px rail), and its focus ring must stop short of
+            // the pin button.
+            className="relative flex h-[62px] w-[180px] shrink-0 items-center overflow-hidden rounded-md"
           >
             <Logo
-              className={`-ml-[3px] h-[52px] transition-opacity ${
+              // 40px of visible mark (1.4x the nav's icon tiles), centred on the collapsed
+              // mark's column, so the crossfade reads as the mark growing in place.
+              className={`-ml-[7px] h-[62px] max-w-none transition-opacity ${
                 expanded
                   ? "opacity-100 duration-normal delay-[40ms]"
                   : "opacity-0 duration-fast"
@@ -329,6 +341,7 @@ export function Layout({ children }: { children: ReactNode }) {
                       pinned ? t("nav.collapseSidebar") : t("nav.pinSidebar")
                     }
                     title={undefined}
+                    size="sm"
                     onClick={togglePin}
                     icon={
                       pinned ? (
@@ -367,12 +380,13 @@ export function Layout({ children }: { children: ReactNode }) {
         )}
       </nav>
 
+      {/* The page column stays centred on the window, not on the space beside the rail, and
+          steps aside only as far as the rail would overlap it: left = max(rail, side margin),
+          right = side margin. On a window wide enough for both, pinning moves nothing; on a
+          narrower one the content snaps aside once rather than sliding. */}
       <div
-        className={`transition-[padding] ${
-          pinned
-            ? "duration-slow ease-emphasized md:pl-sidebar"
-            : "duration-normal ease-exit md:pl-rail"
-        }`}
+        style={{ ["--rail-w" as string]: pinned ? "240px" : "64px" }}
+        className="md:pl-[max(var(--rail-w),calc((100%_-_1440px)/2))] md:pr-[max(0px,calc((100%_-_1440px)/2))]"
       >
         {/* The only <main> in the app: pages render plain sections inside it. */}
         <main
