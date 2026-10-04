@@ -569,6 +569,29 @@ async def write_rule_states(
     await session.flush()
 
 
+async def attribute_to_rules(
+    session: AsyncSession, household_id: uuid.UUID, pairs: Sequence[tuple[uuid.UUID, uuid.UUID]]
+) -> None:
+    """Mark just-categorised rows as set by the rule that suggested their category.
+
+    The suggestion stays recorded: it is what tells a pick among a rule's options apart from
+    a row the rule sorted alone, which re-deciding the rule must not confuse.
+    """
+    for tx_id, rule_id in pairs:
+        await session.execute(
+            update(T)
+            .where(
+                T.household_id == household_id,
+                T.id == tx_id,
+                T.classification == "categorised",
+                T.triage_source == "manual",
+            )
+            .values(triage_source="rule", rule_id=rule_id, suggested_rule_id=rule_id)
+            .execution_options(synchronize_session=False)
+        )
+    await session.flush()
+
+
 async def detach_rule(session: AsyncSession, household_id: uuid.UUID, rule_id: uuid.UUID) -> None:
     """Before a rule is deleted: what it sorted stays sorted, now owned by the household."""
     await session.execute(

@@ -24,6 +24,7 @@ export function applyOutcome(row: Txn, outcome: Outcome | null): Txn {
   const base = {
     ...row,
     rule: null,
+    suggested_rule: null,
     shortlist: [],
     transfer_peer: null,
     category_id: null,
@@ -31,11 +32,17 @@ export function applyOutcome(row: Txn, outcome: Outcome | null): Txn {
   if (outcome === null)
     return { ...base, classification: null, triage_source: null };
   if (outcome.kind === "category") {
+    // One of a rule's suggestions: the server records it as that rule's, and so does this.
+    const byRule =
+      row.suggested_rule && row.shortlist.includes(outcome.category_id)
+        ? row.suggested_rule
+        : null;
     return {
       ...base,
       classification: "categorised",
       category_id: outcome.category_id,
-      triage_source: "manual",
+      triage_source: byRule ? "rule" : "manual",
+      rule: byRule,
     };
   }
   if (outcome.kind === "transfer") {

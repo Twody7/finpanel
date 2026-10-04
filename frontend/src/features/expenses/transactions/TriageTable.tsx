@@ -267,8 +267,18 @@ export function TriageTable({
     outcome: Outcome,
   ): { run: () => void; action: RuleAction } | undefined {
     if (row.triage_source === "transfer_match") return undefined;
-    if (row.triage_source === "rule") {
-      const rule = rules?.find((r) => r.id === row.rule?.id);
+    // A pick among a rule's suggestions is that rule's: there is nothing to learn.
+    if (
+      outcome.kind === "category" &&
+      row.suggested_rule &&
+      row.shortlist.includes(outcome.category_id)
+    )
+      return undefined;
+    // Set by a rule, or one suggests here: a different choice changes that rule, never a
+    // second rule on the same words.
+    const owner = row.triage_source === "rule" ? row.rule : row.suggested_rule;
+    if (owner) {
+      const rule = rules?.find((r) => r.id === owner.id);
       if (!rule) return undefined;
       const run = () => openRemember({ kind: "edit", rule, outcome });
       return {
@@ -395,14 +405,22 @@ export function TriageTable({
   // The open picker's key strip: ⇧↵ creates a rule, edits the one that set the row, or is
   // left out - for a pair the transfer matcher made, and for a pick that lands on several
   // selected entries (a rule is learned from one).
-  const keysHint = (row: Txn) =>
-    t(
-      row.triage_source === "transfer_match" || selectedBooked().length > 1
+  const keysHint = (row: Txn) => {
+    const highlighted = filtered[grid.option];
+    const suggestion =
+      !!row.suggested_rule &&
+      highlighted?.kind === "category" &&
+      highlighted.group === "shortlist";
+    return t(
+      row.triage_source === "transfer_match" ||
+        selectedBooked().length > 1 ||
+        suggestion
         ? "expenses.picker.keys.plain"
-        : row.triage_source === "rule"
+        : row.triage_source === "rule" || row.suggested_rule
           ? "expenses.picker.keys.edit"
           : "expenses.picker.keys.create",
     );
+  };
 
   const data = list.data;
   const viewCount = (v: ExpensesView) => countsQuery.data?.[v] ?? 0;

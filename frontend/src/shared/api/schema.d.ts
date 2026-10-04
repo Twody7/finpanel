@@ -1979,6 +1979,7 @@ export interface components {
       /** Triage Source */
       triage_source: ("manual" | "rule" | "transfer_match") | null;
       rule: components["schemas"]["RuleRefOut"] | null;
+      suggested_rule?: components["schemas"]["RuleRefOut"] | null;
       /** Shortlist */
       shortlist: string[];
       transfer_peer: components["schemas"]["PeerOut"] | null;

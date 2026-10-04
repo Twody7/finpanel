@@ -196,6 +196,8 @@ class TransactionOut(BaseModel):
     category_id: uuid.UUID | None
     triage_source: Literal["manual", "rule", "transfer_match"] | None
     rule: RuleRefOut | None
+    # While unsorted: the rule whose categories `shortlist` holds, for a pick among them.
+    suggested_rule: RuleRefOut | None = None
     shortlist: list[uuid.UUID]
     transfer_peer: PeerOut | None
     possible_transfer: PeerOut | None

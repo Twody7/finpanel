@@ -130,6 +130,15 @@ def _desired(row: tx.TxRow, specs: Sequence[RuleSpec]) -> tx.RuleState:
     if win is None:
         return tx.RuleState(row.id, None, None, None, None)
     if win.action == "categorise" and len(win.options) > 1:
+        # A person's pick among its own suggestions stands; a row the rule sorted alone,
+        # before it had several options, goes back to them.
+        if (
+            row.classification == "categorised"
+            and row.rule_id == win.id
+            and row.suggested_rule_id == win.id
+            and row.category_id in win.options
+        ):
+            return _current(row)
         return tx.RuleState(row.id, None, None, None, win.id)
     if win.action == "categorise":
         return tx.RuleState(row.id, "categorised", win.options[0], win.id, None)

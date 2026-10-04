@@ -106,7 +106,7 @@ export function setByWords(row: Txn, t: TFunction): SetBy | null {
       ? t("expenses.outcome.byRuleLabel", { pattern })
       : t("expenses.outcome.byRuleLabelNoPattern"),
     tooltip: pattern
-      ? t("expenses.outcome.byRuleTooltip", { pattern })
+      ? t("expenses.outcome.byRuleLabel", { pattern })
       : t("expenses.outcome.byRuleLabelNoPattern"),
     // Heard after the column's name: "By rule, edp".
     cell: pattern || t("expenses.outcome.byRuleLabelNoPattern"),

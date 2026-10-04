@@ -122,6 +122,11 @@ async def transaction_page(
                     Literal["manual", "rule", "transfer_match"] | None, r.triage_source
                 ),
                 rule=RuleRefOut(id=rule.id, pattern=rule.pattern) if rule else None,
+                suggested_rule=(
+                    RuleRefOut(id=suggested.id, pattern=suggested.pattern)
+                    if suggested and r.classification is None
+                    else None
+                ),
                 shortlist=suggested.category_ids if suggested and r.classification is None else [],
                 transfer_peer=_peer(peers.get(r.transfer_peer_id)) if r.transfer_peer_id else None,
                 possible_transfer=_peer(possible.get(r.id)),
@@ -165,13 +170,26 @@ async def _write(
 ) -> list[tx.Snapshot]:
     if isinstance(outcome, OutcomeCategory):
         await _usable_category(session, outcome.category_id)
-        return await tx.set_outcome(
+        snaps = await tx.set_outcome(
             session,
             household_id,
             ids,
             classification="categorised",
             category_id=outcome.category_id,
         )
+        # One of the categories a rule suggested: the rule decided, the person only chose
+        # among its options, so the row is the rule's (its lightning, Edit rule, no Create).
+        rule_by_id = await rules.rule_map(session, household_id)
+        suggested = [
+            (s.id, s.suggested_rule_id)
+            for s in snaps
+            if s.suggested_rule_id is not None
+            and (r := rule_by_id.get(s.suggested_rule_id)) is not None
+            and r.enabled
+            and outcome.category_id in r.category_ids
+        ]
+        await tx.attribute_to_rules(session, household_id, suggested)
+        return snaps
     if isinstance(outcome, OutcomeTransfer):
         if outcome.peer_id is not None:
             await transfers.check_pair(session, household_id, ids[0], outcome.peer_id)

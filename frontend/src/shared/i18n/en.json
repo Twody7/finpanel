@@ -822,7 +822,6 @@
       "sortOnceBooked": "Not booked yet",
       "archived": "{{name}} (archived)",
       "matchedAutomatically": "Matched automatically",
-      "byRuleTooltip": "Set by rule “{{pattern}}” · edit it from ⋯",
       "pendingHelp": "The bank hasn’t booked this yet. You can categorise it once it’s booked — the amount may change or it may disappear.",
       "refund": "refund",
       "reversal": "reversal"

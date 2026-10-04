@@ -286,3 +286,55 @@ async def test_clearing_a_rule_set_row_suggests_the_rule_instead_of_reapplying_i
     # Clear means clear: the rule does not put its category straight back, it suggests it.
     assert (row["classification"], row["triage_source"]) == (None, None)
     assert row["shortlist"] == [str(ids["food"])]
+
+
+async def test_picking_a_rules_suggestion_counts_as_set_by_that_rule(
+    app: FastAPI, household: Household, logged_in: httpx.AsyncClient
+) -> None:
+    ids = await _setup(app, household)
+    async with committed(app) as s:
+        child = await category(s, household, "Child")
+        rent = await category(s, household, "Rent")
+    h = await csrf(logged_in)
+    created = await logged_in.post(
+        "/api/v1/rules",
+        headers=h,
+        json={
+            "pattern": "Corner Grocer",
+            "action": "categorise",
+            "category_ids": [str(ids["food"]), str(child)],
+        },
+    )
+    rule = created.json()["rule"]
+    before = await _row(logged_in, ids["a"])
+    assert before["suggested_rule"] == {"id": rule["id"], "pattern": "corner grocer"}
+    await logged_in.put(
+        f"{BASE}/{ids['a']}/triage",
+        headers=h,
+        json={"outcome": {"kind": "category", "category_id": str(child)}},
+    )
+    row = await _row(logged_in, ids["a"])
+    assert (row["triage_source"], row["rule"]) == (
+        "rule",
+        {"id": rule["id"], "pattern": "corner grocer"},
+    )
+    assert row["suggested_rule"] is None
+    # Saving the rule again re-decides what it owns, and leaves a pick among its categories.
+    patched = await logged_in.patch(
+        f"/api/v1/rules/{rule['id']}", headers=h, json={"is_recurring": True}
+    )
+    assert patched.status_code == 200
+    row = await _row(logged_in, ids["a"])
+    assert (row["classification"], row["category_id"], row["triage_source"]) == (
+        "categorised",
+        str(child),
+        "rule",
+    )
+    # A category the rule does not suggest stays the person's own choice.
+    await logged_in.put(
+        f"{BASE}/{ids['a']}/triage",
+        headers=h,
+        json={"outcome": {"kind": "category", "category_id": str(rent)}},
+    )
+    row = await _row(logged_in, ids["a"])
+    assert (row["triage_source"], row["rule"]) == ("manual", None)

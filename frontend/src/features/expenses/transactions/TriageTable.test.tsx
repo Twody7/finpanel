@@ -74,11 +74,17 @@ test("a rule-set row shows a lightning in the By rule column, described on its p
   expect(byRule).toHaveTextContent("edp");
   // Keyboard users hear the pattern on the picker itself.
   expect(box).toHaveAccessibleDescription("Set by rule “edp”");
-  // A mouse user gets the pattern, and where to change it, on hovering the lightning.
+  // A mouse user gets the pattern on hovering the lightning.
   await user.hover(within(byRule).getByTestId("set-automatically"));
-  expect(
-    await screen.findByText("Set by rule “edp” · edit it from ⋯"),
-  ).toBeInTheDocument();
+  // The tip (aria-hidden: the picker's description already says it) names the rule, nothing more.
+  await waitFor(() =>
+    expect(
+      screen
+        .getAllByText("Set by rule “edp”")
+        .some((el) => el.getAttribute("aria-hidden") === "true"),
+    ).toBe(true),
+  );
+  expect(screen.queryByText(/edit it from/)).not.toBeInTheDocument();
   // A manual or unsorted row has no badge and an undescribed picker.
   const unsorted = within(grid).getByRole("combobox", {
     name: /Category for Corner Grocer/,
@@ -1481,4 +1487,55 @@ test("a Clear shows the rule's suggestions again straight away, without a refetc
   expect(
     within(screen.getByRole("listbox")).getAllByRole("option")[0],
   ).toHaveAccessibleName("Food, suggested by a rule");
+});
+
+test("picking a rule's suggestion is the rule's doing: its lightning, Edit rule, no Create rule", async () => {
+  const suggesting = {
+    id: "r2",
+    pattern: "farmacia",
+    action: "categorise",
+    category_ids: ["c-health", "c-child"],
+    is_recurring: false,
+    enabled: true,
+    paused: false,
+    matched_this_year: 3,
+    last_match: "2026-09-01",
+    created_at: "2026-01-01T00:00:00Z",
+  };
+  const suggested = rows.map((r) =>
+    r.id === "t2"
+      ? { ...r, suggested_rule: { id: "r2", pattern: "farmacia" } }
+      : r,
+  );
+  server.use(
+    http.get("/api/v1/transactions", () =>
+      HttpResponse.json(page(suggested, { total: 4 })),
+    ),
+    http.get("/api/v1/rules", () => HttpResponse.json([suggesting])),
+    http.put("/api/v1/transactions/t2/triage", () =>
+      HttpResponse.json({ previous: [], rule: null, applied: 0 }),
+    ),
+  );
+  const { user } = renderExpenses("/expenses?month=2026-09&view=all");
+  const box = await screen.findByRole("combobox", {
+    name: /Category for Farmácia Silva/,
+  });
+  const row = box.closest("tr")!;
+  box.focus();
+  await user.keyboard("{Enter}{Enter}");
+  expect(await screen.findByText("Health assigned")).toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: "Create rule" }),
+  ).not.toBeInTheDocument();
+  expect(within(row).getByTestId("set-automatically")).toBeInTheDocument();
+  expect(within(row).getAllByRole("gridcell")[5]).toHaveTextContent("farmacia");
+  await user.click(
+    within(row).getByRole("button", { name: /More actions for Farmácia/ }),
+  );
+  expect(
+    await screen.findByRole("menuitem", { name: "Edit rule “farmacia”" }),
+  ).toBeInTheDocument();
+  expect(
+    screen.queryByRole("menuitem", { name: "Create rule" }),
+  ).not.toBeInTheDocument();
 });
