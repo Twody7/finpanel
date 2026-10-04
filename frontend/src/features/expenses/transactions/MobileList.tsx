@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Check } from "lucide-react";
+import { Check, Zap } from "lucide-react";
 import type { Category } from "@/features/categories/useCategories";
 import { useLocale } from "@/features/household/useLocale";
 import { displayLocale, formatMoney } from "@/shared/format";
@@ -274,6 +274,15 @@ export function MobileList({
                             ? "expenses.picker.asRefund"
                             : "expenses.picker.reducesIncome",
                         )}
+                      </span>
+                    )}
+                    {/* Suggested by the rule that matched this entry: the table's lightning. */}
+                    {o.kind === "category" && o.group === "shortlist" && (
+                      <span className="flex shrink-0 items-center text-text-muted">
+                        <Zap aria-hidden="true" className="h-3.5 w-3.5" />
+                        <span className="sr-only">
+                          {t("expenses.picker.suggestedSr")}
+                        </span>
                       </span>
                     )}
                     {/* What the row already has: tapping it again only closes the sheet. A

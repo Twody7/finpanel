@@ -244,3 +244,23 @@ test("without a key strip the popover has none", () => {
   renderWith(options);
   expect(screen.queryByText(/Esc close/)).not.toBeInTheDocument();
 });
+
+test("suggested options wear the rule's lightning and say so", () => {
+  renderWith(
+    rowOptions({
+      classification: null,
+      category_id: null,
+      shortlist: ["c-health"],
+    }),
+  );
+  const suggested = screen.getByRole("option", {
+    name: "Health, suggested by a rule",
+  });
+  expect(suggested.querySelector("svg.lucide-zap")).toBeInTheDocument();
+  // The rest of the list has none.
+  expect(
+    screen
+      .getByRole("option", { name: "Food" })
+      .querySelector("svg.lucide-zap"),
+  ).toBeNull();
+});

@@ -8,7 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { ArrowLeftRight, Ban, Check, ChevronDown } from "lucide-react";
+import { ArrowLeftRight, Ban, Check, ChevronDown, Zap } from "lucide-react";
 import { SelectChevron } from "@/shared/ui/Select";
 import type { PickerOption } from "./pickerOptions";
 
@@ -75,6 +75,10 @@ export const CategoryPicker = forwardRef<HTMLButtonElement, Props>(
           r.top > POPOVER_HEIGHT,
       );
     }, [p.open]);
+    const isSuggestion = (o: PickerOption | undefined) =>
+      o?.kind === "category" && o.group === "shortlist";
+    const divided =
+      p.options.some(isSuggestion) && p.options.some((o) => !isSuggestion(o));
     return (
       // Flex, so a content-sized chip sits on no text baseline that would add height below it.
       <div className="relative flex w-full">
@@ -138,9 +142,10 @@ export const CategoryPicker = forwardRef<HTMLButtonElement, Props>(
               role="listbox"
               id={listId}
               aria-label={p.label}
-              // Seven and a half rows: the half row at the bottom says the list goes on, where a
-              // whole number of rows would end flush and look complete.
-              className="max-h-[16.875rem] overflow-y-auto"
+              // Seven and a half rows (plus the suggestions' 9px divider when there is one): the
+              // half row at the bottom says the list goes on, where a whole number of rows
+              // would end flush and look complete.
+              className={`overflow-y-auto ${divided ? "max-h-[17.4375rem]" : "max-h-[16.875rem]"}`}
             >
               {p.options.map((o, n) => {
                 const prev = p.options[n - 1];
@@ -205,6 +210,18 @@ export const CategoryPicker = forwardRef<HTMLButtonElement, Props>(
                               ? "expenses.picker.asRefund"
                               : "expenses.picker.reducesIncome",
                           )}
+                        </span>
+                      )}
+                      {/* Suggested by the rule that matched this entry: the lightning that
+                          marks rule-set rows and the Rules tab, muted off the highlight. */}
+                      {o.kind === "category" && o.group === "shortlist" && (
+                        <span
+                          className={`flex shrink-0 items-center ${n === p.activeOption ? "" : "text-text-muted"}`}
+                        >
+                          <Zap aria-hidden="true" className="h-3.5 w-3.5" />
+                          <span className="sr-only">
+                            {t("expenses.picker.suggestedSr")}
+                          </span>
                         </span>
                       )}
                       {/* What the row already has: picking it again only closes the list.

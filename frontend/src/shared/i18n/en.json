@@ -771,6 +771,7 @@
       "exclude": "Exclude",
       "possibleTransfer": "Possible transfer: {{account}} {{amount}}",
       "currentSr": ", current",
+      "suggestedSr": ", suggested by a rule",
       "asRefund": "as refund",
       "reducesIncome": "reduces income",
       "keys": {
