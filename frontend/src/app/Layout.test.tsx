@@ -90,14 +90,20 @@ test("the collapsed rail keeps every link named, and the current one marked", as
   expect(screen.getByRole("link", { name: "Admin" })).toBeInTheDocument();
 });
 
-test("Keep sidebar open pins the rail and remembers it", async () => {
+test("Keep sidebar open pins the rail, remembers it, and becomes Collapse sidebar", async () => {
   localStorage.removeItem("sidebarPinned");
   showAt("/");
-  const pin = await screen.findByRole("button", { name: /keep sidebar open/i });
-  expect(pin).toHaveAttribute("aria-pressed", "false");
-  await userEvent.setup().click(pin);
-  expect(pin).toHaveAttribute("aria-pressed", "true");
+  const user = userEvent.setup();
+  await user.click(
+    await screen.findByRole("button", { name: /keep sidebar open/i }),
+  );
   expect(localStorage.getItem("sidebarPinned")).toBe("true");
+  // An action name rather than a pressed state: the button says what it will do.
+  await user.click(screen.getByRole("button", { name: /collapse sidebar/i }));
+  expect(localStorage.getItem("sidebarPinned")).toBe("false");
+  expect(
+    screen.getByRole("button", { name: /keep sidebar open/i }),
+  ).toBeInTheDocument();
   localStorage.removeItem("sidebarPinned");
 });
 

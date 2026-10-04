@@ -11,23 +11,26 @@ import mark from "@/assets/brand/finpanel-mark-color.svg";
 export function Logo({
   variant = "horizontal",
   className = "h-10",
+  alt = "finpanel",
 }: {
   variant?: "horizontal" | "mark";
   className?: string;
+  /** "" when another copy of the logo beside it already names the link. */
+  alt?: string;
 }) {
   if (variant === "mark") {
-    return <img src={mark} alt="finpanel" className={`w-auto ${className}`} />;
+    return <img src={mark} alt={alt} className={`w-auto ${className}`} />;
   }
   return (
     <>
       <img
         src={logoLight}
-        alt="finpanel"
+        alt={alt}
         className={`w-auto dark:hidden ${className}`}
       />
       <img
         src={logoDark}
-        alt="finpanel"
+        alt={alt}
         className={`hidden w-auto dark:block ${className}`}
       />
     </>

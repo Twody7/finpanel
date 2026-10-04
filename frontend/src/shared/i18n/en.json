@@ -20,7 +20,8 @@
     "skipToContent": "Skip to content",
     "pinSidebar": "Keep sidebar open",
     "account": "Account: {{name}}",
-    "accountMenu": "Account"
+    "accountMenu": "Account",
+    "collapseSidebar": "Collapse sidebar"
   },
   "errors": {
     "title": "Something went wrong",

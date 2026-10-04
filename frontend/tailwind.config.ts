@@ -108,7 +108,11 @@ export default {
       },
       transitionTimingFunction: {
         DEFAULT: "cubic-bezier(0.2, 0.8, 0.2, 1)",
+        // Something arriving: a soft start and a long glide. Leaving: a quicker exit.
+        emphasized: "cubic-bezier(0.2, 0, 0, 1)",
+        exit: "cubic-bezier(0.3, 0, 0.8, 0.15)",
       },
+      backgroundImage: { "brand-bars": "var(--brand-bars)" },
       maxWidth: { content: "1440px" },
       keyframes: {
         "dialog-in": {

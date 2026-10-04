@@ -15,7 +15,7 @@ import {
   LogOut,
   Menu,
   PanelLeftClose,
-  PanelLeftOpen,
+  Pin,
   ReceiptText,
   Settings,
   TrendingUp,
@@ -29,6 +29,7 @@ import { Button } from "@/shared/ui/Button";
 import { IconButton } from "@/shared/ui/IconButton";
 import { Logo } from "@/shared/ui/Logo";
 import { ThemeToggle } from "@/shared/ui/ThemeToggle";
+import { Tooltip } from "@/shared/ui/Tooltip";
 import { useMediaQuery } from "@/shared/useMediaQuery";
 import { useDocumentTitle } from "./useDocumentTitle";
 
@@ -45,14 +46,27 @@ const PIN_KEY = "sidebarPinned";
 const OPEN_DELAY_MS = 150;
 const CLOSE_DELAY_MS = 250;
 
-// Each item is 40px tall and, in the 64px rail, 40px wide: the icon sits at the same x in
-// both widths and the label is simply clipped by the item, so nothing jumps as the rail
-// opens. Selected: primary-subtle ground, coloured icon and label, semibold, and a 3px bar
-// on the left edge - a cue that survives in the icon-only rail without relying on colour.
+// Each item is 40px tall; its icon sits in a 28px tile centred on the rail's 64px column,
+// so nothing moves as the rail opens and the label is simply revealed beside it. Selected:
+// the kit's primary-subtle row with a semibold primary label, and the icon tile filled with
+// the logo's own bars (cyan to teal to green) - the one splash of brand colour per screen,
+// and a filled shape that marks the current page without relying on hue.
 const NAV_ITEM =
-  "group flex h-10 items-center gap-3 overflow-hidden whitespace-nowrap rounded-md px-[11px] text-sm font-medium text-text-muted transition-colors hover:bg-surface-subtle hover:text-text [&.active]:bg-primary-subtle [&.active]:font-semibold [&.active]:text-primary-subtle-text [&.active]:shadow-[inset_3px_0_0_rgb(var(--primary))]";
+  "group flex h-10 items-center gap-3 overflow-hidden whitespace-nowrap rounded-md px-[6px] text-sm font-medium text-text-muted transition-colors hover:bg-surface-subtle hover:text-text [&.active]:bg-primary-subtle [&.active]:font-semibold [&.active]:text-primary-subtle-text";
+const NAV_TILE =
+  "grid h-7 w-7 shrink-0 place-items-center rounded-[8px] transition-colors group-[.active]:bg-brand-bars";
 const NAV_ICON =
-  "h-[18px] w-[18px] shrink-0 text-text-muted transition-colors group-hover:text-text group-[.active]:text-primary-subtle-text group-[.active]:group-hover:text-primary-subtle-text";
+  "h-4 w-4 text-text-muted transition-colors group-hover:text-text group-[.active]:text-brand-navy group-[.active]:group-hover:text-brand-navy";
+
+/** A label that fades in just after the rail starts to open and out at once as it closes,
+ *  instead of being wiped in by the moving edge. Always rendered, so it still names its
+ *  link while hidden. */
+const reveal = (shown: boolean) =>
+  `transition-[opacity,transform] ${
+    shown
+      ? "translate-x-0 opacity-100 duration-normal delay-[60ms]"
+      : "-translate-x-1 opacity-0 duration-fast"
+  }`;
 
 function readPinned(): boolean {
   try {
@@ -97,15 +111,21 @@ export function Layout({ children }: { children: ReactNode }) {
     );
   };
   useEffect(() => () => clearTimeout(timer.current), []);
+  // Where the pointer is, tracked even while pinned: unpinning must not collapse the rail
+  // out from under the pointer (or the focus) that just pressed the button.
+  const pointerInside = useRef(false);
   const togglePin = () => {
-    setPinned((p) => {
-      try {
-        localStorage.setItem(PIN_KEY, String(!p));
-      } catch {
-        /* storage unavailable: the choice lasts this visit */
-      }
-      return !p;
-    });
+    const next = !pinned;
+    try {
+      localStorage.setItem(PIN_KEY, String(next));
+    } catch {
+      /* storage unavailable: the choice lasts this visit */
+    }
+    if (!next) {
+      setHovered(pointerInside.current);
+      setFocused(drawer.current?.contains(document.activeElement) ?? false);
+    }
+    setPinned(next);
   };
 
   // Sub-paths count: /expenses/rules is still the Expenses page. A route with an optional
@@ -188,8 +208,10 @@ export function Layout({ children }: { children: ReactNode }) {
       params={{ tab: undefined }}
       className={NAV_ITEM}
     >
-      <Icon aria-hidden="true" className={NAV_ICON} />
-      <span className={expanded ? "" : "sr-only"}>{label}</span>
+      <span className={NAV_TILE}>
+        <Icon aria-hidden="true" className={NAV_ICON} />
+      </span>
+      <span className={reveal(expanded)}>{label}</span>
     </Link>
   );
 
@@ -232,8 +254,14 @@ export function Layout({ children }: { children: ReactNode }) {
         id="main-nav"
         ref={drawer}
         aria-label={t("nav.main")}
-        onMouseEnter={canHover && !pinned ? () => schedule(true) : undefined}
-        onMouseLeave={canHover && !pinned ? () => schedule(false) : undefined}
+        onMouseEnter={() => {
+          pointerInside.current = true;
+          if (canHover && !pinned) schedule(true);
+        }}
+        onMouseLeave={() => {
+          pointerInside.current = false;
+          if (canHover && !pinned) schedule(false);
+        }}
         onFocus={desktop && !pinned ? onRailFocus : undefined}
         onBlur={desktop && !pinned ? onRailBlur : undefined}
         onKeyDown={(e) => {
@@ -242,38 +270,80 @@ export function Layout({ children }: { children: ReactNode }) {
             setHovered(false);
           }
         }}
-        className={`fixed inset-y-0 left-0 z-40 flex-col overflow-hidden border-r border-border bg-surface transition-[width,box-shadow] duration-normal md:flex ${
+        // Opening glides (260ms, soft start, long settle); closing leaves quicker (180ms).
+        className={`fixed inset-y-0 left-0 z-40 flex-col overflow-hidden border-r border-border bg-surface transition-[width,box-shadow] md:flex ${
           menuOpen ? "flex w-sidebar animate-drawer-in shadow-lg" : "hidden"
         } ${
           desktop
             ? expanded
-              ? `w-sidebar ${pinned ? "" : "shadow-lg"}`
-              : "w-rail"
+              ? `w-sidebar duration-slow ease-emphasized ${pinned ? "" : "shadow-lg"}`
+              : "w-rail duration-normal ease-exit"
             : ""
         }`}
       >
-        <div className="flex h-16 shrink-0 items-center justify-between px-3">
-          {/* The mark stays where it is as the rail opens; the full logo replaces it
-              only once there is room for it (Brand Kit: mark at compact sizes). */}
+        <div className="relative flex h-16 shrink-0 items-center justify-between gap-2 px-3">
+          {/* The mark and the full logo are stacked and crossfade, the mark on the same
+              column in both, so the wordmark seems to grow out of it as the rail opens. */}
           <Link
             to="/"
-            // Named by the logo's own alt text: a second link called "Home" beside the
-            // real Home item would be ambiguous.
-            className="flex h-12 items-center rounded-md"
+            className="relative flex h-[52px] items-center rounded-md"
           >
-            {expanded ? (
-              <Logo className="h-12" />
-            ) : (
-              <Logo variant="mark" className="ml-1 h-8" />
-            )}
+            <Logo
+              className={`-ml-[3px] h-[52px] transition-opacity ${
+                expanded
+                  ? "opacity-100 duration-normal delay-[40ms]"
+                  : "opacity-0 duration-fast"
+              }`}
+            />
+            <span
+              className={`absolute left-1 top-1/2 -translate-y-1/2 transition-opacity ${
+                expanded
+                  ? "opacity-0 duration-fast"
+                  : "opacity-100 duration-normal"
+              }`}
+            >
+              <Logo variant="mark" alt="" className="h-8 w-8" />
+            </span>
           </Link>
-          {menuOpen && (
+          {menuOpen ? (
             <IconButton
               label={t("nav.closeMenu")}
               onClick={() => setMenuOpen(false)}
               className="md:hidden"
               icon={<X aria-hidden="true" className="h-5 w-5" />}
             />
+          ) : (
+            desktop && (
+              // Only while the rail is open: hidden (not just transparent) when collapsed,
+              // so it can never hold focus out of sight.
+              <span
+                className={`absolute right-3 top-1/2 -translate-y-1/2 ${reveal(expanded)} ${expanded ? "visible" : "invisible"}`}
+              >
+                <Tooltip
+                  label={
+                    pinned ? t("nav.collapseSidebar") : t("nav.pinSidebar")
+                  }
+                >
+                  <IconButton
+                    label={
+                      pinned ? t("nav.collapseSidebar") : t("nav.pinSidebar")
+                    }
+                    title={undefined}
+                    onClick={togglePin}
+                    icon={
+                      pinned ? (
+                        <PanelLeftClose
+                          aria-hidden="true"
+                          className="h-4 w-4"
+                        />
+                      ) : (
+                        <Pin aria-hidden="true" className="h-4 w-4" />
+                      )
+                    }
+                  />
+                </Tooltip>
+              </span>
+            )
           )}
         </div>
 
@@ -283,24 +353,6 @@ export function Layout({ children }: { children: ReactNode }) {
           )}
           <div className="mt-auto flex flex-col gap-1 border-t border-border pt-3">
             {navLink("admin", "/admin/{-$tab}", t("nav.admin"), Settings)}
-            {desktop && (
-              <button
-                type="button"
-                aria-pressed={pinned}
-                onClick={togglePin}
-                title={t("nav.pinSidebar")}
-                className={NAV_ITEM}
-              >
-                {pinned ? (
-                  <PanelLeftClose aria-hidden="true" className={NAV_ICON} />
-                ) : (
-                  <PanelLeftOpen aria-hidden="true" className={NAV_ICON} />
-                )}
-                <span className={expanded ? "" : "sr-only"}>
-                  {t("nav.pinSidebar")}
-                </span>
-              </button>
-            )}
           </div>
         </div>
 
@@ -315,7 +367,13 @@ export function Layout({ children }: { children: ReactNode }) {
         )}
       </nav>
 
-      <div className={pinned ? "md:pl-sidebar" : "md:pl-rail"}>
+      <div
+        className={`transition-[padding] ${
+          pinned
+            ? "duration-slow ease-emphasized md:pl-sidebar"
+            : "duration-normal ease-exit md:pl-rail"
+        }`}
+      >
         {/* The only <main> in the app: pages render plain sections inside it. */}
         <main
           id="content"
@@ -410,11 +468,11 @@ function AccountMenu({
         >
           {initials(name)}
         </span>
-        {expanded && (
-          <span className="min-w-0 truncate text-sm font-medium text-text">
-            {name}
-          </span>
-        )}
+        <span
+          className={`min-w-0 truncate text-sm font-medium text-text ${reveal(expanded)}`}
+        >
+          {name}
+        </span>
       </button>
       {open && (
         // Fixed, not inside the rail's clipped box, so it can sit beside the rail.
