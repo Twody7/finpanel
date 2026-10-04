@@ -211,3 +211,25 @@ def test_a_repeated_month_and_year_is_left_unplaced_with_a_warning() -> None:
     sheet = parse_upload("dup.xlsx", _xlsx(build), decimal_separator=",").sheets[0]
     assert [h.month for h in sheet.headers] == [1, None]
     assert any("both January 2025" in w for w in sheet.warnings)
+
+
+def test_formatting_far_from_the_data_does_not_count_as_size() -> None:
+    # Excel records a sheet's "used range" from formatting and chart anchors as well as values:
+    # a household workbook with 24 rows of figures and a styled column running to row 2000
+    # declares itself 2000x150. The limit is about the cells that hold data, not that.
+    def build(wb: openpyxl.Workbook) -> None:
+        _summary_and_utility(wb)
+        ws = wb["Resumo"]
+        ws.cell(row=2000, column=150).fill = openpyxl.styles.PatternFill("solid", fgColor="FFFF00")
+
+    parsed = parse_upload("2026.xlsx", _xlsx(build), decimal_separator=",")
+    assert parsed.sheets[0].lines[0].label == "Food"
+
+
+def test_real_values_beyond_the_limits_are_still_rejected() -> None:
+    def build(wb: openpyxl.Workbook) -> None:
+        _summary_and_utility(wb)
+        wb["Resumo"].cell(row=700, column=1, value="stray figure")
+
+    with pytest.raises(ImportFileError, match="more than"):
+        parse_upload("2026.xlsx", _xlsx(build), decimal_separator=",")

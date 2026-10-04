@@ -33,6 +33,10 @@ MAX_SHEETS = 20
 # reported as too big instead of being silently cut.
 _SCAN_ROWS = 500
 _SCAN_COLS = 100
+# How far past the scan window to look for stray values before giving up. Formatting or a chart
+# anchor can stretch a sheet's declared size to Excel's limits; only real values count.
+_OVERFLOW_ROWS = 5000
+_OVERFLOW_COLS = 200
 _CENT = Decimal("0.01")
 UNREADABLE = "Couldn't read this file — save it as .xlsx or .csv and try again"
 
@@ -156,7 +160,10 @@ def _read_xlsx(data: bytes) -> list[_Grid]:
         grids = []
         for name in values.sheetnames:
             ws_v, ws_f = values[name], formulas[name]
-            if (ws_v.max_row or 0) > _SCAN_ROWS or (ws_v.max_column or 0) > _SCAN_COLS:
+            # The declared dimension (max_row/max_column) counts styled cells and chart anchors,
+            # so a workbook with a coloured column or an embedded chart looks enormous. Read
+            # the bounded window and reject only real values found outside it.
+            if _has_values_outside_window(ws_v):
                 raise ImportFileError(
                     f"Sheet '{name}' has more than {MAX_ROWS} rows or {MAX_COLS} columns"
                 )
@@ -179,6 +186,22 @@ def _read_xlsx(data: bytes) -> list[_Grid]:
     finally:
         values.close()
         formulas.close()
+
+
+def _has_values_outside_window(ws: object) -> bool:
+    below = ws.iter_rows(  # type: ignore[attr-defined]
+        min_row=_SCAN_ROWS + 1,
+        max_row=_SCAN_ROWS + _OVERFLOW_ROWS,
+        max_col=_SCAN_COLS + _OVERFLOW_COLS,
+        values_only=True,
+    )
+    right = ws.iter_rows(  # type: ignore[attr-defined]
+        max_row=_SCAN_ROWS,
+        min_col=_SCAN_COLS + 1,
+        max_col=_SCAN_COLS + _OVERFLOW_COLS,
+        values_only=True,
+    )
+    return any(v is not None for rows in (below, right) for row in rows for v in row)
 
 
 def _read_csv(data: bytes) -> tuple[_Grid, str]:
