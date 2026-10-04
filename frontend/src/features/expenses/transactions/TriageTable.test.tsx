@@ -1250,6 +1250,27 @@ describe("the keyboard, found", () => {
     ).toBeInTheDocument();
   });
 
+  test("closing the shortcut list hands the keyboard back to the row", async () => {
+    const { user } = renderExpenses("/expenses?month=2026-09&view=all");
+    const box = await screen.findByRole("combobox", {
+      name: /Category for Corner Grocer/,
+    });
+    await waitFor(() => expect(box).toHaveFocus());
+    const keys =
+      "↑↓ move · type or ↵ to categorise · Space select · ⌫ clear · ⌘Z undo";
+    await user.click(
+      screen.getByRole("button", { name: /Keyboard shortcuts/ }),
+    );
+    const dialog = await screen.findByRole("dialog", {
+      name: "Keyboard shortcuts",
+    });
+    // Opening the list is not leaving the keys: the footer keeps saying what they do.
+    expect(screen.getByText(keys)).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(box).toHaveFocus());
+    expect(screen.getByText(keys)).toBeInTheDocument();
+  });
+
   test("Space in an open picker keeps it open", async () => {
     const { user } = renderExpenses("/expenses?month=2026-09&view=all");
     const box = await screen.findByRole("combobox", {

@@ -614,7 +614,8 @@ export function TriageTable({
           {/* How to start, until the grid has focus; then what the keys do. */}
           <span>
             {t(
-              focused
+              // The shortcuts list is about these keys: opening it is not leaving them.
+              focused || helpOpen
                 ? "expenses.table.hintFocused"
                 : "expenses.table.hintIdle",
             )}
@@ -914,7 +915,17 @@ export function TriageTable({
         </Delayed>
       )}
       {dialogs}
-      <ShortcutsDialog open={helpOpen} onClose={() => setHelpOpen(false)} />
+      <ShortcutsDialog
+        open={helpOpen}
+        onClose={() => {
+          setHelpOpen(false);
+          // Back to the row, not the button that opened the list: the person read the keys
+          // to use them. After the dialog has put focus back on its opener.
+          setTimeout(() =>
+            (focusRefs.current[grid.row] ?? focusRefs.current[0])?.focus(),
+          );
+        }}
+      />
       {footer}
     </div>
   );
