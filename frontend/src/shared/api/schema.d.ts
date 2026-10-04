@@ -2013,6 +2013,11 @@ export interface components {
       rule: components["schemas"]["RuleOut"] | null;
       /** Applied */
       applied: number;
+      /**
+       * Shortlist
+       * @default []
+       */
+      shortlist: string[];
     };
     /**
      * TriageSnapshot

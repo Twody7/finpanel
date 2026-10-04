@@ -1442,3 +1442,43 @@ test("undoing a pick brings the rule's suggestions back to the top of the list",
     expect.stringContaining("Child"),
   ]);
 });
+
+test("a Clear shows the rule's suggestions again straight away, without a refetch", async () => {
+  server.use(
+    http.delete("/api/v1/transactions/t3/triage", () =>
+      HttpResponse.json({
+        previous: [
+          {
+            id: "t3",
+            classification: "categorised",
+            category_id: "c-food",
+            triage_source: "rule",
+            rule_id: "r1",
+            suggested_rule_id: null,
+            transfer_peer_id: null,
+          },
+        ],
+        rule: null,
+        applied: 0,
+        shortlist: ["c-food"],
+      }),
+    ),
+  );
+  const { user } = renderExpenses("/expenses?month=2026-09&view=all");
+  const name = { name: /Category for EDP/ };
+  const box = await screen.findByRole("combobox", name);
+  await user.click(
+    within(box.closest("tr")!).getByRole("button", {
+      name: /More actions for EDP/,
+    }),
+  );
+  await user.click(await screen.findByRole("menuitem", { name: "Clear" }));
+  await waitFor(() =>
+    expect(screen.getByRole("combobox", name)).toHaveTextContent("Choose"),
+  );
+  screen.getByRole("combobox", name).focus();
+  await user.keyboard("{Enter}");
+  expect(
+    within(screen.getByRole("listbox")).getAllByRole("option")[0],
+  ).toHaveAccessibleName("Food, suggested by a rule");
+});

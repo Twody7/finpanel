@@ -209,7 +209,13 @@ async def clear(
     session: AsyncSession, household_id: uuid.UUID, transaction_id: uuid.UUID
 ) -> TriageOut:
     snaps = await tx.clear_outcome(session, household_id, [transaction_id])
-    return TriageOut(previous=[_snapshot(s) for s in snaps], rule=None, applied=0)
+    shortlists = await rules.suggest_after_clear(session, household_id, [transaction_id])
+    return TriageOut(
+        previous=[_snapshot(s) for s in snaps],
+        rule=None,
+        applied=0,
+        shortlist=shortlists.get(transaction_id, []),
+    )
 
 
 async def restore(session: AsyncSession, household_id: uuid.UUID, body: RestoreIn) -> None:

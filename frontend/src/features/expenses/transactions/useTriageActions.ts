@@ -223,6 +223,14 @@ export function useTriageActions(
       return ctx;
     },
     onSuccess: (out, row) => {
+      // The server looked at the row's rules again: their suggestions are back, in place.
+      const shortlist = out.shortlist ?? [];
+      if (shortlist.length)
+        patch((r) =>
+          r.id === row.id && r.classification === null
+            ? { ...r, shortlist }
+            : r,
+        );
       remember(labelFor(null, 1, [row]), out.previous, [row]);
       refreshTotals();
     },

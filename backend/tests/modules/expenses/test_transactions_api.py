@@ -227,3 +227,62 @@ async def test_restore_rejects_inconsistent_snapshots_and_survives_deleted_rules
     ).status_code == 404
     pending = dict(forged, id=str(ids["p"]), classification="excluded")
     assert (await logged_in.post(url, headers=h, json={"previous": [pending]})).status_code == 409
+
+
+async def _row(client: httpx.AsyncClient, tx_id: uuid.UUID) -> dict[str, object]:
+    items = (await client.get(BASE, params={"month": "2026-09"})).json()["items"]
+    row: dict[str, object] = next(i for i in items if i["id"] == str(tx_id))
+    return row
+
+
+async def test_clear_brings_a_rules_suggestions_back_without_sorting_the_row(
+    app: FastAPI, household: Household, logged_in: httpx.AsyncClient
+) -> None:
+    ids = await _setup(app, household)
+    async with committed(app) as s:
+        child = await category(s, household, "Child")
+    h = await csrf(logged_in)
+    created = await logged_in.post(
+        "/api/v1/rules",
+        headers=h,
+        json={
+            "pattern": "Corner Grocer",
+            "action": "categorise",
+            "category_ids": [str(ids["food"]), str(child)],
+        },
+    )
+    assert created.status_code == 201
+    suggested = [str(ids["food"]), str(child)]
+    assert (await _row(logged_in, ids["a"]))["shortlist"] == suggested
+    # Picking a category drops the suggestion; clearing must not leave the row without it.
+    await logged_in.put(
+        f"{BASE}/{ids['a']}/triage",
+        headers=h,
+        json={"outcome": {"kind": "category", "category_id": str(child)}},
+    )
+    assert (await _row(logged_in, ids["a"]))["shortlist"] == []
+    cleared = await logged_in.delete(f"{BASE}/{ids['a']}/triage", headers=h)
+    assert cleared.status_code == 200
+    # The response carries them too, for a list that does not refetch.
+    assert cleared.json()["shortlist"] == suggested
+    row = await _row(logged_in, ids["a"])
+    assert (row["classification"], row["shortlist"]) == (None, suggested)
+
+
+async def test_clearing_a_rule_set_row_suggests_the_rule_instead_of_reapplying_it(
+    app: FastAPI, household: Household, logged_in: httpx.AsyncClient
+) -> None:
+    ids = await _setup(app, household)
+    h = await csrf(logged_in)
+    created = await logged_in.post(
+        "/api/v1/rules",
+        headers=h,
+        json={"pattern": "Corner Grocer", "action": "categorise", "category_ids": [str(ids["food"])]},
+    )
+    assert created.json()["applied"] == 1
+    assert (await _row(logged_in, ids["a"]))["triage_source"] == "rule"
+    await logged_in.delete(f"{BASE}/{ids['a']}/triage", headers=h)
+    row = await _row(logged_in, ids["a"])
+    # Clear means clear: the rule does not put its category straight back, it suggests it.
+    assert (row["classification"], row["triage_source"]) == (None, None)
+    assert row["shortlist"] == [str(ids["food"])]
