@@ -1,6 +1,7 @@
-import type { KeyboardEvent } from "react";
+import type { KeyboardEvent, ReactNode } from "react";
 
-type Tab = { key: string; label: string };
+/** `icon` is decoration before the label (aria-hidden by the caller); the label names the tab. */
+type Tab = { key: string; label: string; icon?: ReactNode };
 type Props = { tabs: Tab[]; value: string; onChange: (key: string) => void };
 
 /** Ids shared with the panel the host renders, so `aria-controls`/`aria-labelledby` pair up. */
@@ -66,7 +67,14 @@ export function Tabs({ tabs, value, onChange }: Props) {
                 : "border-transparent font-medium text-text-muted hover:border-border-strong hover:text-text"
             }`}
           >
-            {t.label}
+            {t.icon ? (
+              <span className="inline-flex items-center gap-1.5">
+                {t.icon}
+                {t.label}
+              </span>
+            ) : (
+              t.label
+            )}
           </button>
         );
       })}

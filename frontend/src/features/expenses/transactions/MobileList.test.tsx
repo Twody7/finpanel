@@ -285,7 +285,7 @@ describe("rows set automatically", () => {
     const current = within(sheet).getByRole("button", {
       name: /Food, current/,
     });
-    expect(current).toHaveTextContent("Current");
+    expect(current.querySelector("svg.lucide-check")).toBeInTheDocument();
     await user.click(current);
     await new Promise((r) => setTimeout(r, 50));
     expect(calls).toBe(0);

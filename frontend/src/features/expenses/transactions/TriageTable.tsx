@@ -8,7 +8,7 @@ import {
 import { Link } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { ArrowDown, ArrowUp, CheckCircle2, Search, Zap } from "lucide-react";
+import { ArrowDown, ArrowUp, CheckCircle2, Search } from "lucide-react";
 import { errorMessage } from "@/shared/api/errorMessage";
 import { useToast } from "@/shared/ui/Toast";
 import { useCategories } from "@/features/categories/useCategories";
@@ -581,12 +581,17 @@ export function TriageTable({
           onClick={() => onViewChange(v)}
           className={`flex items-center justify-center whitespace-nowrap rounded px-3 text-sm text-text transition-colors ${wide ? "" : "min-h-11 flex-1 px-2"} ${v === view ? "bg-surface font-medium shadow-sm ring-1 ring-border" : "hover:bg-surface/60"}`}
         >
-          {/* The chip's lightning, here with its name: where the mark is learned. */}
-          {v === "rule" && (
-            <Zap aria-hidden="true" className="mr-1.5 h-3.5 w-3.5 shrink-0" />
-          )}
-          {t(`expenses.views.${v}`)}{" "}
-          <span className="ml-1.5 tabular-nums">{viewCount(v)}</span>
+          {t(`expenses.views.${v}`)}
+          {/* A pill, so "By rule 46" never reads as a rule called 46. White off the
+              selected segment, where muted text on the grey would miss AA. */}
+          <span
+            aria-hidden="true"
+            className={`ml-1.5 rounded-full px-1.5 text-xs tabular-nums ${v === view ? "bg-primary-subtle text-primary-subtle-text" : "bg-surface text-text-muted"}`}
+          >
+            {viewCount(v)}
+          </span>
+          {/* Heard as "By rule, 46". */}
+          <span className="sr-only">{`, ${viewCount(v)}`}</span>
         </button>
       ))}
     </div>
@@ -870,6 +875,10 @@ export function TriageTable({
                   name and its Rule badge side by side. */}
               <th scope="col" className={`${HEAD} w-64 px-2`}>
                 {t("expenses.table.category")}
+              </th>
+              {/* Beside the ⋯ that edits the rule its lightning names. */}
+              <th scope="col" className={`${HEAD} w-20 px-2 text-center`}>
+                {t("expenses.table.byRule")}
               </th>
               <th scope="col" className={`${HEAD} w-11 pr-3`}>
                 <span className="sr-only">{t("expenses.table.actions")}</span>

@@ -128,7 +128,7 @@ test("the trigger draws the shared select chevron, not a text glyph", () => {
   expect(box.querySelector("svg.lucide-chevron-down")).toBeInTheDocument();
 });
 
-test("a rule-set chip carries its badge inside, and its description reaches assistive tech", () => {
+test("a rule-set chip says why through its description; the lightning lives in its own column", () => {
   render(
     <TestProviders>
       <CategoryPicker
@@ -137,7 +137,6 @@ test("a rule-set chip carries its badge inside, and its description reaches assi
         display="Food"
         mark="🍽️"
         quiet
-        badge={<span data-testid="badge">Rule</span>}
         description="Set by rule “edp”"
         options={options}
         open={false}
@@ -151,15 +150,11 @@ test("a rule-set chip carries its badge inside, and its description reaches assi
   );
   const box = screen.getByRole("combobox", { name: "Category for EDP" });
   expect(box).toHaveAccessibleDescription("Set by rule “edp”");
-  // A sorted trigger is a content-sized chip: mark, name, badge, then its chevron.
+  // A sorted trigger is a content-sized chip: mark, name, then its chevron.
   expect(box).toHaveClass("inline-flex", "h-8", "max-w-full");
-  expect(box).toHaveTextContent("🍽️FoodRule");
-  const badge = screen.getByTestId("badge");
-  expect(box).toContainElement(badge);
-  // The badge holds its width; the name is what truncates.
-  expect(badge.parentElement).toHaveClass("shrink-0");
+  expect(box).toHaveTextContent(/^🍽️Food$/);
   expect(screen.getByText("Food")).toHaveClass("min-w-0", "truncate");
-  expect(badge.parentElement!.nextElementSibling).toHaveClass(
+  expect(screen.getByText("Food").nextElementSibling).toHaveClass(
     "lucide-chevron-down",
   );
 });
@@ -205,13 +200,16 @@ test("the row's current outcome stays in the list, marked current", () => {
     rowOptions({ classification: "categorised", category_id: "c-food" }),
   );
   const current = screen.getByRole("option", { name: "Food, current" });
-  expect(current).toHaveTextContent("Current");
+  // A check, no word: the name says "current" to assistive tech.
+  expect(current).not.toHaveTextContent("Current");
   expect(current.querySelector("svg.lucide-check")).toBeInTheDocument();
   // Only the one it has.
   expect(screen.getAllByRole("option", { name: /current/ })).toHaveLength(1);
   expect(
-    screen.getByRole("option", { name: /^Exclude$/ }),
-  ).not.toHaveTextContent("Current");
+    screen
+      .getByRole("option", { name: /^Exclude$/ })
+      .querySelector("svg.lucide-check"),
+  ).toBeNull();
 });
 
 test("an Excluded row's Exclude option is marked current too", () => {

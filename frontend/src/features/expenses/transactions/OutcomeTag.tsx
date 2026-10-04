@@ -81,7 +81,7 @@ export function OutcomeLabel({
   return <Chip mark={parts.mark}>{parts.text}</Chip>;
 }
 
-export type SetBy = { description: string; tooltip: string };
+export type SetBy = { description: string; tooltip: string; cell: string };
 
 /**
  * The words for an outcome a rule or the transfer matcher set: the sentence assistive tech
@@ -95,6 +95,7 @@ export function setByWords(row: Txn, t: TFunction): SetBy | null {
     return {
       description: auto,
       tooltip: auto,
+      cell: auto,
     };
   }
   if (row.triage_source !== "rule") return null;
@@ -107,6 +108,8 @@ export function setByWords(row: Txn, t: TFunction): SetBy | null {
     tooltip: pattern
       ? t("expenses.outcome.byRuleTooltip", { pattern })
       : t("expenses.outcome.byRuleLabelNoPattern"),
+    // Heard after the column's name: "By rule, edp".
+    cell: pattern ?? t("expenses.outcome.byRuleLabelNoPattern"),
   };
 }
 
@@ -116,22 +119,25 @@ export function useSetBy(row: Txn): SetBy | null {
 }
 
 /**
- * The lightning inside the table's category chip: a rule or the transfer matcher set this
- * row. The "By rule" view carries the same mark, which is where it is learned. Its words
- * reach assistive tech through the picker's description; the mouse gets the pattern, and
- * where to change it, on hover. A 20px target round a 14px icon, so the tip is easy to find.
+ * The lightning in the table's By rule column: a rule or the transfer matcher set this row.
+ * The Rules tab wears the same mark. The mouse gets the pattern, and where to change it, on
+ * hover, over a 24px target; assistive tech hears the pattern after the column's name, and
+ * the keyboard finds the rule named in the row menu.
  */
-export function SetByBadge({ words }: { words: { tooltip: string } }) {
+export function SetByBadge({ words }: { words: SetBy }) {
   return (
-    <Tooltip label={words.tooltip} side="top" hoverOnly>
-      <span
-        aria-hidden="true"
-        data-testid="set-automatically"
-        className="flex h-5 w-5 items-center justify-center text-text-muted"
-      >
-        <Zap className="h-3.5 w-3.5" />
-      </span>
-    </Tooltip>
+    <>
+      <Tooltip label={words.tooltip} side="top" hoverOnly>
+        <span
+          aria-hidden="true"
+          data-testid="set-automatically"
+          className="inline-flex size-6 items-center justify-center text-text-muted"
+        >
+          <Zap className="h-3.5 w-3.5" />
+        </span>
+      </Tooltip>
+      <span className="sr-only">{words.cell}</span>
+    </>
   );
 }
 

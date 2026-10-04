@@ -26,8 +26,6 @@ type Props = {
   mark?: ReactNode;
   /** Why the row has its outcome (the rule that set it), read after the label. */
   description?: string;
-  /** A quiet chip's trailing mark (the lightning): it keeps its width, the name truncates. */
-  badge?: ReactNode;
   /** The open popover's closing line of keys, for sighted keyboard users. */
   keysHint?: string;
   options: PickerOption[];
@@ -106,7 +104,6 @@ export const CategoryPicker = forwardRef<HTMLButtonElement, Props>(
               <span className="min-w-0 truncate" title={p.displayTitle}>
                 {p.display}
               </span>
-              {p.badge && <span className="flex shrink-0">{p.badge}</span>}
               <ChevronDown
                 aria-hidden="true"
                 className="h-3.5 w-3.5 shrink-0 text-text-muted transition-[color,transform] group-hover:text-text group-aria-expanded:rotate-180 group-aria-expanded:text-text motion-reduce:transition-none"
@@ -209,15 +206,12 @@ export const CategoryPicker = forwardRef<HTMLButtonElement, Props>(
                         </span>
                       )}
                       {/* What the row already has: picking it again only closes the list.
-                          The visible word is muted (body text on the highlight, where muted
-                          would miss AA); assistive tech hears ", current" in the name. */}
+                          A check alone, muted off the highlight; assistive tech hears
+                          ", current" in the name. */}
                       {o.current && (
                         <span
-                          className={`flex shrink-0 items-center gap-1 text-xs ${n === p.activeOption ? "" : "text-text-muted"}`}
+                          className={`flex shrink-0 items-center ${n === p.activeOption ? "" : "text-text-muted"}`}
                         >
-                          <span aria-hidden="true">
-                            {t("expenses.picker.current")}
-                          </span>
                           <Check aria-hidden="true" className="h-4 w-4" />
                           <span className="sr-only">
                             {t("expenses.picker.currentSr")}

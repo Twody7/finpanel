@@ -276,12 +276,10 @@ export function MobileList({
                         )}
                       </span>
                     )}
-                    {/* What the row already has: tapping it again only closes the sheet. */}
+                    {/* What the row already has: tapping it again only closes the sheet. A
+                        check alone; assistive tech hears ", current". */}
                     {o.current && (
-                      <span className="flex shrink-0 items-center gap-1 text-xs text-text-muted">
-                        <span aria-hidden="true">
-                          {t("expenses.picker.current")}
-                        </span>
+                      <span className="flex shrink-0 items-center text-text-muted">
                         <Check aria-hidden="true" className="h-4 w-4" />
                         <span className="sr-only">
                           {t("expenses.picker.currentSr")}

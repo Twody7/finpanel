@@ -89,8 +89,8 @@ export const TriageRow = forwardRef<HTMLElement, Props>(
     if (sorted)
       menuItems.push({ label: t("expenses.menu.clear"), onSelect: p.onClear });
     const outcome = useOutcomeParts(r, p.categories);
-    // A rule or the transfer matcher set it: a badge in the chip says so, and the picker's
-    // description names the rule, so the reason is heard with the outcome.
+    // A rule or the transfer matcher set it: the lightning in the By rule column says so,
+    // and the picker's description names the rule, so the reason is heard with the outcome.
     const setBy = useSetBy(r);
     // Sorted and pending rows step back so the ones still to do lead; a selected row keeps
     // body text, because muted text on the primary tint falls short of AA.
@@ -201,7 +201,6 @@ export const TriageRow = forwardRef<HTMLElement, Props>(
               id={`pick-${r.id}`}
               label={label}
               description={setBy?.description}
-              badge={setBy ? <SetByBadge words={setBy} /> : undefined}
               keysHint={p.keysHint}
               mark={sorted ? outcome?.mark : undefined}
               display={sorted ? outcome?.text : t("expenses.picker.choose")}
@@ -217,6 +216,9 @@ export const TriageRow = forwardRef<HTMLElement, Props>(
               onHover={p.onHoverOption}
             />
           )}
+        </td>
+        <td role="gridcell" className="px-2 text-center align-middle">
+          {setBy && <SetByBadge words={setBy} />}
         </td>
         <td role="gridcell" className="pr-3 align-middle">
           <RowMenu

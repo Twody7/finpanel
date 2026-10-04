@@ -55,20 +55,27 @@ beforeEach(() => {
   );
 });
 
-test("a rule-set row shows a Rule badge inside its chip, described on its picker", async () => {
+test("a rule-set row shows a lightning in the By rule column, described on its picker", async () => {
   const { user } = renderExpenses("/expenses?month=2026-09&view=all");
   const grid = await screen.findByRole("grid", { name: "Transactions" });
   const box = within(grid).getByRole("combobox", { name: /Category for EDP/ });
-  // The lightning rides inside the chip; there is no icon column.
-  expect(box).toHaveTextContent("Food");
-  expect(within(box).getByTestId("set-automatically")).toBeInTheDocument();
+  // The chip is just the category; the lightning has its own column.
+  expect(box).toHaveTextContent(/^.*Food$/);
+  expect(
+    within(box).queryByTestId("set-automatically"),
+  ).not.toBeInTheDocument();
   expect(within(grid).queryByRole("img")).not.toBeInTheDocument();
   const row = box.closest("tr") as HTMLElement;
-  expect(within(row).getAllByRole("gridcell")).toHaveLength(6);
+  const cells = within(row).getAllByRole("gridcell");
+  expect(cells).toHaveLength(7);
+  const byRule = cells[5]!;
+  expect(within(byRule).getByTestId("set-automatically")).toBeInTheDocument();
+  // In the grid it reads after the column's name: "By rule, edp".
+  expect(byRule).toHaveTextContent("edp");
   // Keyboard users hear the pattern on the picker itself.
   expect(box).toHaveAccessibleDescription("Set by rule “edp”");
   // A mouse user gets the pattern, and where to change it, on hovering the lightning.
-  await user.hover(within(box).getByTestId("set-automatically"));
+  await user.hover(within(byRule).getByTestId("set-automatically"));
   expect(
     await screen.findByText("Set by rule “edp” · edit it from ⋯"),
   ).toBeInTheDocument();
@@ -77,7 +84,7 @@ test("a rule-set row shows a Rule badge inside its chip, described on its picker
     name: /Category for Corner Grocer/,
   });
   expect(
-    within(unsorted).queryByTestId("set-automatically"),
+    within(unsorted.closest("tr")!).queryByTestId("set-automatically"),
   ).not.toBeInTheDocument();
   expect(unsorted).not.toHaveAttribute("aria-describedby");
 });
@@ -117,7 +124,9 @@ test("a matched transfer shows an Auto badge, reads as matched automatically, wi
   const box = within(grid).getByRole("combobox", {
     name: /Transfer from Current/,
   });
-  expect(within(box).getByTestId("set-automatically")).toBeInTheDocument();
+  expect(
+    within(box.closest("tr")!).getByTestId("set-automatically"),
+  ).toBeInTheDocument();
   expect(box).toHaveAccessibleDescription("Matched automatically");
   const row = box.closest("tr") as HTMLElement;
   // Money moving between the household's own accounts is neither in nor out.
@@ -134,9 +143,9 @@ test("presets show counts and the rows render with their outcome", async () => {
   renderExpenses("/expenses?month=2026-09&view=all");
   const grid = await screen.findByRole("grid", { name: "Transactions" });
   expect(
-    screen.getByRole("button", { name: "To categorise 2" }),
+    screen.getByRole("button", { name: "To categorise, 2" }),
   ).toHaveAttribute("aria-pressed", "false");
-  expect(screen.getByRole("button", { name: "All 4" })).toHaveAttribute(
+  expect(screen.getByRole("button", { name: "All, 4" })).toHaveAttribute(
     "aria-pressed",
     "true",
   );
@@ -206,7 +215,7 @@ test("typing filters the picker and Enter assigns, keeps the row and moves on", 
 
 test("switching preset writes the view to the URL", async () => {
   const { router, user } = renderExpenses("/expenses?month=2026-09&view=all");
-  await user.click(await screen.findByRole("button", { name: "By rule 1" }));
+  await user.click(await screen.findByRole("button", { name: "By rule, 1" }));
   expect(router.state.location.search).toMatchObject({
     view: "rule",
     month: "2026-09",
@@ -770,13 +779,21 @@ describe("a still table", () => {
     const widths = within(grid)
       .getAllByRole("columnheader")
       .map((th) => th.className.match(/\bw-\S+/)?.[0] ?? null);
-    // No rule column: the badge rides in the category chip, which has the room instead.
-    expect(widths).toEqual(["w-10", "w-20", null, "w-44", "w-64", "w-11"]);
+    // The By rule column sits between Category and the row menu.
+    expect(widths).toEqual([
+      "w-10",
+      "w-20",
+      null,
+      "w-44",
+      "w-64",
+      "w-20",
+      "w-11",
+    ]);
     // An unsorted row has no actions yet; its ⋯ keeps the column's place, unseen.
     const unsorted = within(grid)
       .getByRole("combobox", { name: /Category for Corner Grocer/ })
       .closest("tr")!;
-    const spacer = unsorted.querySelectorAll("td")[5]!.firstElementChild;
+    const spacer = unsorted.querySelectorAll("td")[6]!.firstElementChild;
     expect(spacer).toHaveClass("invisible");
     expect(spacer).toHaveAttribute("aria-hidden", "true");
     expect(
@@ -797,10 +814,14 @@ describe("a still table", () => {
     for (const cell of within(row).getAllByRole("gridcell"))
       expect(cell).toHaveClass("align-middle");
     const cell = box.closest("td")!;
-    // The picker is alone in its cell, its lightning inside the chip.
+    // The picker is alone in its cell; its lightning sits in the next one.
     expect(cell.children).toHaveLength(1);
     expect(cell.firstElementChild).toBe(box.closest("div"));
-    expect(within(box).getByTestId("set-automatically")).toBeInTheDocument();
+    expect(
+      within(cell.nextElementSibling as HTMLElement).getByTestId(
+        "set-automatically",
+      ),
+    ).toBeInTheDocument();
     expect(box).toHaveClass("h-8");
     // No tick and no second line in the date cell: one line, its full text on hover.
     const date = within(row).getAllByRole("gridcell")[1]!;
@@ -1305,9 +1326,10 @@ describe("money against a category's kind", () => {
   });
 });
 
-test("the By rule view wears the chip's lightning beside its name", async () => {
+test("the Rules tab wears the lightning; the views keep their counts apart", async () => {
   renderExpenses("/expenses?month=2026-09&view=all");
   const view = await screen.findByRole("button", { name: /By rule/ });
-  expect(view.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
-  expect(view).toHaveAccessibleName(/^By rule/);
+  expect(view.querySelector("svg")).toBeNull();
+  const rules = screen.getByRole("tab", { name: "Rules" });
+  expect(rules.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
 });
