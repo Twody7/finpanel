@@ -12,9 +12,9 @@ import { ArrowLeftRight, Ban, Check, ChevronDown } from "lucide-react";
 import { SelectChevron } from "@/shared/ui/Select";
 import type { PickerOption } from "./pickerOptions";
 
-// The popover's tallest: the list's max-h-72 (18rem) plus the filter line, the key strip
+// The popover's tallest: the list (7.5 rows of 36px) plus the filter line, the key strip
 // and padding.
-const POPOVER_HEIGHT = 370;
+const POPOVER_HEIGHT = 352;
 
 type Props = {
   id: string;
@@ -138,7 +138,9 @@ export const CategoryPicker = forwardRef<HTMLButtonElement, Props>(
               role="listbox"
               id={listId}
               aria-label={p.label}
-              className="max-h-72 overflow-y-auto"
+              // Seven and a half rows: the half row at the bottom says the list goes on, where a
+              // whole number of rows would end flush and look complete.
+              className="max-h-[16.875rem] overflow-y-auto"
             >
               {p.options.map((o, n) => {
                 const prev = p.options[n - 1];
