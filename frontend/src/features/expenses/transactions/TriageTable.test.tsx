@@ -507,6 +507,51 @@ describe("opening the Remember dialog", () => {
     ).toHaveValue("c:c-food");
   });
 
+  test("Clear then Undo brings the rule back whole: its lightning and its pattern", async () => {
+    const snapshot = {
+      id: "t3",
+      classification: "categorised",
+      category_id: "c-food",
+      triage_source: "rule",
+      rule_id: "r1",
+      transfer_peer_id: null,
+    };
+    server.use(
+      http.delete("/api/v1/transactions/t3/triage", () =>
+        HttpResponse.json({ previous: [snapshot], rule: null, applied: 0 }),
+      ),
+      http.post(
+        "/api/v1/transactions/triage/restore",
+        () => new HttpResponse(null, { status: 204 }),
+      ),
+    );
+    const { user } = renderExpenses("/expenses?month=2026-09&view=all");
+    const box = await screen.findByRole("combobox", {
+      name: /Category for EDP/,
+    });
+    const row = box.closest("tr")!;
+    await user.click(
+      within(row).getByRole("button", { name: /More actions for EDP/ }),
+    );
+    await user.click(await screen.findByRole("menuitem", { name: "Clear" }));
+    await waitFor(() =>
+      expect(
+        within(row).queryByTestId("set-automatically"),
+      ).not.toBeInTheDocument(),
+    );
+    await user.click(await screen.findByRole("button", { name: "Undo" }));
+    const byRule = within(row).getAllByRole("gridcell")[5]!;
+    await waitFor(() =>
+      expect(
+        within(byRule).getByTestId("set-automatically"),
+      ).toBeInTheDocument(),
+    );
+    expect(byRule).toHaveTextContent("edp");
+    expect(
+      screen.getByRole("combobox", { name: /Category for EDP/ }),
+    ).toHaveAccessibleDescription("Set by rule “edp”");
+  });
+
   test("Edit rule on a rule-sorted row opens that rule", async () => {
     const { user } = renderExpenses("/expenses?month=2026-09&view=all");
     await user.click(

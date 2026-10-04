@@ -8,7 +8,15 @@ import { useTranslation } from "react-i18next";
 import { api, unwrap } from "@/shared/api/client";
 import { errorMessage } from "@/shared/api/errorMessage";
 import { useToast } from "@/shared/ui/Toast";
-import type { Outcome, Rule, Snapshot, TriageOut, Txn, TxnPage } from "../api";
+import {
+  expensesKeys,
+  type Outcome,
+  type Rule,
+  type Snapshot,
+  type TriageOut,
+  type Txn,
+  type TxnPage,
+} from "../api";
 import { pop, push, type UndoEntry } from "./undoStack";
 
 /** What a row looks like once the outcome lands, so the table can show it before the server answers. */
@@ -58,7 +66,17 @@ export function applyRule(row: Txn, rule: Rule): Txn {
   };
 }
 
-export function applySnapshot(row: Txn, s: Snapshot): Txn {
+/**
+ * A row put back as a snapshot recorded it. The snapshot names its rule by id only, and the
+ * row on screen may have lost the rule (a Clear blanks it), so the pattern comes from the
+ * rules list; without it the lightning would come back with nothing to say.
+ */
+export function applySnapshot(
+  row: Txn,
+  s: Snapshot,
+  rules: readonly Rule[] = [],
+): Txn {
+  const known = rules.find((r) => r.id === s.rule_id);
   return {
     ...row,
     classification: s.classification,
@@ -67,7 +85,7 @@ export function applySnapshot(row: Txn, s: Snapshot): Txn {
     rule: s.rule_id
       ? row.rule?.id === s.rule_id
         ? row.rule
-        : { id: s.rule_id, pattern: "" }
+        : { id: s.rule_id, pattern: known?.pattern ?? "" }
       : null,
     transfer_peer: s.transfer_peer_id ? row.transfer_peer : null,
   };
@@ -201,9 +219,10 @@ export function useTriageActions(
     onMutate: async ({ previous }) => {
       const ctx = await begin();
       const byId = new Map(previous.map((s) => [s.id, s]));
+      const rules = qc.getQueryData<Rule[]>(expensesKeys.rules) ?? [];
       patch((r) => {
         const snap = byId.get(r.id);
-        return snap ? applySnapshot(r, snap) : r;
+        return snap ? applySnapshot(r, snap, rules) : r;
       });
       return ctx;
     },
