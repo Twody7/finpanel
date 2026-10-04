@@ -23,7 +23,7 @@ export function ThemeToggle({ compact = false }: { compact?: boolean }) {
     <div
       role="radiogroup"
       aria-label={t("nav.theme")}
-      className="inline-flex rounded-md border border-border bg-surface-subtle p-0.5"
+      className="inline-flex gap-0.5 rounded-md border border-border bg-surface-subtle p-0.5"
     >
       {OPTIONS.map(({ value, key, Icon }) => {
         const checked = effective === value;
@@ -36,7 +36,7 @@ export function ThemeToggle({ compact = false }: { compact?: boolean }) {
             aria-label={compact ? t(key) : undefined}
             title={t(key)}
             onClick={() => setTheme(value)}
-            className={`inline-flex min-h-8 flex-1 items-center justify-center gap-1.5 rounded px-2.5 text-xs font-medium transition-colors ${
+            className={`inline-flex min-h-8 flex-1 items-center justify-center gap-1.5 rounded-[calc(var(--radius-md)-3px)] px-2.5 text-xs font-medium transition-colors ${
               checked
                 ? "bg-surface text-text shadow-sm ring-1 ring-border"
                 : "text-text-muted hover:text-text"

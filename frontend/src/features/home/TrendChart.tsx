@@ -109,7 +109,7 @@ export function TrendChart({
               <div
                 role="group"
                 aria-label={t("home.trend.view")}
-                className="flex rounded-md border border-border bg-surface-subtle p-0.5"
+                className="flex gap-0.5 rounded-md border border-border bg-surface-subtle p-0.5"
               >
                 {VIEWS.map((v) => (
                   <button
@@ -117,7 +117,7 @@ export function TrendChart({
                     type="button"
                     aria-pressed={v.value === view}
                     onClick={() => setView(v.value)}
-                    className={`min-h-7 whitespace-nowrap rounded px-2.5 text-xs text-text transition-colors ${
+                    className={`min-h-7 whitespace-nowrap rounded-[calc(var(--radius-md)-3px)] px-2.5 text-xs text-text transition-colors ${
                       v.value === view
                         ? "bg-surface font-medium shadow-sm ring-1 ring-border"
                         : "hover:bg-surface/60"

@@ -569,7 +569,9 @@ export function TriageTable({
   // because muted text on the subtle fill falls short of AA.
   const presets = (
     <div
-      className={`flex rounded-md border border-border bg-surface-subtle p-0.5 ${wide ? "h-10" : "w-full"}`}
+      // A 2px gap keeps a hovered segment off the selected one; the segments' corners follow
+      // the frame's, inset by its 1px border and 2px padding.
+      className={`flex gap-0.5 rounded-md border border-border bg-surface-subtle p-0.5 ${wide ? "h-10" : "w-full"}`}
       role="group"
       aria-label={t("expenses.table.views")}
     >
@@ -579,7 +581,7 @@ export function TriageTable({
           type="button"
           aria-pressed={v === view}
           onClick={() => onViewChange(v)}
-          className={`flex items-center justify-center whitespace-nowrap rounded px-3 text-sm text-text transition-colors ${wide ? "" : "min-h-11 flex-1 px-2"} ${v === view ? "bg-surface font-medium shadow-sm ring-1 ring-border" : "hover:bg-surface/60"}`}
+          className={`flex items-center justify-center whitespace-nowrap rounded-[calc(var(--radius-md)-3px)] px-3 text-sm text-text transition-colors ${wide ? "" : "min-h-11 flex-1 px-2"} ${v === view ? "bg-surface font-medium shadow-sm ring-1 ring-border" : "hover:bg-surface/60"}`}
         >
           {t(`expenses.views.${v}`)}
           {/* A pill, so "By rule 46" never reads as a rule called 46. White off the
