@@ -87,9 +87,11 @@ def test_unreadable_numbers_are_reported() -> None:
     assert parsed.sheets[0].lines[0].unreadable_cells == ("B2", "C2")
 
 
-def test_a_sheet_without_months_warns() -> None:
+def test_a_sheet_without_months_leaves_its_columns_unplaced() -> None:
+    # The wizard asks for a month per column; the parser only reports what it read.
     parsed = parse_upload("a.csv", b"a,b\nc,1\n", decimal_separator=".")
-    assert parsed.sheets[0].warnings == ["No months were recognised in this sheet"]
+    assert [h.month for h in parsed.sheets[0].headers] == [None]
+    assert parsed.sheets[0].warnings == []
 
 
 def test_rejects_oversized_files() -> None:

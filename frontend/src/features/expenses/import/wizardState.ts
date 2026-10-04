@@ -11,20 +11,58 @@ export type SheetChoice = {
 };
 export type Choices = Record<string, SheetChoice>;
 
+// A column headed like a total is the other columns added up: it starts as Skip.
+const TOTAL_HEADER = /^\s*(total|totals|totais|soma|subtotal)\s*$/i;
+
 export function initialSheetChoice(s: Sheet): SheetChoice {
   return {
     include: true,
-    monthOverrides: {},
+    monthOverrides: Object.fromEntries(
+      s.headers
+        .filter((h) => h.month == null && TOTAL_HEADER.test(h.text))
+        .map((h) => [h.index, null]),
+    ),
     mapping: Object.fromEntries(
       s.lines.map((l) => [
         l.label,
-        l.formula_cells.length || l.suggested_skip
+        // Totals, formulas and headings with no figures start unticked.
+        l.formula_cells.length ||
+        l.suggested_skip ||
+        Object.keys(l.values).length === 0
           ? "skip"
           : (l.suggested_category_id ?? ""),
       ]),
     ),
   };
 }
+
+/** Columns with anything in them: a column that is empty all the way down is never shown. */
+export const visibleHeaders = (s: Sheet) =>
+  s.headers.filter((h) =>
+    s.lines.some(
+      (l) =>
+        String(h.index) in l.values ||
+        l.formula_cells.length > 0 ||
+        l.unreadable_cells.length > 0,
+    ),
+  );
+
+/** Columns still waiting for a month, or a Skip: no month was read and none was chosen. */
+export const unsetColumns = (s: Sheet, choice: SheetChoice) =>
+  visibleHeaders(s).filter(
+    (h) =>
+      h.month == null &&
+      !(h.index in choice.monthOverrides) &&
+      s.lines.some((l) => String(h.index) in l.values),
+  );
+
+/** A row is imported unless it is skipped. */
+export const lineIncluded = (choice: SheetChoice, label: string) =>
+  choice.mapping[label] !== "skip";
+
+/** Ticking a row back gives it its suggested category, or leaves it for the Match step. */
+export const lineChoice = (line: Sheet["lines"][number], on: boolean) =>
+  on ? (line.suggested_category_id ?? "") : "skip";
 
 export function initialChoices(p: ImportPreview): Choices {
   return Object.fromEntries(

@@ -21,6 +21,7 @@ import {
   sheetChoice,
   toImportIn,
   undecided,
+  unsetColumns,
   type Choices,
 } from "./wizardState";
 
@@ -122,7 +123,12 @@ export function ImportWizard({ onClose }: { onClose: () => void }) {
     commit.isPending ||
     (step === 0 &&
       (!preview || includedSheets(preview, choices).length === 0)) ||
-    (step === 1 && duplicates.length > 0) ||
+    (step === 1 &&
+      (duplicates.length > 0 ||
+        (!!preview &&
+          includedSheets(preview, choices).some(
+            (s) => unsetColumns(s, sheetChoice(choices, s.name)).length > 0,
+          )))) ||
     (step === 2 && !!preview && undecided(preview, choices).length > 0) ||
     (step === 3 &&
       (months.length === 0 || unresolved.length > 0 || duplicates.length > 0));
@@ -216,6 +222,12 @@ export function ImportWizard({ onClose }: { onClose: () => void }) {
             patchSheet(sheet, (c) => ({
               ...c,
               monthOverrides: { ...c.monthOverrides, [header]: month },
+            }))
+          }
+          onLines={(sheet, changes) =>
+            patchSheet(sheet, (c) => ({
+              ...c,
+              mapping: { ...c.mapping, ...changes },
             }))
           }
         />

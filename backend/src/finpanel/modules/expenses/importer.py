@@ -381,6 +381,4 @@ def _shape(grid: _Grid, decimal_separator: str, override: str | None) -> ParsedS
         if not (label or values or formula or unreadable):
             continue
         lines.append(Line(label or f"Row {r + 1}", values, tuple(formula), tuple(unreadable)))
-    if not any(h.month for h in headers):
-        warnings.append("No months were recognised in this sheet")
     return ParsedSheet(grid.name, orientation, headers, lines, warnings)
