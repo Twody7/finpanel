@@ -113,7 +113,10 @@ export default {
         exit: "cubic-bezier(0.3, 0, 0.8, 0.15)",
       },
       backgroundImage: { "brand-bars": "var(--brand-bars)" },
-      maxWidth: { content: "1440px" },
+      // content: every page's frame - uncapped, the full width beside the rail.
+      maxWidth: { content: "none" },
+      // A 1920px window is still ~1905px wide with a scrollbar, so it qualifies.
+      screens: { "3xl": "1800px" },
       keyframes: {
         "dialog-in": {
           from: { opacity: "0", transform: "translateY(4px) scale(0.98)" },
@@ -136,8 +139,7 @@ export default {
         "dialog-in": "dialog-in 180ms cubic-bezier(0.2, 0.8, 0.2, 1)",
         "toast-in": "toast-in 180ms cubic-bezier(0.2, 0.8, 0.2, 1)",
         "drawer-in": "drawer-in 180ms cubic-bezier(0.2, 0.8, 0.2, 1)",
-        "drawer-in-right":
-          "drawer-in-right 260ms cubic-bezier(0.2, 0, 0, 1)",
+        "drawer-in-right": "drawer-in-right 260ms cubic-bezier(0.2, 0, 0, 1)",
       },
       spacing: { sidebar: "240px", rail: "64px" },
     },

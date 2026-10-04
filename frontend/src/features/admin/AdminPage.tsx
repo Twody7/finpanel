@@ -58,16 +58,14 @@ const ICONS: Record<TabKey, LucideIcon> = {
   audit: ScrollText,
 };
 
-// Below xl: an underline strip like shared/ui/Tabs. From xl: a column marked by a 2px primary
-// bar and weight, deliberately lighter than the main sidebar's filled item so the two
-// selections (Admin there, the section here) don't compete. Never colour alone.
+// An underline strip like shared/ui/Tabs at every width: a side column took width from every
+// section and made the page's frame look narrower than the rest of the app. The current
+// section is marked by a 2px primary bar and weight, never colour alone.
 const ITEM_BASE =
-  "group flex shrink-0 items-center gap-3 whitespace-nowrap text-sm transition-colors focus-visible:outline-offset-[-2px] " +
-  "border-b-2 px-3 pb-2.5 pt-2 " +
-  "xl:min-h-10 xl:rounded-r-md xl:border-b-0 xl:border-l-2 xl:py-0";
+  "group flex shrink-0 items-center gap-3 whitespace-nowrap border-b-2 px-3 pb-2.5 pt-2 text-sm transition-colors focus-visible:outline-offset-[-2px]";
 const ITEM_ACTIVE = "border-primary font-semibold text-text";
 const ITEM_IDLE =
-  "border-transparent font-medium text-text-muted hover:border-border-strong hover:text-text xl:hover:bg-surface-subtle";
+  "border-transparent font-medium text-text-muted hover:border-border-strong hover:text-text";
 
 export function AdminPage() {
   const { t } = useTranslation();
@@ -102,33 +100,30 @@ export function AdminPage() {
     // Layout owns the page's single <main>; pages are plain sections inside it.
     <section className={PAGE}>
       <PageHeader title={t("admin.title")} />
-      <div className="flex flex-col gap-6 xl:flex-row xl:items-start xl:gap-8">
+      <div className="flex flex-col gap-6 ">
         {/* Each section is its own URL, so this is navigation (links, aria-current), not an
             ARIA tab strip with arrow-key roving. */}
-        <nav
-          aria-label={t("admin.nav.label")}
-          className="xl:sticky xl:top-8 xl:w-[200px] xl:shrink-0"
-        >
+        <nav aria-label={t("admin.nav.label")} className=" ">
           <div
             ref={stripRef}
             // The strip's rule is an inset shadow, not a border: the items' 2px bar then paints
             // over it without a negative margin, which in a scroller adds 1px of vertical scroll.
             // `relative` makes it the items' offsetParent, which the scroll above measures in.
-            className="relative flex gap-1 overflow-x-auto shadow-[inset_0_-1px_0_rgb(var(--border))] xl:flex-col xl:gap-5 xl:overflow-visible xl:shadow-none"
+            className="relative flex gap-1 overflow-x-auto shadow-[inset_0_-1px_0_rgb(var(--border))] "
           >
             {GROUPS.map((g) => (
-              <div key={g.key} className="flex shrink-0 xl:flex-col xl:gap-1">
+              <div key={g.key} className="flex shrink-0 ">
                 {/* The group names only make sense in the column; the strip runs on. They
                     still name each list for a screen reader at every width. */}
                 <span
                   id={`${groupId}-${g.key}`}
-                  className="hidden px-3 pb-1 text-xs text-text-muted xl:block"
+                  className="hidden px-3 pb-1 text-xs text-text-muted "
                 >
                   {t(`admin.nav.${g.key}`)}
                 </span>
                 <ul
                   aria-labelledby={`${groupId}-${g.key}`}
-                  className="flex gap-1 xl:flex-col"
+                  className="flex gap-1 "
                 >
                   {g.tabs.map((key) => {
                     const Icon = ICONS[key];
@@ -146,7 +141,7 @@ export function AdminPage() {
                         >
                           <Icon
                             aria-hidden="true"
-                            className={`hidden h-[18px] w-[18px] shrink-0 transition-colors xl:block ${
+                            className={`hidden h-[18px] w-[18px] shrink-0 transition-colors  ${
                               current
                                 ? "text-primary"
                                 : "text-text-muted group-hover:text-text"

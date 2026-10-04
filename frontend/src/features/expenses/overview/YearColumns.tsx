@@ -10,12 +10,10 @@ import { CARD, CARD_PADDING, SectionHeader } from "@/shared/ui/Card";
 import { currentMonth } from "../month";
 import { OTHER, stackRects, UNCATEGORISED, type YearSeries } from "./chartData";
 import { monthName } from "./labels";
+import { useMediaQuery } from "@/shared/useMediaQuery";
 
 const FALLBACK_W = 720; // used until the container has been measured (and in jsdom)
-const H = 240;
 const TOP = 24;
-const BASE = 200;
-const PLOT = BASE - TOP;
 const COLUMN = 24; // marks are capped at 24px; the rest of the slot is air
 const GAP = 2; // surface-coloured gap between stacked segments
 const RADIUS = 4;
@@ -60,6 +58,12 @@ type Props = { year: Year; categories: Category[]; series: YearSeries };
  * blurred, says "hidden" in place of each figure.
  */
 export function YearColumns({ year, categories, series }: Props) {
+  // Taller on a very wide screen, so the columns keep their proportions instead of
+  // flattening as the chart widens.
+  const tall = useMediaQuery("(min-width: 1800px)");
+  const H = tall ? 300 : 240;
+  const BASE = H - 40;
+  const PLOT = BASE - TOP;
   const { t, i18n } = useTranslation();
   const locale = useLocale();
   const vocab = displayLocale(i18n.language, locale);

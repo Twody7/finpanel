@@ -96,7 +96,7 @@ export function TrendChart({
           </div>
           <div aria-hidden="true" className="flex gap-3">
             {/* The y axis: three labels on the gridlines they name. */}
-            <div className="relative h-56 w-14 shrink-0 text-right text-xs tabular-nums text-text-muted">
+            <div className="relative h-56 w-14 shrink-0 3xl:h-72 text-right text-xs tabular-nums text-text-muted">
               <span className="absolute right-0 top-0 -translate-y-1/2">
                 <Sensitive>{axis(chart.top)}</Sensitive>
               </span>
@@ -108,7 +108,7 @@ export function TrendChart({
               </span>
             </div>
             <div className="flex min-w-0 flex-1 flex-col gap-2">
-              <div className="relative h-56">
+              <div className="relative h-56 3xl:h-72">
                 <div className="absolute inset-x-0 top-0 border-t border-dashed border-border" />
                 <div className="absolute inset-x-0 top-1/2 border-t border-dashed border-border" />
                 <div className="absolute inset-x-0 bottom-0 border-t border-border-strong" />

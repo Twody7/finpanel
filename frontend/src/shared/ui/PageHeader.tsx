@@ -31,6 +31,8 @@ export function PageHeader({
   );
 }
 
-/** The content column every page sits in: capped at the kit's 1440px, kit page padding. */
+/** The content column every page sits in: the full width beside the rail, on any screen
+ *  (a product-owner choice over the kit's ~1440px cap). Prose and form fields keep their
+ *  own measures inside it. */
 export const PAGE =
-  "mx-auto flex w-full max-w-content flex-col gap-6 px-4 py-6 md:px-6 md:py-8";
+  "mx-auto flex w-full max-w-content flex-col gap-6 px-4 py-6 md:px-6 md:py-8 2xl:px-8";
