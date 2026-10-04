@@ -159,8 +159,10 @@ class TriageOut(BaseModel):
     previous: list[TriageSnapshot]
     rule: RuleOut | None
     applied: int
-    # After a Clear: the row's suggested categories again, so the list can show them in place.
+    # After a Clear: the row's suggested categories again, and the rule they come from, so
+    # the list can show them in place and a pick among them is that rule's.
     shortlist: list[uuid.UUID] = []
+    suggested_rule: RuleRefOut | None = None
 
 
 class RestoreIn(BaseModel):

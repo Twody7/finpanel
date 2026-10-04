@@ -263,8 +263,10 @@ async def test_clear_brings_a_rules_suggestions_back_without_sorting_the_row(
     assert (await _row(logged_in, ids["a"]))["shortlist"] == []
     cleared = await logged_in.delete(f"{BASE}/{ids['a']}/triage", headers=h)
     assert cleared.status_code == 200
-    # The response carries them too, for a list that does not refetch.
+    # The response carries them too, and whose they are, for a list that does not refetch.
     assert cleared.json()["shortlist"] == suggested
+    rule_id = created.json()["rule"]["id"]
+    assert cleared.json()["suggested_rule"] == {"id": rule_id, "pattern": "corner grocer"}
     row = await _row(logged_in, ids["a"])
     assert (row["classification"], row["shortlist"]) == (None, suggested)
 

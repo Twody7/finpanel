@@ -227,12 +227,17 @@ async def clear(
     session: AsyncSession, household_id: uuid.UUID, transaction_id: uuid.UUID
 ) -> TriageOut:
     snaps = await tx.clear_outcome(session, household_id, [transaction_id])
-    shortlists = await rules.suggest_after_clear(session, household_id, [transaction_id])
+    suggesting = (await rules.suggest_after_clear(session, household_id, [transaction_id])).get(
+        transaction_id
+    )
     return TriageOut(
         previous=[_snapshot(s) for s in snaps],
         rule=None,
         applied=0,
-        shortlist=shortlists.get(transaction_id, []),
+        shortlist=list(suggesting.options) if suggesting else [],
+        suggested_rule=(
+            RuleRefOut(id=suggesting.id, pattern=suggesting.pattern) if suggesting else None
+        ),
     )
 
 

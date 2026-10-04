@@ -2019,6 +2019,7 @@ export interface components {
        * @default []
        */
       shortlist: string[];
+      suggested_rule?: components["schemas"]["RuleRefOut"] | null;
     };
     /**
      * TriageSnapshot

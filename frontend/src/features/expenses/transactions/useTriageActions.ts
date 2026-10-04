@@ -232,10 +232,11 @@ export function useTriageActions(
     onSuccess: (out, row) => {
       // The server looked at the row's rules again: their suggestions are back, in place.
       const shortlist = out.shortlist ?? [];
+      const suggested_rule = out.suggested_rule ?? null;
       if (shortlist.length)
         patch((r) =>
           r.id === row.id && r.classification === null
-            ? { ...r, shortlist }
+            ? { ...r, shortlist, suggested_rule }
             : r,
         );
       remember(labelFor(null, 1, [row]), out.previous, [row]);

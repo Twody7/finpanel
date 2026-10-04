@@ -1539,3 +1539,55 @@ test("picking a rule's suggestion is the rule's doing: its lightning, Edit rule,
     screen.queryByRole("menuitem", { name: "Create rule" }),
   ).not.toBeInTheDocument();
 });
+
+test("after a Clear, picking a suggestion again is still the rule's", async () => {
+  server.use(
+    http.get("/api/v1/rules", () =>
+      HttpResponse.json([
+        {
+          id: "r1",
+          pattern: "edp",
+          action: "categorise",
+          category_ids: ["c-food", "c-rent"],
+          is_recurring: false,
+          enabled: true,
+          paused: false,
+          matched_this_year: 3,
+          last_match: "2026-09-01",
+          created_at: "2026-01-01T00:00:00Z",
+        },
+      ]),
+    ),
+    http.delete("/api/v1/transactions/t3/triage", () =>
+      HttpResponse.json({
+        previous: [],
+        rule: null,
+        applied: 0,
+        shortlist: ["c-food", "c-rent"],
+        suggested_rule: { id: "r1", pattern: "edp" },
+      }),
+    ),
+    http.put("/api/v1/transactions/t3/triage", () =>
+      HttpResponse.json({ previous: [], rule: null, applied: 0 }),
+    ),
+  );
+  const { user } = renderExpenses("/expenses?month=2026-09&view=all");
+  const name = { name: /Category for EDP/ };
+  const row = (await screen.findByRole("combobox", name)).closest("tr")!;
+  await user.click(
+    within(row).getByRole("button", { name: /More actions for EDP/ }),
+  );
+  await user.click(await screen.findByRole("menuitem", { name: "Clear" }));
+  await waitFor(() =>
+    expect(within(row).queryByTestId("set-automatically")).toBeNull(),
+  );
+  screen.getByRole("combobox", name).focus();
+  await user.keyboard("{Enter}{Enter}");
+  await waitFor(() =>
+    expect(within(row).getByTestId("set-automatically")).toBeInTheDocument(),
+  );
+  expect(within(row).getAllByRole("gridcell")[5]).toHaveTextContent("edp");
+  expect(
+    screen.queryByRole("button", { name: "Create rule" }),
+  ).not.toBeInTheDocument();
+});
