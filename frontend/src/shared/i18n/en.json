@@ -11,14 +11,16 @@
     "logout": "Log out",
     "toggleTheme": "Toggle theme",
     "theme": "Theme",
-    "themeSystem": "System",
     "themeLight": "Light",
     "themeDark": "Dark",
     "main": "Main",
     "menu": "Menu",
     "closeMenu": "Close menu",
     "signedInAs": "Signed in as {{name}}",
-    "skipToContent": "Skip to content"
+    "skipToContent": "Skip to content",
+    "pinSidebar": "Keep sidebar open",
+    "account": "Account: {{name}}",
+    "accountMenu": "Account"
   },
   "errors": {
     "title": "Something went wrong",

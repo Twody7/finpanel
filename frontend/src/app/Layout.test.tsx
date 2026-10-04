@@ -1,4 +1,5 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import {
   createMemoryHistory,
   createRootRoute,
@@ -78,4 +79,43 @@ test("the section link stays active on one of its tabs", async () => {
   expect(screen.getByRole("link", { name: "Admin" })).not.toHaveAttribute(
     "aria-current",
   );
+});
+
+test("the collapsed rail keeps every link named, and the current one marked", async () => {
+  showAt("/expenses");
+  // Labels are visually hidden in the 64px rail, never removed: links keep their names.
+  const expenses = await screen.findByRole("link", { name: "Expenses" });
+  expect(expenses).toHaveAttribute("aria-current", "page");
+  expect(screen.getByRole("link", { name: "Home" })).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Admin" })).toBeInTheDocument();
+});
+
+test("Keep sidebar open pins the rail and remembers it", async () => {
+  localStorage.removeItem("sidebarPinned");
+  showAt("/");
+  const pin = await screen.findByRole("button", { name: /keep sidebar open/i });
+  expect(pin).toHaveAttribute("aria-pressed", "false");
+  await userEvent.setup().click(pin);
+  expect(pin).toHaveAttribute("aria-pressed", "true");
+  expect(localStorage.getItem("sidebarPinned")).toBe("true");
+  localStorage.removeItem("sidebarPinned");
+});
+
+test("the account button holds the theme and Log out, and Esc returns to it", async () => {
+  showAt("/");
+  const user = userEvent.setup();
+  const account = await screen.findByRole("button", { name: /^account/i });
+  expect(account).toHaveAttribute("aria-expanded", "false");
+  expect(screen.queryByRole("button", { name: /log out/i })).toBeNull();
+  await user.click(account);
+  expect(account).toHaveAttribute("aria-expanded", "true");
+  const panel = screen.getByRole("group", { name: /^account$/i });
+  // Light and Dark only: "follow the OS" stays the default until the first choice.
+  expect(within(panel).getAllByRole("radio")).toHaveLength(2);
+  expect(
+    within(panel).getByRole("button", { name: /log out/i }),
+  ).toBeInTheDocument();
+  await user.keyboard("{Escape}");
+  expect(account).toHaveAttribute("aria-expanded", "false");
+  expect(account).toHaveFocus();
 });

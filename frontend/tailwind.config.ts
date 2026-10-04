@@ -129,7 +129,7 @@ export default {
         "toast-in": "toast-in 180ms cubic-bezier(0.2, 0.8, 0.2, 1)",
         "drawer-in": "drawer-in 180ms cubic-bezier(0.2, 0.8, 0.2, 1)",
       },
-      spacing: { sidebar: "248px" },
+      spacing: { sidebar: "240px", rail: "64px" },
     },
   },
   plugins: [],

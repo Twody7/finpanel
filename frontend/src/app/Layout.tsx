@@ -1,4 +1,12 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type FocusEvent,
+  type ReactNode,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useRouterState } from "@tanstack/react-router";
 import {
@@ -6,6 +14,8 @@ import {
   House,
   LogOut,
   Menu,
+  PanelLeftClose,
+  PanelLeftOpen,
   ReceiptText,
   Settings,
   TrendingUp,
@@ -19,6 +29,7 @@ import { Button } from "@/shared/ui/Button";
 import { IconButton } from "@/shared/ui/IconButton";
 import { Logo } from "@/shared/ui/Logo";
 import { ThemeToggle } from "@/shared/ui/ThemeToggle";
+import { useMediaQuery } from "@/shared/useMediaQuery";
 import { useDocumentTitle } from "./useDocumentTitle";
 
 const ICONS: Record<PageKey, LucideIcon> = {
@@ -28,12 +39,28 @@ const ICONS: Record<PageKey, LucideIcon> = {
   investments: TrendingUp,
 };
 
-// Selected: the kit's primary-subtle ground with primary text and icon, plus weight, so the
-// current page never rests on colour alone.
+const PIN_KEY = "sidebarPinned";
+// Hover intent: open only after the pointer rests on the rail, close a moment after it
+// leaves, so passing over it on the way to the content never flashes the overlay open.
+const OPEN_DELAY_MS = 150;
+const CLOSE_DELAY_MS = 250;
+
+// Each item is 40px tall and, in the 64px rail, 40px wide: the icon sits at the same x in
+// both widths and the label is simply clipped by the item, so nothing jumps as the rail
+// opens. Selected: primary-subtle ground, coloured icon and label, semibold, and a 3px bar
+// on the left edge - a cue that survives in the icon-only rail without relying on colour.
 const NAV_ITEM =
-  "group flex min-h-10 items-center gap-3 rounded-md px-3 text-sm font-medium text-text-muted transition-colors hover:bg-surface-subtle hover:text-text [&.active]:bg-primary-subtle [&.active]:font-semibold [&.active]:text-primary-subtle-text";
+  "group flex h-10 items-center gap-3 overflow-hidden whitespace-nowrap rounded-md px-[11px] text-sm font-medium text-text-muted transition-colors hover:bg-surface-subtle hover:text-text [&.active]:bg-primary-subtle [&.active]:font-semibold [&.active]:text-primary-subtle-text [&.active]:shadow-[inset_3px_0_0_rgb(var(--primary))]";
 const NAV_ICON =
-  "h-[18px] w-[18px] shrink-0 text-text-muted transition-colors group-hover:text-text group-[.active]:text-primary-subtle-text";
+  "h-[18px] w-[18px] shrink-0 text-text-muted transition-colors group-hover:text-text group-[.active]:text-primary-subtle-text group-[.active]:group-hover:text-primary-subtle-text";
+
+function readPinned(): boolean {
+  try {
+    return localStorage.getItem(PIN_KEY) === "true";
+  } catch {
+    return false;
+  }
+}
 
 export function Layout({ children }: { children: ReactNode }) {
   const { t } = useTranslation();
@@ -42,13 +69,45 @@ export function Layout({ children }: { children: ReactNode }) {
     PAGES.map((p) => p.key),
   );
   const visiblePages = PAGES.filter((p) => enabledPages.includes(p.key));
+  const desktop = useMediaQuery("(min-width: 768px)");
+  // Hover expansion only for a real mouse: on a touch tablet a tap goes straight to the
+  // page, and labels come from pinning instead.
+  const canHover = useMediaQuery("(hover: hover) and (pointer: fine)");
 
-  // Below md the sidebar is a drawer over the content; above it, a permanent column.
+  // Below md the sidebar is a drawer over the content.
   const [menuOpen, setMenuOpen] = useState(false);
   const menuButton = useRef<HTMLButtonElement>(null);
   const drawer = useRef<HTMLElement>(null);
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   useEffect(() => setMenuOpen(false), [pathname]);
+
+  // From md up: a 64px icon rail that overlays the content at 240px while hovered or
+  // focused, or a 240px column that pushes the content when pinned.
+  const [pinned, setPinned] = useState(readPinned);
+  const [hovered, setHovered] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const [accountOpen, setAccountOpen] = useState(false);
+  const expanded = !desktop || pinned || hovered || focused || accountOpen;
+  const timer = useRef<ReturnType<typeof setTimeout>>();
+  const schedule = (open: boolean) => {
+    clearTimeout(timer.current);
+    timer.current = setTimeout(
+      () => setHovered(open),
+      open ? OPEN_DELAY_MS : CLOSE_DELAY_MS,
+    );
+  };
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const togglePin = () => {
+    setPinned((p) => {
+      try {
+        localStorage.setItem(PIN_KEY, String(!p));
+      } catch {
+        /* storage unavailable: the choice lasts this visit */
+      }
+      return !p;
+    });
+  };
+
   // Sub-paths count: /expenses/rules is still the Expenses page. A route with an optional
   // tab segment ("/expenses/{-$tab}") matches on the prefix before that segment.
   const page = PAGES.find((p) => {
@@ -100,6 +159,40 @@ export function Layout({ children }: { children: ReactNode }) {
     };
   }, [menuOpen]);
 
+  // Keyboard users open the rail by tabbing into it and close it by tabbing out (or Esc);
+  // a mouse click that focuses an item does not count, or every click would pop it open.
+  const onRailFocus = (e: FocusEvent<HTMLElement>) => {
+    let visible = true;
+    try {
+      visible = e.target.matches(":focus-visible");
+    } catch {
+      /* selector unsupported: treat as keyboard focus */
+    }
+    if (visible) setFocused(true);
+  };
+  const onRailBlur = (e: FocusEvent<HTMLElement>) => {
+    const next = e.relatedTarget as Node | null;
+    if (!next || !e.currentTarget.contains(next)) setFocused(false);
+  };
+
+  const navLink = (
+    key: string,
+    to: string,
+    label: string,
+    Icon: LucideIcon,
+  ) => (
+    <Link
+      key={key}
+      to={to}
+      // A nav link opens the section, not whichever tab the current page is on.
+      params={{ tab: undefined }}
+      className={NAV_ITEM}
+    >
+      <Icon aria-hidden="true" className={NAV_ICON} />
+      <span className={expanded ? "" : "sr-only"}>{label}</span>
+    </Link>
+  );
+
   return (
     <div className="min-h-screen bg-background">
       <a
@@ -109,7 +202,7 @@ export function Layout({ children }: { children: ReactNode }) {
         {t("nav.skipToContent")}
       </a>
 
-      {/* Below md: a slim bar with the menu button and the mark. Above it the sidebar holds
+      {/* Below md: a slim bar with the menu button and the mark. Above it the rail holds
           everything, so there is no top bar at all. */}
       <header className="sticky top-0 z-20 flex h-14 items-center gap-2 border-b border-border bg-surface px-2 md:hidden">
         <IconButton
@@ -139,18 +232,40 @@ export function Layout({ children }: { children: ReactNode }) {
         id="main-nav"
         ref={drawer}
         aria-label={t("nav.main")}
-        className={`fixed inset-y-0 left-0 z-40 w-sidebar flex-col border-r border-border bg-surface md:flex ${
-          menuOpen ? "flex animate-drawer-in shadow-lg" : "hidden"
+        onMouseEnter={canHover && !pinned ? () => schedule(true) : undefined}
+        onMouseLeave={canHover && !pinned ? () => schedule(false) : undefined}
+        onFocus={desktop && !pinned ? onRailFocus : undefined}
+        onBlur={desktop && !pinned ? onRailBlur : undefined}
+        onKeyDown={(e) => {
+          if (e.key === "Escape" && desktop && !pinned) {
+            setFocused(false);
+            setHovered(false);
+          }
+        }}
+        className={`fixed inset-y-0 left-0 z-40 flex-col overflow-hidden border-r border-border bg-surface transition-[width,box-shadow] duration-normal md:flex ${
+          menuOpen ? "flex w-sidebar animate-drawer-in shadow-lg" : "hidden"
+        } ${
+          desktop
+            ? expanded
+              ? `w-sidebar ${pinned ? "" : "shadow-lg"}`
+              : "w-rail"
+            : ""
         }`}
       >
-        <div className="flex h-16 shrink-0 items-center justify-between pl-3 pr-3">
-          {/* The artwork carries its own clear space, so it sits nearly flush. */}
+        <div className="flex h-16 shrink-0 items-center justify-between px-3">
+          {/* The mark stays where it is as the rail opens; the full logo replaces it
+              only once there is room for it (Brand Kit: mark at compact sizes). */}
           <Link
             to="/"
-            className="flex items-center rounded-md"
-            aria-label={t("nav.home")}
+            // Named by the logo's own alt text: a second link called "Home" beside the
+            // real Home item would be ambiguous.
+            className="flex h-12 items-center rounded-md"
           >
-            <Logo className="h-12" />
+            {expanded ? (
+              <Logo className="h-12" />
+            ) : (
+              <Logo variant="mark" className="ml-1 h-8" />
+            )}
           </Link>
           {menuOpen && (
             <IconButton
@@ -162,38 +277,45 @@ export function Layout({ children }: { children: ReactNode }) {
           )}
         </div>
 
-        <div className="flex flex-1 flex-col gap-1 overflow-y-auto px-3 py-2">
-          {visiblePages.map((p) => {
-            const Icon = ICONS[p.key];
-            return (
-              <Link
-                key={p.key}
-                to={p.path}
-                // A nav link opens the section, not whichever tab the current page is on.
-                params={{ tab: undefined }}
+        <div className="flex flex-1 flex-col gap-1 overflow-y-auto overflow-x-hidden px-3 py-2">
+          {visiblePages.map((p) =>
+            navLink(p.key, p.path, t(p.labelKey), ICONS[p.key]),
+          )}
+          <div className="mt-auto flex flex-col gap-1 border-t border-border pt-3">
+            {navLink("admin", "/admin/{-$tab}", t("nav.admin"), Settings)}
+            {desktop && (
+              <button
+                type="button"
+                aria-pressed={pinned}
+                onClick={togglePin}
+                title={t("nav.pinSidebar")}
                 className={NAV_ITEM}
               >
-                <Icon aria-hidden="true" className={NAV_ICON} />
-                {t(p.labelKey)}
-              </Link>
-            );
-          })}
-          <div className="mt-auto border-t border-border pt-3">
-            <Link
-              to="/admin/{-$tab}"
-              params={{ tab: undefined }}
-              className={NAV_ITEM}
-            >
-              <Settings aria-hidden="true" className={NAV_ICON} />
-              {t("nav.admin")}
-            </Link>
+                {pinned ? (
+                  <PanelLeftClose aria-hidden="true" className={NAV_ICON} />
+                ) : (
+                  <PanelLeftOpen aria-hidden="true" className={NAV_ICON} />
+                )}
+                <span className={expanded ? "" : "sr-only"}>
+                  {t("nav.pinSidebar")}
+                </span>
+              </button>
+            )}
           </div>
         </div>
 
-        <SidebarFooter />
+        {desktop ? (
+          <AccountMenu
+            expanded={expanded}
+            open={accountOpen}
+            onOpenChange={setAccountOpen}
+          />
+        ) : (
+          <DrawerFooter />
+        )}
       </nav>
 
-      <div className="md:pl-sidebar">
+      <div className={pinned ? "md:pl-sidebar" : "md:pl-rail"}>
         {/* The only <main> in the app: pages render plain sections inside it. */}
         <main
           id="content"
@@ -209,8 +331,132 @@ export function Layout({ children }: { children: ReactNode }) {
   );
 }
 
-/** Theme, who is signed in, and the way out: the things every page needs and none owns. */
-function SidebarFooter() {
+/** The signed-in person's initials, for the account button. */
+function initials(name: string) {
+  return name
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim()
+    .slice(0, 2)
+    .toUpperCase();
+}
+
+/**
+ * Who is signed in, the theme and the way out, behind one button at the foot of the rail.
+ * A disclosure, not an ARIA menu: the panel holds a radiogroup, a line of text and a button.
+ * It opens to the right of the rail; Esc, a click outside or tabbing out closes it and puts
+ * focus back on the button.
+ */
+function AccountMenu({
+  expanded,
+  open,
+  onOpenChange,
+}: {
+  expanded: boolean;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
+  const { t } = useTranslation();
+  const { data } = useSession();
+  const logout = useLogout();
+  const panelId = useId();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  const name = data?.user.username ?? "";
+
+  const close = useCallback(
+    (refocus: boolean) => {
+      onOpenChange(false);
+      if (refocus) trigger.current?.focus();
+    },
+    [onOpenChange],
+  );
+
+  useEffect(() => {
+    if (!open) return;
+    panel.current?.querySelector<HTMLElement>("button")?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") close(true);
+    };
+    const onDown = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (
+        !panel.current?.contains(target) &&
+        !trigger.current?.contains(target)
+      )
+        close(false);
+    };
+    document.addEventListener("keydown", onKey);
+    document.addEventListener("mousedown", onDown);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.removeEventListener("mousedown", onDown);
+    };
+  }, [open, close]);
+
+  return (
+    <div className="shrink-0 border-t border-border p-3">
+      <button
+        ref={trigger}
+        type="button"
+        aria-expanded={open}
+        aria-controls={panelId}
+        aria-label={t("nav.account", { name })}
+        onClick={() => onOpenChange(!open)}
+        className="flex h-10 w-full items-center gap-3 overflow-hidden whitespace-nowrap rounded-md text-left transition-colors hover:bg-surface-subtle"
+      >
+        <span
+          aria-hidden="true"
+          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary-subtle text-xs font-semibold text-primary-subtle-text"
+        >
+          {initials(name)}
+        </span>
+        {expanded && (
+          <span className="min-w-0 truncate text-sm font-medium text-text">
+            {name}
+          </span>
+        )}
+      </button>
+      {open && (
+        // Fixed, not inside the rail's clipped box, so it can sit beside the rail.
+        <div
+          ref={panel}
+          id={panelId}
+          role="group"
+          aria-label={t("nav.accountMenu")}
+          onBlur={(e) => {
+            const next = e.relatedTarget as Node | null;
+            if (
+              next &&
+              !e.currentTarget.contains(next) &&
+              next !== trigger.current
+            )
+              close(false);
+          }}
+          className="fixed bottom-3 left-[calc(theme(spacing.sidebar)+8px)] z-50 flex w-64 animate-dialog-in flex-col gap-3 rounded-lg border border-border bg-surface p-3 shadow-md"
+        >
+          <p className="truncate px-1 text-xs text-text-muted">
+            {t("nav.signedInAs", { name })}
+          </p>
+          <ThemeToggle />
+          <div className="border-t border-border" />
+          <Button
+            variant="ghost"
+            size="sm"
+            className="justify-start"
+            icon={<LogOut aria-hidden="true" className="h-4 w-4" />}
+            onClick={() => logout.mutate()}
+          >
+            {t("nav.logout")}
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** The phone drawer's foot: the same things as the account menu, inline, since a popover
+ *  inside a modal drawer would only complicate its focus trap. */
+function DrawerFooter() {
   const { t } = useTranslation();
   const { data } = useSession();
   const logout = useLogout();
