@@ -1214,6 +1214,30 @@ describe("the keyboard, found", () => {
     expect(row.className).toMatch(/inset_3px/);
   });
 
+  test("clicking anywhere on a row puts the keyboard on it, as the footer promises", async () => {
+    const { user } = renderExpenses("/expenses?month=2026-09&view=all");
+    const first = await screen.findByRole("combobox", {
+      name: /Category for Corner Grocer/,
+    });
+    await waitFor(() => expect(first).toHaveFocus());
+    first.blur();
+    expect(
+      await screen.findByText("Click a row to use the keyboard"),
+    ).toBeInTheDocument();
+    // A click on the row's text - not on any control in it - used to do nothing visible:
+    // the row became "active" but focus stayed outside the table, so no key reached it.
+    const row = first.closest("tr")!;
+    await user.click(within(row).getByText("Corner Grocer"));
+    expect(first).toHaveFocus();
+    // And the same for a different row.
+    const rows = screen.getAllByRole("combobox", { name: /Category for/ });
+    const second = rows[1]!;
+    await user.click(
+      within(second.closest("tr")!).getAllByRole("gridcell")[2]!,
+    );
+    expect(second).toHaveFocus();
+  });
+
   test("a mouse can open the shortcut list from the footer", async () => {
     const { user } = renderExpenses("/expenses?month=2026-09&view=all");
     const open = await screen.findByRole("button", {

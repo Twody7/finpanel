@@ -17,6 +17,8 @@ import type { PickerOption } from "./pickerOptions";
 import { RowMenu, type MenuItem } from "./RowMenu";
 
 type Props = {
+  /** Called for a click on the row's own surface: puts keyboard focus on the row. */
+  onRowClick?: () => void;
   row: Txn;
   active: boolean;
   /** The table has focus: only then does the active row show its bar. */
@@ -103,7 +105,14 @@ export const TriageRow = forwardRef<HTMLElement, Props>(
     return (
       <tr
         aria-selected={p.selected}
-        onClick={p.onActivate}
+        onClick={(e) => {
+          p.onActivate();
+          // A click on the row itself (not on a control in it) hands it the keyboard, as the
+          // footer's "Click a row" promises; a control keeps the focus it just took.
+          const target = e.target as HTMLElement;
+          if (!target.closest("button, a, input, select, textarea, label"))
+            p.onRowClick?.();
+        }}
         // Focus landing anywhere in a row (Tab, a click, a test's .focus()) makes it the active row.
         onFocus={p.onActivate}
         // The active row (the one the keys act on) carries a primary bar on its leading edge,

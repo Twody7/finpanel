@@ -873,6 +873,7 @@ export function TriageTable({
                 onActivate={() =>
                   setGrid((g) => (g.row === i ? g : { ...g, row: i }))
                 }
+                onRowClick={() => focusRefs.current[i]?.focus()}
                 onToggleSelect={() =>
                   setGrid((g) => {
                     const selected = new Set(g.selected);
