@@ -4,6 +4,17 @@ import { server } from "@/test/server";
 import { year } from "../fixtures";
 import { renderExpenses } from "../testing";
 
+const line = (label: string, o: Record<string, unknown> = {}) => ({
+  label,
+  values: {},
+  texts: { "0": label },
+  formula_cells: [],
+  unreadable_cells: [],
+  suggested_category_id: null,
+  ...o,
+});
+
+// A sheet as the server sends it: as written, with no month guessed.
 const preview = {
   kind: "csv",
   delimiter: ";",
@@ -14,22 +25,36 @@ const preview = {
       orientation: "columns",
       warnings: [],
       headers: [
-        { index: 1, text: "Jan", month: 1 },
-        { index: 2, text: "Fev", month: 2 },
+        { index: 0, text: "A" },
+        { index: 1, text: "B" },
+        { index: 2, text: "C" },
       ],
       lines: [
-        {
-          label: "Food",
+        line("Category", {
+          texts: { "0": "Category", "1": "Jan", "2": "Fev" },
+        }),
+        line("Food", {
           values: { "1": "100.00", "2": "110.00" },
-          formula_cells: [],
-          unreadable_cells: [],
           suggested_category_id: "c-food",
-          suggested_skip: false,
-        },
+        }),
       ],
     },
   ],
 };
+
+type User = {
+  selectOptions: (el: Element, v: string) => Promise<unknown>;
+  click: (el: Element) => Promise<unknown>;
+};
+
+/** Every column of amounts still waiting is given the next month, January first. */
+async function placeMonths(user: User) {
+  const unset = screen
+    .getAllByRole("combobox", { name: /^Month for column/ })
+    .filter((s) => (s as HTMLSelectElement).value === "");
+  for (const [i, select] of unset.entries())
+    await user.selectOptions(select, String(i + 1));
+}
 
 /**
  * jsdom's FormData/File are not the ones undici serialises: a jsdom File goes out as an
@@ -87,6 +112,15 @@ test("upload, check, match, choose months and import", async () => {
       name: "Months go across (one per column)",
     }),
   ).toBeChecked();
+  // The person says which column is which month: one, then the rest in order.
+  await user.selectOptions(
+    screen.getByRole("combobox", { name: "Month for column B" }),
+    "1",
+  );
+  await user.click(screen.getByRole("button", { name: "Fill C as Feb" }));
+  expect(
+    screen.getByRole("combobox", { name: "Month for column C" }),
+  ).toHaveValue("2");
   await user.click(screen.getByRole("button", { name: "Next" }));
   expect(
     screen.getByRole("combobox", { name: "Category for Food" }),
@@ -173,7 +207,9 @@ test("a month with bank transactions warns, and importing it says what it delete
     screen.getByLabelText("Spreadsheet (.xlsx or .csv)"),
     new NodeFile(["x"], "2026.csv", { type: "text/csv" }),
   );
-  for (let i = 0; i < 3; i++)
+  await user.click(await screen.findByRole("button", { name: "Next" }));
+  await placeMonths(user);
+  for (let i = 0; i < 2; i++)
     await user.click(await screen.findByRole("button", { name: "Next" }));
   const feb = screen.getByRole("checkbox", { name: /February/ });
   // A month with transactions starts unticked, and says what importing it would do.
@@ -213,44 +249,21 @@ test("the Import tab is one card: what it does, and a button to start", async ()
   // Closing the wizard puts focus back where it started.
   expect(screen.getByRole("button", { name: "Start import" })).toHaveFocus();
 });
-test("a month override can be changed and cleared", async () => {
-  vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 9, 2) });
-  const NodeFile = await installNodeMultipart();
-  const odd = {
-    ...preview,
-    sheets: [
-      {
-        ...preview.sheets[0],
-        headers: [
-          { index: 1, text: "Jan", month: 1 },
-          { index: 2, text: "??", month: null },
-        ],
-        lines: [
-          {
-            ...preview.sheets[0]!.lines[0],
-            values: { "1": "100.00", "2": "5.00" },
-          },
-        ],
-      },
-    ],
-  };
-  server.use(
-    http.post("/api/v1/expenses/import/preview", () => HttpResponse.json(odd)),
-  );
-  const { user } = renderExpenses("/expenses/import?month=2026-09");
-  await user.click(await screen.findByRole("button", { name: "Start import" }));
-  await user.upload(
-    screen.getByLabelText("Spreadsheet (.xlsx or .csv)"),
-    new NodeFile(["x"], "2026.csv", { type: "text/csv" }),
-  );
-  await user.click(await screen.findByRole("button", { name: "Next" }));
+test("a column's month can be changed, and Skip leaves it out", async () => {
+  const { user } = await reachStep(preview, 1);
   const pick = () =>
-    screen.getByRole("combobox", { name: "Month for column 3" });
-  // Until a month (or Skip) is chosen for it, the column holds the step.
+    screen.getByRole("combobox", { name: "Month for column C" });
+  // Until a month (or Skip) is chosen for every column of amounts, the step holds.
   expect(pick()).toHaveValue("");
+  expect(
+    screen.getByText("Choose a month for 2 columns, or Skip them."),
+  ).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Next" })).toBeDisabled();
+  await user.selectOptions(
+    screen.getByRole("combobox", { name: "Month for column B" }),
+    "1",
+  );
   await user.selectOptions(pick(), "3");
-  expect(pick()).toHaveValue("3");
   await user.selectOptions(pick(), "4");
   expect(pick()).toHaveValue("4");
   await user.click(screen.getByRole("button", { name: "Next" }));
@@ -294,8 +307,11 @@ async function reachStep(
     input,
     new NodeFile(["x"], "2026.csv", { type: "text/csv" }),
   );
-  for (let i = 0; i < steps; i++)
+  for (let i = 0; i < steps; i++) {
+    // Passing the grid takes a month for every column of amounts.
+    if (i === 1) await placeMonths(user);
     await user.click(await screen.findByRole("button", { name: "Next" }));
+  }
   return { user, input };
 }
 
@@ -306,20 +322,18 @@ test("the file input carries the styled file button classes", async () => {
   expect(input.className).toContain("file:bg-surface");
 });
 
-test("the grid shows figures in the household format and date headers as month and year", async () => {
-  const iso = {
-    ...preview,
-    sheets: [
-      {
-        ...preview.sheets[0],
-        headers: [{ index: 1, text: "2026-01-01", month: 1, year: 2026 }],
-        lines: [{ ...preview.sheets[0]!.lines[0], values: { "1": "410.00" } }],
-      },
-    ],
-  };
-  await reachStep(iso, 1, "pt-PT");
-  expect(await screen.findByText("410,00")).toBeInTheDocument();
-  expect(screen.getByText("Jan 2026")).toBeInTheDocument();
+test("the grid shows the sheet as written: figures in the household format, text as typed", async () => {
+  await reachStep(preview, 1, "pt-PT");
+  expect(await screen.findByText("100,00")).toBeInTheDocument();
+  // The row of month names is shown, and left out, like any row without figures.
+  expect(screen.getByText("Fev")).toBeInTheDocument();
+  expect(
+    screen.getByRole("checkbox", { name: "Import Category" }),
+  ).not.toBeChecked();
+  // A column of labels holds no amounts: it is a Skip from the start.
+  expect(
+    screen.getByRole("combobox", { name: "Month for column A" }),
+  ).toHaveValue("skip");
 });
 
 test("match step is a table: label, total, category select", async () => {
@@ -340,15 +354,19 @@ test("months step splits spending from income by category kind", async () => {
     sheets: [
       {
         ...preview.sheets[0],
-        headers: [{ index: 1, text: "Jan", month: 1 }],
+        headers: [
+          { index: 0, text: "A" },
+          { index: 1, text: "B" },
+        ],
         lines: [
-          { ...preview.sheets[0]!.lines[0], values: { "1": "1510.00" } },
-          {
-            ...preview.sheets[0]!.lines[0],
-            label: "Pay",
+          line("Food", {
+            values: { "1": "1510.00" },
+            suggested_category_id: "c-food",
+          }),
+          line("Pay", {
             values: { "1": "2950.00" },
             suggested_category_id: "c-salary",
-          },
+          }),
         ],
       },
     ],
@@ -362,147 +380,80 @@ test("months step splits spending from income by category kind", async () => {
   );
 });
 
-test("headers are labelled from the detected month, with the year when readable", async () => {
-  const hs = {
-    ...preview,
-    sheets: [
-      {
-        ...preview.sheets[0],
-        headers: [
-          { index: 1, text: "2026-01-01", month: 1, year: 2026 },
-          { index: 2, text: "02/2026", month: 2, year: 2026 },
-          { index: 3, text: "Mar", month: 3 },
-        ],
-        lines: [
-          {
-            ...preview.sheets[0]!.lines[0],
-            values: { "1": "1.00", "2": "2.00", "3": "3.00" },
-          },
-        ],
-      },
-    ],
-  };
-  await reachStep(hs, 1);
-  expect(await screen.findByText("Jan 2026")).toBeInTheDocument();
-  expect(screen.getByText("Feb 2026")).toBeInTheDocument();
-  expect(screen.getByText("Mar", { selector: "span" })).toBeInTheDocument();
-});
-
-test("headers of two years stay apart and the other year's one is flagged, not summed", async () => {
-  const hs = {
-    ...preview,
-    sheets: [
-      {
-        ...preview.sheets[0],
-        headers: [
-          { index: 1, text: "Jan 2025", month: 1, year: 2025 },
-          { index: 2, text: "Jan 2026", month: 1, year: 2026 },
-        ],
-        lines: [
-          {
-            ...preview.sheets[0]!.lines[0],
-            values: { "1": "1.00", "2": "2.00" },
-          },
-        ],
-      },
-    ],
-  };
-  await reachStep(hs, 1);
-  expect(await screen.findByText("Jan 2025")).toBeInTheDocument();
-  expect(screen.getByText("Jan 2026")).toBeInTheDocument();
+test("two columns given the same month hold the step until one is changed", async () => {
+  const { user } = await reachStep(preview, 1);
+  await user.selectOptions(
+    screen.getByRole("combobox", { name: "Month for column B" }),
+    "1",
+  );
+  await user.selectOptions(
+    screen.getByRole("combobox", { name: "Month for column C" }),
+    "1",
+  );
   expect(
-    screen.getByText(
-      /“Jan 2025” is from 2025, not 2026; it is ignored — choose 2025 as the import year to use it/,
-    ),
+    await screen.findByText(/more than one column is set to Jan/),
   ).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Next" })).toBeDisabled();
+  await user.selectOptions(
+    screen.getByRole("combobox", { name: "Month for column C" }),
+    "2",
+  );
+  expect(screen.getByRole("button", { name: "Next" })).toBeEnabled();
 });
 
-test("the months step cannot go on while two headers share a month, and can once resolved", async () => {
+test("rows with figures start ticked, a totals row is unticked by hand, and the summary counts both", async () => {
   const hs = {
     ...preview,
     sheets: [
       {
         ...preview.sheets[0],
-        headers: [
-          { index: 1, text: "Jan 2025", month: 1, year: 2025 },
-          { index: 2, text: "Jan", month: 1 },
-          { index: 3, text: "Feb 2026", month: 2, year: 2026 },
-          { index: 4, text: "Mar 2026", month: 3, year: 2026 },
-        ],
+        headers: ["A", "B", "C", "D", "E"].map((text, index) => ({
+          index,
+          text,
+        })),
         lines: [
-          {
-            ...preview.sheets[0]!.lines[0],
-            values: { "1": "1.00", "2": "2.00", "3": "3.00", "4": "4.00" },
-          },
-        ],
-      },
-    ],
-  };
-  // The 2026 majority is preselected, so 2025's January stays out of the way.
-  const { user } = await reachStep(hs, 3);
-  const next = () => screen.getByRole("button", { name: "Import" });
-  expect(next()).toBeEnabled();
-  await user.selectOptions(screen.getByLabelText("Year"), "2025");
-  expect(
-    await screen.findByText(/more than one column is set to January/),
-  ).toBeInTheDocument();
-  expect(next()).toBeDisabled();
-  await user.selectOptions(screen.getByLabelText("Year"), "2026");
-  expect(next()).toBeEnabled();
-});
-
-test("rows are ticked to import, totals start unticked, and the summary counts both", async () => {
-  const hs = {
-    ...preview,
-    sheets: [
-      {
-        ...preview.sheets[0],
-        headers: [
-          { index: 1, text: "Jan", month: 1 },
-          { index: 2, text: "Fev", month: 2 },
-          { index: 3, text: "Total", month: null, suggested_skip: true },
-          { index: 4, text: "", month: null },
-        ],
-        lines: [
-          {
-            ...preview.sheets[0]!.lines[0],
-            label: "Rent",
+          line("Category", {
+            texts: { "0": "Category", "1": "Jan", "2": "Fev", "3": "Sum" },
+          }),
+          line("Rent", {
             values: { "1": "500.00", "2": "500.00", "3": "1000.00" },
-          },
-          {
-            ...preview.sheets[0]!.lines[0],
-            label: "Total",
-            suggested_skip: true,
+          }),
+          line("Total", {
             values: { "1": "500.00", "2": "500.00", "3": "1000.00" },
-          },
+          }),
         ],
       },
     ],
   };
   const { user } = await reachStep(hs, 1);
-  const rent = await screen.findByRole("checkbox", { name: "Import Rent" });
-  expect(rent).toBeChecked();
+  const total = await screen.findByRole("checkbox", { name: "Import Total" });
+  expect(total).toBeChecked();
+  expect(screen.getByRole("checkbox", { name: "Import Rent" })).toBeChecked();
+  // An empty column is not shown at all.
   expect(
-    screen.getByRole("checkbox", { name: "Import Total" }),
-  ).not.toBeChecked();
-  // A column headed Total starts as Skip; an empty column is not shown at all.
-  expect(
-    screen.getByRole("combobox", { name: "Month for column 4" }),
-  ).toHaveValue("skip");
-  expect(
-    screen.queryByRole("combobox", { name: "Month for column 5" }),
+    screen.queryByRole("combobox", { name: "Month for column E" }),
   ).not.toBeInTheDocument();
+  await user.selectOptions(
+    screen.getByRole("combobox", { name: "Month for column B" }),
+    "1",
+  );
+  // The fill takes the columns that follow, D (a total, as it happens) included: its name is
+  // on the button, so the person can see that and Skip it.
+  await user.click(screen.getByRole("button", { name: "Fill C–D as Feb–Mar" }));
+  await user.selectOptions(
+    screen.getByRole("combobox", { name: "Month for column D" }),
+    "skip",
+  );
+  await user.click(total);
   expect(
-    screen.getByText("1 of 2 rows · 2 months will be imported"),
+    screen.getByText("1 of 3 rows · 2 months will be imported"),
   ).toBeInTheDocument();
-  await user.click(rent);
-  expect(screen.getByText(/^0 of 2 rows/)).toBeInTheDocument();
   await user.click(screen.getByRole("checkbox", { name: "Import all rows" }));
-  expect(screen.getByText(/^2 of 2 rows/)).toBeInTheDocument();
+  expect(screen.getByText(/^3 of 3 rows/)).toBeInTheDocument();
   // Three-letter months in the column's choices.
   expect(
     within(
-      screen.getByRole("combobox", { name: "Month for column 2" }),
+      screen.getByRole("combobox", { name: "Month for column C" }),
     ).getByRole("option", { name: "Feb" }),
   ).toBeInTheDocument();
 });

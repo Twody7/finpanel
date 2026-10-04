@@ -26,7 +26,7 @@ def _workbook() -> bytes:
     return buf.getvalue()
 
 
-async def test_preview_suggests_categories_and_skips_totals(
+async def test_preview_shows_the_sheet_as_written_and_suggests_categories(
     app: FastAPI, household: Household, logged_in: httpx.AsyncClient
 ) -> None:
     async with committed(app) as s:
@@ -45,9 +45,12 @@ async def test_preview_suggests_categories_and_skips_totals(
     )
     assert r.status_code == 200
     sheet = r.json()["sheets"][0]
-    assert sheet["lines"][0]["suggested_category_id"] == str(food)
-    assert sheet["lines"][1]["suggested_skip"] is True
-    assert Decimal(sheet["lines"][0]["values"]["1"]) == Decimal("100")
+    rows = {line["label"]: line for line in sheet["lines"]}
+    # A row named like one of the household's categories suggests it; months are not guessed.
+    assert rows["food"]["suggested_category_id"] == str(food)
+    assert Decimal(rows["food"]["values"]["1"]) == Decimal("100")
+    assert [h["text"] for h in sheet["headers"]] == ["A", "B", "C"]
+    assert rows["Categoria"]["texts"] == {"0": "Categoria", "1": "Jan", "2": "Fev"}
 
 
 async def test_preview_errors_are_422_with_a_plain_message(
@@ -290,35 +293,3 @@ async def test_importing_a_month_deletes_its_bank_transactions(
             .one()
         )
     assert audit.metadata_["deleted_transactions"] == 2
-
-
-async def test_totals_are_recognised_in_any_supported_language_for_rows_and_columns(
-    logged_in: httpx.AsyncClient,
-) -> None:
-    wb = openpyxl.Workbook()
-    ws = wb.active
-    ws.title = "Ausgaben"
-    ws.append(["Kategorie", "Januar", "Februar", "Gesamt"])
-    ws.append(["Miete", 900, 900, 1800])
-    ws.append(["Summe", 900, 900, 1800])
-    buf = io.BytesIO()
-    wb.save(buf)
-    h = await csrf(logged_in)
-    r = await logged_in.post(
-        "/api/v1/expenses/import/preview",
-        headers=h,
-        files={
-            "file": (
-                "2026.xlsx",
-                buf.getvalue(),
-                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            )
-        },
-    )
-    sheet = r.json()["sheets"][0]
-    assert [(x["month"], x["suggested_skip"]) for x in sheet["headers"]] == [
-        (1, False),
-        (2, False),
-        (None, True),
-    ]
-    assert [x["suggested_skip"] for x in sheet["lines"]] == [False, True]

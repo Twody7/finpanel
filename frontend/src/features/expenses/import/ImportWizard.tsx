@@ -15,7 +15,6 @@ import { MonthsStep } from "./MonthsStep";
 import { UploadStep } from "./UploadStep";
 import { useImportMutations } from "./useImportMutations";
 import {
-  dominantYear,
   duplicateMonths,
   pendingConflicts,
   includedSheets,
@@ -55,9 +54,7 @@ export function ImportWizard({ onClose }: { onClose: () => void }) {
   );
   const yearData = useYear(year).data;
 
-  const totals = preview
-    ? monthTotals(preview, choices, conflictChoice, year)
-    : {};
+  const totals = preview ? monthTotals(preview, choices, conflictChoice) : {};
   const isFuture = (m: number) =>
     year > thisYear || (year === thisYear && m > thisMonth);
   // Bank transactions stored for a month: importing it deletes them.
@@ -68,7 +65,7 @@ export function ImportWizard({ onClose }: { onClose: () => void }) {
   const months = Array.from({ length: 12 }, (_, i) => i + 1).filter(
     (m) => checked(m) && !isFuture(m),
   );
-  const duplicates = preview ? duplicateMonths(preview, choices, year) : [];
+  const duplicates = preview ? duplicateMonths(preview, choices) : [];
   const doomed = months.filter(live);
   const deleting = doomed.reduce((n, m) => n + stored(m), 0);
   const monthList = new Intl.ListFormat(vocab, {
@@ -122,11 +119,7 @@ export function ImportWizard({ onClose }: { onClose: () => void }) {
     setOrientations({});
     setConflictChoice({});
     setTouched({});
-    const next = await load(f, {});
-    // A sheet of dated headers names its own year; start there when it is one the wizard offers.
-    const named = next ? dominantYear(next) : null;
-    if (named !== null && named <= thisYear && named >= thisYear - 2)
-      setYear(named);
+    await load(f, {});
   }
 
   function patchSheet(
@@ -226,7 +219,6 @@ export function ImportWizard({ onClose }: { onClose: () => void }) {
         <GridStep
           preview={preview}
           choices={choices}
-          year={year}
           busy={busy}
           error={error}
           onDecimal={(d) =>
@@ -242,10 +234,10 @@ export function ImportWizard({ onClose }: { onClose: () => void }) {
               sheet,
             );
           }}
-          onMonthOverride={(sheet, header, month) =>
+          onMonths={(sheet, picked) =>
             patchSheet(sheet, (c) => ({
               ...c,
-              monthOverrides: { ...c.monthOverrides, [header]: month },
+              monthOverrides: { ...c.monthOverrides, ...picked },
             }))
           }
           onLines={(sheet, changes) =>

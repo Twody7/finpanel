@@ -22,8 +22,6 @@ from typing import Literal
 import openpyxl
 from openpyxl.utils import get_column_letter
 
-from finpanel.modules.expenses.months import month_of, month_year_of
-
 MAX_FILE_BYTES = 1_048_576
 MAX_UNCOMPRESSED = 20 * 1_048_576
 MAX_ROWS = 60
@@ -40,10 +38,6 @@ _OVERFLOW_COLS = 200
 _CENT = Decimal("0.01")
 UNREADABLE = "Couldn't read this file — save it as .xlsx or .csv and try again"
 
-_MONTH_NAMES = (
-    "January", "February", "March", "April", "May", "June",
-    "July", "August", "September", "October", "November", "December",
-)  # fmt: skip
 Cell = str | Decimal | date | None
 Orientation = Literal["columns", "rows"]
 
@@ -61,16 +55,23 @@ _FORMULA = _Formula()
 
 @dataclass(frozen=True)
 class Header:
+    """One column of the sheet as shown (a row, when months go down): its letter or number."""
+
     index: int
     text: str
-    month: int | None
-    year: int | None = None
 
 
 @dataclass(frozen=True)
 class Line:
+    """One row as shown: its numbers by column, its other cells as text, and a label to match.
+
+    The label is the row's first text cell. Which column holds which month is the person's
+    choice in the wizard: nothing here guesses it from words, in any language.
+    """
+
     label: str
     values: dict[int, Decimal]
+    texts: dict[int, str]
     formula_cells: tuple[str, ...]
     unreadable_cells: tuple[str, ...]
 
@@ -289,36 +290,16 @@ def _value(cell: Cell, decimal_separator: str) -> Decimal | None:
         raise ValueError(str(cell)) from exc
 
 
-# Title rows can sit above the months; the header is looked for this far down (or across).
-_HEADER_SCAN = 10
-
-
-def _is_month(cell: Cell | _Formula) -> bool:
-    return not isinstance(cell, _Formula) and month_of(cell) is not None
-
-
-def _header_row(rows: list[list[Cell | _Formula]]) -> tuple[int, int]:
-    """The row naming the most months near the top, and how many it names (earliest wins)."""
-    best, best_count = 0, 0
-    for r, row in enumerate(rows[:_HEADER_SCAN]):
-        count = sum(1 for c in row if _is_month(c))
-        if count > best_count:
-            best, best_count = r, count
-    return best, best_count
+# Text that tries to be a number (digits and number punctuation only): when it cannot be read
+# it is reported, while words are simply text.
+_NUMERIC_LOOKING = re.compile(
+    r"^[\d\s.,()+\-\u20ac$\u00a0\u202f]*\d[\d\s.,()+\-\u20ac$\u00a0\u202f]*$"
+)
 
 
 def _shape(grid: _Grid, decimal_separator: str, override: str | None) -> ParsedSheet:
     cells = grid.cells
-    columns = [[row[c] if c < len(row) else None for row in cells] for c in range(len(cells[0]))]
-    across = _header_row(cells)
-    down = _header_row(columns)
-    orientation: Orientation
-    if override in ("columns", "rows"):
-        orientation = override  # type: ignore[assignment]
-    else:
-        orientation = "rows" if down[1] > across[1] else "columns"
-    oriented = cells if orientation == "columns" else columns
-    header_row = (across if orientation == "columns" else down)[0]
+    orientation: Orientation = "rows" if override == "rows" else "columns"
 
     def at(r: int, c: int) -> tuple[Cell | _Formula, str]:
         """Cell at (r, c) of the oriented grid, and its address in the original sheet."""
@@ -327,58 +308,54 @@ def _shape(grid: _Grid, decimal_separator: str, override: str | None) -> ParsedS
         value = row[src_c] if src_c < len(row) else None
         return value, f"{get_column_letter(grid.left + src_c + 1)}{grid.top + src_r + 1}"
 
-    # Months from the very first column leave no room for labels: the sheet is one series,
-    # named by the title above it (or by the sheet itself).
-    months_at = [c for c, v in enumerate(oriented[header_row]) if _is_month(v)]
-    label_col: int | None = None if months_at and months_at[0] == 0 else 0
-    title = next(
-        (t for r in range(header_row) if (t := _text(at(r, 0)[0]).strip())),
-        grid.name,
-    )
     width = len(cells[0]) if orientation == "columns" else len(cells)
     height = len(cells) if orientation == "columns" else len(cells[0])
-    headers: list[Header] = []
-    warnings: list[str] = []
-    taken: set[tuple[int, int | None]] = set()
-    first = 0 if label_col is None else label_col + 1
-    for i in range(first, width):
-        cell, _ = at(header_row, i)
-        found = None if isinstance(cell, _Formula) else month_year_of(cell)
-        month, year = found if found else (None, None)
-        if month is not None and (month, year) in taken:
-            # The same month twice (same year, or neither carrying one) is never summed: the
-            # first column keeps it and the second is left for the user to place by hand.
-            warnings.append(
-                f"Two columns are both {_MONTH_NAMES[month - 1]}"
-                f"{f' {year}' if year else ''}; the second is ignored — "
-                "assign it by hand if needed."
-            )
-            month = None
-        elif month is not None:
-            taken.add((month, year))
-        headers.append(Header(i, _text(cell), month, year if month is not None else None))
+    # Named as the person sees their sheet: column letters, or row numbers when months go down.
+    headers = [
+        Header(
+            i,
+            get_column_letter(grid.left + i + 1)
+            if orientation == "columns"
+            else str(grid.top + i + 1),
+        )
+        for i in range(width)
+    ]
     lines: list[Line] = []
-    for r in range(header_row + 1, height):
-        if label_col is None:
-            label = title if not lines else ""
-        else:
-            label = _text(at(r, label_col)[0]).strip()
+    for r in range(height):
+        label = ""
         values: dict[int, Decimal] = {}
+        texts: dict[int, str] = {}
         formula: list[str] = []
         unreadable: list[str] = []
-        for h in headers:
-            cell, address = at(r, h.index)
+        for i in range(width):
+            cell, address = at(r, i)
+            if cell is None:
+                continue
             if isinstance(cell, _Formula):
                 formula.append(address)
                 continue
-            try:
-                value = _value(cell, decimal_separator)
-            except ValueError:
-                unreadable.append(address)
+            # A date is a heading, never an amount: shown as written, never summed.
+            if isinstance(cell, Decimal) or (
+                isinstance(cell, str) and _NUMERIC_LOOKING.match(cell)
+            ):
+                try:
+                    value = _value(cell, decimal_separator)
+                except ValueError:
+                    unreadable.append(address)
+                    texts[i] = _text(cell)
+                    continue
+                if value is not None:
+                    values[i] = value
                 continue
-            if value is not None:
-                values[h.index] = value
-        if not (label or values or formula or unreadable):
+            text = _text(cell).strip()
+            if text:
+                texts[i] = text
+                label = label or text
+        if not (values or texts or formula or unreadable):
             continue
-        lines.append(Line(label or f"Row {r + 1}", values, tuple(formula), tuple(unreadable)))
-    return ParsedSheet(grid.name, orientation, headers, lines, warnings)
+        number = (grid.top if orientation == "columns" else grid.left) + r + 1
+        name = (
+            f"Row {number}" if orientation == "columns" else f"Column {get_column_letter(number)}"
+        )
+        lines.append(Line(label or name, values, texts, tuple(formula), tuple(unreadable)))
+    return ParsedSheet(grid.name, orientation, headers, lines, [])

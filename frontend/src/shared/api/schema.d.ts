@@ -1366,21 +1366,15 @@ export interface components {
       /** Number Format */
       number_format?: ("auto" | "pt-PT" | "en-US") | null;
     };
-    /** ImportHeaderOut */
+    /**
+     * ImportHeaderOut
+     * @description A column as the person sees it (its letter; a row number when months go down).
+     */
     ImportHeaderOut: {
       /** Index */
       index: number;
       /** Text */
       text: string;
-      /** Month */
-      month: number | null;
-      /** Year */
-      year?: number | null;
-      /**
-       * Suggested Skip
-       * @default false
-       */
-      suggested_skip: boolean;
     };
     /** ImportIn */
     ImportIn: {
@@ -1417,14 +1411,16 @@ export interface components {
       values: {
         [key: string]: string;
       };
+      /** Texts */
+      texts: {
+        [key: string]: string;
+      };
       /** Formula Cells */
       formula_cells: string[];
       /** Unreadable Cells */
       unreadable_cells: string[];
       /** Suggested Category Id */
       suggested_category_id: string | null;
-      /** Suggested Skip */
-      suggested_skip: boolean;
     };
     /**
      * ImportOut

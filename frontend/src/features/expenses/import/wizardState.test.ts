@@ -2,17 +2,32 @@ import type { ImportPreview } from "../api";
 import {
   conflicts,
   duplicateMonths,
+  fillPlan,
   initialChoices,
   monthFor,
   monthTotals,
   pendingConflicts,
   toImportIn,
   undecided,
+  unsetColumns,
   type SheetChoice,
 } from "./wizardState";
 
-const choicesFor = (p: ImportPreview) =>
-  initialChoices(p) as Record<"Resumo" | "Electricity", SheetChoice>;
+type Line = ImportPreview["sheets"][number]["lines"][number];
+const line = (label: string, o: Partial<Line> = {}): Line => ({
+  label,
+  values: {},
+  texts: { "0": label },
+  formula_cells: [],
+  unreadable_cells: [],
+  suggested_category_id: null,
+  ...o,
+});
+const letters = (n: number) =>
+  Array.from({ length: n }, (_, i) => ({
+    index: i,
+    text: String.fromCharCode(65 + i),
+  }));
 
 const preview: ImportPreview = {
   kind: "xlsx",
@@ -20,106 +35,110 @@ const preview: ImportPreview = {
   decimal_separator: ",",
   sheets: [
     {
-      name: "Resumo",
+      name: "Summary",
       orientation: "columns",
       warnings: [],
-      headers: [
-        { index: 1, text: "Jan", month: 1, suggested_skip: false },
-        { index: 2, text: "Fev", month: 2, suggested_skip: false },
-        { index: 3, text: "??", month: null, suggested_skip: false },
-      ],
+      headers: letters(4),
       lines: [
-        {
-          label: "Food",
+        // The row of month names is text like any other row.
+        line("Category", {
+          texts: { "0": "Category", "1": "Jan", "2": "Feb", "3": "Notes" },
+        }),
+        line("Food", {
           values: { "1": "100.00", "2": "110.00" },
-          formula_cells: [],
-          unreadable_cells: [],
           suggested_category_id: "c-food",
-          suggested_skip: false,
-        },
-        {
-          label: "Electricity",
-          values: { "1": "60.00" },
-          formula_cells: [],
-          unreadable_cells: [],
-          suggested_category_id: null,
-          suggested_skip: false,
-        },
-        {
-          label: "Total",
-          values: { "1": "160.00" },
-          formula_cells: [],
-          unreadable_cells: [],
-          suggested_category_id: null,
-          suggested_skip: true,
-        },
-        {
-          label: "Broken",
-          values: {},
-          formula_cells: ["B5"],
-          unreadable_cells: [],
-          suggested_category_id: null,
-          suggested_skip: false,
-        },
+        }),
+        line("Electricity", { values: { "1": "60.00" } }),
+        line("Total", { values: { "1": "160.00" } }),
+        line("Broken", { formula_cells: ["B6"] }),
       ],
     },
     {
       name: "Electricity",
       orientation: "rows",
       warnings: [],
-      headers: [
-        { index: 1, text: "2026-01-01", month: 1, suggested_skip: false },
-      ],
+      headers: letters(2),
       lines: [
-        {
-          label: "Cost",
-          values: { "1": "61.02" },
-          formula_cells: [],
-          unreadable_cells: [],
-          suggested_category_id: null,
-          suggested_skip: false,
-        },
-        {
-          label: "kWh",
-          values: { "1": "210.00" },
-          formula_cells: [],
-          unreadable_cells: [],
-          suggested_category_id: null,
-          suggested_skip: false,
-        },
+        line("Cost", { values: { "1": "61.02" } }),
+        line("kWh", { values: { "1": "210.00" } }),
       ],
     },
   ],
 };
 
-test("initial choices follow suggestions and skip totals and formula rows", () => {
+const choicesFor = (p: ImportPreview) =>
+  initialChoices(p) as Record<"Summary" | "Electricity", SheetChoice>;
+
+test("nothing is guessed: rows with figures start ticked, months start unchosen", () => {
   const c = choicesFor(preview);
-  expect(c.Resumo.mapping).toEqual({
+  expect(c.Summary.monthOverrides).toEqual({});
+  // A totals row is a row with figures like any other: the person unticks it.
+  expect(c.Summary.mapping).toEqual({
+    Category: "skip",
     Food: "c-food",
     Electricity: "",
-    Total: "skip",
+    Total: "",
     Broken: "skip",
   });
-  expect(undecided(preview, c)).toEqual([
-    { sheet: "Resumo", label: "Electricity" },
-    { sheet: "Electricity", label: "Cost" },
-    { sheet: "Electricity", label: "kWh" },
-  ]);
+  // Columns of amounts wait for a month; a text-only column (labels, notes) is a Skip.
+  expect(
+    unsetColumns(preview.sheets[0]!, c.Summary).map((h) => h.text),
+  ).toEqual(["B", "C"]);
+  expect(monthFor(c.Summary, 3)).toBeNull();
 });
 
-test("month overrides place unrecognised headers", () => {
-  const c = choicesFor(preview);
-  expect(monthFor(preview.sheets[0]!, c.Resumo, 3)).toBeNull();
-  c.Resumo.monthOverrides[3] = 3;
-  expect(monthFor(preview.sheets[0]!, c.Resumo, 3)).toBe(3);
+test("a chosen month fills the following unset columns in order, and stops in time", () => {
+  const sheet = {
+    ...preview.sheets[0]!,
+    headers: letters(15),
+    lines: [
+      line("Food", {
+        values: Object.fromEntries(
+          Array.from({ length: 14 }, (_, i) => [String(i + 1), "1.00"]),
+        ),
+      }),
+    ],
+  };
+  const choice: SheetChoice = {
+    include: true,
+    monthOverrides: { 1: 4 }, // B is April: a year that starts in April
+    mapping: {},
+  };
+  const plan = fillPlan(sheet, choice, 1);
+  // Twelve months in all, wrapping past December, never a month twice; the 13th column
+  // (a total, perhaps) is left for the person.
+  expect(plan).toHaveLength(11);
+  expect(plan[0]).toEqual([2, 5]);
+  expect(plan.at(-1)).toEqual([12, 3]);
+  // It stops at a column with no amounts: a gap is never jumped over to a later column.
+  const gap = {
+    ...sheet,
+    lines: [
+      line("Food", { values: { "1": "1.00", "2": "1.00", "4": "1.00" } }),
+      line("Note", { texts: { "3": "n/a" } }),
+    ],
+  };
+  expect(fillPlan(gap, { ...choice, monthOverrides: { 1: 1 } }, 1)).toEqual([
+    [2, 2],
+  ]);
+  // And at a column already decided.
+  expect(
+    fillPlan(sheet, { ...choice, monthOverrides: { 1: 1, 4: null } }, 1),
+  ).toEqual([
+    [2, 2],
+    [3, 3],
+  ]);
 });
 
 test("the same category from two sheets is a conflict until one sheet is chosen", () => {
   const c = choicesFor(preview);
-  c.Resumo.mapping.Electricity = "c-elec";
+  c.Summary.monthOverrides = { 1: 1, 2: 2 };
+  c.Electricity.monthOverrides = { 1: 1 };
+  c.Summary.mapping.Electricity = "c-elec";
+  c.Summary.mapping.Total = "skip";
   c.Electricity.mapping = { Cost: "c-elec", kWh: "skip" };
   expect(conflicts(preview, c)).toEqual([
-    { categoryId: "c-elec", sheets: ["Resumo", "Electricity"] },
+    { categoryId: "c-elec", sheets: ["Summary", "Electricity"] },
   ]);
   const body = toImportIn(preview, c, {
     fileName: "2026.xlsx",
@@ -129,7 +148,7 @@ test("the same category from two sheets is a conflict until one sheet is chosen"
   });
   expect(body.lines).toEqual([
     {
-      sheet: "Resumo",
+      sheet: "Summary",
       label: "Food",
       category_id: "c-food",
       values: { 1: "100.00", 2: "110.00" },
@@ -141,7 +160,7 @@ test("the same category from two sheets is a conflict until one sheet is chosen"
       values: { 1: "61.02" },
     },
   ]);
-  expect(monthTotals(preview, c, { "c-elec": "Electricity" }, 2026)).toEqual({
+  expect(monthTotals(preview, c, { "c-elec": "Electricity" })).toEqual({
     1: "161.0200",
     2: "110.0000",
   });
@@ -150,17 +169,20 @@ test("the same category from two sheets is a conflict until one sheet is chosen"
 test("an excluded sheet contributes nothing", () => {
   const c = choicesFor(preview);
   c.Electricity.include = false;
-  expect(undecided(preview, c).every((u) => u.sheet === "Resumo")).toBe(true);
+  expect(undecided(preview, c).every((u) => u.sheet === "Summary")).toBe(true);
 });
 
 test("a stale conflict choice no longer resolves the conflict", () => {
   const c = choicesFor(preview);
-  c.Resumo.mapping.Electricity = "c-elec";
+  c.Summary.monthOverrides = { 1: 1 };
+  c.Electricity.monthOverrides = { 1: 1 };
+  c.Summary.mapping.Electricity = "c-elec";
+  c.Summary.mapping.Total = "skip";
   c.Electricity.mapping = { Cost: "c-elec", kWh: "skip" };
   const stale = { "c-elec": "Electricity" };
   expect(pendingConflicts(preview, c, stale)).toEqual([]);
   c.Electricity.include = false;
-  // Only one sheet maps it now: no conflict, and the choice must not drop the Resumo line.
+  // Only one sheet maps it now: no conflict, and the choice must not drop the Summary line.
   expect(conflicts(preview, c)).toEqual([]);
   expect(
     toImportIn(preview, c, {
@@ -173,7 +195,7 @@ test("a stale conflict choice no longer resolves the conflict", () => {
   c.Electricity.include = true;
   const gone = { "c-elec": "Gone" };
   expect(pendingConflicts(preview, c, gone)).toEqual([
-    { categoryId: "c-elec", sheets: ["Resumo", "Electricity"] },
+    { categoryId: "c-elec", sheets: ["Summary", "Electricity"] },
   ]);
   expect(
     toImportIn(preview, c, {
@@ -185,82 +207,17 @@ test("a stale conflict choice no longer resolves the conflict", () => {
   ).toEqual(["Food"]);
 });
 
-const twoYears: ImportPreview = {
-  ...preview,
-  sheets: [
-    {
-      name: "Resumo",
-      orientation: "columns",
-      warnings: [],
-      headers: [
-        {
-          index: 1,
-          text: "Jan 2025",
-          month: 1,
-          year: 2025,
-          suggested_skip: false,
-        },
-        {
-          index: 2,
-          text: "Jan 2026",
-          month: 1,
-          year: 2026,
-          suggested_skip: false,
-        },
-        { index: 3, text: "Feb", month: 2, suggested_skip: false },
-      ],
-      lines: [
-        {
-          label: "Food",
-          values: { "1": "10.00", "2": "20.00", "3": "30.00" },
-          formula_cells: [],
-          unreadable_cells: [],
-          suggested_category_id: "c-food",
-          suggested_skip: false,
-        },
-      ],
-    },
-  ],
-};
-
-test("only headers of the import year are placed, never summed with another year", () => {
-  const c = initialChoices(twoYears);
-  expect(duplicateMonths(twoYears, c, 2026)).toEqual([]);
-  expect(monthTotals(twoYears, c, {}, 2026)).toEqual({
-    1: "20.0000",
-    2: "30.0000",
-  });
-  expect(monthTotals(twoYears, c, {}, 2025)).toEqual({
-    1: "10.0000",
-    2: "30.0000",
-  });
-});
-
-test("two headers mapped to one month, by override, are a duplicate and are not summed", () => {
-  const c = initialChoices(twoYears);
-  c.Resumo!.monthOverrides[1] = 1; // hand-assign the 2025 column to January as well
-  expect(duplicateMonths(twoYears, c, 2026)).toEqual([
-    { sheet: "Resumo", month: 1 },
-  ]);
-  const line = toImportIn(twoYears, c, {
+test("two columns given one month are a duplicate and are not summed", () => {
+  const c = choicesFor(preview);
+  c.Summary.monthOverrides = { 1: 1, 2: 1 };
+  c.Summary.mapping.Electricity = "skip";
+  c.Summary.mapping.Total = "skip";
+  expect(duplicateMonths(preview, c)).toEqual([{ sheet: "Summary", month: 1 }]);
+  const food = toImportIn(preview, c, {
     fileName: "f",
     year: 2026,
     months: [1],
     conflictChoice: {},
   }).lines[0]!;
-  expect(line.values[1]).toBe("10.00");
-});
-
-test("two undated headers detected as the same month are a duplicate", () => {
-  const sheet = {
-    ...twoYears.sheets[0]!,
-    headers: [
-      { index: 1, text: "Jan", month: 1, suggested_skip: false },
-      { index: 2, text: "Jan", month: 1, suggested_skip: false },
-    ],
-  };
-  const p = { ...twoYears, sheets: [sheet] };
-  expect(duplicateMonths(p, initialChoices(p), 2026)).toEqual([
-    { sheet: "Resumo", month: 1 },
-  ]);
+  expect(food.values[1]).toBe("100.00");
 });

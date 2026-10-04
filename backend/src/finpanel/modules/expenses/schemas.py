@@ -262,21 +262,20 @@ class YearOut(BaseModel):
 
 
 class ImportHeaderOut(BaseModel):
+    """A column as the person sees it (its letter; a row number when months go down)."""
+
     index: int
     text: str
-    month: int | None
-    year: int | None = None
-    # A column of totals: the wizard starts it as Skip.
-    suggested_skip: bool = False
 
 
 class ImportLineOut(BaseModel):
     label: str
     values: dict[str, Decimal]
+    # The row's other cells, as written, to show the sheet as it is.
+    texts: dict[str, str]
     formula_cells: list[str]
     unreadable_cells: list[str]
     suggested_category_id: uuid.UUID | None
-    suggested_skip: bool
 
 
 class ImportSheetOut(BaseModel):

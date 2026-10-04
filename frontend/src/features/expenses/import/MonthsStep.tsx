@@ -37,17 +37,12 @@ export function MonthsStep(p: Props) {
   const currency = useHousehold().data?.base_currency ?? "EUR";
   const categoriesQuery = useCategories();
   const categories = categoriesQuery.data ?? [];
-  const flows = monthFlows(
-    p.preview,
-    p.choices,
-    p.conflictChoice,
-    (id) =>
-      categories.find((x) => x.id === id)?.kind === "income"
-        ? "income"
-        : "expense",
-    p.year,
+  const flows = monthFlows(p.preview, p.choices, p.conflictChoice, (id) =>
+    categories.find((x) => x.id === id)?.kind === "income"
+      ? "income"
+      : "expense",
   );
-  const duplicates = duplicateMonths(p.preview, p.choices, p.year);
+  const duplicates = duplicateMonths(p.preview, p.choices);
   const monthName = (m: number) =>
     new Intl.DateTimeFormat(vocab, { month: "long", timeZone: "UTC" }).format(
       new Date(Date.UTC(2000, m - 1, 1)),
