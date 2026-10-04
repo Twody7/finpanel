@@ -163,3 +163,44 @@ test("archiving confirms first and says what survives", async () => {
   await user.click(screen.getByRole("button", { name: /^archive account$/i }));
   expect(deleted).toBe(true);
 });
+
+test("Sync now in the dialog hands its run to the same tracking as the row's button", async () => {
+  server.use(
+    http.post("/api/v1/accounts/:id/sync", () =>
+      HttpResponse.json(
+        {
+          id: "run9",
+          job_name: "banking.sync_accounts",
+          status: "queued",
+          created_at: "2026-09-14T12:00:00Z",
+          started_at: null,
+          finished_at: null,
+          error: null,
+          metadata: {},
+          payload: { account_id: bank.id },
+        },
+        { status: 202 },
+      ),
+    ),
+  );
+  const onSyncStarted = vi.fn();
+  render(
+    <ManageAccountDialog
+      account={bank}
+      onClose={() => {}}
+      onSyncStarted={onSyncStarted}
+    />,
+    { wrapper: TestProviders },
+  );
+  // Without this the row never showed "Syncing…" or a result for a dialog-started sync.
+  await userEvent
+    .setup()
+    .click(screen.getByRole("button", { name: /sync .*now|sync now/i }));
+  await vi.waitFor(() =>
+    expect(onSyncStarted).toHaveBeenCalledWith(
+      bank.id,
+      "run9",
+      bank.display_name,
+    ),
+  );
+});

@@ -4,7 +4,7 @@ import { server } from "@/test/server";
 import { summary, year } from "../fixtures";
 import { renderExpenses } from "../testing";
 
-test("shows the month's bars, a hatched uncategorised bar and the year table with imported months marked", async () => {
+test("shows the month's bars, a hatched to-sort bar and the year table with imported months marked", async () => {
   const base = year();
   const y = {
     ...base,
@@ -34,7 +34,7 @@ test("shows the month's bars, a hatched uncategorised bar and the year table wit
   renderExpenses("/expenses/overview?month=2026-09");
   const month = await screen.findByRole("region", { name: "September" });
   expect(within(month).getByText("Food")).toBeInTheDocument();
-  expect(within(month).getByText("Uncategorised (3)")).toBeInTheDocument();
+  expect(within(month).getByText("To sort (3)")).toBeInTheDocument();
   const table = screen.getByRole("table", { name: "2026 by category" });
   expect(
     within(table).getByRole("columnheader", { name: /Jan.*Imported/ }),
@@ -62,11 +62,11 @@ describe("overview cases", () => {
     );
   }
 
-  test("the uncategorised bar is hatched and the refund is a text row", async () => {
+  test("the to-sort bar is hatched and the refund is a text row", async () => {
     serve();
     renderExpenses("/expenses/overview?month=2026-09");
     const month = await screen.findByRole("region", { name: "September" });
-    const row = within(month).getByText("Uncategorised (3)").closest("div")!;
+    const row = within(month).getByText("To sort (3)").closest("div")!;
     const bar = row.querySelector<HTMLElement>(
       "[style*='repeating-linear-gradient']",
     );
@@ -100,7 +100,7 @@ describe("overview cases", () => {
     expect(within(legend).getByText("Imported")).toBeInTheDocument();
   });
 
-  test("year card has its own heading, an income tick, and an uncategorised legend entry", async () => {
+  test("year card has its own heading, an income tick, and a to-sort legend entry", async () => {
     const base = year();
     serve({
       ...base,
@@ -123,7 +123,7 @@ describe("overview cases", () => {
     });
     const card = heading.closest("section")!;
     expect(within(card).getAllByTestId("income-tick")).toHaveLength(1);
-    expect(within(card).getByText("Uncategorised")).toBeInTheDocument();
+    expect(within(card).getByText("To sort")).toBeInTheDocument();
     // Gridlines are labelled at the nice maximum and its half.
     expect(within(card).getByText("€3,000.00")).toBeInTheDocument();
     expect(within(card).getByText("€1,500.00")).toBeInTheDocument();

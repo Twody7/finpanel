@@ -55,19 +55,76 @@ beforeEach(() => {
   );
 });
 
-test("the by-rule note sits in the date cell as plain text, not under the picker", async () => {
+test("a rule-sorted row carries a labelled rule icon in its own column, read with its picker", async () => {
   renderExpenses("/expenses?month=2026-09&view=all");
   const grid = await screen.findByRole("grid", { name: "Transactions" });
-  const note = within(grid).getByLabelText("Sorted by rule: edp");
-  expect(note).toHaveTextContent("by rule");
-  expect(note).toHaveAttribute("title", "Sorted by rule “edp”");
-  expect(note).toHaveClass("text-text-muted", "text-xs", "cursor-help");
-  expect(note.className).not.toMatch(/rounded|bg-|border/);
-  const cells = within(note.closest("tr") as HTMLElement).getAllByRole(
-    "gridcell",
+  const icon = within(grid).getByRole("img", { name: "Sorted by rule: edp" });
+  expect(icon).toHaveAttribute("title", "Sorted by rule: edp");
+  // Not a tab stop, and no visible "by rule" line any more: the icon is the cue.
+  expect(icon).not.toHaveAttribute("tabindex");
+  expect(within(grid).queryByText("by rule")).not.toBeInTheDocument();
+  const row = icon.closest("tr") as HTMLElement;
+  const cells = within(row).getAllByRole("gridcell");
+  expect(cells[5]).toContainElement(icon);
+  expect(cells[1]).not.toContainElement(icon);
+  // Keyboard users hear the pattern on the picker itself.
+  expect(
+    within(row).getByRole("combobox", { name: /Category for EDP/ }),
+  ).toHaveAccessibleDescription("Sorted by rule: edp");
+  // A manual or unsorted row leaves the column empty and its picker undescribed.
+  const unsorted = within(grid)
+    .getByRole("combobox", { name: /Category for Corner Grocer/ })
+    .closest("tr") as HTMLElement;
+  expect(within(unsorted).getAllByRole("gridcell")[5]).toBeEmptyDOMElement();
+  expect(within(unsorted).getByRole("combobox")).not.toHaveAttribute(
+    "aria-describedby",
   );
-  expect(cells[1]).toContainElement(note);
-  expect(cells[4]).not.toContainElement(note);
+});
+
+test("a matched transfer reads as matched automatically, with a neutral amount", async () => {
+  server.use(
+    http.get("/api/v1/transactions", () =>
+      HttpResponse.json(
+        page(
+          [
+            txn({
+              id: "t9",
+              description: "Transfer from Current",
+              amount: "250.0000",
+              account_name: "Savings",
+              classification: "transfer",
+              triage_source: "transfer_match",
+              transfer_peer: {
+                id: "t10",
+                account_name: "Current",
+                amount: "-250.0000",
+                currency: "EUR",
+                effective_date: "2026-10-03",
+              },
+            }),
+            txn({ id: "t11", description: "Refund", amount: "12.0000" }),
+          ],
+          { total: 2 },
+        ),
+      ),
+    ),
+  );
+  renderExpenses("/expenses?month=2026-09&view=all");
+  const grid = await screen.findByRole("grid", { name: "Transactions" });
+  const icon = within(grid).getByRole("img", { name: "Matched automatically" });
+  expect(icon).toHaveAttribute("title", "Matched automatically");
+  const row = icon.closest("tr") as HTMLElement;
+  expect(
+    within(row).getByRole("combobox", { name: /Transfer from Current/ }),
+  ).toHaveAccessibleDescription("Matched automatically");
+  // Money moving between the household's own accounts is neither in nor out.
+  const amount = within(row).getByText("+€250.00");
+  expect(amount).not.toHaveClass("text-success");
+  // Money that did come in still reads as income.
+  const refund = within(grid)
+    .getByRole("combobox", { name: /Category for Refund/ })
+    .closest("tr") as HTMLElement;
+  expect(within(refund).getByText("+€12.00")).toHaveClass("text-success");
 });
 
 test("presets show counts and the rows render with their outcome", async () => {
@@ -81,7 +138,9 @@ test("presets show counts and the rows render with their outcome", async () => {
     "aria-pressed",
     "true",
   );
-  expect(within(grid).getByText("by rule")).toBeInTheDocument();
+  expect(
+    within(grid).getByLabelText("Sorted by rule: edp"),
+  ).toBeInTheDocument();
   expect(within(grid).getByText("Sort once booked")).toBeInTheDocument();
   // The footer sits outside the grid so its buttons are not grid tab stops.
   expect(within(grid).queryByText("1–4 of 4")).not.toBeInTheDocument();
@@ -466,7 +525,7 @@ describe("opening the Remember dialog", () => {
       await screen.findByRole("button", { name: /More actions for EDP/ }),
     );
     await user.click(
-      await screen.findByRole("menuitem", { name: "Edit rule" }),
+      await screen.findByRole("menuitem", { name: "Edit rule “edp”…" }),
     );
     expect(
       await screen.findByRole("dialog", { name: "Edit rule" }),
@@ -597,7 +656,9 @@ test("rows a new rule sorts stay in place, shown sorted by it, without refetchin
     .getByRole("combobox", { name: /Category for Corner Grocer Braga/ })
     .closest("tr")!;
   expect(within(twinRow).getByText(/Food/)).toBeInTheDocument();
-  expect(within(twinRow).getByText("by rule")).toBeInTheDocument();
+  expect(
+    within(twinRow).getByLabelText("Sorted by rule: corner grocer"),
+  ).toBeInTheDocument();
   expect(
     within(grid).getByRole("combobox", { name: /Category for Corner Grocer,/ }),
   ).toBeInTheDocument();
@@ -611,12 +672,24 @@ describe("a still table", () => {
     const widths = within(grid)
       .getAllByRole("columnheader")
       .map((th) => th.className.match(/\bw-\S+/)?.[0] ?? null);
-    expect(widths).toEqual(["w-10", "w-24", null, "w-32", "w-60", "w-12"]);
+    expect(widths).toEqual([
+      "w-10",
+      "w-20",
+      null,
+      "w-32",
+      "w-56",
+      "w-7",
+      "w-11",
+    ]);
+    // The rule column names itself for assistive tech only.
+    expect(
+      within(grid).getByRole("columnheader", { name: "Sorted by" }),
+    ).toHaveClass("w-7");
     // An unsorted row has no actions yet; its ⋯ keeps the column's place, unseen.
     const unsorted = within(grid)
       .getByRole("combobox", { name: /Category for Corner Grocer/ })
       .closest("tr")!;
-    const spacer = unsorted.querySelectorAll("td")[5]!.firstElementChild;
+    const spacer = unsorted.querySelectorAll("td")[6]!.firstElementChild;
     expect(spacer).toHaveClass("invisible");
     expect(spacer).toHaveAttribute("aria-hidden", "true");
     expect(
@@ -627,17 +700,54 @@ describe("a still table", () => {
     ).toBeInTheDocument();
   });
 
-  test("the picker sits at the top of its cell like the row's first line", async () => {
+  test("rows are one 48px line: every cell centred, the picker alone in its cell", async () => {
     renderExpenses("/expenses?month=2026-09&view=all");
     const box = await screen.findByRole("combobox", {
       name: /Category for EDP/,
     });
+    const row = box.closest("tr")!;
+    expect(row).toHaveClass("h-12");
+    for (const cell of within(row).getAllByRole("gridcell"))
+      expect(cell).toHaveClass("align-middle");
     const cell = box.closest("td")!;
-    expect(cell).toHaveClass("align-top");
-    // The picker is alone in its cell; the by-rule note lives in the date cell.
+    // The picker is alone in its cell; the rule icon has a column of its own.
     expect(cell.firstElementChild).toBe(box.closest("div"));
-    expect(cell).toHaveClass("py-1");
-    expect(within(cell).queryByText("by rule")).not.toBeInTheDocument();
+    expect(
+      within(cell).queryByLabelText(/Sorted by rule/),
+    ).not.toBeInTheDocument();
+    expect(box).toHaveClass("h-8");
+    // No tick and no second line in the date cell: one line, its full text on hover.
+    const date = within(row).getAllByRole("gridcell")[1]!;
+    expect(date).toHaveTextContent(/^27 Sept$/);
+    expect(date).toHaveAttribute("title", "27 Sept");
+    // Description and its meta share one line; the whole text stays on hover.
+    const description = within(row).getAllByRole("gridcell")[2]!;
+    expect(description.firstElementChild).toHaveClass("flex", "min-w-0");
+    expect(description.firstElementChild).toHaveAttribute(
+      "title",
+      "EDP · COMPRA 4421 CORNER GROCER",
+    );
+  });
+
+  test("a sorted row's trigger is the chip itself; an unsorted one is a field", async () => {
+    renderExpenses("/expenses?month=2026-09&view=all");
+    const sorted = await screen.findByRole("combobox", {
+      name: /Category for EDP/,
+    });
+    expect(sorted).toHaveClass(
+      "inline-flex",
+      "max-w-full",
+      "bg-surface-subtle",
+    );
+    expect(sorted).not.toHaveClass("w-full");
+    expect(sorted).toHaveTextContent("Food");
+    expect(sorted).not.toHaveTextContent("✓");
+    expect(sorted.querySelector("svg.lucide-chevron-down")).toBeInTheDocument();
+    const unsorted = screen.getByRole("combobox", {
+      name: /Category for Corner Grocer/,
+    });
+    expect(unsorted).toHaveClass("w-full", "border-input", "bg-surface");
+    expect(unsorted).toHaveTextContent("Choose…");
   });
 
   test("filters share one line: hidden labels, options that say what they show", async () => {

@@ -8,7 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { ArrowLeftRight, Ban } from "lucide-react";
+import { ArrowLeftRight, Ban, ChevronDown } from "lucide-react";
 import { SelectChevron } from "@/shared/ui/Select";
 import type { PickerOption } from "./pickerOptions";
 
@@ -21,6 +21,10 @@ type Props = {
   display: ReactNode;
   /** The full text of `display`, for when the trigger truncates it. */
   displayTitle?: string;
+  /** A sorted row's emoji or icon, in front of `display`. */
+  mark?: ReactNode;
+  /** The id of whatever explains the outcome (the rule column's icon), read after the label. */
+  describedBy?: string;
   options: PickerOption[];
   open: boolean;
   query: string;
@@ -30,13 +34,21 @@ type Props = {
   onPick: (o: PickerOption) => void;
   onHover?: (index: number) => void;
   /**
-   * A row that is already sorted: the trigger drops its outline until hovered, focused or
-   * open, so a sorted list reads as chips and the rows still to do stand out as controls.
+   * A row that is already sorted: the trigger is a filled neutral chip sized to its content,
+   * so a sorted list reads as chips and the rows still to do stand out as outlined fields.
    */
   quiet?: boolean;
 };
 
 const MARK = "flex w-5 shrink-0 items-center justify-center text-text-muted";
+
+// Sorted: the button is the chip, content-sized in a full-width wrapper (the popover keeps
+// the cell's width). Body text on the quiet fill; muted text there would miss AA.
+const CHIP =
+  "group inline-flex h-8 max-w-full items-center gap-1.5 rounded-md bg-surface-subtle px-2 text-left text-sm text-text ring-1 ring-inset ring-border transition-colors hover:bg-surface hover:ring-border-strong aria-expanded:bg-surface aria-expanded:ring-primary";
+// Still to sort: an outlined field like every Select, which is what asks to be filled in.
+const FIELD =
+  "relative flex h-8 w-full items-center rounded-md border border-input bg-surface pl-2.5 pr-8 text-left text-sm text-text-muted transition-colors hover:border-text-muted aria-expanded:border-primary";
 
 /**
  * A select-only ARIA 1.2 combobox. Focus never leaves the button: typing filters (the table
@@ -60,7 +72,8 @@ export const CategoryPicker = forwardRef<HTMLButtonElement, Props>(
       );
     }, [p.open]);
     return (
-      <div className="relative w-full">
+      // Flex, so a content-sized chip sits on no text baseline that would add height below it.
+      <div className="relative flex w-full">
         <button
           ref={button}
           type="button"
@@ -72,19 +85,35 @@ export const CategoryPicker = forwardRef<HTMLButtonElement, Props>(
           aria-activedescendant={
             p.open && p.options.length ? optionId(p.activeOption) : undefined
           }
+          aria-describedby={p.describedBy}
           tabIndex={p.tabIndex}
           onClick={p.onToggle}
-          // The same chevron as every Select, inset like the text.
-          className={`relative flex min-h-8 w-full items-center rounded-md border py-1 pl-2.5 pr-8 text-left text-sm transition-colors ${
-            p.quiet
-              ? "border-transparent hover:border-input hover:bg-surface focus-visible:border-input focus-visible:bg-surface aria-expanded:border-input aria-expanded:bg-surface"
-              : "border-input bg-surface text-text-muted hover:border-text-muted"
-          }`}
+          className={p.quiet ? CHIP : FIELD}
         >
-          <span className="block min-w-0 truncate" title={p.displayTitle}>
-            {p.display}
-          </span>
-          <SelectChevron />
+          {p.quiet ? (
+            <>
+              {p.mark && (
+                <span aria-hidden="true" className="emoji items-center">
+                  {p.mark}
+                </span>
+              )}
+              <span className="min-w-0 truncate" title={p.displayTitle}>
+                {p.display}
+              </span>
+              <ChevronDown
+                aria-hidden="true"
+                className="h-3.5 w-3.5 shrink-0 text-text-muted transition-[color,transform] group-hover:text-text group-aria-expanded:rotate-180 group-aria-expanded:text-text motion-reduce:transition-none"
+              />
+            </>
+          ) : (
+            <>
+              <span className="block min-w-0 truncate" title={p.displayTitle}>
+                {p.display}
+              </span>
+              {/* The same chevron as every Select, inset like the text. */}
+              <SelectChevron />
+            </>
+          )}
         </button>
         {p.open && (
           // The trigger's width, under (or over) it: the Amount column to its left stays visible.

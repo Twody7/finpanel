@@ -13,6 +13,9 @@ import { useAccountMutations, type Account } from "./useAccounts";
 type Props = {
   account: Account;
   onClose: () => void;
+  /** Hands a started sync to the accounts list's tracking, so the row shows it as it would
+   *  for its own Sync now button. */
+  onSyncStarted?: (accountId: string, runId: string, name: string) => void;
 };
 
 /**
@@ -27,7 +30,11 @@ export const SYNC_INTERVAL_OPTIONS = [6, 12, 24] as const;
  * depth for a bank account, the manual balance for a manual one, and (for both) Sync now and
  * Archive.
  */
-export function ManageAccountDialog({ account, onClose }: Props) {
+export function ManageAccountDialog({
+  account,
+  onClose,
+  onSyncStarted,
+}: Props) {
   const { t } = useTranslation();
   const locale = useLocale();
   const { update, setBalance, archive, syncNow } = useAccountMutations();
@@ -122,10 +129,17 @@ export function ManageAccountDialog({ account, onClose }: Props) {
                   })}
                   loading={syncNow.isPending}
                   onClick={() =>
-                    syncNow.mutate({
-                      id: account.id,
-                      name: account.display_name,
-                    })
+                    syncNow.mutate(
+                      { id: account.id, name: account.display_name },
+                      {
+                        onSuccess: (run) =>
+                          onSyncStarted?.(
+                            account.id,
+                            run.id,
+                            account.display_name,
+                          ),
+                      },
+                    )
                   }
                 >
                   {t("accounts.syncNow")}

@@ -14,6 +14,7 @@ import { ManageAccountDialog } from "./ManageAccountDialog";
 import { ManualAccountDialog } from "./ManualAccountDialog";
 import { ReturnPanel } from "./ReturnPanel";
 import { useReturnFromBank } from "./useReturnFromBank";
+import { useSyncTracking } from "./useSyncTracking";
 import {
   useAccounts,
   useConnections,
@@ -27,6 +28,9 @@ export function AccountsTab() {
   const [connectOpen, setConnectOpen] = useState(false);
   const [manualOpen, setManualOpen] = useState(false);
   const [managing, setManaging] = useState<Account | null>(null);
+  // Owned here, above both the list and the Manage dialog, so a sync started from either
+  // shows on the account's row in the same way.
+  const tracking = useSyncTracking();
   const { configured, isPending: configPending } = useEnableBankingConfigured();
   const { connectedId, errorCode, boostUntil } = useReturnFromBank();
   const accounts = useAccounts(boostUntil);
@@ -130,6 +134,7 @@ export function AccountsTab() {
         <AccountsList
           onManage={setManaging}
           highlightConnectionId={connectedId}
+          tracking={tracking}
         />
       )}
 
@@ -150,6 +155,7 @@ export function AccountsTab() {
           key={managing.id}
           account={managing}
           onClose={() => setManaging(null)}
+          onSyncStarted={tracking.start}
         />
       )}
     </div>

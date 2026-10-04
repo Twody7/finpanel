@@ -63,7 +63,9 @@ export function formatDuration(ms: number): string {
  * `Numeric(18,4)` arrives as a decimal string; `Intl.NumberFormat.format` accepts strings
  * directly, so it never goes through `parseFloat` and never loses a cent to binary floating
  * point. The sign is kept explicit because colour alone must not be the signal for a
- * negative balance.
+ * negative balance, and it is the true minus sign (U+2212) rather than the keyboard hyphen
+ * Intl emits, which reads short and detached beside tabular figures. Display only: never
+ * parse this string back into a number.
  */
 export const formatMoney = (
   amount: string | number,
@@ -79,7 +81,9 @@ export const formatMoney = (
     // with its currency explicitly rather than lean on this disambiguated prefix.
     currencyDisplay: "narrowSymbol",
     signDisplay: opts.signDisplay ?? "auto",
-  }).format(amount as never);
+  })
+    .format(amount as never)
+    .replace("-", "\u2212");
 
 const RELATIVE_UNITS: [Intl.RelativeTimeFormatUnit, number][] = [
   ["year", 365 * 24 * 3600],

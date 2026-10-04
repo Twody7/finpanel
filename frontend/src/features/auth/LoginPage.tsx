@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Alert } from "@/shared/ui/Alert";
 import { Button } from "@/shared/ui/Button";
@@ -25,6 +25,27 @@ export function LoginPage() {
   const [stage, setStage] = useState<"password" | "totp">("password");
   const [error, setError] = useState<string | null>(null);
   const codeRef = useRef<HTMLInputElement>(null);
+  const usernameRef = useRef<HTMLInputElement>(null);
+  // Set when the person backs out of the code step, so focus lands on the username field
+  // once it is back on screen (it is not mounted during the code step).
+  const returning = useRef(false);
+  useEffect(() => {
+    if (stage === "password" && returning.current) {
+      returning.current = false;
+      usernameRef.current?.focus();
+    }
+  }, [stage]);
+
+  /** Leave the code step for the password step, forgetting who was signing in. The
+   *  half-finished pre-auth window simply expires on the server. */
+  function switchAccount() {
+    returning.current = true;
+    setUsername("");
+    setPassword("");
+    setCode("");
+    setError(null);
+    setStage("password");
+  }
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -104,6 +125,7 @@ export function LoginPage() {
             {stage === "password" ? (
               <>
                 <Input
+                  ref={usernameRef}
                   label={t("login.username")}
                   type="text"
                   autoComplete="username"
@@ -149,6 +171,13 @@ export function LoginPage() {
                 >
                   {t("login.verify")}
                 </Button>
+                <button
+                  type="button"
+                  className="link-action mx-auto min-h-6"
+                  onClick={switchAccount}
+                >
+                  {t("login.differentAccount")}
+                </button>
               </>
             )}
           </form>

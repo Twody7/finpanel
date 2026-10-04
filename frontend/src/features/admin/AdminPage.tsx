@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef } from "react";
+import { lazy, Suspense, useEffect, useId, useRef } from "react";
 import { Link, useParams } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import {
@@ -14,12 +14,18 @@ import {
 import { PAGE, PageHeader } from "@/shared/ui/PageHeader";
 import { useDocumentTitle } from "@/app/useDocumentTitle";
 import { GeneralTab } from "./tabs/GeneralTab";
-import { SecurityTab } from "./tabs/SecurityTab";
 import { IntegrationsTab } from "./tabs/IntegrationsTab";
 import { CategoriesTab } from "./tabs/CategoriesTab";
 import { JobsTab } from "./tabs/JobsTab";
 import { AuditTab } from "./tabs/AuditTab";
 import { AccountsTab } from "@/features/accounts/AccountsTab";
+import { TableSkeleton } from "@/shared/ui/TableSkeleton";
+
+// Security carries the password-strength dictionaries (most of the app's code by weight),
+// so it loads only when that section is opened.
+const SecurityTab = lazy(() =>
+  import("./tabs/SecurityTab").then((m) => ({ default: m.SecurityTab })),
+);
 
 const TAB_KEYS = [
   "general",
@@ -166,7 +172,11 @@ export function AdminPage() {
         >
           {active === "general" && <GeneralTab />}
           {active === "accounts" && <AccountsTab />}
-          {active === "security" && <SecurityTab />}
+          {active === "security" && (
+            <Suspense fallback={<TableSkeleton rows={6} />}>
+              <SecurityTab />
+            </Suspense>
+          )}
           {active === "integrations" && <IntegrationsTab />}
           {active === "categories" && <CategoriesTab />}
           {active === "jobs" && <JobsTab />}

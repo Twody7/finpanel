@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { RefreshCw, Trash2 } from "lucide-react";
 import { Alert } from "@/shared/ui/Alert";
@@ -44,6 +44,7 @@ export function ConnectionGroup({
   const { update, syncNow } = useAccountMutations();
   const { reconnect, remove } = useConnectionMutations();
   const [confirmingRemove, setConfirmingRemove] = useState(false);
+  const blockedId = useId();
 
   function sync(a: Account) {
     syncNow.mutate(
@@ -52,9 +53,15 @@ export function ConnectionGroup({
     );
   }
 
+  const state = consentState(connection);
+  // Expired or failed consent: every sync would fail, so syncing is switched off; the
+  // disabled buttons point at the alert's sentence, which already says to reconnect.
+  const syncBlocked = state.tone === "negative";
+
   const handlers: AccountRowHandlers = {
     onManage,
     onSyncNow: sync,
+    syncBlockedBy: syncBlocked ? blockedId : undefined,
     onToggleTotals: (a, next) =>
       update.mutate({ id: a.id, patch: { include_in_totals: next } }),
     onRename: (a, name) =>
@@ -62,7 +69,6 @@ export function ConnectionGroup({
     syncState: (a) => tracking.state(a.id),
   };
 
-  const state = consentState(connection);
   const alerting = state.tone === "warning" || state.tone === "negative";
   const validDate = connection.valid_until
     ? formatDate(connection.valid_until, locale)
@@ -100,6 +106,14 @@ export function ConnectionGroup({
   // alert below the header says what breaks, in plain words, beside the one fix for it.
   let badge: ReactNode;
   let alert: ReactNode = null;
+  // What the bank last reported for this connection, said once: inside the alert when there
+  // is one, otherwise in a calm alert of its own.
+  const lastError = connection.last_error ? (
+    <p className="mt-1 break-words text-xs text-text">
+      {t("accounts.connection.lastError")}{" "}
+      <span className="font-mono">{connection.last_error}</span>
+    </p>
+  ) : null;
   switch (state.tone) {
     case "ok":
       badge = (
@@ -127,6 +141,7 @@ export function ConnectionGroup({
             count: state.daysLeft ?? 0,
             bank,
           })}
+          {lastError}
         </Alert>
       );
       break;
@@ -148,7 +163,8 @@ export function ConnectionGroup({
           : t("accounts.connection.ended", { bank });
       alert = (
         <Alert tone="danger" role="alert" action={reconnectButton("primary")}>
-          {message}
+          <span id={blockedId}>{message}</span>
+          {lastError}
         </Alert>
       );
       break;
@@ -156,6 +172,14 @@ export function ConnectionGroup({
     case "neutral":
       badge = <Badge>{t("accounts.connection.disconnected")}</Badge>;
       break;
+  }
+
+  if (!alert && lastError) {
+    alert = (
+      <Alert tone="warning" title={t("accounts.connection.lastErrorTitle")}>
+        {lastError}
+      </Alert>
+    );
   }
 
   return (
@@ -190,6 +214,8 @@ export function ConnectionGroup({
               variant="secondary"
               size="sm"
               icon={<RefreshCw aria-hidden="true" className="h-4 w-4" />}
+              disabled={syncBlocked}
+              aria-describedby={syncBlocked ? blockedId : undefined}
               onClick={doSyncAll}
             >
               {t("accounts.connection.syncAll")}

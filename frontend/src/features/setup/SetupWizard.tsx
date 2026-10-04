@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { LogOut } from "lucide-react";
 import { Alert } from "@/shared/ui/Alert";
@@ -19,12 +19,17 @@ import {
   useSetSetupProgress,
   type SetupProgress,
 } from "@/features/household/useHousehold";
-import { AccountStep } from "./steps/AccountStep";
 import { EncryptionKeyStep } from "./steps/EncryptionKeyStep";
 import { HouseholdStep } from "./steps/HouseholdStep";
 import { IntegrationsStep } from "./steps/IntegrationsStep";
 import { CategoriesStep } from "./steps/CategoriesStep";
 import { ReviewStep } from "./steps/ReviewStep";
+import { TableSkeleton } from "@/shared/ui/TableSkeleton";
+
+// The account step carries the password-strength dictionaries; only a first run needs them.
+const AccountStep = lazy(() =>
+  import("./steps/AccountStep").then((m) => ({ default: m.AccountStep })),
+);
 
 export type StepKey =
   | "account"
@@ -214,7 +219,9 @@ export function SetupWizard() {
         />
         <Card as="section" padded={false} className="p-4 sm:p-8">
           {current === "account" && (
-            <AccountStep onDone={() => advance("done")} />
+            <Suspense fallback={<TableSkeleton rows={4} />}>
+              <AccountStep onDone={() => advance("done")} />
+            </Suspense>
           )}
           {current === "encryption" && (
             <EncryptionKeyStep onDone={() => advance("done")} />

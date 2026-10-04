@@ -18,6 +18,9 @@ export type AccountRowHandlers = {
   onRename: (account: Account, name: string) => void;
   /** The in-flight (or just-finished) "Sync now" run for this account, if any. */
   syncState: (account: Account) => SyncRowState | undefined;
+  /** Set when the connection cannot sync at all (expired consent): the id of the text that
+   *  says why, which the disabled Sync now points at. */
+  syncBlockedBy?: string;
 };
 
 /**
@@ -78,6 +81,7 @@ function AccountRow({
   onToggleTotals,
   onRename,
   syncState,
+  syncBlockedBy,
 }: { account: Account } & AccountRowHandlers) {
   const { t, i18n } = useTranslation();
   const locale = useLocale();
@@ -154,7 +158,8 @@ function AccountRow({
             size="sm"
             icon={<RefreshCw aria-hidden="true" className="h-4 w-4" />}
             aria-label={t("accounts.syncNamed", { name: a.display_name })}
-            disabled={rateLimited || polling}
+            disabled={rateLimited || polling || !!syncBlockedBy}
+            aria-describedby={syncBlockedBy}
             loading={polling}
             // Retrying while rate-limited is exactly what makes it worse; say so on hover
             // even though the button itself already refuses the click.

@@ -72,7 +72,7 @@ function rowOutcome(row: Txn): Outcome | null {
 const VIEWS: ExpensesView[] = ["triage", "rule", "all"];
 
 // TH without its padding, for the columns whose padding lines the header up with a control
-// (the checkbox, the picker's text, the menu button) rather than with plain text.
+// (the checkbox, the picker, the menu button) rather than with plain text.
 const HEAD = "h-10 text-xs font-medium text-text-muted whitespace-nowrap";
 
 export function TriageTable({
@@ -735,7 +735,7 @@ export function TriageTable({
                   {t("expenses.table.selectColumn")}
                 </span>
               </th>
-              <th scope="col" className={`${TH} w-24`}>
+              <th scope="col" className={`${TH} w-20`}>
                 {t("expenses.table.date")}
               </th>
               <th scope="col" className={TH}>
@@ -744,10 +744,16 @@ export function TriageTable({
               <th scope="col" className={`${TH} w-32 text-right`}>
                 {t("expenses.table.amount")}
               </th>
-              <th scope="col" className={`${HEAD} w-60 pl-[19px] pr-2`}>
+              {/* Lined up with the trigger's left edge, field or chip. */}
+              <th scope="col" className={`${HEAD} w-56 px-2`}>
                 {t("expenses.table.category")}
               </th>
-              <th scope="col" className={`${HEAD} w-12 pl-1 pr-3`}>
+              <th scope="col" className={`${HEAD} w-7`}>
+                <span className="sr-only">
+                  {t("expenses.table.ruleColumn")}
+                </span>
+              </th>
+              <th scope="col" className={`${HEAD} w-11 pr-3`}>
                 <span className="sr-only">{t("expenses.table.actions")}</span>
               </th>
             </tr>

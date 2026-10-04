@@ -120,3 +120,32 @@ test("the trigger draws the shared select chevron, not a text glyph", () => {
   expect(box).not.toHaveTextContent("▾");
   expect(box.querySelector("svg.lucide-chevron-down")).toBeInTheDocument();
 });
+
+test("the trigger can point at a description, such as the rule that sorted the row", () => {
+  render(
+    <TestProviders>
+      <span id="why">Sorted by rule: edp</span>
+      <CategoryPicker
+        id="p"
+        label="Category for EDP"
+        display="Food"
+        mark="🍽️"
+        quiet
+        describedBy="why"
+        options={options}
+        open={false}
+        query=""
+        activeOption={0}
+        tabIndex={0}
+        onToggle={() => {}}
+        onPick={() => {}}
+      />
+    </TestProviders>,
+  );
+  const box = screen.getByRole("combobox", { name: "Category for EDP" });
+  expect(box).toHaveAccessibleDescription("Sorted by rule: edp");
+  // A sorted trigger is a content-sized chip: mark, name, then its chevron.
+  expect(box).toHaveClass("inline-flex", "h-8", "max-w-full");
+  expect(box).toHaveTextContent("🍽️Food");
+  expect(box.querySelector("svg.lucide-chevron-down")).toBeInTheDocument();
+});

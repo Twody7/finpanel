@@ -4,22 +4,56 @@ import {
   createRouter,
   Outlet,
 } from "@tanstack/react-router";
+import { lazy, Suspense, type ComponentType } from "react";
 import { LoginPage } from "@/features/auth/LoginPage";
-import { SetupWizard } from "@/features/setup/SetupWizard";
-import { HomePage } from "@/features/home/HomePage";
 import { ComingSoon } from "@/features/placeholder/ComingSoon";
-import { AdminPage } from "@/features/admin/AdminPage";
-import { ExpensesPage } from "@/features/expenses/ExpensesPage";
 import { validateExpensesSearch } from "@/features/expenses/search";
+import { Delayed } from "@/shared/ui/Delayed";
+import { Skeleton } from "@/shared/ui/Skeleton";
+import { PAGE } from "@/shared/ui/PageHeader";
 import { Layout } from "./Layout";
 import { AuthGuard } from "./AuthGuard";
 import { NotFoundPage, RouteErrorPage } from "./ErrorPages";
+
+// Pages load on demand, so the first visit fetches the shell and the page it asked for, not
+// all of them. The setup wizard and Admin carry the password-strength dictionaries, which
+// are most of the old single bundle's weight.
+const named = <K extends string>(
+  load: () => Promise<Record<K, ComponentType>>,
+  name: K,
+) => lazy(() => load().then((m) => ({ default: m[name] })));
+const HomePage = named(() => import("@/features/home/HomePage"), "HomePage");
+const ExpensesPage = named(
+  () => import("@/features/expenses/ExpensesPage"),
+  "ExpensesPage",
+);
+const AdminPage = named(
+  () => import("@/features/admin/AdminPage"),
+  "AdminPage",
+);
+const SetupWizard = named(
+  () => import("@/features/setup/SetupWizard"),
+  "SetupWizard",
+);
+
+/** What a page shows while its code downloads: nothing for a fast load, its outline for a slow one. */
+function PageLoading() {
+  return (
+    <Delayed ms={300}>
+      <div role="status" aria-busy="true" className={PAGE}>
+        <Skeleton className="h-8 w-48" />
+        <Skeleton className="h-28 rounded-lg" />
+        <Skeleton className="h-64 rounded-lg" />
+      </div>
+    </Delayed>
+  );
+}
 
 const rootRoute = createRootRoute({ component: () => <Outlet /> });
 
 function protectedRoute<T extends string>(
   path: T,
-  Component: () => JSX.Element,
+  Component: ComponentType,
   options?: {
     validateSearch?: (search: Record<string, unknown>) => unknown;
   },
@@ -31,7 +65,9 @@ function protectedRoute<T extends string>(
     component: () => (
       <Layout>
         <AuthGuard pathname={path}>
-          <Component />
+          <Suspense fallback={<PageLoading />}>
+            <Component />
+          </Suspense>
         </AuthGuard>
       </Layout>
     ),
@@ -48,7 +84,11 @@ const loginRoute = createRoute({
 const setupRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/setup",
-  component: SetupWizard,
+  component: () => (
+    <Suspense fallback={<PageLoading />}>
+      <SetupWizard />
+    </Suspense>
+  ),
 });
 
 const homeRoute = protectedRoute("/", HomePage);

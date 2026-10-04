@@ -43,7 +43,8 @@
     "noAccount": "This instance has no login yet.",
     "createAccount": "Create it in the setup wizard",
     "intro": "Use the account you created during setup.",
-    "totpIntro": "Two-factor authentication is on for this account."
+    "totpIntro": "Two-factor authentication is on for this account.",
+    "differentAccount": "Use a different account"
   },
   "home": {
     "attention": { "title": "Needs attention" },
@@ -294,7 +295,9 @@
       "expiresSoon_one": "Access to {{bank}} ends in {{count}} day. After that, balances stop updating until you reconnect.",
       "expiresSoon_other": "Access to {{bank}} ends in {{count}} days. After that, balances stop updating until you reconnect.",
       "ended": "Access to {{bank}} has ended. Balances stop updating until you reconnect.",
-      "failed": "{{bank}} stopped accepting this connection. Balances stop updating until you reconnect."
+      "failed": "{{bank}} stopped accepting this connection. Balances stop updating until you reconnect.",
+      "lastError": "The bank said:",
+      "lastErrorTitle": "The bank reported a problem"
     },
     "manual": {
       "title": "Manual accounts",
@@ -689,7 +692,7 @@
     },
     "menu": {
       "label": "More actions for {{description}}",
-      "editRule": "Edit rule",
+      "editRule": "Edit rule “{{pattern}}”…",
       "remember": "Remember for similar entries",
       "unpair": "Unpair",
       "clear": "Clear"
@@ -778,7 +781,8 @@
       "range": "{{from}}–{{to}} of {{total}}",
       "previous": "Previous",
       "next": "Next",
-      "hint": "↑↓ move · type to pick · ↵ assign · ⇧↵ assign & remember · ? all keys"
+      "hint": "↑↓ move · type to pick · ↵ assign · ⇧↵ assign & remember · ? all keys",
+      "ruleColumn": "Sorted by"
     },
     "outcome": {
       "byRule": "by rule",
@@ -790,12 +794,11 @@
       "excluded": "Excluded",
       "pending": "Pending",
       "sortOnceBooked": "Sort once booked",
-      "archived": "{{name}} (archived)"
+      "archived": "{{name}} (archived)",
+      "matchedAutomatically": "Matched automatically"
     },
     "overview": {
       "month": "{{month}}",
-      "uncategorised": "Uncategorised ({{count}})",
-      "uncategorisedLegend": "Uncategorised",
       "refunds": "{{amount}} (refunds)",
       "income": "Income",
       "comparison": "Compared with {{month}}",
@@ -814,7 +817,9 @@
       "difference": "Difference",
       "category": "Category",
       "yearHint": "Each column is a month’s spending by category; the line across it marks that month’s income.",
-      "monthEmpty": "Nothing sorted into a spending category this month."
+      "monthEmpty": "Nothing sorted into a spending category this month.",
+      "toSort": "To sort ({{count}})",
+      "toSortLegend": "To sort"
     },
     "import": {
       "imports": "Imports",

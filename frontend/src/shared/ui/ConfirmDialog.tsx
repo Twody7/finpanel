@@ -1,5 +1,6 @@
 import { useRef } from "react";
 import { useTranslation } from "react-i18next";
+import { Alert } from "./Alert";
 import { Button } from "./Button";
 import { Dialog } from "./Dialog";
 
@@ -10,6 +11,8 @@ type Props = {
   body: string;
   confirmLabel: string;
   loading?: boolean;
+  /** Why the last attempt failed, shown inside the dialog so it isn't hidden behind it. */
+  error?: string | null;
   onConfirm: () => void;
   onCancel: () => void;
 };
@@ -24,6 +27,7 @@ export function ConfirmDialog({
   body,
   confirmLabel,
   loading,
+  error,
   onConfirm,
   onCancel,
 }: Props) {
@@ -38,6 +42,11 @@ export function ConfirmDialog({
       initialFocus={cancelRef}
     >
       <p className="max-w-prose text-sm text-text">{body}</p>
+      {error && (
+        <Alert tone="danger" role="alert">
+          {error}
+        </Alert>
+      )}
       <div className="flex justify-end gap-2">
         <Button
           ref={cancelRef}

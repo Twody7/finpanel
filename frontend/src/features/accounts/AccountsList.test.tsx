@@ -491,3 +491,45 @@ test("a bank's balance code is said in words, and an unknown one is shown as sen
   expect(screen.queryByText(/CLBD/)).not.toBeInTheDocument();
   expect(screen.getByText(/ZZZZ/)).toBeInTheDocument();
 });
+
+test("an expired consent disables syncing and says why, leaving Reconnect as the way on", async () => {
+  show(
+    [{ ...bankAccount, last_sync_status: "consent_expired" }],
+    [{ ...connection, status: "expired", account_count: 1 }],
+  );
+  // Every sync against an expired consent is guaranteed to fail.
+  const syncAll = await screen.findByRole("button", { name: /sync all/i });
+  const syncOne = screen.getByRole("button", {
+    name: new RegExp(`sync ${bankAccount.display_name}`, "i"),
+  });
+  expect(syncAll).toBeDisabled();
+  expect(syncOne).toBeDisabled();
+  expect(syncAll).toHaveAccessibleDescription(/until you reconnect/i);
+  expect(syncOne).toHaveAccessibleDescription(/until you reconnect/i);
+  expect(screen.getByRole("button", { name: /reconnect/i })).toBeEnabled();
+});
+
+test("the bank's last error is shown on its connection, not swallowed", async () => {
+  show(
+    [bankAccount],
+    [{ ...connection, status: "revoked", last_error: "ASPSP timed out" }],
+  );
+  // The API always returned it; nothing displayed it, so a broken connection gave no clue.
+  expect(await screen.findByText(/ASPSP timed out/)).toBeInTheDocument();
+});
+
+test("on an expired connection the last error joins the existing alert", async () => {
+  show(
+    [{ ...bankAccount, last_sync_status: "consent_expired" }],
+    [
+      {
+        ...connection,
+        status: "expired",
+        last_error: "Consent revoked by PSU",
+      },
+    ],
+  );
+  const alert = await screen.findByRole("alert");
+  expect(alert).toHaveTextContent(/Consent revoked by PSU/);
+  expect(screen.getAllByRole("alert")).toHaveLength(1);
+});

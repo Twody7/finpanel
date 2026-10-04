@@ -73,7 +73,7 @@ export function MonthBars({ month, summary, categories, colour }: Props) {
             <Row
               label={
                 <span>
-                  {t("expenses.overview.uncategorised", {
+                  {t("expenses.overview.toSort", {
                     count: uncategorised.count,
                   })}
                 </span>

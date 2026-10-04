@@ -102,7 +102,8 @@ export function CertificateSection() {
           </div>
         </div>
       )}
-      {error && (
+      {/* While the confirm dialog is open its error shows inside it, not behind it. */}
+      {error && !confirmOpen && (
         <Alert tone="danger" role="alert">
           {error}
         </Alert>
@@ -113,7 +114,11 @@ export function CertificateSection() {
         body={t("settings.eb.regenerateWarning")}
         confirmLabel={t("settings.eb.regenerate")}
         loading={generate.isPending}
-        onCancel={() => setConfirmOpen(false)}
+        error={error}
+        onCancel={() => {
+          setConfirmOpen(false);
+          setError(null);
+        }}
         onConfirm={() => void doGenerate()}
       />
     </div>

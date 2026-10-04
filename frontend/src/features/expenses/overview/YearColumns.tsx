@@ -295,7 +295,7 @@ export function YearColumns({ year, categories, series }: Props) {
                   "repeating-linear-gradient(45deg, rgb(var(--chart-other)) 0 2px, transparent 2px 6px)",
               }}
             />
-            {t("expenses.overview.uncategorisedLegend")}
+            {t("expenses.overview.toSortLegend")}
           </li>
         )}
         <li className="flex items-center gap-1.5">

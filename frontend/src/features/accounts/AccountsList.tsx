@@ -16,6 +16,9 @@ type Props = {
   onManage: (account: Account) => void;
   /** Set by the return-from-redirect panel once a connection was just authorized. */
   highlightConnectionId: string | null;
+  /** The host's tracking, when something outside the list (the Manage dialog) also starts
+   *  syncs; without one the list tracks its own. */
+  tracking?: SyncTracking;
 };
 
 /**
@@ -27,11 +30,16 @@ type Props = {
  * reachable even when this list never mounts (no active account, no connection), so it
  * cannot live inside a component that itself requires one of those to exist.
  */
-export function AccountsList({ onManage, highlightConnectionId }: Props) {
+export function AccountsList({
+  onManage,
+  highlightConnectionId,
+  tracking: hosted,
+}: Props) {
   // Shared by every group below (bank connections and the manual group) so a "Sync now"
   // click tracked here shows up wherever that account's row happens to live, and its boost
   // speeds up this same list's own poll rather than one only some of the groups see.
-  const tracking = useSyncTracking();
+  const own = useSyncTracking();
+  const tracking = hosted ?? own;
   const accounts = useAccounts(tracking.boostUntil);
   const connections = useConnections();
   const highlightRef = useRef<HTMLDivElement | null>(null);
