@@ -13,7 +13,6 @@ export type PickerOption = { current?: boolean } & (
       categoryId: string;
       emoji: string;
       label: string;
-      shortcut: number | null;
       group: "shortlist" | "match" | "other";
       /**
        * The category's kind runs against the money's direction: money in under an expense
@@ -59,7 +58,6 @@ export function buildOptions(i: Input): PickerOption[] {
   const cat = (
     c: Category,
     group: "shortlist" | "match" | "other",
-    shortcut: number | null,
   ): PickerOption => {
     const a = against(c);
     return {
@@ -68,7 +66,6 @@ export function buildOptions(i: Input): PickerOption[] {
       categoryId: c.id,
       emoji: c.emoji,
       label: c.name,
-      shortcut,
       group,
       ...(a ? { against: a } : {}),
     };
@@ -84,9 +81,9 @@ export function buildOptions(i: Input): PickerOption[] {
           },
         ]
       : []),
-    ...short.map((c, n) => cat(c, "shortlist", n < 9 ? n + 1 : null)),
-    ...rest.filter((c) => c.kind === wanted).map((c) => cat(c, "match", null)),
-    ...rest.filter((c) => c.kind !== wanted).map((c) => cat(c, "other", null)),
+    ...short.map((c) => cat(c, "shortlist")),
+    ...rest.filter((c) => c.kind === wanted).map((c) => cat(c, "match")),
+    ...rest.filter((c) => c.kind !== wanted).map((c) => cat(c, "other")),
     { kind: "transfer", key: "transfer", label: i.labels.transfer },
     { kind: "excluded", key: "excluded", label: i.labels.exclude },
   ];
@@ -110,9 +107,6 @@ export function filterOptions(
   }
   return [...prefix, ...contains];
 }
-
-export const shortcutOption = (options: PickerOption[], n: number) =>
-  options.find((o) => o.kind === "category" && o.shortcut === n) ?? null;
 
 export function outcomeOf(o: PickerOption): Outcome {
   switch (o.kind) {

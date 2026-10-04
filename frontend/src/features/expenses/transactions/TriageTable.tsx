@@ -25,7 +25,6 @@ import { TableSkeleton } from "@/shared/ui/TableSkeleton";
 import { useMediaQuery } from "@/shared/useMediaQuery";
 import { BulkBar } from "./BulkBar";
 import { RememberDialog, type RememberMode } from "../RememberDialog";
-import { ShortcutsDialog } from "./ShortcutsDialog";
 import {
   expensesKeys,
   useCounts,
@@ -44,7 +43,6 @@ import {
   landingOption,
   optionsForRow,
   outcomeOf,
-  shortcutOption,
   type PickerOption,
 } from "./pickerOptions";
 import { MobileList } from "./MobileList";
@@ -58,7 +56,6 @@ type Props = {
   view: ExpensesView;
   ruleId?: string;
   onViewChange: (view: ExpensesView) => void;
-  onMonthStep: (delta: -1 | 1) => void;
   accounts: { id: string; display_name: string }[];
 };
 
@@ -82,7 +79,6 @@ export function TriageTable({
   view,
   ruleId,
   onViewChange,
-  onMonthStep,
   accounts,
 }: Props) {
   const { t, i18n } = useTranslation();
@@ -105,7 +101,6 @@ export function TriageTable({
   const [cursor, setCursor] = useState<string>();
   const [grid, setGrid] = useState<GridState>(initialGrid);
   const [announcement, setAnnouncement] = useState("");
-  const [helpOpen, setHelpOpen] = useState(false);
   // Focus anywhere in the grid: the keys act on it, so the active row's bar and the footer's
   // key line show.
   const [focused, setFocused] = useState(false);
@@ -334,28 +329,14 @@ export function TriageTable({
         if (option) void pick(option, command.remember);
         return;
       }
-      case "shortcut": {
-        const option = shortcutOption(options, command.n);
-        if (option) void pick(option);
-        return;
-      }
       case "clear":
         if (active) void actions.clear(active).catch(fail);
         return;
       case "undo":
         actions.undo();
         return;
-      case "month":
-        onMonthStep(command.delta);
-        return;
       case "page":
         if (list.data?.next_cursor) goPage(list.data.next_cursor);
-        return;
-      case "help":
-        setHelpOpen(true);
-        return;
-      case "menu":
-        setMenuRow(active?.id);
         return;
     }
   }
@@ -386,26 +367,20 @@ export function TriageTable({
     setGrid(
       relisted ? { ...next, option: landing(options, next.query) } : next,
     );
+    // Esc can drop a long selection in one press: say so, the rows' ticks alone are silent.
+    if (grid.selected.size > 0 && next.selected.size === 0)
+      setAnnouncement(t("expenses.announce.selectionCleared"));
     if (result.command) run(result.command);
   }
 
-  // While the sorted card stands in for the table it takes the keys that still mean
-  // something there: undo, stepping months and the shortcut list.
+  // While the sorted card stands in for the table it still takes ⌘Z: the last pick can
+  // always be undone.
   function onSortedKeyDown(e: KeyboardEvent<HTMLDivElement>) {
     if (e.nativeEvent.isComposing) return;
     const mod = e.metaKey || e.ctrlKey;
     if (mod && e.key.toLowerCase() === "z" && !e.shiftKey) {
       e.preventDefault();
       actions.undo();
-    } else if (!mod && !e.altKey && e.key === "[") {
-      e.preventDefault();
-      onMonthStep(-1);
-    } else if (!mod && !e.altKey && e.key === "]") {
-      e.preventDefault();
-      onMonthStep(1);
-    } else if (!mod && !e.altKey && e.key === "?") {
-      e.preventDefault();
-      setHelpOpen(true);
     }
   }
 
@@ -611,22 +586,15 @@ export function TriageTable({
     >
       {wide && (
         <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-          {/* How to start, until the grid has focus; then what the keys do. */}
+          {/* How to start, until the grid has focus; then what the keys do. The one place
+              the keys are described. */}
           <span>
             {t(
-              // The shortcuts list is about these keys: opening it is not leaving them.
-              focused || helpOpen
+              focused
                 ? "expenses.table.hintFocused"
                 : "expenses.table.hintIdle",
             )}
           </span>
-          {/* The full list, for the mouse as much as for ?. */}
-          <Button variant="ghost" size="sm" onClick={() => setHelpOpen(true)}>
-            {t("expenses.table.shortcuts")}
-            <kbd aria-hidden="true" className="kbd">
-              ?
-            </kbd>
-          </Button>
         </div>
       )}
       {data && data.total > 0 && (
@@ -826,8 +794,21 @@ export function TriageTable({
                 header's edge once the rows' own top borders have scrolled away under it. */}
             <tr className="[&>th]:sticky [&>th]:top-0 [&>th]:z-10 [&>th]:bg-surface [&>th]:shadow-[inset_0_-1px_0_rgb(var(--border))]">
               <th scope="col" className={`${HEAD} w-10 pl-4 pr-2`}>
-                <span className="sr-only">
-                  {t("expenses.table.selectColumn")}
+                <span className="flex items-center">
+                  <SelectAll
+                    ids={rows.map((r) => r.id)}
+                    selected={grid.selected}
+                    onChange={(selected) => {
+                      setGrid((g) => ({ ...g, selected, anchor: null }));
+                      setAnnouncement(
+                        selected.size
+                          ? t("expenses.announce.selected", {
+                              count: selected.size,
+                            })
+                          : t("expenses.announce.selectionCleared"),
+                      );
+                    }}
+                  />
                 </span>
               </th>
               <th scope="col" className={`${TH} w-20`}>
@@ -915,18 +896,41 @@ export function TriageTable({
         </Delayed>
       )}
       {dialogs}
-      <ShortcutsDialog
-        open={helpOpen}
-        onClose={() => {
-          setHelpOpen(false);
-          // Back to the row, not the button that opened the list: the person read the keys
-          // to use them. After the dialog has put focus back on its opener.
-          setTimeout(() =>
-            (focusRefs.current[grid.row] ?? focusRefs.current[0])?.focus(),
-          );
-        }}
-      />
       {footer}
     </div>
+  );
+}
+
+/**
+ * The header's box over the rows' boxes: ticks every row on this page, or clears them once
+ * all are ticked; part-way it shows a dash. Its name stays put while its state changes.
+ */
+function SelectAll({
+  ids,
+  selected,
+  onChange,
+}: {
+  ids: string[];
+  selected: ReadonlySet<string>;
+  onChange: (selected: Set<string>) => void;
+}) {
+  const { t } = useTranslation();
+  const ref = useRef<HTMLInputElement>(null);
+  const ticked = ids.filter((id) => selected.has(id)).length;
+  const all = ids.length > 0 && ticked === ids.length;
+  const some = ticked > 0 && !all;
+  useEffect(() => {
+    if (ref.current) ref.current.indeterminate = some;
+  }, [some]);
+  return (
+    <input
+      ref={ref}
+      type="checkbox"
+      checked={all}
+      aria-checked={some ? "mixed" : all}
+      disabled={ids.length === 0}
+      onChange={() => onChange(all ? new Set() : new Set(ids))}
+      aria-label={t("expenses.table.selectAll")}
+    />
   );
 }

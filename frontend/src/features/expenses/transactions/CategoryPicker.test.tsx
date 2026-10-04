@@ -41,7 +41,8 @@ test("is an ARIA 1.2 combobox whose active option is announced", () => {
   const active = screen.getAllByRole("option")[1]!;
   expect(box).toHaveAttribute("aria-activedescendant", active.id);
   expect(active).toHaveAttribute("aria-selected", "true");
-  expect(screen.getAllByRole("option")[0]).toHaveTextContent("1");
+  // Suggestions carry no number keys any more.
+  expect(screen.getAllByRole("option")[0]?.querySelector(".kbd")).toBeNull();
 });
 
 test("picking with the mouse reports the option", async () => {

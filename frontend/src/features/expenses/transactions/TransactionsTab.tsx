@@ -14,7 +14,7 @@ import { Delayed } from "@/shared/ui/Delayed";
 import { EmptyState } from "@/shared/ui/EmptyState";
 import { TableSkeleton } from "@/shared/ui/TableSkeleton";
 import { useCounts, useSummary } from "../api";
-import { addMonths, currentMonth, maxMonth, monthName } from "../month";
+import { monthName } from "../month";
 import type { ExpensesSearch, ExpensesView } from "../search";
 import { SummaryCard } from "./SummaryCard";
 import { TriageTable } from "./TriageTable";
@@ -49,13 +49,6 @@ export function TransactionsTab({ month }: { month: string }) {
     }
   }, [search.view, landing, navigate]);
   const view: ExpensesView = search.view ?? landing ?? "all";
-  // Same ceiling as the month switcher's disabled arrow.
-  const overall = useCounts();
-  const max = maxMonth(
-    currentMonth(),
-    overall.data?.latest_unsorted_month,
-    search.month,
-  );
 
   // What stands in for the table, in the order a household would fix it: no bank, no
   // categories, a bank that has not synced yet, a month with nothing in it.
@@ -197,17 +190,6 @@ export function TransactionsTab({ month }: { month: string }) {
               search: (prev: ExpensesSearch) => ({ ...prev, view: next }),
             })
           }
-          onMonthStep={(delta) => {
-            const next = addMonths(month, delta);
-            if (next > max) return;
-            void navigate({
-              to: ".",
-              search: (prev: ExpensesSearch) => ({
-                ...prev,
-                month: next,
-              }),
-            });
-          }}
         />
       )}
     </div>

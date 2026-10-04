@@ -690,7 +690,12 @@
       "assignedRefund": "{{outcome}} assigned as a refund",
       "assignedReversal": "{{outcome}} assigned as a reversal"
     },
-    "announce": { "assigned": "{{outcome}} assigned. {{count}} left." },
+    "announce": {
+      "assigned": "{{outcome}} assigned. {{count}} left.",
+      "selected_one": "{{count}} selected",
+      "selected_other": "{{count}} selected",
+      "selectionCleared": "Selection cleared"
+    },
     "rules": {
       "label": "Rules",
       "search": "Search rules",
@@ -721,23 +726,6 @@
       "remember": "Create rule…",
       "unpair": "Unpair",
       "clear": "Clear"
-    },
-    "keys": {
-      "title": "Keyboard shortcuts",
-      "rows": [
-        ["↑ ↓", "Move between rows; ↓ on the last row goes to the next page"],
-        ["Letters", "Open the picker, filtered"],
-        ["↵", "Assign the highlighted option and move to the next entry"],
-        ["1–9", "Pick a suggested category"],
-        ["⇧↵", "Assign and create a rule"],
-        ["Space · ⇧↑↓ · ⌘A", "Select · extend · select all on this page"],
-        ["Delete", "Clear the outcome"],
-        ["⇧F10", "Open the row menu"],
-        ["⌘Z", "Undo"],
-        ["Esc", "Close the picker, then clear the selection"],
-        ["[ ]", "Previous / next month"],
-        ["?", "This list"]
-      ]
     },
     "summary": {
       "spent": "Spent",
@@ -802,7 +790,7 @@
       "description": "Description",
       "amount": "Amount",
       "category": "Category",
-      "selectColumn": "Select",
+      "selectAll": "Select all on this page",
       "actions": "Actions",
       "select": "Select {{description}}",
       "filters": {
@@ -816,9 +804,8 @@
       "range": "{{from}}–{{to}} of {{total}}",
       "previous": "Previous",
       "next": "Next",
-      "hintIdle": "Click a row to use the keyboard",
-      "hintFocused": "↑↓ move · type or ↵ to categorise · Space select · ⌫ clear · ⌘Z undo",
-      "shortcuts": "Keyboard shortcuts"
+      "hintIdle": "Click or Tab to a row to use the keyboard",
+      "hintFocused": "↑↓ move · ↵ categorise · ⌫ clear · ⌘Z undo"
     },
     "outcome": {
       "byRule": "Rule",

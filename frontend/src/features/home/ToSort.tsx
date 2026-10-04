@@ -25,7 +25,6 @@ import {
   filterOptions,
   optionsForRow,
   outcomeOf,
-  shortcutOption,
   type PickerOption,
 } from "@/features/expenses/transactions/pickerOptions";
 import { useTriageActions } from "@/features/expenses/transactions/useTriageActions";
@@ -173,12 +172,6 @@ export function ToSort({
           query: picker.query.slice(0, -1),
           option: 0,
         });
-    }
-    if (/^[1-9]$/.test(e.key) && picker.query === "") {
-      e.preventDefault();
-      const option = shortcutOption(options, Number(e.key));
-      if (option) pick(row, option);
-      return;
     }
     if (printable) {
       e.preventDefault();

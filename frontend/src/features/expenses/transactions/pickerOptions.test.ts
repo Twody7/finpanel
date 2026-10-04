@@ -6,7 +6,6 @@ import {
   filterOptions,
   optionsForRow,
   outcomeOf,
-  shortcutOption,
   type PickerOption,
 } from "./pickerOptions";
 
@@ -50,12 +49,6 @@ test("a possible transfer is the first option", () => {
   });
   expect(opts[0]).toMatchObject({ kind: "possible_transfer", peerId: "peer" });
   expect(outcomeOf(opts[0]!)).toEqual({ kind: "transfer", peer_id: "peer" });
-});
-
-test("shortlist entries get number shortcuts", () => {
-  const opts = build("-1", ["c-health", "c-child"]);
-  expect(shortcutOption(opts, 2)).toMatchObject({ categoryId: "c-child" });
-  expect(shortcutOption(opts, 3)).toBeNull();
 });
 
 test("filtering ranks prefix matches before substring matches and ignores accents", () => {

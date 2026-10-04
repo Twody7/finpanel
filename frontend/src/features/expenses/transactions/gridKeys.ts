@@ -2,8 +2,8 @@
  * The triage table's keyboard model as a pure reducer, so every key binding is unit-tested
  * without a DOM. The table maps the returned command onto API calls.
  *
- * Letters only ever filter the picker — R is Rent, not "remember" — which is why Remember is
- * ⇧↵ and Transfer/Exclude are picker options rather than letter shortcuts.
+ * A short list on purpose: ↑↓, ↵ (⇧↵ adds a rule), ⌫, ⌘Z and Esc, plus Space on a row's
+ * checkbox. Letters only filter a picker that is already open.
  */
 export type GridState = {
   row: number;
@@ -27,13 +27,9 @@ export type GridContext = {
 };
 export type Command =
   | { type: "assign"; option: number; remember: boolean }
-  | { type: "shortcut"; n: number }
   | { type: "clear" }
   | { type: "undo" }
-  | { type: "month"; delta: -1 | 1 }
-  | { type: "page"; delta: 1 }
-  | { type: "help" }
-  | { type: "menu" };
+  | { type: "page"; delta: 1 };
 export type Result = {
   state: GridState;
   command: Command | null;
@@ -58,22 +54,6 @@ const closed = (s: GridState): GridState => ({
   option: 0,
 });
 
-function between(ids: readonly string[], a: number, b: number): Set<string> {
-  const [lo, hi] = a < b ? [a, b] : [b, a];
-  return new Set(ids.slice(lo, hi + 1));
-}
-
-function move(
-  s: GridState,
-  row: number,
-  extend: boolean,
-  ids: readonly string[],
-): GridState {
-  if (!extend) return { ...s, row };
-  const anchor = s.anchor ?? s.row;
-  return { ...s, row, anchor, selected: between(ids, anchor, row) };
-}
-
 export function reduce(s: GridState, k: KeyInput, ctx: GridContext): Result {
   const done = (
     state: GridState = s,
@@ -83,8 +63,6 @@ export function reduce(s: GridState, k: KeyInput, ctx: GridContext): Result {
   if (k.composing) return pass;
   const key = k.key.length === 1 ? k.key.toLowerCase() : k.key;
   if (k.mod && key === "z") return done(s, { type: "undo" });
-  if (k.mod && key === "a")
-    return done({ ...s, selected: new Set(ctx.rowIds) });
   if (k.mod || k.alt) return pass;
 
   if (s.open) {
@@ -115,8 +93,6 @@ export function reduce(s: GridState, k: KeyInput, ctx: GridContext): Result {
       case " ":
         return done();
     }
-    if (/^[1-9]$/.test(k.key) && s.query === "")
-      return done(closed(s), { type: "shortcut", n: Number(k.key) });
     if (printable(k)) return done({ ...s, query: s.query + k.key, option: 0 });
     return pass;
   }
@@ -126,11 +102,9 @@ export function reduce(s: GridState, k: KeyInput, ctx: GridContext): Result {
     case "ArrowDown":
       return s.row >= last
         ? done(s, { type: "page", delta: 1 })
-        : done(move(s, s.row + 1, k.shift, ctx.rowIds));
+        : done({ ...s, row: s.row + 1 });
     case "ArrowUp":
-      return s.row <= 0
-        ? done()
-        : done(move(s, s.row - 1, k.shift, ctx.rowIds));
+      return s.row <= 0 ? done() : done({ ...s, row: s.row - 1 });
     case "Enter":
       return ctx.sortable
         ? done({ ...s, open: true, query: "", option: 0 })
@@ -150,24 +124,6 @@ export function reduce(s: GridState, k: KeyInput, ctx: GridContext): Result {
       return s.selected.size
         ? done({ ...s, selected: new Set(), anchor: null })
         : pass;
-    case "[":
-      return done(s, { type: "month", delta: -1 });
-    case "]":
-      return done(s, { type: "month", delta: 1 });
-    case "?":
-      return done(s, { type: "help" });
-    case "ContextMenu":
-      return done(s, { type: "menu" });
-    case "F10":
-      return k.shift ? done(s, { type: "menu" }) : pass;
   }
-  if (/^[1-9]$/.test(k.key))
-    return ctx.sortable
-      ? done(s, { type: "shortcut", n: Number(k.key) })
-      : done();
-  if (printable(k))
-    return ctx.sortable
-      ? done({ ...s, open: true, query: k.key, option: 0 })
-      : done();
   return pass;
 }

@@ -208,9 +208,6 @@ export const CategoryPicker = forwardRef<HTMLButtonElement, Props>(
                           )}
                         </span>
                       )}
-                      {o.kind === "category" && o.shortcut && (
-                        <kbd className="kbd">{o.shortcut}</kbd>
-                      )}
                       {/* What the row already has: picking it again only closes the list.
                           The visible word is muted (body text on the highlight, where muted
                           would miss AA); assistive tech hears ", current" in the name. */}

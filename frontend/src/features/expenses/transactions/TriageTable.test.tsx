@@ -183,7 +183,7 @@ test("typing filters the picker and Enter assigns, keeps the row and moves on", 
     name: /Category for Corner Grocer/,
   });
   first.focus();
-  await user.keyboard("fo{Enter}");
+  await user.keyboard("{Enter}fo{Enter}");
   await waitFor(() =>
     expect(body).toEqual({
       outcome: { kind: "category", category_id: "c-food" },
@@ -199,26 +199,6 @@ test("typing filters the picker and Enter assigns, keeps the row and moves on", 
   expect(
     screen.getByRole("combobox", { name: /Category for Farmácia Silva/ }),
   ).toHaveFocus();
-});
-
-test("number keys pick from a shortlist", async () => {
-  let body: unknown;
-  server.use(
-    http.put("/api/v1/transactions/t2/triage", async ({ request }) => {
-      body = await request.json();
-      return HttpResponse.json({ previous: [], rule: null, applied: 0 });
-    }),
-  );
-  const { user } = renderExpenses("/expenses?month=2026-09&view=triage");
-  (
-    await screen.findByRole("combobox", { name: /Category for Farmácia Silva/ })
-  ).focus();
-  await user.keyboard("2");
-  await waitFor(() =>
-    expect(body).toEqual({
-      outcome: { kind: "category", category_id: "c-child" },
-    }),
-  );
 });
 
 test("switching preset writes the view to the URL", async () => {
@@ -317,7 +297,7 @@ test("bulk selection sorts the selected booked rows and skips pending ones", asy
     screen.getByRole("checkbox", { name: "Select Card purchase" }),
   );
   screen.getByRole("combobox", { name: /Category for Corner Grocer/ }).focus();
-  await user.keyboard("fo{Enter}");
+  await user.keyboard("{Enter}fo{Enter}");
   await waitFor(() =>
     expect(body).toEqual({
       ids: ["t1", "t2"],
@@ -344,7 +324,7 @@ test("a selection with no booked rows on this page falls back to the active row"
     await screen.findByRole("checkbox", { name: "Select Card purchase" }),
   );
   screen.getByRole("combobox", { name: /Category for Corner Grocer/ }).focus();
-  await user.keyboard("fo{Enter}");
+  await user.keyboard("{Enter}fo{Enter}");
   await waitFor(() => expect(single).toBeTruthy());
   expect(bulk).toBe(false);
 });
@@ -361,22 +341,6 @@ test("Delete clears the active row's sorting", async () => {
   (await screen.findByRole("combobox", { name: /Category for EDP/ })).focus();
   await user.keyboard("{Delete}");
   await waitFor(() => expect(hit).toBe(true));
-});
-
-test("] and [ step the month in the URL", async () => {
-  vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 9, 2) });
-  const { router, user } = renderExpenses("/expenses?month=2026-09&view=all");
-  (
-    await screen.findByRole("combobox", { name: /Category for Corner Grocer/ })
-  ).focus();
-  await user.keyboard("]");
-  await waitFor(() =>
-    expect(router.state.location.search).toMatchObject({ month: "2026-10" }),
-  );
-  await user.keyboard("[[");
-  await waitFor(() =>
-    expect(router.state.location.search).toMatchObject({ month: "2026-09" }),
-  );
 });
 
 test("the account filter only appears with more than one account", async () => {
@@ -442,7 +406,7 @@ test("a failed assignment shows the error and does not throw", async () => {
   (
     await screen.findByRole("combobox", { name: /Category for Corner Grocer/ })
   ).focus();
-  await user.keyboard("fo{Enter}");
+  await user.keyboard("{Enter}fo{Enter}");
   expect(
     await screen.findByText("That entry changed; refresh and try again."),
   ).toBeInTheDocument();
@@ -474,7 +438,7 @@ test("Shift+Enter assigns, then opens the Remember dialog prefilled from the row
   (
     await screen.findByRole("combobox", { name: /Category for Corner Grocer/ })
   ).focus();
-  await user.keyboard("fo{Shift>}{Enter}{/Shift}");
+  await user.keyboard("{Enter}fo{Shift>}{Enter}{/Shift}");
   expect(
     await screen.findByLabelText("Matches when the description contains"),
   ).toHaveValue("corner grocer");
@@ -607,7 +571,7 @@ describe("opening the Remember dialog", () => {
     );
     const { user } = renderExpenses("/expenses?month=2026-09&view=all");
     (await screen.findByRole("combobox", { name: /Category for EDP/ })).focus();
-    await user.keyboard("rent{Enter}");
+    await user.keyboard("{Enter}rent{Enter}");
     expect(await screen.findByText("Rent assigned")).toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: /Create rule/ }),
@@ -688,7 +652,7 @@ describe("opening the Remember dialog", () => {
     (
       await screen.findByRole("combobox", { name: /Category for Corner Grocer/ })
     ).focus();
-    await user.keyboard("fo{Enter}");
+    await user.keyboard("{Enter}fo{Enter}");
     await user.click(
       await screen.findByRole("button", { name: "Create rule…" }),
     );
@@ -770,7 +734,7 @@ test("rows a new rule sorts stay in place, shown sorted by it, without refetchin
   (
     await screen.findByRole("combobox", { name: /Category for Corner Grocer,/ })
   ).focus();
-  await user.keyboard("fo{Shift>}{Enter}{/Shift}");
+  await user.keyboard("{Enter}fo{Shift>}{Enter}{/Shift}");
   const save = await screen.findByRole("button", { name: "Save rule" });
   const countsBefore = countsGets;
   const summaryBefore = summaryGets;
@@ -956,7 +920,7 @@ describe("sorting the last row on the default landing", () => {
       expect(router.state.location.search).toMatchObject({ view: "triage" }),
     );
     first.focus();
-    await user.keyboard("fo{Enter}");
+    await user.keyboard("{Enter}fo{Enter}");
     expect(
       await screen.findByText(/September is fully categorised/),
     ).toBeInTheDocument();
@@ -969,7 +933,7 @@ describe("sorting the last row on the default landing", () => {
     (
       await screen.findByRole("combobox", { name: /Category for Corner Grocer/ })
     ).focus();
-    await user.keyboard("fo{Enter}");
+    await user.keyboard("{Enter}fo{Enter}");
     await screen.findByText(/September is fully categorised/);
     await user.keyboard("{Meta>}z{/Meta}");
     expect(
@@ -1008,13 +972,13 @@ describe("sorting the last row on the default landing", () => {
     (
       await screen.findByRole("combobox", { name: /Category for Corner Grocer/ })
     ).focus();
-    await user.keyboard("fo{Enter}");
+    await user.keyboard("{Enter}fo{Enter}");
     await waitFor(() =>
       expect(
         screen.getByRole("combobox", { name: /Category for Farmácia Silva/ }),
       ).toHaveFocus(),
     );
-    await user.keyboard("fo{Enter}");
+    await user.keyboard("{Enter}fo{Enter}");
     await screen.findByText(/September is fully categorised/);
     await user.keyboard("{Meta>}z{/Meta}");
     await waitFor(() =>
@@ -1027,19 +991,6 @@ describe("sorting the last row on the default landing", () => {
     await waitFor(() => expect(restored).toHaveLength(2));
     expect(restored[1]!.previous[0]!.id).toBe("t1");
   });
-});
-
-test("] stops at the latest month the switcher allows", async () => {
-  vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 9, 2) });
-  const { router, user } = renderExpenses("/expenses?month=2026-09&view=all");
-  (
-    await screen.findByRole("combobox", { name: /Category for Corner Grocer/ })
-  ).focus();
-  const max = await screen.findByRole("button", { name: "Next month" });
-  await user.keyboard("]]]]");
-  await waitFor(() => expect(max).toBeDisabled());
-  const month = (router.state.location.search as { month: string }).month;
-  expect(month).toBe("2026-10");
 });
 
 test("a toast's Undo restores its own entry, not the newest", async () => {
@@ -1070,13 +1021,13 @@ test("a toast's Undo restores its own entry, not the newest", async () => {
   (
     await screen.findByRole("combobox", { name: /Category for Corner Grocer/ })
   ).focus();
-  await user.keyboard("fo{Enter}");
+  await user.keyboard("{Enter}fo{Enter}");
   await waitFor(() =>
     expect(
       screen.getByRole("combobox", { name: /Category for Farmácia Silva/ }),
     ).toHaveFocus(),
   );
-  await user.keyboard("fo{Enter}");
+  await user.keyboard("{Enter}fo{Enter}");
   // Two sortings with the same wording: both toasts stay, each with its own Undo.
   const undos = await screen.findAllByRole("button", { name: "Undo" });
   expect(undos).toHaveLength(2);
@@ -1121,7 +1072,7 @@ test("after an undo the list is marked stale without refetching under the person
   (
     await screen.findByRole("combobox", { name: /Category for Corner Grocer/ })
   ).focus();
-  await user.keyboard("fo{Enter}");
+  await user.keyboard("{Enter}fo{Enter}");
   await user.click(await screen.findByRole("button", { name: "Undo" }));
   await new Promise((r) => setTimeout(r, 80));
   // Not refetched straight away: the optimistic rows stay put...
@@ -1197,9 +1148,8 @@ describe("the keyboard, found", () => {
       name: /Category for Corner Grocer/,
     });
     const row = box.closest("tr")!;
-    const keys =
-      "↑↓ move · type or ↵ to categorise · Space select · ⌫ clear · ⌘Z undo";
-    const start = "Click a row to use the keyboard";
+    const keys = "↑↓ move · ↵ categorise · ⌫ clear · ⌘Z undo";
+    const start = "Click or Tab to a row to use the keyboard";
     // The first row takes focus on arrival, so the keys work straight away.
     await waitFor(() => expect(box).toHaveFocus());
     expect(screen.getByText(keys)).toBeInTheDocument();
@@ -1222,7 +1172,7 @@ describe("the keyboard, found", () => {
     await waitFor(() => expect(first).toHaveFocus());
     first.blur();
     expect(
-      await screen.findByText("Click a row to use the keyboard"),
+      await screen.findByText("Click or Tab to a row to use the keyboard"),
     ).toBeInTheDocument();
     // A click on the row's text - not on any control in it - used to do nothing visible:
     // the row became "active" but focus stayed outside the table, so no key reached it.
@@ -1236,39 +1186,6 @@ describe("the keyboard, found", () => {
       within(second.closest("tr")!).getAllByRole("gridcell")[2]!,
     );
     expect(second).toHaveFocus();
-  });
-
-  test("a mouse can open the shortcut list from the footer", async () => {
-    const { user } = renderExpenses("/expenses?month=2026-09&view=all");
-    const open = await screen.findByRole("button", {
-      name: /Keyboard shortcuts/,
-    });
-    expect(open.querySelector(".kbd")).toHaveTextContent("?");
-    await user.click(open);
-    expect(
-      await screen.findByRole("dialog", { name: "Keyboard shortcuts" }),
-    ).toBeInTheDocument();
-  });
-
-  test("closing the shortcut list hands the keyboard back to the row", async () => {
-    const { user } = renderExpenses("/expenses?month=2026-09&view=all");
-    const box = await screen.findByRole("combobox", {
-      name: /Category for Corner Grocer/,
-    });
-    await waitFor(() => expect(box).toHaveFocus());
-    const keys =
-      "↑↓ move · type or ↵ to categorise · Space select · ⌫ clear · ⌘Z undo";
-    await user.click(
-      screen.getByRole("button", { name: /Keyboard shortcuts/ }),
-    );
-    const dialog = await screen.findByRole("dialog", {
-      name: "Keyboard shortcuts",
-    });
-    // Opening the list is not leaving the keys: the footer keeps saying what they do.
-    expect(screen.getByText(keys)).toBeInTheDocument();
-    await user.click(within(dialog).getByRole("button", { name: "Close" }));
-    await waitFor(() => expect(box).toHaveFocus());
-    expect(screen.getByText(keys)).toBeInTheDocument();
   });
 
   test("Space in an open picker keeps it open", async () => {
@@ -1373,7 +1290,7 @@ describe("money against a category's kind", () => {
     );
     const { user } = renderExpenses("/expenses?month=2026-09&view=all");
     (await screen.findByRole("combobox", { name: /Money in/ })).focus();
-    await user.keyboard("food");
+    await user.keyboard("{Enter}food");
     // The picker said so before the pick; nothing blocks it.
     expect(
       screen.getByRole("option", { name: "Food as refund" }),
