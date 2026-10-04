@@ -48,11 +48,13 @@ const CLOSE_DELAY_MS = 250;
 
 // Each item is 40px tall; its icon sits in a 28px tile centred on the rail's 64px column,
 // so nothing moves as the rail opens and the label is simply revealed beside it. Selected:
-// the kit's primary-subtle row with a semibold primary label, and the icon tile filled with
-// the logo's own bars (cyan to teal to green) - the one splash of brand colour per screen,
-// and a filled shape that marks the current page without relying on hue.
+// the icon tile filled with the logo's own bars (cyan to teal to green) and a semibold
+// primary label - no row fill. A deliberate departure from the kit's "primary-subtle
+// background" rule, chosen by the product owner: the filled tile is a shape that marks the
+// current page on its own, and a blue row around it was one accent too many. Hover keeps a
+// grey row fill and no tile, so it never reads as selected.
 const NAV_ITEM =
-  "group flex h-10 items-center gap-3 overflow-hidden whitespace-nowrap rounded-md px-[6px] text-sm font-medium text-text-muted transition-colors hover:bg-surface-subtle hover:text-text [&.active]:bg-primary-subtle [&.active]:font-semibold [&.active]:text-primary-subtle-text";
+  "group flex h-10 items-center gap-3 overflow-hidden whitespace-nowrap rounded-md px-[6px] text-sm font-medium text-text-muted transition-colors hover:bg-surface-subtle hover:text-text [&.active]:font-semibold [&.active]:text-primary-subtle-text [&.active]:hover:text-primary-subtle-text";
 const NAV_TILE =
   "grid h-7 w-7 shrink-0 place-items-center rounded-[8px] transition-colors group-[.active]:bg-brand-bars";
 const NAV_ICON =
@@ -380,13 +382,13 @@ export function Layout({ children }: { children: ReactNode }) {
         )}
       </nav>
 
-      {/* The page column stays centred on the window, not on the space beside the rail, and
-          steps aside only as far as the rail would overlap it: left = max(rail, side margin),
-          right = side margin. On a window wide enough for both, pinning moves nothing; on a
-          narrower one the content snaps aside once rather than sliding. */}
+      {/* The page column (PAGE: mx-auto, max 1440px) centres in the space beside the rail,
+          so with the rail closed the content is balanced in what is actually free. Pinning
+          widens that space's left edge once, with a short step so the move reads as the
+          click's effect; hovering never moves the content (the open rail overlays it). */}
       <div
         style={{ ["--rail-w" as string]: pinned ? "240px" : "64px" }}
-        className="md:pl-[max(var(--rail-w),calc((100%_-_1440px)/2))] md:pr-[max(0px,calc((100%_-_1440px)/2))]"
+        className="md:pl-[var(--rail-w)] md:transition-[padding] md:duration-normal md:ease-emphasized"
       >
         {/* The only <main> in the app: pages render plain sections inside it. */}
         <main
