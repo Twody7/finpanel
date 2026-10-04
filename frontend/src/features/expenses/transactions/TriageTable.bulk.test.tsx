@@ -194,7 +194,7 @@ describe("row menu keyboard", () => {
     await user.keyboard("{Enter}");
     expect(
       await screen.findByRole("menuitem", {
-        name: "Create rule…",
+        name: "Create rule",
       }),
     ).toHaveFocus();
     await user.keyboard("{ArrowDown}{ArrowDown}{ArrowUp}{Enter}");

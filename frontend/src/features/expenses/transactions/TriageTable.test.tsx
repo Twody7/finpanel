@@ -494,7 +494,7 @@ describe("opening the Remember dialog", () => {
     );
     await user.click(
       await screen.findByRole("menuitem", {
-        name: "Create rule…",
+        name: "Create rule",
       }),
     );
     expect(
@@ -513,7 +513,7 @@ describe("opening the Remember dialog", () => {
       await screen.findByRole("button", { name: /More actions for EDP/ }),
     );
     const edit = await screen.findByRole("menuitem", {
-      name: "Edit rule “edp”…",
+      name: "Edit rule “edp”",
     });
     // A rule already decides this row: a second one would only compete with it.
     expect(
@@ -666,7 +666,7 @@ describe("opening the Remember dialog", () => {
     ).focus();
     await user.keyboard("{Enter}fo{Enter}");
     await user.click(
-      await screen.findByRole("button", { name: "Create rule…" }),
+      await screen.findByRole("button", { name: "Create rule" }),
     );
     expect(
       await screen.findByLabelText("Matches when the description contains"),

@@ -724,8 +724,8 @@
     },
     "menu": {
       "label": "More actions for {{description}}",
-      "editRule": "Edit rule “{{pattern}}”…",
-      "remember": "Create rule…",
+      "editRule": "Edit rule “{{pattern}}”",
+      "remember": "Create rule",
       "unpair": "Unpair",
       "clear": "Clear"
     },
@@ -917,7 +917,7 @@
       "saved_one": "Rule saved · applied to {{count}} other entry",
       "saved_other": "Rule saved · applied to {{count}} other entries",
       "view": "View",
-      "remember": "Create rule…",
+      "remember": "Create rule",
       "editRule": "Edit rule"
     }
   },
