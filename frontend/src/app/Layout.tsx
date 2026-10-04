@@ -11,7 +11,10 @@ import { useTranslation } from "react-i18next";
 import { Link, useRouterState } from "@tanstack/react-router";
 import {
   ArrowLeftRight,
-  House,
+  Bell,
+  Eye,
+  EyeOff,
+  LayoutDashboard,
   LogOut,
   Menu,
   PanelLeftClose,
@@ -31,10 +34,13 @@ import { Logo } from "@/shared/ui/Logo";
 import { ThemeToggle } from "@/shared/ui/ThemeToggle";
 import { Tooltip } from "@/shared/ui/Tooltip";
 import { useMediaQuery } from "@/shared/useMediaQuery";
+import { useHideAmounts } from "@/shared/privacy";
+import { NotificationsPanel } from "@/features/notifications/NotificationsPanel";
+import { useNotifications } from "@/features/notifications/useNotifications";
 import { useDocumentTitle } from "./useDocumentTitle";
 
 const ICONS: Record<PageKey, LucideIcon> = {
-  home: House,
+  home: LayoutDashboard,
   expenses: ReceiptText,
   transfers: ArrowLeftRight,
   investments: TrendingUp,
@@ -103,6 +109,17 @@ export function Layout({ children }: { children: ReactNode }) {
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const notes = useNotifications();
+  const [hideAmounts, setHideAmounts] = useHideAmounts();
+  const openNotifications = () => {
+    // The drawer takes over: the hover rail folds away behind it.
+    clearTimeout(timer.current);
+    setHovered(false);
+    setFocused(false);
+    setMenuOpen(false);
+    setNotificationsOpen(true);
+  };
   const expanded = !desktop || pinned || hovered || focused || accountOpen;
   const timer = useRef<ReturnType<typeof setTimeout>>();
   // After Esc the rail stays shut until the pointer leaves and comes back: the pointer that
@@ -245,6 +262,37 @@ export function Layout({ children }: { children: ReactNode }) {
         <Link to="/" className="flex items-center rounded-md p-1">
           <Logo variant="mark" className="h-7" />
         </Link>
+        {/* Phone only: on desktop the rail carries these, and two of each would be
+            two controls with one name. */}
+        {!desktop && (
+          <div className="ml-auto flex items-center">
+            <IconButton
+              label={t("nav.hideAmounts")}
+              aria-pressed={hideAmounts}
+              onClick={() => setHideAmounts(!hideAmounts)}
+              className="h-11 w-11"
+              icon={
+                hideAmounts ? (
+                  <EyeOff aria-hidden="true" className="h-5 w-5" />
+                ) : (
+                  <Eye aria-hidden="true" className="h-5 w-5" />
+                )
+              }
+            />
+            <span className="relative">
+              <IconButton
+                label={notificationsLabel(t, notes.notifications.length)}
+                onClick={openNotifications}
+                className="h-11 w-11"
+                icon={<Bell aria-hidden="true" className="h-5 w-5" />}
+              />
+              <Dot
+                tone={dotTone(notes.notifications)}
+                className="right-2.5 top-2.5"
+              />
+            </span>
+          </div>
+        )}
       </header>
 
       {menuOpen && (
@@ -367,6 +415,25 @@ export function Layout({ children }: { children: ReactNode }) {
             navLink(p.key, p.path, t(p.labelKey), ICONS[p.key]),
           )}
           <div className="mt-auto flex flex-col gap-1 border-t border-border pt-3">
+            {desktop && (
+              <>
+                <RailButton
+                  label={t("nav.hideAmounts")}
+                  pressed={hideAmounts}
+                  onClick={() => setHideAmounts(!hideAmounts)}
+                  icon={hideAmounts ? EyeOff : Eye}
+                  shown={expanded}
+                />
+                <RailButton
+                  label={notificationsLabel(t, notes.notifications.length)}
+                  visibleLabel={t("nav.notifications")}
+                  onClick={openNotifications}
+                  icon={Bell}
+                  dot={dotTone(notes.notifications)}
+                  shown={expanded}
+                />
+              </>
+            )}
             {navLink("admin", "/admin/{-$tab}", t("nav.admin"), Settings)}
           </div>
         </div>
@@ -401,7 +468,88 @@ export function Layout({ children }: { children: ReactNode }) {
           {children}
         </main>
       </div>
+
+      <NotificationsPanel
+        open={notificationsOpen}
+        onClose={() => setNotificationsOpen(false)}
+        notifications={notes.notifications}
+        onDismiss={notes.dismiss}
+        onDismissAll={notes.dismissAll}
+      />
     </div>
+  );
+}
+
+type DotTone = "critical" | "warning" | "setup" | null;
+
+/** The bell's dot: red while anything critical is open, amber for warnings, blue when only
+ *  setup reminders are left; none when all clear. Its meaning is also in the bell's name. */
+function dotTone(list: { tone: "critical" | "warning" | "setup" }[]): DotTone {
+  if (list.some((n) => n.tone === "critical")) return "critical";
+  if (list.some((n) => n.tone === "warning")) return "warning";
+  return list.length ? "setup" : null;
+}
+
+function Dot({ tone, className = "" }: { tone: DotTone; className?: string }) {
+  if (!tone) return null;
+  const colour =
+    tone === "critical"
+      ? "bg-danger"
+      : tone === "warning"
+        ? "bg-warning"
+        : "bg-primary";
+  return (
+    <span
+      aria-hidden="true"
+      className={`pointer-events-none absolute h-2 w-2 rounded-full ring-2 ring-surface ${colour} ${className}`}
+    />
+  );
+}
+
+function notificationsLabel(
+  t: (key: string, opts?: Record<string, unknown>) => string,
+  count: number,
+) {
+  return count ? t("nav.notificationsNew", { count }) : t("nav.notifications");
+}
+
+/** A rail item that is an action rather than a page: same rhythm as the nav links. */
+function RailButton({
+  label,
+  visibleLabel,
+  icon: Icon,
+  onClick,
+  pressed,
+  dot = null,
+  shown,
+}: {
+  label: string;
+  /** Shorter on-screen text when the accessible name says more (the bell's count). */
+  visibleLabel?: string;
+  icon: LucideIcon;
+  onClick: () => void;
+  pressed?: boolean;
+  dot?: DotTone;
+  shown: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      aria-pressed={pressed}
+      onClick={onClick}
+      className={NAV_ITEM}
+    >
+      <span
+        className={`relative ${NAV_TILE} ${pressed ? "bg-surface-subtle" : ""}`}
+      >
+        <Icon aria-hidden="true" className={NAV_ICON} />
+        <Dot tone={dot} className="-right-0.5 -top-0.5" />
+      </span>
+      <span aria-hidden="true" className={reveal(shown)}>
+        {visibleLabel ?? label}
+      </span>
+    </button>
   );
 }
 

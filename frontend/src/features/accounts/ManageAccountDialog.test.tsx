@@ -204,3 +204,16 @@ test("Sync now in the dialog hands its run to the same tracking as the row's but
     ),
   );
 });
+
+test("with Hide amounts on, the balance being replaced says hidden instead", () => {
+  localStorage.setItem("finpanel.hideAmounts", "true");
+  try {
+    render(<ManageAccountDialog account={manual} onClose={() => {}} />, {
+      wrapper: TestProviders,
+    });
+    expect(screen.getByText("Currently hidden")).toBeInTheDocument();
+    expect(screen.queryByText(/5,120\.00/)).not.toBeInTheDocument();
+  } finally {
+    localStorage.removeItem("finpanel.hideAmounts");
+  }
+});

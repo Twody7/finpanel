@@ -86,7 +86,7 @@ test("the collapsed rail keeps every link named, and the current one marked", as
   // Labels are visually hidden in the 64px rail, never removed: links keep their names.
   const expenses = await screen.findByRole("link", { name: "Expenses" });
   expect(expenses).toHaveAttribute("aria-current", "page");
-  expect(screen.getByRole("link", { name: "Home" })).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Dashboard" })).toBeInTheDocument();
   expect(screen.getByRole("link", { name: "Admin" })).toBeInTheDocument();
 });
 
@@ -124,4 +124,32 @@ test("the account button holds the theme and Log out, and Esc returns to it", as
   await user.keyboard("{Escape}");
   expect(account).toHaveAttribute("aria-expanded", "false");
   expect(account).toHaveFocus();
+});
+
+test("Hide amounts is one switch that remembers its state", async () => {
+  localStorage.removeItem("finpanel.hideAmounts");
+  showAt("/");
+  const toggle = await screen.findByRole("button", { name: /hide amounts/i });
+  expect(toggle).toHaveAttribute("aria-pressed", "false");
+  await userEvent.setup().click(toggle);
+  expect(toggle).toHaveAttribute("aria-pressed", "true");
+  expect(localStorage.getItem("finpanel.hideAmounts")).toBe("true");
+  localStorage.removeItem("finpanel.hideAmounts");
+});
+
+test("the bell opens the notifications drawer with a card per notification", async () => {
+  showAt("/");
+  const user = userEvent.setup();
+  await user.click(
+    await screen.findByRole("button", { name: /^notifications/i }),
+  );
+  const drawer = await screen.findByRole("dialog", { name: /notifications/i });
+  // No accounts yet in this fixture: the setup reminder is the one card, and it can be
+  // dismissed (only critical problems can't).
+  expect(
+    await within(drawer).findByRole("link", { name: /connect a bank/i }),
+  ).toBeInTheDocument();
+  expect(
+    within(drawer).getByRole("button", { name: /dismiss: connect a bank/i }),
+  ).toBeInTheDocument();
 });

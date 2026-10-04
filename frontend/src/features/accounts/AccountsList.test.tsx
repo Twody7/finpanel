@@ -533,3 +533,37 @@ test("on an expired connection the last error joins the existing alert", async (
   expect(alert).toHaveTextContent(/Consent revoked by PSU/);
   expect(screen.getAllByRole("alert")).toHaveLength(1);
 });
+
+test("an overdrawn balance reads red as well as by its minus sign", async () => {
+  show(
+    [
+      {
+        ...bankAccount,
+        balance: { ...bankAccount.balance, amount: "-80.0000" },
+      },
+    ],
+    [connection],
+  );
+  const row = (
+    await screen.findByDisplayValue("Current account")
+  ).closest<HTMLElement>('[role="row"]')!;
+  expect(within(row).getByText("−€80.00")).toHaveClass("text-danger");
+});
+
+describe("with Hide amounts on", () => {
+  beforeEach(() => localStorage.setItem("finpanel.hideAmounts", "true"));
+  afterEach(() => localStorage.removeItem("finpanel.hideAmounts"));
+
+  test("a balance blurs and is announced as hidden; the row stays usable", async () => {
+    show([bankAccount], [connection]);
+    const row = (
+      await screen.findByDisplayValue("Current account")
+    ).closest<HTMLElement>('[role="row"]')!;
+    expect(within(row).getByText(/2,480\.15/)).toHaveAttribute(
+      "aria-hidden",
+      "true",
+    );
+    expect(within(row).getByText("hidden")).toHaveClass("sr-only");
+    expect(within(row).getByText(/synced/i)).toBeInTheDocument();
+  });
+});

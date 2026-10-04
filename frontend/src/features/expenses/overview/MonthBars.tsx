@@ -1,9 +1,10 @@
 import { useId } from "react";
-import { useTranslation } from "react-i18next";
+import { Trans, useTranslation } from "react-i18next";
 import type { Category } from "@/features/categories/useCategories";
 import { useLocale } from "@/features/household/useLocale";
 import { displayLocale, formatMoney } from "@/shared/format";
 import { CARD, CARD_PADDING, SectionHeader } from "@/shared/ui/Card";
+import { Sensitive } from "@/shared/ui/Sensitive";
 import type { Summary } from "../api";
 import { monthBars, type Colour } from "./chartData";
 import { monthName } from "./labels";
@@ -21,7 +22,8 @@ const HATCH =
 /**
  * The month's spending per category as horizontal bars, biggest first, each with its amount
  * printed beside it: the bars give the proportions, the figures the answer, so nothing rests
- * on colour. Refunds and income are not spending, so they follow as plain text rows.
+ * on colour. Refunds and income are not spending, so they follow as plain text rows. Each
+ * figure is a category's total for the month, so "Hide amounts" blurs it; the bars stay.
  */
 export function MonthBars({ month, summary, categories, colour }: Props) {
   const { t, i18n } = useTranslation();
@@ -96,9 +98,13 @@ export function MonthBars({ month, summary, categories, colour }: Props) {
                 {b.label}
               </span>
               <span className="whitespace-nowrap tabular-nums">
-                {t("expenses.overview.refunds", {
-                  amount: money(b.amount, { signDisplay: "always" }),
-                })}
+                <Trans
+                  i18nKey="expenses.overview.refunds"
+                  values={{
+                    amount: money(b.amount, { signDisplay: "always" }),
+                  }}
+                  components={{ amount: <Sensitive /> }}
+                />
               </span>
             </li>
           ))}
@@ -119,7 +125,7 @@ export function MonthBars({ month, summary, categories, colour }: Props) {
                   {b.label}
                 </span>
                 <span className="whitespace-nowrap font-medium tabular-nums">
-                  {money(b.amount)}
+                  <Sensitive>{money(b.amount)}</Sensitive>
                 </span>
               </li>
             ))}
@@ -153,7 +159,7 @@ function Row({
           />
         </div>
         <span className="min-w-20 whitespace-nowrap text-right font-medium tabular-nums">
-          {amount}
+          <Sensitive>{amount}</Sensitive>
         </span>
       </dd>
     </div>

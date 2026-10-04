@@ -1,5 +1,5 @@
 import { useId } from "react";
-import { useTranslation } from "react-i18next";
+import { Trans, useTranslation } from "react-i18next";
 import { AppLink } from "@/app/AppLink";
 import type { Account } from "@/features/accounts/useAccounts";
 import type { Summary } from "@/features/expenses/api";
@@ -9,7 +9,9 @@ import { sign } from "@/shared/decimal";
 import { displayLocale, formatMoney } from "@/shared/format";
 import { Badge } from "@/shared/ui/Badge";
 import { CARD } from "@/shared/ui/Card";
+import { Sensitive } from "@/shared/ui/Sensitive";
 import { Stat } from "@/shared/ui/Stat";
+import { netTone } from "@/shared/tone";
 import { totalsByCurrency } from "./balances";
 
 /**
@@ -50,12 +52,13 @@ export function KpiBand({
   // Last month's total as a reference, not a difference: early in a month a "less than
   // September" is true of every partial month and says nothing.
   const comparison =
-    hasMonth && previousSpent !== undefined && sign(previousSpent) !== 0
-      ? t("home.kpi.previous", {
-          month: previousName,
-          amount: money(previousSpent),
-        })
-      : undefined;
+    hasMonth && previousSpent !== undefined && sign(previousSpent) !== 0 ? (
+      <Trans
+        i18nKey="home.kpi.previous"
+        values={{ month: previousName, amount: money(previousSpent) }}
+        components={{ amount: <Sensitive>{null}</Sensitive> }}
+      />
+    ) : undefined;
 
   return (
     <section aria-labelledby={headingId} className={`${CARD} overflow-hidden`}>
@@ -79,6 +82,8 @@ export function KpiBand({
                   : totals.map((g) => (
                       <span
                         key={g.currency}
+                        // A negative total keeps its minus sign; the colour is the second cue.
+                        className={sign(g.total) < 0 ? "text-danger" : ""}
                         aria-label={
                           totals.length > 1
                             ? t("home.balances.currencyTotal", {
@@ -87,7 +92,9 @@ export function KpiBand({
                             : undefined
                         }
                       >
-                        {formatMoney(g.total, g.currency, locale)}
+                        <Sensitive>
+                          {formatMoney(g.total, g.currency, locale)}
+                        </Sensitive>
                       </span>
                     ))}
               </span>
@@ -109,12 +116,23 @@ export function KpiBand({
             <Stat
               label={t(`home.kpi.${key}`, { month: name })}
               value={
-                hasMonth
-                  ? money(
-                      summary![key],
-                      key === "net" ? "exceptZero" : undefined,
-                    )
-                  : "—"
+                hasMonth ? (
+                  // Net takes its tone (green in, red out); spent and income stay neutral.
+                  <span
+                    className={
+                      key === "net" ? netTone(summary!.net) : undefined
+                    }
+                  >
+                    <Sensitive>
+                      {money(
+                        summary![key],
+                        key === "net" ? "exceptZero" : undefined,
+                      )}
+                    </Sensitive>
+                  </span>
+                ) : (
+                  "—"
+                )
               }
               note={
                 !summary

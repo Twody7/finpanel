@@ -1,16 +1,19 @@
-import { useTranslation } from "react-i18next";
+import { Trans, useTranslation } from "react-i18next";
 import { useLocale } from "@/features/household/useLocale";
 import { sign } from "@/shared/decimal";
 import { formatMoney } from "@/shared/format";
+import { netTone } from "@/shared/tone";
 import { Badge } from "@/shared/ui/Badge";
 import { CARD } from "@/shared/ui/Card";
+import { Sensitive } from "@/shared/ui/Sensitive";
 import { Stat } from "@/shared/ui/Stat";
 import type { Summary } from "../api";
 
 /**
  * The month's figures as one card divided into cells (the same band as Home's), with how far
  * sorting has got and what the figures leave out underneath. While entries are unsorted the
- * figures carry an asterisk that the note at the bottom explains.
+ * figures carry an asterisk that the note at the bottom explains. Every money figure here is a
+ * total, so "Hide amounts" blurs all of them; the asterisk and the counts stay readable.
  */
 export function SummaryCard({ summary: s }: { summary: Summary }) {
   const { t } = useTranslation();
@@ -32,27 +35,45 @@ export function SummaryCard({ summary: s }: { summary: Summary }) {
         <div className="col-span-2 bg-surface p-4 sm:col-span-1 sm:p-5">
           <Stat
             label={t("expenses.summary.spent")}
-            value={`${money(s.spent)}${star}`}
+            value={
+              <>
+                <Sensitive>{money(s.spent)}</Sensitive>
+                {star}
+              </>
+            }
             // The asterisk alone undersells it: say how much spending is still unsorted.
             note={
-              provisional && sign(s.unsorted_out_total) > 0
-                ? t("expenses.summary.notYetSorted", {
-                    amount: money(s.unsorted_out_total),
-                  })
-                : undefined
+              provisional && sign(s.unsorted_out_total) > 0 ? (
+                <Trans
+                  i18nKey="expenses.summary.notYetSorted"
+                  values={{ amount: money(s.unsorted_out_total) }}
+                  components={{ amount: <Sensitive /> }}
+                />
+              ) : undefined
             }
           />
         </div>
         <div className="bg-surface p-4 sm:p-5">
           <Stat
             label={t("expenses.summary.income")}
-            value={`${money(s.income)}${star}`}
+            value={
+              <>
+                <Sensitive>{money(s.income)}</Sensitive>
+                {star}
+              </>
+            }
           />
         </div>
         <div className="bg-surface p-4 sm:p-5">
           <Stat
             label={t("expenses.summary.net")}
-            value={`${money(s.net, "exceptZero")}${star}`}
+            // Green above zero, red below; the sign says it too.
+            value={
+              <span className={netTone(s.net)}>
+                <Sensitive>{money(s.net, "exceptZero")}</Sensitive>
+                {star}
+              </span>
+            }
           />
         </div>
       </dl>
@@ -92,9 +113,11 @@ export function SummaryCard({ summary: s }: { summary: Summary }) {
                   )}
                   {s.pending_count > 0 && (
                     <span className="tabular-nums">
-                      {t("expenses.summary.pending", {
-                        amount: money(s.pending_total),
-                      })}
+                      <Trans
+                        i18nKey="expenses.summary.pending"
+                        values={{ amount: money(s.pending_total) }}
+                        components={{ amount: <Sensitive /> }}
+                      />
                     </span>
                   )}
                 </>

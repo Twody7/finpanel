@@ -4,6 +4,7 @@ import { Landmark } from "lucide-react";
 import { AppLink } from "@/app/AppLink";
 import { useNavigateFn } from "@/app/navigate";
 import { useLocale } from "@/features/household/useLocale";
+import { sign } from "@/shared/decimal";
 import { formatMoney, formatRelative } from "@/shared/format";
 import { balanceDisplayedAt } from "@/features/accounts/status";
 import { useAccounts } from "@/features/accounts/useAccounts";
@@ -11,11 +12,15 @@ import { Badge } from "@/shared/ui/Badge";
 import { Button } from "@/shared/ui/Button";
 import { CARD, SectionHeader } from "@/shared/ui/Card";
 import { EmptyState } from "@/shared/ui/EmptyState";
+import { Sensitive } from "@/shared/ui/Sensitive";
 import { ACCOUNTS_ROUTE } from "./balances";
 
+const SHOWN = 5;
+
 /**
- * Every account behind Home's cash figure, each with its own currency and how fresh its
- * balance is. Read-only: fixing anything happens in Admin → Accounts, one click away.
+ * The accounts behind the Dashboard's cash figure, each with its own currency and how fresh
+ * its balance is; the first five here, all of them in Admin → Accounts. Read-only: fixing
+ * anything happens there, one click away.
  */
 export function BalancesCard() {
   const { t, i18n } = useTranslation();
@@ -33,21 +38,27 @@ export function BalancesCard() {
 
   if (accounts.length === 0) {
     return (
-      <EmptyState
-        icon={<Landmark />}
-        title={t("home.balances.empty.title")}
-        body={t("home.balances.empty.body")}
-        action={
-          <Button onClick={() => navigate({ to: ACCOUNTS_ROUTE })}>
-            {t("home.balances.empty.action")}
-          </Button>
-        }
-      />
+      // A grid's single row stretches, so the empty card matches its neighbour's height.
+      <div className="grid h-full">
+        <EmptyState
+          icon={<Landmark />}
+          title={t("home.balances.empty.title")}
+          body={t("home.balances.empty.body")}
+          action={
+            <Button onClick={() => navigate({ to: ACCOUNTS_ROUTE })}>
+              {t("home.balances.empty.action")}
+            </Button>
+          }
+        />
+      </div>
     );
   }
 
   return (
-    <section aria-labelledby={headingId} className={CARD}>
+    <section
+      aria-labelledby={headingId}
+      className={`${CARD} flex h-full flex-col`}
+    >
       <SectionHeader
         titleId={headingId}
         title={t("home.balances.title")}
@@ -62,7 +73,7 @@ export function BalancesCard() {
         className="mt-2 divide-y divide-border border-t border-border"
         data-testid="account-rows"
       >
-        {accounts.map((a) => (
+        {accounts.slice(0, SHOWN).map((a) => (
           <li
             key={a.id}
             className="flex items-start justify-between gap-4 px-4 py-3 sm:px-5"
@@ -93,12 +104,17 @@ export function BalancesCard() {
                         {a.balance.currency}
                       </span>
                     )}
-                    <span className="text-sm font-medium tabular-nums">
-                      {formatMoney(
-                        a.balance.amount,
-                        a.balance.currency,
-                        locale,
-                      )}
+                    {/* An overdrawn balance keeps its minus sign; red is the second cue. */}
+                    <span
+                      className={`text-sm font-medium tabular-nums ${sign(a.balance.amount) < 0 ? "text-danger" : ""}`}
+                    >
+                      <Sensitive>
+                        {formatMoney(
+                          a.balance.amount,
+                          a.balance.currency,
+                          locale,
+                        )}
+                      </Sensitive>
                     </span>
                   </span>
                   <span className="text-xs text-text-muted">
@@ -117,6 +133,13 @@ export function BalancesCard() {
           </li>
         ))}
       </ul>
+      {accounts.length > SHOWN && (
+        <div className="mt-auto border-t border-border px-4 py-3 sm:px-5">
+          <AppLink to={ACCOUNTS_ROUTE} className="link-action">
+            {t("home.balances.viewAll", { count: accounts.length })}
+          </AppLink>
+        </div>
+      )}
     </section>
   );
 }

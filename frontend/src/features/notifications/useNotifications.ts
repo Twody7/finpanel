@@ -1,0 +1,198 @@
+import { useCallback, useMemo, useSyncExternalStore } from "react";
+import { useTranslation } from "react-i18next";
+import { consentState, syncTone } from "@/features/accounts/status";
+import { useAccounts, useConnections } from "@/features/accounts/useAccounts";
+import { useHousehold } from "@/features/household/useHousehold";
+import { formatRelative } from "@/shared/format";
+
+export type NotificationTone = "critical" | "warning" | "setup";
+
+export type Notification = {
+  /** type:entity:stage - a dismissal lasts until the state behind it changes stage. */
+  key: string;
+  tone: NotificationTone;
+  title: string;
+  body: string;
+  /** Where the fix happens. */
+  to: string;
+  /** Critical ones clear only when fixed: the household's figures are wrong until then. */
+  dismissable: boolean;
+};
+
+const ACCOUNTS = "/admin/accounts";
+// Wizard steps that can be finished later, and where in Admin that happens.
+const RESUMABLE = [
+  { step: "household", to: "/admin" },
+  { step: "integrations", to: "/admin/integrations" },
+  { step: "categories", to: "/admin/categories" },
+] as const;
+
+/* ---- dismissals: per browser, in localStorage, pruned to what is still live ---- */
+
+const KEY = "finpanel.notifications.dismissed.v1";
+const listeners = new Set<() => void>();
+let cache: { raw: string | null; parsed: Record<string, string> } = {
+  raw: null,
+  parsed: {},
+};
+
+function readDismissed(): Record<string, string> {
+  let raw: string | null = null;
+  try {
+    raw = localStorage.getItem(KEY);
+  } catch {
+    /* storage unavailable */
+  }
+  if (raw !== cache.raw) {
+    try {
+      cache = { raw, parsed: raw ? JSON.parse(raw) : {} };
+    } catch {
+      cache = { raw, parsed: {} };
+    }
+  }
+  return cache.parsed;
+}
+
+function writeDismissed(next: Record<string, string>) {
+  try {
+    localStorage.setItem(KEY, JSON.stringify(next));
+  } catch {
+    /* storage unavailable: dismissals last until reload */
+  }
+  listeners.forEach((l) => l());
+}
+
+function subscribe(onChange: () => void) {
+  listeners.add(onChange);
+  return () => listeners.delete(onChange);
+}
+
+/**
+ * Everything the household should know about but is not looking at: bank access lapsing or
+ * lapsed, accounts that stopped syncing, setup steps left for later. Derived from live state
+ * on every render, one entry per bank, account or step.
+ */
+export function useNotifications() {
+  const { t, i18n } = useTranslation();
+  const accountsData = useAccounts().data;
+  const connectionsData = useConnections().data;
+  const household = useHousehold();
+  const progressData = household.data?.setup_progress;
+  const dismissed = useSyncExternalStore(
+    subscribe,
+    readDismissed,
+    (): Record<string, string> => ({}),
+  );
+
+  const all = useMemo<Notification[]>(() => {
+    const accounts = accountsData ?? [];
+    const connections = connectionsData ?? [];
+    const progress = progressData ?? {};
+    const out: Notification[] = [];
+    for (const c of connections) {
+      const state = consentState(c);
+      const bank = c.aspsp_name;
+      if (state.tone === "negative") {
+        out.push({
+          key: `consent:${c.id}:expired`,
+          tone: "critical",
+          title: t("notifications.consentExpired.title", { bank }),
+          body: t("notifications.consentExpired.body"),
+          to: ACCOUNTS,
+          dismissable: false,
+        });
+      } else if (state.tone === "warning" && state.daysLeft != null) {
+        // A dismissed "expires in 9 days" comes back once it is down to 3.
+        const stage = state.daysLeft <= 3 ? "3d" : "14d";
+        out.push({
+          key: `consent:${c.id}:${stage}`,
+          tone: "warning",
+          title: t("notifications.consentExpiring.title", {
+            bank,
+            count: state.daysLeft,
+          }),
+          body: t("notifications.consentExpiring.body"),
+          to: ACCOUNTS,
+          dismissable: true,
+        });
+      }
+    }
+    for (const a of accounts) {
+      if (a.archived_at) continue;
+      const tone = syncTone(a);
+      if (tone !== "negative" && tone !== "paused") continue;
+      out.push({
+        key: `sync:${a.id}:${a.last_sync_status ?? ""}:${a.last_synced_at ?? ""}`,
+        tone: "critical",
+        title: a.last_synced_at
+          ? t("notifications.syncStale.title", {
+              account: a.display_name,
+              relative: formatRelative(a.last_synced_at, i18n.language),
+            })
+          : t("notifications.syncNever.title", { account: a.display_name }),
+        body: t("notifications.syncStale.body"),
+        to: ACCOUNTS,
+        dismissable: false,
+      });
+    }
+    if (!household.isPending) {
+      for (const r of RESUMABLE) {
+        if (progress[r.step as keyof typeof progress] !== "skipped") continue;
+        out.push({
+          key: `setup:${r.step}`,
+          tone: "setup",
+          title: t("notifications.setup.title", {
+            step: t(`setup.steps.${r.step}`),
+          }),
+          body: t("notifications.setup.body"),
+          to: r.to,
+          dismissable: true,
+        });
+      }
+      if (accounts.length === 0) {
+        out.push({
+          key: "setup:accounts",
+          tone: "setup",
+          title: t("notifications.noAccounts.title"),
+          body: t("notifications.noAccounts.body"),
+          to: ACCOUNTS,
+          dismissable: true,
+        });
+      }
+    }
+    // Most urgent first.
+    const rank = { critical: 0, warning: 1, setup: 2 };
+    return out.sort((a, b) => rank[a.tone] - rank[b.tone]);
+  }, [
+    connectionsData,
+    accountsData,
+    household.isPending,
+    progressData,
+    t,
+    i18n.language,
+  ]);
+
+  const live = all.filter((n) => !(n.dismissable && dismissed[n.key]));
+
+  const dismiss = useCallback(
+    (keys: string[]) => {
+      const now = new Date().toISOString();
+      const liveKeys = new Set(all.map((n) => n.key));
+      // Drop dismissals whose notification no longer exists, so the store never grows.
+      const next = Object.fromEntries(
+        Object.entries(readDismissed()).filter(([k]) => liveKeys.has(k)),
+      );
+      for (const k of keys) next[k] = now;
+      writeDismissed(next);
+    },
+    [all],
+  );
+
+  return {
+    notifications: live,
+    critical: live.filter((n) => n.tone === "critical"),
+    dismiss: (key: string) => dismiss([key]),
+    dismissAll: () =>
+      dismiss(live.filter((n) => n.dismissable).map((n) => n.key)),
+  };
+}

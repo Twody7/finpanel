@@ -41,8 +41,9 @@ function show(accounts: unknown[], connections: unknown[] = []) {
       HttpResponse.json(connections),
     ),
   );
-  // The whole Home page: totals live in its KPI band, warnings in Needs attention and the
-  // account list in BalancesCard, and these tests are about how they read together.
+  // The whole Dashboard: totals live in its KPI band, critical problems in the banner above
+  // it and the account list in BalancesCard, and these tests are about how they read
+  // together. Warnings (a consent about to lapse) live in the notifications panel.
   render(<HomePage />, { wrapper: TestProviders });
 }
 
@@ -135,7 +136,7 @@ test("accounts excluded from totals stay visible and say so", async () => {
   expect(screen.queryByText("€2,980.15")).not.toBeInTheDocument();
 });
 
-test("a stale account surfaces on Home, not only in Admin", async () => {
+test("a stale account surfaces on the Dashboard, not only in Admin", async () => {
   show([
     account({
       last_sync_status: "error",
@@ -149,26 +150,6 @@ test("a stale account surfaces on Home, not only in Admin", async () => {
     "href",
     expect.stringContaining("/admin/accounts"),
   );
-});
-
-test("an expiring consent warns on Home too", async () => {
-  show(
-    [account({})],
-    [
-      {
-        id: "c1",
-        aspsp_name: "Mock ASPSP",
-        aspsp_country: "PT",
-        status: "active",
-        valid_until: new Date(Date.now() + 6 * 24 * 3600 * 1000).toISOString(),
-        authorized_at: "2026-09-14T10:00:00Z",
-        account_count: 1,
-        last_error: null,
-      },
-    ],
-  );
-  // Consent expiry is the only guaranteed future breakage, and it breaks silently.
-  expect(await screen.findByText(/expires in 6 days/i)).toBeInTheDocument();
 });
 
 test("an already-expired connection still warns, not just an expiring one", async () => {
@@ -256,28 +237,6 @@ test("relative times stay in English even when the household's own locale is Por
   expect(within(rows).getByText(/2\.?480,15\s*€/)).toBeInTheDocument();
   expect(within(rows).getByText(/days? ago/i)).toBeInTheDocument();
   expect(within(rows).queryByText(/há /i)).not.toBeInTheDocument();
-});
-
-test("an expiring consent warns even with no accounts synced yet", async () => {
-  show(
-    [],
-    [
-      {
-        id: "c1",
-        aspsp_name: "Mock ASPSP",
-        aspsp_country: "PT",
-        status: "active",
-        valid_until: new Date(Date.now() + 6 * 24 * 3600 * 1000).toISOString(),
-        authorized_at: "2026-09-14T10:00:00Z",
-        account_count: 0,
-        last_error: null,
-      },
-    ],
-  );
-  // A connection can be days from expiring before its first account has ever synced; the
-  // empty state must not hide that.
-  expect(await screen.findByText(/expires in 6 days/i)).toBeInTheDocument();
-  expect(screen.getByText(/no accounts yet/i)).toBeInTheDocument();
 });
 
 test("account rows name their currency only once currencies mix", async () => {

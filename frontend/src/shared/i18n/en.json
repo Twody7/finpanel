@@ -3,7 +3,7 @@
     "name": "finpanel"
   },
   "nav": {
-    "home": "Home",
+    "home": "Dashboard",
     "expenses": "Expenses",
     "transfers": "Transfers",
     "investments": "Investments",
@@ -21,7 +21,12 @@
     "pinSidebar": "Keep sidebar open",
     "account": "Account: {{name}}",
     "accountMenu": "Account",
-    "collapseSidebar": "Collapse sidebar"
+    "collapseSidebar": "Collapse sidebar",
+    "hideAmounts": "Hide amounts",
+    "showAmounts": "Show amounts",
+    "notifications": "Notifications",
+    "notificationsNew_one": "Notifications, {{count}} new",
+    "notificationsNew_other": "Notifications, {{count}} new"
   },
   "errors": {
     "title": "Something went wrong",
@@ -50,7 +55,6 @@
     "differentAccount": "Use a different account"
   },
   "home": {
-    "attention": { "title": "Needs attention" },
     "kpi": {
       "title": "This month at a glance",
       "cash": "Cash available",
@@ -63,46 +67,53 @@
       "provisional": "Provisional",
       "toSort_one": "{{count}} entry still to sort",
       "toSort_other": "{{count}} entries still to sort",
-      "previous": "{{month}}: {{amount}}"
+      "previous": "{{month}}: <amount>{{amount}}</amount>"
     },
     "trend": {
-      "title": "Spending, last 12 months",
+      "title": "Spending and income: last 12 months",
       "overview": "See overview",
       "empty": "Monthly spending appears here once transactions sync or you import past months.",
       "noData": "No data",
-      "soFar": "{{amount}} so far",
       "month": "Month",
-      "spent": "Spent"
-    },
-    "recent": {
-      "title": "Recent transactions",
-      "viewAll": "View all",
-      "empty": "No transactions this month yet.",
-      "unsorted": "To sort"
+      "spent": "Spent",
+      "income": "Income",
+      "net": "Net",
+      "monthSoFar": "{{month}} so far"
     },
     "categories": {
-      "title": "Top categories this month",
+      "title": "Biggest spending categories",
       "overview": "See overview",
-      "empty": "Nothing sorted into a spending category yet."
+      "empty": "Nothing sorted into a spending category yet.",
+      "toSort": "To sort",
+      "share": "· {{share}}",
+      "more_one": "+{{count}} more",
+      "more_other": "+{{count}} more"
     },
-    "finishSetup": "Finish setting up",
-    "finishSetupBody": "You skipped these during setup. You can pick them up whenever you like.",
     "balances": {
       "title": "Accounts",
       "manage": "Manage",
       "notInTotals": "Not in totals",
       "noConversion": "finpanel doesn't convert between currencies yet, so each is totalled on its own.",
       "currencyTotal": "{{currency}} total",
-      "stale_one": "{{count}} account hasn't synced since {{relative}}. Check Admin → Accounts.",
-      "stale_other": "{{count}} accounts haven't synced. Check Admin → Accounts.",
-      "consentExpiring_one": "Your bank access expires in {{count}} day. Reconnect in Admin → Accounts to keep it going.",
-      "consentExpiring_other": "Your bank access expires in {{count}} days. Reconnect in Admin → Accounts to keep it going.",
-      "consentExpired": "Your bank access has expired. Reconnect in Admin → Accounts to keep your balances up to date.",
       "empty": {
         "title": "No accounts yet",
         "body": "Connect a bank or add a manual account to see your balances here.",
         "action": "Go to Accounts"
-      }
+      },
+      "viewAll": "View all {{count}} accounts"
+    },
+    "critical": {
+      "fix": "Fix",
+      "fixLabel": "Fix: {{title}}"
+    },
+    "toSort": {
+      "title": "To sort",
+      "count_one": "{{count}} entry",
+      "count_other": "{{count}} entries",
+      "sortAll": "Sort in Expenses",
+      "more_one": "+{{count}} more to sort",
+      "more_other": "+{{count}} more to sort",
+      "done": "Everything in {{month}} is sorted"
     }
   },
   "setup": {
@@ -635,7 +646,8 @@
     "back": "Back",
     "continueOnly": "Continue",
     "skipStep": "Skip this step",
-    "skipRest": "Skip the rest and review"
+    "skipRest": "Skip the rest and review",
+    "amountHidden": "hidden"
   },
   "expenses": {
     "empty": {
@@ -724,8 +736,8 @@
       "progress": "{{sorted}} of {{total}} sorted",
       "toSort": "{{count}} to sort",
       "provisional": "Provisional until {{count}} are sorted",
-      "pending": "{{amount}} pending",
-      "notYetSorted": "+ {{amount}} not yet sorted",
+      "pending": "<amount>{{amount}}</amount> pending",
+      "notYetSorted": "+ <amount>{{amount}}</amount> not yet sorted",
       "otherCurrency_one": "{{count}} entry in another currency is not included",
       "otherCurrency_other": "{{count}} entries in other currencies are not included",
       "imported": "Imported"
@@ -802,7 +814,7 @@
     },
     "overview": {
       "month": "{{month}}",
-      "refunds": "{{amount}} (refunds)",
+      "refunds": "<amount>{{amount}}</amount> (refunds)",
       "income": "Income",
       "comparison": "Compared with {{month}}",
       "noComparison": "No data for the same month last year.",
@@ -897,5 +909,38 @@
       "view": "View",
       "remember": "Remember"
     }
+  },
+  "notifications": {
+    "title": "Notifications",
+    "dismiss": "Dismiss: {{title}}",
+    "dismissAll": "Dismiss all",
+    "fixToClear": "Fix this to clear it.",
+    "emptyTitle": "You're all caught up",
+    "emptyBody": "Bank and sync problems will show up here.",
+    "consentExpired": {
+      "title": "Access to {{bank}} has expired",
+      "body": "Balances and transactions from this bank stop updating until you reconnect."
+    },
+    "consentExpiring": {
+      "title_one": "{{bank}} access expires in {{count}} day",
+      "title_other": "{{bank}} access expires in {{count}} days",
+      "body": "Reconnect before then to keep balances updating."
+    },
+    "syncStale": {
+      "title": "{{account}} hasn't synced since {{relative}}",
+      "body": "Its balance and transactions may be out of date."
+    },
+    "syncNever": {
+      "title": "{{account}} has never synced"
+    },
+    "setup": {
+      "title": "Finish setting up: {{step}}",
+      "body": "You skipped this during setup. Pick it up whenever you like."
+    },
+    "noAccounts": {
+      "title": "Connect a bank or add an account",
+      "body": "Balances and spending appear once there is an account."
+    },
+    "critical": "Needs fixing"
   }
 }

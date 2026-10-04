@@ -1,18 +1,24 @@
-import { useId } from "react";
+import { useId, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { AppLink } from "@/app/AppLink";
 import type { Category } from "@/features/categories/useCategories";
 import type { Summary } from "@/features/expenses/api";
-import { monthBars } from "@/features/expenses/overview/chartData";
+import { monthName } from "@/features/expenses/month";
 import { useLocale } from "@/features/household/useLocale";
-import { formatMoney } from "@/shared/format";
+import { displayLocale, formatMoney } from "@/shared/format";
 import { CARD, CARD_PADDING, SectionHeader } from "@/shared/ui/Card";
+import { Sensitive } from "@/shared/ui/Sensitive";
+import { categoryShares } from "./categoryShares";
 
-const SHOWN = 5;
+// Unsorted money is real spending without a category yet: the neutral slate, hatched, as in
+// Expenses → Overview, so it never reads as one more category.
+const HATCH =
+  "repeating-linear-gradient(45deg, rgb(var(--chart-other)) 0 2px, transparent 2px 6px)";
 
 /**
- * Where most of this month's money went, as a short ranked list. The full breakdown lives in
- * Expenses → Overview; this only answers "what are the big ones" and links there.
+ * Where most of this month's money went, as a short ranked list: each category's amount and
+ * its share of the month's spending, with a bar of that share. Money still to sort closes the
+ * list on the same scale. The full breakdown lives in Expenses → Overview.
  */
 export function TopCategories({
   month,
@@ -23,21 +29,26 @@ export function TopCategories({
   summary: Summary;
   categories: Category[];
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const locale = useLocale();
+  const vocab = displayLocale(i18n.language, locale);
   const headingId = useId();
-  const bars = monthBars(summary, categories).bars.slice(0, SHOWN);
-  // Rescaled to the biggest shown, so the first bar always fills its track.
-  const top = bars[0]?.ratio || 1;
+  const { rows, toSort, more } = categoryShares(summary, categories);
+  const money = (v: string) => formatMoney(v, summary.currency, locale);
+  const percent = new Intl.NumberFormat(locale, {
+    style: "percent",
+    maximumFractionDigits: 0,
+  });
 
   return (
     <section
       aria-labelledby={headingId}
-      className={`${CARD} ${CARD_PADDING} flex flex-col gap-4`}
+      className={`${CARD} ${CARD_PADDING} flex h-full flex-col gap-4`}
     >
       <SectionHeader
         titleId={headingId}
         title={t("home.categories.title")}
+        description={monthName(month, vocab)}
         actions={
           <AppLink
             to="/expenses/overview"
@@ -48,38 +59,101 @@ export function TopCategories({
           </AppLink>
         }
       />
-      {bars.length === 0 ? (
-        <p className="py-6 text-center text-sm text-text-muted">
+      {rows.length === 0 && !toSort ? (
+        <p className="grid flex-1 place-items-center py-6 text-center text-sm text-text-muted">
           {t("home.categories.empty")}
         </p>
       ) : (
-        <ol className="flex flex-col gap-3">
-          {bars.map((b) => (
-            <li key={b.categoryId} className="flex flex-col gap-1.5 text-sm">
-              <div className="flex items-baseline justify-between gap-3">
-                <span className="truncate">
-                  <span aria-hidden="true" className="emoji mr-1">
-                    {b.emoji}
-                  </span>
-                  {b.label}
-                </span>
-                <span className="font-medium tabular-nums">
-                  {formatMoney(b.amount, summary.currency, locale)}
-                </span>
-              </div>
-              <div
-                aria-hidden="true"
-                className="h-1.5 overflow-hidden rounded-full bg-surface-subtle"
+        <>
+          <ol className="flex flex-col gap-3">
+            {rows.map((r) => (
+              <Row
+                key={r.categoryId}
+                label={
+                  <>
+                    <span aria-hidden="true" className="emoji mr-1">
+                      {r.emoji}
+                    </span>
+                    {r.label}
+                  </>
+                }
+                amount={money(r.amount)}
+                share={t("home.categories.share", {
+                  share: percent.format(r.share),
+                })}
+                width={r.width}
+                fill="bg-chart-1"
+              />
+            ))}
+            {toSort && (
+              <Row
+                label={t("home.categories.toSort")}
+                amount={money(toSort.amount)}
+                width={toSort.width}
+                hatch
+              />
+            )}
+          </ol>
+          {more > 0 && (
+            <div className="mt-auto">
+              <AppLink
+                to="/expenses/overview"
+                search={{ month }}
+                className="link-action"
               >
-                <div
-                  className="h-full rounded-full bg-chart-1"
-                  style={{ width: `${(b.ratio / top) * 100}%` }}
-                />
-              </div>
-            </li>
-          ))}
-        </ol>
+                {t("home.categories.more", { count: more })}
+              </AppLink>
+            </div>
+          )}
+        </>
       )}
     </section>
+  );
+}
+
+function Row({
+  label,
+  amount,
+  share,
+  width,
+  fill,
+  hatch = false,
+}: {
+  label: ReactNode;
+  amount: string;
+  share?: string;
+  width: number;
+  fill?: string;
+  hatch?: boolean;
+}) {
+  return (
+    <li className="flex flex-col gap-1.5 text-sm">
+      <div className="flex items-baseline justify-between gap-3">
+        <span className="min-w-0 truncate">{label}</span>
+        <span className="flex shrink-0 items-baseline gap-1.5 whitespace-nowrap">
+          <span className="font-medium tabular-nums">
+            <Sensitive>{amount}</Sensitive>
+          </span>
+          {/* Percentages stay visible when amounts are hidden: they reveal no sum. */}
+          {share && (
+            <span className="text-xs tabular-nums text-text-muted">
+              {share}
+            </span>
+          )}
+        </span>
+      </div>
+      <div
+        aria-hidden="true"
+        className="h-1.5 overflow-hidden rounded-full bg-surface-subtle"
+      >
+        <div
+          className={`h-full rounded-full ${fill ?? ""}`}
+          style={{
+            width: `${width * 100}%`,
+            ...(hatch ? { backgroundImage: HATCH } : {}),
+          }}
+        />
+      </div>
+    </li>
   );
 }

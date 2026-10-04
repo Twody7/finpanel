@@ -83,3 +83,40 @@ test("nothing waiting, no not-yet-sorted line", async () => {
   expect(await screen.findByText("10,00 €")).toBeInTheDocument();
   expect(screen.queryByText(/not yet sorted/)).not.toBeInTheDocument();
 });
+
+test("net reads green above zero and red below, alongside its sign", async () => {
+  const { unmount } = show({ net: "120.0000", booked: 3, sorted: 3 });
+  expect(await screen.findByText("+120,00 €")).toHaveClass("text-success");
+  unmount();
+  show({ net: "-35.5000", booked: 3, sorted: 3 });
+  expect(await screen.findByText("\u221235,50 €")).toHaveClass("text-danger");
+});
+
+describe("with Hide amounts on", () => {
+  beforeEach(() => localStorage.setItem("finpanel.hideAmounts", "true"));
+  afterEach(() => localStorage.removeItem("finpanel.hideAmounts"));
+
+  test("every total blurs and is announced as hidden; counts stay readable", async () => {
+    show({
+      spent: "1842.3000",
+      booked: 58,
+      sorted: 46,
+      unsorted: 12,
+      unsorted_out_total: "2648.1800",
+    });
+    const spent = await screen.findByText("1842,30 €");
+    expect(spent).toHaveAttribute("aria-hidden", "true");
+    expect(spent).toHaveClass("blur-[0.4em]");
+    expect(spent.nextElementSibling).toHaveClass("sr-only");
+    expect(spent.nextElementSibling).toHaveTextContent("hidden");
+    // The amount inside a sentence blurs too, the words around it do not.
+    expect(screen.getByText("2648,18 €")).toHaveAttribute(
+      "aria-hidden",
+      "true",
+    );
+    expect(screen.getByText(/not yet sorted/)).toBeInTheDocument();
+    expect(
+      screen.getByRole("progressbar", { name: "46 of 58 sorted" }),
+    ).toBeInTheDocument();
+  });
+});

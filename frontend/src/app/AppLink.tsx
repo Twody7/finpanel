@@ -10,6 +10,7 @@ export function AppLink({
   to,
   search,
   children,
+  onClick: onClickProp,
   ...rest
 }: Omit<AnchorHTMLAttributes<HTMLAnchorElement>, "href"> & {
   to: string;
@@ -19,13 +20,16 @@ export function AppLink({
   const navigate = useNavigateFn();
   const query = search ? `?${new URLSearchParams(search).toString()}` : "";
   const onClick = (e: MouseEvent<HTMLAnchorElement>) => {
+    // The caller's handler runs too (closing a drawer, say) - before, a passed onClick
+    // replaced this one and the link reloaded the page instead of navigating in place.
+    onClickProp?.(e);
     if (e.defaultPrevented || e.button !== 0) return;
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     e.preventDefault();
     navigate(search ? { to, search: () => search } : { to });
   };
   return (
-    <a href={`${to}${query}`} onClick={onClick} {...rest}>
+    <a href={`${to}${query}`} {...rest} onClick={onClick}>
       {children}
     </a>
   );

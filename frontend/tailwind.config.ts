@@ -127,11 +127,17 @@ export default {
           from: { transform: "translateX(-100%)" },
           to: { transform: "none" },
         },
+        "drawer-in-right": {
+          from: { transform: "translateX(100%)" },
+          to: { transform: "none" },
+        },
       },
       animation: {
         "dialog-in": "dialog-in 180ms cubic-bezier(0.2, 0.8, 0.2, 1)",
         "toast-in": "toast-in 180ms cubic-bezier(0.2, 0.8, 0.2, 1)",
         "drawer-in": "drawer-in 180ms cubic-bezier(0.2, 0.8, 0.2, 1)",
+        "drawer-in-right":
+          "drawer-in-right 260ms cubic-bezier(0.2, 0, 0, 1)",
       },
       spacing: { sidebar: "240px", rail: "64px" },
     },

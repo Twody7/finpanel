@@ -6,6 +6,7 @@ import { negate, sign } from "@/shared/decimal";
 import { displayLocale, formatMoney } from "@/shared/format";
 import { Badge } from "@/shared/ui/Badge";
 import { CARD, SectionHeader } from "@/shared/ui/Card";
+import { Sensitive } from "@/shared/ui/Sensitive";
 import { TD, TH, TR } from "@/shared/ui/Table";
 import type { Year } from "../api";
 import type { YearSeries } from "./chartData";
@@ -34,7 +35,11 @@ export function YearTable({
   const locale = useLocale();
   const vocab = displayLocale(i18n.language, locale);
   const headingId = useId();
-  const money = (a: string) => formatMoney(a, year.currency, locale);
+  // Every cell is a total (a category's month, a month's spending or income), so all of them
+  // blur under "Hide amounts"; the dashes for empty months stay, they give nothing away.
+  const money = (a: string) => (
+    <Sensitive>{formatMoney(a, year.currency, locale)}</Sensitive>
+  );
 
   // Spend per category and month, positive when money left the household.
   const spend = new Map<string, Map<string, string>>();

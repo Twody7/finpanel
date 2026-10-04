@@ -7,6 +7,7 @@ import { Button } from "@/shared/ui/Button";
 import { Input } from "@/shared/ui/Input";
 import { Select } from "@/shared/ui/Select";
 import { formatMoney } from "@/shared/format";
+import { useHideAmounts } from "@/shared/privacy";
 import { useLocale } from "@/features/household/useLocale";
 import { useAccountMutations, type Account } from "./useAccounts";
 
@@ -37,6 +38,7 @@ export function ManageAccountDialog({
 }: Props) {
   const { t } = useTranslation();
   const locale = useLocale();
+  const [amountsHidden] = useHideAmounts();
   const { update, setBalance, archive, syncNow } = useAccountMutations();
 
   const [historyDays, setHistoryDays] = useState(String(account.history_days));
@@ -155,12 +157,16 @@ export function ManageAccountDialog({
                 label={t("accounts.manage.balance")}
                 inputMode="decimal"
                 // The value being replaced stays in view, as the field's hint, while it's edited.
+                // The hint is plain text, so it cannot blur: under "Hide amounts" it says
+                // "hidden" in place of the balance.
                 hint={t("accounts.manage.previousBalance", {
-                  amount: formatMoney(
-                    account.balance.amount,
-                    account.balance.currency,
-                    locale,
-                  ),
+                  amount: amountsHidden
+                    ? t("common.amountHidden")
+                    : formatMoney(
+                        account.balance.amount,
+                        account.balance.currency,
+                        locale,
+                      ),
                 })}
                 value={balanceInput}
                 onChange={(e) => setBalanceInput(e.target.value)}

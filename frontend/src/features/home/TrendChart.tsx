@@ -1,0 +1,268 @@
+import { useId } from "react";
+import { useTranslation } from "react-i18next";
+import { AppLink } from "@/app/AppLink";
+import { monthLabel } from "@/features/expenses/month";
+import { monthName } from "@/features/expenses/overview/labels";
+import { useLocale } from "@/features/household/useLocale";
+import { displayLocale, formatMoney } from "@/shared/format";
+import { netTone } from "@/shared/tone";
+import { CARD, CARD_PADDING, SectionHeader } from "@/shared/ui/Card";
+import { Sensitive } from "@/shared/ui/Sensitive";
+import {
+  VIEW_H,
+  VIEW_W,
+  trendChart,
+  type TrendColumn,
+  type TrendMonth,
+} from "./trend";
+
+const INCOME = "rgb(var(--success))";
+
+/**
+ * Twelve months of spending as columns with income as a line over them, on one shared scale,
+ * so a month that spent more than came in shows as a column above the line. The running month
+ * is drawn lighter and its line segment dashed: both are still moving. Mouse users get a
+ * tooltip with the month's figures; everyone gets the same numbers in a table that screen
+ * readers read instead of the drawing.
+ */
+export function TrendChart({
+  months,
+  currency,
+  current,
+}: {
+  months: TrendMonth[];
+  currency: string;
+  current: string;
+}) {
+  const { t, i18n } = useTranslation();
+  const locale = useLocale();
+  const vocab = displayLocale(i18n.language, locale);
+  const headingId = useId();
+  const chart = trendChart(months, current);
+  const money = (v: string, signDisplay?: "exceptZero") =>
+    formatMoney(v, currency, locale, { signDisplay });
+  const axis = (v: string) =>
+    new Intl.NumberFormat(locale, {
+      style: "currency",
+      currency,
+      currencyDisplay: "narrowSymbol",
+      maximumFractionDigits: 0,
+    }).format(v as never);
+  const title = (c: TrendColumn) =>
+    c.running
+      ? t("home.trend.monthSoFar", { month: monthLabel(c.month, vocab) })
+      : monthLabel(c.month, vocab);
+  const n = chart.columns.length;
+
+  return (
+    <section
+      aria-labelledby={headingId}
+      className={`${CARD} ${CARD_PADDING} flex h-full flex-col gap-4`}
+    >
+      <SectionHeader
+        titleId={headingId}
+        title={t("home.trend.title")}
+        actions={
+          <AppLink
+            to="/expenses/overview"
+            search={{ month: current }}
+            className="link-action"
+          >
+            {t("home.trend.overview")}
+          </AppLink>
+        }
+      />
+      {chart.empty ? (
+        // Nothing booked anywhere yet: a chart of zeros says less than a sentence.
+        <p className="grid flex-1 place-items-center py-10 text-center text-sm text-text-muted">
+          {t("home.trend.empty")}
+        </p>
+      ) : (
+        <>
+          <div
+            aria-hidden="true"
+            className="flex justify-end gap-4 text-xs text-text-muted"
+          >
+            <span className="flex items-center gap-1.5">
+              <span className="h-2.5 w-2.5 rounded-sm bg-chart-1" />
+              {t("home.trend.spent")}
+            </span>
+            <span className="flex items-center gap-1.5">
+              <span className="relative h-0.5 w-4 rounded-full bg-success">
+                <span className="absolute left-1/2 top-1/2 h-1.5 w-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-success ring-2 ring-surface" />
+              </span>
+              {t("home.trend.income")}
+            </span>
+          </div>
+          <div aria-hidden="true" className="flex gap-3">
+            {/* The y axis: three labels on the gridlines they name. */}
+            <div className="relative h-56 w-14 shrink-0 text-right text-xs tabular-nums text-text-muted">
+              <span className="absolute right-0 top-0 -translate-y-1/2">
+                <Sensitive>{axis(chart.top)}</Sensitive>
+              </span>
+              <span className="absolute right-0 top-1/2 -translate-y-1/2">
+                <Sensitive>{axis(chart.half)}</Sensitive>
+              </span>
+              <span className="absolute bottom-0 right-0 translate-y-1/2">
+                {axis("0")}
+              </span>
+            </div>
+            <div className="flex min-w-0 flex-1 flex-col gap-2">
+              <div className="relative h-56">
+                <div className="absolute inset-x-0 top-0 border-t border-dashed border-border" />
+                <div className="absolute inset-x-0 top-1/2 border-t border-dashed border-border" />
+                <div className="absolute inset-x-0 bottom-0 border-t border-border-strong" />
+                {/* Equal slots with the spacing inside them (padding, not a flex gap), so
+                    each column's centre is exactly where the line puts its vertex. */}
+                <div className="absolute inset-0 flex items-end">
+                  {chart.columns.map((c, i) => (
+                    <div
+                      key={c.month}
+                      className="group relative flex h-full flex-1 items-end justify-center px-0.5 sm:px-1"
+                    >
+                      {c.bar !== null && (
+                        <div
+                          className={`w-full max-w-9 rounded-t-sm transition-colors ${
+                            c.running
+                              ? "bg-chart-1/35 ring-1 ring-inset ring-chart-1/60"
+                              : "bg-chart-1 group-hover:bg-primary-hover"
+                          }`}
+                          style={{ height: `${c.bar * 100}%` }}
+                        />
+                      )}
+                      <div
+                        className={`pointer-events-none absolute bottom-full z-20 mb-1 hidden whitespace-nowrap rounded-md border border-border bg-surface px-2.5 py-1.5 text-xs shadow-md group-hover:block ${
+                          // Kept inside the plot at both ends.
+                          i < 2
+                            ? "left-0"
+                            : i > n - 3
+                              ? "right-0"
+                              : "left-1/2 -translate-x-1/2"
+                        }`}
+                      >
+                        <div className="font-medium text-text">{title(c)}</div>
+                        {c.source === "empty" ? (
+                          <div className="text-text-muted">
+                            {t("home.trend.noData")}
+                          </div>
+                        ) : (
+                          <dl className="mt-1 grid grid-cols-[auto_auto] gap-x-4 gap-y-0.5 tabular-nums">
+                            <dt className="text-text-muted">
+                              {t("home.trend.spent")}
+                            </dt>
+                            <dd className="text-right text-text">
+                              <Sensitive>{money(c.spent)}</Sensitive>
+                            </dd>
+                            <dt className="text-text-muted">
+                              {t("home.trend.income")}
+                            </dt>
+                            <dd className="text-right text-text">
+                              <Sensitive>{money(c.income)}</Sensitive>
+                            </dd>
+                            <dt className="text-text-muted">
+                              {t("home.trend.net")}
+                            </dt>
+                            <dd
+                              className={`text-right font-medium ${netTone(c.net) || "text-text"}`}
+                            >
+                              <Sensitive>
+                                {money(c.net, "exceptZero")}
+                              </Sensitive>
+                            </dd>
+                          </dl>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+                {/* The income line, stretched over the plot; the stroke keeps its width. */}
+                <svg
+                  viewBox={`0 0 ${VIEW_W} ${VIEW_H}`}
+                  preserveAspectRatio="none"
+                  className="pointer-events-none absolute inset-0 h-full w-full overflow-visible"
+                >
+                  {chart.segments.map((s) => (
+                    <line
+                      key={s.to}
+                      x1={s.x1}
+                      y1={s.y1}
+                      x2={s.x2}
+                      y2={s.y2}
+                      stroke={INCOME}
+                      strokeWidth={2}
+                      strokeLinecap="round"
+                      strokeDasharray={s.dashed ? "4 3" : undefined}
+                      vectorEffect="non-scaling-stroke"
+                    />
+                  ))}
+                </svg>
+                {/* Markers in HTML, so they stay round however the SVG is stretched. The
+                    running month's is hollow: its income is not all in yet. */}
+                {chart.columns.map(
+                  (c) =>
+                    c.line !== null && (
+                      <span
+                        key={c.month}
+                        className={`pointer-events-none absolute h-1.5 w-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full ${
+                          c.running
+                            ? "bg-surface ring-[1.5px] ring-success"
+                            : "bg-success ring-2 ring-surface"
+                        }`}
+                        style={{
+                          left: `${c.x * 100}%`,
+                          top: `${(1 - c.line) * 100}%`,
+                        }}
+                      />
+                    ),
+                )}
+              </div>
+              <div className="flex text-center text-xs text-text-muted">
+                {chart.columns.map((c) => (
+                  <span
+                    key={c.month}
+                    className={`flex-1 truncate px-0.5 ${c.running ? "font-medium text-text" : ""}`}
+                  >
+                    {monthName(c.month, vocab, "short")}
+                  </span>
+                ))}
+              </div>
+            </div>
+          </div>
+          <table className="sr-only">
+            <caption>{t("home.trend.title")}</caption>
+            <thead>
+              <tr>
+                <th scope="col">{t("home.trend.month")}</th>
+                <th scope="col">{t("home.trend.spent")}</th>
+                <th scope="col">{t("home.trend.income")}</th>
+                <th scope="col">{t("home.trend.net")}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {chart.columns.map((c) => (
+                <tr key={c.month}>
+                  <th scope="row">{title(c)}</th>
+                  {c.source === "empty" ? (
+                    <td colSpan={3}>{t("home.trend.noData")}</td>
+                  ) : (
+                    <>
+                      <td>
+                        <Sensitive>{money(c.spent)}</Sensitive>
+                      </td>
+                      <td>
+                        <Sensitive>{money(c.income)}</Sensitive>
+                      </td>
+                      <td>
+                        <Sensitive>{money(c.net, "exceptZero")}</Sensitive>
+                      </td>
+                    </>
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
+      )}
+    </section>
+  );
+}

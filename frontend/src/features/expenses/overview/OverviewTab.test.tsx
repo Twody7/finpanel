@@ -153,3 +153,89 @@ describe("overview cases", () => {
     expect(bar?.style.backgroundColor).toBe("rgb(var(--chart-1))");
   });
 });
+
+test("net figures in the comparison take the net colour; differences stay plain", async () => {
+  server.use(
+    http.get("/api/v1/expenses/summary", () =>
+      HttpResponse.json(
+        summary({
+          spent: "412.5000",
+          net: "-412.5000",
+          booked: 4,
+          categories: [{ category_id: "c-food", total: "-412.5000" }],
+        }),
+      ),
+    ),
+    http.get("/api/v1/expenses/year", () => HttpResponse.json(year())),
+  );
+  renderExpenses("/expenses/overview?month=2026-09");
+  const net = await screen.findByRole("rowheader", { name: "Net" });
+  const cells = within(net.closest("tr")!).getAllByRole("cell");
+  expect(cells[0]).toHaveClass("text-danger");
+  expect(cells[1]).toHaveClass("text-danger");
+  expect(cells[2]).not.toHaveClass("text-danger");
+});
+
+describe("with Hide amounts on", () => {
+  beforeEach(() => localStorage.setItem("finpanel.hideAmounts", "true"));
+  afterEach(() => localStorage.removeItem("finpanel.hideAmounts"));
+
+  test("totals blur, axis labels blur and the hover text says hidden; bars stay", async () => {
+    const base = year();
+    server.use(
+      http.get("/api/v1/expenses/summary", () =>
+        HttpResponse.json(
+          summary({
+            booked: 4,
+            categories: [{ category_id: "c-food", total: "-412.5000" }],
+          }),
+        ),
+      ),
+      http.get("/api/v1/expenses/year", () =>
+        HttpResponse.json({
+          ...base,
+          months: base.months.map((m, i) =>
+            i === 1
+              ? {
+                  ...m,
+                  source: "live" as const,
+                  spent: "100.0000",
+                  income: "2950.0000",
+                  categories: [{ category_id: "c-food", total: "-100.0000" }],
+                }
+              : m,
+          ),
+        }),
+      ),
+    );
+    renderExpenses("/expenses/overview?month=2026-09");
+    const month = await screen.findByRole("region", { name: "September" });
+    expect(within(month).getByText("€412.50")).toHaveAttribute(
+      "aria-hidden",
+      "true",
+    );
+    // The bar itself still shows the proportion.
+    expect(
+      within(month)
+        .getByText("Food")
+        .closest("div")!
+        .querySelector("[style*='background-color']"),
+    ).not.toBeNull();
+
+    const card = screen
+      .getByRole("heading", { name: "Spending in 2026" })
+      .closest("section")!;
+    expect(within(card).getByText("€3,000.00")).toHaveAttribute("filter");
+    const tips = [...card.querySelectorAll("rect > title")].map(
+      (t) => t.textContent,
+    );
+    expect(tips).toContain("February: hidden\nIncome: hidden");
+    expect(tips.join(" ")).not.toMatch(/€/);
+
+    const table = screen.getByRole("table", { name: "2026 by category" });
+    expect(within(table).getAllByText("€100.00")[0]).toHaveAttribute(
+      "aria-hidden",
+      "true",
+    );
+  });
+});

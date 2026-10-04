@@ -4,6 +4,7 @@ import type { Category } from "@/features/categories/useCategories";
 import { useLocale } from "@/features/household/useLocale";
 import { ratio, sign } from "@/shared/decimal";
 import { displayLocale, formatMoney } from "@/shared/format";
+import { useHideAmounts } from "@/shared/privacy";
 import type { Year } from "../api";
 import { CARD, CARD_PADDING, SectionHeader } from "@/shared/ui/Card";
 import { currentMonth } from "../month";
@@ -53,6 +54,10 @@ type Props = { year: Year; categories: Category[]; series: YearSeries };
  * legend names them; the colours follow the kit's categorical order and everything else is
  * Slate. Hovering a month gives its figures; the table below is the same data in full, and
  * the accessible alternative to the drawing.
+ *
+ * Under "Hide amounts" the columns keep their shapes but the axis labels blur (an SVG filter:
+ * HTML's blur wrapper cannot live inside an <svg>), and the native hover text, which cannot be
+ * blurred, says "hidden" in place of each figure.
  */
 export function YearColumns({ year, categories, series }: Props) {
   const { t, i18n } = useTranslation();
@@ -62,6 +67,8 @@ export function YearColumns({ year, categories, series }: Props) {
   const headingId = useId();
   const hatchId = useId();
   const uncatId = useId();
+  const blurId = useId();
+  const [hidden] = useHideAmounts();
   const [ref, W] = useWidth();
   const SLOT = W / 12;
   const { keys, months, max, half, colour, hasUncategorised } = series;
@@ -71,13 +78,15 @@ export function YearColumns({ year, categories, series }: Props) {
   const now = currentMonth();
   const hasImported = months.some((m) => m.source === "imported");
   const money = (a: string) => formatMoney(a, year.currency, locale);
+  const tipMoney = (a: string) =>
+    hidden ? t("common.amountHidden") : money(a);
   const yOf = (a: string) => BASE - ratio(a, max) * PLOT;
   // The hover text for a month: what it spent and, when there was any, what came in.
   const tip = (m: (typeof months)[number]) =>
     [
-      `${monthName(m.month, vocab)}: ${money(m.spent)}`,
+      `${monthName(m.month, vocab)}: ${tipMoney(m.spent)}`,
       ...(sign(m.income) > 0
-        ? [`${t("expenses.overview.income")}: ${money(m.income)}`]
+        ? [`${t("expenses.overview.income")}: ${tipMoney(m.income)}`]
         : []),
     ].join("\n");
   const grid = [
@@ -108,6 +117,11 @@ export function YearColumns({ year, categories, series }: Props) {
             {t("expenses.overview.year", { year: year.year })}
           </title>
           <defs>
+            {/* The same strength as Sensitive's blur (0.4em of 12px), with room around the
+                text so the blur fades out rather than ending at the label's box. */}
+            <filter id={blurId} x="-25%" y="-100%" width="150%" height="300%">
+              <feGaussianBlur stdDeviation="4.8" />
+            </filter>
             <pattern
               id={hatchId}
               width="6"
@@ -176,7 +190,8 @@ export function YearColumns({ year, categories, series }: Props) {
                 y={g.y - 6}
                 fontSize="12"
                 fill="rgb(var(--text-muted))"
-                className="tabular-nums"
+                filter={hidden ? `url(#${blurId})` : undefined}
+                className={`tabular-nums ${hidden ? "select-none" : ""}`}
               >
                 {money(g.amount)}
               </text>

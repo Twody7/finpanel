@@ -1,0 +1,60 @@
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { TestProviders } from "@/test/providers";
+import { NotificationsPanel } from "./NotificationsPanel";
+import type { Notification } from "./useNotifications";
+
+const critical: Notification = {
+  key: "consent:c1:expired",
+  tone: "critical",
+  title: "Access to Revolut has expired",
+  body: "Balances stop updating.",
+  to: "/admin/accounts",
+  dismissable: false,
+};
+const warning: Notification = {
+  key: "consent:c2:14d",
+  tone: "warning",
+  title: "Bank X access expires in 9 days",
+  body: "Reconnect before then.",
+  to: "/admin/accounts",
+  dismissable: true,
+};
+
+function show(list: Notification[], onDismiss = vi.fn()) {
+  render(
+    <TestProviders>
+      <NotificationsPanel
+        open
+        onClose={() => {}}
+        notifications={list}
+        onDismiss={onDismiss}
+        onDismissAll={() => {}}
+      />
+    </TestProviders>,
+  );
+  return screen.getByRole("dialog", { name: /notifications/i });
+}
+
+test("an empty drawer says everything is caught up and offers no Dismiss all", () => {
+  const drawer = show([]);
+  expect(within(drawer).getByText(/all caught up/i)).toBeInTheDocument();
+  expect(
+    within(drawer).queryByRole("button", { name: /dismiss all/i }),
+  ).toBeNull();
+});
+
+test("critical cards say they clear when fixed and have no dismiss button", async () => {
+  const onDismiss = vi.fn();
+  const drawer = show([critical, warning], onDismiss);
+  expect(within(drawer).getByText(/fix this to clear it/i)).toBeInTheDocument();
+  expect(
+    within(drawer).queryByRole("button", {
+      name: /dismiss: access to revolut/i,
+    }),
+  ).toBeNull();
+  await userEvent
+    .setup()
+    .click(within(drawer).getByRole("button", { name: /dismiss: bank x/i }));
+  expect(onDismiss).toHaveBeenCalledWith("consent:c2:14d");
+});

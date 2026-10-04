@@ -1012,3 +1012,19 @@ test("after an undo the list is marked stale without refetching under the person
   await user.click(await screen.findByRole("button", { name: "Next month" }));
   await waitFor(() => expect(gets).toBe(3));
 });
+
+describe("with Hide amounts on", () => {
+  beforeEach(() => localStorage.setItem("finpanel.hideAmounts", "true"));
+  afterEach(() => localStorage.removeItem("finpanel.hideAmounts"));
+
+  test("a transaction's own amount stays readable: triage needs it", async () => {
+    renderExpenses("/expenses?month=2026-09&view=all");
+    const grid = await screen.findByRole("grid", { name: "Transactions" });
+    const row = within(grid)
+      .getByRole("combobox", { name: /Category for Corner Grocer/ })
+      .closest("tr") as HTMLElement;
+    const amount = within(row).getByText("\u2212€42.10");
+    expect(amount.closest('[aria-hidden="true"]')).toBeNull();
+    expect(within(row).queryByText("hidden")).not.toBeInTheDocument();
+  });
+});

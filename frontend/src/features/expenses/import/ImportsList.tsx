@@ -9,6 +9,7 @@ import { useToast } from "@/shared/ui/Toast";
 import { Button } from "@/shared/ui/Button";
 import { ConfirmDialog } from "@/shared/ui/ConfirmDialog";
 import { EmptyState } from "@/shared/ui/EmptyState";
+import { Sensitive } from "@/shared/ui/Sensitive";
 import { Table } from "@/shared/ui/Table";
 import { useImports, type ImportOut } from "../api";
 import { useImportMutations } from "./useImportMutations";
@@ -79,7 +80,10 @@ export function ImportsList() {
                 align: "right",
                 render: (r) => (
                   <span className="whitespace-nowrap font-medium tabular-nums">
-                    {formatMoney(r.net, currency, locale)}
+                    {/* An import's whole net: a total, so "Hide amounts" blurs it. */}
+                    <Sensitive>
+                      {formatMoney(r.net, currency, locale)}
+                    </Sensitive>
                   </span>
                 ),
               },

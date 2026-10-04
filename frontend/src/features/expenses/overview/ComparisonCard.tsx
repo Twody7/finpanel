@@ -3,7 +3,9 @@ import { useTranslation } from "react-i18next";
 import { useLocale } from "@/features/household/useLocale";
 import { add, negate } from "@/shared/decimal";
 import { displayLocale, formatMoney } from "@/shared/format";
+import { netTone } from "@/shared/tone";
 import { CARD, CARD_PADDING, SectionHeader } from "@/shared/ui/Card";
+import { Sensitive } from "@/shared/ui/Sensitive";
 import { TD, TH, TR } from "@/shared/ui/Table";
 import { useSummary } from "../api";
 import { addMonths, monthLabel } from "../month";
@@ -11,7 +13,8 @@ import { addMonths, monthLabel } from "../month";
 /**
  * This month against the same month a year earlier. The difference is always signed, so a
  * rise or a fall reads without colour; it stays in the body colour because "more" is bad
- * for spending and good for income, and one colour cannot mean both.
+ * for spending and good for income, and one colour cannot mean both. Net itself is a result,
+ * not a change, so its two figures take the net colour. Every figure blurs under "Hide amounts".
  */
 export function ComparisonCard({ month }: { month: string }) {
   const { t, i18n } = useTranslation();
@@ -82,10 +85,24 @@ export function ComparisonCard({ month }: { month: string }) {
                     >
                       {t(`expenses.overview.${r.key}`)}
                     </th>
-                    <td className={`${TD} ${amount}`}>{money(r.now)}</td>
-                    <td className={`${TD} ${amount}`}>{money(r.before)}</td>
+                    <td
+                      className={`${TD} ${amount} ${total ? netTone(r.now) : ""}`}
+                    >
+                      <Sensitive>
+                        {money(r.now, total ? "exceptZero" : undefined)}
+                      </Sensitive>
+                    </td>
+                    <td
+                      className={`${TD} ${amount} ${total ? netTone(r.before) : ""}`}
+                    >
+                      <Sensitive>
+                        {money(r.before, total ? "exceptZero" : undefined)}
+                      </Sensitive>
+                    </td>
                     <td className={`${TD} ${amount}`}>
-                      {money(add(r.now, negate(r.before)), "exceptZero")}
+                      <Sensitive>
+                        {money(add(r.now, negate(r.before)), "exceptZero")}
+                      </Sensitive>
                     </td>
                   </tr>
                 );

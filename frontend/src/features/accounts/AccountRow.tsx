@@ -5,7 +5,9 @@ import { Badge } from "@/shared/ui/Badge";
 import { Switch } from "@/shared/ui/Switch";
 import { Button, Spinner } from "@/shared/ui/Button";
 import { IconButton } from "@/shared/ui/IconButton";
+import { sign } from "@/shared/decimal";
 import { formatDate, formatMoney, formatRelative } from "@/shared/format";
+import { Sensitive } from "@/shared/ui/Sensitive";
 import { useLocale } from "@/features/household/useLocale";
 import { balanceDisplayedAt, syncTone } from "./status";
 import { useAccounts, type Account } from "./useAccounts";
@@ -211,8 +213,16 @@ function BalanceCell({
         {mixed && (
           <span className="text-xs text-text-muted">{a.balance.currency}</span>
         )}
-        <span className="text-sm font-semibold tabular-nums">
-          {formatMoney(a.balance.amount, a.balance.currency, locale)}
+        {/* An overdrawn balance reads red as well as by its minus sign; "Hide amounts"
+            blurs the figure, never the row. */}
+        <span
+          className={`text-sm font-semibold tabular-nums ${
+            sign(a.balance.amount) < 0 ? "text-danger" : ""
+          }`}
+        >
+          <Sensitive>
+            {formatMoney(a.balance.amount, a.balance.currency, locale)}
+          </Sensitive>
         </span>
       </span>
       <span className="text-xs text-text-muted">
