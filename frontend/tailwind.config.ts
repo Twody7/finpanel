@@ -113,8 +113,9 @@ export default {
         exit: "cubic-bezier(0.3, 0, 0.8, 0.15)",
       },
       backgroundImage: { "brand-bars": "var(--brand-bars)" },
-      // content: every page's frame - uncapped, the full width beside the rail.
-      maxWidth: { content: "none" },
+      // content: every page's frame, 2240px - chosen by the product owner on a 2560px
+      // screen: wide enough to use a big display, short of edge-to-edge rows.
+      maxWidth: { content: "140rem" },
       // A 1920px window is still ~1905px wide with a scrollbar, so it qualifies.
       screens: { "3xl": "1800px" },
       keyframes: {
