@@ -8,7 +8,7 @@ from collections.abc import Mapping
 from datetime import date
 from decimal import Decimal
 
-from sqlalchemy import delete, exists, select, tuple_
+from sqlalchemy import delete, exists, func, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finpanel.core.audit import record as audit
@@ -168,6 +168,20 @@ async def commit(
     )
     await session.flush()
     return (await list_imports(session, household_id, only=imp.id))[0]
+
+
+async def first_unimported_month(session: AsyncSession, household_id: uuid.UUID) -> date | None:
+    """The first day after the last month whose totals were imported, or None."""
+    last: date | None = (
+        await session.execute(
+            select(func.max(ImportedMonthTotal.month)).where(
+                ImportedMonthTotal.household_id == household_id
+            )
+        )
+    ).scalar_one()
+    if last is None:
+        return None
+    return date(last.year + 1, 1, 1) if last.month == 12 else date(last.year, last.month + 1, 1)
 
 
 async def _drop_empty_imports(session: AsyncSession, household_id: uuid.UUID) -> None:
