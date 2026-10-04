@@ -84,7 +84,7 @@ export function MonthsStep(p: Props) {
           {t("expenses.import.months")}
         </legend>
         {Array.from({ length: 12 }, (_, i) => i + 1).map((m) => {
-          const live = p.yearData?.months[m - 1]?.sorted_count ?? 0;
+          const live = p.yearData?.months[m - 1]?.transaction_count ?? 0;
           const noteId = `live-${m}`;
           return (
             <label
@@ -124,8 +124,12 @@ export function MonthsStep(p: Props) {
                     )}
                   </span>
                 )}
+                {/* Muted while unticked; a warning once the month is set to be imported. */}
                 {live > 0 && (
-                  <span id={noteId} className="text-xs text-text-muted">
+                  <span
+                    id={noteId}
+                    className={`text-xs ${p.checked(m) ? "text-warning" : "text-text-muted"}`}
+                  >
                     {t("expenses.import.live", { count: live })}
                   </span>
                 )}

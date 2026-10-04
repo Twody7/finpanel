@@ -1,6 +1,9 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { errorMessage } from "@/shared/api/errorMessage";
+import { useLocale } from "@/features/household/useLocale";
+import { displayLocale } from "@/shared/format";
+import { Alert } from "@/shared/ui/Alert";
 import { Button } from "@/shared/ui/Button";
 import { SectionHeader } from "@/shared/ui/Card";
 import { Stepper } from "@/shared/ui/Stepper";
@@ -28,7 +31,8 @@ import {
 const STEPS = ["upload", "grid", "match", "months"] as const;
 
 export function ImportWizard({ onClose }: { onClose: () => void }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const vocab = displayLocale(i18n.language, useLocale());
   const toast = useToast();
   const { preview: runPreview, commit } = useImportMutations();
   const now = new Date();
@@ -56,13 +60,27 @@ export function ImportWizard({ onClose }: { onClose: () => void }) {
     : {};
   const isFuture = (m: number) =>
     year > thisYear || (year === thisYear && m > thisMonth);
-  const live = (m: number) => (yearData?.months[m - 1]?.sorted_count ?? 0) > 0;
+  // Bank transactions stored for a month: importing it deletes them.
+  const stored = (m: number) => yearData?.months[m - 1]?.transaction_count ?? 0;
+  const live = (m: number) => stored(m) > 0;
   const checked = (m: number) =>
     touched[m] ?? (m in totals && !isFuture(m) && !live(m));
   const months = Array.from({ length: 12 }, (_, i) => i + 1).filter(
     (m) => checked(m) && !isFuture(m),
   );
   const duplicates = preview ? duplicateMonths(preview, choices, year) : [];
+  const doomed = months.filter(live);
+  const deleting = doomed.reduce((n, m) => n + stored(m), 0);
+  const monthList = new Intl.ListFormat(vocab, {
+    style: "long",
+    type: "conjunction",
+  }).format(
+    doomed.map((m) =>
+      new Intl.DateTimeFormat(vocab, { month: "long", timeZone: "UTC" }).format(
+        new Date(Date.UTC(2000, m - 1, 1)),
+      ),
+    ),
+  );
   const unresolved = preview
     ? pendingConflicts(preview, choices, conflictChoice)
     : [];
@@ -142,7 +160,7 @@ export function ImportWizard({ onClose }: { onClose: () => void }) {
     if (!preview || !file) return;
     setError(null);
     try {
-      await commit.mutateAsync(
+      const out = await commit.mutateAsync(
         toImportIn(preview, choices, {
           fileName: file.name,
           year,
@@ -152,10 +170,16 @@ export function ImportWizard({ onClose }: { onClose: () => void }) {
       );
       toast.push({
         kind: "success",
-        message: t("expenses.import.done", {
-          count: months.length,
-          file: file.name,
-        }),
+        message: out.deleted
+          ? t("expenses.import.doneDeleted", {
+              count: out.deleted,
+              months: out.months.length,
+              file: file.name,
+            })
+          : t("expenses.import.done", {
+              count: out.months.length,
+              file: file.name,
+            }),
       });
       onClose();
     } catch (e) {
@@ -166,7 +190,7 @@ export function ImportWizard({ onClose }: { onClose: () => void }) {
   return (
     <div className="flex flex-col gap-6">
       <SectionHeader
-        title={t("expenses.import.new")}
+        title={t("expenses.import.title")}
         // The stepper is hidden on a phone; this line carries the progress there instead.
         description={
           <span className="sm:hidden">
@@ -265,6 +289,16 @@ export function ImportWizard({ onClose }: { onClose: () => void }) {
           }
         />
       )}
+      {/* What the Import deletes, said where it is clicked; static, so each tick does not
+          re-announce it. */}
+      {step === 3 && deleting > 0 && (
+        <Alert tone="warning" className="max-w-prose">
+          {t("expenses.import.deleteWarning", {
+            count: deleting,
+            months: monthList,
+          })}
+        </Alert>
+      )}
       {/* Back on the left, the one primary action on the right. */}
       <div className="flex justify-between gap-3 border-t border-border pt-4">
         <Button
@@ -278,11 +312,16 @@ export function ImportWizard({ onClose }: { onClose: () => void }) {
           {step === 0 ? t("common.cancel") : t("expenses.import.back")}
         </Button>
         <Button
+          variant={step === 3 && deleting > 0 ? "danger" : "primary"}
           disabled={nextDisabled}
           loading={commit.isPending}
           onClick={() => void onNext()}
         >
-          {step === 3 ? t("expenses.import.import") : t("expenses.import.next")}
+          {step < 3
+            ? t("expenses.import.next")
+            : deleting > 0
+              ? t("expenses.import.importAndDelete", { count: deleting })
+              : t("expenses.import.import")}
         </Button>
       </div>
     </div>

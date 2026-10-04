@@ -1,6 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
-import { problem, server } from "@/test/server";
+import { server } from "@/test/server";
+import { year } from "../fixtures";
 import { renderExpenses } from "../testing";
 
 const preview = {
@@ -66,20 +67,13 @@ test("upload, check, match, choose months and import", async () => {
     http.post("/api/v1/expenses/import", async ({ request }) => {
       committed = await request.json();
       return HttpResponse.json(
-        {
-          id: "i1",
-          file_name: "2026.csv",
-          year: 2026,
-          created_at: "2026-10-02T10:00:00Z",
-          months: [1, 2],
-          net: "-210.0000",
-        },
+        { year: 2026, months: [1, 2], deleted: 0 },
         { status: 201 },
       );
     }),
   );
   const { user } = renderExpenses("/expenses/import?month=2026-09");
-  await user.click(await screen.findByRole("button", { name: "New import" }));
+  await user.click(await screen.findByRole("button", { name: "Start import" }));
   await user.upload(
     screen.getByLabelText("Spreadsheet (.xlsx or .csv)"),
     new NodeFile(["x"], "2026.csv", { type: "text/csv" }),
@@ -140,7 +134,7 @@ test("an unreadable file stays on the upload step with the server's message", as
   );
   const NodeFile = await installNodeMultipart();
   const { user } = renderExpenses("/expenses/import?month=2026-09");
-  await user.click(await screen.findByRole("button", { name: "New import" }));
+  await user.click(await screen.findByRole("button", { name: "Start import" }));
   await user.upload(
     screen.getByLabelText("Spreadsheet (.xlsx or .csv)"),
     new NodeFile(["x"], "bad.xlsx"),
@@ -151,73 +145,74 @@ test("an unreadable file stays on the upload step with the server's message", as
   expect(screen.getByRole("button", { name: "Next" })).toBeDisabled();
 });
 
-test("undo asks first", async () => {
-  let undone = false;
+test("a month with bank transactions warns, and importing it says what it deletes", async () => {
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 9, 2) });
+  const NodeFile = await installNodeMultipart();
+  const months = year().months.map((m, i) =>
+    i === 1 ? { ...m, source: "live" as const, transaction_count: 42 } : m,
+  );
+  let committed: { months?: number[] } | undefined;
   server.use(
-    http.get("/api/v1/expenses/imports", () =>
-      HttpResponse.json([
-        {
-          id: "i1",
-          file_name: "2026.xlsx",
-          year: 2026,
-          created_at: "2026-10-02T10:00:00Z",
-          months: [1, 2],
-          net: "-210.0000",
-        },
-      ]),
+    http.get("/api/v1/expenses/year", () =>
+      HttpResponse.json(year({ months })),
     ),
-    http.delete("/api/v1/expenses/imports/i1", () => {
-      undone = true;
-      return new HttpResponse(null, { status: 204 });
+    http.post("/api/v1/expenses/import/preview", () =>
+      HttpResponse.json(preview),
+    ),
+    http.post("/api/v1/expenses/import", async ({ request }) => {
+      committed = (await request.json()) as { months: number[] };
+      return HttpResponse.json(
+        { year: 2026, months: [1, 2], deleted: 42 },
+        { status: 201 },
+      );
     }),
   );
   const { user } = renderExpenses("/expenses/import?month=2026-09");
-  await user.click(
-    await screen.findByRole("button", { name: "Undo 2026.xlsx" }),
+  await user.click(await screen.findByRole("button", { name: "Start import" }));
+  await user.upload(
+    screen.getByLabelText("Spreadsheet (.xlsx or .csv)"),
+    new NodeFile(["x"], "2026.csv", { type: "text/csv" }),
   );
-  await user.click(
-    within(await screen.findByRole("dialog")).getByRole("button", {
-      name: "Undo import",
-    }),
+  for (let i = 0; i < 3; i++)
+    await user.click(await screen.findByRole("button", { name: "Next" }));
+  const feb = screen.getByRole("checkbox", { name: /February/ });
+  // A month with transactions starts unticked, and says what importing it would do.
+  expect(feb).not.toBeChecked();
+  expect(feb).toHaveAccessibleDescription(
+    "42 bank transactions — deleted if you import this month",
   );
-  await waitFor(() => expect(undone).toBe(true));
+  expect(screen.getByRole("button", { name: "Import" })).toBeInTheDocument();
+  await user.click(feb);
+  expect(
+    screen.getByText(
+      "Importing deletes 42 bank transactions from February. The imported totals replace them, and bank sync skips these months from now on. This can't be undone.",
+    ),
+  ).toBeInTheDocument();
+  const go = screen.getByRole("button", {
+    name: "Import and delete 42 transactions",
+  });
+  expect(go.className).toContain("bg-danger");
+  await user.click(go);
+  await waitFor(() => expect(committed?.months).toEqual([1, 2]));
+  expect(
+    await screen.findByText(
+      "Imported 2 months from 2026.csv. Deleted 42 bank transactions.",
+    ),
+  ).toBeInTheDocument();
 });
 
-test("a failed undo says so and keeps the import listed", async () => {
-  server.use(
-    http.get("/api/v1/expenses/imports", () =>
-      HttpResponse.json([
-        {
-          id: "i1",
-          file_name: "2026.xlsx",
-          year: 2026,
-          created_at: "2026-10-02T10:00:00Z",
-          months: [1, 2],
-          net: "-210.0000",
-        },
-      ]),
-    ),
-    http.delete("/api/v1/expenses/imports/i1", () =>
-      problem(500, "internal", "Could not undo this import"),
-    ),
-  );
+test("the Import tab is one card: what it does, and a button to start", async () => {
   const { user } = renderExpenses("/expenses/import?month=2026-09");
-  await user.click(
-    await screen.findByRole("button", { name: "Undo 2026.xlsx" }),
-  );
-  await user.click(
-    within(await screen.findByRole("dialog")).getByRole("button", {
-      name: "Undo import",
-    }),
-  );
   expect(
-    await screen.findByText("Could not undo this import"),
+    await screen.findByRole("heading", { name: "Import a spreadsheet" }),
   ).toBeInTheDocument();
-  expect(
-    screen.getByRole("button", { name: "Undo 2026.xlsx" }),
-  ).toBeInTheDocument();
+  expect(screen.queryByText("No imports yet")).not.toBeInTheDocument();
+  const start = screen.getByRole("button", { name: "Start import" });
+  await user.click(start);
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  // Closing the wizard puts focus back where it started.
+  expect(screen.getByRole("button", { name: "Start import" })).toHaveFocus();
 });
-
 test("a month override can be changed and cleared", async () => {
   vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 9, 2) });
   const NodeFile = await installNodeMultipart();
@@ -243,7 +238,7 @@ test("a month override can be changed and cleared", async () => {
     http.post("/api/v1/expenses/import/preview", () => HttpResponse.json(odd)),
   );
   const { user } = renderExpenses("/expenses/import?month=2026-09");
-  await user.click(await screen.findByRole("button", { name: "New import" }));
+  await user.click(await screen.findByRole("button", { name: "Start import" }));
   await user.upload(
     screen.getByLabelText("Spreadsheet (.xlsx or .csv)"),
     new NodeFile(["x"], "2026.csv", { type: "text/csv" }),
@@ -293,7 +288,7 @@ async function reachStep(
     http.post("/api/v1/expenses/import/preview", () => HttpResponse.json(data)),
   );
   const { user } = renderExpenses("/expenses/import?month=2026-09");
-  await user.click(await screen.findByRole("button", { name: "New import" }));
+  await user.click(await screen.findByRole("button", { name: "Start import" }));
   const input = screen.getByLabelText("Spreadsheet (.xlsx or .csv)");
   await user.upload(
     input,

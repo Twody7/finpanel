@@ -8,6 +8,7 @@ which reaches this table only through these functions.
 from __future__ import annotations
 
 import uuid
+from calendar import monthrange
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
@@ -20,6 +21,7 @@ from sqlalchemy import (
     Select,
     and_,
     cast,
+    delete,
     extract,
     false,
     func,
@@ -705,6 +707,66 @@ async def sorted_counts_by_month(
         .group_by(month)
     )
     return {int(m): int(n) for m, n in (await session.execute(stmt)).all()}
+
+
+async def transaction_counts_by_month(
+    session: AsyncSession, household_id: uuid.UUID, year: int
+) -> dict[int, int]:
+    """Every stored transaction, any status, by month of the year."""
+    month = extract("month", T.effective_date).label("m")
+    stmt = (
+        select(month, func.count())
+        .where(*_in_range(household_id, date(year, 1, 1), date(year, 12, 31)))
+        .group_by(month)
+    )
+    return {int(m): int(n) for m, n in (await session.execute(stmt)).all()}
+
+
+async def delete_in_months(
+    session: AsyncSession, household_id: uuid.UUID, months: Sequence[date]
+) -> int:
+    """Delete every transaction dated in `months` (first days); returns how many went.
+
+    The far side of a transfer whose other half goes is released (unsorted), not left
+    claiming a pair with nothing on the other end.
+    """
+    if not months:
+        return 0
+    spans = [
+        and_(
+            T.effective_date >= m,
+            T.effective_date <= date(m.year, m.month, monthrange(m.year, m.month)[1]),
+        )
+        for m in months
+    ]
+    rows = (
+        (
+            await session.execute(
+                select(T).where(T.household_id == household_id, or_(*spans)).with_for_update()
+            )
+        )
+        .scalars()
+        .all()
+    )
+    ids = {r.id for r in rows}
+    if not ids:
+        return 0
+    outside = [
+        r.transfer_peer_id for r in rows if r.transfer_peer_id and r.transfer_peer_id not in ids
+    ]
+    if outside:
+        for peer in (
+            await session.execute(select(T).where(T.id.in_(outside)).with_for_update())
+        ).scalars():
+            if peer.transfer_peer_id in ids:
+                _clear(peer)
+    await session.flush()
+    await session.execute(
+        delete(T).where(T.id.in_(ids)).execution_options(synchronize_session=False)
+    )
+    for r in rows:
+        session.expunge(r)
+    return len(ids)
 
 
 async def rule_usage(

@@ -1,40 +1,40 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Plus } from "lucide-react";
 import { Button } from "@/shared/ui/Button";
 import { Card, SectionHeader } from "@/shared/ui/Card";
-import { ImportsList } from "./ImportsList";
 import { ImportWizard } from "./ImportWizard";
 
+/**
+ * A one-off step, not a list of past imports: the wizard writes a year's month totals and
+ * that is all that stays. The card says what it does, then becomes the wizard.
+ */
 export function ImportTab() {
   const { t } = useTranslation();
   const [wizard, setWizard] = useState(false);
+  const start = useRef<HTMLButtonElement>(null);
+  const opened = useRef(false);
+  // Closing the wizard hands focus back to the button that opened it.
+  useEffect(() => {
+    if (wizard) opened.current = true;
+    else if (opened.current) start.current?.focus();
+  }, [wizard]);
   return (
-    <div className="flex flex-col gap-6">
-      {/* The wizard is the task in hand, so it opens above the list rather than below it,
-          where on a short screen it would appear out of view. */}
-      {wizard && (
-        <Card>
-          <ImportWizard onClose={() => setWizard(false)} />
-        </Card>
+    <Card>
+      {wizard ? (
+        <ImportWizard onClose={() => setWizard(false)} />
+      ) : (
+        <div className="flex flex-col gap-4">
+          <SectionHeader
+            title={t("expenses.import.title")}
+            description={t("expenses.import.intro")}
+          />
+          <div>
+            <Button ref={start} onClick={() => setWizard(true)}>
+              {t("expenses.import.start")}
+            </Button>
+          </div>
+        </div>
       )}
-      <Card padded={false} className="flex flex-col pb-2">
-        <SectionHeader
-          title={t("expenses.import.imports")}
-          className="px-4 pb-3 pt-4 sm:px-5 sm:pt-5"
-          actions={
-            !wizard && (
-              <Button
-                icon={<Plus aria-hidden="true" className="h-4 w-4" />}
-                onClick={() => setWizard(true)}
-              >
-                {t("expenses.import.new")}
-              </Button>
-            )
-          }
-        />
-        <ImportsList />
-      </Card>
-    </div>
+    </Card>
   );
 }

@@ -250,6 +250,8 @@ class YearMonthOut(BaseModel):
     net: Decimal
     categories: list[CategoryAmountOut]
     sorted_count: int
+    # Every stored transaction of the month: what importing it would delete.
+    transaction_count: int = 0
     unsorted_out_total: Decimal
 
 
@@ -325,9 +327,8 @@ class ImportIn(BaseModel):
 
 
 class ImportOut(BaseModel):
-    id: uuid.UUID
-    file_name: str
+    """What an import did: the months it wrote, and how many bank transactions it replaced."""
+
     year: int
-    created_at: datetime
     months: list[int]
-    net: Decimal
+    deleted: int

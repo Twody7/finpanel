@@ -21,7 +21,7 @@ def _routes(app: FastAPI) -> list[tuple[str, str]]:
             path = "/api/v1" + re.sub(r"\{[^}]+\}", str(uuid.uuid4()), raw)
             out.extend((m.upper(), path) for m in item if m in HTTP_METHODS)
     assert out, "no expenses routes found"
-    for expected in ("/import/preview", "/import", "/imports/"):
+    for expected in ("/import/preview", "/import"):
         assert any(expected in path for _, path in out), expected
     return out
 

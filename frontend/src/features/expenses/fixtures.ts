@@ -98,6 +98,7 @@ export const year = (o: Partial<Year> = {}): Year => ({
     net: "0.0000",
     categories: [],
     sorted_count: 0,
+    transaction_count: 0,
     unsorted_out_total: "0.0000",
   })),
   ...o,

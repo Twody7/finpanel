@@ -40,7 +40,6 @@ export const expensesKeys = {
   summary: (month: string) => ["expenses", "summary", month] as const,
   year: (year: number) => ["expenses", "year", year] as const,
   rules: ["expenses", "rules"] as const,
-  imports: ["expenses", "imports"] as const,
 };
 
 export const useCounts = (month?: string, enabled = true) =>
@@ -100,12 +99,6 @@ export const useRules = () =>
   useQuery({
     queryKey: expensesKeys.rules,
     queryFn: async () => unwrap(await api.GET("/rules")),
-  });
-
-export const useImports = () =>
-  useQuery({
-    queryKey: expensesKeys.imports,
-    queryFn: async () => unwrap(await api.GET("/expenses/imports")),
   });
 
 export const useRulePreview = (body: RulePreviewIn | null) =>
