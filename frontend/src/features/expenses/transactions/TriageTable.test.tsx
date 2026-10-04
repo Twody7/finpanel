@@ -1378,3 +1378,67 @@ test("the Rules tab wears the lightning; the views keep their counts apart", asy
   const rules = screen.getByRole("tab", { name: "Rules" });
   expect(rules.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
 });
+
+test("undoing a pick brings the rule's suggestions back to the top of the list", async () => {
+  const suggesting = {
+    id: "r2",
+    pattern: "farmacia",
+    action: "categorise",
+    category_ids: ["c-health", "c-child"],
+    is_recurring: false,
+    enabled: true,
+    paused: false,
+    matched_this_year: 3,
+    last_match: "2026-09-01",
+    created_at: "2026-01-01T00:00:00Z",
+  };
+  server.use(
+    http.get("/api/v1/rules", () => HttpResponse.json([suggesting])),
+    http.put("/api/v1/transactions/t2/triage", () =>
+      HttpResponse.json({
+        previous: [
+          {
+            id: "t2",
+            classification: null,
+            category_id: null,
+            triage_source: null,
+            rule_id: null,
+            suggested_rule_id: "r2",
+            transfer_peer_id: null,
+          },
+        ],
+        rule: null,
+        applied: 0,
+      }),
+    ),
+    http.post(
+      "/api/v1/transactions/triage/restore",
+      () => new HttpResponse(null, { status: 204 }),
+    ),
+  );
+  const { user } = renderExpenses("/expenses?month=2026-09&view=all");
+  const name = { name: /Category for Farmácia Silva/ };
+  const box = await screen.findByRole("combobox", name);
+  const suggestions = () =>
+    within(screen.getByRole("listbox"))
+      .getAllByRole("option")
+      .slice(0, 2)
+      .map((o) => o.textContent);
+  box.focus();
+  await user.keyboard("{Enter}");
+  expect(suggestions()).toEqual([
+    expect.stringContaining("Health"),
+    expect.stringContaining("Child"),
+  ]);
+  await user.keyboard("food{Enter}");
+  await user.click(await screen.findByRole("button", { name: "Undo" }));
+  await waitFor(() =>
+    expect(screen.getByRole("combobox", name)).toHaveTextContent("Choose"),
+  );
+  screen.getByRole("combobox", name).focus();
+  await user.keyboard("{Enter}");
+  expect(suggestions()).toEqual([
+    expect.stringContaining("Health"),
+    expect.stringContaining("Child"),
+  ]);
+});

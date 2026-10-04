@@ -67,18 +67,35 @@ export function applyRule(row: Txn, rule: Rule): Txn {
 }
 
 /**
- * A row put back as a snapshot recorded it. The snapshot names its rule by id only, and the
- * row on screen may have lost the rule (a Clear blanks it), so the pattern comes from the
- * rules list; without it the lightning would come back with nothing to say.
+ * A row put back as a snapshot recorded it. The row on screen lost what the server lent it
+ * when the outcome landed (the rule's pattern, the suggestions, a possible transfer), and a
+ * snapshot names rules by id only. So the row as it looked before the write, when there is
+ * one, is put back whole; otherwise the rules list fills in the pattern and the suggestions.
  */
 export function applySnapshot(
   row: Txn,
   s: Snapshot,
   rules: readonly Rule[] = [],
+  before?: Txn,
 ): Txn {
+  if (before?.id === row.id)
+    return {
+      ...row,
+      classification: before.classification,
+      category_id: before.category_id,
+      triage_source: before.triage_source,
+      rule: before.rule,
+      shortlist: before.shortlist,
+      transfer_peer: before.transfer_peer,
+      possible_transfer: before.possible_transfer,
+    };
   const known = rules.find((r) => r.id === s.rule_id);
+  const suggesting = rules.find((r) => r.id === s.suggested_rule_id);
   return {
     ...row,
+    // As the server lists it: a suggesting rule's categories, while the row is unsorted.
+    shortlist:
+      s.classification === null && suggesting ? suggesting.category_ids : [],
     classification: s.classification,
     category_id: s.category_id,
     triage_source: s.triage_source,
@@ -116,10 +133,11 @@ export function useTriageActions(
   const remember = (
     label: string,
     previous: Snapshot[],
+    before: Txn[],
     onRemember?: RuleAction,
   ) => {
     // The toast's Undo reverses this entry, whatever has been sorted since.
-    const entry: UndoEntry = { label, previous };
+    const entry: UndoEntry = { label, previous, before };
     update(push(stackRef.current, entry));
     toast.push({
       kind: "success",
@@ -183,6 +201,7 @@ export function useTriageActions(
       remember(
         labelFor(outcome, rows.length, rows),
         out.previous,
+        rows,
         // Remember is offered for one entry: a rule is learned from a single description.
         rows.length === 1 ? onRemember : undefined,
       );
@@ -204,7 +223,7 @@ export function useTriageActions(
       return ctx;
     },
     onSuccess: (out, row) => {
-      remember(labelFor(null, 1, [row]), out.previous);
+      remember(labelFor(null, 1, [row]), out.previous, [row]);
       refreshTotals();
     },
     onError: rollback,
@@ -216,13 +235,14 @@ export function useTriageActions(
         body: { previous: entry.previous },
       });
     },
-    onMutate: async ({ previous }) => {
+    onMutate: async ({ previous, before = [] }) => {
       const ctx = await begin();
       const byId = new Map(previous.map((s) => [s.id, s]));
+      const was = new Map(before.map((r) => [r.id, r]));
       const rules = qc.getQueryData<Rule[]>(expensesKeys.rules) ?? [];
       patch((r) => {
         const snap = byId.get(r.id);
-        return snap ? applySnapshot(r, snap, rules) : r;
+        return snap ? applySnapshot(r, snap, rules, was.get(r.id)) : r;
       });
       return ctx;
     },

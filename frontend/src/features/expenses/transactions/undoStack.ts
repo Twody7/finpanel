@@ -1,7 +1,11 @@
-import type { Snapshot } from "../api";
+import type { Snapshot, Txn } from "../api";
 
 export const UNDO_LIMIT = 20;
-export type UndoEntry = { label: string; previous: Snapshot[] };
+/**
+ * `previous` is what the server puts back; `before` is how those rows looked on screen
+ * before the write, so the table can show them exactly as they were again.
+ */
+export type UndoEntry = { label: string; previous: Snapshot[]; before?: Txn[] };
 
 export const push = (stack: UndoEntry[], entry: UndoEntry): UndoEntry[] =>
   [entry, ...stack].slice(0, UNDO_LIMIT);
