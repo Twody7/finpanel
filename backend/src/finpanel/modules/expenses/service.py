@@ -101,6 +101,12 @@ async def transaction_page(
     for r in page.rows:
         rule = rule_by_id.get(r.rule_id) if r.rule_id else None
         suggested = rule_by_id.get(r.suggested_rule_id) if r.suggested_rule_id else None
+        # A rule's options lead the picker while the row waits for a choice among them, and
+        # after one: a row picked from them stays the rule's, so the others stay on top.
+        if suggested and not (
+            r.classification is None or (r.triage_source == "rule" and r.rule_id == suggested.id)
+        ):
+            suggested = None
         items.append(
             TransactionOut(
                 id=r.id,
@@ -123,11 +129,9 @@ async def transaction_page(
                 ),
                 rule=RuleRefOut(id=rule.id, pattern=rule.pattern) if rule else None,
                 suggested_rule=(
-                    RuleRefOut(id=suggested.id, pattern=suggested.pattern)
-                    if suggested and r.classification is None
-                    else None
+                    RuleRefOut(id=suggested.id, pattern=suggested.pattern) if suggested else None
                 ),
-                shortlist=suggested.category_ids if suggested and r.classification is None else [],
+                shortlist=suggested.category_ids if suggested else [],
                 transfer_peer=_peer(peers.get(r.transfer_peer_id)) if r.transfer_peer_id else None,
                 possible_transfer=_peer(possible.get(r.id)),
             )

@@ -254,11 +254,13 @@ async def test_clear_brings_a_rules_suggestions_back_without_sorting_the_row(
     assert created.status_code == 201
     suggested = [str(ids["food"]), str(child)]
     assert (await _row(logged_in, ids["a"]))["shortlist"] == suggested
-    # Picking a category drops the suggestion; clearing must not leave the row without it.
+    # Picking a category outside the rule drops the suggestion; clearing must bring it back.
+    async with committed(app) as s:
+        rent = await category(s, household, "Rent")
     await logged_in.put(
         f"{BASE}/{ids['a']}/triage",
         headers=h,
-        json={"outcome": {"kind": "category", "category_id": str(child)}},
+        json={"outcome": {"kind": "category", "category_id": str(rent)}},
     )
     assert (await _row(logged_in, ids["a"]))["shortlist"] == []
     cleared = await logged_in.delete(f"{BASE}/{ids['a']}/triage", headers=h)
@@ -320,7 +322,21 @@ async def test_picking_a_rules_suggestion_counts_as_set_by_that_rule(
         "rule",
         {"id": rule["id"], "pattern": "corner grocer"},
     )
-    assert row["suggested_rule"] is None
+    # The rule's options stay on top for a change of mind, and a pick among them stays its.
+    assert row["suggested_rule"] == {"id": rule["id"], "pattern": "corner grocer"}
+    assert row["shortlist"] == [str(ids["food"]), str(child)]
+    await logged_in.put(
+        f"{BASE}/{ids['a']}/triage",
+        headers=h,
+        json={"outcome": {"kind": "category", "category_id": str(ids["food"])}},
+    )
+    row = await _row(logged_in, ids["a"])
+    assert (row["category_id"], row["triage_source"]) == (str(ids["food"]), "rule")
+    await logged_in.put(
+        f"{BASE}/{ids['a']}/triage",
+        headers=h,
+        json={"outcome": {"kind": "category", "category_id": str(child)}},
+    )
     # Saving the rule again re-decides what it owns, and leaves a pick among its categories.
     patched = await logged_in.patch(
         f"/api/v1/rules/{rule['id']}", headers=h, json={"is_recurring": True}

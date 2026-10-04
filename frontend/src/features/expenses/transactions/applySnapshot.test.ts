@@ -6,6 +6,7 @@ const unsorted = txn({
   description: "To savings",
   amount: "-100.0000",
   shortlist: ["c-health"],
+  suggested_rule: { id: "r2", pattern: "savings" },
   possible_transfer: {
     id: "t9",
     account_name: "Savings",
@@ -43,4 +44,63 @@ test("without the row as it was, the rules list fills in what it can", () => {
   const rule = { id: "r2", pattern: "savings", category_ids: ["c-child"] };
   const back = applySnapshot(picked, snapshot, [rule as never]);
   expect(back.shortlist).toEqual(["c-child"]);
+});
+
+test("the server's record wins over a stale screen: a rule it restores comes back", () => {
+  // On screen the row looked hand-picked, though the server had it as the rule's.
+  const stale = txn({
+    id: "t1",
+    classification: "categorised",
+    category_id: "c-child",
+    triage_source: "manual",
+    rule: null,
+  });
+  const cleared = applyOutcome(stale, null);
+  const rule = {
+    id: "r2",
+    pattern: "corner grocer",
+    category_ids: ["c-food", "c-child"],
+  };
+  const back = applySnapshot(
+    cleared,
+    {
+      id: "t1",
+      classification: "categorised",
+      category_id: "c-child",
+      triage_source: "rule",
+      rule_id: "r2",
+      suggested_rule_id: "r2",
+      transfer_peer_id: null,
+    },
+    [rule as never],
+    stale,
+  );
+  expect(back.triage_source).toBe("rule");
+  expect(back.rule).toEqual({ id: "r2", pattern: "corner grocer" });
+  // Picked from the rule's options: the rest stay on top.
+  expect(back.suggested_rule).toEqual({ id: "r2", pattern: "corner grocer" });
+  expect(back.shortlist).toEqual(["c-food", "c-child"]);
+});
+
+test("a pick among a rule's options keeps the rule, and its options on top", () => {
+  const row = txn({
+    id: "t1",
+    shortlist: ["c-food", "c-child"],
+    suggested_rule: { id: "r2", pattern: "corner grocer" },
+  });
+  const picked = applyOutcome(row, {
+    kind: "category",
+    category_id: "c-child",
+  });
+  expect(picked.triage_source).toBe("rule");
+  expect(picked.rule).toEqual({ id: "r2", pattern: "corner grocer" });
+  expect(picked.shortlist).toEqual(["c-food", "c-child"]);
+  expect(picked.suggested_rule).toEqual({ id: "r2", pattern: "corner grocer" });
+  // Outside the options: the person's own choice, no rule, no suggestions.
+  const own = applyOutcome(row, { kind: "category", category_id: "c-rent" });
+  expect([own.triage_source, own.rule, own.shortlist]).toEqual([
+    "manual",
+    null,
+    [],
+  ]);
 });

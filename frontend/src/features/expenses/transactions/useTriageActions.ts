@@ -43,6 +43,8 @@ export function applyOutcome(row: Txn, outcome: Outcome | null): Txn {
       category_id: outcome.category_id,
       triage_source: byRule ? "rule" : "manual",
       rule: byRule,
+      // Still the rule's: its other options stay on top for a change of mind.
+      ...(byRule ? { suggested_rule: byRule, shortlist: row.shortlist } : {}),
     };
   }
   if (outcome.kind === "transfer") {
@@ -74,10 +76,10 @@ export function applyRule(row: Txn, rule: Rule): Txn {
 }
 
 /**
- * A row put back as a snapshot recorded it. The row on screen lost what the server lent it
- * when the outcome landed (the rule's pattern, the suggestions, a possible transfer), and a
- * snapshot names rules by id only. So the row as it looked before the write, when there is
- * one, is put back whole; otherwise the rules list fills in the pattern and the suggestions.
+ * A row put back as the server recorded it. The snapshot is the authority on the outcome
+ * (what the server restores); it names rules by id only, so their words, the suggestions and
+ * a possible transfer come from the row as it looked before the write when it matches, else
+ * from the rules list. A screen that was out of step can then never bring back a wrong row.
  */
 export function applySnapshot(
   row: Txn,
@@ -85,33 +87,41 @@ export function applySnapshot(
   rules: readonly Rule[] = [],
   before?: Txn,
 ): Txn {
-  if (before?.id === row.id)
-    return {
-      ...row,
-      classification: before.classification,
-      category_id: before.category_id,
-      triage_source: before.triage_source,
-      rule: before.rule,
-      shortlist: before.shortlist,
-      transfer_peer: before.transfer_peer,
-      possible_transfer: before.possible_transfer,
-    };
-  const known = rules.find((r) => r.id === s.rule_id);
-  const suggesting = rules.find((r) => r.id === s.suggested_rule_id);
+  const was = before?.id === row.id ? before : undefined;
+  const ref = (id: string | null | undefined) => {
+    if (!id) return null;
+    if (was?.rule?.id === id) return was.rule;
+    if (was?.suggested_rule?.id === id) return was.suggested_rule;
+    const known = rules.find((r) => r.id === id);
+    return { id, pattern: known?.pattern ?? "" };
+  };
+  // As the server lists it: a rule's options lead while the row waits for a choice among
+  // them, and after one made from them.
+  const suggesting =
+    s.suggested_rule_id &&
+    (s.classification === null ||
+      (s.triage_source === "rule" && s.rule_id === s.suggested_rule_id))
+      ? s.suggested_rule_id
+      : null;
+  const options =
+    suggesting && was?.suggested_rule?.id === suggesting
+      ? was.shortlist
+      : (rules.find((r) => r.id === suggesting)?.category_ids ?? []);
   return {
     ...row,
-    // As the server lists it: a suggesting rule's categories, while the row is unsorted.
-    shortlist:
-      s.classification === null && suggesting ? suggesting.category_ids : [],
     classification: s.classification,
     category_id: s.category_id,
     triage_source: s.triage_source,
-    rule: s.rule_id
-      ? row.rule?.id === s.rule_id
-        ? row.rule
-        : { id: s.rule_id, pattern: known?.pattern ?? "" }
-      : null,
-    transfer_peer: s.transfer_peer_id ? row.transfer_peer : null,
+    rule: ref(s.rule_id),
+    suggested_rule: suggesting ? ref(suggesting) : null,
+    shortlist: suggesting ? options : [],
+    transfer_peer:
+      s.transfer_peer_id === null
+        ? null
+        : was?.transfer_peer?.id === s.transfer_peer_id
+          ? was.transfer_peer
+          : row.transfer_peer,
+    possible_transfer: was ? was.possible_transfer : row.possible_transfer,
   };
 }
 
