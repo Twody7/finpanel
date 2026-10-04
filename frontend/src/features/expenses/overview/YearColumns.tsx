@@ -5,9 +5,7 @@ import { useLocale } from "@/features/household/useLocale";
 import { ratio, sign } from "@/shared/decimal";
 import { displayLocale, formatMoney } from "@/shared/format";
 import { useHideAmounts } from "@/shared/privacy";
-import type { Year } from "../api";
-import { CARD, CARD_PADDING, SectionHeader } from "@/shared/ui/Card";
-import { currentMonth } from "../month";
+import { currentMonth, monthLabel } from "../month";
 import { OTHER, stackRects, UNCATEGORISED, type YearSeries } from "./chartData";
 import { monthName } from "./labels";
 import { useMediaQuery } from "@/shared/useMediaQuery";
@@ -17,7 +15,6 @@ const TOP = 24;
 const COLUMN = 24; // marks are capped at 24px; the rest of the slot is air
 const GAP = 2; // surface-coloured gap between stacked segments
 const RADIUS = 4;
-const TICK_OVERHANG = 4; // income tick is 8px wider than the column (4px each side)
 
 /** A rect with only its top corners rounded: square at the baseline, round at the data end. */
 function topRounded(x: number, y: number, w: number, h: number) {
@@ -45,19 +42,27 @@ function useWidth() {
   return [ref, width] as const;
 }
 
-type Props = { year: Year; categories: Category[]; series: YearSeries };
+type Props = {
+  series: YearSeries;
+  categories: Category[];
+  currency: string;
+  /** The drawing's accessible name. */
+  title: string;
+};
 
 /**
- * The year as twelve stacked columns, one segment per top category. Several series, so a
- * legend names them; the colours follow the kit's categorical order and everything else is
- * Slate. Hovering a month gives its figures; the table below is the same data in full, and
- * the accessible alternative to the drawing.
+ * Months as stacked columns, one segment per top category, with income as a line across
+ * them on the same scale. Several series, so a legend names them; the colours follow the
+ * kit's categorical order and everything else is Slate. The income line is drawn in the body
+ * colour with a surface halo, not green: green is one of the category colours, and the line
+ * must not read as one of them. Hovering a month gives its figures; a table elsewhere on the
+ * page is the same data in full, and the accessible alternative to the drawing.
  *
  * Under "Hide amounts" the columns keep their shapes but the axis labels blur (an SVG filter:
  * HTML's blur wrapper cannot live inside an <svg>), and the native hover text, which cannot be
  * blurred, says "hidden" in place of each figure.
  */
-export function YearColumns({ year, categories, series }: Props) {
+export function YearColumns({ series, categories, currency, title }: Props) {
   // Taller on a very wide screen, so the columns keep their proportions instead of
   // flattening as the chart widens.
   const tall = useMediaQuery("(min-width: 1800px)");
@@ -68,46 +73,46 @@ export function YearColumns({ year, categories, series }: Props) {
   const locale = useLocale();
   const vocab = displayLocale(i18n.language, locale);
   const titleId = useId();
-  const headingId = useId();
   const hatchId = useId();
   const uncatId = useId();
   const blurId = useId();
   const [hidden] = useHideAmounts();
   const [ref, W] = useWidth();
-  const SLOT = W / 12;
   const { keys, months, max, half, colour, hasUncategorised } = series;
+  const SLOT = W / Math.max(months.length, 1);
   const byId = new Map(categories.map((c) => [c.id, c]));
   const nameOf = (key: string) =>
     key === OTHER ? t("expenses.overview.other") : (byId.get(key)?.name ?? key);
   const now = currentMonth();
   const hasImported = months.some((m) => m.source === "imported");
-  const money = (a: string) => formatMoney(a, year.currency, locale);
+  const money = (a: string) => formatMoney(a, currency, locale);
   const tipMoney = (a: string) =>
     hidden ? t("common.amountHidden") : money(a);
   const yOf = (a: string) => BASE - ratio(a, max) * PLOT;
-  // The hover text for a month: what it spent and, when there was any, what came in.
+  const centre = (i: number) => i * SLOT + SLOT / 2;
+  // The hover text for a month: what it spent and, when there was any, what came in. The
+  // months can span two years, so each names its year.
   const tip = (m: (typeof months)[number]) =>
     [
-      `${monthName(m.month, vocab)}: ${tipMoney(m.spent)}`,
+      `${monthLabel(m.month, vocab)}: ${tipMoney(m.spent)}`,
       ...(sign(m.income) > 0
         ? [`${t("expenses.overview.income")}: ${tipMoney(m.income)}`]
         : []),
     ].join("\n");
+  // The income line runs between months with data; an empty month leaves a gap, and the
+  // segment into the running month is dashed because its income is still arriving.
+  const incomeSegments = months.flatMap((m, i) => {
+    const prev = months[i - 1];
+    if (!prev || prev.source === "empty" || m.source === "empty") return [];
+    return [{ from: i - 1, to: i, dashed: m.month === now }];
+  });
   const grid = [
     { amount: max, y: TOP },
     { amount: half, y: yOf(half) },
   ];
 
   return (
-    <section
-      aria-labelledby={headingId}
-      className={`${CARD} ${CARD_PADDING} flex flex-col gap-4 xl:col-span-2`}
-    >
-      <SectionHeader
-        titleId={headingId}
-        title={t("expenses.overview.yearHeading", { year: year.year })}
-        description={t("expenses.overview.yearHint")}
-      />
+    <div className="flex flex-col gap-4">
       <div ref={ref}>
         <svg
           viewBox={`0 0 ${W} ${H}`}
@@ -117,9 +122,7 @@ export function YearColumns({ year, categories, series }: Props) {
           aria-labelledby={titleId}
           className="block max-w-full"
         >
-          <title id={titleId}>
-            {t("expenses.overview.year", { year: year.year })}
-          </title>
+          <title id={titleId}>{title}</title>
           <defs>
             {/* The same strength as Sensitive's blur (0.4em of 12px), with room around the
                 text so the blur fades out rather than ending at the label's box. */}
@@ -241,26 +244,8 @@ export function YearColumns({ year, categories, series }: Props) {
                     </g>
                   );
                 })}
-                {sign(m.income) > 0 && (
-                  <g data-testid="income-tick">
-                    {[
-                      ["rgb(var(--surface))", 6],
-                      ["rgb(var(--text))", 2],
-                    ].map(([stroke, w]) => (
-                      <line
-                        key={String(w)}
-                        x1={x - TICK_OVERHANG}
-                        x2={x + COLUMN + TICK_OVERHANG}
-                        y1={yOf(m.income)}
-                        y2={yOf(m.income)}
-                        stroke={String(stroke)}
-                        strokeWidth={Number(w)}
-                      />
-                    ))}
-                  </g>
-                )}
                 <text
-                  x={i * SLOT + SLOT / 2}
+                  x={centre(i)}
                   y={BASE + 18}
                   textAnchor="middle"
                   fontSize="12"
@@ -271,7 +256,7 @@ export function YearColumns({ year, categories, series }: Props) {
                 </text>
                 {isNow && (
                   <text
-                    x={i * SLOT + SLOT / 2}
+                    x={centre(i)}
                     y={BASE + 32}
                     textAnchor="middle"
                     fontSize="12"
@@ -292,6 +277,51 @@ export function YearColumns({ year, categories, series }: Props) {
             stroke="rgb(var(--border-strong))"
             strokeWidth="1"
           />
+          <g pointerEvents="none" data-testid="income-line">
+            {[
+              ["rgb(var(--surface))", 5],
+              ["rgb(var(--text))", 2],
+            ].map(([stroke, w]) => (
+              <g key={String(w)}>
+                {incomeSegments.map((s) => (
+                  <line
+                    key={s.to}
+                    x1={centre(s.from)}
+                    y1={yOf(months[s.from]!.income)}
+                    x2={centre(s.to)}
+                    y2={yOf(months[s.to]!.income)}
+                    stroke={String(stroke)}
+                    strokeWidth={Number(w)}
+                    strokeLinecap="round"
+                    strokeDasharray={s.dashed && w === 2 ? "4 3" : undefined}
+                  />
+                ))}
+              </g>
+            ))}
+            {/* The running month's marker is hollow: its income is not all in yet. */}
+            {months.map(
+              (m, i) =>
+                m.source !== "empty" && (
+                  <circle
+                    key={m.month}
+                    cx={centre(i)}
+                    cy={yOf(m.income)}
+                    r="3"
+                    fill={
+                      m.month === now
+                        ? "rgb(var(--surface))"
+                        : "rgb(var(--text))"
+                    }
+                    stroke={
+                      m.month === now
+                        ? "rgb(var(--text))"
+                        : "rgb(var(--surface))"
+                    }
+                    strokeWidth={m.month === now ? 1.5 : 2}
+                  />
+                ),
+            )}
+          </g>
         </svg>
       </div>
       <ul className="flex flex-wrap gap-x-4 gap-y-1.5 text-xs text-text-muted">
@@ -343,6 +373,6 @@ export function YearColumns({ year, categories, series }: Props) {
           </li>
         )}
       </ul>
-    </section>
+    </div>
   );
 }

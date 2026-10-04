@@ -212,3 +212,12 @@ test("the drag hint is visible text in the aside, not only a title tooltip", () 
     "Drag to reorder, or focus and press Space, then the arrow keys",
   );
 });
+
+test("the kind says what money against it counts as, as visible text and on each select", () => {
+  setup();
+  const hint =
+    "Expense: money in counts as a refund. Income: money out counts as a reversal.";
+  expect(screen.getByText(hint)).toBeInTheDocument();
+  for (const select of screen.getAllByRole("combobox", { name: "Kind" }))
+    expect(select).toHaveAccessibleDescription(hint);
+});

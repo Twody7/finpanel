@@ -92,3 +92,11 @@ test("Shift+F10 and the ContextMenu key open the row menu", () => {
   });
   expect(reduce(initialGrid, k("F10"), ctx).handled).toBe(false);
 });
+
+test("Space inside an open picker is swallowed: it neither closes it nor selects the row", () => {
+  const open = { ...initialGrid, open: true, query: "fo", option: 1 };
+  const r = reduce(open, k(" "), ctx);
+  expect(r.handled).toBe(true);
+  expect(r.command).toBeNull();
+  expect(r.state).toBe(open);
+});

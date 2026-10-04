@@ -1,8 +1,8 @@
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Check } from "lucide-react";
 import type { Category } from "@/features/categories/useCategories";
 import { useLocale } from "@/features/household/useLocale";
-import { sign } from "@/shared/decimal";
 import { displayLocale, formatMoney } from "@/shared/format";
 import { Badge } from "@/shared/ui/Badge";
 import { Button } from "@/shared/ui/Button";
@@ -10,7 +10,7 @@ import { Input } from "@/shared/ui/Input";
 import { Switch } from "@/shared/ui/Switch";
 import type { Txn } from "../api";
 import { BottomSheet } from "./BottomSheet";
-import { OutcomeLabel, RuleBadge } from "./OutcomeTag";
+import { amountTone, OutcomeLabel, RuleBadge, setByWords } from "./OutcomeTag";
 import {
   filterOptions,
   optionsForRow,
@@ -51,6 +51,8 @@ export function MobileList({
   const [query, setQuery] = useState("");
   const [learn, setLearn] = useState(false);
   const sheetRow = rows.find((r) => r.id === sheetId);
+  const sheetPending = sheetRow?.status === "pending";
+  const sheetSetBy = sheetRow ? setByWords(sheetRow, t) : null;
   const optionsOf = (row: Txn) => optionsForRow({ row, categories, locale, t });
   const sheetOptions = useMemo(
     () =>
@@ -90,6 +92,7 @@ export function MobileList({
           const pending = r.status === "pending";
           const sorted = r.classification !== null;
           const isSelected = selectMode && selected.has(r.id);
+          const tone = amountTone(r, categories);
           const body = (
             <>
               <span className="flex items-baseline justify-between gap-3">
@@ -98,10 +101,21 @@ export function MobileList({
                 >
                   {r.description}
                 </span>
-                <span
-                  className={`shrink-0 font-medium tabular-nums ${sign(r.amount) > 0 ? "text-success" : ""}`}
-                >
-                  {amount}
+                <span className="shrink-0 tabular-nums">
+                  {/* The bank's sign stays; against the category's kind, a word says
+                      what it means. */}
+                  {tone.against && (
+                    <span
+                      className={`mr-1.5 text-xs ${isSelected ? "" : "text-text-muted"}`}
+                    >
+                      {t(`expenses.outcome.${tone.against}`)}
+                    </span>
+                  )}
+                  <span
+                    className={`font-medium ${tone.income ? "text-success" : ""}`}
+                  >
+                    {amount}
+                  </span>
                 </span>
               </span>
               {/* Muted text falls short of AA on the selected tint, so a selected row's
@@ -146,7 +160,7 @@ export function MobileList({
               key={r.id}
               className={`transition-colors ${isSelected ? "bg-primary-subtle" : ""}`}
             >
-              {pending ? (
+              {pending && selectMode ? (
                 <div className="flex min-h-11 flex-col justify-center gap-1 px-4 py-2.5 text-sm text-text-muted">
                   {body}
                 </div>
@@ -170,7 +184,8 @@ export function MobileList({
                   type="button"
                   onClick={() => open(r)}
                   // The row is the scroll box's full width: the ring goes inside it.
-                  className={`flex min-h-11 w-full flex-col justify-center gap-1 px-4 py-2.5 text-left text-sm transition-colors hover:bg-surface-subtle/60 focus-visible:outline-offset-[-2px] ${sorted ? "text-text-muted" : "text-text"}`}
+                  // A pending row opens the sheet too: it says why the row waits.
+                  className={`flex min-h-11 w-full flex-col justify-center gap-1 px-4 py-2.5 text-left text-sm transition-colors hover:bg-surface-subtle/60 focus-visible:outline-offset-[-2px] ${sorted || pending ? "text-text-muted" : "text-text"}`}
                 >
                   {body}
                 </button>
@@ -198,8 +213,18 @@ export function MobileList({
         onClose={close}
         title={sheetRow?.description ?? ""}
       >
-        {sheetRow && (
+        {sheetRow && sheetPending && (
+          <p className="text-sm text-text">
+            {t("expenses.outcome.pendingHelp")}
+          </p>
+        )}
+        {sheetRow && !sheetPending && (
           <>
+            {sheetSetBy && (
+              <p className="text-sm text-text-muted">
+                {sheetSetBy.description}
+              </p>
+            )}
             {/* 16px text: anything smaller makes iOS zoom the page on focus. */}
             <Input
               type="search"
@@ -210,11 +235,21 @@ export function MobileList({
               onChange={(e) => setQuery(e.target.value)}
               className="min-h-11 w-full text-base"
             />
-            <Switch
-              checked={learn}
-              onChange={setLearn}
-              label={t("expenses.mobile.remember")}
-            />
+            {/* The ⇧↵ of the phone: create a rule, or update the one that set this row.
+                A pair the transfer matcher made gets neither. */}
+            {sheetRow.triage_source !== "transfer_match" && (
+              <Switch
+                checked={learn}
+                onChange={setLearn}
+                label={
+                  sheetRow.triage_source === "rule" && sheetRow.rule?.pattern
+                    ? t("expenses.mobile.editRule", {
+                        pattern: sheetRow.rule.pattern,
+                      })
+                    : t("expenses.mobile.remember")
+                }
+              />
+            )}
             <ul className="-mx-2 flex min-h-0 flex-1 flex-col overflow-y-auto">
               {sheetOptions.length === 0 && (
                 <li className="px-3 py-2 text-sm text-text-muted">
@@ -226,9 +261,33 @@ export function MobileList({
                   <button
                     type="button"
                     onClick={() => choose(sheetRow, o)}
-                    className="flex min-h-11 w-full items-center rounded-md px-2 text-left text-sm text-text transition-colors hover:bg-surface-subtle focus-visible:outline-offset-[-2px]"
+                    className="flex min-h-11 w-full items-center gap-2 rounded-md px-2 text-left text-sm text-text transition-colors hover:bg-surface-subtle focus-visible:outline-offset-[-2px]"
                   >
-                    {optionText(o)}
+                    <span className="min-w-0 flex-1 truncate">
+                      {optionText(o)}
+                    </span>
+                    {o.kind === "category" && o.against && " "}
+                    {o.kind === "category" && o.against && (
+                      <span className="shrink-0 text-xs text-text-muted">
+                        {t(
+                          o.against === "refund"
+                            ? "expenses.picker.asRefund"
+                            : "expenses.picker.reducesIncome",
+                        )}
+                      </span>
+                    )}
+                    {/* What the row already has: tapping it again only closes the sheet. */}
+                    {o.current && (
+                      <span className="flex shrink-0 items-center gap-1 text-xs text-text-muted">
+                        <span aria-hidden="true">
+                          {t("expenses.picker.current")}
+                        </span>
+                        <Check aria-hidden="true" className="h-4 w-4" />
+                        <span className="sr-only">
+                          {t("expenses.picker.currentSr")}
+                        </span>
+                      </span>
+                    )}
                   </button>
                 </li>
               ))}

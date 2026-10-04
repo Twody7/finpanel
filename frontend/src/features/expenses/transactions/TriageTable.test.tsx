@@ -55,53 +55,53 @@ beforeEach(() => {
   );
 });
 
-test("a rule-sorted row carries a labelled rule icon in its own column, read with its picker", async () => {
-  renderExpenses("/expenses?month=2026-09&view=all");
+test("a rule-set row shows a Rule badge inside its chip, described on its picker", async () => {
+  const { user } = renderExpenses("/expenses?month=2026-09&view=all");
   const grid = await screen.findByRole("grid", { name: "Transactions" });
-  const icon = within(grid).getByRole("img", { name: "Sorted by rule: edp" });
-  expect(icon).toHaveAttribute("title", "Sorted by rule: edp");
-  // Not a tab stop, and no visible "by rule" line any more: the icon is the cue.
-  expect(icon).not.toHaveAttribute("tabindex");
-  expect(within(grid).queryByText("by rule")).not.toBeInTheDocument();
-  const row = icon.closest("tr") as HTMLElement;
-  const cells = within(row).getAllByRole("gridcell");
-  expect(cells[5]).toContainElement(icon);
-  expect(cells[1]).not.toContainElement(icon);
+  const box = within(grid).getByRole("combobox", { name: /Category for EDP/ });
+  // The words ride inside the chip; there is no icon column any more.
+  expect(box).toHaveTextContent(/Food\s*Rule/);
+  expect(within(grid).queryByRole("img")).not.toBeInTheDocument();
+  const row = box.closest("tr") as HTMLElement;
+  expect(within(row).getAllByRole("gridcell")).toHaveLength(6);
   // Keyboard users hear the pattern on the picker itself.
+  expect(box).toHaveAccessibleDescription("Set by rule “edp”");
+  // A mouse user gets the pattern, and where to change it, on hovering the badge.
+  await user.hover(within(box).getByText("Rule"));
   expect(
-    within(row).getByRole("combobox", { name: /Category for EDP/ }),
-  ).toHaveAccessibleDescription("Sorted by rule: edp");
-  // A manual or unsorted row leaves the column empty and its picker undescribed.
-  const unsorted = within(grid)
-    .getByRole("combobox", { name: /Category for Corner Grocer/ })
-    .closest("tr") as HTMLElement;
-  expect(within(unsorted).getAllByRole("gridcell")[5]).toBeEmptyDOMElement();
-  expect(within(unsorted).getByRole("combobox")).not.toHaveAttribute(
-    "aria-describedby",
-  );
+    await screen.findByText("Set by rule “edp” · edit it from ⋯"),
+  ).toBeInTheDocument();
+  // A manual or unsorted row has no badge and an undescribed picker.
+  const unsorted = within(grid).getByRole("combobox", {
+    name: /Category for Corner Grocer/,
+  });
+  expect(unsorted).not.toHaveTextContent("Rule");
+  expect(unsorted).not.toHaveAttribute("aria-describedby");
 });
 
-test("a matched transfer reads as matched automatically, with a neutral amount", async () => {
+const matchedTransfer = txn({
+  id: "t9",
+  description: "Transfer from Current",
+  amount: "250.0000",
+  account_name: "Savings",
+  classification: "transfer",
+  triage_source: "transfer_match",
+  transfer_peer: {
+    id: "t10",
+    account_name: "Current",
+    amount: "-250.0000",
+    currency: "EUR",
+    effective_date: "2026-10-03",
+  },
+});
+
+test("a matched transfer shows an Auto badge, reads as matched automatically, with a neutral amount", async () => {
   server.use(
     http.get("/api/v1/transactions", () =>
       HttpResponse.json(
         page(
           [
-            txn({
-              id: "t9",
-              description: "Transfer from Current",
-              amount: "250.0000",
-              account_name: "Savings",
-              classification: "transfer",
-              triage_source: "transfer_match",
-              transfer_peer: {
-                id: "t10",
-                account_name: "Current",
-                amount: "-250.0000",
-                currency: "EUR",
-                effective_date: "2026-10-03",
-              },
-            }),
+            matchedTransfer,
             txn({ id: "t11", description: "Refund", amount: "12.0000" }),
           ],
           { total: 2 },
@@ -111,16 +111,16 @@ test("a matched transfer reads as matched automatically, with a neutral amount",
   );
   renderExpenses("/expenses?month=2026-09&view=all");
   const grid = await screen.findByRole("grid", { name: "Transactions" });
-  const icon = within(grid).getByRole("img", { name: "Matched automatically" });
-  expect(icon).toHaveAttribute("title", "Matched automatically");
-  const row = icon.closest("tr") as HTMLElement;
-  expect(
-    within(row).getByRole("combobox", { name: /Transfer from Current/ }),
-  ).toHaveAccessibleDescription("Matched automatically");
+  const box = within(grid).getByRole("combobox", {
+    name: /Transfer from Current/,
+  });
+  expect(box).toHaveTextContent("Auto");
+  expect(box).toHaveAccessibleDescription("Matched automatically");
+  const row = box.closest("tr") as HTMLElement;
   // Money moving between the household's own accounts is neither in nor out.
   const amount = within(row).getByText("+€250.00");
   expect(amount).not.toHaveClass("text-success");
-  // Money that did come in still reads as income.
+  // Money that came in and is not yet categorised still reads as income.
   const refund = within(grid)
     .getByRole("combobox", { name: /Category for Refund/ })
     .closest("tr") as HTMLElement;
@@ -130,18 +130,17 @@ test("a matched transfer reads as matched automatically, with a neutral amount",
 test("presets show counts and the rows render with their outcome", async () => {
   renderExpenses("/expenses?month=2026-09&view=all");
   const grid = await screen.findByRole("grid", { name: "Transactions" });
-  expect(screen.getByRole("button", { name: "To sort 2" })).toHaveAttribute(
-    "aria-pressed",
-    "false",
-  );
+  expect(
+    screen.getByRole("button", { name: "To categorise 2" }),
+  ).toHaveAttribute("aria-pressed", "false");
   expect(screen.getByRole("button", { name: "All 4" })).toHaveAttribute(
     "aria-pressed",
     "true",
   );
   expect(
-    within(grid).getByLabelText("Sorted by rule: edp"),
-  ).toBeInTheDocument();
-  expect(within(grid).getByText("Sort once booked")).toBeInTheDocument();
+    within(grid).getByRole("combobox", { name: /Category for EDP/ }),
+  ).toHaveTextContent("Food");
+  expect(within(grid).getByText("Not booked yet")).toBeInTheDocument();
   // The footer sits outside the grid so its buttons are not grid tab stops.
   expect(within(grid).queryByText("1–4 of 4")).not.toBeInTheDocument();
   expect(screen.getByText("1–4 of 4")).toBeInTheDocument();
@@ -499,19 +498,32 @@ describe("opening the Remember dialog", () => {
     server.use(http.get("/api/v1/rules", () => HttpResponse.json([rule])));
   });
 
-  test("Remember on a sorted row's menu prefills from its outcome", async () => {
+  const manual = txn({
+    id: "t6",
+    description: "Lidl",
+    classification: "categorised",
+    category_id: "c-food",
+    triage_source: "manual",
+  });
+
+  test("Create rule on a hand-categorised row's menu prefills from its outcome", async () => {
+    server.use(
+      http.get("/api/v1/transactions", () =>
+        HttpResponse.json(page([...rows, manual], { total: 5 })),
+      ),
+    );
     const { user } = renderExpenses("/expenses?month=2026-09&view=all");
     await user.click(
-      await screen.findByRole("button", { name: /More actions for EDP/ }),
+      await screen.findByRole("button", { name: /More actions for Lidl/ }),
     );
     await user.click(
       await screen.findByRole("menuitem", {
-        name: "Remember for similar entries",
+        name: "Create rule…",
       }),
     );
     expect(
       await screen.findByRole("dialog", {
-        name: "Remember for similar entries",
+        name: "New rule",
       }),
     ).toBeInTheDocument();
     expect(
@@ -524,15 +536,132 @@ describe("opening the Remember dialog", () => {
     await user.click(
       await screen.findByRole("button", { name: /More actions for EDP/ }),
     );
-    await user.click(
-      await screen.findByRole("menuitem", { name: "Edit rule “edp”…" }),
-    );
+    const edit = await screen.findByRole("menuitem", {
+      name: "Edit rule “edp”…",
+    });
+    // A rule already decides this row: a second one would only compete with it.
+    expect(
+      screen.queryByRole("menuitem", { name: /Create rule/ }),
+    ).not.toBeInTheDocument();
+    await user.click(edit);
     expect(
       await screen.findByRole("dialog", { name: "Edit rule" }),
     ).toBeInTheDocument();
     expect(
       screen.getByLabelText("Matches when the description contains"),
     ).toHaveValue("edp");
+  });
+
+  test("a matched transfer's menu offers no rule", async () => {
+    server.use(
+      http.get("/api/v1/transactions", () =>
+        HttpResponse.json(page([matchedTransfer], { total: 1 })),
+      ),
+    );
+    const { user } = renderExpenses("/expenses?month=2026-09&view=all");
+    await user.click(
+      await screen.findByRole("button", {
+        name: /More actions for Transfer from Current/,
+      }),
+    );
+    expect(
+      await screen.findByRole("menuitem", { name: "Unpair" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("menuitem", { name: /rule/i }),
+    ).not.toBeInTheDocument();
+  });
+
+  const reassigned = (id: string) => ({
+    previous: [
+      {
+        id,
+        classification: "categorised",
+        category_id: "c-food",
+        triage_source: "rule",
+        rule_id: "r1",
+        suggested_rule_id: null,
+        transfer_peer_id: null,
+      },
+    ],
+    rule: null,
+    applied: 0,
+  });
+
+  test("re-assigning a rule-set row offers Edit rule, opening the rule with the new category", async () => {
+    server.use(
+      http.put("/api/v1/transactions/t3/triage", () =>
+        HttpResponse.json(reassigned("t3")),
+      ),
+      http.post("/api/v1/rules/preview", () =>
+        HttpResponse.json({
+          pattern: "edp",
+          matches: 3,
+          unsorted_in_month: 0,
+          samples: [],
+          already_sorted: 0,
+          already_sorted_samples: [],
+          overlaps: [],
+        }),
+      ),
+    );
+    const { user } = renderExpenses("/expenses?month=2026-09&view=all");
+    (await screen.findByRole("combobox", { name: /Category for EDP/ })).focus();
+    await user.keyboard("rent{Enter}");
+    expect(await screen.findByText("Rent assigned")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /Create rule/ }),
+    ).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Edit rule" }));
+    const dialog = await screen.findByRole("dialog", { name: "Edit rule" });
+    expect(
+      within(dialog).getByLabelText("Matches when the description contains"),
+    ).toHaveValue("edp");
+    // The rule, offered with the category just chosen in place of its own.
+    expect(within(dialog).getByLabelText("Category")).toHaveValue("c:c-rent");
+  });
+
+  test("Shift+Enter on a rule-set row assigns, then opens that rule to edit", async () => {
+    server.use(
+      http.put("/api/v1/transactions/t3/triage", () =>
+        HttpResponse.json(reassigned("t3")),
+      ),
+    );
+    const { user } = renderExpenses("/expenses?month=2026-09&view=all");
+    (await screen.findByRole("combobox", { name: /Category for EDP/ })).focus();
+    await user.keyboard("{Enter}");
+    // The popover's key strip says what ⇧↵ does here.
+    expect(
+      screen.getByText("↑↓ choose · ↵ assign · ⇧↵ edit rule · Esc close"),
+    ).toBeInTheDocument();
+    await user.keyboard("rent{Shift>}{Enter}{/Shift}");
+    const dialog = await screen.findByRole("dialog", { name: "Edit rule" });
+    expect(within(dialog).getByLabelText("Category")).toHaveValue("c:c-rent");
+  });
+
+  test("re-assigning a matched transfer offers no rule action", async () => {
+    server.use(
+      http.get("/api/v1/transactions", () =>
+        HttpResponse.json(page([matchedTransfer], { total: 1 })),
+      ),
+      http.put("/api/v1/transactions/t9/triage", () =>
+        HttpResponse.json({ previous: [], rule: null, applied: 0 }),
+      ),
+    );
+    const { user } = renderExpenses("/expenses?month=2026-09&view=all");
+    (
+      await screen.findByRole("combobox", { name: /Transfer from Current/ })
+    ).focus();
+    await user.keyboard("{Enter}");
+    expect(
+      screen.getByText("↑↓ choose · ↵ assign · Esc close"),
+    ).toBeInTheDocument();
+    await user.keyboard("exc{Enter}");
+    expect(await screen.findByText("Exclude assigned")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Undo" })).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /(Create|Edit) rule/ }),
+    ).not.toBeInTheDocument();
   });
 
   test("the assignment toast's Remember action opens the dialog", async () => {
@@ -560,7 +689,9 @@ describe("opening the Remember dialog", () => {
       await screen.findByRole("combobox", { name: /Category for Corner Grocer/ })
     ).focus();
     await user.keyboard("fo{Enter}");
-    await user.click(await screen.findByRole("button", { name: "Remember" }));
+    await user.click(
+      await screen.findByRole("button", { name: "Create rule…" }),
+    );
     expect(
       await screen.findByLabelText("Matches when the description contains"),
     ).toHaveValue("corner grocer");
@@ -657,8 +788,8 @@ test("rows a new rule sorts stay in place, shown sorted by it, without refetchin
     .closest("tr")!;
   expect(within(twinRow).getByText(/Food/)).toBeInTheDocument();
   expect(
-    within(twinRow).getByLabelText("Sorted by rule: corner grocer"),
-  ).toBeInTheDocument();
+    within(twinRow).getByRole("combobox", { name: /Corner Grocer Braga/ }),
+  ).toHaveAccessibleDescription("Set by rule “corner grocer”");
   expect(
     within(grid).getByRole("combobox", { name: /Category for Corner Grocer,/ }),
   ).toBeInTheDocument();
@@ -672,24 +803,13 @@ describe("a still table", () => {
     const widths = within(grid)
       .getAllByRole("columnheader")
       .map((th) => th.className.match(/\bw-\S+/)?.[0] ?? null);
-    expect(widths).toEqual([
-      "w-10",
-      "w-20",
-      null,
-      "w-32",
-      "w-56",
-      "w-7",
-      "w-11",
-    ]);
-    // The rule column names itself for assistive tech only.
-    expect(
-      within(grid).getByRole("columnheader", { name: "Sorted by" }),
-    ).toHaveClass("w-7");
+    // No rule column: the badge rides in the category chip, which has the room instead.
+    expect(widths).toEqual(["w-10", "w-20", null, "w-44", "w-64", "w-11"]);
     // An unsorted row has no actions yet; its ⋯ keeps the column's place, unseen.
     const unsorted = within(grid)
       .getByRole("combobox", { name: /Category for Corner Grocer/ })
       .closest("tr")!;
-    const spacer = unsorted.querySelectorAll("td")[6]!.firstElementChild;
+    const spacer = unsorted.querySelectorAll("td")[5]!.firstElementChild;
     expect(spacer).toHaveClass("invisible");
     expect(spacer).toHaveAttribute("aria-hidden", "true");
     expect(
@@ -710,11 +830,10 @@ describe("a still table", () => {
     for (const cell of within(row).getAllByRole("gridcell"))
       expect(cell).toHaveClass("align-middle");
     const cell = box.closest("td")!;
-    // The picker is alone in its cell; the rule icon has a column of its own.
+    // The picker is alone in its cell, its Rule badge inside the chip.
+    expect(cell.children).toHaveLength(1);
     expect(cell.firstElementChild).toBe(box.closest("div"));
-    expect(
-      within(cell).queryByLabelText(/Sorted by rule/),
-    ).not.toBeInTheDocument();
+    expect(box).toHaveTextContent("Rule");
     expect(box).toHaveClass("h-8");
     // No tick and no second line in the date cell: one line, its full text on hover.
     const date = within(row).getAllByRole("gridcell")[1]!;
@@ -838,7 +957,9 @@ describe("sorting the last row on the default landing", () => {
     );
     first.focus();
     await user.keyboard("fo{Enter}");
-    expect(await screen.findByText(/September is sorted/)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/September is fully categorised/),
+    ).toBeInTheDocument();
     expect(router.state.location.search).toMatchObject({ view: "triage" });
   });
 
@@ -849,7 +970,7 @@ describe("sorting the last row on the default landing", () => {
       await screen.findByRole("combobox", { name: /Category for Corner Grocer/ })
     ).focus();
     await user.keyboard("fo{Enter}");
-    await screen.findByText(/September is sorted/);
+    await screen.findByText(/September is fully categorised/);
     await user.keyboard("{Meta>}z{/Meta}");
     expect(
       await screen.findByRole("combobox", { name: /Category for Corner Grocer/ }),
@@ -894,7 +1015,7 @@ describe("sorting the last row on the default landing", () => {
       ).toHaveFocus(),
     );
     await user.keyboard("fo{Enter}");
-    await screen.findByText(/September is sorted/);
+    await screen.findByText(/September is fully categorised/);
     await user.keyboard("{Meta>}z{/Meta}");
     await waitFor(() =>
       expect(
@@ -1026,5 +1147,195 @@ describe("with Hide amounts on", () => {
     const amount = within(row).getByText("\u2212€42.10");
     expect(amount.closest('[aria-hidden="true"]')).toBeNull();
     expect(within(row).queryByText("hidden")).not.toBeInTheDocument();
+  });
+});
+
+describe("the current outcome in the picker", () => {
+  test("opening lands on the first option the row does not have", async () => {
+    const { user } = renderExpenses("/expenses?month=2026-09&view=all");
+    const box = await screen.findByRole("combobox", {
+      name: /Category for EDP/,
+    });
+    box.focus();
+    await user.keyboard("{Enter}");
+    const current = screen.getByRole("option", { name: /Food, current/ });
+    expect(current).toHaveAttribute("aria-selected", "false");
+    const landed = document.getElementById(
+      box.getAttribute("aria-activedescendant")!,
+    );
+    expect(landed).toHaveAccessibleName("Rent");
+  });
+
+  test("picking the current outcome just closes: no call, no toast", async () => {
+    let calls = 0;
+    server.use(
+      http.put("/api/v1/transactions/t3/triage", () => {
+        calls += 1;
+        return HttpResponse.json(emptyUndo);
+      }),
+    );
+    const { user } = renderExpenses("/expenses?month=2026-09&view=all");
+    const box = await screen.findByRole("combobox", {
+      name: /Category for EDP/,
+    });
+    await user.click(box);
+    await user.click(screen.getByRole("option", { name: /Food, current/ }));
+    expect(box).toHaveAttribute("aria-expanded", "false");
+    await new Promise((r) => setTimeout(r, 50));
+    expect(calls).toBe(0);
+    expect(screen.queryByText("Food assigned")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Undo" }),
+    ).not.toBeInTheDocument();
+  });
+});
+
+describe("the keyboard, found", () => {
+  test("the footer says what the keys do while the table has focus, and how to start when not", async () => {
+    renderExpenses("/expenses?month=2026-09&view=all");
+    const box = await screen.findByRole("combobox", {
+      name: /Category for Corner Grocer/,
+    });
+    const row = box.closest("tr")!;
+    const keys =
+      "↑↓ move · type or ↵ to categorise · Space select · ⌫ clear · ⌘Z undo";
+    const start = "Click a row to use the keyboard";
+    // The first row takes focus on arrival, so the keys work straight away.
+    await waitFor(() => expect(box).toHaveFocus());
+    expect(screen.getByText(keys)).toBeInTheDocument();
+    expect(row.className).toMatch(/inset_3px/);
+    // Focus elsewhere: no active-row bar, since the keys would not act on it.
+    box.blur();
+    expect(await screen.findByText(start)).toBeInTheDocument();
+    expect(screen.queryByText(keys)).not.toBeInTheDocument();
+    expect(row.className).not.toMatch(/inset_3px/);
+    box.focus();
+    expect(await screen.findByText(keys)).toBeInTheDocument();
+    expect(row.className).toMatch(/inset_3px/);
+  });
+
+  test("a mouse can open the shortcut list from the footer", async () => {
+    const { user } = renderExpenses("/expenses?month=2026-09&view=all");
+    const open = await screen.findByRole("button", {
+      name: /Keyboard shortcuts/,
+    });
+    expect(open.querySelector(".kbd")).toHaveTextContent("?");
+    await user.click(open);
+    expect(
+      await screen.findByRole("dialog", { name: "Keyboard shortcuts" }),
+    ).toBeInTheDocument();
+  });
+
+  test("Space in an open picker keeps it open", async () => {
+    const { user } = renderExpenses("/expenses?month=2026-09&view=all");
+    const box = await screen.findByRole("combobox", {
+      name: /Category for Corner Grocer/,
+    });
+    box.focus();
+    await user.keyboard("{Enter}");
+    expect(
+      screen.getByText("↑↓ choose · ↵ assign · ⇧↵ assign + rule · Esc close"),
+    ).toBeInTheDocument();
+    await user.keyboard(" ");
+    expect(box).toHaveAttribute("aria-expanded", "true");
+    expect(
+      screen.getByRole("checkbox", { name: "Select Corner Grocer" }),
+    ).not.toBeChecked();
+  });
+});
+
+test("a pending row explains itself on hover and to assistive tech", async () => {
+  const { user } = renderExpenses("/expenses?month=2026-09&view=all");
+  const note = await screen.findByText("Not booked yet");
+  const why =
+    "The bank hasn’t booked this yet. You can categorise it once it’s booked — the amount may change or it may disappear.";
+  const focusable = note.closest("[tabindex]") as HTMLElement;
+  expect(focusable).toHaveAccessibleDescription(why);
+  expect(within(focusable).getByText("Pending")).toBeInTheDocument();
+  await user.hover(focusable);
+  expect(
+    await screen.findByText(why, { selector: "[aria-hidden] , span" }),
+  ).toBeInTheDocument();
+});
+
+describe("money against a category's kind", () => {
+  const refund = txn({
+    id: "t20",
+    description: "Zara refund",
+    amount: "30.0000",
+    classification: "categorised",
+    category_id: "c-food",
+    triage_source: "manual",
+  });
+  const reversal = txn({
+    id: "t21",
+    description: "Salary correction",
+    amount: "-80.0000",
+    classification: "categorised",
+    category_id: "c-salary",
+    triage_source: "manual",
+  });
+  const income = txn({
+    id: "t22",
+    description: "Payroll",
+    amount: "2000.0000",
+    classification: "categorised",
+    category_id: "c-salary",
+    triage_source: "manual",
+  });
+  const unsortedIn = txn({
+    id: "t23",
+    description: "Money in",
+    amount: "15.0000",
+  });
+  beforeEach(() => {
+    server.use(
+      http.get("/api/v1/transactions", () =>
+        HttpResponse.json(
+          page([refund, reversal, income, unsortedIn], { total: 4 }),
+        ),
+      ),
+    );
+  });
+  const rowOf = (name: RegExp) =>
+    screen.getByRole("combobox", { name }).closest("tr") as HTMLElement;
+
+  test("money in under an expense is a refund, money out under income a reversal; neither is green", async () => {
+    renderExpenses("/expenses?month=2026-09&view=all");
+    await screen.findByRole("grid", { name: "Transactions" });
+    const r = rowOf(/Zara refund/);
+    const amount = within(r).getByText("+€30.00");
+    expect(amount).not.toHaveClass("text-success");
+    expect(amount.closest("td")).toHaveTextContent(/^refund\s*\+€30\.00$/);
+    const v = rowOf(/Salary correction/);
+    expect(within(v).getByText("−€80.00").closest("td")).toHaveTextContent(
+      /^reversal\s*−€80\.00$/,
+    );
+    // Income under income, and money in not yet categorised, stay green and unlabelled.
+    const pay = within(rowOf(/Payroll/)).getByText("+€2,000.00");
+    expect(pay).toHaveClass("text-success");
+    expect(pay.closest("td")).toHaveTextContent(/^\+€2,000\.00$/);
+    expect(within(rowOf(/Money in/)).getByText("+€15.00")).toHaveClass(
+      "text-success",
+    );
+  });
+
+  test("assigning money in to an expense says it counts as a refund", async () => {
+    server.use(
+      http.put("/api/v1/transactions/t23/triage", () =>
+        HttpResponse.json(emptyUndo),
+      ),
+    );
+    const { user } = renderExpenses("/expenses?month=2026-09&view=all");
+    (await screen.findByRole("combobox", { name: /Money in/ })).focus();
+    await user.keyboard("food");
+    // The picker said so before the pick; nothing blocks it.
+    expect(
+      screen.getByRole("option", { name: "Food as refund" }),
+    ).toBeInTheDocument();
+    await user.keyboard("{Enter}");
+    expect(
+      await screen.findByText("Food assigned as a refund"),
+    ).toBeInTheDocument();
   });
 });

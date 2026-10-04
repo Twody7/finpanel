@@ -2,6 +2,7 @@ import { compare, ratio, sign, sum } from "@/shared/decimal";
 import { CATEGORIES, summary, year } from "../fixtures";
 import {
   UNCATEGORISED,
+  lastTwelveMonths,
   monthBars,
   niceMax,
   stackRects,
@@ -59,7 +60,7 @@ test("year series keeps the top six expense categories and groups the rest", () 
         : m,
     ),
   };
-  const out = yearSeries(y, cats);
+  const out = yearSeries(y.months, cats);
   expect(out.keys).toEqual(["k7", "k6", "k5", "k4", "k3", "k2", "other"]);
   expect(out.months[0]?.segments.at(-1)).toEqual({
     key: "other",
@@ -89,7 +90,7 @@ test("year series: a refund month never stacks taller than the scale", () => {
       { category_id: "c-health", total: "40.0000" },
     ],
   });
-  const out = yearSeries(y, CATEGORIES);
+  const out = yearSeries(y.months, CATEGORIES);
   const stack = out.months[0]!.segments.filter((s) => sign(s.amount) > 0).map(
     (s) => s.amount,
   );
@@ -99,7 +100,7 @@ test("year series: a refund month never stacks taller than the scale", () => {
 });
 
 test("year series: a year with no data has a zero scale and zero ratios, not NaN", () => {
-  const out = yearSeries(year(), CATEGORIES);
+  const out = yearSeries(year().months, CATEGORIES);
   expect(out.max).toBe("0.0000");
   for (const m of out.months)
     for (const s of m.segments) {
@@ -149,7 +150,7 @@ test("year scale includes income and the uncategorised stack, not just spending"
     unsorted_out_total: "50.0000",
     categories: [{ category_id: "c-food", total: "-100.0000" }],
   });
-  const out = yearSeries(y, CATEGORIES);
+  const out = yearSeries(y.months, CATEGORIES);
   expect(out.max).toBe("3000.0000");
   expect(out.half).toBe("1500.0000");
   const big = yearSeries(
@@ -158,7 +159,7 @@ test("year scale includes income and the uncategorised stack, not just spending"
       spent: "100.0000",
       unsorted_out_total: "2900.0000",
       categories: [{ category_id: "c-food", total: "-100.0000" }],
-    }),
+    }).months,
     CATEGORIES,
   );
   expect(big.max).toBe("3000.0000");
@@ -167,7 +168,7 @@ test("year scale includes income and the uncategorised stack, not just spending"
 
 test("uncategorised spend only counts for live months", () => {
   const out = yearSeries(
-    withMonth0({ source: "imported", unsorted_out_total: "80.0000" }),
+    withMonth0({ source: "imported", unsorted_out_total: "80.0000" }).months,
     CATEGORIES,
   );
   expect(out.months[0]?.uncategorised).toBe("0.0000");
@@ -196,7 +197,7 @@ test("one colour per category id, shared by month, year and legend", () => {
         : m,
     ),
   };
-  const { colour, keys } = yearSeries(y, cats);
+  const { colour, keys } = yearSeries(y.months, cats);
   // Top six by annual spend: k7..k2 take chart-1..chart-6; the rest are Other.
   expect(colour("k7").css).toBe("rgb(var(--chart-1))");
   expect(colour("k2").css).toBe("rgb(var(--chart-6))");
@@ -220,4 +221,68 @@ test("stacked rects never dip below the baseline, even for slivers", () => {
   // A segment no thicker than the gap is drawn without the gap.
   expect(rects[0]).toMatchObject({ index: 0, y: 199, h: 1 });
   expect(rects.at(-1)?.top).toBe(true);
+});
+
+const yearOfMonths = (y: number) =>
+  year({
+    year: y,
+    months: year().months.map((m) => ({
+      ...m,
+      month: m.month.replace("2026", String(y)),
+    })),
+  });
+
+test("the last twelve months keep each month's categories and cross the year boundary", () => {
+  const last = yearOfMonths(2025);
+  last.months[9] = {
+    ...last.months[9]!,
+    source: "imported",
+    spent: "50.0000",
+    categories: [{ category_id: "c-food", total: "-50.0000" }],
+  };
+  const out = lastTwelveMonths(
+    [...last.months, ...year().months.slice(0, 6)],
+    "2026-09",
+  );
+  expect(out.map((m) => m.month)).toEqual([
+    "2025-10",
+    "2025-11",
+    "2025-12",
+    ...Array.from({ length: 9 }, (_, i) => `2026-0${i + 1}`),
+  ]);
+  expect(out[0]).toEqual(last.months[9]);
+  // A month the API never mentioned is empty (no data), with nothing in any category.
+  expect(out[11]).toMatchObject({
+    month: "2026-09",
+    source: "empty",
+    categories: [],
+    unsorted_out_total: "0.0000",
+  });
+});
+
+test("the colour key ranks categories by the months it is given, not by calendar year", () => {
+  // Rent was huge in March 2025, outside the window; inside it, Food outspends Rent.
+  const last = yearOfMonths(2025);
+  last.months[2] = {
+    ...last.months[2]!,
+    source: "live",
+    categories: [{ category_id: "c-rent", total: "-9000.0000" }],
+  };
+  last.months[11] = {
+    ...last.months[11]!,
+    source: "live",
+    categories: [
+      { category_id: "c-food", total: "-300.0000" },
+      { category_id: "c-rent", total: "-100.0000" },
+    ],
+  };
+  const months = lastTwelveMonths(
+    [...last.months, ...year().months],
+    "2026-09",
+  );
+  const out = yearSeries(months, CATEGORIES);
+  expect(out.months).toHaveLength(12);
+  expect(out.keys).toEqual(["c-food", "c-rent", "other"]);
+  expect(out.colour("c-food").css).toBe("rgb(var(--chart-1))");
+  expect(out.max).toBe("400.0000");
 });

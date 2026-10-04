@@ -42,10 +42,10 @@ test("totals are provisional while entries are unsorted", async () => {
   expect(await screen.findByText("1842,30 €*")).toBeInTheDocument();
   expect(screen.getByText("+1107,70 €*")).toBeInTheDocument();
   expect(
-    screen.getByRole("progressbar", { name: "46 of 58 sorted" }),
+    screen.getByRole("progressbar", { name: "46 of 58 categorised" }),
   ).toHaveAttribute("aria-valuenow", "46");
   expect(
-    screen.getByText(/\* Provisional until 12 are sorted/),
+    screen.getByText(/\* Provisional until 12 are categorised/),
   ).toBeInTheDocument();
   expect(screen.getByText(/84,20.*pending/)).toBeInTheDocument();
 });
@@ -74,14 +74,14 @@ test("spent says how much is still waiting to be sorted", async () => {
     unsorted_out_total: "2648.1800",
   });
   expect(
-    await screen.findByText("+ 2648,18 € not yet sorted"),
+    await screen.findByText("+ 2648,18 € not yet categorised"),
   ).toBeInTheDocument();
 });
 
 test("nothing waiting, no not-yet-sorted line", async () => {
   show({ spent: "10.0000", booked: 3, sorted: 3 });
   expect(await screen.findByText("10,00 €")).toBeInTheDocument();
-  expect(screen.queryByText(/not yet sorted/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/not yet categorised/)).not.toBeInTheDocument();
 });
 
 test("net reads green above zero and red below, alongside its sign", async () => {
@@ -114,9 +114,9 @@ describe("with Hide amounts on", () => {
       "aria-hidden",
       "true",
     );
-    expect(screen.getByText(/not yet sorted/)).toBeInTheDocument();
+    expect(screen.getByText(/not yet categorised/)).toBeInTheDocument();
     expect(
-      screen.getByRole("progressbar", { name: "46 of 58 sorted" }),
+      screen.getByRole("progressbar", { name: "46 of 58 categorised" }),
     ).toBeInTheDocument();
   });
 });

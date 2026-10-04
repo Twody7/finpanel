@@ -18,8 +18,13 @@ import { matchText } from "./normalise";
 import { useRuleMutations } from "./rules/useRuleMutations";
 import { useDebounced } from "./useDebounced";
 
+/**
+ * `edit` may carry the outcome just chosen for a row the rule had set: the form starts from
+ * the rule with that outcome in place of its first one, ready to update the rule to match.
+ */
 export type RememberMode =
-  { kind: "create"; row: Txn; outcome: Outcome } | { kind: "edit"; rule: Rule };
+  | { kind: "create"; row: Txn; outcome: Outcome }
+  | { kind: "edit"; rule: Rule; outcome?: Outcome };
 type Props = {
   open: boolean;
   onClose: () => void;
@@ -28,6 +33,13 @@ type Props = {
 };
 type Action = "categorise" | "transfer" | "exclude";
 
+const actionOf = (o: Outcome): Action =>
+  o.kind === "category"
+    ? "categorise"
+    : o.kind === "transfer"
+      ? "transfer"
+      : "exclude";
+
 function initial(mode: RememberMode): {
   pattern: string;
   action: Action;
@@ -35,10 +47,19 @@ function initial(mode: RememberMode): {
   recurring: boolean;
 } {
   if (mode.kind === "edit") {
+    const o = mode.outcome;
     return {
       pattern: mode.rule.pattern,
-      action: mode.rule.action,
-      categoryIds: mode.rule.category_ids,
+      action: o ? actionOf(o) : mode.rule.action,
+      // The chosen category leads; the rule's other suggestions stay behind it.
+      categoryIds: !o
+        ? mode.rule.category_ids
+        : o.kind === "category"
+          ? [
+              o.category_id,
+              ...mode.rule.category_ids.filter((id) => id !== o.category_id),
+            ]
+          : [],
       recurring: mode.rule.is_recurring,
     };
   }
@@ -48,12 +69,7 @@ function initial(mode: RememberMode): {
       mode.row.counterparty_name,
       mode.row.remittance_information,
     ),
-    action:
-      o.kind === "category"
-        ? "categorise"
-        : o.kind === "transfer"
-          ? "transfer"
-          : "exclude",
+    action: actionOf(o),
     categoryIds: o.kind === "category" ? [o.category_id] : [],
     recurring: false,
   };

@@ -1,10 +1,13 @@
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { ArrowLeftRight, Ban, Zap } from "lucide-react";
+import type { TFunction } from "i18next";
+import { ArrowLeftRight, Ban } from "lucide-react";
 import type { Category } from "@/features/categories/useCategories";
 import { useLocale } from "@/features/household/useLocale";
+import { sign } from "@/shared/decimal";
 import { displayLocale } from "@/shared/format";
 import { Badge } from "@/shared/ui/Badge";
+import { Tooltip } from "@/shared/ui/Tooltip";
 import type { Txn } from "../api";
 
 /**
@@ -79,48 +82,99 @@ export function OutcomeLabel({
   return <Chip mark={parts.mark}>{parts.text}</Chip>;
 }
 
-export function RuleBadge({ row }: { row: Txn }) {
+export type SetBy = { badge: string; description: string; tooltip: string };
+
+/**
+ * The words for an outcome a rule or the transfer matcher set: the badge's own word, the
+ * sentence assistive tech hears on the picker, and the mouse's tooltip. Null for a row
+ * categorised by hand, or not at all.
+ */
+export function setByWords(row: Txn, t: TFunction): SetBy | null {
+  if (row.status === "pending") return null;
+  if (row.triage_source === "transfer_match") {
+    const auto = t("expenses.outcome.matchedAutomatically");
+    return {
+      badge: t("expenses.outcome.auto"),
+      description: auto,
+      tooltip: auto,
+    };
+  }
+  if (row.triage_source !== "rule") return null;
+  // An undone snapshot can bring a rule back without its pattern until the next fetch.
+  const pattern = row.rule?.pattern;
+  return {
+    badge: t("expenses.outcome.byRule"),
+    description: pattern
+      ? t("expenses.outcome.byRuleLabel", { pattern })
+      : t("expenses.outcome.byRuleLabelNoPattern"),
+    tooltip: pattern
+      ? t("expenses.outcome.byRuleTooltip", { pattern })
+      : t("expenses.outcome.byRuleLabelNoPattern"),
+  };
+}
+
+export function useSetBy(row: Txn): SetBy | null {
   const { t } = useTranslation();
-  if (row.triage_source !== "rule" && row.triage_source !== "transfer_match")
-    return null;
+  return setByWords(row, t);
+}
+
+// A badge sized down to sit inside a 32px chip: 20px tall, 11px words. The overrides reach
+// into Badge's own span, which takes no className.
+const SMALL =
+  "flex [&>span]:h-5 [&>span]:px-1.5 [&>span]:py-0 [&>span]:text-[11px]";
+
+/**
+ * The Rule (or Auto) badge inside the table's category chip. Its words reach assistive tech
+ * through the picker's description; the mouse gets the pattern, and where to change it, on
+ * hover.
+ */
+export function SetByBadge({
+  words,
+}: {
+  words: { badge: string; tooltip: string };
+}) {
   return (
-    <span
-      className="shrink-0"
-      title={
-        row.rule
-          ? t("expenses.outcome.byRuleTitle", { pattern: row.rule.pattern })
-          : undefined
-      }
-    >
-      <Badge>{t("expenses.outcome.byRule")}</Badge>
+    <Tooltip label={words.tooltip} side="top" hoverOnly>
+      <span className={SMALL}>
+        <Badge>{words.badge}</Badge>
+      </span>
+    </Tooltip>
+  );
+}
+
+/** The phone list's Rule (or Auto) badge: the sheet spells out which rule. */
+export function RuleBadge({ row }: { row: Txn }) {
+  const words = useSetBy(row);
+  if (!words) return null;
+  return (
+    <span className="shrink-0">
+      <Badge>{words.badge}</Badge>
     </span>
   );
 }
 
 /**
- * The table's rule column: a small muted mark on rows a rule or the transfer matcher sorted,
- * its words in the label and on hover, never in colour alone. The row's picker points at it
- * (aria-describedby), so keyboard users hear it without another tab stop.
+ * How a row's amount reads. The bank's sign is kept and explained, never flipped: green only
+ * for money in that is income (under an income category, or not categorised yet). Money in
+ * under an expense is a refund and money out under income a reversal - body colour, with
+ * the word beside the amount. Transfers and exclusions are neither.
  */
-export function RuleIcon({ row, id }: { row: Txn; id: string }) {
-  const { t } = useTranslation();
-  let label: string;
-  if (row.triage_source === "rule")
-    label = row.rule
-      ? t("expenses.outcome.byRuleLabel", { pattern: row.rule.pattern })
-      : t("expenses.outcome.byRuleLabelNoPattern");
-  else if (row.triage_source === "transfer_match")
-    label = t("expenses.outcome.matchedAutomatically");
-  else return null;
-  return (
-    <span
-      id={id}
-      role="img"
-      aria-label={label}
-      title={label}
-      className="flex cursor-help justify-center text-text-muted"
-    >
-      <Zap aria-hidden="true" className="h-3.5 w-3.5" />
-    </span>
-  );
+export function amountTone(
+  row: Txn,
+  categories: Category[],
+): { income: boolean; against: "refund" | "reversal" | null } {
+  const direction = sign(row.amount);
+  if (row.classification === null)
+    return { income: direction > 0, against: null };
+  if (row.classification !== "categorised")
+    return { income: false, against: null };
+  const kind = categories.find((c) => c.id === row.category_id)?.kind;
+  if (direction > 0)
+    return kind === "expense"
+      ? { income: false, against: "refund" }
+      : { income: true, against: null };
+  return {
+    income: false,
+    against: direction < 0 && kind === "income" ? "reversal" : null,
+  };
 }

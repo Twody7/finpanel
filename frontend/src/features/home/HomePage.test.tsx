@@ -1,4 +1,5 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { QueryClient } from "@tanstack/react-query";
 import { summary, year } from "@/features/expenses/fixtures";
 import { HomePage } from "./HomePage";
@@ -222,7 +223,7 @@ test("an overdrawn account's balance is red", async () => {
   ).not.toBeNull();
 });
 
-test("biggest categories give each one's share of the month's spending, then what is still to sort", async () => {
+test("biggest categories give each one's share of the month's spending, then what is still to categorise", async () => {
   server.use(
     http.get("/api/v1/expenses/summary", () =>
       HttpResponse.json(
@@ -246,7 +247,7 @@ test("biggest categories give each one's share of the month's spending, then wha
   await within(card).findByText("Rent");
   expect(within(card).getByText("· 63%")).toBeInTheDocument();
   expect(within(card).getByText("· 38%")).toBeInTheDocument();
-  expect(within(card).getByText("To sort")).toBeInTheDocument();
+  expect(within(card).getByText("To categorise")).toBeInTheDocument();
   expect(within(card).getByText("€80.00")).toBeInTheDocument();
 });
 
@@ -326,4 +327,221 @@ test("the page's month reads in English for a pt-PT household, not Portuguese", 
     0,
   );
   expect(screen.queryByText(/setembro/i)).not.toBeInTheDocument();
+});
+
+describe("spending over the last 12 months", () => {
+  beforeEach(() =>
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 8, 15) }),
+  );
+
+  // October 2025 to September 2026: Rent in November, Food all through, January imported.
+  function serveYears() {
+    const thisYear = year();
+    thisYear.months[0] = {
+      ...thisYear.months[0]!,
+      source: "imported",
+      spent: "50.0000",
+      net: "-50.0000",
+      categories: [{ category_id: "c-food", total: "-50.0000" }],
+    };
+    thisYear.months[7] = {
+      ...thisYear.months[7]!,
+      source: "live",
+      spent: "300.0000",
+      income: "2950.0000",
+      net: "2650.0000",
+      categories: [
+        { category_id: "c-food", total: "-300.0000" },
+        { category_id: "c-salary", total: "2950.0000" },
+      ],
+    };
+    const lastYear = year({
+      year: 2025,
+      months: year().months.map((m) => ({
+        ...m,
+        month: m.month.replace("2026", "2025"),
+      })),
+    });
+    lastYear.months[10] = {
+      ...lastYear.months[10]!,
+      source: "live",
+      spent: "900.0000",
+      net: "-900.0000",
+      categories: [{ category_id: "c-rent", total: "-900.0000" }],
+    };
+    // Outside the window: never shown, never ranked.
+    lastYear.months[2] = {
+      ...lastYear.months[2]!,
+      source: "live",
+      spent: "5000.0000",
+      categories: [{ category_id: "c-health", total: "-5000.0000" }],
+    };
+    server.use(
+      http.get("/api/v1/expenses/year", ({ request }) =>
+        HttpResponse.json(
+          new URL(request.url).searchParams.get("year") === "2026"
+            ? thisYear
+            : lastYear,
+        ),
+      ),
+    );
+  }
+
+  const trendCard = async () =>
+    (
+      await screen.findByRole("heading", {
+        name: "Spending and income: last 12 months",
+      })
+    ).closest("section")!;
+
+  test("See overview opens the current month", async () => {
+    serveYears();
+    show();
+    const card = await trendCard();
+    expect(
+      within(card).getByRole("link", { name: "See overview" }),
+    ).toHaveAttribute("href", "/expenses/overview?month=2026-09");
+  });
+
+  test("the trend switches to spending by category, keeps the income line, and remembers the choice", async () => {
+    serveYears();
+    const user = userEvent.setup();
+    const { unmount } = show();
+    const card = await trendCard();
+    const total = within(card).getByRole("button", { name: "Total" });
+    const byCategory = within(card).getByRole("button", {
+      name: "By category",
+    });
+    expect(total).toHaveAttribute("aria-pressed", "true");
+    expect(byCategory).toHaveAttribute("aria-pressed", "false");
+
+    await user.click(byCategory);
+    expect(byCategory).toHaveAttribute("aria-pressed", "true");
+    const chart = within(card).getByRole("img", {
+      name: "Monthly spending by category",
+    });
+    // Twelve rolling months, the running one marked; the legend names the top categories.
+    expect(within(chart).getByText("Oct")).toBeInTheDocument();
+    expect(within(chart).getByText("so far")).toBeInTheDocument();
+    const legend = within(card).getByRole("list");
+    expect(within(legend).getByText("Food")).toBeInTheDocument();
+    expect(within(legend).getByText("Rent")).toBeInTheDocument();
+    expect(within(legend).queryByText("Health")).toBeNull();
+    expect(within(legend).getByText("Income")).toBeInTheDocument();
+    expect(within(legend).getByText("Imported")).toBeInTheDocument();
+    expect(within(chart).getAllByTestId("income-line").length).toBeGreaterThan(
+      0,
+    );
+    expect(localStorage.getItem("finpanel.trendView")).toBe("category");
+
+    unmount();
+    show();
+    const again = await trendCard();
+    expect(
+      within(again).getByRole("button", { name: "By category" }),
+    ).toHaveAttribute("aria-pressed", "true");
+    // The same figures stay readable for screen readers in either view.
+    expect(
+      within(again).getByRole("table", {
+        name: "Spending and income: last 12 months",
+      }),
+    ).toBeInTheDocument();
+  });
+
+  test("a full-width card gives each category's spending over the last 12 months", async () => {
+    serveYears();
+    show();
+    const table = await screen.findByRole("table", {
+      name: "Spending by category: last 12 months",
+    });
+    expect(
+      screen.getByRole("heading", {
+        name: "Spending by category: last 12 months",
+      }),
+    ).toBeInTheDocument();
+    const heads = within(table)
+      .getAllByRole("columnheader")
+      .map((h) => h.textContent);
+    // The year appears where the window starts and where it turns.
+    expect(heads.slice(0, 5)).toEqual([
+      "Category",
+      "Oct 2025",
+      "Nov",
+      "Dec",
+      "Jan 2026Imported",
+    ]);
+    expect(heads.at(-1)).toBe("Sept");
+    const rent = within(table).getByRole("row", { name: /Rent/ });
+    expect(within(rent).getByText("€900.00")).toBeInTheDocument();
+    const food = within(table).getByRole("row", { name: /Food/ });
+    expect(within(food).getByText("€300.00")).toBeInTheDocument();
+    // Income is a footer row, not a category; outside the window stays out.
+    expect(within(table).queryByRole("row", { name: /Salary/ })).toBeNull();
+    expect(within(table).queryByRole("row", { name: /Health/ })).toBeNull();
+  });
+
+  test("the month's biggest categories take the same colours as the twelve-month charts", async () => {
+    serveYears();
+    server.use(
+      http.get("/api/v1/expenses/summary", () =>
+        HttpResponse.json(
+          summary({
+            booked: 3,
+            spent: "500.0000",
+            categories: [
+              { category_id: "c-food", total: "-300.0000" },
+              { category_id: "c-rent", total: "-150.0000" },
+              { category_id: "c-health", total: "-50.0000" },
+            ],
+          }),
+        ),
+      ),
+    );
+    show();
+    const card = (
+      await screen.findByRole("heading", {
+        name: "Biggest spending categories",
+      })
+    ).closest("section")!;
+    const bar = (name: string) =>
+      within(card).getByText(name).closest("li")!.querySelector(".h-full");
+    // Over the last 12 months Rent (900) leads Food (350); Health spent nothing in them.
+    expect(bar("Rent")).toHaveClass("bg-chart-1");
+    expect(bar("Food")).toHaveClass("bg-chart-2");
+    expect(bar("Health")).toHaveClass("bg-chart-other");
+  });
+
+  test("with nothing categorised the category card stays out of the way", async () => {
+    show();
+    await trendCard();
+    expect(
+      screen.queryByRole("heading", {
+        name: "Spending by category: last 12 months",
+      }),
+    ).toBeNull();
+  });
+
+  test("Hide amounts blurs the category chart's axis and hover text, and the table", async () => {
+    localStorage.setItem("finpanel.hideAmounts", "true");
+    localStorage.setItem("finpanel.trendView", "category");
+    serveYears();
+    show();
+    const card = await trendCard();
+    const chart = within(card).getByRole("img", {
+      name: "Monthly spending by category",
+    });
+    expect(within(chart).getByText("€3,000.00")).toHaveAttribute("filter");
+    const tips = [...chart.querySelectorAll("rect > title")].map(
+      (t) => t.textContent,
+    );
+    expect(tips).toContain("August 2026: hidden\nIncome: hidden");
+    expect(tips.join(" ")).not.toMatch(/€/);
+    const table = screen.getByRole("table", {
+      name: "Spending by category: last 12 months",
+    });
+    expect(within(table).getAllByText("€900.00")[0]).toHaveAttribute(
+      "aria-hidden",
+      "true",
+    );
+  });
 });

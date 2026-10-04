@@ -10,6 +10,9 @@ import {
   toUnits,
 } from "@/shared/decimal";
 import type { Summary, Year } from "../api";
+import { addMonths } from "../month";
+
+export type YearMonth = Year["months"][number];
 
 export type Bar = {
   categoryId: string;
@@ -126,12 +129,43 @@ export function monthBars(
   };
 }
 
-export function yearSeries(y: Year, categories: Category[]) {
+/**
+ * The twelve months up to and including `current`, oldest first, from the months of up to two
+ * years. A month the API did not mention is empty: no data, which is not zero spending.
+ */
+export function lastTwelveMonths(
+  months: YearMonth[],
+  current: string,
+): YearMonth[] {
+  return Array.from({ length: 12 }, (_, i) => {
+    const month = addMonths(current, i - 11);
+    return (
+      months.find((m) => m.month === month) ?? {
+        month,
+        source: "empty",
+        spent: "0.0000",
+        income: "0.0000",
+        net: "0.0000",
+        categories: [],
+        sorted_count: 0,
+        unsorted_out_total: "0.0000",
+      }
+    );
+  });
+}
+
+/**
+ * Stacked-column data for a run of months (in practice the last twelve): the top expense
+ * categories over those months, everything else as Other, and one scale for them all. Its
+ * `colour` is the single category colour key: every chart and swatch that shows a category
+ * takes its colour from here, so a category looks the same everywhere.
+ */
+export function yearSeries(input: YearMonth[], categories: Category[]) {
   const expense = new Set(
     categories.filter((c) => c.kind !== "income").map((c) => c.id),
   );
   const annual = new Map<string, string>();
-  for (const m of y.months)
+  for (const m of input)
     for (const { category_id, total } of m.categories)
       if (expense.has(category_id))
         annual.set(
@@ -143,14 +177,14 @@ export function yearSeries(y: Year, categories: Category[]) {
     .slice(0, TOP_CATEGORIES)
     .map(([id]) => id);
   const keys = [...top, OTHER];
-  // The single colour key for the page: the year's top categories get a slot, all else is grey.
+  // The top categories get a slot each, in the kit's categorical order; all else is grey.
   const colour = (id: string): Colour => {
     const slot = top.indexOf(id);
     return slot < 0
       ? GREY
       : { css: `rgb(var(--chart-${slot + 1}))`, swatch: SWATCHES[slot]! };
   };
-  const months = y.months.map((m) => {
+  const months = input.map((m) => {
     const spend = new Map<string, string>();
     for (const { category_id, total } of m.categories) {
       if (!expense.has(category_id)) continue;
@@ -164,7 +198,7 @@ export function yearSeries(y: Year, categories: Category[]) {
         key,
         amount: spend.get(key) ?? "0.0000",
       })),
-      // Unsorted outflow is real spending not yet in a category; only live months have it.
+      // Outflow still to categorise is real spending not yet in a category; only live months have it.
       uncategorised:
         m.source === "live" && sign(m.unsorted_out_total) > 0
           ? m.unsorted_out_total

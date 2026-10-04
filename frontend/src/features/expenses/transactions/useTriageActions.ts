@@ -73,9 +73,15 @@ export function applySnapshot(row: Txn, s: Snapshot): Txn {
   };
 }
 
+/**
+ * The rule action an assignment's toast offers beside Undo: a plain callback is Create rule;
+ * a labelled one says what it does instead (Edit rule, for a row a rule had set).
+ */
+export type RuleAction = (() => void) | { label: string; onClick: () => void };
+
 export function useTriageActions(
   queryKey: QueryKey,
-  labelFor: (outcome: Outcome | null, count: number) => string,
+  labelFor: (outcome: Outcome | null, count: number, rows: Txn[]) => string,
 ) {
   const qc = useQueryClient();
   const toast = useToast();
@@ -92,7 +98,7 @@ export function useTriageActions(
   const remember = (
     label: string,
     previous: Snapshot[],
-    onRemember?: () => void,
+    onRemember?: RuleAction,
   ) => {
     // The toast's Undo reverses this entry, whatever has been sorted since.
     const entry: UndoEntry = { label, previous };
@@ -102,10 +108,10 @@ export function useTriageActions(
       message: label,
       dedupeKey: String(++entrySeq.current),
       action: { label: t("common.undo"), onClick: () => undo(entry) },
-      secondaryAction: onRemember && {
-        label: t("expenses.remember.remember"),
-        onClick: onRemember,
-      },
+      secondaryAction:
+        typeof onRemember === "function"
+          ? { label: t("expenses.remember.remember"), onClick: onRemember }
+          : onRemember,
     });
   };
 
@@ -135,7 +141,7 @@ export function useTriageActions(
     }: {
       rows: Txn[];
       outcome: Outcome;
-      onRemember?: () => void;
+      onRemember?: RuleAction;
     }): Promise<TriageOut> =>
       rows.length === 1 && rows[0]
         ? unwrap(
@@ -157,7 +163,7 @@ export function useTriageActions(
     },
     onSuccess: (out, { rows, outcome, onRemember }) => {
       remember(
-        labelFor(outcome, rows.length),
+        labelFor(outcome, rows.length, rows),
         out.previous,
         // Remember is offered for one entry: a rule is learned from a single description.
         rows.length === 1 ? onRemember : undefined,
@@ -179,8 +185,8 @@ export function useTriageActions(
       patch((r) => (r.id === row.id ? applyOutcome(r, null) : r));
       return ctx;
     },
-    onSuccess: (out) => {
-      remember(labelFor(null, 1), out.previous);
+    onSuccess: (out, row) => {
+      remember(labelFor(null, 1, [row]), out.previous);
       refreshTotals();
     },
     onError: rollback,
@@ -232,7 +238,7 @@ export function useTriageActions(
   }
 
   return {
-    assign: (rows: Txn[], outcome: Outcome, onRemember?: () => void) =>
+    assign: (rows: Txn[], outcome: Outcome, onRemember?: RuleAction) =>
       assignMutation.mutateAsync({ rows, outcome, onRemember }),
     clear: (row: Txn) => clearMutation.mutateAsync(row),
     undo,

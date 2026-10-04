@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { AppLink } from "@/app/AppLink";
 import type { Category } from "@/features/categories/useCategories";
 import type { Summary } from "@/features/expenses/api";
+import type { Colour } from "@/features/expenses/overview/chartData";
 import { monthName } from "@/features/expenses/month";
 import { useLocale } from "@/features/household/useLocale";
 import { displayLocale, formatMoney } from "@/shared/format";
@@ -10,24 +11,27 @@ import { CARD, CARD_PADDING, SectionHeader } from "@/shared/ui/Card";
 import { Sensitive } from "@/shared/ui/Sensitive";
 import { categoryShares } from "./categoryShares";
 
-// Unsorted money is real spending without a category yet: the neutral slate, hatched, as in
+// Money still to categorise is real spending without a category yet: the neutral slate, hatched, as in
 // Expenses → Overview, so it never reads as one more category.
 const HATCH =
   "repeating-linear-gradient(45deg, rgb(var(--chart-other)) 0 2px, transparent 2px 6px)";
 
 /**
  * Where most of this month's money went, as a short ranked list: each category's amount and
- * its share of the month's spending, with a bar of that share. Money still to sort closes the
- * list on the same scale. The full breakdown lives in Expenses → Overview.
+ * its share of the month's spending, with a bar of that share in the category's colour (the
+ * shared key, as in every chart). Money still to categorise closes the list on the same scale.
+ * The full breakdown lives in Expenses → Overview.
  */
 export function TopCategories({
   month,
   summary,
   categories,
+  colour,
 }: {
   month: string;
   summary: Summary;
   categories: Category[];
+  colour: (id: string) => Colour;
 }) {
   const { t, i18n } = useTranslation();
   const locale = useLocale();
@@ -82,7 +86,7 @@ export function TopCategories({
                   share: percent.format(r.share),
                 })}
                 width={r.width}
-                fill="bg-chart-1"
+                fill={colour(r.categoryId).swatch}
               />
             ))}
             {toSort && (

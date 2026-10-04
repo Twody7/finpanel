@@ -83,13 +83,19 @@ test("shortlist options are one tap away on the row", async () => {
   );
 });
 
-test("a pending row is plain text, not a button", async () => {
-  renderExpenses("/expenses?month=2026-09&view=triage");
-  await screen.findByRole("button", { name: /Corner Grocer/ });
-  expect(screen.getByText("Café Central")).toBeInTheDocument();
+test("a pending row opens a sheet that says why it waits, with nothing to pick", async () => {
+  const { user } = renderExpenses("/expenses?month=2026-09&view=triage");
+  const row = await screen.findByRole("button", { name: /Café Central/ });
+  expect(row).toHaveTextContent("Not booked yet");
+  await user.click(row);
+  const sheet = await screen.findByRole("dialog", { name: "Café Central" });
   expect(
-    screen.queryByRole("button", { name: /Café Central/ }),
-  ).not.toBeInTheDocument();
+    within(sheet).getByText(
+      "The bank hasn’t booked this yet. You can categorise it once it’s booked — the amount may change or it may disappear.",
+    ),
+  ).toBeInTheDocument();
+  expect(within(sheet).queryByRole("searchbox")).not.toBeInTheDocument();
+  expect(within(sheet).queryByRole("switch")).not.toBeInTheDocument();
 });
 
 test("filters sit behind a disclosure and the hint line is gone", async () => {
@@ -142,13 +148,11 @@ test("the remember switch opens the rule dialog after picking", async () => {
   );
   const { user } = renderExpenses("/expenses?month=2026-09&view=triage");
   await user.click(await screen.findByRole("button", { name: /Corner Grocer/ }));
-  await user.click(
-    await screen.findByRole("switch", { name: "Remember for similar entries" }),
-  );
+  await user.click(await screen.findByRole("switch", { name: "Create rule" }));
   await user.click(screen.getByRole("button", { name: /Food/ }));
   expect(
     await screen.findByRole("dialog", {
-      name: "Remember for similar entries",
+      name: "New rule",
     }),
   ).toBeInTheDocument();
 });
@@ -193,4 +197,122 @@ test("a sorted row's sheet can clear the outcome", async () => {
   await user.click(await screen.findByRole("button", { name: /EDP/ }));
   await user.click(await screen.findByRole("button", { name: "Clear" }));
   await waitFor(() => expect(called).toBe(true));
+});
+
+const rule = {
+  id: "r1",
+  pattern: "edp",
+  action: "categorise",
+  category_ids: ["c-food"],
+  is_recurring: false,
+  enabled: true,
+  paused: false,
+  matched_this_year: 3,
+  last_match: "2026-09-01",
+  created_at: "2026-01-01T00:00:00Z",
+};
+
+describe("rows set automatically", () => {
+  beforeEach(() => {
+    server.use(
+      http.get("/api/v1/rules", () => HttpResponse.json([rule])),
+      http.get("/api/v1/transactions", () =>
+        HttpResponse.json(
+          page([
+            txn({
+              id: "t9",
+              description: "EDP",
+              classification: "categorised",
+              category_id: "c-food",
+              triage_source: "rule",
+              rule: { id: "r1", pattern: "edp" },
+            }),
+            txn({
+              id: "t10",
+              description: "Transfer from Current",
+              amount: "250.0000",
+              classification: "transfer",
+              triage_source: "transfer_match",
+            }),
+          ]),
+        ),
+      ),
+    );
+  });
+
+  test("a rule-set row says which rule, and its sheet offers to update that rule", async () => {
+    const { user } = renderExpenses("/expenses?month=2026-09&view=all");
+    const row = await screen.findByRole("button", { name: /EDP/ });
+    expect(within(row).getByText("Rule")).toBeInTheDocument();
+    await user.click(row);
+    const sheet = await screen.findByRole("dialog", { name: "EDP" });
+    expect(within(sheet).getByText("Set by rule “edp”")).toBeInTheDocument();
+    expect(
+      within(sheet).getByRole("switch", { name: "Also update rule “edp”" }),
+    ).toBeInTheDocument();
+    expect(
+      within(sheet).queryByRole("switch", { name: /Create rule/ }),
+    ).not.toBeInTheDocument();
+  });
+
+  test("a matched transfer's sheet offers no rule", async () => {
+    const { user } = renderExpenses("/expenses?month=2026-09&view=all");
+    const row = await screen.findByRole("button", {
+      name: /Transfer from Current/,
+    });
+    expect(within(row).getByText("Auto")).toBeInTheDocument();
+    await user.click(row);
+    const sheet = await screen.findByRole("dialog", {
+      name: "Transfer from Current",
+    });
+    expect(
+      within(sheet).getByText("Matched automatically"),
+    ).toBeInTheDocument();
+    expect(within(sheet).queryByRole("switch")).not.toBeInTheDocument();
+  });
+
+  test("the sheet marks the current outcome, and tapping it changes nothing", async () => {
+    let calls = 0;
+    server.use(
+      http.put("/api/v1/transactions/t9/triage", () => {
+        calls += 1;
+        return HttpResponse.json({ previous: [], rule: null, applied: 0 });
+      }),
+    );
+    const { user } = renderExpenses("/expenses?month=2026-09&view=all");
+    await user.click(await screen.findByRole("button", { name: /EDP/ }));
+    const sheet = await screen.findByRole("dialog", { name: "EDP" });
+    const current = within(sheet).getByRole("button", {
+      name: /Food, current/,
+    });
+    expect(current).toHaveTextContent("Current");
+    await user.click(current);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(calls).toBe(0);
+    expect(screen.queryByText("Food assigned")).not.toBeInTheDocument();
+  });
+});
+
+test("money in under an expense reads as a refund, not as income", async () => {
+  server.use(
+    http.get("/api/v1/transactions", () =>
+      HttpResponse.json(
+        page([
+          txn({
+            id: "t20",
+            description: "Zara refund",
+            amount: "30.0000",
+            classification: "categorised",
+            category_id: "c-food",
+            triage_source: "manual",
+          }),
+        ]),
+      ),
+    ),
+  );
+  renderExpenses("/expenses?month=2026-09&view=all");
+  const row = await screen.findByRole("button", { name: /Zara refund/ });
+  const amount = within(row).getByText("+€30.00");
+  expect(amount).not.toHaveClass("text-success");
+  expect(amount.parentElement).toHaveTextContent(/refund\s*\+€30\.00$/);
 });

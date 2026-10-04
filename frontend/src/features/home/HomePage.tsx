@@ -1,8 +1,9 @@
 import { useTranslation } from "react-i18next";
 import { PAGES } from "@/app/navigation";
 import { useCategories } from "@/features/categories/useCategories";
-import { useSummary, useYear } from "@/features/expenses/api";
-import { currentMonth, yearOf } from "@/features/expenses/month";
+import { useSummary } from "@/features/expenses/api";
+import { useLastTwelve } from "@/features/expenses/overview/useLastTwelve";
+import { YearTable } from "@/features/expenses/overview/YearTable";
 import { useHousehold } from "@/features/household/useHousehold";
 import { useLocale } from "@/features/household/useLocale";
 import { useAccounts } from "@/features/accounts/useAccounts";
@@ -20,7 +21,8 @@ import { lastTwelve } from "./trend";
 /**
  * The household at a glance, most important first: anything that makes the figures wrong,
  * the headline figures, the year's spending and income next to the accounts behind the cash
- * figure, then what is left to sort and where this month's money went. Built only from what
+ * figure, then what is left to categorise and where this month's money went, and last each
+ * category's twelve months in full. Built only from what
  * finpanel already serves; blocks with nothing to show stay out of the way. Warnings and
  * setup reminders live in the notifications panel, not here.
  */
@@ -35,27 +37,22 @@ export function HomePage() {
   );
   // Spending blocks link into Expenses; a household that hid that page doesn't get them.
   const expenses = enabledPages.includes("expenses");
-  const month = currentMonth();
-  const summary = useSummary(month);
-  const thisYear = useYear(yearOf(month));
-  // Twelve months back crosses into last year for every month but December.
-  const lastYear = useYear(yearOf(month) - 1);
   const categories = useCategories(true).data ?? [];
+  const twelve = useLastTwelve(categories);
+  const month = twelve.month;
+  const summary = useSummary(month);
 
   // Gated on the settled query: `data` is undefined before the fetch, and that must not
   // read as "no accounts" for a render.
   const accountList = accounts.data ?? [];
   const hasAccounts = !accounts.isPending && accountList.length > 0;
 
-  const trend = lastTwelve(
-    [...(lastYear.data?.months ?? []), ...(thisYear.data?.months ?? [])],
-    month,
-  );
+  const trend = lastTwelve(twelve.months, month);
   const previous = trend[10];
   const previousSpent =
     previous && previous.source !== "empty" ? previous.spent : undefined;
-  const trendReady = !thisYear.isPending && !lastYear.isPending;
-  const chart = expenses && trendReady;
+  const chart = expenses && !twelve.isPending;
+  const currency = twelve.currency ?? household.data?.base_currency ?? "EUR";
 
   // The current month as context for every figure below. A month name is vocabulary, so
   // it takes the UI language with the household's region for ordering.
@@ -86,11 +83,9 @@ export function HomePage() {
           <div className="xl:col-span-2">
             <TrendChart
               months={trend}
-              currency={
-                thisYear.data?.currency ??
-                household.data?.base_currency ??
-                "EUR"
-              }
+              series={twelve.series}
+              categories={categories}
+              currency={currency}
               current={month}
             />
           </div>
@@ -103,14 +98,27 @@ export function HomePage() {
             <div className="xl:col-span-2">
               <ToSort month={month} categories={categories} />
             </div>
-            {summary.data && (
+            {/* Held back until the colour key is known, so its bars don't change colour. */}
+            {summary.data && !twelve.isPending && (
               <TopCategories
                 month={month}
                 summary={summary.data}
                 categories={categories}
+                colour={twelve.series.colour}
               />
             )}
           </>
+        )}
+        {/* Renders nothing until something is categorised as spending in those months. */}
+        {chart && (
+          <YearTable
+            months={twelve.months}
+            currency={currency}
+            categories={categories}
+            series={twelve.series}
+            title={t("home.categoryTable.title")}
+            className="xl:col-span-3"
+          />
         )}
       </div>
     </section>

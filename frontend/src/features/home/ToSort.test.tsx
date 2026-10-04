@@ -38,15 +38,14 @@ test("lists the month's first five entries to sort and links to the rest", async
   expect(await screen.findByText("Shop 0")).toBeInTheDocument();
   expect(screen.getByText("Shop 4")).toBeInTheDocument();
   expect(screen.queryByText("Shop 5")).not.toBeInTheDocument();
-  expect(screen.getByRole("heading", { name: /to sort/i })).toHaveTextContent(
-    "7",
-  );
-  expect(screen.getByRole("link", { name: /2 more to sort/i })).toHaveAttribute(
-    "href",
-    "/expenses?month=2026-09&view=triage",
-  );
   expect(
-    screen.getByRole("link", { name: /sort in expenses/i }),
+    screen.getByRole("heading", { name: /to categorise/i }),
+  ).toHaveTextContent("7");
+  expect(
+    screen.getByRole("link", { name: /2 more to categorise/i }),
+  ).toHaveAttribute("href", "/expenses?month=2026-09&view=triage");
+  expect(
+    screen.getByRole("link", { name: /categorise in expenses/i }),
   ).toHaveAttribute("href", "/expenses?month=2026-09&view=triage");
   // A single transaction's amount is never hidden: sorting needs it.
   expect(screen.getAllByText("−€42.10")).toHaveLength(5);
@@ -60,7 +59,7 @@ test("a sorted month falls back to the latest month that still has entries to so
   expect(await screen.findByText("Old shop")).toBeInTheDocument();
   expect(asked).toContain("2026-07");
   expect(
-    screen.getByRole("link", { name: /sort in expenses/i }),
+    screen.getByRole("link", { name: /categorise in expenses/i }),
   ).toHaveAttribute("href", "/expenses?month=2026-07&view=triage");
   // The month on show is named, so July's entries are not mistaken for September's.
   expect(screen.getByText("July 2026")).toBeInTheDocument();
@@ -69,7 +68,7 @@ test("a sorted month falls back to the latest month that still has entries to so
 test("nothing to sort anywhere is a quiet success, not an empty list", async () => {
   show({});
   expect(
-    await screen.findByText("Everything in September is sorted"),
+    await screen.findByText("Everything in September is categorised"),
   ).toBeInTheDocument();
   expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
 });

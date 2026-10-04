@@ -1,6 +1,8 @@
 import type { Year } from "@/features/expenses/api";
-import { addMonths } from "@/features/expenses/month";
-import { niceMax } from "@/features/expenses/overview/chartData";
+import {
+  lastTwelveMonths,
+  niceMax,
+} from "@/features/expenses/overview/chartData";
 import { compare, fromUnits, ratio, toUnits } from "@/shared/decimal";
 
 export type TrendMonth = {
@@ -15,27 +17,20 @@ export type TrendMonth = {
 export const VIEW_W = 1200;
 export const VIEW_H = 100;
 
-/**
- * The twelve months up to and including `current`, oldest first, from the months of up to two
- * years. A month the API did not mention is empty: no data, which is not zero spending.
- */
+/** The last twelve months' totals (see `lastTwelveMonths`), oldest first. */
 export function lastTwelve(
   months: Year["months"],
   current: string,
 ): TrendMonth[] {
-  return Array.from({ length: 12 }, (_, i) => {
-    const month = addMonths(current, i - 11);
-    const found = months.find((x) => x.month === month);
-    return found
-      ? {
-          month,
-          spent: found.spent,
-          income: found.income,
-          net: found.net,
-          source: found.source,
-        }
-      : { month, spent: "0", income: "0", net: "0", source: "empty" };
-  });
+  return lastTwelveMonths(months, current).map(
+    ({ month, spent, income, net, source }) => ({
+      month,
+      spent,
+      income,
+      net,
+      source,
+    }),
+  );
 }
 
 const larger = (a: string, b: string) => (compare(a, b) >= 0 ? a : b);

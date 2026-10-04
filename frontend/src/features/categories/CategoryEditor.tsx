@@ -74,6 +74,7 @@ export function CategoryEditor({
   const { t } = useTranslation();
   const listId = useId();
   const manageId = useId();
+  const kindHintId = useId();
   const [adding, setAdding] = useState(false);
   const [draft, setDraft] = useState<CategoryIn>({
     name: "",
@@ -173,6 +174,7 @@ export function CategoryEditor({
                       <SortableRow
                         key={c.id}
                         category={c}
+                        kindHintId={kindHintId}
                         onUpdate={onUpdate}
                         onArchive={onArchive}
                       />
@@ -181,6 +183,12 @@ export function CategoryEditor({
                 </SortableContext>
               </table>
             </div>
+            {/* What a kind means for money moving the other way: the bank's sign is kept,
+                so this is how a refund or a pay correction reads. Each Kind select points
+                here too. */}
+            <p id={kindHintId} className="text-xs text-text-muted">
+              {t("categories.kindHint")}
+            </p>
           </DndContext>
         )}
         {error && (
@@ -293,10 +301,12 @@ export function CategoryEditor({
 
 function SortableRow({
   category: c,
+  kindHintId,
   onUpdate,
   onArchive,
 }: {
   category: Category;
+  kindHintId: string;
   onUpdate: Props["onUpdate"];
   onArchive: Props["onArchive"];
 }) {
@@ -351,6 +361,7 @@ function SortableRow({
         <div className="relative w-fit">
           <select
             aria-label={t("categories.kind")}
+            aria-describedby={kindHintId}
             value={c.kind}
             onChange={(e) =>
               onUpdate(c.id, { kind: e.target.value as "expense" | "income" })

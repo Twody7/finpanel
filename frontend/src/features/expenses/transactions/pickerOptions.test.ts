@@ -1,9 +1,13 @@
-import { CATEGORIES } from "../fixtures";
+import type { TFunction } from "i18next";
+import type { Txn } from "../api";
+import { CATEGORIES, txn } from "../fixtures";
 import {
   buildOptions,
   filterOptions,
+  optionsForRow,
   outcomeOf,
   shortcutOption,
+  type PickerOption,
 } from "./pickerOptions";
 
 const labels = { transfer: "Internal transfer", exclude: "Exclude" };
@@ -75,4 +79,38 @@ test("outcomes", () => {
   });
   expect(outcomeOf(opts.at(-2)!)).toEqual({ kind: "transfer" });
   expect(outcomeOf(opts.at(-1)!)).toEqual({ kind: "excluded" });
+});
+
+describe("optionsForRow", () => {
+  const t = ((key: string) => key) as unknown as TFunction;
+  const of = (o: Partial<Txn>) =>
+    optionsForRow({ row: txn(o), categories: CATEGORIES, locale: "pt-PT", t });
+
+  test("marks the row's current outcome, and only that one", () => {
+    const food = of({ classification: "categorised", category_id: "c-food" });
+    expect(food.filter((o) => o.current).map((o) => o.key)).toEqual([
+      "c:c-food",
+    ]);
+    const transfer = of({ classification: "transfer" });
+    expect(transfer.filter((o) => o.current).map((o) => o.key)).toEqual([
+      "transfer",
+    ]);
+    const excluded = of({ classification: "excluded" });
+    expect(excluded.filter((o) => o.current).map((o) => o.key)).toEqual([
+      "excluded",
+    ]);
+    expect(of({}).some((o) => o.current)).toBe(false);
+  });
+
+  test("a category against the money's direction says what it will mean", () => {
+    const inflow = of({ amount: "25.0000" });
+    const byLabel = (opts: PickerOption[], label: string) =>
+      opts.find((o) => o.label === label);
+    expect(byLabel(inflow, "Food")).toMatchObject({ against: "refund" });
+    expect(byLabel(inflow, "Salary")).not.toHaveProperty("against");
+    const outflow = of({ amount: "-25.0000", shortlist: ["c-salary"] });
+    // Wherever it sits, a shortlist included.
+    expect(byLabel(outflow, "Salary")).toMatchObject({ against: "reversal" });
+    expect(byLabel(outflow, "Food")).not.toHaveProperty("against");
+  });
 });

@@ -8,12 +8,13 @@ import {
   type ReactNode,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { ArrowLeftRight, Ban, ChevronDown } from "lucide-react";
+import { ArrowLeftRight, Ban, Check, ChevronDown } from "lucide-react";
 import { SelectChevron } from "@/shared/ui/Select";
 import type { PickerOption } from "./pickerOptions";
 
-// The popover's tallest: the list's max-h-72 (18rem) plus the filter line and padding.
-const POPOVER_HEIGHT = 340;
+// The popover's tallest: the list's max-h-72 (18rem) plus the filter line, the key strip
+// and padding.
+const POPOVER_HEIGHT = 370;
 
 type Props = {
   id: string;
@@ -23,8 +24,12 @@ type Props = {
   displayTitle?: string;
   /** A sorted row's emoji or icon, in front of `display`. */
   mark?: ReactNode;
-  /** The id of whatever explains the outcome (the rule column's icon), read after the label. */
-  describedBy?: string;
+  /** Why the row has its outcome (the rule that set it), read after the label. */
+  description?: string;
+  /** A quiet chip's trailing badge (Rule, Auto): it keeps its width, the name truncates. */
+  badge?: ReactNode;
+  /** The open popover's closing line of keys, for sighted keyboard users. */
+  keysHint?: string;
   options: PickerOption[];
   open: boolean;
   query: string;
@@ -58,6 +63,7 @@ export const CategoryPicker = forwardRef<HTMLButtonElement, Props>(
   function CategoryPicker(p, ref) {
     const { t } = useTranslation();
     const listId = `${p.id}-list`;
+    const descId = `${p.id}-desc`;
     const optionId = (n: number) => `${p.id}-opt-${n}`;
     const button = useRef<HTMLButtonElement>(null);
     useImperativeHandle(ref, () => button.current as HTMLButtonElement);
@@ -85,7 +91,7 @@ export const CategoryPicker = forwardRef<HTMLButtonElement, Props>(
           aria-activedescendant={
             p.open && p.options.length ? optionId(p.activeOption) : undefined
           }
-          aria-describedby={p.describedBy}
+          aria-describedby={p.description ? descId : undefined}
           tabIndex={p.tabIndex}
           onClick={p.onToggle}
           className={p.quiet ? CHIP : FIELD}
@@ -100,6 +106,7 @@ export const CategoryPicker = forwardRef<HTMLButtonElement, Props>(
               <span className="min-w-0 truncate" title={p.displayTitle}>
                 {p.display}
               </span>
+              {p.badge && <span className="flex shrink-0">{p.badge}</span>}
               <ChevronDown
                 aria-hidden="true"
                 className="h-3.5 w-3.5 shrink-0 text-text-muted transition-[color,transform] group-hover:text-text group-aria-expanded:rotate-180 group-aria-expanded:text-text motion-reduce:transition-none"
@@ -115,6 +122,11 @@ export const CategoryPicker = forwardRef<HTMLButtonElement, Props>(
             </>
           )}
         </button>
+        {p.description && (
+          <span id={descId} className="sr-only">
+            {p.description}
+          </span>
+        )}
         {p.open && (
           // The trigger's width, under (or over) it: the Amount column to its left stays visible.
           <div
@@ -181,8 +193,39 @@ export const CategoryPicker = forwardRef<HTMLButtonElement, Props>(
                         </span>
                       )}
                       <span className="flex-1 truncate">{o.label}</span>
+                      {/* Against the money's direction: allowed, and said what it means.
+                          The space keeps the words apart in the option's name; flex layout
+                          drops it on screen. */}
+                      {o.kind === "category" && o.against && " "}
+                      {o.kind === "category" && o.against && (
+                        <span
+                          className={`shrink-0 text-xs ${n === p.activeOption ? "" : "text-text-muted"}`}
+                        >
+                          {t(
+                            o.against === "refund"
+                              ? "expenses.picker.asRefund"
+                              : "expenses.picker.reducesIncome",
+                          )}
+                        </span>
+                      )}
                       {o.kind === "category" && o.shortcut && (
                         <kbd className="kbd">{o.shortcut}</kbd>
+                      )}
+                      {/* What the row already has: picking it again only closes the list.
+                          The visible word is muted (body text on the highlight, where muted
+                          would miss AA); assistive tech hears ", current" in the name. */}
+                      {o.current && (
+                        <span
+                          className={`flex shrink-0 items-center gap-1 text-xs ${n === p.activeOption ? "" : "text-text-muted"}`}
+                        >
+                          <span aria-hidden="true">
+                            {t("expenses.picker.current")}
+                          </span>
+                          <Check aria-hidden="true" className="h-4 w-4" />
+                          <span className="sr-only">
+                            {t("expenses.picker.currentSr")}
+                          </span>
+                        </span>
                       )}
                     </li>
                   </Fragment>
@@ -194,6 +237,16 @@ export const CategoryPicker = forwardRef<HTMLButtonElement, Props>(
                 </li>
               )}
             </ul>
+            {/* The keys that work in here, for sighted keyboard users; assistive tech has
+                the combobox's own semantics. */}
+            {p.keysHint && (
+              <p
+                aria-hidden="true"
+                className="mt-1 border-t border-border px-2.5 pb-1 pt-2 text-xs leading-5 text-text-muted"
+              >
+                {p.keysHint}
+              </p>
+            )}
           </div>
         )}
       </div>

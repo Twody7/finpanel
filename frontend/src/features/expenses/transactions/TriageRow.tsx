@@ -3,17 +3,24 @@ import { useTranslation } from "react-i18next";
 import type { Category } from "@/features/categories/useCategories";
 import { useLocale } from "@/features/household/useLocale";
 import { displayLocale, formatMoney } from "@/shared/format";
-import { sign } from "@/shared/decimal";
 import { Badge } from "@/shared/ui/Badge";
+import { Tooltip } from "@/shared/ui/Tooltip";
 import type { Txn } from "../api";
 import { CategoryPicker } from "./CategoryPicker";
-import { RuleIcon, useOutcomeParts } from "./OutcomeTag";
+import {
+  amountTone,
+  SetByBadge,
+  useOutcomeParts,
+  useSetBy,
+} from "./OutcomeTag";
 import type { PickerOption } from "./pickerOptions";
 import { RowMenu, type MenuItem } from "./RowMenu";
 
 type Props = {
   row: Txn;
   active: boolean;
+  /** The table has focus: only then does the active row show its bar. */
+  focused: boolean;
   selected: boolean;
   showAccount: boolean;
   categories: Category[];
@@ -31,6 +38,8 @@ type Props = {
   onMenuOpenChange: (open: boolean) => void;
   onEditRule?: () => void;
   onRemember?: () => void;
+  /** The open picker's key strip: what ⇧↵ does on this row decides its wording. */
+  keysHint?: string;
 };
 
 export const TriageRow = forwardRef<HTMLElement, Props>(
@@ -61,7 +70,10 @@ export const TriageRow = forwardRef<HTMLElement, Props>(
         label: t("expenses.menu.editRule", { pattern: r.rule.pattern }),
         onSelect: p.onEditRule,
       });
-    if (sorted && r.status === "booked" && p.onRemember)
+    // Never a second rule beside the one (or the transfer matcher) that already decides it.
+    const setAutomatically =
+      r.triage_source === "rule" || r.triage_source === "transfer_match";
+    if (sorted && r.status === "booked" && !setAutomatically && p.onRemember)
       menuItems.push({
         label: t("expenses.menu.remember"),
         onSelect: p.onRemember,
@@ -75,13 +87,9 @@ export const TriageRow = forwardRef<HTMLElement, Props>(
     if (sorted)
       menuItems.push({ label: t("expenses.menu.clear"), onSelect: p.onClear });
     const outcome = useOutcomeParts(r, p.categories);
-    // A rule or the transfer matcher sorted it: the rule column says so, and the picker
-    // points at that, so the reason is heard with the outcome.
-    const ruleId =
-      !pending &&
-      (r.triage_source === "rule" || r.triage_source === "transfer_match")
-        ? `rule-${r.id}`
-        : undefined;
+    // A rule or the transfer matcher set it: a badge in the chip says so, and the picker's
+    // description names the rule, so the reason is heard with the outcome.
+    const setBy = useSetBy(r);
     // Sorted and pending rows step back so the ones still to do lead; a selected row keeps
     // body text, because muted text on the primary tint falls short of AA.
     const recede = (sorted || pending) && !p.selected;
@@ -90,8 +98,8 @@ export const TriageRow = forwardRef<HTMLElement, Props>(
     const meta = [r.remittance_information, p.showAccount && r.account_name]
       .filter(Boolean)
       .join(" · ");
-    // Money between the household's own accounts is neither in nor out: never green.
-    const income = sign(r.amount) > 0 && r.classification !== "transfer";
+    const tone = amountTone(r, p.categories);
+    const pendingHelpId = `pending-${r.id}`;
     return (
       <tr
         aria-selected={p.selected}
@@ -99,9 +107,10 @@ export const TriageRow = forwardRef<HTMLElement, Props>(
         // Focus landing anywhere in a row (Tab, a click, a test's .focus()) makes it the active row.
         onFocus={p.onActivate}
         // The active row (the one the keys act on) carries a primary bar on its leading edge,
-        // whether or not it is also selected.
+        // whether or not it is also selected - while the table has focus, when the keys
+        // would act on it.
         // One fixed 48px line: every cell centred and truncating, its full text in a title.
-        className={`h-12 border-t border-border transition-colors first:border-t-0 ${p.selected ? "bg-primary-subtle" : "hover:bg-surface-subtle/60"} ${p.active ? "shadow-[inset_3px_0_0_rgb(var(--primary))]" : ""} ${recede ? "text-text-muted" : "text-text"}`}
+        className={`h-12 border-t border-border transition-colors first:border-t-0 ${p.selected ? "bg-primary-subtle" : "hover:bg-surface-subtle/60"} ${p.active && p.focused ? "shadow-[inset_3px_0_0_rgb(var(--primary))]" : ""} ${recede ? "text-text-muted" : "text-text"}`}
       >
         <td role="gridcell" className="pl-4 pr-2 align-middle">
           <span className="flex items-center">
@@ -145,31 +154,46 @@ export const TriageRow = forwardRef<HTMLElement, Props>(
         <td
           role="gridcell"
           title={amount}
-          className={`truncate px-3 text-right align-middle font-medium leading-5 tabular-nums ${income ? "text-success" : ""}`}
+          className="truncate px-3 text-right align-middle font-medium leading-5 tabular-nums"
         >
-          {amount}
+          {/* The bank's sign stays; against the category's kind, a word says what it means. */}
+          {tone.against && (
+            <span className={`mr-1.5 text-xs font-normal ${muted}`}>
+              {t(`expenses.outcome.${tone.against}`)}
+            </span>
+          )}
+          <span className={tone.income ? "text-success" : ""}>{amount}</span>
         </td>
         <td role="gridcell" className="px-2 align-middle">
           {pending ? (
-            <span
-              ref={ref}
-              tabIndex={p.active ? 0 : -1}
-              className={`flex h-8 items-center gap-2 whitespace-nowrap rounded-md px-0.5 text-xs ${muted}`}
-            >
-              <Badge tone="warning">{t("expenses.outcome.pending")}</Badge>
-              <span
-                className="min-w-0 truncate"
-                title={t("expenses.outcome.sortOnceBooked")}
-              >
-                {t("expenses.outcome.sortOnceBooked")}
+            <>
+              {/* Why it waits, on hover or focus; assistive tech hears it as the
+                  description. */}
+              <Tooltip label={t("expenses.outcome.pendingHelp")} side="top">
+                <span
+                  ref={ref}
+                  tabIndex={p.active ? 0 : -1}
+                  aria-describedby={pendingHelpId}
+                  className={`flex h-8 cursor-help items-center gap-2 whitespace-nowrap rounded-md px-0.5 text-xs ${muted}`}
+                >
+                  <Badge tone="warning">{t("expenses.outcome.pending")}</Badge>
+                  <span className="min-w-0 truncate">
+                    {t("expenses.outcome.sortOnceBooked")}
+                  </span>
+                </span>
+              </Tooltip>
+              <span id={pendingHelpId} className="sr-only">
+                {t("expenses.outcome.pendingHelp")}
               </span>
-            </span>
+            </>
           ) : (
             <CategoryPicker
               ref={ref as React.Ref<HTMLButtonElement>}
               id={`pick-${r.id}`}
               label={label}
-              describedBy={ruleId}
+              description={setBy?.description}
+              badge={setBy ? <SetByBadge words={setBy} /> : undefined}
+              keysHint={p.keysHint}
               mark={sorted ? outcome?.mark : undefined}
               display={sorted ? outcome?.text : t("expenses.picker.choose")}
               displayTitle={sorted ? outcome?.text : undefined}
@@ -184,9 +208,6 @@ export const TriageRow = forwardRef<HTMLElement, Props>(
               onHover={p.onHoverOption}
             />
           )}
-        </td>
-        <td role="gridcell" className="align-middle">
-          {ruleId && <RuleIcon row={r} id={ruleId} />}
         </td>
         <td role="gridcell" className="pr-3 align-middle">
           <RowMenu

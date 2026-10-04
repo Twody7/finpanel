@@ -41,6 +41,7 @@ import type { ExpensesView } from "../search";
 import { initialGrid, reduce, type Command, type GridState } from "./gridKeys";
 import {
   filterOptions,
+  landingOption,
   optionsForRow,
   outcomeOf,
   shortcutOption,
@@ -49,7 +50,8 @@ import {
 import { MobileList } from "./MobileList";
 import { RuleFilterChip } from "./RuleFilterChip";
 import { TriageRow } from "./TriageRow";
-import { useTriageActions } from "./useTriageActions";
+import { amountTone } from "./OutcomeTag";
+import { useTriageActions, type RuleAction } from "./useTriageActions";
 
 type Props = {
   month: string;
@@ -104,6 +106,9 @@ export function TriageTable({
   const [grid, setGrid] = useState<GridState>(initialGrid);
   const [announcement, setAnnouncement] = useState("");
   const [helpOpen, setHelpOpen] = useState(false);
+  // Focus anywhere in the grid: the keys act on it, so the active row's bar and the footer's
+  // key line show.
+  const [focused, setFocused] = useState(false);
   const [menuRow, setMenuRow] = useState<string>();
   const [remember, setRemember] = useState<{
     mode: RememberMode;
@@ -149,12 +154,29 @@ export function TriageTable({
   };
   const list = useTransactions(params);
   const countsQuery = useCounts(month);
-  const labelFor = (outcome: Outcome | null, count: number) => {
+  const labelFor = (outcome: Outcome | null, count: number, done: Txn[]) => {
     if (outcome === null) return t("expenses.undo.cleared");
     const name = outcomeName(outcome);
-    return count === 1
-      ? t("expenses.undo.assignedOne", { outcome: name })
-      : t("expenses.undo.assigned", { outcome: name, count });
+    if (count !== 1)
+      return t("expenses.undo.assigned", { outcome: name, count });
+    // Against the category's kind: say what the entry now counts as.
+    const only = done[0];
+    const against =
+      only && outcome.kind === "category"
+        ? amountTone(
+            {
+              ...only,
+              classification: "categorised",
+              category_id: outcome.category_id,
+            },
+            categories,
+          ).against
+        : null;
+    return against === "refund"
+      ? t("expenses.undo.assignedRefund", { outcome: name })
+      : against === "reversal"
+        ? t("expenses.undo.assignedReversal", { outcome: name })
+        : t("expenses.undo.assignedOne", { outcome: name });
   };
   const outcomeName = (outcome: Outcome) =>
     outcome.kind === "category"
@@ -175,6 +197,9 @@ export function TriageTable({
     () => filterOptions(options, grid.query),
     [options, grid.query],
   );
+  // A list that opens, or refilters, lands past the outcome the row already has.
+  const landing = (rowOptions: PickerOption[], query: string) =>
+    landingOption(filterOptions(rowOptions, query));
 
   // Follow the active row with focus, unless the person is typing in a filter field.
   useEffect(() => {
@@ -231,6 +256,29 @@ export function TriageTable({
     }
   }
 
+  /**
+   * What the assignment toast (and ⇧↵) offers for one row: Create rule for a row chosen by
+   * hand; Edit rule for one a rule had set, starting from the new outcome; nothing for one
+   * the transfer matcher paired.
+   */
+  function ruleActionFor(
+    row: Txn,
+    outcome: Outcome,
+  ): { run: () => void; action: RuleAction } | undefined {
+    if (row.triage_source === "transfer_match") return undefined;
+    if (row.triage_source === "rule") {
+      const rule = rules?.find((r) => r.id === row.rule?.id);
+      if (!rule) return undefined;
+      const run = () => openRemember({ kind: "edit", rule, outcome });
+      return {
+        run,
+        action: { label: t("expenses.remember.editRule"), onClick: run },
+      };
+    }
+    const run = () => openRemember({ kind: "create", row, outcome });
+    return { run, action: run };
+  }
+
   /** `target` is a row the phone list chose; on the table the active row is the target. */
   async function pick(
     option: PickerOption,
@@ -240,6 +288,13 @@ export function TriageTable({
     if (!target) return;
     const picked = target === active ? selectedBooked() : [];
     const targets = picked.length ? picked : [target];
+    const outcome = outcomeOf(option);
+    // The outcome it already has: nothing to send, nothing to undo. ⇧↵ still opens the rule.
+    if (option.current && targets.length === 1) {
+      setGrid((g) => ({ ...g, open: false, query: "", option: 0 }));
+      if (andRemember) ruleActionFor(target, outcome)?.run();
+      return;
+    }
     const from = grid.row;
     setGrid((g) => ({
       ...g,
@@ -250,16 +305,13 @@ export function TriageTable({
       anchor: null,
       row: target === active ? nextUnsorted(from) : g.row,
     }));
-    const outcome = outcomeOf(option);
     const only = targets.length === 1 ? targets[0] : undefined;
-    const learn = only
-      ? () => openRemember({ kind: "create", row: only, outcome })
-      : undefined;
+    const learn = only ? ruleActionFor(only, outcome) : undefined;
     try {
-      await actions.assign(targets, outcome, learn);
+      await actions.assign(targets, outcome, learn?.action);
       announce(outcome, targets.length);
-      // ⇧↵ is assign-then-remember, for a single entry.
-      if (andRemember) learn?.();
+      // ⇧↵ is assign-then-rule, for a single entry.
+      if (andRemember) learn?.run();
     } catch (e) {
       fail(e);
     }
@@ -326,7 +378,14 @@ export function TriageTable({
     );
     if (!result.handled) return;
     e.preventDefault();
-    setGrid(result.state);
+    const next = result.state;
+    const relisted =
+      next.open &&
+      next.option === 0 &&
+      (!grid.open || next.query !== grid.query);
+    setGrid(
+      relisted ? { ...next, option: landing(options, next.query) } : next,
+    );
     if (result.command) run(result.command);
   }
 
@@ -349,6 +408,18 @@ export function TriageTable({
       setHelpOpen(true);
     }
   }
+
+  // The open picker's key strip: ⇧↵ creates a rule, edits the one that set the row, or is
+  // left out - for a pair the transfer matcher made, and for a pick that lands on several
+  // selected entries (a rule is learned from one).
+  const keysHint = (row: Txn) =>
+    t(
+      row.triage_source === "transfer_match" || selectedBooked().length > 1
+        ? "expenses.picker.keys.plain"
+        : row.triage_source === "rule"
+          ? "expenses.picker.keys.edit"
+          : "expenses.picker.keys.create",
+    );
 
   const data = list.data;
   const viewCount = (v: ExpensesView) => countsQuery.data?.[v] ?? 0;
@@ -538,7 +609,25 @@ export function TriageTable({
     <div
       className={`flex flex-wrap items-center justify-between gap-2 border-t border-border text-xs text-text-muted ${wide ? "px-4 py-3" : "-mx-4 mt-3 px-4 pt-3"}`}
     >
-      {wide && <span>{t("expenses.table.hint")}</span>}
+      {wide && (
+        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+          {/* How to start, until the grid has focus; then what the keys do. */}
+          <span>
+            {t(
+              focused
+                ? "expenses.table.hintFocused"
+                : "expenses.table.hintIdle",
+            )}
+          </span>
+          {/* The full list, for the mouse as much as for ?. */}
+          <Button variant="ghost" size="sm" onClick={() => setHelpOpen(true)}>
+            {t("expenses.table.shortcuts")}
+            <kbd aria-hidden="true" className="kbd">
+              ?
+            </kbd>
+          </Button>
+        </div>
+      )}
       {data && data.total > 0 && (
         <div className="ml-auto flex items-center gap-2">
           <span className="tabular-nums">
@@ -723,6 +812,11 @@ export function TriageTable({
           role="grid"
           aria-label={t("expenses.table.label")}
           onKeyDown={onKeyDown}
+          onFocus={() => setFocused(true)}
+          onBlur={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget as Node | null))
+              setFocused(false);
+          }}
           // Fixed layout: sorting or selecting a row never moves a column.
           className="w-full table-fixed text-sm"
         >
@@ -741,17 +835,14 @@ export function TriageTable({
               <th scope="col" className={TH}>
                 {t("expenses.table.description")}
               </th>
-              <th scope="col" className={`${TH} w-32 text-right`}>
+              {/* Wide enough for a signed five-figure amount plus the "refund" / "reversal" word. */}
+              <th scope="col" className={`${TH} w-44 text-right`}>
                 {t("expenses.table.amount")}
               </th>
-              {/* Lined up with the trigger's left edge, field or chip. */}
-              <th scope="col" className={`${HEAD} w-56 px-2`}>
+              {/* Lined up with the trigger's left edge, field or chip. Wide enough for a
+                  name and its Rule badge side by side. */}
+              <th scope="col" className={`${HEAD} w-64 px-2`}>
                 {t("expenses.table.category")}
-              </th>
-              <th scope="col" className={`${HEAD} w-7`}>
-                <span className="sr-only">
-                  {t("expenses.table.ruleColumn")}
-                </span>
               </th>
               <th scope="col" className={`${HEAD} w-11 pr-3`}>
                 <span className="sr-only">{t("expenses.table.actions")}</span>
@@ -767,6 +858,8 @@ export function TriageTable({
                 }}
                 row={r}
                 active={i === grid.row}
+                focused={focused}
+                keysHint={keysHint(r)}
                 selected={grid.selected.has(r.id)}
                 showAccount={accounts.length > 1}
                 categories={categories}
@@ -794,7 +887,10 @@ export function TriageTable({
                     row: i,
                     open: !(g.open && g.row === i),
                     query: "",
-                    option: 0,
+                    option: landing(
+                      optionsForRow({ row: r, categories, locale, t }),
+                      "",
+                    ),
                   }))
                 }
                 onPick={(o) => void pick(o)}

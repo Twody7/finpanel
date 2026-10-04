@@ -166,7 +166,7 @@ describe("row menu keyboard", () => {
     await user.keyboard("{Shift>}{F10}{/Shift}");
     expect(
       await screen.findByRole("menuitem", {
-        name: "Remember for similar entries",
+        name: "Create rule…",
       }),
     ).toHaveFocus();
     await user.keyboard("{ArrowDown}{ArrowDown}{ArrowUp}{Enter}");

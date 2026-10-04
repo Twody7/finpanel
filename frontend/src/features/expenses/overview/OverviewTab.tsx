@@ -1,35 +1,30 @@
 import { useCategories } from "@/features/categories/useCategories";
-import { useSummary, useYear } from "../api";
-import { yearOf } from "../month";
-import { yearSeries } from "./chartData";
+import { useSummary } from "../api";
 import { ComparisonCard } from "./ComparisonCard";
 import { MonthBars } from "./MonthBars";
-import { YearColumns } from "./YearColumns";
-import { YearTable } from "./YearTable";
+import { useLastTwelve } from "./useLastTwelve";
 
+/**
+ * One month: where its money went, and how it compares with the same month last year. The
+ * twelve-month picture lives on the Dashboard; the bars take its colour key, so a category
+ * looks the same on both.
+ */
 export function OverviewTab({ month }: { month: string }) {
   const categories = useCategories(true).data ?? [];
   const summary = useSummary(month);
-  const year = useYear(yearOf(month));
-  // One colour key for the whole page, computed once from the year.
-  const series = year.data ? yearSeries(year.data, categories) : null;
+  const twelve = useLastTwelve(categories);
   return (
     <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-2">
-      {summary.data && !year.isPending && (
+      {/* Held back until the colour key is known, so the bars don't change colour. */}
+      {summary.data && !twelve.isPending && (
         <MonthBars
           month={month}
           summary={summary.data}
           categories={categories}
-          colour={series?.colour}
+          colour={twelve.series.colour}
         />
       )}
       <ComparisonCard month={month} />
-      {year.data && series && (
-        <YearColumns year={year.data} categories={categories} series={series} />
-      )}
-      {year.data && series && (
-        <YearTable year={year.data} categories={categories} series={series} />
-      )}
     </div>
   );
 }

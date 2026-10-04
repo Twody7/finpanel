@@ -110,6 +110,10 @@ export function reduce(s: GridState, k: KeyInput, ctx: GridContext): Result {
         return { state: closed(s), command: null, handled: false };
       case "Backspace":
         return done({ ...s, query: s.query.slice(0, -1), option: 0 });
+      // Space would otherwise reach the trigger button as a click and close the picker;
+      // it never selects a row from in here either.
+      case " ":
+        return done();
     }
     if (/^[1-9]$/.test(k.key) && s.query === "")
       return done(closed(s), { type: "shortcut", n: Number(k.key) });

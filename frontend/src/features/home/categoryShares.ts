@@ -3,7 +3,7 @@ import type { Summary } from "@/features/expenses/api";
 import { monthBars } from "@/features/expenses/overview/chartData";
 import { compare, ratio, sign } from "@/shared/decimal";
 
-/** Rows in the card, the "to sort" row included. */
+/** Rows in the card, the "to categorise" row included. */
 export const SHOWN = 5;
 
 const clamp = (v: number) => Math.min(Math.max(v, 0), 1);
@@ -11,9 +11,9 @@ const clamp = (v: number) => Math.min(Math.max(v, 0), 1);
 /**
  * The month's biggest spending categories. `share` is a category's part of the month's
  * spending (the printed percentage); `width` sizes its bar on one scale shared with the
- * unsorted outflow, so the bars compare honestly with each other and with "to sort" even
- * when more money is unsorted than sorted. Unsorted money has no share: it is not part of
- * `spent` until it is sorted.
+ * outflow still to categorise, so the bars compare honestly with each other and with "to
+ * categorise" even when more money is uncategorised than categorised. That money has no
+ * share: it is not part of `spent` until it is categorised.
  */
 export function categoryShares(
   summary: Summary,

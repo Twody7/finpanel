@@ -65,8 +65,8 @@
       "net": "Net in {{month}}",
       "nothingYet": "Nothing booked yet",
       "provisional": "Provisional",
-      "toSort_one": "{{count}} entry still to sort",
-      "toSort_other": "{{count}} entries still to sort",
+      "toSort_one": "{{count}} entry still to categorise",
+      "toSort_other": "{{count}} entries still to categorise",
       "previous": "{{month}}: <amount>{{amount}}</amount>"
     },
     "trend": {
@@ -78,13 +78,17 @@
       "spent": "Spent",
       "income": "Income",
       "net": "Net",
-      "monthSoFar": "{{month}} so far"
+      "monthSoFar": "{{month}} so far",
+      "view": "Show",
+      "total": "Total",
+      "byCategory": "By category",
+      "categoryChart": "Monthly spending by category"
     },
     "categories": {
       "title": "Biggest spending categories",
       "overview": "See overview",
-      "empty": "Nothing sorted into a spending category yet.",
-      "toSort": "To sort",
+      "empty": "Nothing categorised as spending yet.",
+      "toSort": "To categorise",
       "share": "· {{share}}",
       "more_one": "+{{count}} more",
       "more_other": "+{{count}} more"
@@ -107,13 +111,16 @@
       "fixLabel": "Fix: {{title}}"
     },
     "toSort": {
-      "title": "To sort",
+      "title": "To categorise",
       "count_one": "{{count}} entry",
       "count_other": "{{count}} entries",
-      "sortAll": "Sort in Expenses",
-      "more_one": "+{{count}} more to sort",
-      "more_other": "+{{count}} more to sort",
-      "done": "Everything in {{month}} is sorted"
+      "sortAll": "Categorise in Expenses",
+      "more_one": "+{{count}} more to categorise",
+      "more_other": "+{{count}} more to categorise",
+      "done": "Everything in {{month}} is categorised"
+    },
+    "categoryTable": {
+      "title": "Spending by category: last 12 months"
     }
   },
   "setup": {
@@ -237,7 +244,8 @@
     "archived": "Category archived",
     "emptyTitle": "No categories yet",
     "emptyBody": "Start from the default set and adjust it, or add your own.",
-    "emptyBodyNoDefaults": "Add one with Add category, or restore an archived one."
+    "emptyBodyNoDefaults": "Add one with Add category, or restore an archived one.",
+    "kindHint": "Expense: money in counts as a refund. Income: money out counts as a reversal."
   },
   "accounts": {
     "title": "Accounts",
@@ -654,20 +662,20 @@
       "noAccounts": "Connect a bank to see your transactions",
       "connect": "Connect a bank",
       "orImport": "or import past months",
-      "noCategories": "Add categories to start sorting",
+      "noCategories": "Add categories to start categorising",
       "manageCategories": "Manage categories",
       "firstSync": "Waiting for the first sync",
       "firstSyncBody": "Your bank’s entries appear here after the first sync.",
       "goToAccounts": "Go to Accounts",
       "noEntries": "No entries in {{month}}",
       "lastSynced": "Last synced {{when}}",
-      "sorted_one": "{{month}} is sorted ✓ — {{count}} entry, {{spent}} spent",
-      "sorted_other": "{{month}} is sorted ✓ — {{count}} entries, {{spent}} spent",
-      "sortedNoSpent_one": "{{month}} is sorted ✓ — {{count}} entry",
-      "sortedNoSpent_other": "{{month}} is sorted ✓ — {{count}} entries",
+      "sorted_one": "{{month}} is fully categorised ✓ — {{count}} entry, {{spent}} spent",
+      "sorted_other": "{{month}} is fully categorised ✓ — {{count}} entries, {{spent}} spent",
+      "sortedNoSpent_one": "{{month}} is fully categorised ✓ — {{count}} entry",
+      "sortedNoSpent_other": "{{month}} is fully categorised ✓ — {{count}} entries",
       "seeOverview": "See overview",
-      "nextToSort": "Next month to sort: {{month}}",
-      "hideSorted": "Hide sorted ({{count}})"
+      "nextToSort": "Next month to categorise: {{month}}",
+      "hideSorted": "Hide categorised ({{count}})"
     },
     "bulk": {
       "selected": "{{count}} selected",
@@ -678,7 +686,9 @@
     "undo": {
       "assigned": "{{outcome}} → {{count}} entries",
       "assignedOne": "{{outcome}} assigned",
-      "cleared": "Cleared"
+      "cleared": "Cleared",
+      "assignedRefund": "{{outcome}} assigned as a refund",
+      "assignedReversal": "{{outcome}} assigned as a reversal"
     },
     "announce": { "assigned": "{{outcome}} assigned. {{count}} left." },
     "rules": {
@@ -692,23 +702,23 @@
       "lastMatch": "Last match",
       "paused": "Paused: category archived",
       "empty": "No rules yet",
-      "emptyBody": "Sort an entry and press ⇧↵ to remember it.",
+      "emptyBody": "Categorise an entry, then press ⇧↵ to create a rule from it.",
       "delete": "Delete",
       "deleteTitle": "Delete this rule?",
-      "deleteBody": "Entries sorted by this rule keep their category.",
+      "deleteBody": "Entries this rule categorised keep their category.",
       "deleteConfirm": "Delete rule",
       "edit": "Edit",
       "exclude": "Exclude",
       "toggle": "Enable rule {{pattern}}",
       "filterChip": "Rule: “{{pattern}}”",
       "clearFilter": "Show all entries",
-      "description": "Rules sort matching entries as they arrive. Turning one off keeps what it already sorted.",
+      "description": "Rules categorise matching entries as they arrive. Turning one off keeps what it already did.",
       "noMatch": "No rules match “{{query}}”."
     },
     "menu": {
       "label": "More actions for {{description}}",
       "editRule": "Edit rule “{{pattern}}”…",
-      "remember": "Remember for similar entries",
+      "remember": "Create rule…",
       "unpair": "Unpair",
       "clear": "Clear"
     },
@@ -719,7 +729,7 @@
         ["Letters", "Open the picker, filtered"],
         ["↵", "Assign the highlighted option and move to the next entry"],
         ["1–9", "Pick a suggested category"],
-        ["⇧↵", "Assign, then remember for similar entries"],
+        ["⇧↵", "Assign and create a rule"],
         ["Space · ⇧↑↓ · ⌘A", "Select · extend · select all on this page"],
         ["Delete", "Clear the outcome"],
         ["⇧F10", "Open the row menu"],
@@ -733,11 +743,11 @@
       "spent": "Spent",
       "income": "Income",
       "net": "Net",
-      "progress": "{{sorted}} of {{total}} sorted",
-      "toSort": "{{count}} to sort",
-      "provisional": "Provisional until {{count}} are sorted",
+      "progress": "{{sorted}} of {{total}} categorised",
+      "toSort": "{{count}} to categorise",
+      "provisional": "Provisional until {{count}} are categorised",
       "pending": "<amount>{{amount}}</amount> pending",
-      "notYetSorted": "+ <amount>{{amount}}</amount> not yet sorted",
+      "notYetSorted": "+ <amount>{{amount}}</amount> not yet categorised",
       "otherCurrency_one": "{{count}} entry in another currency is not included",
       "otherCurrency_other": "{{count}} entries in other currencies are not included",
       "imported": "Imported"
@@ -759,7 +769,8 @@
       "select": "Select",
       "done": "Done",
       "search": "Search categories",
-      "remember": "Remember for similar entries"
+      "remember": "Create rule",
+      "editRule": "Also update rule “{{pattern}}”"
     },
     "picker": {
       "choose": "Choose…",
@@ -768,10 +779,19 @@
       "noMatch": "No category matches",
       "transfer": "Internal transfer",
       "exclude": "Exclude",
-      "possibleTransfer": "Possible transfer: {{account}} {{amount}}"
+      "possibleTransfer": "Possible transfer: {{account}} {{amount}}",
+      "current": "Current",
+      "currentSr": ", current",
+      "asRefund": "as refund",
+      "reducesIncome": "reduces income",
+      "keys": {
+        "create": "↑↓ choose · ↵ assign · ⇧↵ assign + rule · Esc close",
+        "edit": "↑↓ choose · ↵ assign · ⇧↵ edit rule · Esc close",
+        "plain": "↑↓ choose · ↵ assign · Esc close"
+      }
     },
     "views": {
-      "triage": "To sort",
+      "triage": "To categorise",
       "rule": "By rule",
       "all": "All"
     },
@@ -796,21 +816,26 @@
       "range": "{{from}}–{{to}} of {{total}}",
       "previous": "Previous",
       "next": "Next",
-      "hint": "↑↓ move · type to pick · ↵ assign · ⇧↵ assign & remember · ? all keys",
-      "ruleColumn": "Sorted by"
+      "hintIdle": "Click a row to use the keyboard",
+      "hintFocused": "↑↓ move · type or ↵ to categorise · Space select · ⌫ clear · ⌘Z undo",
+      "shortcuts": "Keyboard shortcuts"
     },
     "outcome": {
-      "byRule": "by rule",
-      "byRuleTitle": "Sorted by rule “{{pattern}}”",
-      "byRuleLabel": "Sorted by rule: {{pattern}}",
-      "byRuleLabelNoPattern": "Sorted by rule",
+      "byRule": "Rule",
+      "byRuleLabel": "Set by rule “{{pattern}}”",
+      "byRuleLabelNoPattern": "Set by rule",
       "transfer": "Internal transfer",
       "transferTo": "{{from}} → {{to}}, {{date}}",
       "excluded": "Excluded",
       "pending": "Pending",
-      "sortOnceBooked": "Sort once booked",
+      "sortOnceBooked": "Not booked yet",
       "archived": "{{name}} (archived)",
-      "matchedAutomatically": "Matched automatically"
+      "matchedAutomatically": "Matched automatically",
+      "auto": "Auto",
+      "byRuleTooltip": "Set by rule “{{pattern}}” · edit it from ⋯",
+      "pendingHelp": "The bank hasn’t booked this yet. You can categorise it once it’s booked — the amount may change or it may disappear.",
+      "refund": "refund",
+      "reversal": "reversal"
     },
     "overview": {
       "month": "{{month}}",
@@ -818,9 +843,6 @@
       "income": "Income",
       "comparison": "Compared with {{month}}",
       "noComparison": "No data for the same month last year.",
-      "year": "{{year}} by month",
-      "yearHeading": "Spending in {{year}}",
-      "yearTable": "{{year}} by category",
       "other": "Other",
       "soFar": "so far",
       "imported": "Imported",
@@ -831,10 +853,9 @@
       "lastYear": "Same month last year",
       "difference": "Difference",
       "category": "Category",
-      "yearHint": "Each column is a month’s spending by category; the line across it marks that month’s income.",
-      "monthEmpty": "Nothing sorted into a spending category this month.",
-      "toSort": "To sort ({{count}})",
-      "toSortLegend": "To sort"
+      "monthEmpty": "Nothing categorised as spending this month.",
+      "toSort": "To categorise ({{count}})",
+      "toSortLegend": "To categorise"
     },
     "import": {
       "imports": "Imports",
@@ -889,7 +910,7 @@
       "orientation": "Layout"
     },
     "remember": {
-      "title": "Remember for similar entries",
+      "title": "New rule",
       "editTitle": "Edit rule",
       "pattern": "Matches when the description contains",
       "patternHint": "Trim it to the words that always appear, like “corner grocer”.",
@@ -898,16 +919,17 @@
       "another": "+ Offer another category",
       "recurring": "Recurring bill",
       "recurringHint": "Used to predict next month’s bills.",
-      "apply": "Apply to matching unsorted entries",
-      "matches_one": "Matches {{count}} entry in the last 12 months · {{unsorted}} unsorted in {{month}}",
-      "matches_other": "Matches {{count}} entries in the last 12 months · {{unsorted}} unsorted in {{month}}",
-      "alreadySorted": "{{count}} already sorted differently — they won’t change",
+      "apply": "Also apply to matching entries still to categorise",
+      "matches_one": "Matches {{count}} entry in the last 12 months · {{unsorted}} to categorise in {{month}}",
+      "matches_other": "Matches {{count}} entries in the last 12 months · {{unsorted}} to categorise in {{month}}",
+      "alreadySorted": "{{count}} already categorised differently — they won’t change",
       "overlap": "Overlaps the rule “{{pattern}}”",
       "save": "Save rule",
       "saved_one": "Rule saved · applied to {{count}} other entry",
       "saved_other": "Rule saved · applied to {{count}} other entries",
       "view": "View",
-      "remember": "Remember"
+      "remember": "Create rule…",
+      "editRule": "Edit rule"
     }
   },
   "notifications": {
