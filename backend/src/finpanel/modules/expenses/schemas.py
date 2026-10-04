@@ -9,6 +9,8 @@ from pydantic import BaseModel, Field, model_validator
 
 MONTH_PATTERN = r"^\d{4}-(0[1-9]|1[0-2])$"
 RuleAction = Literal["categorise", "transfer", "exclude"]
+# The transaction list runs newest first by default.
+Order = Literal["asc", "desc"]
 
 
 def _check_options(action: str | None, category_ids: list[uuid.UUID] | None) -> None:

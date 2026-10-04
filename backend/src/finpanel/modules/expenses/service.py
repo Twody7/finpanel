@@ -19,6 +19,7 @@ from finpanel.modules.expenses.rules import month_bounds
 from finpanel.modules.expenses.schemas import (
     BulkTriageIn,
     CountsOut,
+    Order,
     Outcome,
     OutcomeCategory,
     OutcomeTransfer,
@@ -80,6 +81,7 @@ async def transaction_page(
     q: str | None,
     cursor: str | None,
     limit: int,
+    order: Order = "desc",
 ) -> TransactionPageOut:
     date_from, date_to = month_bounds(month) if month else (None, None)
     f = tx.TxFilter(household_id, date_from, date_to, view, category_id, account_id, rule_id, q)
@@ -87,7 +89,10 @@ async def transaction_page(
     if cursor:
         direction, pos = decode_cursor(cursor)
         older, newer = (pos, None) if direction == "older" else (None, pos)
-    page = await tx.list_transactions(session, f, older_than=older, newer_than=newer, limit=limit)
+    oldest_first = order == "asc"
+    page = await tx.list_transactions(
+        session, f, oldest_first=oldest_first, older_than=older, newer_than=newer, limit=limit
+    )
     rule_by_id = await rules.rule_map(session, household_id)
     peer_ids = [r.transfer_peer_id for r in page.rows if r.transfer_peer_id]
     peers = {r.id: r for r in await tx.rows_by_ids(session, household_id, peer_ids)}
@@ -126,8 +131,16 @@ async def transaction_page(
         items=items,
         total=page.total,
         start_index=page.start_index,
-        next_cursor=encode_cursor("older", page.rows[-1].position) if page.has_older else None,
-        prev_cursor=encode_cursor("newer", page.rows[0].position) if page.has_newer else None,
+        next_cursor=(
+            encode_cursor("newer" if oldest_first else "older", page.rows[-1].position)
+            if page.has_next
+            else None
+        ),
+        prev_cursor=(
+            encode_cursor("older" if oldest_first else "newer", page.rows[0].position)
+            if page.has_prev
+            else None
+        ),
     )
 
 

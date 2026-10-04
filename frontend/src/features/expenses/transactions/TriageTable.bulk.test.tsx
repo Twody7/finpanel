@@ -230,3 +230,67 @@ test("the bulk bar takes the filters' slot at the same height, so the table does
   ).toBeInTheDocument();
   expect(slot.querySelector("label")).toBeNull();
 });
+
+describe("date order", () => {
+  test("the Date header flips newest first to oldest first, in the URL and the request", async () => {
+    const orders: (string | null)[] = [];
+    server.use(
+      http.get("/api/v1/transactions", ({ request }) => {
+        orders.push(new URL(request.url).searchParams.get("order"));
+        return HttpResponse.json(page(rows));
+      }),
+    );
+    const { router, user } = renderExpenses(
+      "/expenses?month=2026-09&view=triage",
+    );
+    await screen.findByRole("combobox", { name: /Category for One/ });
+    const header = screen.getByRole("columnheader", { name: /Date/ });
+    expect(header).toHaveAttribute("aria-sort", "descending");
+    const button = within(header).getByRole("button", {
+      name: "Date, newest first",
+    });
+    await user.click(button);
+    await waitFor(() =>
+      expect(router.state.location.search).toMatchObject({ order: "asc" }),
+    );
+    await waitFor(() => expect(orders.at(-1)).toBe("asc"));
+    expect(header).toHaveAttribute("aria-sort", "ascending");
+    expect(button).toHaveAccessibleName("Date, oldest first");
+    // The click keeps focus on the header, and says what changed.
+    expect(button).toHaveFocus();
+    expect(liveRegion()).toHaveTextContent("Showing oldest first");
+    await user.click(button);
+    await waitFor(() =>
+      expect(router.state.location.search).not.toHaveProperty("order"),
+    );
+    // Newest first again (that page may come from the cache, without a request).
+    expect(header).toHaveAttribute("aria-sort", "descending");
+  });
+
+  test("keys on the header's controls stay theirs: Enter and Space never reach the rows", async () => {
+    const { user } = renderExpenses("/expenses?month=2026-09&view=triage");
+    await screen.findByRole("combobox", { name: /Category for One/ });
+    const all = screen.getByRole("checkbox", {
+      name: "Select all on this page",
+    });
+    all.focus();
+    await user.keyboard(" ");
+    expect(screen.getByRole("toolbar")).toHaveTextContent("3 selected");
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+    screen.getByRole("button", { name: "Date, newest first" }).focus();
+    await user.keyboard("{Enter}");
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Date, oldest first" }),
+    ).toHaveFocus();
+  });
+
+  test("an oldest-first link opens oldest first", async () => {
+    renderExpenses("/expenses?month=2026-09&view=triage&order=asc");
+    await screen.findByRole("combobox", { name: /Category for One/ });
+    expect(screen.getByRole("columnheader", { name: /Date/ })).toHaveAttribute(
+      "aria-sort",
+      "ascending",
+    );
+  });
+});

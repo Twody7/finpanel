@@ -694,7 +694,9 @@
       "assigned": "{{outcome}} assigned. {{count}} left.",
       "selected_one": "{{count}} selected",
       "selected_other": "{{count}} selected",
-      "selectionCleared": "Selection cleared"
+      "selectionCleared": "Selection cleared",
+      "newestFirst": "Showing newest first",
+      "oldestFirst": "Showing oldest first"
     },
     "rules": {
       "label": "Rules",
@@ -791,6 +793,8 @@
       "amount": "Amount",
       "category": "Category",
       "selectAll": "Select all on this page",
+      "newestFirst": ", newest first",
+      "oldestFirst": ", oldest first",
       "actions": "Actions",
       "select": "Select {{description}}",
       "filters": {

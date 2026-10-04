@@ -8,7 +8,7 @@ import {
 import { Link } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { CheckCircle2, Search } from "lucide-react";
+import { ArrowDown, ArrowUp, CheckCircle2, Search } from "lucide-react";
 import { errorMessage } from "@/shared/api/errorMessage";
 import { useToast } from "@/shared/ui/Toast";
 import { useCategories } from "@/features/categories/useCategories";
@@ -55,6 +55,8 @@ type Props = {
   month: string;
   view: ExpensesView;
   ruleId?: string;
+  oldestFirst: boolean;
+  onOrderChange: (oldestFirst: boolean) => void;
   onViewChange: (view: ExpensesView) => void;
   accounts: { id: string; display_name: string }[];
 };
@@ -78,6 +80,8 @@ export function TriageTable({
   month,
   view,
   ruleId,
+  oldestFirst,
+  onOrderChange,
   onViewChange,
   accounts,
 }: Props) {
@@ -122,7 +126,7 @@ export function TriageTable({
   useEffect(() => {
     setCursor(undefined);
     setGrid(initialGrid);
-  }, [month, view, categoryId, accountId, ruleId, q]);
+  }, [month, view, categoryId, accountId, ruleId, q, oldestFirst]);
 
   // A page is a new list: land on its first row with nothing selected.
   const goPage = (next: string | undefined) => {
@@ -146,6 +150,7 @@ export function TriageTable({
     ruleId,
     q,
     cursor,
+    order: oldestFirst ? "asc" : undefined,
   };
   const list = useTransactions(params);
   const countsQuery = useCounts(month);
@@ -196,7 +201,8 @@ export function TriageTable({
   const landing = (rowOptions: PickerOption[], query: string) =>
     landingOption(filterOptions(rowOptions, query));
 
-  // Follow the active row with focus, unless the person is typing in a filter field.
+  // Follow the active row with focus, unless the person is typing in a filter field or is
+  // on one of the header's controls (the Date order, select all), which keep it.
   useEffect(() => {
     const here = document.activeElement;
     const el = focusRefs.current[grid.row];
@@ -204,7 +210,7 @@ export function TriageTable({
       el &&
       (here === document.body ||
         here === null ||
-        tableRef.current?.contains(here))
+        (tableRef.current?.contains(here) && !here.closest("thead")))
     )
       el.focus();
   }, [grid.row, rows]);
@@ -342,6 +348,8 @@ export function TriageTable({
   }
 
   function onKeyDown(e: KeyboardEvent<HTMLTableElement>) {
+    // The header's controls answer their own keys; the grid's are for the rows.
+    if ((e.target as HTMLElement).closest("thead")) return;
     const result = reduce(
       grid,
       {
@@ -811,8 +819,41 @@ export function TriageTable({
                   />
                 </span>
               </th>
-              <th scope="col" className={`${TH} w-20`}>
-                {t("expenses.table.date")}
+              <th
+                scope="col"
+                aria-sort={oldestFirst ? "ascending" : "descending"}
+                className={`${HEAD} w-20 px-2`}
+              >
+                {/* The one column that reorders: its arrow always shows which way it runs.
+                    The name says the order in words, never "sort". */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    onOrderChange(!oldestFirst);
+                    setAnnouncement(
+                      t(
+                        oldestFirst
+                          ? "expenses.announce.newestFirst"
+                          : "expenses.announce.oldestFirst",
+                      ),
+                    );
+                  }}
+                  className="inline-flex h-6 cursor-pointer items-center gap-1 rounded px-1 transition-colors hover:text-text"
+                >
+                  {t("expenses.table.date")}
+                  <span className="sr-only">
+                    {t(
+                      oldestFirst
+                        ? "expenses.table.oldestFirst"
+                        : "expenses.table.newestFirst",
+                    )}
+                  </span>
+                  {oldestFirst ? (
+                    <ArrowUp aria-hidden="true" className="h-3.5 w-3.5" />
+                  ) : (
+                    <ArrowDown aria-hidden="true" className="h-3.5 w-3.5" />
+                  )}
+                </button>
               </th>
               <th scope="col" className={TH}>
                 {t("expenses.table.description")}

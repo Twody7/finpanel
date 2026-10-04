@@ -18,7 +18,7 @@ async def test_lists_newest_first_with_account_names(
     page = await tx.list_transactions(db, tx.TxFilter(household.id))
     assert [r.id for r in page.rows] == [new.id, old.id]
     assert page.rows[0].account_name == "CGD"
-    assert (page.total, page.start_index, page.has_newer, page.has_older) == (2, 0, False, False)
+    assert (page.total, page.start_index, page.has_prev, page.has_next) == (2, 0, False, False)
 
 
 async def test_month_and_view_filters(household: Household, db: AsyncSession) -> None:
@@ -73,7 +73,7 @@ async def test_keyset_pages_do_not_move_when_rows_get_sorted(
     f = tx.TxFilter(household.id, view="triage")
     first = await tx.list_transactions(db, f, limit=2)
     assert [r.id for r in first.rows] == [rows[4].id, rows[3].id]
-    assert first.has_older and not first.has_newer
+    assert first.has_next and not first.has_prev
     # Sort everything on page 1; page 2 must still start right after page 1's last row.
     for r in first.rows:
         row = await db.get(type(rows[0]), r.id)
@@ -103,7 +103,7 @@ async def test_start_index_counts_rows_before_the_page(
         older_than=tx.Position(rows[2].effective_date, rows[2].id),
         limit=1,
     )
-    assert (page.start_index, page.total, page.has_newer, page.has_older) == (1, 3, True, True)
+    assert (page.start_index, page.total, page.has_prev, page.has_next) == (1, 3, True, True)
 
 
 async def test_latest_unsorted_date_ignores_pending_and_sorted(
@@ -204,3 +204,22 @@ async def test_transfer_candidates_include_unpaired_transfers_only(
     row = (await tx.rows_by_ids(db, household.id, [out.id]))[0]
     found = await tx.transfer_candidates(db, household.id, row, days=3)
     assert [r.id for r in found] == [unpaired.id]
+
+
+async def test_oldest_first_pages_forward_and_back(household: Household, db: AsyncSession) -> None:
+    a = await bank_account(household, db)
+    rows = [await add_tx(db, a, "-1.00", date(2026, 9, 1) + timedelta(days=i)) for i in range(5)]
+    f = tx.TxFilter(household.id)
+    first = await tx.list_transactions(db, f, oldest_first=True, limit=2)
+    assert [r.id for r in first.rows] == [rows[0].id, rows[1].id]
+    assert (first.start_index, first.has_prev, first.has_next) == (0, False, True)
+    second = await tx.list_transactions(
+        db, f, oldest_first=True, newer_than=first.rows[-1].position, limit=2
+    )
+    assert [r.id for r in second.rows] == [rows[2].id, rows[3].id]
+    assert (second.start_index, second.has_prev, second.has_next) == (2, True, True)
+    back = await tx.list_transactions(
+        db, f, oldest_first=True, older_than=second.rows[0].position, limit=2
+    )
+    assert [r.id for r in back.rows] == [rows[0].id, rows[1].id]
+    assert back.start_index == 0

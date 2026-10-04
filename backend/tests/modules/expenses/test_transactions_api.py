@@ -77,6 +77,24 @@ async def test_cursors_walk_both_ways(
     assert (await logged_in.get(BASE, params={"cursor": "garbage"})).status_code == 400
 
 
+async def test_oldest_first_walks_both_ways_in_date_order(
+    app: FastAPI, household: Household, logged_in: httpx.AsyncClient
+) -> None:
+    await _setup(app, household)
+    newest = (await logged_in.get(BASE, params={"limit": 100})).json()["items"]
+    asc = {"order": "asc", "limit": 2}
+    p1 = (await logged_in.get(BASE, params=asc)).json()
+    assert [i["id"] for i in p1["items"]] == [i["id"] for i in reversed(newest)][:2]
+    assert p1["prev_cursor"] is None and p1["next_cursor"]
+    p2 = (await logged_in.get(BASE, params={**asc, "cursor": p1["next_cursor"]})).json()
+    assert p2["start_index"] == 2
+    assert [i["id"] for i in p2["items"]] == [i["id"] for i in reversed(newest)][2:4]
+    back = (await logged_in.get(BASE, params={**asc, "cursor": p2["prev_cursor"]})).json()
+    assert [i["id"] for i in back["items"]] == [i["id"] for i in p1["items"]]
+    assert back["start_index"] == 0
+    assert (await logged_in.get(BASE, params={"order": "sideways"})).status_code == 422
+
+
 async def test_sort_undo_and_clear(
     app: FastAPI, household: Household, logged_in: httpx.AsyncClient
 ) -> None:

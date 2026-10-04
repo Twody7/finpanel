@@ -84,8 +84,9 @@ class TxPage:
     rows: list[TxRow]
     total: int
     start_index: int
-    has_newer: bool
-    has_older: bool
+    # Rows before / after this page in the list's own order.
+    has_prev: bool
+    has_next: bool
 
 
 def _row(t: BankTransaction, account_name: str) -> TxRow:
@@ -158,35 +159,42 @@ async def list_transactions(
     session: AsyncSession,
     f: TxFilter,
     *,
+    oldest_first: bool = False,
     older_than: Position | None = None,
     newer_than: Position | None = None,
     limit: int = 100,
 ) -> TxPage:
-    """One page, newest first, positioned by (effective_date, id) rather than by offset.
+    """One page, newest first unless `oldest_first`, positioned by (effective_date, id)
+    rather than by offset.
 
     Keyset positions are why sorting the rows on page 1 does not shift page 2: the next page
     starts after a row, not after a count of rows that may since have left the filter.
+    `older_than` / `newer_than` are positions in time, whichever way the list runs: newest
+    first, the next page is older than the last row; oldest first, it is newer.
     """
     conds = _conditions(f)
     q = _select().where(*conds)
+    asc = (T.effective_date.asc(), T.id.asc())
+    desc = (T.effective_date.desc(), T.id.desc())
     if newer_than is not None:
-        stmt = (
-            q.where(_KEY > (newer_than.effective_date, newer_than.id))
-            .order_by(T.effective_date.asc(), T.id.asc())
-            .limit(limit)
-        )
-        result = list(reversed((await session.execute(stmt)).all()))
+        q = q.where(_KEY > (newer_than.effective_date, newer_than.id)).order_by(*asc)
+        reverse = not oldest_first
+    elif older_than is not None:
+        q = q.where(_KEY < (older_than.effective_date, older_than.id)).order_by(*desc)
+        reverse = oldest_first
     else:
-        if older_than is not None:
-            q = q.where(_KEY < (older_than.effective_date, older_than.id))
-        stmt = q.order_by(T.effective_date.desc(), T.id.desc()).limit(limit)
-        result = list((await session.execute(stmt)).all())
+        q = q.order_by(*(asc if oldest_first else desc))
+        reverse = False
+    result = list((await session.execute(q.limit(limit))).all())
+    if reverse:
+        result.reverse()
     rows = [_row(t, name) for t, name in result]
     total = await _count(session, conds)
     if not rows:
         return TxPage([], total, 0, False, False)
-    first = rows[0].position
-    start = await _count(session, [*conds, _KEY > (first.effective_date, first.id)])
+    first = (rows[0].position.effective_date, rows[0].position.id)
+    before = _KEY < first if oldest_first else _KEY > first
+    start = await _count(session, [*conds, before])
     return TxPage(rows, total, start, start > 0, start + len(rows) < total)
 
 

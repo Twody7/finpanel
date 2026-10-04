@@ -180,6 +180,18 @@ export function TransactionsTab({ month }: { month: string }) {
           month={month}
           view={view}
           ruleId={search.rule}
+          oldestFirst={search.order === "asc"}
+          onOrderChange={(oldest) =>
+            void navigate({
+              to: ".",
+              // A way of looking, not a place: no history entry per flip.
+              replace: true,
+              search: (prev: ExpensesSearch) => ({
+                ...prev,
+                order: oldest ? "asc" : undefined,
+              }),
+            })
+          }
           accounts={accounts.map((a) => ({
             id: a.id,
             display_name: a.display_name,

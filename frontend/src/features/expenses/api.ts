@@ -30,6 +30,7 @@ export type TxnParams = {
   ruleId?: string;
   q?: string;
   cursor?: string;
+  order?: "asc";
 };
 
 export const expensesKeys = {
@@ -72,6 +73,7 @@ export const useTransactions = (p: TxnParams) =>
               rule_id: p.ruleId,
               q: p.q || undefined,
               cursor: p.cursor,
+              order: p.order,
             },
           },
         }),

@@ -3549,6 +3549,7 @@ export interface operations {
         q?: string | null;
         cursor?: string | null;
         limit?: number;
+        order?: "asc" | "desc";
       };
       header?: never;
       path?: never;
