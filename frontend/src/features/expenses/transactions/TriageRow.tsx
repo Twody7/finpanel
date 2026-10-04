@@ -119,7 +119,7 @@ export const TriageRow = forwardRef<HTMLElement, Props>(
         // whether or not it is also selected - while the table has focus, when the keys
         // would act on it.
         // One fixed 48px line: every cell centred and truncating, its full text in a title.
-        className={`h-12 border-t border-border transition-colors first:border-t-0 ${p.selected ? "bg-primary-subtle" : "hover:bg-surface-subtle/60"} ${p.active && p.focused ? "shadow-[inset_3px_0_0_rgb(var(--primary))]" : ""} ${recede ? "text-text-muted" : "text-text"}`}
+        className={`h-12 cursor-pointer border-t border-border transition-colors first:border-t-0 ${p.selected ? "bg-primary-subtle" : "hover:bg-surface-subtle/60"} ${p.active && p.focused ? "shadow-[inset_3px_0_0_rgb(var(--primary))]" : ""} ${recede ? "text-text-muted" : "text-text"}`}
       >
         <td role="gridcell" className="pl-4 pr-2 align-middle">
           <span className="flex items-center">
