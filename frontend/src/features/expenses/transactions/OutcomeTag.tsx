@@ -1,12 +1,11 @@
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
-import { ArrowLeftRight, Ban } from "lucide-react";
+import { ArrowLeftRight, Ban, Zap } from "lucide-react";
 import type { Category } from "@/features/categories/useCategories";
 import { useLocale } from "@/features/household/useLocale";
 import { sign } from "@/shared/decimal";
 import { displayLocale } from "@/shared/format";
-import { Badge } from "@/shared/ui/Badge";
 import { Tooltip } from "@/shared/ui/Tooltip";
 import type { Txn } from "../api";
 
@@ -82,11 +81,11 @@ export function OutcomeLabel({
   return <Chip mark={parts.mark}>{parts.text}</Chip>;
 }
 
-export type SetBy = { badge: string; description: string; tooltip: string };
+export type SetBy = { description: string; tooltip: string };
 
 /**
- * The words for an outcome a rule or the transfer matcher set: the badge's own word, the
- * sentence assistive tech hears on the picker, and the mouse's tooltip. Null for a row
+ * The words for an outcome a rule or the transfer matcher set: the sentence assistive tech
+ * hears on the picker, and the mouse's tooltip on the lightning. Null for a row
  * categorised by hand, or not at all.
  */
 export function setByWords(row: Txn, t: TFunction): SetBy | null {
@@ -94,7 +93,6 @@ export function setByWords(row: Txn, t: TFunction): SetBy | null {
   if (row.triage_source === "transfer_match") {
     const auto = t("expenses.outcome.matchedAutomatically");
     return {
-      badge: t("expenses.outcome.auto"),
       description: auto,
       tooltip: auto,
     };
@@ -103,7 +101,6 @@ export function setByWords(row: Txn, t: TFunction): SetBy | null {
   // An undone snapshot can bring a rule back without its pattern until the next fetch.
   const pattern = row.rule?.pattern;
   return {
-    badge: t("expenses.outcome.byRule"),
     description: pattern
       ? t("expenses.outcome.byRuleLabel", { pattern })
       : t("expenses.outcome.byRuleLabelNoPattern"),
@@ -118,37 +115,34 @@ export function useSetBy(row: Txn): SetBy | null {
   return setByWords(row, t);
 }
 
-// A badge sized down to sit inside a 32px chip: 20px tall, 11px words. The overrides reach
-// into Badge's own span, which takes no className.
-const SMALL =
-  "flex [&>span]:h-5 [&>span]:px-1.5 [&>span]:py-0 [&>span]:text-[11px]";
-
 /**
- * The Rule (or Auto) badge inside the table's category chip. Its words reach assistive tech
- * through the picker's description; the mouse gets the pattern, and where to change it, on
- * hover.
+ * The lightning inside the table's category chip: a rule or the transfer matcher set this
+ * row. The "By rule" view carries the same mark, which is where it is learned. Its words
+ * reach assistive tech through the picker's description; the mouse gets the pattern, and
+ * where to change it, on hover. A 20px target round a 14px icon, so the tip is easy to find.
  */
-export function SetByBadge({
-  words,
-}: {
-  words: { badge: string; tooltip: string };
-}) {
+export function SetByBadge({ words }: { words: { tooltip: string } }) {
   return (
     <Tooltip label={words.tooltip} side="top" hoverOnly>
-      <span className={SMALL}>
-        <Badge>{words.badge}</Badge>
+      <span
+        aria-hidden="true"
+        data-testid="set-automatically"
+        className="flex h-5 w-5 items-center justify-center text-text-muted"
+      >
+        <Zap className="h-3.5 w-3.5" />
       </span>
     </Tooltip>
   );
 }
 
-/** The phone list's Rule (or Auto) badge: the sheet spells out which rule. */
+/** The phone list's lightning: no hover there, so its words go to assistive tech only. */
 export function RuleBadge({ row }: { row: Txn }) {
   const words = useSetBy(row);
   if (!words) return null;
   return (
-    <span className="shrink-0">
-      <Badge>{words.badge}</Badge>
+    <span className="flex shrink-0 items-center text-text-muted">
+      <Zap aria-hidden="true" className="h-3.5 w-3.5" />
+      <span className="sr-only">{words.description}</span>
     </span>
   );
 }

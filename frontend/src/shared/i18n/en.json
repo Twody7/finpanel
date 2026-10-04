@@ -812,7 +812,6 @@
       "hintFocused": "↑↓ move · ↵ categorise · ⌫ clear · ⌘Z undo"
     },
     "outcome": {
-      "byRule": "Rule",
       "byRuleLabel": "Set by rule “{{pattern}}”",
       "byRuleLabelNoPattern": "Set by rule",
       "transfer": "Internal transfer",
@@ -822,7 +821,6 @@
       "sortOnceBooked": "Not booked yet",
       "archived": "{{name}} (archived)",
       "matchedAutomatically": "Matched automatically",
-      "auto": "Auto",
       "byRuleTooltip": "Set by rule “{{pattern}}” · edit it from ⋯",
       "pendingHelp": "The bank hasn’t booked this yet. You can categorise it once it’s booked — the amount may change or it may disappear.",
       "refund": "refund",

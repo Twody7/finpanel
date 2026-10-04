@@ -59,15 +59,16 @@ test("a rule-set row shows a Rule badge inside its chip, described on its picker
   const { user } = renderExpenses("/expenses?month=2026-09&view=all");
   const grid = await screen.findByRole("grid", { name: "Transactions" });
   const box = within(grid).getByRole("combobox", { name: /Category for EDP/ });
-  // The words ride inside the chip; there is no icon column any more.
-  expect(box).toHaveTextContent(/Food\s*Rule/);
+  // The lightning rides inside the chip; there is no icon column.
+  expect(box).toHaveTextContent("Food");
+  expect(within(box).getByTestId("set-automatically")).toBeInTheDocument();
   expect(within(grid).queryByRole("img")).not.toBeInTheDocument();
   const row = box.closest("tr") as HTMLElement;
   expect(within(row).getAllByRole("gridcell")).toHaveLength(6);
   // Keyboard users hear the pattern on the picker itself.
   expect(box).toHaveAccessibleDescription("Set by rule “edp”");
-  // A mouse user gets the pattern, and where to change it, on hovering the badge.
-  await user.hover(within(box).getByText("Rule"));
+  // A mouse user gets the pattern, and where to change it, on hovering the lightning.
+  await user.hover(within(box).getByTestId("set-automatically"));
   expect(
     await screen.findByText("Set by rule “edp” · edit it from ⋯"),
   ).toBeInTheDocument();
@@ -75,7 +76,9 @@ test("a rule-set row shows a Rule badge inside its chip, described on its picker
   const unsorted = within(grid).getByRole("combobox", {
     name: /Category for Corner Grocer/,
   });
-  expect(unsorted).not.toHaveTextContent("Rule");
+  expect(
+    within(unsorted).queryByTestId("set-automatically"),
+  ).not.toBeInTheDocument();
   expect(unsorted).not.toHaveAttribute("aria-describedby");
 });
 
@@ -114,7 +117,7 @@ test("a matched transfer shows an Auto badge, reads as matched automatically, wi
   const box = within(grid).getByRole("combobox", {
     name: /Transfer from Current/,
   });
-  expect(box).toHaveTextContent("Auto");
+  expect(within(box).getByTestId("set-automatically")).toBeInTheDocument();
   expect(box).toHaveAccessibleDescription("Matched automatically");
   const row = box.closest("tr") as HTMLElement;
   // Money moving between the household's own accounts is neither in nor out.
@@ -794,10 +797,10 @@ describe("a still table", () => {
     for (const cell of within(row).getAllByRole("gridcell"))
       expect(cell).toHaveClass("align-middle");
     const cell = box.closest("td")!;
-    // The picker is alone in its cell, its Rule badge inside the chip.
+    // The picker is alone in its cell, its lightning inside the chip.
     expect(cell.children).toHaveLength(1);
     expect(cell.firstElementChild).toBe(box.closest("div"));
-    expect(box).toHaveTextContent("Rule");
+    expect(within(box).getByTestId("set-automatically")).toBeInTheDocument();
     expect(box).toHaveClass("h-8");
     // No tick and no second line in the date cell: one line, its full text on hover.
     const date = within(row).getAllByRole("gridcell")[1]!;
@@ -1300,4 +1303,11 @@ describe("money against a category's kind", () => {
       await screen.findByText("Food assigned as a refund"),
     ).toBeInTheDocument();
   });
+});
+
+test("the By rule view wears the chip's lightning beside its name", async () => {
+  renderExpenses("/expenses?month=2026-09&view=all");
+  const view = await screen.findByRole("button", { name: /By rule/ });
+  expect(view.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+  expect(view).toHaveAccessibleName(/^By rule/);
 });

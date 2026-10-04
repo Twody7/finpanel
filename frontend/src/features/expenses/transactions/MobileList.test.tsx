@@ -243,7 +243,7 @@ describe("rows set automatically", () => {
   test("a rule-set row says which rule, and its sheet offers to update that rule", async () => {
     const { user } = renderExpenses("/expenses?month=2026-09&view=all");
     const row = await screen.findByRole("button", { name: /EDP/ });
-    expect(within(row).getByText("Rule")).toBeInTheDocument();
+    expect(row).toHaveAccessibleName(/Set by rule “edp”/);
     await user.click(row);
     const sheet = await screen.findByRole("dialog", { name: "EDP" });
     expect(within(sheet).getByText("Set by rule “edp”")).toBeInTheDocument();
@@ -260,7 +260,7 @@ describe("rows set automatically", () => {
     const row = await screen.findByRole("button", {
       name: /Transfer from Current/,
     });
-    expect(within(row).getByText("Auto")).toBeInTheDocument();
+    expect(row).toHaveAccessibleName(/Matched automatically/);
     await user.click(row);
     const sheet = await screen.findByRole("dialog", {
       name: "Transfer from Current",

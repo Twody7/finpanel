@@ -26,7 +26,7 @@ type Props = {
   mark?: ReactNode;
   /** Why the row has its outcome (the rule that set it), read after the label. */
   description?: string;
-  /** A quiet chip's trailing badge (Rule, Auto): it keeps its width, the name truncates. */
+  /** A quiet chip's trailing mark (the lightning): it keeps its width, the name truncates. */
   badge?: ReactNode;
   /** The open popover's closing line of keys, for sighted keyboard users. */
   keysHint?: string;
