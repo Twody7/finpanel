@@ -3,6 +3,7 @@ import { CardRow } from "@/shared/ui/Card";
 import { useSummary } from "../api";
 import { ComparisonCard } from "./ComparisonCard";
 import { MonthBars } from "./MonthBars";
+import { UsualCard } from "./UsualCard";
 import { useLastTwelve } from "./useLastTwelve";
 
 /**
@@ -26,6 +27,17 @@ export function OverviewTab({ month }: { month: string }) {
         />
       )}
       <ComparisonCard month={month} />
+      {/* What is unusual about the month, across the full width beneath. */}
+      {summary.data && !twelve.isPending && (
+        <div className="xl:col-span-2">
+          <UsualCard
+            month={month}
+            summary={summary.data}
+            categories={categories}
+            colour={twelve.series.colour}
+          />
+        </div>
+      )}
     </CardRow>
   );
 }

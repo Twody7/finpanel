@@ -847,7 +847,18 @@
       "category": "Category",
       "monthEmpty": "Nothing categorised as spending this month.",
       "toSort": "To categorise ({{count}})",
-      "toSortLegend": "To categorise"
+      "toSortLegend": "To categorise",
+      "usual": "Versus your usual",
+      "usualBar": "Bar: this month",
+      "usualTick_one": "Line: the month before",
+      "usualTick_other": "Line: average of the {{count}} months before",
+      "usualTooSoon": "Needs {{count}} months of history to compare.",
+      "usualSr": "{{amount}} this month, usually {{average}}: ",
+      "vsUsual": "vs usual",
+      "asUsual": "As usual",
+      "usualAll": "Show all {{count}} categories",
+      "usualFewer": "Show the biggest changes only",
+      "share": "{{share}} of spending"
     },
     "import": {
       "title": "Import a spreadsheet",

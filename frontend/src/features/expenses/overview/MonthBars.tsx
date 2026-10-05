@@ -6,6 +6,7 @@ import { displayLocale, formatMoney } from "@/shared/format";
 import { CARD, CARD_PADDING, SectionHeader } from "@/shared/ui/Card";
 import { Sensitive } from "@/shared/ui/Sensitive";
 import type { Summary } from "../api";
+import { ratio, sign, sum } from "@/shared/decimal";
 import { monthBars, type Colour } from "./chartData";
 import { monthName } from "./labels";
 
@@ -37,6 +38,17 @@ export function MonthBars({ month, summary, categories, colour }: Props) {
   );
   const money = (a: string, opts?: { signDisplay?: "always" }) =>
     formatMoney(a, summary.currency, locale, opts);
+  // Each bar's share of the month's spending, the pie's answer printed beside the bar.
+  const spent = sum([
+    ...bars.map((b) => b.amount),
+    uncategorised?.amount ?? "0",
+  ]);
+  const percent = new Intl.NumberFormat(locale, {
+    style: "percent",
+    maximumFractionDigits: 0,
+  });
+  const share = (amount: string) =>
+    sign(spent) > 0 ? percent.format(ratio(amount, spent)) : undefined;
 
   return (
     <section
@@ -65,6 +77,7 @@ export function MonthBars({ month, summary, categories, colour }: Props) {
                 </>
               }
               amount={money(b.amount)}
+              share={share(b.amount)}
               ratio={b.ratio}
               fill={{
                 backgroundColor: b.colour?.css ?? "rgb(var(--chart-other))",
@@ -81,6 +94,7 @@ export function MonthBars({ month, summary, categories, colour }: Props) {
                 </span>
               }
               amount={money(uncategorised.amount)}
+              share={share(uncategorised.amount)}
               ratio={uncategorised.ratio}
               fill={{ backgroundImage: HATCH }}
             />
@@ -139,11 +153,13 @@ export function MonthBars({ month, summary, categories, colour }: Props) {
 function Row({
   label,
   amount,
+  share,
   ratio,
   fill,
 }: {
   label: React.ReactNode;
   amount: string;
+  share?: string;
   ratio: number;
   fill: React.CSSProperties;
 }) {
@@ -158,6 +174,11 @@ function Row({
             style={{ width: `${ratio * 100}%`, ...fill }}
           />
         </div>
+        {share && (
+          <span className="min-w-9 text-right text-xs tabular-nums text-text-muted">
+            {share}
+          </span>
+        )}
         <span className="min-w-20 whitespace-nowrap text-right font-medium tabular-nums">
           <Sensitive>{amount}</Sensitive>
         </span>

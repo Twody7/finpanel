@@ -1,12 +1,14 @@
 import { compare, ratio, sign, sum } from "@/shared/decimal";
 import { CATEGORIES, summary, year } from "../fixtures";
 import {
+  usualComparison,
   UNCATEGORISED,
   lastTwelveMonths,
   monthBars,
   niceMax,
   stackRects,
   yearSeries,
+  type YearMonth,
 } from "./chartData";
 
 test("month bars: spend sorted, refunds separate, income separate, uncategorised included in scale", () => {
@@ -285,4 +287,64 @@ test("the colour key ranks categories by the months it is given, not by calendar
   expect(out.keys).toEqual(["c-food", "c-rent", "other"]);
   expect(out.colour("c-food").css).toBe("rgb(var(--chart-1))");
   expect(out.max).toBe("400.0000");
+});
+
+describe("usualComparison", () => {
+  const cats = [
+    { id: "food", name: "Food", emoji: "🍽️", kind: "expense" },
+    { id: "fun", name: "Fun", emoji: "🎉", kind: "expense" },
+    { id: "pay", name: "Pay", emoji: "💼", kind: "income" },
+  ] as Parameters<typeof usualComparison>[3];
+  const ym = (month: string, cs: [string, string][], source = "live") =>
+    ({
+      month,
+      source,
+      spent: "0",
+      income: "0",
+      net: "0",
+      categories: cs.map(([category_id, total]) => ({ category_id, total })),
+      sorted_count: 0,
+      transaction_count: 0,
+      unsorted_out_total: "0",
+    }) as YearMonth;
+  const history = [
+    ym("2026-05", [
+      ["food", "-300"],
+      ["fun", "-60"],
+      ["pay", "2000"],
+    ]),
+    ym("2026-06", [["food", "-300"]]),
+    ym("2026-07", [
+      ["food", "-300"],
+      ["fun", "-30"],
+    ]),
+    ym("2026-08", [], "empty"), // no data is not zero spending: left out
+    ym("2026-09", [["food", "-999"]]), // the month itself is not its own usual
+  ];
+  const summary = {
+    month: "2026-09",
+    categories: [
+      { category_id: "food", total: "-420" },
+      { category_id: "pay", total: "2000" },
+    ],
+  } as Parameters<typeof usualComparison>[2];
+
+  test("each spending category against its average over the months before, biggest change first", () => {
+    const u = usualComparison("2026-09", history, summary, cats);
+    expect(u.months).toBe(3);
+    expect(
+      u.rows.map((r) => [r.categoryId, r.amount, r.average, r.difference]),
+    ).toEqual([
+      ["food", "420.0000", "300.0000", "120.0000"],
+      // A category it usually has, absent this month, is a fall to nothing.
+      ["fun", "0.0000", "30.0000", "-30.0000"],
+    ]);
+    // Bars and ticks share one scale: the largest of this month and the usual.
+    expect(u.rows[0]!.ratio).toBe(1);
+    expect(u.rows[0]!.averageRatio).toBeCloseTo(300 / 420);
+  });
+
+  test("with fewer than three months before it there is no usual to speak of", () => {
+    expect(usualComparison("2026-07", history, summary, cats).months).toBe(2);
+  });
 });

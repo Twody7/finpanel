@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { server } from "@/test/server";
 import { summary, year } from "../fixtures";
@@ -22,6 +22,11 @@ test("is about the month only: its bars and the comparison, no year charts", asy
   expect(within(month).getByText("To categorise (3)")).toBeInTheDocument();
   expect(
     screen.getByRole("heading", { name: /^Compared with/ }),
+  ).toBeInTheDocument();
+  // Each bar says its share of the month's spending: 412.50 of 432.50.
+  expect(within(month).getByText("95%")).toBeInTheDocument();
+  expect(
+    screen.getByRole("region", { name: "Versus your usual" }),
   ).toBeInTheDocument();
   // The year's columns and table moved to the Dashboard, over the last 12 months.
   expect(screen.queryByRole("heading", { name: /^Spending in/ })).toBeNull();
@@ -170,4 +175,41 @@ describe("with Hide amounts on", () => {
         .querySelector("[style*='background-color']"),
     ).not.toBeNull();
   });
+});
+
+test("versus your usual: this month's spending against the average of the months before", async () => {
+  const months = year().months.map((m, i) =>
+    i >= 5 && i <= 7
+      ? {
+          ...m,
+          source: "live" as const,
+          categories: [{ category_id: "c-food", total: "-300.0000" }],
+        }
+      : m,
+  );
+  server.use(
+    // Only 2026 has these months; the year before has none.
+    http.get("/api/v1/expenses/year", ({ request }) =>
+      new URL(request.url).searchParams.get("year") === "2026"
+        ? HttpResponse.json(year({ months }))
+        : HttpResponse.json(year({ year: 2025, months: [] })),
+    ),
+    http.get("/api/v1/expenses/summary", () =>
+      HttpResponse.json(
+        summary({
+          categories: [{ category_id: "c-food", total: "-420.0000" }],
+        }),
+      ),
+    ),
+  );
+  renderExpenses("/expenses/overview?month=2026-09");
+  const usual = await screen.findByRole("region", {
+    name: "Versus your usual",
+  });
+  await waitFor(() =>
+    expect(within(usual).getByText("Food")).toBeInTheDocument(),
+  );
+  expect(usual).toHaveTextContent(/\+€?120[.,]00/);
+  expect(usual).toHaveTextContent("vs usual");
+  expect(usual).toHaveTextContent("Line: average of the 3 months before");
 });

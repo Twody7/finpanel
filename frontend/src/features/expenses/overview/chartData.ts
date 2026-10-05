@@ -232,3 +232,75 @@ export function yearSeries(input: YearMonth[], categories: Category[]) {
 }
 
 export type YearSeries = ReturnType<typeof yearSeries>;
+
+/** Months of history before a usual is worth showing. */
+export const USUAL_MIN_MONTHS = 3;
+
+export type UsualRow = {
+  categoryId: string;
+  label: string;
+  emoji: string;
+  /** This month's spending, and the average over the months before it (both positive). */
+  amount: string;
+  average: string;
+  /** amount - average: above the usual is positive. */
+  difference: string;
+  /** Bar and tick on one scale: the largest of any row's month or usual. */
+  ratio: number;
+  averageRatio: number;
+};
+
+/**
+ * Each spending category this month against its usual: the average over the up to twelve
+ * months before it that have data (a month with none is unknown, not zero). Rows run from
+ * the biggest change, either way, to the smallest. Income categories and refunds are not
+ * spending; a category's spending in a month is its outgoing total.
+ */
+export function usualComparison(
+  month: string,
+  months: YearMonth[],
+  summary: Pick<Summary, "categories">,
+  categories: Category[],
+) {
+  const from = addMonths(month, -12);
+  const prior = months.filter(
+    (m) => m.month >= from && m.month < month && m.source !== "empty",
+  );
+  const spending = (cs: { category_id: string; total: string }[]) => {
+    const out = new Map<string, string>();
+    for (const { category_id, total } of cs)
+      if (sign(total) < 0) out.set(category_id, abs(total));
+    return out;
+  };
+  const now = spending(summary.categories);
+  const before = prior.map((m) => spending(m.categories));
+  const n = BigInt(Math.max(prior.length, 1));
+  const rows: UsualRow[] = [];
+  for (const c of categories) {
+    if (c.kind === "income") continue;
+    const amount = now.get(c.id) ?? "0";
+    const total = sum(before.map((b) => b.get(c.id) ?? "0"));
+    if (sign(amount) === 0 && sign(total) === 0) continue;
+    const average = fromUnits(toUnits(total) / n);
+    rows.push({
+      categoryId: c.id,
+      label: c.name,
+      emoji: c.emoji,
+      amount: fromUnits(toUnits(amount)),
+      average,
+      difference: sum([amount, negate(average)]),
+      ratio: 0,
+      averageRatio: 0,
+    });
+  }
+  rows.sort((a, b) => compare(abs(b.difference), abs(a.difference)));
+  const scale = rows.reduce(
+    (m, r) => larger(m, larger(r.amount, r.average)),
+    "0",
+  );
+  for (const r of rows) {
+    r.ratio = ratio(r.amount, scale);
+    r.averageRatio = ratio(r.average, scale);
+  }
+  return { months: prior.length, rows };
+}
