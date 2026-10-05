@@ -25,8 +25,13 @@ export function useRuleMutations() {
             }
           : old,
       );
-    // Lists open later fetch afresh; the one on screen keeps its rows.
-    void qc.invalidateQueries({ queryKey: TXNS, refetchType: "none" });
+    // Lists open later fetch afresh; the one on screen keeps its rows. Entries the rule took
+    // over from the person count in the rule's month now, which may no longer be the listed
+    // one, so the list on screen is refetched to say which are counted elsewhere.
+    void qc.invalidateQueries({
+      queryKey: TXNS,
+      refetchType: saved.adopted > 0 ? "active" : "none",
+    });
     void qc.invalidateQueries({
       queryKey: ["expenses"],
       predicate: (q) => q.queryKey[1] !== "txns",

@@ -1,4 +1,10 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { server } from "@/test/server";
@@ -697,4 +703,335 @@ test("one entry would count in a different month", async () => {
   expect(
     await screen.findByText("1 entry would count in a different month"),
   ).toBeInTheDocument();
+});
+
+// --- Letting a rule take entries categorised by hand ---
+const adoptRow = (i: number) => ({
+  id: `a${i}`,
+  effective_date: "2026-08-31",
+  description: `RENT PAYMENT ${i}`,
+  amount: "-650.0000",
+  currency: "EUR",
+  classification: "categorised",
+  category_id: "c-food",
+});
+const adoptPreview = (total: number, shown = Math.min(total, 50)) => ({
+  ...preview,
+  moves_month: total,
+  adoptable: Array.from({ length: shown }, (_, i) => adoptRow(i + 1)),
+  adoptable_total: total,
+  adoptable_ids: Array.from({ length: total }, (_, i) => `a${i + 1}`),
+});
+
+type Captured = { previews: Record<string, unknown>[]; saved: unknown[] };
+function adoptServer(prev: object, applied = 0) {
+  const cap: Captured = { previews: [], saved: [] };
+  server.use(
+    http.post("/api/v1/rules/preview", async ({ request }) => {
+      cap.previews.push((await request.json()) as never);
+      return HttpResponse.json(prev);
+    }),
+    http.post("/api/v1/rules", async ({ request }) => {
+      cap.saved.push(await request.json());
+      return HttpResponse.json(
+        {
+          rule: savedRule,
+          applied,
+          adopted: 2,
+          applied_ids: ["a1", "a2"],
+        },
+        { status: 201 },
+      );
+    }),
+  );
+  return cap;
+}
+async function openShifted(
+  shift: "own" | "earlier" | "next" = "earlier",
+  onClose: () => void = () => {},
+) {
+  const user = userEvent.setup();
+  render(
+    <TestProviders>
+      <RememberDialog
+        open
+        onClose={onClose}
+        month="2026-09"
+        mode={createMode()}
+      />
+    </TestProviders>,
+  );
+  if (shift !== "own")
+    await user.selectOptions(await screen.findByLabelText("Counts in"), shift);
+  return user;
+}
+
+describe("letting the rule take entries categorised by hand", () => {
+  test("the preview request carries the action, categories and shift", async () => {
+    const cap = adoptServer(adoptPreview(0));
+    await openShifted("earlier");
+    await waitFor(() =>
+      expect(cap.previews.at(-1)).toMatchObject({
+        action: "categorise",
+        category_ids: ["c-food"],
+        month_shift: { months_earlier: 1, next_month_from_day: null },
+      }),
+    );
+  });
+
+  test("the preview names them only when a shift is active", async () => {
+    adoptServer(adoptPreview(3));
+    const user = await openShifted("own");
+    await screen.findByText(/Matches 23 entries/);
+    expect(screen.queryByText(/categorised by hand/)).not.toBeInTheDocument();
+    await user.selectOptions(screen.getByLabelText("Counts in"), "earlier");
+    expect(
+      await screen.findByText(
+        "3 entries you categorised by hand also match · you’ll choose whether the rule takes them",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  test("the preview line is absent when none are adoptable", async () => {
+    adoptServer(adoptPreview(0));
+    await openShifted("earlier");
+    await screen.findByText(/Matches 23 entries/);
+    expect(screen.queryByText(/categorised by hand/)).not.toBeInTheDocument();
+  });
+
+  test("Save rule with some adoptable moves to a second step and sends nothing", async () => {
+    const cap = adoptServer(adoptPreview(2));
+    const user = await openShifted("earlier");
+    await screen.findByText(/also match/);
+    await user.click(screen.getByRole("button", { name: "Save rule" }));
+    const dialog = screen.getByRole("dialog");
+    expect(
+      await within(dialog).findByRole("heading", {
+        name: "Let the rule take these entries?",
+      }),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).getByText(
+        /2 entries you categorised by hand match this rule\. If the rule takes them, they count 1 month earlier\./,
+      ),
+    ).toBeInTheDocument();
+    const list = within(dialog).getByRole("list", {
+      name: "Entries the rule would take",
+    });
+    expect(within(list).getAllByRole("listitem")).toHaveLength(2);
+    expect(within(dialog).queryByText(/and \d+ more/)).not.toBeInTheDocument();
+    expect(
+      within(dialog).getByRole("button", { name: "Let the rule take them" }),
+    ).toHaveFocus();
+    expect(cap.saved).toHaveLength(0);
+  });
+
+  test("singular copy for one entry", async () => {
+    adoptServer(adoptPreview(1));
+    const user = await openShifted("next");
+    await screen.findByText(/also matches/);
+    await user.click(screen.getByRole("button", { name: "Save rule" }));
+    expect(
+      await screen.findByRole("heading", {
+        name: "Let the rule take this entry?",
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/in the next month, when booked from day 28 on/),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Keep it as it is" }),
+    ).toBeInTheDocument();
+  });
+
+  test("with more than 50 it says how many more, under the list", async () => {
+    adoptServer(adoptPreview(62));
+    const user = await openShifted("earlier");
+    await screen.findByText(/also match/);
+    await user.click(screen.getByRole("button", { name: "Save rule" }));
+    const list = await screen.findByRole("list", {
+      name: "Entries the rule would take",
+    });
+    expect(within(list).getAllByRole("listitem")).toHaveLength(50);
+    expect(screen.getByText("and 12 more entries")).toBeInTheDocument();
+    expect(list).not.toContainElement(screen.getByText("and 12 more entries"));
+    expect(
+      screen.getByText(/62 entries you categorised by hand/),
+    ).toBeVisible();
+  });
+
+  test("Let the rule take them sends every adoptable id, not only the shown ones", async () => {
+    const cap = adoptServer(adoptPreview(62));
+    const onClose = vi.fn();
+    const user = await openShifted("earlier", onClose);
+    await screen.findByText(/also match/);
+    await user.click(screen.getByRole("button", { name: "Save rule" }));
+    await user.click(
+      await screen.findByRole("button", { name: "Let the rule take them" }),
+    );
+    await waitFor(() => expect(cap.saved).toHaveLength(1));
+    const body = cap.saved[0] as { adopt_ids: string[] };
+    expect(body.adopt_ids).toHaveLength(62);
+    expect(body.adopt_ids[61]).toBe("a62");
+    expect(
+      await screen.findByText(
+        "Rule saved · took over 2 entries you categorised by hand",
+      ),
+    ).toBeInTheDocument();
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  test("the toast joins what the rule applied and what it took over", async () => {
+    adoptServer(adoptPreview(2), 4);
+    const user = await openShifted("earlier");
+    await screen.findByText(/also match/);
+    await user.click(screen.getByRole("button", { name: "Save rule" }));
+    await user.click(
+      await screen.findByRole("button", { name: "Let the rule take them" }),
+    );
+    expect(
+      await screen.findByText(
+        "Rule saved · applied to 4 other entries · took over 2 entries you categorised by hand",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  test("Keep them as they are saves with no adoption", async () => {
+    const cap = adoptServer(adoptPreview(2));
+    const onClose = vi.fn();
+    const user = await openShifted("earlier", onClose);
+    await screen.findByText(/also match/);
+    await user.click(screen.getByRole("button", { name: "Save rule" }));
+    await user.click(
+      await screen.findByRole("button", { name: "Keep them as they are" }),
+    );
+    await waitFor(() => expect(cap.saved).toHaveLength(1));
+    expect(cap.saved[0]).toMatchObject({ adopt_ids: [] });
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  test("Back returns to the form intact with focus on Save rule", async () => {
+    const cap = adoptServer(adoptPreview(2));
+    const user = await openShifted("earlier");
+    const pattern = await screen.findByLabelText(
+      "Matches when the description contains",
+    );
+    await user.type(pattern, " x");
+    await screen.findByText(/also match/);
+    await user.click(screen.getByRole("button", { name: "Save rule" }));
+    await user.click(await screen.findByRole("button", { name: "Back" }));
+    expect(
+      screen.getByLabelText("Matches when the description contains"),
+    ).toHaveValue("corner grocer braga x");
+    expect(screen.getByLabelText("Counts in")).toHaveValue("earlier");
+    expect(screen.getByRole("button", { name: "Save rule" })).toHaveFocus();
+    expect(cap.saved).toHaveLength(0);
+  });
+
+  test("Escape closes without saving", async () => {
+    const cap = adoptServer(adoptPreview(2));
+    const onClose = vi.fn();
+    const user = await openShifted("earlier", onClose);
+    await screen.findByText(/also match/);
+    await user.click(screen.getByRole("button", { name: "Save rule" }));
+    await screen.findByRole("button", { name: "Back" });
+    // jsdom does not turn Escape into the dialog's `cancel` event; the browser does.
+    fireEvent(screen.getByRole("dialog"), new Event("cancel"));
+    expect(onClose).toHaveBeenCalled();
+    expect(cap.saved).toHaveLength(0);
+  });
+
+  test("no second step without a shift, even with adoptable entries", async () => {
+    const cap = adoptServer(adoptPreview(2));
+    const user = await openShifted("own");
+    await screen.findByText(/Matches 23 entries/);
+    await user.click(screen.getByRole("button", { name: "Save rule" }));
+    await waitFor(() => expect(cap.saved).toHaveLength(1));
+    expect(cap.saved[0]).not.toHaveProperty("adopt_ids");
+    expect(
+      screen.queryByRole("button", { name: "Back" }),
+    ).not.toBeInTheDocument();
+  });
+
+  test("no second step when nothing is adoptable", async () => {
+    const cap = adoptServer(adoptPreview(0));
+    const user = await openShifted("earlier");
+    await screen.findByText(/Matches 23 entries/);
+    await user.click(screen.getByRole("button", { name: "Save rule" }));
+    await waitFor(() => expect(cap.saved).toHaveLength(1));
+    expect(cap.saved[0]).not.toHaveProperty("adopt_ids");
+  });
+
+  test("a save pressed while the preview is stale waits for it", async () => {
+    let release: () => void = () => {};
+    const gate = new Promise<void>((r) => (release = r));
+    const cap: { saved: unknown[] } = { saved: [] };
+    let calls = 0;
+    server.use(
+      http.post("/api/v1/rules/preview", async () => {
+        calls += 1;
+        if (calls > 1) await gate;
+        return HttpResponse.json(calls > 1 ? adoptPreview(2) : adoptPreview(0));
+      }),
+      http.post("/api/v1/rules", async ({ request }) => {
+        cap.saved.push(await request.json());
+        return HttpResponse.json(
+          { rule: savedRule, applied: 0, adopted: 0, applied_ids: [] },
+          { status: 201 },
+        );
+      }),
+    );
+    const user = await openShifted("own");
+    await screen.findByText(/Matches 23 entries/);
+    await user.selectOptions(screen.getByLabelText("Counts in"), "earlier");
+    await user.click(screen.getByRole("button", { name: "Save rule" }));
+    expect(cap.saved).toHaveLength(0);
+    release();
+    expect(
+      await screen.findByRole("button", { name: "Let the rule take them" }),
+    ).toBeInTheDocument();
+    expect(cap.saved).toHaveLength(0);
+  });
+
+  test("a failed preview saves without offering anything", async () => {
+    const cap: { saved: unknown[] } = { saved: [] };
+    server.use(
+      http.post("/api/v1/rules/preview", () =>
+        HttpResponse.json({ title: "boom", status: 500 }, { status: 500 }),
+      ),
+      http.post("/api/v1/rules", async ({ request }) => {
+        cap.saved.push(await request.json());
+        return HttpResponse.json(
+          { rule: savedRule, applied: 0, adopted: 0, applied_ids: [] },
+          { status: 201 },
+        );
+      }),
+    );
+    const user = await openShifted("earlier");
+    await user.click(screen.getByRole("button", { name: "Save rule" }));
+    await waitFor(() => expect(cap.saved).toHaveLength(1), { timeout: 4000 });
+  });
+});
+
+describe("rule dialog layout", () => {
+  test("only the number control is narrow; its wrapper is as wide as the selects", async () => {
+    adoptServer(adoptPreview(0));
+    await openShifted("earlier");
+    const input = await screen.findByLabelText("Months earlier");
+    expect(input).toHaveClass("w-32");
+    expect(input).not.toHaveClass("w-full");
+    expect(input.closest("div.max-w-xs")).toHaveClass("w-full");
+  });
+
+  test("the selects share one width and the next-month option is short", async () => {
+    adoptServer(adoptPreview(0));
+    await openShifted("own");
+    for (const label of ["Category", "Counts in"])
+      expect(screen.getByLabelText(label).closest("div.max-w-sm")).toHaveClass(
+        "w-full",
+      );
+    expect(
+      screen.getByRole("option", { name: "The next month, from a day on" }),
+    ).toBeInTheDocument();
+  });
 });
