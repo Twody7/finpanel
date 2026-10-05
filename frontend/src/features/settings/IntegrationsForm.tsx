@@ -8,7 +8,6 @@ import { SettingGuide } from "./SettingGuide";
 import { ProviderIcon, type ProviderId } from "./ProviderIcon";
 import { EnableBankingCard } from "./EnableBankingCard";
 import { Alert } from "@/shared/ui/Alert";
-import { Badge } from "@/shared/ui/Badge";
 import { Button } from "@/shared/ui/Button";
 import { CARD, CARD_PADDING } from "@/shared/ui/Card";
 import { useToast } from "@/shared/ui/Toast";
@@ -61,9 +60,9 @@ type Props = {
 
 /** A probe that isn't implemented yet is not a failure: reporting one during setup reads as
  *  a broken integration exactly when the user is deciding whether to trust the thing. */
-function probeTone(result: ProbeResult): "success" | "danger" | "neutral" {
-  if (result.status === "ok") return "success";
-  return result.status === "not_implemented" ? "neutral" : "danger";
+function probeTextTone(result: ProbeResult): string {
+  if (result.status === "ok") return "text-success";
+  return result.status === "not_implemented" ? "text-text-muted" : "text-danger";
 }
 
 function probeResultText(t: TFunction, result: ProbeResult): string {
@@ -285,16 +284,25 @@ export function IntegrationsForm({
         // connection, then Save, the primary, rightmost.
         const actions = (
           <div className="flex w-full flex-wrap items-center justify-end gap-2">
+            {/* A failure is a sentence (what is missing, what to do): text, not a badge. */}
             {probeResults[group] && (
-              <span className="mr-auto">
-                <Badge tone={probeTone(probeResults[group]!)}>
-                  {probeResultText(t, probeResults[group]!)}
-                </Badge>
+              <p
+                role="status"
+                className={`mr-auto max-w-prose text-sm ${probeTextTone(probeResults[group]!)}`}
+              >
+                {probeResultText(t, probeResults[group]!)}
+              </p>
+            )}
+            {canProbe && dirty && (
+              <span className="text-xs text-text-muted">
+                {t("settings.saveFirst")}
               </span>
             )}
             {canProbe && (
               <Button
                 variant="secondary"
+                // The test reads what is saved; testing old values beside unsaved edits misleads.
+                disabled={dirty}
                 loading={!!probing[group]}
                 onClick={() => void probeGroup(group)}
               >

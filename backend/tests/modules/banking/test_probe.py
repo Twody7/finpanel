@@ -67,3 +67,33 @@ async def test_probing_closes_the_provider_on_a_failed_list_banks(
     assert body["status"] == "failed"
     assert "BEGIN" not in body["detail"] and "Traceback" not in body["detail"]
     assert provider.closed is True
+
+
+class _Settings:
+    def __init__(self, values: dict[str, str]) -> None:
+        self.values = values
+
+    async def get(self, key: str) -> str | None:
+        return self.values.get(key)
+
+
+@pytest.mark.parametrize(
+    ("values", "names"),
+    [
+        ({}, "Application ID and private key"),
+        ({"enable_banking.app_id": "app-1"}, "private key"),
+        ({"enable_banking.private_key": "pem"}, "Application ID"),
+    ],
+)
+async def test_an_incomplete_setup_names_exactly_what_is_missing(
+    values: dict[str, str], names: str
+) -> None:
+    from finpanel.core.errors import Conflict
+    from finpanel.modules.banking.deps import build_provider
+
+    with pytest.raises(Conflict) as caught:
+        await build_provider(_Settings(values))  # type: ignore[arg-type]
+    detail = str(caught.value.detail)
+    assert names in detail
+    # Said on the Integrations tab itself, so it never sends the person there.
+    assert "Check the Integrations tab" not in detail

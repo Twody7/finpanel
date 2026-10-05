@@ -447,6 +447,7 @@
     "clearWarning": "The stored key is deleted; Enable Banking calls stop working until you set a new one.",
     "cleared": "Cleared",
     "test": "Test connection",
+    "saveFirst": "Save first: the test uses saved values.",
     "uploadPem": "Upload PEM file",
     "noFile": "No file selected",
     "probe": {
