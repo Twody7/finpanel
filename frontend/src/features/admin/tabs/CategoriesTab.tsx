@@ -98,7 +98,7 @@ export function CategoriesTab() {
     // A list and the details of its picked row - not peer cards, so not CardRow: the long
     // list would stretch the short panel into an empty box. The panel stays in view while
     // the list scrolls.
-    <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_24rem] 2xl:grid-cols-[minmax(0,56rem)_minmax(24rem,36rem)]">
+    <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_24rem] 2xl:grid-cols-[minmax(0,56rem)_minmax(24rem,1fr)]">
       {editor}
       {wide && selected && (
         <section
