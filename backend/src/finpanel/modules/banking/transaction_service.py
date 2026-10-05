@@ -700,6 +700,10 @@ async def attribute_to_rules(
             .values(triage_source="rule", rule_id=rule_id, suggested_rule_id=rule_id)
             .execution_options(synchronize_session=False)
         )
+        # The bulk update bypasses the identity map; a row already loaded must be re-read.
+        loaded = await session.get(T, tx_id)
+        if loaded is not None:
+            session.expire(loaded)
     await session.flush()
 
 

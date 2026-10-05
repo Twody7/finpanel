@@ -10,9 +10,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from finpanel.core.errors import AppError, Conflict, NotFound
 from finpanel.modules.banking import transaction_service as tx
 from finpanel.modules.categories import service as categories
-from finpanel.modules.expenses import rules
+from finpanel.modules.expenses import rules, service
 from finpanel.modules.expenses.models import CategorisationRule
-from finpanel.modules.expenses.schemas import MonthShift, RuleIn, RulePatch, RulePreviewIn
+from finpanel.modules.expenses.schemas import (
+    MonthShift,
+    OutcomeCategory,
+    RuleIn,
+    RulePatch,
+    RulePreviewIn,
+    TriageIn,
+)
 from finpanel.modules.household.models import Household
 from tests.modules.expenses.conftest import add_tx, bank_account, category
 
@@ -383,6 +390,7 @@ async def test_applied_ids_only_hold_rows_the_saved_rule_decided(
         (0, 25, date(2026, 9, 24), None),
         (0, 25, date(2026, 12, 28), date(2027, 1, 1)),
         (0, 31, date(2026, 9, 30), None),
+        (0, 31, date(2026, 10, 31), date(2026, 11, 1)),
     ],
 )
 def test_rule_month(
@@ -458,3 +466,114 @@ async def test_an_early_salary_counts_in_the_next_month(
     assert sept == []
     await db.refresh(on_time)
     assert on_time.counts_in_month is None
+
+
+async def test_a_row_that_falls_to_another_rule_takes_that_rules_month(
+    household: Household, db: AsyncSession
+) -> None:
+    a = await bank_account(household, db)
+    power = await category(db, household, "Electricity")
+    row = await add_tx(db, a, "-62.00", date(2026, 7, 12), counterparty="EDP Comercial")
+    x, _ = await rules.create_rule(
+        db,
+        household.id,
+        household.id,
+        RuleIn(
+            pattern="edp comercial",
+            action="categorise",
+            category_ids=[power],
+            month_shift=MonthShift(months_earlier=2),
+        ),
+    )
+    await db.refresh(row)
+    assert row.counts_in_month == date(2026, 5, 1)
+    await rules.create_rule(
+        db,
+        household.id,
+        household.id,
+        RuleIn(
+            pattern="edp",
+            action="categorise",
+            category_ids=[power],
+            apply=False,
+            month_shift=MonthShift(months_earlier=1),
+        ),
+    )
+    await rules.update_rule(db, household.id, household.id, x.id, RulePatch(pattern="zzz"))
+    await db.refresh(row)
+    assert row.rule_id != x.id
+    assert (row.counts_in_month, row.counts_in_source) == (date(2026, 6, 1), "rule")
+
+
+async def test_picking_a_suggested_category_applies_the_rules_shift(
+    household: Household, db: AsyncSession
+) -> None:
+    a = await bank_account(household, db)
+    health = await category(db, household, "Health")
+    child = await category(db, household, "Child health")
+    row = await add_tx(db, a, "-20.00", date(2026, 7, 12), counterparty="Farmácia Silva")
+    await rules.create_rule(
+        db,
+        household.id,
+        household.id,
+        RuleIn(
+            pattern="farmacia silva",
+            action="categorise",
+            category_ids=[health, child],
+            month_shift=MonthShift(months_earlier=1),
+        ),
+    )
+    await db.refresh(row)
+    assert row.counts_in_month is None
+    await service.triage_one(
+        db,
+        household.id,
+        household.id,
+        row.id,
+        TriageIn(outcome=OutcomeCategory(kind="category", category_id=child)),
+    )
+    await db.refresh(row)
+    assert (row.counts_in_month, row.counts_in_source) == (date(2026, 6, 1), "rule")
+
+
+async def test_the_sync_hook_path_applies_a_rules_shift(
+    household: Household, db: AsyncSession
+) -> None:
+    a = await bank_account(household, db)
+    pay = await category(db, household, "Salary", kind="income")
+    await rules.create_rule(
+        db,
+        household.id,
+        household.id,
+        RuleIn(
+            pattern="acme sa",
+            action="categorise",
+            category_ids=[pay],
+            month_shift=MonthShift(next_month_from_day=25),
+        ),
+    )
+    row = await add_tx(db, a, "2950.00", date(2026, 9, 29), counterparty="ACME SA")
+    await rules.apply_rules(db, household.id, ids=[row.id])
+    await db.refresh(row)
+    assert (row.counts_in_month, row.counts_in_source) == (date(2026, 10, 1), "rule")
+
+
+async def test_preview_counts_the_hits_a_shift_would_move(
+    household: Household, db: AsyncSession
+) -> None:
+    a = await bank_account(household, db)
+    await add_tx(db, a, "-1.00", date(2026, 9, 26), counterparty="ACME SA")
+    await add_tx(db, a, "-1.00", date(2026, 9, 10), counterparty="ACME SA")
+    from_day = await rules.preview(
+        db,
+        household.id,
+        RulePreviewIn(pattern="acme sa", month_shift=MonthShift(next_month_from_day=25)),
+        today=TODAY,
+    )
+    earlier = await rules.preview(
+        db,
+        household.id,
+        RulePreviewIn(pattern="acme sa", month_shift=MonthShift(months_earlier=1)),
+        today=TODAY,
+    )
+    assert (from_day.moves_month, earlier.moves_month) == (1, 2)

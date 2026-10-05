@@ -239,6 +239,9 @@ async def apply_rules(
             newly_sorted.append(row.id)
     await tx.write_rule_states(session, household_id, changes)
     await refresh_rule_months(session, household_id, rule_id=rule_id, ids=ids)
+    if rule_id is not None:
+        # Rows that fell to another rule are not the saved rule's: they take their new rule's month.
+        await refresh_rule_months(session, household_id, ids=[c.id for c in changes])
     return newly_sorted
 
 
