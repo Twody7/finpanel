@@ -7,7 +7,6 @@ import { addMonths, monthName } from "@/features/expenses/month";
 import { useLocale } from "@/features/household/useLocale";
 import { sign } from "@/shared/decimal";
 import { displayLocale, formatMoney } from "@/shared/format";
-import { Badge } from "@/shared/ui/Badge";
 import { CARD } from "@/shared/ui/Card";
 import { Sensitive } from "@/shared/ui/Sensitive";
 import { Stat } from "@/shared/ui/Stat";
@@ -46,7 +45,7 @@ export function KpiBand({
     });
   const hasMonth =
     !!summary && (summary.booked > 0 || summary.source === "imported");
-  const provisional =
+  const hasUnsorted =
     !!summary && summary.source === "live" && summary.unsorted > 0;
 
   // Last month's figure as a reference, not a difference: early in a month a "less than
@@ -153,11 +152,14 @@ export function KpiBand({
           </div>
         ))}
       </dl>
-      {(provisional || (summary && summary.other_currency > 0)) && (
+      {(hasUnsorted || (summary && summary.other_currency > 0)) && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-border px-4 py-2.5 text-sm text-text-muted sm:px-5">
-          {provisional && (
+          {hasUnsorted && (
             <>
-              <Badge tone="warning">{t("home.kpi.provisional")}</Badge>
+              <span
+                aria-hidden="true"
+                className="size-1.5 rounded-full bg-warning"
+              />
               <AppLink to="/expenses" search={{ month }} className="link">
                 {t("home.kpi.toSort", { count: summary!.unsorted })}
               </AppLink>

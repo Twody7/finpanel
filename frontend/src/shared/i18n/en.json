@@ -64,9 +64,8 @@
       "income": "Income in {{month}}",
       "net": "Net in {{month}}",
       "nothingYet": "Nothing this month yet",
-      "provisional": "Provisional",
-      "toSort_one": "{{count}} entry still to categorise",
-      "toSort_other": "{{count}} entries still to categorise",
+      "toSort_one": "{{count}} entry to categorise · figures may change",
+      "toSort_other": "{{count}} entries to categorise · figures may change",
       "previous": "{{month}}: <amount>{{amount}}</amount>"
     },
     "trend": {
@@ -794,7 +793,8 @@
       "net": "Net",
       "progress": "{{sorted}} of {{total}} categorised",
       "toSort": "{{count}} to categorise",
-      "provisional": "Provisional until {{count}} are categorised",
+      "unsortedNote_one": "* Changes once the remaining {{count}} entry is categorised",
+      "unsortedNote_other": "* Changes once the remaining {{count}} entries are categorised",
       "pending": "<amount>{{amount}}</amount> pending",
       "notYetSorted": "+ <amount>{{amount}}</amount> not yet categorised",
       "otherCurrency_one": "{{count}} entry in another currency is not included",
