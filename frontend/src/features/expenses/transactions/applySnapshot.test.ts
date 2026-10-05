@@ -1,5 +1,5 @@
 import { txn } from "../fixtures";
-import { applyOutcome, applySnapshot } from "./useTriageActions";
+import { applyOutcome, applyRule, applySnapshot } from "./useTriageActions";
 
 const unsorted = txn({
   id: "t1",
@@ -142,4 +142,96 @@ test("a snapshot's own month comes back, and counts as elsewhere in another list
   expect(restored.counts_in_month).toBe("2026-05");
   expect(restored.counts_in_source).toBe("rule");
   expect(restored.counted_elsewhere).toBe(true);
+});
+
+// --- The month a rule gives an entry follows every outcome the list patches in ---
+const shifting = {
+  id: "r1",
+  pattern: "edp comercial",
+  action: "categorise",
+  category_ids: ["c-power"],
+  month_shift: { months_earlier: 2, next_month_from_day: null },
+} as never;
+const ruleMonthRow = txn({
+  id: "a",
+  effective_date: "2026-07-12",
+  classification: "categorised",
+  category_id: "c-power",
+  triage_source: "rule",
+  rule: { id: "r1", pattern: "edp comercial" },
+  counts_in_month: "2026-05",
+  counts_in_source: "rule",
+  counted_elsewhere: false,
+});
+
+test("a hand re-sort of a rule's entry drops the rule's month", () => {
+  const resorted = applyOutcome(
+    ruleMonthRow,
+    { kind: "category", category_id: "c-other" },
+    [shifting],
+    "2026-05",
+  );
+  expect(resorted).toMatchObject({
+    counts_in_month: "2026-07",
+    counts_in_source: null,
+    counted_elsewhere: true,
+  });
+});
+
+test("a Clear of a rule's entry drops the rule's month too", () => {
+  expect(applyOutcome(ruleMonthRow, null, [shifting], "2026-07")).toMatchObject(
+    {
+      counts_in_month: "2026-07",
+      counts_in_source: null,
+      counted_elsewhere: false,
+    },
+  );
+});
+
+test("a hand re-sort keeps a month the person set", () => {
+  const pinned = {
+    ...ruleMonthRow,
+    counts_in_month: "2026-06",
+    counts_in_source: "manual" as const,
+  };
+  expect(
+    applyOutcome(pinned, { kind: "excluded" }, [shifting], "2026-07"),
+  ).toMatchObject({ counts_in_month: "2026-06", counts_in_source: "manual" });
+});
+
+test("a pick among a shifting rule's suggestions takes the rule's month", () => {
+  const waiting = txn({
+    id: "a",
+    effective_date: "2026-07-12",
+    counts_in_month: "2026-07",
+    suggested_rule: { id: "r1", pattern: "edp comercial" },
+    shortlist: ["c-power", "c-other"],
+  });
+  expect(
+    applyOutcome(
+      waiting,
+      { kind: "category", category_id: "c-other" },
+      [shifting],
+      "2026-07",
+    ),
+  ).toMatchObject({
+    triage_source: "rule",
+    counts_in_month: "2026-05",
+    counts_in_source: "rule",
+    counted_elsewhere: true,
+  });
+});
+
+test("a rule that sorts an entry gives it the rule's month", () => {
+  const unsortedJuly = txn({
+    id: "a",
+    effective_date: "2026-07-12",
+    counts_in_month: "2026-07",
+  });
+  expect(applyRule(unsortedJuly, shifting, "2026-07")).toMatchObject({
+    classification: "categorised",
+    counts_in_month: "2026-05",
+    counts_in_source: "rule",
+    counted_elsewhere: true,
+  });
 });

@@ -693,7 +693,7 @@ export function TriageTable({
           onClose={() => setMonthRow(undefined)}
           onSave={async (m) => {
             const at = rows.findIndex((r) => r.id === monthRow.id);
-            const leaves = monthChangeDrops(monthRow, m, month);
+            const leaves = monthChangeDrops(monthRow, m, month, rules);
             await actions.setMonth(monthRow, m);
             setMonthRow(undefined);
             if (leaves && at !== -1) {

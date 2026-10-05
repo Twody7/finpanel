@@ -207,3 +207,137 @@ test("a reset keeps a moved-in row a rule sorted: its month is the server's to s
     "m",
   ]);
 });
+
+const ruleR1 = (months_earlier: number) => ({
+  id: "r1",
+  pattern: "edp",
+  action: "categorise",
+  category_ids: ["c-power"],
+  month_shift: { months_earlier, next_month_from_day: null },
+});
+// Booked in August, moved by hand into July's list; the rule r1 sorted it.
+const movedIn = txn({
+  id: "m",
+  effective_date: "2026-08-03",
+  classification: "categorised",
+  category_id: "c-power",
+  counts_in_month: "2026-07",
+  counts_in_source: "manual",
+  triage_source: "rule",
+  rule: { id: "r1", pattern: "edp" },
+});
+
+test("a reset of a rule's entry shows the rule's month at once", async () => {
+  server.use(http.put("/api/v1/transactions/m/month", () => answer()));
+  const { hook, client } = setup();
+  client.setQueryData(expensesKeys.rules, [ruleR1(1)]);
+  client.setQueryData(key, page([row, movedIn], { total: 2 }));
+  await act(async () => {
+    await hook.result.current.setMonth(movedIn, null);
+  });
+  expect(client.getQueryData<TxnPage>(key)?.items[1]).toMatchObject({
+    id: "m",
+    counts_in_month: "2026-07",
+    counts_in_source: "rule",
+    counted_elsewhere: false,
+  });
+});
+
+test("a reset of a rule's entry whose rule keeps its month leaves the list it no longer counts in", async () => {
+  server.use(http.put("/api/v1/transactions/m/month", () => answer()));
+  const { hook, client } = setup();
+  client.setQueryData(expensesKeys.rules, [ruleR1(0)]);
+  client.setQueryData(key, page([row, movedIn], { total: 2 }));
+  await act(async () => {
+    await hook.result.current.setMonth(movedIn, null);
+  });
+  expect(client.getQueryData<TxnPage>(key)?.items.map((r) => r.id)).toEqual([
+    "a",
+  ]);
+});
+
+test("re-sorting a rule's entry by hand shows it back in its booked month at once", async () => {
+  server.use(
+    http.put("/api/v1/transactions/r/triage", () => answer([snap("r")])),
+  );
+  const ruled = txn({
+    id: "r",
+    effective_date: "2026-07-20",
+    classification: "categorised",
+    category_id: "c-power",
+    triage_source: "rule",
+    rule: { id: "r1", pattern: "edp" },
+    counts_in_month: "2026-06",
+    counts_in_source: "rule",
+    counted_elsewhere: true,
+  });
+  const { hook, client } = setup();
+  client.setQueryData(expensesKeys.rules, [ruleR1(1)]);
+  client.setQueryData(key, page([ruled]));
+  await act(async () => {
+    await hook.result.current.assign([ruled], {
+      kind: "category",
+      category_id: "c-other",
+    });
+  });
+  expect(client.getQueryData<TxnPage>(key)?.items[0]).toMatchObject({
+    counts_in_month: "2026-07",
+    counts_in_source: null,
+    counted_elsewhere: false,
+  });
+});
+
+test("a pick among a shifting rule's suggestions shows the rule's month at once", async () => {
+  server.use(
+    http.put("/api/v1/transactions/s/triage", () => answer([snap("s")])),
+  );
+  const waiting = txn({
+    id: "s",
+    effective_date: "2026-07-20",
+    counts_in_month: "2026-07",
+    suggested_rule: { id: "r1", pattern: "edp" },
+    shortlist: ["c-power", "c-other"],
+  });
+  const { hook, client } = setup();
+  client.setQueryData(expensesKeys.rules, [ruleR1(1)]);
+  client.setQueryData(key, page([waiting]));
+  await act(async () => {
+    await hook.result.current.assign([waiting], {
+      kind: "category",
+      category_id: "c-other",
+    });
+  });
+  expect(client.getQueryData<TxnPage>(key)?.items[0]).toMatchObject({
+    counts_in_month: "2026-06",
+    counts_in_source: "rule",
+    counted_elsewhere: true,
+  });
+});
+
+test("a Clear of a rule's entry shows it back in its booked month at once", async () => {
+  server.use(
+    http.delete("/api/v1/transactions/r/triage", () => answer([snap("r")])),
+  );
+  const ruled = txn({
+    id: "r",
+    effective_date: "2026-07-20",
+    classification: "categorised",
+    category_id: "c-power",
+    triage_source: "rule",
+    rule: { id: "r1", pattern: "edp" },
+    counts_in_month: "2026-06",
+    counts_in_source: "rule",
+    counted_elsewhere: true,
+  });
+  const { hook, client } = setup();
+  client.setQueryData(expensesKeys.rules, [ruleR1(1)]);
+  client.setQueryData(key, page([ruled]));
+  await act(async () => {
+    await hook.result.current.clear(ruled);
+  });
+  expect(client.getQueryData<TxnPage>(key)?.items[0]).toMatchObject({
+    counts_in_month: "2026-07",
+    counts_in_source: null,
+    counted_elsewhere: false,
+  });
+});

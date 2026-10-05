@@ -1,9 +1,12 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api, unwrap } from "@/shared/api/client";
-import type { RuleIn, RulePatch, RuleSaved, TxnPage } from "../api";
+import type { RuleIn, RulePatch, RuleSaved, TxnPage, TxnParams } from "../api";
 import { applyRule } from "../transactions/useTriageActions";
 
 const TXNS = ["expenses", "txns"] as const;
+
+const paramsOf = (key: readonly unknown[]) =>
+  key[2] as Partial<TxnParams> | undefined;
 
 export function useRuleMutations() {
   const qc = useQueryClient();
@@ -15,23 +18,34 @@ export function useRuleMutations() {
     await qc.cancelQueries({ queryKey: TXNS, type: "active" });
     const ids = new Set(saved.applied_ids);
     if (ids.size)
-      qc.setQueriesData<TxnPage>({ queryKey: TXNS }, (old) =>
-        old
-          ? {
-              ...old,
-              items: old.items.map((r) =>
-                ids.has(r.id) ? applyRule(r, saved.rule) : r,
-              ),
-            }
-          : old,
-      );
+      for (const [key, old] of qc.getQueriesData<TxnPage>({ queryKey: TXNS })) {
+        if (!old?.items) continue;
+        // Each list says for itself whether a row it shows now counts elsewhere.
+        const listMonth = paramsOf(key)?.month;
+        qc.setQueryData<TxnPage>(key, {
+          ...old,
+          items: old.items.map((r) =>
+            ids.has(r.id) ? applyRule(r, saved.rule, listMonth) : r,
+          ),
+        });
+      }
+    const shift = saved.rule.month_shift;
+    const shifts =
+      !!shift.months_earlier || (shift.next_month_from_day ?? null) !== null;
     // Lists open later fetch afresh; the one on screen keeps its rows. Entries the rule took
     // over from the person count in the rule's month now, which may no longer be the listed
-    // one, so the list on screen is refetched to say which are counted elsewhere.
-    void qc.invalidateQueries({
-      queryKey: TXNS,
-      refetchType: saved.adopted > 0 ? "active" : "none",
-    });
+    // one, so the list on screen is refetched to say which are counted elsewhere. Rows a
+    // shifting rule sorted may move into the listed month: lists other than To categorise
+    // (which never shows a sorted row, and would drop the rows just sorted) read again.
+    void qc.invalidateQueries({ queryKey: TXNS, refetchType: "none" });
+    const all = saved.adopted > 0;
+    const movedIn = shifts && ids.size > 0;
+    if (all || movedIn)
+      void qc.refetchQueries({
+        queryKey: TXNS,
+        type: "active",
+        predicate: (q) => all || paramsOf(q.queryKey)?.view !== "triage",
+      });
     void qc.invalidateQueries({
       queryKey: ["expenses"],
       predicate: (q) => q.queryKey[1] !== "txns",

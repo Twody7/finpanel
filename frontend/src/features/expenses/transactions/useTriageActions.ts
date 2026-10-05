@@ -20,10 +20,30 @@ import {
   type TxnPage,
 } from "../api";
 import { monthLabel } from "../month";
+import { bookedMonth, ruleMonth, withRuleMonth } from "./countsIn";
 import { pop, push, type UndoEntry } from "./undoStack";
 
-/** What a row looks like once the outcome lands, so the table can show it before the server answers. */
-export function applyOutcome(row: Txn, outcome: Outcome | null): Txn {
+/**
+ * What a row looks like once the outcome lands, so the table can show it before the server
+ * answers. Its month follows as the server's does: a hand outcome drops a rule's month, a
+ * pick among a rule's suggestions takes that rule's (from `rules`), a person's month stays.
+ * `listMonth` is the month the list shows, which says whether the row counts elsewhere.
+ */
+export function applyOutcome(
+  row: Txn,
+  outcome: Outcome | null,
+  rules: readonly Rule[] = [],
+  listMonth?: string,
+): Txn {
+  const decided = decide(row, outcome);
+  if (decided.triage_source !== "rule")
+    return withRuleMonth(decided, null, listMonth);
+  const rule = rules.find((r) => r.id === decided.rule?.id);
+  // A rule the list does not know: its month is the server's to say.
+  return rule ? withRuleMonth(decided, rule.month_shift, listMonth) : decided;
+}
+
+function decide(row: Txn, outcome: Outcome | null): Txn {
   const base = {
     ...row,
     rule: null,
@@ -72,26 +92,52 @@ export function monthChangeDrops(
   row: Txn,
   month: string | null,
   listMonth?: string,
+  rules: readonly Rule[] = [],
 ): boolean {
   if (listMonth === undefined) return false;
-  if (month === null && row.triage_source === "rule") return false;
-  const next = month ?? row.effective_date.slice(0, 7);
-  return next !== listMonth && row.effective_date.slice(0, 7) !== listMonth;
+  const next = monthAfter(row, month, rules);
+  if (next === undefined) return false;
+  return next.month !== listMonth && bookedMonth(row) !== listMonth;
 }
 
-/** What a row looks like once a single-outcome rule has sorted it. */
-export function applyRule(row: Txn, rule: Rule): Txn {
+/**
+ * The month a row counts in once its month is set to `month` (null: reset), as the server
+ * decides it: a reset of a rule's entry takes its rule's month. Undefined when that rule is
+ * not in `rules`, so only the server can say.
+ */
+export function monthAfter(
+  row: Txn,
+  month: string | null,
+  rules: readonly Rule[] = [],
+): { month: string; source: Txn["counts_in_source"] } | undefined {
+  if (month) return { month, source: "manual" };
+  if (row.triage_source !== "rule")
+    return { month: bookedMonth(row), source: null };
+  const rule = rules.find((r) => r.id === row.rule?.id);
+  if (!rule) return undefined;
+  const shifted = ruleMonth(rule.month_shift, row.effective_date);
+  return shifted
+    ? { month: shifted, source: "rule" }
+    : { month: bookedMonth(row), source: null };
+}
+
+/** What a row looks like once a single-outcome rule has sorted it, its month included. */
+export function applyRule(row: Txn, rule: Rule, listMonth?: string): Txn {
   const outcome: Outcome =
     rule.action === "categorise"
       ? { kind: "category", category_id: rule.category_ids[0] ?? "" }
       : rule.action === "transfer"
         ? { kind: "transfer" }
         : { kind: "excluded" };
-  return {
-    ...applyOutcome(row, outcome),
-    triage_source: "rule",
-    rule: { id: rule.id, pattern: rule.pattern },
-  };
+  return withRuleMonth(
+    {
+      ...decide(row, outcome),
+      triage_source: "rule",
+      rule: { id: rule.id, pattern: rule.pattern },
+    },
+    rule.month_shift,
+    listMonth,
+  );
 }
 
 /**
@@ -200,6 +246,7 @@ export function useTriageActions(
     });
   };
 
+  const cachedRules = () => qc.getQueryData<Rule[]>(expensesKeys.rules) ?? [];
   const patch = (fn: (row: Txn) => Txn) =>
     qc.setQueryData<TxnPage>(queryKey, (old) =>
       old ? { ...old, items: old.items.map(fn) } : old,
@@ -243,7 +290,10 @@ export function useTriageActions(
     onMutate: async ({ rows, outcome }) => {
       const ctx = await begin();
       const ids = new Set(rows.map((r) => r.id));
-      patch((r) => (ids.has(r.id) ? applyOutcome(r, outcome) : r));
+      const rules = cachedRules();
+      patch((r) =>
+        ids.has(r.id) ? applyOutcome(r, outcome, rules, listMonth) : r,
+      );
       return ctx;
     },
     onSuccess: (out, { rows, outcome, onRemember }) => {
@@ -268,7 +318,9 @@ export function useTriageActions(
       ),
     onMutate: async (row) => {
       const ctx = await begin();
-      patch((r) => (r.id === row.id ? applyOutcome(r, null) : r));
+      patch((r) =>
+        r.id === row.id ? applyOutcome(r, null, [], listMonth) : r,
+      );
       return ctx;
     },
     onSuccess: (out, row) => {
@@ -303,8 +355,14 @@ export function useTriageActions(
       ),
     onMutate: async ({ row, month }) => {
       const ctx = await begin();
-      const next = month ?? row.effective_date.slice(0, 7);
-      const leaves = monthChangeDrops(row, month, listMonth);
+      const rules = cachedRules();
+      // Unknown only for a reset of a rule's entry whose rule the list has not loaded: it
+      // shows the booked month until the server's answer is read.
+      const next = monthAfter(row, month, rules) ?? {
+        month: bookedMonth(row),
+        source: null,
+      };
+      const leaves = monthChangeDrops(row, month, listMonth, rules);
       // The page is one item short until the next refetch: no backfill, by design.
       qc.setQueryData<TxnPage>(queryKey, (old) =>
         old
@@ -319,10 +377,10 @@ export function useTriageActions(
                     : [
                         {
                           ...r,
-                          counts_in_month: next,
-                          counts_in_source: month ? ("manual" as const) : null,
+                          counts_in_month: next.month,
+                          counts_in_source: next.source,
                           counted_elsewhere:
-                            listMonth !== undefined && next !== listMonth,
+                            listMonth !== undefined && next.month !== listMonth,
                         },
                       ],
               ),
@@ -344,7 +402,8 @@ export function useTriageActions(
         undefined,
         ctx?.leaves ? [row.id] : undefined,
       );
-      // A reset may land on a rule's month the client cannot work out: re-read in the
+      // A reset of a rule's entry lands on its rule's month, which the client derives only
+      // when the rules are loaded; other lists may gain or lose the row. Re-read them in the
       // background without moving rows now.
       if (!month)
         void qc.invalidateQueries({
@@ -366,7 +425,7 @@ export function useTriageActions(
       const ctx = await begin();
       const byId = new Map(previous.map((s) => [s.id, s]));
       const was = new Map(before.map((r) => [r.id, r]));
-      const rules = qc.getQueryData<Rule[]>(expensesKeys.rules) ?? [];
+      const rules = cachedRules();
       patch((r) => {
         const snap = byId.get(r.id);
         return snap
