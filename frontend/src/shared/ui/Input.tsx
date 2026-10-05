@@ -1,4 +1,9 @@
-import { forwardRef, useId, type InputHTMLAttributes } from "react";
+import {
+  forwardRef,
+  useId,
+  type InputHTMLAttributes,
+  type ReactNode,
+} from "react";
 import { CONTROL, Field } from "./field";
 
 type Props = InputHTMLAttributes<HTMLInputElement> & {
@@ -7,16 +12,34 @@ type Props = InputHTMLAttributes<HTMLInputElement> & {
   hint?: string;
   /** For an input in a table cell, where the column header already names it. */
   hideLabel?: boolean;
+  /** A control inside the input's right edge (the password eye), positioned absolute
+   *  against a box holding only the input, so the label and hint never shift it. */
+  endAdornment?: ReactNode;
 };
 
 export const Input = forwardRef<HTMLInputElement, Props>(function Input(
-  { label, error, hint, hideLabel, id, className = "", ...rest },
+  { label, error, hint, hideLabel, endAdornment, id, className = "", ...rest },
   ref,
 ) {
   const auto = useId();
   const inputId = id ?? auto;
   const hintId = `${inputId}-hint`;
   const errorId = `${inputId}-err`;
+  const input = (
+    <input
+      ref={ref}
+      id={inputId}
+      // Without a visible label the accessible name has to come from somewhere; in a table
+      // cell the column header carries the meaning for sighted users only.
+      aria-label={hideLabel ? label : undefined}
+      aria-invalid={!!error}
+      // The hint used to have no id and was referenced by nothing, so every constraint
+      // written as a hint was announced to nobody.
+      aria-describedby={error ? errorId : hint ? hintId : undefined}
+      className={`${CONTROL} ${className}`}
+      {...rest}
+    />
+  );
   return (
     <Field
       id={inputId}
@@ -27,19 +50,14 @@ export const Input = forwardRef<HTMLInputElement, Props>(function Input(
       error={error}
       errorId={errorId}
     >
-      <input
-        ref={ref}
-        id={inputId}
-        // Without a visible label the accessible name has to come from somewhere; in a table
-        // cell the column header carries the meaning for sighted users only.
-        aria-label={hideLabel ? label : undefined}
-        aria-invalid={!!error}
-        // The hint used to have no id and was referenced by nothing, so every constraint
-        // written as a hint was announced to nobody.
-        aria-describedby={error ? errorId : hint ? hintId : undefined}
-        className={`${CONTROL} ${className}`}
-        {...rest}
-      />
+      {endAdornment ? (
+        <div className="relative">
+          {input}
+          {endAdornment}
+        </div>
+      ) : (
+        input
+      )}
     </Field>
   );
 });

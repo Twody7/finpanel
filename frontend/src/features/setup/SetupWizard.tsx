@@ -4,7 +4,7 @@ import { LogOut } from "lucide-react";
 import { Alert } from "@/shared/ui/Alert";
 import { Button } from "@/shared/ui/Button";
 import { Card } from "@/shared/ui/Card";
-import { Logo } from "@/shared/ui/Logo";
+import { AnimatedLogo } from "@/shared/ui/AnimatedLogo";
 import { PageHeader } from "@/shared/ui/PageHeader";
 import { Stepper } from "@/shared/ui/Stepper";
 import { ThemeToggle } from "@/shared/ui/ThemeToggle";
@@ -173,9 +173,9 @@ export function SetupWizard() {
       {/* The wizard renders outside Layout, so it carries its own way out and its own
           theme toggle: stopping halfway used to leave closing the tab as the only exit. */}
       <header className="border-b border-border bg-surface">
-        <div className="mx-auto flex h-16 max-w-content items-center justify-between gap-3 px-4 md:px-6">
+        <div className="mx-auto flex min-h-16 max-w-content items-center py-3 justify-between gap-3 px-4 md:px-6">
           {/* The artwork carries its own clear space, so it sits nearly flush. */}
-          <Logo className="h-11" />
+          <AnimatedLogo className="h-24 sm:h-28 lg:h-36 3xl:h-44" />
           <div className="flex items-center gap-2">
             <ThemeToggle compact />
             {session.data && (

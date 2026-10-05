@@ -4,7 +4,7 @@ import { Alert } from "@/shared/ui/Alert";
 import { Button } from "@/shared/ui/Button";
 import { Card } from "@/shared/ui/Card";
 import { Input } from "@/shared/ui/Input";
-import { Logo } from "@/shared/ui/Logo";
+import { AnimatedLogo } from "@/shared/ui/AnimatedLogo";
 import { PasswordInput } from "@/shared/ui/PasswordInput";
 import { ThemeToggle } from "@/shared/ui/ThemeToggle";
 import { isApiError } from "@/shared/api/errors";
@@ -86,9 +86,10 @@ export function LoginPage() {
       <div className="absolute right-4 top-4">
         <ThemeToggle compact />
       </div>
-      <div className="flex w-full max-w-sm flex-col items-center gap-6">
-        {/* The artwork carries its own clear space; h-14 keeps it well above the 120px floor. */}
-        <Logo className="h-14" />
+      <div className="flex w-full max-w-sm flex-col items-center">
+        {/* The artwork carries its own clear space. Sized to be the page's anchor, not an
+            afterthought; the wrapper reserves its box so the build-in animation shifts nothing. */}
+        <AnimatedLogo className="mb-8 h-24 sm:mb-10 sm:h-28 lg:h-36 3xl:mb-12 3xl:h-44" />
         <Card padded={false} className="w-full p-6 sm:p-8">
           <div className="flex flex-col gap-1">
             <h1 className="text-2xl font-semibold tracking-tight text-text">

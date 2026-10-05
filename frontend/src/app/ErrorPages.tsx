@@ -41,7 +41,7 @@ export function NotFoundPage() {
   return (
     <main className="mx-auto flex min-h-screen w-full max-w-lg flex-col justify-center gap-8 px-4 py-12">
       <div className="flex justify-center">
-        <Logo className="h-12" />
+        <Logo className="h-16 sm:h-20" />
       </div>
       <EmptyState
         titleAs="h1"
@@ -61,7 +61,7 @@ export function AppCrashPage() {
   return (
     <main className="mx-auto flex min-h-screen w-full max-w-lg flex-col justify-center gap-8 px-4 py-12">
       <div className="flex justify-center">
-        <Logo className="h-12" />
+        <Logo className="h-16 sm:h-20" />
       </div>
       <EmptyState
         titleAs="h1"

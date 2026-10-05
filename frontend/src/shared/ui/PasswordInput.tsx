@@ -10,27 +10,31 @@ export const PasswordInput = forwardRef<HTMLInputElement, Props>(
     const { t } = useTranslation();
     const [visible, setVisible] = useState(false);
     return (
-      // The incoming className narrows this wrapper, not the inner control: the eye button
-      // below is positioned absolute against this div, so if the control took the class
-      // instead (as it used to) narrowing it would detach the eye from the field.
-      <div className={`relative ${className}`}>
+      // The incoming className narrows this wrapper, not the inner control: the eye sits
+      // in a box around the control alone, so the control stays full width inside it and
+      // a narrowed field keeps its eye adjacent.
+      <div className={className}>
         <Input
           ref={ref}
           type={visible ? "text" : "password"}
           className="w-full pr-10"
           {...rest}
-        />
-        <button
-          type="button"
-          aria-pressed={visible}
-          aria-label={
-            visible ? t("common.hidePassword") : t("common.showPassword")
+          endAdornment={
+            // Full height of the input and 32px wide: centred on the field whatever the
+            // label or hint above and below it.
+            <button
+              type="button"
+              aria-pressed={visible}
+              aria-label={
+                visible ? t("common.hidePassword") : t("common.showPassword")
+              }
+              onClick={() => setVisible((v) => !v)}
+              className="absolute inset-y-0 right-1 flex w-8 items-center justify-center rounded text-text-muted hover:text-text"
+            >
+              {visible ? <EyeOffIcon /> : <EyeIcon />}
+            </button>
           }
-          onClick={() => setVisible((v) => !v)}
-          className="absolute right-2 top-[1.85rem] rounded p-1 text-text-muted hover:text-text"
-        >
-          {visible ? <EyeOffIcon /> : <EyeIcon />}
-        </button>
+        />
       </div>
     );
   },

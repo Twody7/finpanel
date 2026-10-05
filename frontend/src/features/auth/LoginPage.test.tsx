@@ -208,3 +208,32 @@ test("the code step offers a way back to sign in as someone else", async () => {
   ).not.toBeInTheDocument();
   expect(screen.getByLabelText(/username/i)).toHaveFocus();
 });
+
+test("shows the animated logo large, and the code step does not remount it", async () => {
+  server.use(
+    http.post("/api/v1/auth/login", () =>
+      HttpResponse.json({ status: "totp_required" }),
+    ),
+  );
+  render(
+    <TestProviders>
+      <LoginPage />
+    </TestProviders>,
+  );
+  const logo = screen.getByRole("img", { name: "finpanel" });
+  expect(logo).toHaveClass(
+    "h-24",
+    "sm:h-28",
+    "lg:h-36",
+    "3xl:h-44",
+    "mb-8",
+    "sm:mb-10",
+    "3xl:mb-12",
+  );
+  const user = userEvent.setup();
+  await user.type(screen.getByLabelText(/username/i), "dave");
+  await user.type(screen.getByLabelText(/^password/i), "pw");
+  await user.click(screen.getByRole("button", { name: /sign in/i }));
+  await screen.findByLabelText(/authentication code/i);
+  expect(screen.getByRole("img", { name: "finpanel" })).toBe(logo);
+});
