@@ -3,6 +3,8 @@ from __future__ import annotations
 from datetime import date
 from decimal import Decimal
 
+from sqlalchemy import select, text
+from sqlalchemy.dialects import postgresql
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finpanel.modules.banking import transaction_service as tx
@@ -83,3 +85,42 @@ async def test_sorted_counts_by_month_and_rule_usage(
     assert await tx.rule_usage(db, household.id, date(2026, 2, 1)) == {
         rule.id: (1, date(2026, 3, 9))
     }
+
+
+async def test_aggregates_use_the_counts_in_month(household: Household, db: AsyncSession) -> None:
+    a = await bank_account(household, db)
+    power = await category(db, household, "Electricity")
+    sort = dict(classification="categorised", category_id=power, triage_source="manual")
+    # Booked in July, counts in May.
+    await add_tx(
+        db,
+        a,
+        "-62.00",
+        date(2026, 7, 12),
+        counts_in_month=date(2026, 5, 1),
+        counts_in_source="manual",
+        **sort,
+    )
+    await add_tx(db, a, "-10.00", date(2026, 7, 2), **sort)
+    may = await tx.category_totals(db, household.id, date(2026, 5, 1), date(2026, 5, 31), "EUR")
+    july = await tx.category_totals(db, household.id, date(2026, 7, 1), date(2026, 7, 31), "EUR")
+    assert may == [tx.CategoryTotal(date(2026, 5, 1), power, Decimal("-62.0000"))]
+    assert july == [tx.CategoryTotal(date(2026, 7, 1), power, Decimal("-10.0000"))]
+    stats = await tx.month_stats(db, household.id, date(2026, 7, 1), date(2026, 7, 31), "EUR")
+    assert (stats.booked, stats.sorted) == (1, 1)
+    assert (await tx.sorted_counts_by_month(db, household.id, 2026)) == {5: 1, 7: 1}
+    assert (await tx.transaction_counts_by_month(db, household.id, 2026)) == {5: 1, 7: 1}
+
+
+async def test_reporting_month_expression_is_served_by_its_index(
+    household: Household, db: AsyncSession
+) -> None:
+    a = await bank_account(household, db)
+    await add_tx(db, a, "-1.00", date(2026, 5, 3))
+    await db.execute(text("SET LOCAL enable_seqscan = off"))
+    stmt = select(tx.T.id).where(
+        tx.T.household_id == household.id, tx.REPORTING_MONTH == date(2026, 5, 1)
+    )
+    compiled = stmt.compile(dialect=postgresql.dialect(), compile_kwargs={"literal_binds": True})
+    plan = "\n".join(r[0] for r in (await db.execute(text("EXPLAIN " + str(compiled)))).all())
+    assert "bank_transaction_reporting_month_ix" in plan, plan

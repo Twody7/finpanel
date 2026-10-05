@@ -5,7 +5,9 @@ from decimal import Decimal
 
 import httpx
 from fastapi import FastAPI
+from sqlalchemy.ext.asyncio import AsyncSession
 
+from finpanel.modules.expenses import summary
 from finpanel.modules.expenses.models import ExpenseImport, ImportedMonthTotal
 from finpanel.modules.household.models import Household
 from tests.modules.expenses.conftest import add_tx, bank_account, category, committed
@@ -121,3 +123,36 @@ async def test_month_is_required_and_validated(logged_in: httpx.AsyncClient) -> 
     assert (
         await logged_in.get("/api/v1/expenses/summary", params={"month": "2026-13"})
     ).status_code == 422
+
+
+async def test_an_entry_moved_into_an_imported_month_does_not_change_it(
+    household: Household, db: AsyncSession
+) -> None:
+    a = await bank_account(household, db)
+    power = await category(db, household, "Electricity")
+    imp = ExpenseImport(household_id=household.id, file_name="2026.xlsx", year=2026)
+    db.add(imp)
+    await db.flush()
+    db.add(
+        ImportedMonthTotal(
+            import_id=imp.id,
+            household_id=household.id,
+            month=date(2026, 5, 1),
+            category_id=power,
+            amount=Decimal("-70.0000"),
+            currency="EUR",
+        )
+    )
+    await add_tx(
+        db,
+        a,
+        "-62.00",
+        date(2026, 7, 12),
+        classification="categorised",
+        category_id=power,
+        triage_source="manual",
+        counts_in_month=date(2026, 5, 1),
+        counts_in_source="manual",
+    )
+    may = await summary.month_summary(db, household.id, "2026-05")
+    assert (may.source, may.spent) == ("imported", Decimal("70.0000"))

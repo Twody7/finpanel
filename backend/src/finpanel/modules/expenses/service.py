@@ -83,8 +83,10 @@ async def transaction_page(
     limit: int,
     order: Order = "desc",
 ) -> TransactionPageOut:
-    date_from, date_to = month_bounds(month) if month else (None, None)
-    f = tx.TxFilter(household_id, date_from, date_to, view, category_id, account_id, rule_id, q)
+    first = month_bounds(month)[0] if month else None
+    f = tx.TxFilter(
+        household_id, None, None, view, category_id, account_id, rule_id, q, month=first
+    )
     older = newer = None
     if cursor:
         direction, pos = decode_cursor(cursor)
@@ -154,8 +156,8 @@ async def transaction_page(
 
 
 async def counts(session: AsyncSession, household_id: uuid.UUID, month: str | None) -> CountsOut:
-    date_from, date_to = month_bounds(month) if month else (None, None)
-    c = await tx.count_views(session, household_id, date_from, date_to)
+    first = month_bounds(month)[0] if month else None
+    c = await tx.count_views(session, household_id, first)
     latest = await tx.latest_unsorted_date(session, household_id)
     return CountsOut(**c, latest_unsorted_month=latest.strftime("%Y-%m") if latest else None)
 

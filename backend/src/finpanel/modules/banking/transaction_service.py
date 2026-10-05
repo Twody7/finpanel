@@ -18,6 +18,7 @@ from typing import Any, Literal
 from sqlalchemy import (
     ColumnElement,
     Date,
+    DateTime,
     Select,
     and_,
     cast,
@@ -25,6 +26,7 @@ from sqlalchemy import (
     extract,
     false,
     func,
+    literal_column,
     or_,
     select,
     tuple_,
@@ -38,6 +40,17 @@ from finpanel.modules.banking.models import Account, BankTransaction
 View = Literal["triage", "rule", "all"]
 T = BankTransaction
 
+# The month an entry counts in on the Expenses page (sub-project 4): a person's or a rule's
+# choice when set, else the month it was booked in. Balances, sync, dedupe and pairing never
+# use it; every month-scoped Expenses query does. It compiles to the expression behind
+# bank_transaction_reporting_month_ix, so Postgres can use that index: date_trunc on a bare
+# date is only STABLE, so the date is cast to a timestamp first, and 'month' must stay an
+# inline literal (a bound parameter would not match the indexed expression).
+REPORTING_MONTH: ColumnElement[date] = func.coalesce(
+    T.counts_in_month,
+    cast(func.date_trunc(literal_column("'month'"), cast(T.effective_date, DateTime)), Date),
+)
+
 
 @dataclass(frozen=True)
 class TxFilter:
@@ -49,6 +62,10 @@ class TxFilter:
     account_id: uuid.UUID | None = None
     rule_id: uuid.UUID | None = None
     q: str | None = None
+    # A month's list: rows counting in it, plus (unless switched off) rows booked in it that
+    # count elsewhere, which the page shows greyed. date_from/date_to stay for other callers.
+    month: date | None = None
+    include_booked_elsewhere: bool = True
 
 
 @dataclass(frozen=True)
@@ -75,6 +92,12 @@ class TxRow:
     rule_id: uuid.UUID | None
     suggested_rule_id: uuid.UUID | None
     transfer_peer_id: uuid.UUID | None
+    counts_in_month: date | None
+    counts_in_source: str | None
+
+    @property
+    def reporting_month(self) -> date:
+        return self.counts_in_month or self.effective_date.replace(day=1)
 
     @property
     def position(self) -> Position:
@@ -109,6 +132,8 @@ def _row(t: BankTransaction, account_name: str) -> TxRow:
         rule_id=t.rule_id,
         suggested_rule_id=t.suggested_rule_id,
         transfer_peer_id=t.transfer_peer_id,
+        counts_in_month=t.counts_in_month,
+        counts_in_source=t.counts_in_source,
     )
 
 
@@ -130,6 +155,14 @@ def _conditions(f: TxFilter) -> list[ColumnElement[bool]]:
         c.append(T.effective_date >= f.date_from)
     if f.date_to is not None:
         c.append(T.effective_date <= f.date_to)
+    if f.month is not None:
+        last = date(f.month.year, f.month.month, monthrange(f.month.year, f.month.month)[1])
+        counts_here = REPORTING_MONTH == f.month
+        c.append(
+            or_(counts_here, and_(T.effective_date >= f.month, T.effective_date <= last))
+            if f.include_booked_elsewhere
+            else counts_here
+        )
     if f.view == "triage":
         c.append(_UNSORTED)
     elif f.view == "rule":
@@ -201,9 +234,9 @@ async def list_transactions(
 
 
 async def count_views(
-    session: AsyncSession, household_id: uuid.UUID, date_from: date | None, date_to: date | None
+    session: AsyncSession, household_id: uuid.UUID, month: date | None
 ) -> dict[str, int]:
-    conds = _conditions(TxFilter(household_id, date_from, date_to))
+    conds = _conditions(TxFilter(household_id, month=month, include_booked_elsewhere=False))
     triage, rule, total = (
         await session.execute(
             select(
@@ -623,22 +656,24 @@ class MonthStats:
     other_currency: int
 
 
-def _in_range(household_id: uuid.UUID, date_from: date, date_to: date) -> list[ColumnElement[bool]]:
+def _reporting_in(
+    household_id: uuid.UUID, date_from: date, date_to: date
+) -> list[ColumnElement[bool]]:
     return [
         T.household_id == household_id,
-        T.effective_date >= date_from,
-        T.effective_date <= date_to,
+        REPORTING_MONTH >= date_from.replace(day=1),
+        REPORTING_MONTH <= date_to,
     ]
 
 
 async def category_totals(
     session: AsyncSession, household_id: uuid.UUID, date_from: date, date_to: date, currency: str
 ) -> list[CategoryTotal]:
-    month = cast(func.date_trunc("month", T.effective_date), Date).label("month")
+    month = REPORTING_MONTH.label("month")
     stmt = (
         select(month, T.category_id, func.sum(T.amount))
         .where(
-            *_in_range(household_id, date_from, date_to),
+            *_reporting_in(household_id, date_from, date_to),
             T.status == "booked",
             T.classification == "categorised",
             T.currency == currency,
@@ -678,7 +713,7 @@ async def month_stats(
                 func.count().filter(
                     and_(booked, T.classification == "categorised", T.currency != currency)
                 ),
-            ).where(*_in_range(household_id, date_from, date_to))
+            ).where(*_reporting_in(household_id, date_from, date_to))
         )
     ).one()
     return MonthStats(
@@ -696,11 +731,11 @@ async def month_stats(
 async def sorted_counts_by_month(
     session: AsyncSession, household_id: uuid.UUID, year: int
 ) -> dict[int, int]:
-    month = extract("month", T.effective_date).label("m")
+    month = extract("month", REPORTING_MONTH).label("m")
     stmt = (
         select(month, func.count())
         .where(
-            *_in_range(household_id, date(year, 1, 1), date(year, 12, 31)),
+            *_reporting_in(household_id, date(year, 1, 1), date(year, 12, 31)),
             T.status == "booked",
             T.classification.is_not(None),
         )
@@ -713,10 +748,10 @@ async def transaction_counts_by_month(
     session: AsyncSession, household_id: uuid.UUID, year: int
 ) -> dict[int, int]:
     """Every stored transaction, any status, by month of the year."""
-    month = extract("month", T.effective_date).label("m")
+    month = extract("month", REPORTING_MONTH).label("m")
     stmt = (
         select(month, func.count())
-        .where(*_in_range(household_id, date(year, 1, 1), date(year, 12, 31)))
+        .where(*_reporting_in(household_id, date(year, 1, 1), date(year, 12, 31)))
         .group_by(month)
     )
     return {int(m): int(n) for m, n in (await session.execute(stmt)).all()}
