@@ -67,14 +67,15 @@ type Props = {
  * in reserve, so a longer legend never makes the card taller than the other view.
  */
 export const LEGEND =
-  "flex min-h-[3.25rem] items-start text-xs text-text-muted sm:min-h-10";
+  "flex min-h-[3.25rem] items-start justify-end text-xs text-text-muted sm:min-h-10";
 
 export function YearColumns({ series, categories, currency, title }: Props) {
   // Taller on a very wide screen, so the columns keep their proportions instead of
-  // flattening as the chart widens. The same height as the Total view's plot and month
-  // labels (h-56/h-72 + 8 + 16), so switching views never moves the card.
+  // flattening as the chart widens. Laid out exactly as the Total view: TOP above the plot,
+  // a 224px (or 288px) plot, 40px of month labels and "so far" below, so switching views
+  // moves nothing.
   const tall = useMediaQuery("(min-width: 1800px)");
-  const H = tall ? 312 : 248;
+  const H = TOP + (tall ? 288 : 224) + 40;
   const BASE = H - 40;
   const PLOT = BASE - TOP;
   const { t, i18n } = useTranslation();

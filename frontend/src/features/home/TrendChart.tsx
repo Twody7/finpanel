@@ -155,7 +155,7 @@ export function TrendChart({
             />
           ) : (
             <>
-              <div aria-hidden="true" className={`${LEGEND} justify-end gap-4`}>
+              <div aria-hidden="true" className={`${LEGEND} gap-4`}>
                 <span className="flex items-center gap-1.5">
                   <span className="h-2.5 w-2.5 rounded-sm bg-chart-1" />
                   {t("home.trend.spent")}
@@ -167,7 +167,9 @@ export function TrendChart({
                   {t("home.trend.income")}
                 </span>
               </div>
-              <div aria-hidden="true" className="flex gap-3">
+              {/* The same frame as By category: 24px above the plot, the plot, then 40px for
+                  the month names and the running month's "so far". */}
+              <div aria-hidden="true" className="flex gap-3 pt-6">
                 {/* The y axis: three labels on the gridlines they name. */}
                 <div className="relative h-56 w-14 shrink-0 3xl:h-72 text-right text-xs tabular-nums text-text-muted">
                   <span className="absolute right-0 top-0 -translate-y-1/2">
@@ -295,9 +297,18 @@ export function TrendChart({
                     {chart.columns.map((c) => (
                       <span
                         key={c.month}
-                        className={`flex-1 truncate px-0.5 ${c.running ? "font-medium text-text" : ""}`}
+                        className="flex h-8 flex-1 flex-col px-0.5"
                       >
-                        {monthName(c.month, vocab, "short")}
+                        <span
+                          className={`truncate ${c.running ? "font-medium text-text" : ""}`}
+                        >
+                          {monthName(c.month, vocab, "short")}
+                        </span>
+                        {c.running && (
+                          <span className="truncate">
+                            {t("expenses.overview.soFar")}
+                          </span>
+                        )}
                       </span>
                     ))}
                   </div>
