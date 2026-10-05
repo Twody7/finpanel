@@ -9,6 +9,7 @@ import { sign } from "@/shared/decimal";
 import { formatDate, formatMoney, formatRelative } from "@/shared/format";
 import { Sensitive } from "@/shared/ui/Sensitive";
 import { useLocale } from "@/features/household/useLocale";
+import { AppLink } from "@/app/AppLink";
 import { balanceDisplayedAt, syncTone } from "./status";
 import { useAccounts, type Account } from "./useAccounts";
 import type { SyncRowState } from "./useSyncTracking";
@@ -363,6 +364,16 @@ function StatusCell({
         return (
           <span className="text-xs text-text-muted">
             {t("accounts.sync.slow")}
+          </span>
+        );
+      case "problem":
+        // The sync could not run at all: say why, and where it is fixed.
+        return (
+          <span className="flex flex-wrap items-center gap-x-2 text-xs text-warning">
+            {t("accounts.sync.problem", { detail: syncRow.detail })}
+            <AppLink to="/admin/integrations" className="link">
+              {t("accounts.sync.openIntegrations")}
+            </AppLink>
           </span>
         );
       case "done":

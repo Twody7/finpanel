@@ -567,3 +567,60 @@ describe("with Hide amounts on", () => {
     expect(within(row).getByText(/synced/i)).toBeInTheDocument();
   });
 });
+
+test("sync all: every account of the bank starts syncing, not only the last", async () => {
+  const savings = {
+    ...bankAccount,
+    id: "a2",
+    display_name: "Savings",
+    iban_tail: "0317",
+  };
+  let n = 0;
+  server.use(
+    http.get("/api/v1/accounts", () =>
+      HttpResponse.json([bankAccount, savings]),
+    ),
+    http.get("/api/v1/banking/connections", () =>
+      HttpResponse.json([{ ...connection, account_count: 2 }]),
+    ),
+    http.post("/api/v1/accounts/:id/sync", () =>
+      HttpResponse.json(jobRun({ id: `run${++n}`, status: "queued" }), {
+        status: 202,
+      }),
+    ),
+    http.get("/api/v1/jobs/runs/:id", async () => {
+      await delay(20);
+      return HttpResponse.json(jobRun({ status: "running" }));
+    }),
+  );
+  render(<AccountsList onManage={() => {}} highlightConnectionId={null} />, {
+    wrapper: TestProviders,
+  });
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: /sync all/i }));
+  await waitFor(() => expect(screen.getAllByText(/syncing/i)).toHaveLength(2));
+});
+
+test("a sync that cannot run says why, with a way to fix it", async () => {
+  showSyncable(() =>
+    jobRun({
+      metadata: {
+        status: "not_configured",
+        detail: "Enable Banking has no application ID yet.",
+        synced: 0,
+        expired: 0,
+        account_id: "a1",
+      },
+    }),
+  );
+  const user = userEvent.setup();
+  await clickSyncNow(user);
+  expect(
+    await screen.findByText(
+      "Couldn't sync: Enable Banking has no application ID yet.",
+    ),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByRole("link", { name: "Open Integrations" }),
+  ).toHaveAttribute("href", "/admin/integrations");
+});

@@ -10,6 +10,7 @@ import { formatMoney } from "@/shared/format";
 import { useHideAmounts } from "@/shared/privacy";
 import { useLocale } from "@/features/household/useLocale";
 import { useAccountMutations, type Account } from "./useAccounts";
+import type { SyncRowState } from "./useSyncTracking";
 
 type Props = {
   account: Account;
@@ -17,6 +18,8 @@ type Props = {
   /** Hands a started sync to the accounts list's tracking, so the row shows it as it would
    *  for its own Sync now button. */
   onSyncStarted?: (accountId: string, runId: string, name: string) => void;
+  /** The account's sync as the list tracks it: the button spins until its run is done. */
+  syncState?: SyncRowState;
 };
 
 /**
@@ -35,6 +38,7 @@ export function ManageAccountDialog({
   account,
   onClose,
   onSyncStarted,
+  syncState,
 }: Props) {
   const { t } = useTranslation();
   const locale = useLocale();
@@ -129,7 +133,7 @@ export function ManageAccountDialog({
                   aria-label={t("accounts.syncNamed", {
                     name: account.display_name,
                   })}
-                  loading={syncNow.isPending}
+                  loading={syncNow.isPending || syncState?.phase === "polling"}
                   onClick={() =>
                     syncNow.mutate(
                       { id: account.id, name: account.display_name },

@@ -278,6 +278,8 @@
       "doneNew_other": "✓ Synced just now · {{count}} new transactions",
       "doneNone": "✓ Synced just now · nothing new",
       "slow": "This is taking longer than usual. Check Jobs for progress.",
+      "problem": "Couldn't sync: {{detail}}",
+      "openIntegrations": "Open Integrations",
       "failedToast": "Couldn't sync {{name}}. {{error}}",
       "ok": "Synced <time>{{relative}}</time>",
       "rateLimited": "Rate-limited",

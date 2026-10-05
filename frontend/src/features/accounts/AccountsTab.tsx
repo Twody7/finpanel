@@ -156,6 +156,7 @@ export function AccountsTab() {
           account={managing}
           onClose={() => setManaging(null)}
           onSyncStarted={tracking.start}
+          syncState={tracking.state(managing.id)}
         />
       )}
     </div>

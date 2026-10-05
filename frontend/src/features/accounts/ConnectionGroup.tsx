@@ -46,11 +46,13 @@ export function ConnectionGroup({
   const [confirmingRemove, setConfirmingRemove] = useState(false);
   const blockedId = useId();
 
+  // mutateAsync, not mutate with an onSuccess: a mutation's per-call callbacks only fire for
+  // its latest call, so "Sync all" used to track (and spin for) the last account only.
   function sync(a: Account) {
-    syncNow.mutate(
-      { id: a.id, name: a.display_name },
-      { onSuccess: (run) => tracking.start(a.id, run.id, a.display_name) },
-    );
+    syncNow
+      .mutateAsync({ id: a.id, name: a.display_name })
+      .then((run) => tracking.start(a.id, run.id, a.display_name))
+      .catch(() => undefined); // the mutation's own onError already says what went wrong
   }
 
   const state = consentState(connection);

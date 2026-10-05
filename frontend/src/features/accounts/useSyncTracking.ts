@@ -24,6 +24,9 @@ type Outcome =
   // badge from the account row's normal status logic once the (boosted) accounts poll catches
   // up; a run-level crash gets a one-off toast instead, fired the moment this is set.
   | { kind: "quiet" }
+  // The run finished but the sync could not run at all (Enable Banking not set up): the
+  // row says why, until the next sync is started.
+  | { kind: "problem"; detail: string }
   | { kind: "timeout" };
 
 type TrackedRun = {
@@ -36,6 +39,7 @@ type TrackedRun = {
 export type SyncRowState =
   | { phase: "polling" }
   | { phase: "done"; created: number }
+  | { phase: "problem"; detail: string }
   | { phase: "timeout" };
 
 /**
@@ -96,7 +100,15 @@ export function useSyncTracking() {
           outcome:
             !mine && metadata.status === "ok"
               ? { kind: "done", created, resolvedAt: now }
-              : { kind: "quiet" },
+              : metadata.status === "not_configured"
+                ? {
+                    kind: "problem",
+                    detail:
+                      typeof metadata.detail === "string"
+                        ? metadata.detail
+                        : "",
+                  }
+                : { kind: "quiet" },
         };
         changed = true;
       } else if (run?.status === "failed") {
@@ -167,6 +179,8 @@ export function useSyncTracking() {
         return Date.now() - record.outcome.resolvedAt < DONE_DISPLAY_MS
           ? { phase: "done", created: record.outcome.created }
           : undefined;
+      case "problem":
+        return { phase: "problem", detail: record.outcome.detail };
       case "quiet":
         return undefined;
     }
