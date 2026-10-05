@@ -74,19 +74,14 @@ test("choosing the booked month resets it", async () => {
   expect(onSave).toHaveBeenCalledWith(null);
 });
 
-test("Reset to booked month shows only for a hand-set month and saves null", async () => {
-  const { unmount } = (() => {
-    const r = render(
-      <TestProviders>
-        <MonthDialog open row={booked} onClose={vi.fn()} onSave={vi.fn()} />
-      </TestProviders>,
-    );
-    return r;
-  })();
+test("Reset to booked month is not offered for a month the booking decides", () => {
+  setup();
   expect(
     screen.queryByRole("button", { name: "Reset to booked month" }),
   ).not.toBeInTheDocument();
-  unmount();
+});
+
+test("Reset to booked month shows for a hand-set month and saves null", async () => {
   const { user, onSave } = setup({
     ...booked,
     counts_in_month: "2026-05",

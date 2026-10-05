@@ -35,6 +35,10 @@ type Action = "categorise" | "transfer" | "exclude";
 type ShiftKind = "own" | "earlier" | "next";
 const DEFAULT_EARLIER = "1";
 const DEFAULT_DAY = "28";
+const NO_SHIFT: Rule["month_shift"] = {
+  months_earlier: 0,
+  next_month_from_day: null,
+};
 
 const actionOf = (o: Outcome): Action =>
   o.kind === "category"
@@ -123,7 +127,7 @@ export function RememberDialog({ open, onClose, month, mode }: Props) {
           : undefined;
   const month_shift =
     action !== "categorise"
-      ? { months_earlier: 0, next_month_from_day: null }
+      ? NO_SHIFT
       : {
           months_earlier: shiftKind === "earlier" ? n : 0,
           next_month_from_day: shiftKind === "next" ? n : null,
@@ -135,9 +139,7 @@ export function RememberDialog({ open, onClose, month, mode }: Props) {
           month,
           exclude_rule_id: mode.kind === "edit" ? mode.rule.id : null,
           // Typing a half-finished number must not fire a request the server would refuse.
-          month_shift: shiftError
-            ? { months_earlier: 0, next_month_from_day: null }
-            : month_shift,
+          month_shift: shiftError ? NO_SHIFT : month_shift,
         }
       : null,
   );

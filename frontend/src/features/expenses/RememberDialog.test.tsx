@@ -522,6 +522,89 @@ test.each([
   },
 );
 
+test.each([
+  [
+    "earlier",
+    "Months earlier",
+    "1",
+    { months_earlier: 1, next_month_from_day: null },
+  ],
+  [
+    "earlier",
+    "Months earlier",
+    "12",
+    { months_earlier: 12, next_month_from_day: null },
+  ],
+  ["next", "From day", "2", { months_earlier: 0, next_month_from_day: 2 }],
+  ["next", "From day", "31", { months_earlier: 0, next_month_from_day: 31 }],
+])(
+  "%s with the edge value %s is accepted and sent",
+  async (choice, label, typed, shift) => {
+    const sent = captureCreate();
+    const user = userEvent.setup();
+    renderShift();
+    await user.selectOptions(await screen.findByLabelText("Counts in"), choice);
+    const field = screen.getByLabelText(label);
+    await user.clear(field);
+    await user.type(field, typed);
+    const save = screen.getByRole("button", { name: "Save rule" });
+    expect(save).toBeEnabled();
+    await user.click(save);
+    await waitFor(() => expect(sent.body?.month_shift).toEqual(shift));
+  },
+);
+
+test.each([
+  ["earlier", "Months earlier", "Enter a whole number from 1 to 12."],
+  ["next", "From day", "Enter a day from 2 to 31."],
+])("%s with 0 is refused", async (choice, label, message) => {
+  const user = userEvent.setup();
+  server.use(
+    http.post("/api/v1/rules/preview", () => HttpResponse.json(preview)),
+  );
+  renderShift();
+  await user.selectOptions(await screen.findByLabelText("Counts in"), choice);
+  const field = screen.getByLabelText(label);
+  await user.clear(field);
+  await user.type(field, "0");
+  expect(await screen.findByText(message)).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Save rule" })).toBeDisabled();
+});
+
+test("an invalid shift never reaches the preview: it asks with no shift", async () => {
+  const previews: { month_shift?: unknown }[] = [];
+  server.use(
+    http.post("/api/v1/rules/preview", async ({ request }) => {
+      previews.push((await request.json()) as never);
+      return HttpResponse.json(preview);
+    }),
+  );
+  const user = userEvent.setup();
+  renderShift();
+  await user.selectOptions(
+    await screen.findByLabelText("Counts in"),
+    "earlier",
+  );
+  const months = screen.getByLabelText("Months earlier");
+  await user.clear(months);
+  await user.type(months, "13");
+  expect(
+    await screen.findByText("Enter a whole number from 1 to 12."),
+  ).toBeInTheDocument();
+  await waitFor(() => expect(previews.length).toBeGreaterThan(0));
+  await new Promise((r) => setTimeout(r, 400));
+  // Half-typed numbers that are valid on the way ("1" before "13") may be asked about; the
+  // refused 13 never is, and the last request carries no shift.
+  for (const p of previews)
+    expect(
+      (p.month_shift as { months_earlier: number }).months_earlier,
+    ).toBeLessThanOrEqual(1);
+  expect(previews.at(-1)?.month_shift).toEqual({
+    months_earlier: 0,
+    next_month_from_day: null,
+  });
+});
+
 test("an offered shift is sent as no shift once the action is not a category", async () => {
   const sent = captureCreate();
   const user = userEvent.setup();
