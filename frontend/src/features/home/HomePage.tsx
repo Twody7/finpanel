@@ -1,8 +1,11 @@
 import { CardRow } from "@/shared/ui/Card";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import { PAGES } from "@/app/navigation";
 import { useCategories } from "@/features/categories/useCategories";
-import { useSummary } from "@/features/expenses/api";
+import { useSummary, useYear } from "@/features/expenses/api";
+import { yearOf } from "@/features/expenses/month";
 import { useLastTwelve } from "@/features/expenses/overview/useLastTwelve";
 import { YearTable } from "@/features/expenses/overview/YearTable";
 import { useHousehold } from "@/features/household/useHousehold";
@@ -10,6 +13,7 @@ import { useLocale } from "@/features/household/useLocale";
 import { useAccounts } from "@/features/accounts/useAccounts";
 import { useSetting } from "@/features/settings/useSettings";
 import { displayLocale } from "@/shared/format";
+import { IconButton } from "@/shared/ui/IconButton";
 import { PAGE, PageHeader } from "@/shared/ui/PageHeader";
 import { BalancesCard } from "./BalancesCard";
 import { CriticalBanner } from "./CriticalBanner";
@@ -21,9 +25,8 @@ import { lastTwelve } from "./trend";
 
 /**
  * The household at a glance, most important first: anything that makes the figures wrong,
- * the headline figures, the year's spending and income next to the accounts behind the cash
- * figure, then what is left to categorise and where this month's money went, and last each
- * category's twelve months in full. Built only from what
+ * the headline figures, the last twelve months next to where this month's money went, each
+ * category's calendar year in full, then what is left to categorise beside the accounts. Built only from what
  * finpanel already serves; blocks with nothing to show stay out of the way. Warnings and
  * setup reminders live in the notifications panel, not here.
  */
@@ -50,9 +53,14 @@ export function HomePage() {
 
   const trend = lastTwelve(twelve.months, month);
   const previous = trend[10];
-  const previousSpent =
-    previous && previous.source !== "empty" ? previous.spent : undefined;
+  const previousFigures =
+    previous && previous.source !== "empty" ? previous : undefined;
   const chart = expenses && !twelve.isPending;
+  const topSlot = expenses && hasAccounts;
+  // The by-category table is a calendar year, this one unless the person steps back.
+  const thisYear = yearOf(month);
+  const [year, setYear] = useState(thisYear);
+  const yearData = useYear(year).data;
   const currency = twelve.currency ?? household.data?.base_currency ?? "EUR";
 
   // The current month as context for every figure below. A month name is vocabulary, so
@@ -74,14 +82,17 @@ export function HomePage() {
           accounts={accountList}
           month={month}
           summary={expenses ? summary.data : undefined}
-          previousSpent={previousSpent}
+          previous={previousFigures}
         />
       )}
       {/* Cards in a row stretch to the taller one, and each card's footer sits at its
           bottom. Phone: one column in the same order. */}
+      {/* The year's trend beside where this month's money went; each category's year in
+          full beneath; then what is left to categorise beside the accounts. Cards in a row
+          stretch to the taller one. Phone: one column in this order. */}
       <CardRow cols={3}>
         {chart && (
-          <div className="xl:col-span-2">
+          <div className={topSlot ? "xl:col-span-2" : "xl:col-span-3"}>
             <TrendChart
               months={trend}
               series={twelve.series}
@@ -91,36 +102,61 @@ export function HomePage() {
             />
           </div>
         )}
-        <div className={chart ? "" : "xl:col-span-3"}>
-          <BalancesCard />
-        </div>
-        {expenses && hasAccounts && (
-          <>
-            <div className="xl:col-span-2">
-              <ToSort month={month} categories={categories} />
-            </div>
-            {/* Held back until the colour key is known, so its bars don't change colour. */}
-            {summary.data && !twelve.isPending && (
-              <TopCategories
-                month={month}
-                summary={summary.data}
-                categories={categories}
-                colour={twelve.series.colour}
-              />
-            )}
-          </>
-        )}
-        {/* Renders nothing until something is categorised as spending in those months. */}
+        {topSlot &&
+          // Held back until the colour key is known, so its bars don't change colour; a
+          // placeholder keeps its place so the chart beside it never changes width.
+          (summary.data && !twelve.isPending ? (
+            <TopCategories
+              month={month}
+              summary={summary.data}
+              categories={categories}
+              colour={twelve.series.colour}
+            />
+          ) : (
+            <div
+              aria-hidden="true"
+              className="min-h-64 animate-pulse rounded-lg bg-surface-subtle"
+            />
+          ))}
         {chart && (
           <YearTable
-            months={twelve.months}
+            months={yearData?.months ?? []}
             currency={currency}
             categories={categories}
             series={twelve.series}
             title={t("home.categoryTable.title")}
+            emptyText={t("home.categoryTable.empty", { year })}
+            actions={
+              <div className="flex items-center gap-1">
+                <IconButton
+                  size="sm"
+                  label={t("home.categoryTable.previous")}
+                  icon={<ChevronLeft aria-hidden="true" className="h-4 w-4" />}
+                  onClick={() => setYear(year - 1)}
+                />
+                <span className="min-w-12 text-center text-sm font-medium tabular-nums text-text">
+                  {year}
+                </span>
+                <IconButton
+                  size="sm"
+                  label={t("home.categoryTable.next")}
+                  icon={<ChevronRight aria-hidden="true" className="h-4 w-4" />}
+                  disabled={year >= thisYear}
+                  onClick={() => setYear(year + 1)}
+                />
+              </div>
+            }
             className="xl:col-span-3"
           />
         )}
+        {expenses && hasAccounts && (
+          <div className="xl:col-span-2">
+            <ToSort month={month} categories={categories} />
+          </div>
+        )}
+        <div className={expenses && hasAccounts ? "" : "xl:col-span-3"}>
+          <BalancesCard />
+        </div>
       </CardRow>
     </section>
   );

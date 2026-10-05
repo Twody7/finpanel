@@ -62,11 +62,19 @@ type Props = {
  * HTML's blur wrapper cannot live inside an <svg>), and the native hover text, which cannot be
  * blurred, says "hidden" in place of each figure.
  */
+/**
+ * The legend row of both Dashboard trend views: on top, with room for its wrapped lines held
+ * in reserve, so a longer legend never makes the card taller than the other view.
+ */
+export const LEGEND =
+  "flex min-h-[3.25rem] items-start text-xs text-text-muted sm:min-h-10";
+
 export function YearColumns({ series, categories, currency, title }: Props) {
   // Taller on a very wide screen, so the columns keep their proportions instead of
-  // flattening as the chart widens.
+  // flattening as the chart widens. The same height as the Total view's plot and month
+  // labels (h-56/h-72 + 8 + 16), so switching views never moves the card.
   const tall = useMediaQuery("(min-width: 1800px)");
-  const H = tall ? 300 : 240;
+  const H = tall ? 312 : 248;
   const BASE = H - 40;
   const PLOT = BASE - TOP;
   const { t, i18n } = useTranslation();
@@ -113,6 +121,55 @@ export function YearColumns({ series, categories, currency, title }: Props) {
 
   return (
     <div className="flex flex-col gap-4">
+      <ul className={`${LEGEND} flex-wrap gap-x-4 gap-y-1.5`}>
+        {keys.map((key) => (
+          <li key={key} className="flex items-center gap-1.5">
+            <span
+              aria-hidden="true"
+              className={`inline-block h-2.5 w-2.5 rounded-sm ${colour(key).swatch}`}
+            />
+            {nameOf(key)}
+          </li>
+        ))}
+        {hasUncategorised && (
+          <li className="flex items-center gap-1.5">
+            <span
+              aria-hidden="true"
+              className="inline-block h-2.5 w-2.5 rounded-sm"
+              style={{
+                backgroundImage:
+                  "repeating-linear-gradient(45deg, rgb(var(--chart-other)) 0 2px, transparent 2px 6px)",
+              }}
+            />
+            {t("expenses.overview.toSortLegend")}
+          </li>
+        )}
+        <li className="flex items-center gap-1.5">
+          <span aria-hidden="true" className="inline-block h-0.5 w-3 bg-text" />
+          {t("expenses.overview.income")}
+        </li>
+        {hasImported && (
+          <li className="flex items-center gap-1.5">
+            <svg aria-hidden="true" width="10" height="10">
+              <rect
+                width="10"
+                height="10"
+                rx="2"
+                fill="rgb(var(--chart-other))"
+              />
+              <line
+                x1="0"
+                y1="10"
+                x2="10"
+                y2="0"
+                stroke="rgb(var(--surface))"
+                strokeWidth="2"
+              />
+            </svg>
+            {t("expenses.overview.imported")}
+          </li>
+        )}
+      </ul>
       <div ref={ref}>
         <svg
           viewBox={`0 0 ${W} ${H}`}
@@ -324,55 +381,6 @@ export function YearColumns({ series, categories, currency, title }: Props) {
           </g>
         </svg>
       </div>
-      <ul className="flex flex-wrap gap-x-4 gap-y-1.5 text-xs text-text-muted">
-        {keys.map((key) => (
-          <li key={key} className="flex items-center gap-1.5">
-            <span
-              aria-hidden="true"
-              className={`inline-block h-2.5 w-2.5 rounded-sm ${colour(key).swatch}`}
-            />
-            {nameOf(key)}
-          </li>
-        ))}
-        {hasUncategorised && (
-          <li className="flex items-center gap-1.5">
-            <span
-              aria-hidden="true"
-              className="inline-block h-2.5 w-2.5 rounded-sm"
-              style={{
-                backgroundImage:
-                  "repeating-linear-gradient(45deg, rgb(var(--chart-other)) 0 2px, transparent 2px 6px)",
-              }}
-            />
-            {t("expenses.overview.toSortLegend")}
-          </li>
-        )}
-        <li className="flex items-center gap-1.5">
-          <span aria-hidden="true" className="inline-block h-0.5 w-3 bg-text" />
-          {t("expenses.overview.income")}
-        </li>
-        {hasImported && (
-          <li className="flex items-center gap-1.5">
-            <svg aria-hidden="true" width="10" height="10">
-              <rect
-                width="10"
-                height="10"
-                rx="2"
-                fill="rgb(var(--chart-other))"
-              />
-              <line
-                x1="0"
-                y1="10"
-                x2="10"
-                y2="0"
-                stroke="rgb(var(--surface))"
-                strokeWidth="2"
-              />
-            </svg>
-            {t("expenses.overview.imported")}
-          </li>
-        )}
-      </ul>
     </div>
   );
 }

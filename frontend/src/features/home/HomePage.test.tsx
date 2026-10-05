@@ -394,6 +394,31 @@ describe("spending over the last 12 months", () => {
       })
     ).closest("section")!;
 
+  test("spent, income and net each show last month's figure beneath", async () => {
+    serveYears();
+    server.use(
+      http.get("/api/v1/expenses/summary", () =>
+        HttpResponse.json(
+          summary({
+            booked: 3,
+            spent: "120.0000",
+            income: "0.0000",
+            net: "-120.0000",
+          }),
+        ),
+      ),
+    );
+    show();
+    const band = await screen.findByRole("region", { name: /This month/ });
+    // August (the month before 15 September): spent 300, income 2950, net +2650.
+    await waitFor(() =>
+      expect(within(band).getByText(/€300\.00/)).toBeInTheDocument(),
+    );
+    expect(within(band).getByText(/€2,950\.00/)).toBeInTheDocument();
+    expect(within(band).getByText(/\+€2,650\.00/)).toBeInTheDocument();
+    expect(within(band).getAllByText(/^August:/)).toHaveLength(3);
+  });
+
   test("See overview opens the current month", async () => {
     serveYears();
     show();
@@ -448,36 +473,40 @@ describe("spending over the last 12 months", () => {
     ).toBeInTheDocument();
   });
 
-  test("a full-width card gives each category's spending over the last 12 months", async () => {
+  test("a full-width card gives each category's spending over the calendar year, a year at a time", async () => {
     serveYears();
+    const user = userEvent.setup();
     show();
     const table = await screen.findByRole("table", {
-      name: "Spending by category: last 12 months",
+      name: "Spending by category",
     });
-    expect(
-      screen.getByRole("heading", {
-        name: "Spending by category: last 12 months",
-      }),
-    ).toBeInTheDocument();
     const heads = within(table)
       .getAllByRole("columnheader")
       .map((h) => h.textContent);
-    // The year appears where the window starts and where it turns.
-    expect(heads.slice(0, 5)).toEqual([
-      "Category",
-      "Oct 2025",
-      "Nov",
-      "Dec",
-      "Jan 2026Imported",
-    ]);
-    expect(heads.at(-1)).toBe("Sept");
-    const rent = within(table).getByRole("row", { name: /Rent/ });
-    expect(within(rent).getByText("€900.00")).toBeInTheDocument();
+    // One calendar year: January to December, its number in the header, not the columns.
+    expect(heads.slice(0, 3)).toEqual(["Category", "JanImported", "Feb"]);
+    expect(heads.at(-1)).toBe("Dec");
+    expect(screen.getByText("2026")).toBeInTheDocument();
     const food = within(table).getByRole("row", { name: /Food/ });
     expect(within(food).getByText("€300.00")).toBeInTheDocument();
-    // Income is a footer row, not a category; outside the window stays out.
+    // Last year's months stay out of this year's table.
+    expect(within(table).queryByRole("row", { name: /Rent/ })).toBeNull();
     expect(within(table).queryByRole("row", { name: /Salary/ })).toBeNull();
-    expect(within(table).queryByRole("row", { name: /Health/ })).toBeNull();
+    // No year after the running one; the one before is a click away.
+    expect(screen.getByRole("button", { name: "Next year" })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "Previous year" }));
+    expect(await screen.findByText("2025")).toBeInTheDocument();
+    const before = await screen.findByRole("table", {
+      name: "Spending by category",
+    });
+    await waitFor(() =>
+      expect(
+        within(before).getByRole("row", { name: /Rent/ }),
+      ).toBeInTheDocument(),
+    );
+    expect(
+      within(before).getByRole("row", { name: /Health/ }),
+    ).toBeInTheDocument();
   });
 
   test("the month's biggest categories take the same colours as the twelve-month charts", async () => {
@@ -537,9 +566,9 @@ describe("spending over the last 12 months", () => {
     expect(tips).toContain("August 2026: hidden\nIncome: hidden");
     expect(tips.join(" ")).not.toMatch(/€/);
     const table = screen.getByRole("table", {
-      name: "Spending by category: last 12 months",
+      name: "Spending by category",
     });
-    expect(within(table).getAllByText("€900.00")[0]).toHaveAttribute(
+    expect(within(table).getAllByText("€300.00")[0]).toHaveAttribute(
       "aria-hidden",
       "true",
     );

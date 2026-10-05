@@ -5,7 +5,7 @@ import type { Category } from "@/features/categories/useCategories";
 import { monthLabel } from "@/features/expenses/month";
 import type { YearSeries } from "@/features/expenses/overview/chartData";
 import { monthName } from "@/features/expenses/overview/labels";
-import { YearColumns } from "@/features/expenses/overview/YearColumns";
+import { LEGEND, YearColumns } from "@/features/expenses/overview/YearColumns";
 import { useLocale } from "@/features/household/useLocale";
 import { displayLocale, formatMoney } from "@/shared/format";
 import { netTone } from "@/shared/tone";
@@ -155,10 +155,7 @@ export function TrendChart({
             />
           ) : (
             <>
-              <div
-                aria-hidden="true"
-                className="flex justify-end gap-4 text-xs text-text-muted"
-              >
+              <div aria-hidden="true" className={`${LEGEND} justify-end gap-4`}>
                 <span className="flex items-center gap-1.5">
                   <span className="h-2.5 w-2.5 rounded-sm bg-chart-1" />
                   {t("home.trend.spent")}

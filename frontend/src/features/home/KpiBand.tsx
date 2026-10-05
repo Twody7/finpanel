@@ -23,14 +23,14 @@ export function KpiBand({
   accounts,
   month,
   summary,
-  previousSpent,
+  previous,
 }: {
   accounts: Account[];
   month: string;
   /** Absent while expenses are hidden or still loading. */
   summary?: Summary;
-  /** Last month's spending, when there is a month to compare with. */
-  previousSpent?: string;
+  /** Last month's figures, when there is a month to compare with. */
+  previous?: { spent: string; income: string; net: string };
 }) {
   const { t, i18n } = useTranslation();
   const locale = useLocale();
@@ -49,16 +49,24 @@ export function KpiBand({
   const provisional =
     !!summary && summary.source === "live" && summary.unsorted > 0;
 
-  // Last month's total as a reference, not a difference: early in a month a "less than
-  // September" is true of every partial month and says nothing.
-  const comparison =
-    hasMonth && previousSpent !== undefined && sign(previousSpent) !== 0 ? (
+  // Last month's figure as a reference, not a difference: early in a month a "less than
+  // September" is true of every partial month and says nothing. Muted, net included: its
+  // colour belongs to this month's figure.
+  const comparison = (key: "spent" | "income" | "net") => {
+    const value = previous?.[key];
+    if (!hasMonth || value === undefined) return undefined;
+    if (key !== "net" && sign(value) === 0) return undefined;
+    return (
       <Trans
         i18nKey="home.kpi.previous"
-        values={{ month: previousName, amount: money(previousSpent) }}
+        values={{
+          month: previousName,
+          amount: money(value, key === "net" ? "exceptZero" : undefined),
+        }}
         components={{ amount: <Sensitive>{null}</Sensitive> }}
       />
-    ) : undefined;
+    );
+  };
 
   return (
     <section aria-labelledby={headingId} className={`${CARD} overflow-hidden`}>
@@ -139,9 +147,7 @@ export function KpiBand({
                   ? undefined
                   : !hasMonth
                     ? t("home.kpi.nothingYet")
-                    : key === "spent"
-                      ? comparison
-                      : undefined
+                    : comparison(key)
               }
             />
           </div>

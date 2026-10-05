@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useId, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { Category } from "@/features/categories/useCategories";
 import { useLocale } from "@/features/household/useLocale";
@@ -8,7 +8,6 @@ import { Badge } from "@/shared/ui/Badge";
 import { CARD, SectionHeader } from "@/shared/ui/Card";
 import { Sensitive } from "@/shared/ui/Sensitive";
 import { TD, TH, TR } from "@/shared/ui/Table";
-import { monthLabel } from "../month";
 import type { YearMonth, YearSeries } from "./chartData";
 import { monthName } from "./labels";
 
@@ -23,9 +22,10 @@ const sticky = "sticky left-0 z-[1] bg-surface pl-4 text-left sm:pl-5";
 const empty = <span className="text-text-muted">—</span>;
 
 /**
- * Each category's spending month by month (in practice the last twelve), with each month's
- * total and income below: the figures behind the stacked columns, in full. The swatches use
- * the shared colour key. Nothing categorised as spending in those months: no card at all.
+ * Each category's spending month by month (a calendar year on the Dashboard), with each
+ * month's total and income below. The swatches use the shared colour key; a category outside
+ * it takes the "other" slate. A year with nothing categorised as spending says so, so the
+ * year switcher in `actions` stays within reach.
  */
 export function YearTable({
   months,
@@ -33,6 +33,8 @@ export function YearTable({
   categories,
   series,
   title,
+  actions,
+  emptyText,
   className = "",
 }: {
   months: YearMonth[];
@@ -40,6 +42,10 @@ export function YearTable({
   categories: Category[];
   series: YearSeries;
   title: string;
+  /** The header's right side: the Dashboard's year switcher. */
+  actions?: ReactNode;
+  /** Said in place of the table when nothing was spent in the months. */
+  emptyText: string;
   className?: string;
 }) {
   const { t, i18n } = useTranslation();
@@ -51,11 +57,8 @@ export function YearTable({
   const money = (a: string) => (
     <Sensitive>{formatMoney(a, currency, locale)}</Sensitive>
   );
-  // The months can span two years: the year shows where the run starts and where it turns.
-  const head = (m: string, i: number) =>
-    i === 0 || m.endsWith("-01")
-      ? monthLabel(m, vocab, "short")
-      : monthName(m, vocab, "short");
+  // One calendar year: its number is in the header, so the columns name the months only.
+  const head = (m: string) => monthName(m, vocab, "short");
 
   // Spend per category and month, positive when money left the household.
   const spend = new Map<string, Map<string, string>>();
@@ -68,7 +71,6 @@ export function YearTable({
   const rows = categories
     .filter((c) => c.kind !== "income" && spend.has(c.id))
     .filter((c) => [...spend.get(c.id)!.values()].some((v) => sign(v) !== 0));
-  if (rows.length === 0) return null;
   const lastCol = months.length - 1;
 
   return (
@@ -79,103 +81,110 @@ export function YearTable({
       <SectionHeader
         titleId={headingId}
         title={title}
+        actions={actions}
         className="px-4 pb-3 pt-4 sm:px-5 sm:pt-5"
       />
-      <div className="overflow-x-auto">
-        <table
-          aria-label={title}
-          className="w-full min-w-[80rem] table-fixed text-sm"
-        >
-          <colgroup>
-            <col className="w-48" />
-          </colgroup>
-          <thead>
-            <tr>
-              <th scope="col" className={`${TH} ${sticky} align-top`}>
-                <div className="flex h-10 items-center">
-                  {t("expenses.overview.category")}
-                </div>
-              </th>
-              {months.map((m, i) => (
-                <th
-                  key={m.month}
-                  scope="col"
-                  className={`${monthHead} ${i === lastCol ? last : ""}`}
-                >
-                  {/* Month names share one line; an imported badge hangs below its own. */}
-                  <div className="flex h-10 items-center justify-end">
-                    {head(m.month, i)}
+      {rows.length === 0 ? (
+        <p className="px-4 py-10 text-center text-sm text-text-muted sm:px-5">
+          {emptyText}
+        </p>
+      ) : (
+        <div className="overflow-x-auto">
+          <table
+            aria-label={title}
+            className="w-full min-w-[80rem] table-fixed text-sm"
+          >
+            <colgroup>
+              <col className="w-48" />
+            </colgroup>
+            <thead>
+              <tr>
+                <th scope="col" className={`${TH} ${sticky} align-top`}>
+                  <div className="flex h-10 items-center">
+                    {t("expenses.overview.category")}
                   </div>
-                  {m.source === "imported" && (
-                    <div className="-mt-1 mb-2 flex justify-end">
-                      <Badge>{t("expenses.overview.imported")}</Badge>
+                </th>
+                {months.map((m, i) => (
+                  <th
+                    key={m.month}
+                    scope="col"
+                    className={`${monthHead} ${i === lastCol ? last : ""}`}
+                  >
+                    {/* Month names share one line; an imported badge hangs below its own. */}
+                    <div className="flex h-10 items-center justify-end">
+                      {head(m.month)}
                     </div>
-                  )}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((c) => (
-              <tr key={c.id} className={TR}>
-                <th scope="row" className={`${TD} ${sticky} font-normal`}>
-                  <span className="inline-flex items-center gap-1.5">
-                    <span
-                      aria-hidden="true"
-                      className={`inline-block h-2.5 w-2.5 shrink-0 rounded-sm ${series.colour(c.id).swatch}`}
-                    />
-                    <span aria-hidden="true" className="emoji">
-                      {c.emoji}
-                    </span>
-                    <span className="truncate">{c.name}</span>
-                  </span>
-                </th>
-                {months.map((m, i) => {
-                  const v = spend.get(c.id)?.get(m.month);
-                  return (
-                    <td
-                      key={m.month}
-                      className={`${cell} ${i === lastCol ? last : ""}`}
-                    >
-                      {v && sign(v) !== 0 ? money(v) : empty}
-                    </td>
-                  );
-                })}
+                    {m.source === "imported" && (
+                      <div className="-mt-1 mb-2 flex justify-end">
+                        <Badge>{t("expenses.overview.imported")}</Badge>
+                      </div>
+                    )}
+                  </th>
+                ))}
               </tr>
-            ))}
-          </tbody>
-          <tfoot>
-            <tr className="border-t border-border-strong font-semibold">
-              <th scope="row" className={`${TD} ${sticky}`}>
-                {t("expenses.overview.total")}
-              </th>
-              {months.map((m, i) => (
-                <td
-                  key={m.month}
-                  className={`${cell} ${i === lastCol ? last : ""}`}
-                >
-                  {m.source === "empty" ? empty : money(m.spent)}
-                </td>
+            </thead>
+            <tbody>
+              {rows.map((c) => (
+                <tr key={c.id} className={TR}>
+                  <th scope="row" className={`${TD} ${sticky} font-normal`}>
+                    <span className="inline-flex items-center gap-1.5">
+                      <span
+                        aria-hidden="true"
+                        className={`inline-block h-2.5 w-2.5 shrink-0 rounded-sm ${series.colour(c.id).swatch}`}
+                      />
+                      <span aria-hidden="true" className="emoji">
+                        {c.emoji}
+                      </span>
+                      <span className="truncate">{c.name}</span>
+                    </span>
+                  </th>
+                  {months.map((m, i) => {
+                    const v = spend.get(c.id)?.get(m.month);
+                    return (
+                      <td
+                        key={m.month}
+                        className={`${cell} ${i === lastCol ? last : ""}`}
+                      >
+                        {v && sign(v) !== 0 ? money(v) : empty}
+                      </td>
+                    );
+                  })}
+                </tr>
               ))}
-            </tr>
-            <tr className={`${TR} text-text-muted`}>
-              <th scope="row" className={`${TD} ${sticky} font-normal`}>
-                {t("expenses.overview.income")}
-              </th>
-              {months.map((m, i) => (
-                <td
-                  key={m.month}
-                  className={`${cell} ${i === lastCol ? last : ""}`}
-                >
-                  {m.source === "empty" || sign(m.income) === 0
-                    ? "—"
-                    : money(m.income)}
-                </td>
-              ))}
-            </tr>
-          </tfoot>
-        </table>
-      </div>
+            </tbody>
+            <tfoot>
+              <tr className="border-t border-border-strong font-semibold">
+                <th scope="row" className={`${TD} ${sticky}`}>
+                  {t("expenses.overview.total")}
+                </th>
+                {months.map((m, i) => (
+                  <td
+                    key={m.month}
+                    className={`${cell} ${i === lastCol ? last : ""}`}
+                  >
+                    {m.source === "empty" ? empty : money(m.spent)}
+                  </td>
+                ))}
+              </tr>
+              <tr className={`${TR} text-text-muted`}>
+                <th scope="row" className={`${TD} ${sticky} font-normal`}>
+                  {t("expenses.overview.income")}
+                </th>
+                {months.map((m, i) => (
+                  <td
+                    key={m.month}
+                    className={`${cell} ${i === lastCol ? last : ""}`}
+                  >
+                    {m.source === "empty" || sign(m.income) === 0
+                      ? "—"
+                      : money(m.income)}
+                  </td>
+                ))}
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+      )}
     </section>
   );
 }
