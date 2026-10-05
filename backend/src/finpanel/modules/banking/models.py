@@ -164,6 +164,18 @@ class BankTransaction(UUIDPrimaryKeyMixin, TimestampMixin, Base):
             "transfer_peer_id IS NULL OR coalesce(classification, '') = 'transfer'",
             name="bank_transaction_peer_ck",
         ),
+        CheckConstraint(
+            "counts_in_month IS NULL OR extract(day from counts_in_month) = 1",
+            name="bank_transaction_counts_in_month_first_ck",
+        ),
+        CheckConstraint(
+            "counts_in_source IS NULL OR counts_in_source IN ('manual', 'rule')",
+            name="bank_transaction_counts_in_source_ck",
+        ),
+        CheckConstraint(
+            "(counts_in_month IS NULL) = (counts_in_source IS NULL)",
+            name="bank_transaction_counts_in_set_ck",
+        ),
     )
     household_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("household.id"), nullable=False)
     account_id: Mapped[uuid.UUID] = mapped_column(
@@ -212,6 +224,12 @@ class BankTransaction(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         ForeignKey("bank_transaction.id", ondelete="SET NULL")
     )
     triaged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Which month the entry counts in on the Expenses page, when it is not the month it was
+    # booked in (sub-project 4): a late bill, an early salary, a refund for an earlier cost.
+    # Null means the month of effective_date. Set by a person ("manual") or by the rule that
+    # sorted it ("rule"); what a shift means lives in modules/expenses.
+    counts_in_month: Mapped[date | None] = mapped_column(Date)
+    counts_in_source: Mapped[str | None] = mapped_column(String(6))
 
 
 Index(
@@ -238,4 +256,15 @@ Index(
     "bank_transaction_rule_idx",
     BankTransaction.rule_id,
     postgresql_where=BankTransaction.rule_id.is_not(None),
+)
+# The month an entry reports in: its own override, else the month of its effective date. The
+# text is Postgres's own normalised spelling (with the timestamp cast that makes date_trunc
+# immutable), so alembic's drift comparison, which diffs expression text, stays quiet.
+Index(
+    "bank_transaction_reporting_month_ix",
+    BankTransaction.household_id,
+    text(
+        "coalesce(counts_in_month, "
+        "date_trunc('month'::text, effective_date::timestamp without time zone)::date)"
+    ),
 )
