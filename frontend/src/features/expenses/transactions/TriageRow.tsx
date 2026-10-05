@@ -131,29 +131,40 @@ export const TriageRow = forwardRef<HTMLElement, Props>(
         <td role="gridcell" className="pl-4 pr-2 align-middle">
           <span className="flex items-center">
             {marked && (
-              <span
-                className={`flex h-4 w-4 items-center text-success-text group-focus-within:hidden group-hover:hidden ${barShown ? "hidden" : ""}`}
-              >
-                <Check aria-hidden="true" className="h-4 w-4" strokeWidth={3} />
+              <>
+                <span
+                  className={`flex h-4 w-4 items-center text-success group-focus-within:hidden group-hover:hidden ${barShown ? "hidden" : ""}`}
+                >
+                  <Check
+                    aria-hidden="true"
+                    className="h-4 w-4"
+                    strokeWidth={3}
+                  />
+                </span>
                 <span className="sr-only">
                   {t("expenses.table.categorised")}
                 </span>
-              </span>
+              </>
             )}
-            <input
-              type="checkbox"
+            {/* On a done row the real checkbox waits in a visually hidden wrapper (still
+                focusable and named) and shows at its normal size on hover, focus or the bar. */}
+            <span
               className={
                 marked
                   ? `sr-only group-focus-within:not-sr-only group-hover:not-sr-only ${barShown ? "not-sr-only" : ""}`
-                  : undefined
+                  : "contents"
               }
-              tabIndex={-1}
-              checked={p.selected}
-              onChange={p.onToggleSelect}
-              aria-label={t("expenses.table.select", {
-                description: r.description,
-              })}
-            />
+            >
+              <input
+                type="checkbox"
+                tabIndex={-1}
+                checked={p.selected}
+                onChange={p.onToggleSelect}
+                aria-label={t("expenses.table.select", {
+                  description: r.description,
+                })}
+              />
+            </span>
           </span>
         </td>
         <td

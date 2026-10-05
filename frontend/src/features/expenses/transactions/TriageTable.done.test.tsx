@@ -45,9 +45,14 @@ describe("desktop", () => {
     expect(done).toHaveClass("bg-success/10");
     expect(within(done).getByText("Categorised")).toHaveClass("sr-only");
     expect(within(done).getByText("EDP")).toHaveClass("text-text");
-    expect(
-      within(done).getByRole("checkbox", { name: "Select EDP" }),
-    ).toBeInTheDocument();
+    const box = within(done).getByRole("checkbox", { name: "Select EDP" });
+    // The real checkbox, unstyled by sr-only itself: only its wrapper hides and reveals it.
+    expect(box).not.toHaveClass("sr-only");
+    expect(box.parentElement).toHaveClass("sr-only", "group-hover:not-sr-only");
+    // Green on the fill: `success` is the text-readable green; `success-text` is no colour.
+    const check = done.querySelector("svg")!.parentElement!;
+    expect(check).toHaveClass("text-success");
+    expect(check).not.toHaveClass("text-success-text");
     const todo = await rowOf("Corner Grocer");
     expect(todo).not.toHaveClass("bg-success/10");
     expect(within(todo).queryByText("Categorised")).not.toBeInTheDocument();
