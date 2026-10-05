@@ -222,10 +222,10 @@ test("shows the animated logo large, and the code step does not remount it", asy
   );
   const logo = screen.getByRole("img", { name: "finpanel" });
   expect(logo).toHaveClass(
-    "h-20",
-    "sm:h-24",
-    "lg:h-28",
-    "3xl:h-36",
+    "h-24",
+    "sm:h-28",
+    "lg:h-36",
+    "3xl:h-44",
     "mb-8",
     "sm:mb-10",
     "3xl:mb-12",

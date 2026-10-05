@@ -1,38 +1,60 @@
-/* The sign-in logo builds itself once on mount: roof drops in, bars grow from the baseline,
-   the wordmark slides in. The base state is the final state, so reduced motion (and any
-   browser that skips this block) shows the finished logo. `backwards` holds the "from" frame
-   during each delay. Targets are structural: the kit's Inkscape ids are duplicated. */
+/* The sign-in logo builds itself once on mount. The base state is the final state, so reduced
+   motion (and any browser that skips this block) shows the finished logo; `backwards` holds
+   the "from" frame during each delay. Targets are structural: the kit's Inkscape ids are
+   duplicated. Translations are in user units (the reframed 1721x574 viewBox).
+   TEMP: A/B preview, remove before merge: keep one variant, drop the data-variant scoping. */
 @media (prefers-reduced-motion: no-preference) {
-  .animated-logo svg > g:first-of-type > path {
-    animation: logo-roof 360ms var(--motion-ease) 0ms backwards;
-  }
   .animated-logo svg > g:first-of-type > rect {
     transform-box: fill-box;
     transform-origin: 50% 100%;
   }
-  .animated-logo svg > g:first-of-type > rect:nth-of-type(1) {
-    animation: logo-bar 420ms var(--motion-ease) 140ms backwards;
-  }
-  .animated-logo svg > g:first-of-type > rect:nth-of-type(2) {
-    animation: logo-bar 420ms var(--motion-ease) 230ms backwards;
-  }
-  .animated-logo svg > g:first-of-type > rect:nth-of-type(3) {
-    animation: logo-bar 420ms var(--motion-ease) 320ms backwards;
-  }
+  .animated-logo svg > g:first-of-type > path,
   .animated-logo svg > g[aria-label="finpanel"] {
-    animation: logo-wordmark 420ms var(--motion-ease) 300ms backwards;
+    transform-box: fill-box;
   }
 
-  @keyframes logo-roof {
-    from {
-      opacity: 0;
-      transform: translateY(-6%);
-    }
-    to {
-      opacity: 1;
-      transform: none;
-    }
+  /* A: slower, everything settles by 1.5s. */
+  .animated-logo[data-variant="a"] svg > g:first-of-type > path {
+    animation: logo-a-roof 700ms cubic-bezier(0.22, 1, 0.36, 1) 0ms backwards;
   }
+  .animated-logo[data-variant="a"] svg > g:first-of-type > rect {
+    animation: logo-bar 800ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  }
+  .animated-logo[data-variant="a"] svg > g:first-of-type > rect:nth-of-type(1) {
+    animation-delay: 250ms;
+  }
+  .animated-logo[data-variant="a"] svg > g:first-of-type > rect:nth-of-type(2) {
+    animation-delay: 430ms;
+  }
+  .animated-logo[data-variant="a"] svg > g:first-of-type > rect:nth-of-type(3) {
+    animation-delay: 610ms;
+  }
+  .animated-logo[data-variant="a"] svg > g[aria-label="finpanel"] {
+    animation: logo-a-wordmark 800ms cubic-bezier(0.22, 1, 0.36, 1) 700ms
+      backwards;
+  }
+
+  /* B: the chart rises, the roof settles over it, the wordmark is wiped in. Ends at 1.5s. */
+  .animated-logo[data-variant="b"] svg > g:first-of-type > rect {
+    animation: logo-bar 700ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  }
+  .animated-logo[data-variant="b"] svg > g:first-of-type > rect:nth-of-type(1) {
+    animation-delay: 0ms;
+  }
+  .animated-logo[data-variant="b"] svg > g:first-of-type > rect:nth-of-type(2) {
+    animation-delay: 120ms;
+  }
+  .animated-logo[data-variant="b"] svg > g:first-of-type > rect:nth-of-type(3) {
+    animation-delay: 240ms;
+  }
+  .animated-logo[data-variant="b"] svg > g:first-of-type > path {
+    animation: logo-b-roof 700ms cubic-bezier(0.33, 0, 0.2, 1) 500ms backwards;
+  }
+  .animated-logo[data-variant="b"] svg > g[aria-label="finpanel"] {
+    animation: logo-b-wordmark 700ms cubic-bezier(0.65, 0, 0.35, 1) 800ms
+      backwards;
+  }
+
   @keyframes logo-bar {
     from {
       transform: scaleY(0);
@@ -41,13 +63,47 @@
       transform: scaleY(1);
     }
   }
-  @keyframes logo-wordmark {
+  @keyframes logo-a-roof {
     from {
       opacity: 0;
-      transform: translateX(-3%);
+      transform: translateY(-40px);
     }
     to {
       opacity: 1;
+      transform: none;
+    }
+  }
+  @keyframes logo-a-wordmark {
+    from {
+      opacity: 0;
+      transform: translateX(-24px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+  @keyframes logo-b-roof {
+    0% {
+      opacity: 0;
+      transform: translateY(-70px);
+    }
+    60% {
+      opacity: 1;
+      transform: translateY(6px);
+    }
+    100% {
+      opacity: 1;
+      transform: none;
+    }
+  }
+  @keyframes logo-b-wordmark {
+    from {
+      clip-path: inset(-5% 100% -5% 0);
+      transform: translateX(-12px);
+    }
+    to {
+      clip-path: inset(-5% -2% -5% 0);
       transform: none;
     }
   }

@@ -175,7 +175,7 @@ export function SetupWizard() {
       <header className="border-b border-border bg-surface">
         <div className="mx-auto flex min-h-16 max-w-content items-center py-3 justify-between gap-3 px-4 md:px-6">
           {/* The artwork carries its own clear space, so it sits nearly flush. */}
-          <AnimatedLogo className="h-20 sm:h-24 lg:h-28 3xl:h-36" />
+          <AnimatedLogo className="h-24 sm:h-28 lg:h-36 3xl:h-44" />
           <div className="flex items-center gap-2">
             <ThemeToggle compact />
             {session.data && (
