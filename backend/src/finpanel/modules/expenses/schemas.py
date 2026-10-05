@@ -161,6 +161,9 @@ class TriageSnapshot(BaseModel):
     rule_id: uuid.UUID | None
     suggested_rule_id: uuid.UUID | None
     transfer_peer_id: uuid.UUID | None
+    # Defaults keep payloads from older clients valid.
+    counts_in_month: date | None = None
+    counts_in_source: Literal["manual", "rule"] | None = None
 
     @model_validator(mode="after")
     def _consistent(self) -> TriageSnapshot:
@@ -170,7 +173,17 @@ class TriageSnapshot(BaseModel):
             raise ValueError("A sorted entry has a source, an unsorted one has none")
         if self.transfer_peer_id is not None and self.classification != "transfer":
             raise ValueError("Only a transfer has a peer")
+        if (self.counts_in_month is None) != (self.counts_in_source is None):
+            raise ValueError("A month and its source go together")
+        if self.counts_in_month is not None and self.counts_in_month.day != 1:
+            raise ValueError("A month is its first day")
+        if self.counts_in_source == "rule" and self.triage_source != "rule":
+            raise ValueError("Only a rule's entry carries a rule's month")
         return self
+
+
+class MonthIn(BaseModel):
+    month: str | None = Field(default=None, pattern=MONTH_PATTERN)
 
 
 class TriageOut(BaseModel):
@@ -221,6 +234,9 @@ class TransactionOut(BaseModel):
     shortlist: list[uuid.UUID]
     transfer_peer: PeerOut | None
     possible_transfer: PeerOut | None
+    counts_in_month: str
+    counts_in_source: Literal["manual", "rule"] | None
+    counted_elsewhere: bool
 
 
 class TransactionPageOut(BaseModel):

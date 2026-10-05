@@ -918,6 +918,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/transactions/{transaction_id}/month": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** Set Month */
+    put: operations["set_month_api_v1_transactions__transaction_id__month_put"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/rules": {
     parameters: {
       query?: never;
@@ -1572,6 +1589,24 @@ export interface components {
       /** Amount */
       amount: number | string;
     };
+    /** MonthIn */
+    MonthIn: {
+      /** Month */
+      month?: string | null;
+    };
+    /**
+     * MonthShift
+     * @description Which month a rule's entries count in: N months earlier, or the next month from day D.
+     */
+    MonthShift: {
+      /**
+       * Months Earlier
+       * @default 0
+       */
+      months_earlier: number;
+      /** Next Month From Day */
+      next_month_from_day?: number | null;
+    };
     /** MonthSummaryOut */
     MonthSummaryOut: {
       /** Month */
@@ -1737,6 +1772,7 @@ export interface components {
        * @default true
        */
       apply: boolean;
+      month_shift?: components["schemas"]["MonthShift"];
     };
     /** RuleOut */
     RuleOut: {
@@ -1769,6 +1805,7 @@ export interface components {
        * Format: date-time
        */
       created_at: string;
+      month_shift: components["schemas"]["MonthShift"];
     };
     /** RuleOverlapOut */
     RuleOverlapOut: {
@@ -1797,6 +1834,7 @@ export interface components {
        * @default true
        */
       apply: boolean;
+      month_shift?: components["schemas"]["MonthShift"] | null;
     };
     /** RulePreviewIn */
     RulePreviewIn: {
@@ -1806,6 +1844,7 @@ export interface components {
       month?: string | null;
       /** Exclude Rule Id */
       exclude_rule_id?: string | null;
+      month_shift?: components["schemas"]["MonthShift"];
     };
     /** RulePreviewOut */
     RulePreviewOut: {
@@ -1823,6 +1862,8 @@ export interface components {
       already_sorted_samples: components["schemas"]["PreviewRowOut"][];
       /** Overlaps */
       overlaps: components["schemas"]["RuleOverlapOut"][];
+      /** Moves Month */
+      moves_month: number;
     };
     /** RuleRefOut */
     RuleRefOut: {
@@ -1968,6 +2009,12 @@ export interface components {
       shortlist: string[];
       transfer_peer: components["schemas"]["PeerOut"] | null;
       possible_transfer: components["schemas"]["PeerOut"] | null;
+      /** Counts In Month */
+      counts_in_month: string;
+      /** Counts In Source */
+      counts_in_source: ("manual" | "rule") | null;
+      /** Counted Elsewhere */
+      counted_elsewhere: boolean;
     };
     /** TransactionPageOut */
     TransactionPageOut: {
@@ -2027,6 +2074,10 @@ export interface components {
       suggested_rule_id: string | null;
       /** Transfer Peer Id */
       transfer_peer_id: string | null;
+      /** Counts In Month */
+      counts_in_month?: string | null;
+      /** Counts In Source */
+      counts_in_source?: ("manual" | "rule") | null;
     };
     /** UserOut */
     UserOut: {
@@ -3742,6 +3793,41 @@ export interface operations {
       cookie?: never;
     };
     requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TriageOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  set_month_api_v1_transactions__transaction_id__month_put: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        transaction_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["MonthIn"];
+      };
+    };
     responses: {
       /** @description Successful Response */
       200: {
