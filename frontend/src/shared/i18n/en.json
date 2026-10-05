@@ -811,7 +811,9 @@
     "month": {
       "previous": "Previous month",
       "next": "Next month",
-      "label": "Month"
+      "label": "Month",
+      "moved": "Counts in {{month}}",
+      "reset": "Back to its booked month"
     },
     "mobile": {
       "filters": "Filters ({{count}})",

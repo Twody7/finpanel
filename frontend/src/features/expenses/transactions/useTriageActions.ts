@@ -5,8 +5,10 @@ import {
 } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useLocale } from "@/features/household/useLocale";
 import { api, unwrap } from "@/shared/api/client";
 import { errorMessage } from "@/shared/api/errorMessage";
+import { displayLocale } from "@/shared/format";
 import { useToast } from "@/shared/ui/Toast";
 import {
   expensesKeys,
@@ -17,6 +19,7 @@ import {
   type Txn,
   type TxnPage,
 } from "../api";
+import { monthLabel } from "../month";
 import { pop, push, type UndoEntry } from "./undoStack";
 
 /** What a row looks like once the outcome lands, so the table can show it before the server answers. */
@@ -86,7 +89,13 @@ export function applySnapshot(
   s: Snapshot,
   rules: readonly Rule[] = [],
   before?: Txn,
+  listMonth?: string,
 ): Txn {
+  // The snapshot holds the month as a date (null: the booked month); a row counts in
+  // "YYYY-MM", and its booked month is its effective date's.
+  const countsIn = s.counts_in_month
+    ? s.counts_in_month.slice(0, 7)
+    : row.effective_date.slice(0, 7);
   const was = before?.id === row.id ? before : undefined;
   const ref = (id: string | null | undefined) => {
     if (!id) return null;
@@ -122,6 +131,9 @@ export function applySnapshot(
           ? was.transfer_peer
           : row.transfer_peer,
     possible_transfer: was ? was.possible_transfer : row.possible_transfer,
+    counts_in_month: countsIn,
+    counts_in_source: s.counts_in_source ?? null,
+    counted_elsewhere: listMonth !== undefined && countsIn !== listMonth,
   };
 }
 
@@ -134,10 +146,13 @@ export type RuleAction = (() => void) | { label: string; onClick: () => void };
 export function useTriageActions(
   queryKey: QueryKey,
   labelFor: (outcome: Outcome | null, count: number, rows: Txn[]) => string,
+  /** The month the list shows, "YYYY-MM": what tells an entry counted elsewhere. */
+  listMonth?: string,
 ) {
   const qc = useQueryClient();
   const toast = useToast();
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const words = displayLocale(i18n.language, useLocale());
   const [stack, setStack] = useState<UndoEntry[]>([]);
   // The toast's Undo button outlives the render that made it; it reads the latest stack here.
   const stackRef = useRef<UndoEntry[]>([]);
@@ -255,6 +270,55 @@ export function useTriageActions(
     onError: rollback,
   });
 
+  const monthMutation = useMutation({
+    mutationFn: async ({
+      row,
+      month,
+    }: {
+      row: Txn;
+      month: string | null;
+    }): Promise<TriageOut> =>
+      unwrap(
+        await api.PUT("/transactions/{transaction_id}/month", {
+          params: { path: { transaction_id: row.id } },
+          body: { month },
+        }),
+      ),
+    onMutate: async ({ row, month }) => {
+      const ctx = await begin();
+      const next = month ?? row.effective_date.slice(0, 7);
+      patch((r) =>
+        r.id === row.id
+          ? {
+              ...r,
+              counts_in_month: next,
+              counts_in_source: month ? "manual" : null,
+              counted_elsewhere: listMonth !== undefined && next !== listMonth,
+            }
+          : r,
+      );
+      return ctx;
+    },
+    onSuccess: (out, { row, month }) => {
+      remember(
+        month
+          ? t("expenses.month.moved", { month: monthLabel(month, words) })
+          : t("expenses.month.reset"),
+        out.previous,
+        [row],
+      );
+      // A reset may land on a rule's month the client cannot work out: re-read in the
+      // background without moving rows now.
+      if (!month)
+        void qc.invalidateQueries({
+          queryKey: ["expenses", "txns"],
+          refetchType: "none",
+        });
+      refreshTotals();
+    },
+    onError: rollback,
+  });
+
   const restoreMutation = useMutation({
     mutationFn: async (entry: UndoEntry) => {
       await api.POST("/transactions/triage/restore", {
@@ -268,7 +332,9 @@ export function useTriageActions(
       const rules = qc.getQueryData<Rule[]>(expensesKeys.rules) ?? [];
       patch((r) => {
         const snap = byId.get(r.id);
-        return snap ? applySnapshot(r, snap, rules, was.get(r.id)) : r;
+        return snap
+          ? applySnapshot(r, snap, rules, was.get(r.id), listMonth)
+          : r;
       });
       return ctx;
     },
@@ -306,6 +372,8 @@ export function useTriageActions(
     assign: (rows: Txn[], outcome: Outcome, onRemember?: RuleAction) =>
       assignMutation.mutateAsync({ rows, outcome, onRemember }),
     clear: (row: Txn) => clearMutation.mutateAsync(row),
+    setMonth: (row: Txn, month: string | null) =>
+      monthMutation.mutateAsync({ row, month }),
     undo,
     canUndo: stack.length > 0,
   };

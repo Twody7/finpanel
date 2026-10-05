@@ -104,3 +104,42 @@ test("a pick among a rule's options keeps the rule, and its options on top", () 
     [],
   ]);
 });
+
+test("puts an entry's month back from its snapshot", () => {
+  const row = txn({
+    id: "a",
+    effective_date: "2026-07-12",
+    counts_in_month: "2026-05",
+    counts_in_source: "manual",
+    counted_elsewhere: true,
+  });
+  const restored = applySnapshot(
+    row,
+    { ...snapshot, id: "a", counts_in_month: null, counts_in_source: null },
+    [],
+    undefined,
+    "2026-07",
+  );
+  expect(restored.counts_in_month).toBe("2026-07");
+  expect(restored.counts_in_source).toBeNull();
+  expect(restored.counted_elsewhere).toBe(false);
+});
+
+test("a snapshot's own month comes back, and counts as elsewhere in another list", () => {
+  const row = txn({ id: "a", effective_date: "2026-07-12" });
+  const restored = applySnapshot(
+    row,
+    {
+      ...snapshot,
+      id: "a",
+      counts_in_month: "2026-05-01",
+      counts_in_source: "rule",
+    },
+    [],
+    undefined,
+    "2026-07",
+  );
+  expect(restored.counts_in_month).toBe("2026-05");
+  expect(restored.counts_in_source).toBe("rule");
+  expect(restored.counted_elsewhere).toBe(true);
+});

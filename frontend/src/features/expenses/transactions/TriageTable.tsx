@@ -184,7 +184,7 @@ export function TriageTable({
       : outcome.kind === "transfer"
         ? t("expenses.picker.transfer")
         : t("expenses.picker.exclude");
-  const actions = useTriageActions(expensesKeys.txns(params), labelFor);
+  const actions = useTriageActions(expensesKeys.txns(params), labelFor, month);
   const rows = useMemo(() => list.data?.items ?? [], [list.data]);
   const focusRefs = useRef<(HTMLElement | null)[]>([]);
 
