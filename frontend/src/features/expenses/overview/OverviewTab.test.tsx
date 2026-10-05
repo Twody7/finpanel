@@ -210,6 +210,7 @@ test("versus your usual: this month's spending against the average of the months
     expect(within(usual).getByText("Food")).toBeInTheDocument(),
   );
   expect(usual).toHaveTextContent(/\+€?120[.,]00/);
-  expect(usual).toHaveTextContent("vs usual");
+  // The usual is printed beside the difference: the line has a value.
+  expect(usual).toHaveTextContent(/vs €?300[.,]00\s?€? usual/);
   expect(usual).toHaveTextContent("Line: average of the 3 months before");
 });

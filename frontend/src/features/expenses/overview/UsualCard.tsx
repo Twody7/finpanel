@@ -1,11 +1,13 @@
 import { useId, useState } from "react";
-import { useTranslation } from "react-i18next";
+import { Trans, useTranslation } from "react-i18next";
 import type { Category } from "@/features/categories/useCategories";
 import { useLocale } from "@/features/household/useLocale";
 import { formatMoney } from "@/shared/format";
 import { sign } from "@/shared/decimal";
 import { CARD, CARD_PADDING, SectionHeader } from "@/shared/ui/Card";
+import { useHideAmounts } from "@/shared/privacy";
 import { Sensitive } from "@/shared/ui/Sensitive";
+import { Tooltip } from "@/shared/ui/Tooltip";
 import { useYear, type Summary } from "../api";
 import { yearOf } from "../month";
 import { USUAL_MIN_MONTHS, usualComparison, type Colour } from "./chartData";
@@ -41,6 +43,7 @@ export function UsualCard({ month, summary, categories, colour }: Props) {
       ...(signed ? { signDisplay: "exceptZero" as const } : {}),
     });
   const enough = usual.months >= USUAL_MIN_MONTHS;
+  const [hidden] = useHideAmounts();
   // The biggest changes first; the small ones wait behind "Show all".
   const [all, setAll] = useState(false);
   const shown = all ? usual.rows : usual.rows.slice(0, SHOWN);
@@ -99,21 +102,36 @@ export function UsualCard({ month, summary, categories, colour }: Props) {
                 </dt>
                 <dd className="flex items-center gap-3">
                   {/* The bar is this month, the tick the usual, on one scale. */}
-                  <div className="relative h-5 flex-1" aria-hidden="true">
-                    <div
-                      className="absolute left-0 top-1 h-3 rounded-r-sm"
-                      style={{
-                        width: `${r.ratio * 100}%`,
-                        backgroundColor:
-                          colour?.(r.categoryId).css ??
-                          "rgb(var(--chart-other))",
-                      }}
-                    />
-                    <div
-                      className="absolute top-0 h-5 w-0.5 bg-text"
-                      style={{ left: `calc(${r.averageRatio * 100}% - 1px)` }}
-                    />
-                  </div>
+                  {/* Both figures on hover, unless amounts are hidden; assistive tech
+                      hears them in the text beside the bar. */}
+                  <Tooltip
+                    side="top"
+                    hoverOnly
+                    label={
+                      hidden
+                        ? t("expenses.overview.usualTipHidden")
+                        : t("expenses.overview.usualTip", {
+                            amount: money(r.amount),
+                            average: money(r.average),
+                          })
+                    }
+                  >
+                    <div className="relative h-5 flex-1" aria-hidden="true">
+                      <div
+                        className="absolute left-0 top-1 h-3 rounded-r-sm"
+                        style={{
+                          width: `${r.ratio * 100}%`,
+                          backgroundColor:
+                            colour?.(r.categoryId).css ??
+                            "rgb(var(--chart-other))",
+                        }}
+                      />
+                      <div
+                        className="absolute top-0 h-5 w-0.5 bg-text"
+                        style={{ left: `calc(${r.averageRatio * 100}% - 1px)` }}
+                      />
+                    </div>
+                  </Tooltip>
                   <span className="min-w-36 whitespace-nowrap text-right tabular-nums">
                     <span className="sr-only">
                       {t("expenses.overview.usualSr", {
@@ -123,7 +141,11 @@ export function UsualCard({ month, summary, categories, colour }: Props) {
                     </span>
                     {change === 0 ? (
                       <span className="text-text-muted">
-                        {t("expenses.overview.asUsual")}
+                        <Trans
+                          i18nKey="expenses.overview.asUsual"
+                          values={{ average: money(r.average) }}
+                          components={{ amount: <Sensitive /> }}
+                        />
                       </span>
                     ) : (
                       <>
@@ -132,8 +154,13 @@ export function UsualCard({ month, summary, categories, colour }: Props) {
                             {money(r.difference, true)}
                           </span>
                         </Sensitive>{" "}
+                        {/* The usual itself, printed: the tick has a value. */}
                         <span className="text-text-muted">
-                          {t("expenses.overview.vsUsual")}
+                          <Trans
+                            i18nKey="expenses.overview.vsUsual"
+                            values={{ average: money(r.average) }}
+                            components={{ amount: <Sensitive /> }}
+                          />
                         </span>
                       </>
                     )}

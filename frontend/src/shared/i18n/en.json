@@ -854,8 +854,10 @@
       "usualTick_other": "Line: average of the {{count}} months before",
       "usualTooSoon": "Needs {{count}} months of history to compare.",
       "usualSr": "{{amount}} this month, usually {{average}}: ",
-      "vsUsual": "vs usual",
-      "asUsual": "As usual",
+      "vsUsual": "vs <amount>{{average}}</amount> usual",
+      "asUsual": "As usual (<amount>{{average}}</amount>)",
+      "usualTip": "This month {{amount}} · Usual {{average}}",
+      "usualTipHidden": "Bar: this month · Line: usual",
       "usualAll": "Show all {{count}} categories",
       "usualFewer": "Show the biggest changes only",
       "share": "{{share}} of spending"
