@@ -1,5 +1,7 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { CheckCircle2, CircleDashed, Pencil } from "lucide-react";
+import { Alert } from "@/shared/ui/Alert";
 import { Badge } from "@/shared/ui/Badge";
 import { Button } from "@/shared/ui/Button";
 import { WizardActions } from "../WizardActions";
@@ -40,34 +42,66 @@ export function ReviewStep({
   }
 
   return (
-    <div className="flex flex-col gap-4">
-      <h2 className="text-lg font-semibold">{t("setup.review.title")}</h2>
-      <table className="w-full text-sm">
+    <div className="flex flex-col gap-5">
+      <h2 className="text-lg font-semibold tracking-tight text-text">
+        {t("setup.review.title")}
+      </h2>
+      <table className="w-full border-b border-border text-sm">
         <caption className="sr-only">{t("setup.review.caption")}</caption>
         <tbody>
-          {steps.map((s) => (
-            <tr key={s} className="border-t border-text-muted/10">
-              <td className="py-2">{t(`setup.steps.${s}`)}</td>
-              <td className="py-2">
-                <Badge tone={outcome[s] === "done" ? "positive" : "neutral"}>
-                  {outcome[s] === "done" ? t("setup.done") : t("setup.skipped")}
-                </Badge>
-              </td>
-              <td className="py-2 text-right">
-                {!locked.includes(s) && (
-                  <Button variant="ghost" onClick={() => onEdit(s)}>
-                    {t("setup.edit")}
-                  </Button>
-                )}
-              </td>
-            </tr>
-          ))}
+          {steps.map((s) => {
+            const done = outcome[s] === "done";
+            return (
+              <tr key={s} className="border-t border-border">
+                <td className="py-2.5 pr-3 font-medium text-text">
+                  {t(`setup.steps.${s}`)}
+                </td>
+                <td className="py-2.5 pr-3">
+                  {/* The word carries the outcome; tint and icon only reinforce it. */}
+                  <Badge
+                    tone={done ? "success" : "neutral"}
+                    icon={
+                      done ? (
+                        <CheckCircle2
+                          aria-hidden="true"
+                          className="h-3.5 w-3.5 text-success"
+                        />
+                      ) : (
+                        <CircleDashed
+                          aria-hidden="true"
+                          className="h-3.5 w-3.5 text-text-muted"
+                        />
+                      )
+                    }
+                  >
+                    {done ? t("setup.done") : t("setup.skipped")}
+                  </Badge>
+                </td>
+                <td className="py-1.5 text-right">
+                  {!locked.includes(s) && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      icon={
+                        <Pencil aria-hidden="true" className="h-3.5 w-3.5" />
+                      }
+                      onClick={() => onEdit(s)}
+                    >
+                      {t("setup.edit")}
+                      {/* "Edit" five times over says nothing to a screen reader on its own. */}
+                      <span className="sr-only"> {t(`setup.steps.${s}`)}</span>
+                    </Button>
+                  )}
+                </td>
+              </tr>
+            );
+          })}
         </tbody>
       </table>
       {error && (
-        <p role="alert" className="text-sm text-negative">
+        <Alert tone="danger" role="alert">
           {error}
-        </p>
+        </Alert>
       )}
       <WizardActions
         onBack={onBack}

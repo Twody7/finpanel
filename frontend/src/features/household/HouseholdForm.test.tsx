@@ -32,8 +32,11 @@ async function renderForm(columns?: 1 | 2) {
       <HouseholdForm submitLabel="Save" columns={columns} />
     </TestProviders>,
   );
-  const currency = await screen.findByLabelText(/base currency/i);
-  const row = currency.closest("div")?.parentElement;
+  // Select wraps its control (for the chevron) and takes the caller's width there, so the
+  // sizing classes live on the wrapper, and the row is two levels further up.
+  const control = await screen.findByLabelText(/base currency/i);
+  const currency = control.parentElement!;
+  const row = currency.parentElement?.parentElement;
   return { currency, row };
 }
 
@@ -49,9 +52,9 @@ test("columns=2 pairs the fields in a sub-grid and lets the track bound them", a
   const { currency, row } = await renderForm(2);
   await waitFor(() => expect(row?.className).toContain("sm:grid-cols-2"));
   expect(row?.className).not.toContain("flex-wrap");
-  // The cap only binds at `xl`, where the sub-grid track (~280px) is narrower than it - below
-  // `xl`, GeneralTab's own grid is one column and the card is full width, so an uncapped
-  // field renders 320-600px wide. The cap must stay in both branches; it is inert at `xl`
+  // The cap only binds at `2xl`, where the sub-grid track (~280px) is narrower than it - below
+  // `2xl`, GeneralTab's own grid is one column and the card is full width, so an uncapped
+  // field renders 320-600px wide. The cap must stay in both branches; it is inert at `2xl`
   // (280 < 320) and load-bearing everywhere below it.
   expect(currency.className).toContain("max-w-xs");
 });
@@ -61,7 +64,7 @@ test("columns=2 pairs the fields in a sub-grid and lets the track bound them", a
 // pl-3 pr-9), so the label clipped. A select takes max-w-xs, same as Base currency/Region.
 test("the number format select is not clipped to the integer measure", async () => {
   const { row } = await renderForm(2);
-  const numberFormat = screen.getByLabelText(/^number format$/i);
+  const numberFormat = screen.getByLabelText(/^number format$/i).parentElement!;
   expect(row?.contains(numberFormat)).toBe(true);
   expect(numberFormat.className).toContain("max-w-xs");
   expect(numberFormat.className).not.toContain("w-32");

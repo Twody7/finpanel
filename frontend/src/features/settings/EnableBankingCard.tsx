@@ -1,11 +1,21 @@
 import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { AppLink } from "@/app/AppLink";
+import { ArrowRight, CheckCircle2 } from "lucide-react";
 import { Badge } from "@/shared/ui/Badge";
 import type { SettingView } from "./useSettings";
 import { useEnableBankingCertificate } from "./useSettings";
 import { CertificateSection } from "./CertificateSection";
 import { CallbackUrl } from "./CallbackUrl";
 import { PrivateKeyAdvanced } from "./PrivateKeyAdvanced";
+import {
+  DISCLOSURE,
+  DISCLOSURE_BODY,
+  DISCLOSURE_SUMMARY,
+  DisclosureChevron,
+  ExternalGuideLink,
+  Step,
+} from "./SettingGuide";
 
 const GUIDE_KEY = "settings.guide.enable_banking";
 
@@ -46,34 +56,41 @@ export function EnableBankingCard({
   const steps = t(`${GUIDE_KEY}.steps`, { returnObjects: true }) as string[];
 
   return (
-    <div className="grid gap-x-6 gap-y-3 text-sm xl:grid-cols-2">
+    <div className="grid gap-x-8 gap-y-5 text-sm xl:grid-cols-2">
       <div className="flex flex-col gap-3">
         <p className="max-w-prose text-text-muted">{t(`${GUIDE_KEY}.intro`)}</p>
-        <a
-          href={t(`${GUIDE_KEY}.link.href`)}
-          target="_blank"
-          rel="noreferrer noopener"
-          className="text-accent underline"
-        >
+        <ExternalGuideLink href={t(`${GUIDE_KEY}.link.href`)}>
           {t(`${GUIDE_KEY}.link.text`)}
-        </a>
+        </ExternalGuideLink>
       </div>
-      <div className="flex flex-col gap-2">
+      <div className="flex flex-col gap-3">
         {appIdField}
         {appId.is_set && appId.value != null && (
           <>
             {/* w-fit, not items-start on the column: the column also stretches the App ID
                 field above to max-w-xl, and items-start would collapse that too. */}
-            <div className="w-fit">
-              <Badge tone="positive">
+            <div className="w-fit max-w-full">
+              <Badge
+                tone="success"
+                icon={
+                  <CheckCircle2
+                    aria-hidden="true"
+                    className="h-3.5 w-3.5 text-success"
+                  />
+                }
+              >
                 {t("settings.eb.connected", { id: String(appId.value) })}
               </Badge>
             </div>
             {/* Without this, the operator finishes setup here with no signal that the next
                 step - connecting an actual bank - lives in a different tab. */}
-            <a href="/admin/accounts" className="text-accent underline w-fit">
+            <AppLink
+              to="/admin/accounts"
+              className="link inline-flex w-fit items-center gap-1"
+            >
               {t("settings.eb.nextStep")}
-            </a>
+              <ArrowRight aria-hidden="true" className="h-3.5 w-3.5" />
+            </AppLink>
           </>
         )}
         {actions}
@@ -81,44 +98,45 @@ export function EnableBankingCard({
       <details
         open={guideOpen}
         onToggle={(e) => setGuideOpen(e.currentTarget.open)}
-        className="rounded border border-text-muted/20 bg-surface p-3 xl:col-span-2"
+        className={`${DISCLOSURE} xl:col-span-2`}
       >
-        <summary className="cursor-pointer font-medium">
+        <summary className={DISCLOSURE_SUMMARY}>
+          <DisclosureChevron />
           {t("settings.guide.title")}
         </summary>
         {guideOpen && (
-          <>
-            <ol className="mt-2 flex max-w-prose flex-col gap-3 list-decimal pl-5">
+          <div className={`${DISCLOSURE_BODY} flex flex-col gap-4`}>
+            <ol role="list" className="flex max-w-3xl flex-col gap-4">
               {steps.map((step, i) => (
-                <li key={i}>
+                <Step key={i} n={i + 1}>
                   {/* Step 1 depends on state: a fresh install generates, an existing one copies. */}
-                  {i === 0 && certificate.data
-                    ? t("settings.eb.step1Existing")
-                    : step}
+                  <p className="max-w-prose">
+                    {i === 0 && certificate.data
+                      ? t("settings.eb.step1Existing")
+                      : step}
+                  </p>
                   {i === 0 && (
-                    <div className="mt-2">
+                    <div className="mt-3">
                       <CertificateSection />
                     </div>
                   )}
                   {i === 3 && (
-                    <div className="mt-2">
+                    <div className="mt-3">
                       <CallbackUrl />
                     </div>
                   )}
-                </li>
+                </Step>
               ))}
             </ol>
             {certificate.data && (
-              <p className="mt-3 text-xs text-text-muted">
+              <p className="text-xs text-text-muted">
                 {t("settings.eb.keyStatus", {
                   fingerprint: certificate.data.fingerprint,
                 })}
               </p>
             )}
-            <div className="mt-3">
-              <PrivateKeyAdvanced>{privateKeyField}</PrivateKeyAdvanced>
-            </div>
-          </>
+            <PrivateKeyAdvanced>{privateKeyField}</PrivateKeyAdvanced>
+          </div>
         )}
       </details>
     </div>

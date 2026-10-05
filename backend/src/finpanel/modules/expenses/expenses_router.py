@@ -1,11 +1,10 @@
 from __future__ import annotations
 
 import json
-import uuid
 from datetime import date
 from typing import Literal
 
-from fastapi import APIRouter, Depends, File, Form, Query, Response, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, Query, UploadFile, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finpanel.core.db import get_session
@@ -88,25 +87,3 @@ async def import_commit(
     out = await imports.commit(db, user.household_id, user.id, body, today=date.today())
     await db.commit()
     return out
-
-
-@router.get("/imports", response_model=list[ImportOut])
-async def import_list(
-    user: User = Depends(current_user), db: AsyncSession = Depends(get_session)
-) -> list[ImportOut]:
-    return await imports.list_imports(db, user.household_id)
-
-
-@router.delete(
-    "/imports/{import_id}",
-    status_code=status.HTTP_204_NO_CONTENT,
-    dependencies=[Depends(require_csrf)],
-)
-async def import_undo(
-    import_id: uuid.UUID,
-    user: User = Depends(current_user),
-    db: AsyncSession = Depends(get_session),
-) -> Response:
-    await imports.undo(db, user.household_id, user.id, import_id)
-    await db.commit()
-    return Response(status_code=status.HTTP_204_NO_CONTENT)

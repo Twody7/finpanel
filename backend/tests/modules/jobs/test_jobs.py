@@ -55,3 +55,23 @@ async def test_get_run_by_unknown_id_is_404(logged_in: httpx.AsyncClient) -> Non
 async def test_get_run_requires_a_session(client: httpx.AsyncClient) -> None:
     r = await client.get(f"/api/v1/jobs/runs/{uuid.uuid4()}")
     assert r.status_code == 401
+
+
+async def test_a_queued_run_is_the_jobs_active_run_not_its_last(
+    logged_in: httpx.AsyncClient,
+) -> None:
+    def job(jobs: list[dict[str, object]]) -> dict[str, object]:
+        return next(j for j in jobs if j["name"] == "maintenance.prune_sessions")
+
+    before = job((await logged_in.get("/api/v1/jobs")).json())
+    assert before["active_run"] is None
+    csrf = (await logged_in.get("/api/v1/auth/session")).json()["csrf_token"]
+    queued = await logged_in.post(
+        "/api/v1/jobs/maintenance.prune_sessions/run", headers={"X-CSRF-Token": csrf}
+    )
+    after = job((await logged_in.get("/api/v1/jobs")).json())
+    active = after["active_run"]
+    assert isinstance(active, dict)
+    assert active["id"] == queued.json()["id"] and active["status"] == "queued"
+    # "Last run" stays the last one that finished.
+    assert after["last_run"] == before["last_run"]

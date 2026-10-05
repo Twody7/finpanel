@@ -51,7 +51,7 @@ async function createManualAccount(
 ) {
   const dialog = await openManualAccountDialog(page);
   await dialog.getByLabel(/^name$/i).fill(opts.name);
-  await dialog.getByLabel(/^kind$/i).selectOption({ label: opts.kindLabel });
+  await dialog.getByLabel(/^type$/i).selectOption({ label: opts.kindLabel });
   // Currency is a dropdown (defaulting to the household's base currency), not free text; a
   // real bank's own account currencies aren't a household's to type in.
   await dialog.getByLabel(/^currency$/i).selectOption({ value: opts.currency });
@@ -85,9 +85,12 @@ test("the unconfigured prerequisite state: no dead 'Connect a bank' button", asy
   await expect(toIntegrations).toBeVisible();
   await toIntegrations.click();
   await expect(page).toHaveURL(/\/admin\/integrations$/);
+  // Admin's sections are links in a nav (each is its own URL), not ARIA tabs.
   await expect(
-    page.getByRole("tab", { name: /integrations/i }),
-  ).toHaveAttribute("aria-selected", "true");
+    page
+      .getByRole("navigation", { name: /admin sections/i })
+      .getByRole("link", { name: /^integrations$/i }),
+  ).toHaveAttribute("aria-current", "page");
 });
 
 test("creates a manual account: name, kind, currency, opening balance", async ({
@@ -97,7 +100,7 @@ test("creates a manual account: name, kind, currency, opening balance", async ({
 
   await createManualAccount(page, {
     name: EUR_ACCOUNT_NAME,
-    kindLabel: "Broker cash",
+    kindLabel: "Cash at a broker",
     currency: "EUR",
     amount: OPENING_BALANCE,
   });
@@ -105,7 +108,7 @@ test("creates a manual account: name, kind, currency, opening balance", async ({
   const row = page.getByRole("row", { name: new RegExp(EUR_ACCOUNT_NAME) });
   await expect(row).toBeVisible();
   // The humanized label, never the raw "broker_cash" slug.
-  await expect(row).toContainText("Broker cash");
+  await expect(row).toContainText("Cash at a broker");
   await expect(row).not.toContainText("broker_cash");
   await expect(row).toContainText(OPENING_BALANCE);
 });
@@ -197,7 +200,7 @@ test("Home, single currency: balance shown, no no-conversion note", async ({
   await page.goto("/");
 
   await expect(
-    page.getByRole("heading", { name: /^balances$/i }),
+    page.getByRole("heading", { name: /^accounts$/i }),
   ).toBeVisible();
   await expect(page.getByTestId("account-rows")).toContainText(
     RENAMED_ACCOUNT_NAME,
@@ -217,14 +220,14 @@ test("adds a second manual account in a different currency", async ({
 
   await createManualAccount(page, {
     name: USD_ACCOUNT_NAME,
-    kindLabel: "Cash",
+    kindLabel: "Physical cash",
     currency: "USD",
     amount: USD_BALANCE,
   });
 
   const row = page.getByRole("row", { name: new RegExp(USD_ACCOUNT_NAME) });
   await expect(row).toBeVisible();
-  await expect(row).toContainText("Cash");
+  await expect(row).toContainText("Physical cash");
   await expect(row).toContainText(USD_BALANCE);
 });
 

@@ -15,9 +15,9 @@ test("hideLabel keeps the accessible name without visible text", () => {
   expect(screen.getByRole("switch", { name: "Utility" })).toBeInTheDocument();
 });
 
-test("the off state does not use the card colour it sits on", () => {
+test("the off track uses the 3:1 control outline colour, not a card colour", () => {
   render(<Switch label="Transfers" checked={false} onChange={() => {}} />);
   const track = screen.getByRole("switch");
-  expect(track).not.toHaveClass("bg-surface-muted");
-  expect(track).toHaveClass("bg-text-muted/30", "ring-1");
+  expect(track).not.toHaveClass("bg-surface", "bg-surface-subtle");
+  expect(track).toHaveClass("bg-input");
 });

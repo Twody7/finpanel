@@ -19,7 +19,7 @@ const BUSY_POLL_MS = 5000;
 /**
  * `boostUntil` is a timestamp: until it passes, poll every 5s instead of every minute.
  * Coming back from a bank, the accounts exist but their first sync has not run, so the
- * balances fill in over the following minutes. Same shape as `useJobs`'s `fastUntil`.
+ * balances fill in over the following minutes.
  */
 export const useAccounts = (boostUntil = 0) =>
   useQuery({

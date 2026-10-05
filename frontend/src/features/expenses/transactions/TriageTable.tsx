@@ -8,20 +8,23 @@ import {
 import { Link } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
+import { ArrowDown, ArrowUp, CheckCircle2, Search } from "lucide-react";
 import { errorMessage } from "@/shared/api/errorMessage";
 import { useToast } from "@/shared/ui/Toast";
 import { useCategories } from "@/features/categories/useCategories";
 import { useLocale } from "@/features/household/useLocale";
 import { displayLocale, formatMoney } from "@/shared/format";
-import { Button } from "@/shared/ui/Button";
+import { Button, buttonClass } from "@/shared/ui/Button";
+import { CARD } from "@/shared/ui/Card";
 import { Input } from "@/shared/ui/Input";
 import { Delayed } from "@/shared/ui/Delayed";
+import { EmptyState } from "@/shared/ui/EmptyState";
 import { Select } from "@/shared/ui/Select";
+import { TH } from "@/shared/ui/Table";
 import { TableSkeleton } from "@/shared/ui/TableSkeleton";
 import { useMediaQuery } from "@/shared/useMediaQuery";
 import { BulkBar } from "./BulkBar";
 import { RememberDialog, type RememberMode } from "../RememberDialog";
-import { ShortcutsDialog } from "./ShortcutsDialog";
 import {
   expensesKeys,
   useCounts,
@@ -37,22 +40,24 @@ import type { ExpensesView } from "../search";
 import { initialGrid, reduce, type Command, type GridState } from "./gridKeys";
 import {
   filterOptions,
+  landingOption,
   optionsForRow,
   outcomeOf,
-  shortcutOption,
   type PickerOption,
 } from "./pickerOptions";
 import { MobileList } from "./MobileList";
 import { RuleFilterChip } from "./RuleFilterChip";
 import { TriageRow } from "./TriageRow";
-import { useTriageActions } from "./useTriageActions";
+import { amountTone } from "./OutcomeTag";
+import { useTriageActions, type RuleAction } from "./useTriageActions";
 
 type Props = {
   month: string;
   view: ExpensesView;
   ruleId?: string;
+  oldestFirst: boolean;
+  onOrderChange: (oldestFirst: boolean) => void;
   onViewChange: (view: ExpensesView) => void;
-  onMonthStep: (delta: -1 | 1) => void;
   accounts: { id: string; display_name: string }[];
 };
 
@@ -67,12 +72,17 @@ function rowOutcome(row: Txn): Outcome | null {
 
 const VIEWS: ExpensesView[] = ["triage", "rule", "all"];
 
+// TH without its padding, for the columns whose padding lines the header up with a control
+// (the checkbox, the picker, the menu button) rather than with plain text.
+const HEAD = "h-10 text-xs font-medium text-text-muted whitespace-nowrap";
+
 export function TriageTable({
   month,
   view,
   ruleId,
+  oldestFirst,
+  onOrderChange,
   onViewChange,
-  onMonthStep,
   accounts,
 }: Props) {
   const { t, i18n } = useTranslation();
@@ -81,7 +91,9 @@ export function TriageTable({
   const locale = useLocale();
   const words = displayLocale(i18n.language, locale);
   const summaryQuery = useSummary(month);
-  const wide = useMediaQuery("(min-width: 768px)");
+  // The table's fixed columns need ~550px; beside the 248px sidebar that only fits from
+  // 1024px. Narrower screens, tablets included, get the touch list.
+  const wide = useMediaQuery("(min-width: 1024px)");
   const [selectMode, setSelectMode] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const categoryData = useCategories(true).data;
@@ -93,7 +105,9 @@ export function TriageTable({
   const [cursor, setCursor] = useState<string>();
   const [grid, setGrid] = useState<GridState>(initialGrid);
   const [announcement, setAnnouncement] = useState("");
-  const [helpOpen, setHelpOpen] = useState(false);
+  // Focus anywhere in the grid: the keys act on it, so the active row's bar and the footer's
+  // key line show.
+  const [focused, setFocused] = useState(false);
   const [menuRow, setMenuRow] = useState<string>();
   const [remember, setRemember] = useState<{
     mode: RememberMode;
@@ -112,7 +126,7 @@ export function TriageTable({
   useEffect(() => {
     setCursor(undefined);
     setGrid(initialGrid);
-  }, [month, view, categoryId, accountId, ruleId, q]);
+  }, [month, view, categoryId, accountId, ruleId, q, oldestFirst]);
 
   // A page is a new list: land on its first row with nothing selected.
   const goPage = (next: string | undefined) => {
@@ -136,15 +150,33 @@ export function TriageTable({
     ruleId,
     q,
     cursor,
+    order: oldestFirst ? "asc" : undefined,
   };
   const list = useTransactions(params);
   const countsQuery = useCounts(month);
-  const labelFor = (outcome: Outcome | null, count: number) => {
+  const labelFor = (outcome: Outcome | null, count: number, done: Txn[]) => {
     if (outcome === null) return t("expenses.undo.cleared");
     const name = outcomeName(outcome);
-    return count === 1
-      ? t("expenses.undo.assignedOne", { outcome: name })
-      : t("expenses.undo.assigned", { outcome: name, count });
+    if (count !== 1)
+      return t("expenses.undo.assigned", { outcome: name, count });
+    // Against the category's kind: say what the entry now counts as.
+    const only = done[0];
+    const against =
+      only && outcome.kind === "category"
+        ? amountTone(
+            {
+              ...only,
+              classification: "categorised",
+              category_id: outcome.category_id,
+            },
+            categories,
+          ).against
+        : null;
+    return against === "refund"
+      ? t("expenses.undo.assignedRefund", { outcome: name })
+      : against === "reversal"
+        ? t("expenses.undo.assignedReversal", { outcome: name })
+        : t("expenses.undo.assignedOne", { outcome: name });
   };
   const outcomeName = (outcome: Outcome) =>
     outcome.kind === "category"
@@ -165,8 +197,12 @@ export function TriageTable({
     () => filterOptions(options, grid.query),
     [options, grid.query],
   );
+  // A list that opens, or refilters, lands past the outcome the row already has.
+  const landing = (rowOptions: PickerOption[], query: string) =>
+    landingOption(filterOptions(rowOptions, query));
 
-  // Follow the active row with focus, unless the person is typing in a filter field.
+  // Follow the active row with focus, unless the person is typing in a filter field or is
+  // on one of the header's controls (the Date order, select all), which keep it.
   useEffect(() => {
     const here = document.activeElement;
     const el = focusRefs.current[grid.row];
@@ -174,7 +210,7 @@ export function TriageTable({
       el &&
       (here === document.body ||
         here === null ||
-        tableRef.current?.contains(here))
+        (tableRef.current?.contains(here) && !here.closest("thead")))
     )
       el.focus();
   }, [grid.row, rows]);
@@ -221,6 +257,39 @@ export function TriageTable({
     }
   }
 
+  /**
+   * What the assignment toast (and ⇧↵) offers for one row: Create rule for a row chosen by
+   * hand; Edit rule for one a rule had set, starting from the new outcome; nothing for one
+   * the transfer matcher paired.
+   */
+  function ruleActionFor(
+    row: Txn,
+    outcome: Outcome,
+  ): { run: () => void; action: RuleAction } | undefined {
+    if (row.triage_source === "transfer_match") return undefined;
+    // A pick among a rule's suggestions is that rule's: there is nothing to learn.
+    if (
+      outcome.kind === "category" &&
+      row.suggested_rule &&
+      row.shortlist.includes(outcome.category_id)
+    )
+      return undefined;
+    // Set by a rule, or one suggests here: a different choice changes that rule, never a
+    // second rule on the same words.
+    const owner = row.triage_source === "rule" ? row.rule : row.suggested_rule;
+    if (owner) {
+      const rule = rules?.find((r) => r.id === owner.id);
+      if (!rule) return undefined;
+      const run = () => openRemember({ kind: "edit", rule, outcome });
+      return {
+        run,
+        action: { label: t("expenses.remember.editRule"), onClick: run },
+      };
+    }
+    const run = () => openRemember({ kind: "create", row, outcome });
+    return { run, action: run };
+  }
+
   /** `target` is a row the phone list chose; on the table the active row is the target. */
   async function pick(
     option: PickerOption,
@@ -230,6 +299,13 @@ export function TriageTable({
     if (!target) return;
     const picked = target === active ? selectedBooked() : [];
     const targets = picked.length ? picked : [target];
+    const outcome = outcomeOf(option);
+    // The outcome it already has: nothing to send, nothing to undo. ⇧↵ still opens the rule.
+    if (option.current && targets.length === 1) {
+      setGrid((g) => ({ ...g, open: false, query: "", option: 0 }));
+      if (andRemember) ruleActionFor(target, outcome)?.run();
+      return;
+    }
     const from = grid.row;
     setGrid((g) => ({
       ...g,
@@ -240,16 +316,13 @@ export function TriageTable({
       anchor: null,
       row: target === active ? nextUnsorted(from) : g.row,
     }));
-    const outcome = outcomeOf(option);
     const only = targets.length === 1 ? targets[0] : undefined;
-    const learn = only
-      ? () => openRemember({ kind: "create", row: only, outcome })
-      : undefined;
+    const learn = only ? ruleActionFor(only, outcome) : undefined;
     try {
-      await actions.assign(targets, outcome, learn);
+      await actions.assign(targets, outcome, learn?.action);
       announce(outcome, targets.length);
-      // ⇧↵ is assign-then-remember, for a single entry.
-      if (andRemember) learn?.();
+      // ⇧↵ is assign-then-rule, for a single entry.
+      if (andRemember) learn?.run();
     } catch (e) {
       fail(e);
     }
@@ -272,33 +345,21 @@ export function TriageTable({
         if (option) void pick(option, command.remember);
         return;
       }
-      case "shortcut": {
-        const option = shortcutOption(options, command.n);
-        if (option) void pick(option);
-        return;
-      }
       case "clear":
         if (active) void actions.clear(active).catch(fail);
         return;
       case "undo":
         actions.undo();
         return;
-      case "month":
-        onMonthStep(command.delta);
-        return;
       case "page":
         if (list.data?.next_cursor) goPage(list.data.next_cursor);
-        return;
-      case "help":
-        setHelpOpen(true);
-        return;
-      case "menu":
-        setMenuRow(active?.id);
         return;
     }
   }
 
   function onKeyDown(e: KeyboardEvent<HTMLTableElement>) {
+    // The header's controls answer their own keys; the grid's are for the rows.
+    if ((e.target as HTMLElement).closest("thead")) return;
     const result = reduce(
       grid,
       {
@@ -316,41 +377,62 @@ export function TriageTable({
     );
     if (!result.handled) return;
     e.preventDefault();
-    setGrid(result.state);
+    const next = result.state;
+    const relisted =
+      next.open &&
+      next.option === 0 &&
+      (!grid.open || next.query !== grid.query);
+    setGrid(
+      relisted ? { ...next, option: landing(options, next.query) } : next,
+    );
+    // Esc can drop a long selection in one press: say so, the rows' ticks alone are silent.
+    if (grid.selected.size > 0 && next.selected.size === 0)
+      setAnnouncement(t("expenses.announce.selectionCleared"));
     if (result.command) run(result.command);
   }
 
-  // While the sorted card stands in for the table it takes the keys that still mean
-  // something there: undo, stepping months and the shortcut list.
+  // While the sorted card stands in for the table it still takes ⌘Z: the last pick can
+  // always be undone.
   function onSortedKeyDown(e: KeyboardEvent<HTMLDivElement>) {
     if (e.nativeEvent.isComposing) return;
     const mod = e.metaKey || e.ctrlKey;
     if (mod && e.key.toLowerCase() === "z" && !e.shiftKey) {
       e.preventDefault();
       actions.undo();
-    } else if (!mod && !e.altKey && e.key === "[") {
-      e.preventDefault();
-      onMonthStep(-1);
-    } else if (!mod && !e.altKey && e.key === "]") {
-      e.preventDefault();
-      onMonthStep(1);
-    } else if (!mod && !e.altKey && e.key === "?") {
-      e.preventDefault();
-      setHelpOpen(true);
     }
   }
+
+  // The open picker's key strip: ⇧↵ creates a rule, edits the one that set the row, or is
+  // left out - for a pair the transfer matcher made, and for a pick that lands on several
+  // selected entries (a rule is learned from one).
+  const keysHint = (row: Txn) => {
+    const highlighted = filtered[grid.option];
+    const suggestion =
+      !!row.suggested_rule &&
+      highlighted?.kind === "category" &&
+      highlighted.group === "shortlist";
+    return t(
+      row.triage_source === "transfer_match" ||
+        selectedBooked().length > 1 ||
+        suggestion
+        ? "expenses.picker.keys.plain"
+        : row.triage_source === "rule" || row.suggested_rule
+          ? "expenses.picker.keys.edit"
+          : "expenses.picker.keys.create",
+    );
+  };
 
   const data = list.data;
   const viewCount = (v: ExpensesView) => countsQuery.data?.[v] ?? 0;
 
+  const clearSelection = () =>
+    setGrid((g) => ({ ...g, selected: new Set(), anchor: null }));
   const bulkBar = (
     <BulkBar
       count={grid.selected.size}
       categories={categories}
       onAssign={(o) => void assignSelected(o)}
-      onClear={() =>
-        setGrid((g) => ({ ...g, selected: new Set(), anchor: null }))
-      }
+      onClear={clearSelection}
     />
   );
   // On the wide toolbar the fields sit on one line, so their labels are for assistive tech
@@ -398,20 +480,15 @@ export function TriageTable({
         placeholder={t("expenses.table.filters.searchPlaceholder")}
         value={search}
         onChange={(e) => setSearch(e.target.value)}
-        className="w-full pl-8"
+        className="w-full pl-9"
       />
-      <svg
+      {/* Pinned to the control's own 40px at the bottom, below the label when one shows. */}
+      <span
         aria-hidden="true"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinecap="round"
-        className="pointer-events-none absolute bottom-0 left-2.5 h-[2.375rem] w-4 text-text-muted"
+        className="pointer-events-none absolute bottom-0 left-3 flex h-10 items-center text-text-muted"
       >
-        <circle cx="11" cy="11" r="7" />
-        <line x1="16.5" y1="16.5" x2="21" y2="21" />
-      </svg>
+        <Search className="h-4 w-4" />
+      </span>
     </div>
   );
   const counted = countsQuery.data;
@@ -455,10 +532,12 @@ export function TriageTable({
       ref={sortedRef}
       tabIndex={-1}
       onKeyDown={onSortedKeyDown}
-      className="mt-3 flex flex-col items-center gap-3 rounded-lg bg-surface p-8 text-center outline-none"
+      className="outline-none"
     >
-      <p className="text-base font-semibold">
-        {t(
+      <EmptyState
+        variant="inline"
+        icon={<CheckCircle2 />}
+        title={t(
           summaryQuery.data
             ? "expenses.empty.sorted"
             : "expenses.empty.sortedNoSpent",
@@ -474,36 +553,43 @@ export function TriageTable({
               : "",
           },
         )}
-      </p>
-      <Link
-        to="/expenses/{-$tab}"
-        params={{ tab: "overview" }}
-        search={{ month }}
-        className="inline-block rounded bg-accent px-3 py-2 text-sm font-medium text-on-accent hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
-      >
-        {t("expenses.empty.seeOverview")}
-      </Link>
-      {nextMonth && (
-        <Link
-          to="/expenses/{-$tab}"
-          params={{ tab: undefined }}
-          search={{ month: nextMonth, view: "triage" }}
-          className="text-sm text-accent underline"
-        >
-          {t("expenses.empty.nextToSort", {
-            month: nextCounts
-              ? `${monthName(nextMonth, words)} (${nextCounts.triage})`
-              : monthName(nextMonth, words),
-          })}
-        </Link>
-      )}
+        action={
+          <div className="flex flex-col items-center gap-3">
+            <Link
+              to="/expenses/{-$tab}"
+              params={{ tab: "overview" }}
+              search={{ month }}
+              className={buttonClass("primary")}
+            >
+              {t("expenses.empty.seeOverview")}
+            </Link>
+            {nextMonth && (
+              <Link
+                to="/expenses/{-$tab}"
+                params={{ tab: undefined }}
+                search={{ month: nextMonth, view: "triage" }}
+                className="link-action"
+              >
+                {t("expenses.empty.nextToSort", {
+                  month: nextCounts
+                    ? `${monthName(nextMonth, words)} (${nextCounts.triage})`
+                    : monthName(nextMonth, words),
+                })}
+              </Link>
+            )}
+          </div>
+        }
+      />
     </div>
   );
+  // A segmented control: the chosen view is raised onto the surface, ringed and set in a
+  // heavier weight, so it never rests on the tint alone. Every label stays in body text
+  // because muted text on the subtle fill falls short of AA.
   const presets = (
     <div
-      className={
-        wide ? "flex gap-1" : "-mx-4 flex gap-2 overflow-x-auto px-4 pb-1"
-      }
+      // A 2px gap keeps a hovered segment off the selected one; the segments' corners follow
+      // the frame's, inset by its 1px border and 2px padding.
+      className={`flex gap-0.5 rounded-md border border-border bg-surface-subtle p-0.5 ${wide ? "h-10" : "w-full"}`}
       role="group"
       aria-label={t("expenses.table.views")}
     >
@@ -513,46 +599,70 @@ export function TriageTable({
           type="button"
           aria-pressed={v === view}
           onClick={() => onViewChange(v)}
-          className={`shrink-0 rounded-full px-3 text-sm ${wide ? "py-1" : "min-h-11"} ${v === view ? "bg-accent text-on-accent" : "bg-surface text-text ring-1 ring-inset ring-text-muted/20"}`}
+          className={`flex items-center justify-center whitespace-nowrap rounded-[calc(var(--radius-md)-3px)] px-3 text-sm text-text transition-colors ${wide ? "" : "min-h-11 flex-1 px-2"} ${v === view ? "bg-surface font-medium shadow-sm ring-1 ring-border" : "hover:bg-surface/60"}`}
         >
-          {t(`expenses.views.${v}`)}{" "}
-          <span className="tabular-nums">{viewCount(v)}</span>
+          {t(`expenses.views.${v}`)}
+          {/* A pill, so "By rule 46" never reads as a rule called 46. White off the
+              selected segment, where muted text on the grey would miss AA. */}
+          <span
+            aria-hidden="true"
+            className={`ml-1.5 rounded-full px-1.5 text-xs tabular-nums ${v === view ? "bg-primary-subtle text-primary-subtle-text" : "bg-surface text-text-muted"}`}
+          >
+            {viewCount(v)}
+          </span>
+          {/* Heard as "By rule, 46". */}
+          <span className="sr-only">{`, ${viewCount(v)}`}</span>
         </button>
       ))}
     </div>
   );
-  const footer = (
-    <div className="mt-3">
-      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-text-muted">
-        {wide && <span>{t("expenses.table.hint")}</span>}
-        {data && data.total > 0 && (
-          <div className="flex items-center gap-2">
-            <span className="tabular-nums">
-              {t("expenses.table.range", {
-                from: data.start_index + 1,
-                to: data.start_index + data.items.length,
-                total: data.total,
-              })}
-            </span>
-            <Button
-              variant="secondary"
-              className={wide ? "" : "min-h-11"}
-              disabled={!data.prev_cursor}
-              onClick={() => goPage(data.prev_cursor ?? undefined)}
-            >
-              {t("expenses.table.previous")}
-            </Button>
-            <Button
-              variant="secondary"
-              className={wide ? "" : "min-h-11"}
-              disabled={!data.next_cursor}
-              onClick={() => goPage(data.next_cursor ?? undefined)}
-            >
-              {t("expenses.table.next")}
-            </Button>
-          </div>
-        )}
-      </div>
+  // The phone has no key hint, so with nothing to page through it has no footer at all.
+  const footer = (wide || (!!data && data.total > 0)) && (
+    <div
+      className={`flex flex-wrap items-center justify-between gap-2 border-t border-border text-xs text-text-muted ${wide ? "px-4 py-3" : "-mx-4 mt-3 px-4 pt-3"}`}
+    >
+      {wide && (
+        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+          {/* How to start, until the grid has focus; then what the keys do. The one place
+              the keys are described. */}
+          <span>
+            {t(
+              focused
+                ? "expenses.table.hintFocused"
+                : "expenses.table.hintIdle",
+            )}
+          </span>
+        </div>
+      )}
+      {data && data.total > 0 && (
+        <div className="ml-auto flex items-center gap-2">
+          <span className="tabular-nums">
+            {t("expenses.table.range", {
+              from: data.start_index + 1,
+              to: data.start_index + data.items.length,
+              total: data.total,
+            })}
+          </span>
+          <Button
+            variant="secondary"
+            size={wide ? "sm" : "md"}
+            className={wide ? "" : "min-h-11"}
+            disabled={!data.prev_cursor}
+            onClick={() => goPage(data.prev_cursor ?? undefined)}
+          >
+            {t("expenses.table.previous")}
+          </Button>
+          <Button
+            variant="secondary"
+            size={wide ? "sm" : "md"}
+            className={wide ? "" : "min-h-11"}
+            disabled={!data.next_cursor}
+            onClick={() => goPage(data.next_cursor ?? undefined)}
+          >
+            {t("expenses.table.next")}
+          </Button>
+        </div>
+      )}
     </div>
   );
   const dialogs = (
@@ -579,15 +689,17 @@ export function TriageTable({
       setGrid((g) => ({ ...g, selected: new Set(), anchor: null }));
     };
     return (
-      <div className="rounded-lg bg-surface-muted p-4 xl:col-span-2">
+      <div className={`${CARD} p-4`}>
         {ruleId && (
-          <RuleFilterChip
-            pattern={rules?.find((r) => r.id === ruleId)?.pattern}
-          />
+          <div className="mb-3">
+            <RuleFilterChip
+              pattern={rules?.find((r) => r.id === ruleId)?.pattern}
+            />
+          </div>
         )}
         {presets}
         {hideSorted && <div className="mt-2">{hideSorted}</div>}
-        <div className="mt-2 flex items-center justify-between gap-2">
+        <div className="mt-3 flex items-center justify-between gap-2">
           <Button
             variant="secondary"
             className="min-h-11"
@@ -643,11 +755,20 @@ export function TriageTable({
           />
         )}
         {selectMode && grid.selected.size > 0 && (
+          // Floats just above the bottom edge while the list scrolls under it.
           <div
             data-testid="bulk-dock"
-            className="sticky bottom-0 -mx-4 mt-3 border-t border-text-muted/20 bg-surface px-4 py-3 shadow-[0_-2px_6px_rgb(0_0_0/0.08)]"
+            className="sticky bottom-0 z-10 pb-3 pt-3"
           >
-            {bulkBar}
+            <div className="rounded-lg border border-border bg-surface p-3 shadow-md">
+              <BulkBar
+                layout="dock"
+                count={grid.selected.size}
+                categories={categories}
+                onAssign={(o) => void assignSelected(o)}
+                onClear={clearSelection}
+              />
+            </div>
           </div>
         )}
         {dialogs}
@@ -656,29 +777,39 @@ export function TriageTable({
     );
   }
 
+  const bulk = grid.selected.size > 0;
   return (
-    <div className="rounded-lg bg-surface-muted p-4 xl:col-span-2">
-      {ruleId && (
-        <RuleFilterChip
-          pattern={rules?.find((r) => r.id === ruleId)?.pattern}
-        />
-      )}
-      {/* One slot of one height for the filters and the bulk bar, so selecting moves nothing. */}
+    <div className={CARD}>
+      {/* While rows are selected the header takes their tint and stays in view, so the bulk
+          actions are at hand however far down the selection went. */}
       <div
-        data-testid="table-toolbar"
-        className="flex min-h-10 flex-col justify-center"
+        className={`flex flex-col gap-3 border-b border-border px-4 py-3 ${bulk ? "sticky top-0 z-20 rounded-t-lg bg-primary-subtle" : ""}`}
       >
-        {grid.selected.size > 0 ? (
-          bulkBar
-        ) : (
-          <div className="flex flex-wrap items-end gap-3">
-            {presets}
-            {hideSorted}
-            {categoryFilter}
-            {accountFilter}
-            {searchFilter}
-          </div>
+        {ruleId && (
+          <RuleFilterChip
+            pattern={rules?.find((r) => r.id === ruleId)?.pattern}
+          />
         )}
+        {/* One slot of one height for the filters and the bulk bar, so selecting moves nothing. */}
+        <div
+          data-testid="table-toolbar"
+          className="flex min-h-10 flex-col justify-center"
+        >
+          {bulk ? (
+            bulkBar
+          ) : (
+            <div className="flex flex-wrap items-end gap-3">
+              {presets}
+              {hideSorted}
+              {/* The filters gather on the right; on a narrow screen they wrap as a group. */}
+              <div className="flex flex-1 flex-wrap items-end justify-end gap-3">
+                {categoryFilter}
+                {accountFilter}
+                {searchFilter}
+              </div>
+            </div>
+          )}
+        </div>
       </div>
       {sortedCard}
       {!allSorted && (
@@ -687,29 +818,89 @@ export function TriageTable({
           role="grid"
           aria-label={t("expenses.table.label")}
           onKeyDown={onKeyDown}
+          onFocus={() => setFocused(true)}
+          onBlur={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget as Node | null))
+              setFocused(false);
+          }}
           // Fixed layout: sorting or selecting a row never moves a column.
-          className="mt-3 w-full table-fixed text-sm"
+          className="w-full table-fixed text-sm"
         >
-          <thead className="sticky top-0 bg-surface-muted text-left text-xs text-text-muted">
-            <tr>
-              <th scope="col" className="w-8 px-2 py-1">
-                <span className="sr-only">
-                  {t("expenses.table.selectColumn")}
+          <thead className="text-left">
+            {/* Sticky per cell (Safari ignores it on <thead>); the inset line keeps the
+                header's edge once the rows' own top borders have scrolled away under it. */}
+            <tr className="[&>th]:sticky [&>th]:top-0 [&>th]:z-10 [&>th]:bg-surface [&>th]:shadow-[inset_0_-1px_0_rgb(var(--border))]">
+              <th scope="col" className={`${HEAD} w-10 pl-4 pr-2`}>
+                <span className="flex items-center">
+                  <SelectAll
+                    ids={rows.map((r) => r.id)}
+                    selected={grid.selected}
+                    onChange={(selected) => {
+                      setGrid((g) => ({ ...g, selected, anchor: null }));
+                      setAnnouncement(
+                        selected.size
+                          ? t("expenses.announce.selected", {
+                              count: selected.size,
+                            })
+                          : t("expenses.announce.selectionCleared"),
+                      );
+                    }}
+                  />
                 </span>
               </th>
-              <th scope="col" className="w-24 px-2 py-1">
-                {t("expenses.table.date")}
+              <th
+                scope="col"
+                aria-sort={oldestFirst ? "ascending" : "descending"}
+                className={`${HEAD} w-20 px-2`}
+              >
+                {/* The one column that reorders: its arrow always shows which way it runs.
+                    The name says the order in words, never "sort". */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    onOrderChange(!oldestFirst);
+                    setAnnouncement(
+                      t(
+                        oldestFirst
+                          ? "expenses.announce.newestFirst"
+                          : "expenses.announce.oldestFirst",
+                      ),
+                    );
+                  }}
+                  className="inline-flex h-6 cursor-pointer items-center gap-1 rounded px-1 transition-colors hover:text-text"
+                >
+                  {t("expenses.table.date")}
+                  <span className="sr-only">
+                    {t(
+                      oldestFirst
+                        ? "expenses.table.oldestFirst"
+                        : "expenses.table.newestFirst",
+                    )}
+                  </span>
+                  {oldestFirst ? (
+                    <ArrowUp aria-hidden="true" className="h-3.5 w-3.5" />
+                  ) : (
+                    <ArrowDown aria-hidden="true" className="h-3.5 w-3.5" />
+                  )}
+                </button>
               </th>
-              <th scope="col" className="px-2 py-1">
+              <th scope="col" className={TH}>
                 {t("expenses.table.description")}
               </th>
-              <th scope="col" className="w-28 px-2 py-1 text-right">
+              {/* Wide enough for a signed five-figure amount plus the "refund" / "reversal" word. */}
+              <th scope="col" className={`${TH} w-44 text-right`}>
                 {t("expenses.table.amount")}
               </th>
-              <th scope="col" className="w-60 px-2 py-1">
+              {/* Lined up with the trigger's left edge, field or chip. Wide enough for a
+                  name and its Rule badge side by side. */}
+              <th scope="col" className={`${HEAD} w-64 px-2`}>
                 {t("expenses.table.category")}
               </th>
-              <th scope="col" className="w-10 px-1 py-1">
+              {/* Beside the ⋯ that edits the rule its lightning names. */}
+              <th scope="col" className={`${HEAD} w-20 px-2 text-center`}>
+                {t("expenses.table.byRule")}
+              </th>
+              <th scope="col" className={`${HEAD} w-11 pr-3`}>
                 <span className="sr-only">{t("expenses.table.actions")}</span>
               </th>
             </tr>
@@ -723,6 +914,8 @@ export function TriageTable({
                 }}
                 row={r}
                 active={i === grid.row}
+                focused={focused}
+                keysHint={keysHint(r)}
                 selected={grid.selected.has(r.id)}
                 showAccount={accounts.length > 1}
                 categories={categories}
@@ -736,6 +929,7 @@ export function TriageTable({
                 onActivate={() =>
                   setGrid((g) => (g.row === i ? g : { ...g, row: i }))
                 }
+                onRowClick={() => focusRefs.current[i]?.focus()}
                 onToggleSelect={() =>
                   setGrid((g) => {
                     const selected = new Set(g.selected);
@@ -750,7 +944,10 @@ export function TriageTable({
                     row: i,
                     open: !(g.open && g.row === i),
                     query: "",
-                    option: 0,
+                    option: landing(
+                      optionsForRow({ row: r, categories, locale, t }),
+                      "",
+                    ),
                   }))
                 }
                 onPick={(o) => void pick(o)}
@@ -767,14 +964,47 @@ export function TriageTable({
       )}
       {list.isPending && (
         <Delayed>
-          <div className="mt-2">
+          <div className="px-4 py-3">
             <TableSkeleton rows={6} />
           </div>
         </Delayed>
       )}
       {dialogs}
-      <ShortcutsDialog open={helpOpen} onClose={() => setHelpOpen(false)} />
       {footer}
     </div>
+  );
+}
+
+/**
+ * The header's box over the rows' boxes: ticks every row on this page, or clears them once
+ * all are ticked; part-way it shows a dash. Its name stays put while its state changes.
+ */
+function SelectAll({
+  ids,
+  selected,
+  onChange,
+}: {
+  ids: string[];
+  selected: ReadonlySet<string>;
+  onChange: (selected: Set<string>) => void;
+}) {
+  const { t } = useTranslation();
+  const ref = useRef<HTMLInputElement>(null);
+  const ticked = ids.filter((id) => selected.has(id)).length;
+  const all = ids.length > 0 && ticked === ids.length;
+  const some = ticked > 0 && !all;
+  useEffect(() => {
+    if (ref.current) ref.current.indeterminate = some;
+  }, [some]);
+  return (
+    <input
+      ref={ref}
+      type="checkbox"
+      checked={all}
+      aria-checked={some ? "mixed" : all}
+      disabled={ids.length === 0}
+      onChange={() => onChange(all ? new Set() : new Set(ids))}
+      aria-label={t("expenses.table.selectAll")}
+    />
   );
 }

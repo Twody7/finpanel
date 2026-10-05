@@ -8,6 +8,7 @@ which reaches this table only through these functions.
 from __future__ import annotations
 
 import uuid
+from calendar import monthrange
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
@@ -20,6 +21,7 @@ from sqlalchemy import (
     Select,
     and_,
     cast,
+    delete,
     extract,
     false,
     func,
@@ -84,8 +86,9 @@ class TxPage:
     rows: list[TxRow]
     total: int
     start_index: int
-    has_newer: bool
-    has_older: bool
+    # Rows before / after this page in the list's own order.
+    has_prev: bool
+    has_next: bool
 
 
 def _row(t: BankTransaction, account_name: str) -> TxRow:
@@ -158,35 +161,42 @@ async def list_transactions(
     session: AsyncSession,
     f: TxFilter,
     *,
+    oldest_first: bool = False,
     older_than: Position | None = None,
     newer_than: Position | None = None,
     limit: int = 100,
 ) -> TxPage:
-    """One page, newest first, positioned by (effective_date, id) rather than by offset.
+    """One page, newest first unless `oldest_first`, positioned by (effective_date, id)
+    rather than by offset.
 
     Keyset positions are why sorting the rows on page 1 does not shift page 2: the next page
     starts after a row, not after a count of rows that may since have left the filter.
+    `older_than` / `newer_than` are positions in time, whichever way the list runs: newest
+    first, the next page is older than the last row; oldest first, it is newer.
     """
     conds = _conditions(f)
     q = _select().where(*conds)
+    asc = (T.effective_date.asc(), T.id.asc())
+    desc = (T.effective_date.desc(), T.id.desc())
     if newer_than is not None:
-        stmt = (
-            q.where(_KEY > (newer_than.effective_date, newer_than.id))
-            .order_by(T.effective_date.asc(), T.id.asc())
-            .limit(limit)
-        )
-        result = list(reversed((await session.execute(stmt)).all()))
+        q = q.where(_KEY > (newer_than.effective_date, newer_than.id)).order_by(*asc)
+        reverse = not oldest_first
+    elif older_than is not None:
+        q = q.where(_KEY < (older_than.effective_date, older_than.id)).order_by(*desc)
+        reverse = oldest_first
     else:
-        if older_than is not None:
-            q = q.where(_KEY < (older_than.effective_date, older_than.id))
-        stmt = q.order_by(T.effective_date.desc(), T.id.desc()).limit(limit)
-        result = list((await session.execute(stmt)).all())
+        q = q.order_by(*(asc if oldest_first else desc))
+        reverse = False
+    result = list((await session.execute(q.limit(limit))).all())
+    if reverse:
+        result.reverse()
     rows = [_row(t, name) for t, name in result]
     total = await _count(session, conds)
     if not rows:
         return TxPage([], total, 0, False, False)
-    first = rows[0].position
-    start = await _count(session, [*conds, _KEY > (first.effective_date, first.id)])
+    first = (rows[0].position.effective_date, rows[0].position.id)
+    before = _KEY < first if oldest_first else _KEY > first
+    start = await _count(session, [*conds, before])
     return TxPage(rows, total, start, start > 0, start + len(rows) < total)
 
 
@@ -561,6 +571,29 @@ async def write_rule_states(
     await session.flush()
 
 
+async def attribute_to_rules(
+    session: AsyncSession, household_id: uuid.UUID, pairs: Sequence[tuple[uuid.UUID, uuid.UUID]]
+) -> None:
+    """Mark just-categorised rows as set by the rule that suggested their category.
+
+    The suggestion stays recorded: it is what tells a pick among a rule's options apart from
+    a row the rule sorted alone, which re-deciding the rule must not confuse.
+    """
+    for tx_id, rule_id in pairs:
+        await session.execute(
+            update(T)
+            .where(
+                T.household_id == household_id,
+                T.id == tx_id,
+                T.classification == "categorised",
+                T.triage_source == "manual",
+            )
+            .values(triage_source="rule", rule_id=rule_id, suggested_rule_id=rule_id)
+            .execution_options(synchronize_session=False)
+        )
+    await session.flush()
+
+
 async def detach_rule(session: AsyncSession, household_id: uuid.UUID, rule_id: uuid.UUID) -> None:
     """Before a rule is deleted: what it sorted stays sorted, now owned by the household."""
     await session.execute(
@@ -674,6 +707,66 @@ async def sorted_counts_by_month(
         .group_by(month)
     )
     return {int(m): int(n) for m, n in (await session.execute(stmt)).all()}
+
+
+async def transaction_counts_by_month(
+    session: AsyncSession, household_id: uuid.UUID, year: int
+) -> dict[int, int]:
+    """Every stored transaction, any status, by month of the year."""
+    month = extract("month", T.effective_date).label("m")
+    stmt = (
+        select(month, func.count())
+        .where(*_in_range(household_id, date(year, 1, 1), date(year, 12, 31)))
+        .group_by(month)
+    )
+    return {int(m): int(n) for m, n in (await session.execute(stmt)).all()}
+
+
+async def delete_in_months(
+    session: AsyncSession, household_id: uuid.UUID, months: Sequence[date]
+) -> int:
+    """Delete every transaction dated in `months` (first days); returns how many went.
+
+    The far side of a transfer whose other half goes is released (unsorted), not left
+    claiming a pair with nothing on the other end.
+    """
+    if not months:
+        return 0
+    spans = [
+        and_(
+            T.effective_date >= m,
+            T.effective_date <= date(m.year, m.month, monthrange(m.year, m.month)[1]),
+        )
+        for m in months
+    ]
+    rows = (
+        (
+            await session.execute(
+                select(T).where(T.household_id == household_id, or_(*spans)).with_for_update()
+            )
+        )
+        .scalars()
+        .all()
+    )
+    ids = {r.id for r in rows}
+    if not ids:
+        return 0
+    outside = [
+        r.transfer_peer_id for r in rows if r.transfer_peer_id and r.transfer_peer_id not in ids
+    ]
+    if outside:
+        for peer in (
+            await session.execute(select(T).where(T.id.in_(outside)).with_for_update())
+        ).scalars():
+            if peer.transfer_peer_id in ids:
+                _clear(peer)
+    await session.flush()
+    await session.execute(
+        delete(T).where(T.id.in_(ids)).execution_options(synchronize_session=False)
+    )
+    for r in rows:
+        session.expunge(r)
+    return len(ids)
 
 
 async def rule_usage(

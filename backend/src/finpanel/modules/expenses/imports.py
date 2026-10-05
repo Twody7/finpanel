@@ -8,11 +8,12 @@ from collections.abc import Mapping
 from datetime import date
 from decimal import Decimal
 
-from sqlalchemy import delete, exists, select, tuple_
+from sqlalchemy import delete, exists, func, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finpanel.core.audit import record as audit
 from finpanel.core.errors import Conflict, NotFound
+from finpanel.modules.banking import transaction_service as tx
 from finpanel.modules.categories import service as categories
 from finpanel.modules.expenses import importer
 from finpanel.modules.expenses.errors import Unprocessable
@@ -30,7 +31,6 @@ from finpanel.modules.household import service as household_service
 
 # Numeric(18,4) holds below 1e14; many lines can sum into one category.
 _MAX_TOTAL = Decimal("1e14")
-_TOTAL_LABELS = {"total", "totals", "soma", "subtotal"}
 _COMMA_LANGUAGES = {
     "pt", "de", "fr", "es", "it", "nl", "da", "fi", "sv", "nb", "pl", "cs", "ru", "tr",
 }  # fmt: skip
@@ -65,25 +65,22 @@ async def preview(
     for sheet in parsed.sheets:
         lines = []
         for line in sheet.lines:
-            key = normalise(line.label)
             lines.append(
                 ImportLineOut(
                     label=line.label,
                     values={str(i): v for i, v in line.values.items()},
+                    texts={str(i): t for i, t in line.texts.items()},
                     formula_cells=list(line.formula_cells),
                     unreadable_cells=list(line.unreadable_cells),
-                    suggested_category_id=by_name.get(key),
-                    suggested_skip=key in _TOTAL_LABELS,
+                    # The household's own category names, not a word list: "Food" finds Food.
+                    suggested_category_id=by_name.get(normalise(line.label)),
                 )
             )
         sheets.append(
             ImportSheetOut(
                 name=sheet.name,
                 orientation=sheet.orientation,
-                headers=[
-                    ImportHeaderOut(index=h.index, text=h.text, month=h.month, year=h.year)
-                    for h in sheet.headers
-                ],
+                headers=[ImportHeaderOut(index=h.index, text=h.text) for h in sheet.headers],
                 lines=lines,
                 warnings=sheet.warnings,
             )
@@ -153,6 +150,10 @@ async def commit(
         )
     await session.flush()
     await _drop_empty_imports(session, household_id)
+    # The imported months come from the spreadsheet now: the bank transactions stored for
+    # them are deleted (and bank sync no longer fetches them, see first_unimported_month).
+    written = sorted({first_day for first_day, _ in totals})
+    deleted = await tx.delete_in_months(session, household_id, written)
     await audit(
         session,
         "expenses.imported",
@@ -164,10 +165,25 @@ async def commit(
             "year": body.year,
             "months": len(body.months),
             "rows": len(totals),
+            "deleted_transactions": deleted,
         },
     )
     await session.flush()
-    return (await list_imports(session, household_id, only=imp.id))[0]
+    return ImportOut(year=body.year, months=[d.month for d in written], deleted=deleted)
+
+
+async def first_unimported_month(session: AsyncSession, household_id: uuid.UUID) -> date | None:
+    """The first day after the last month whose totals were imported, or None."""
+    last: date | None = (
+        await session.execute(
+            select(func.max(ImportedMonthTotal.month)).where(
+                ImportedMonthTotal.household_id == household_id
+            )
+        )
+    ).scalar_one()
+    if last is None:
+        return None
+    return date(last.year + 1, 1, 1) if last.month == 12 else date(last.year, last.month + 1, 1)
 
 
 async def _drop_empty_imports(session: AsyncSession, household_id: uuid.UUID) -> None:
@@ -177,59 +193,3 @@ async def _drop_empty_imports(session: AsyncSession, household_id: uuid.UUID) ->
             ~exists().where(ImportedMonthTotal.import_id == ExpenseImport.id),
         )
     )
-
-
-async def list_imports(
-    session: AsyncSession, household_id: uuid.UUID, *, only: uuid.UUID | None = None
-) -> list[ImportOut]:
-    q = select(ExpenseImport).where(ExpenseImport.household_id == household_id)
-    if only is not None:
-        q = q.where(ExpenseImport.id == only)
-    imports = list(
-        (
-            await session.execute(
-                q.order_by(ExpenseImport.created_at.desc(), ExpenseImport.id.desc())
-            )
-        ).scalars()
-    )
-    rows = (
-        await session.execute(
-            select(ImportedMonthTotal).where(
-                ImportedMonthTotal.import_id.in_([i.id for i in imports])
-            )
-        )
-    ).scalars()
-    months: dict[uuid.UUID, set[int]] = defaultdict(set)
-    net: dict[uuid.UUID, Decimal] = defaultdict(lambda: Decimal("0"))
-    for r in rows:
-        months[r.import_id].add(r.month.month)
-        net[r.import_id] += r.amount
-    return [
-        ImportOut(
-            id=i.id,
-            file_name=i.file_name,
-            year=i.year,
-            created_at=i.created_at,
-            months=sorted(months[i.id]),
-            net=net[i.id],
-        )
-        for i in imports
-    ]
-
-
-async def undo(
-    session: AsyncSession, household_id: uuid.UUID, actor_id: uuid.UUID, import_id: uuid.UUID
-) -> None:
-    imp = await session.get(ExpenseImport, import_id)
-    if imp is None or imp.household_id != household_id:
-        raise NotFound("Import not found")
-    await session.delete(imp)
-    await audit(
-        session,
-        "expenses.import_undone",
-        actor_user_id=actor_id,
-        target_type="expense_import",
-        target_id=str(import_id),
-        metadata={},
-    )
-    await session.flush()

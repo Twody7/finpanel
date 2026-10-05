@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { AlertTriangle } from "lucide-react";
 import { useNavigateFn } from "@/app/navigate";
 import { useCategories } from "@/features/categories/useCategories";
 import { useLocale } from "@/features/household/useLocale";
 import { errorMessage } from "@/shared/api/errorMessage";
 import { displayLocale, formatMoney } from "@/shared/format";
+import { Alert } from "@/shared/ui/Alert";
 import { Button } from "@/shared/ui/Button";
 import { Dialog } from "@/shared/ui/Dialog";
 import { Input } from "@/shared/ui/Input";
@@ -16,8 +18,13 @@ import { matchText } from "./normalise";
 import { useRuleMutations } from "./rules/useRuleMutations";
 import { useDebounced } from "./useDebounced";
 
+/**
+ * `edit` may carry the outcome just chosen for a row the rule had set: the form starts from
+ * the rule with that outcome in place of its first one, ready to update the rule to match.
+ */
 export type RememberMode =
-  { kind: "create"; row: Txn; outcome: Outcome } | { kind: "edit"; rule: Rule };
+  | { kind: "create"; row: Txn; outcome: Outcome }
+  | { kind: "edit"; rule: Rule; outcome?: Outcome };
 type Props = {
   open: boolean;
   onClose: () => void;
@@ -26,6 +33,13 @@ type Props = {
 };
 type Action = "categorise" | "transfer" | "exclude";
 
+const actionOf = (o: Outcome): Action =>
+  o.kind === "category"
+    ? "categorise"
+    : o.kind === "transfer"
+      ? "transfer"
+      : "exclude";
+
 function initial(mode: RememberMode): {
   pattern: string;
   action: Action;
@@ -33,10 +47,19 @@ function initial(mode: RememberMode): {
   recurring: boolean;
 } {
   if (mode.kind === "edit") {
+    const o = mode.outcome;
     return {
       pattern: mode.rule.pattern,
-      action: mode.rule.action,
-      categoryIds: mode.rule.category_ids,
+      action: o ? actionOf(o) : mode.rule.action,
+      // The chosen category leads; the rule's other suggestions stay behind it.
+      categoryIds: !o
+        ? mode.rule.category_ids
+        : o.kind === "category"
+          ? [
+              o.category_id,
+              ...mode.rule.category_ids.filter((id) => id !== o.category_id),
+            ]
+          : [],
       recurring: mode.rule.is_recurring,
     };
   }
@@ -46,12 +69,7 @@ function initial(mode: RememberMode): {
       mode.row.counterparty_name,
       mode.row.remittance_information,
     ),
-    action:
-      o.kind === "category"
-        ? "categorise"
-        : o.kind === "transfer"
-          ? "transfer"
-          : "exclude",
+    action: actionOf(o),
     categoryIds: o.kind === "category" ? [o.category_id] : [],
     recurring: false,
   };
@@ -251,7 +269,7 @@ export function RememberDialog({ open, onClose, month, mode }: Props) {
             checked={recurring}
             onChange={edit(setRecurring)}
           />
-          <p className="pl-[3.25rem] text-xs text-text-muted">
+          <p className="mt-1 pl-14 text-xs text-text-muted">
             {t("expenses.remember.recurringHint")}
           </p>
         </div>
@@ -260,9 +278,11 @@ export function RememberDialog({ open, onClose, month, mode }: Props) {
           checked={apply}
           onChange={edit(setApply)}
         />
+        {/* A quiet panel on the subtle fill: everything on it is body text, because muted
+            text there falls short of AA. */}
         {p && debounced.trim() && (
-          <div className="max-w-prose rounded bg-surface-muted p-3 text-sm">
-            <p>
+          <div className="flex max-w-prose flex-col gap-1 rounded-md bg-surface-subtle p-3 text-sm text-text">
+            <p className="font-medium">
               {t("expenses.remember.matches", {
                 count: p.matches,
                 unsorted: p.unsorted_in_month,
@@ -270,38 +290,46 @@ export function RememberDialog({ open, onClose, month, mode }: Props) {
               })}
             </p>
             {p.already_sorted > 0 && (
-              <p className="text-text-muted">
+              <p>
                 {t("expenses.remember.alreadySorted", {
                   count: p.already_sorted,
                 })}
               </p>
             )}
             {p.overlaps.map((o) => (
-              <p key={o.id} className="text-negative">
+              <p key={o.id} className="flex items-start gap-1.5">
+                <AlertTriangle
+                  aria-hidden="true"
+                  className="mt-0.5 h-4 w-4 shrink-0 text-warning"
+                />
                 {t("expenses.remember.overlap", { pattern: o.pattern })}
               </p>
             ))}
-            <ul className="mt-2 text-xs text-text-muted">
-              {p.samples.map((s) => (
-                <li key={s.id}>
-                  {sampleDate.format(new Date(`${s.effective_date}T00:00:00Z`))}
-                  {" · "}
-                  {s.description}
-                  {" · "}
-                  {formatMoney(s.amount, s.currency, householdLocale, {
-                    signDisplay: "exceptZero",
-                  })}
-                </li>
-              ))}
-            </ul>
+            {p.samples.length > 0 && (
+              <ul className="mt-1 flex flex-col gap-0.5 border-t border-border pt-2 text-xs">
+                {p.samples.map((s) => (
+                  <li key={s.id} className="tabular-nums">
+                    {sampleDate.format(
+                      new Date(`${s.effective_date}T00:00:00Z`),
+                    )}
+                    {" · "}
+                    {s.description}
+                    {" · "}
+                    {formatMoney(s.amount, s.currency, householdLocale, {
+                      signDisplay: "exceptZero",
+                    })}
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
         )}
         {error && (
-          <p role="alert" className="max-w-prose text-sm text-negative">
+          <Alert tone="danger" role="alert" className="max-w-prose">
             {error}
-          </p>
+          </Alert>
         )}
-        <div className="flex justify-between gap-2">
+        <div className="flex justify-end gap-2">
           <Button variant="secondary" onClick={onClose}>
             {t("common.cancel")}
           </Button>

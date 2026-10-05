@@ -137,12 +137,16 @@ def test_the_worker_entrypoint_registers_the_expenses_sync_hooks() -> None:
     finpanel.main - so the worker must register them itself."""
     code = (
         "from finpanel.worker.__main__ import register_registries; "
-        "from finpanel.core.registry import sync_hooks; "
+        "from finpanel.core.registry import sync_floors, sync_hooks; "
         "register_registries(); "
-        "print(','.join(name for name, _ in sync_hooks.all()))"
+        "print(','.join(name for name, _ in sync_hooks.all())); "
+        "print(','.join(sync_floors.names()))"
     )
     # S603: the command is a literal defined just above and this interpreter's own path.
     result = subprocess.run(  # noqa: S603
         [sys.executable, "-c", code], capture_output=True, text=True, check=True, cwd=BACKEND_DIR
     )
-    assert result.stdout.strip() == "expenses.transfers,expenses.rules"
+    hooks, floors = result.stdout.strip().splitlines()
+    assert hooks == "expenses.transfers,expenses.rules"
+    # Without the floor the worker would fetch months whose totals were imported.
+    assert floors == "expenses.imports"

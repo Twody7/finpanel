@@ -1,83 +1,163 @@
+import { CardRow } from "@/shared/ui/Card";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Button } from "@/shared/ui/Button";
-import { useNavigateFn } from "@/app/navigate";
+import { ChevronLeft, ChevronRight } from "lucide-react";
+import { PAGES } from "@/app/navigation";
+import { useCategories } from "@/features/categories/useCategories";
+import { useSummary, useYear } from "@/features/expenses/api";
+import { yearOf } from "@/features/expenses/month";
+import { useLastTwelve } from "@/features/expenses/overview/useLastTwelve";
+import { YearTable } from "@/features/expenses/overview/YearTable";
 import { useHousehold } from "@/features/household/useHousehold";
+import { useLocale } from "@/features/household/useLocale";
 import { useAccounts } from "@/features/accounts/useAccounts";
+import { useSetting } from "@/features/settings/useSettings";
+import { displayLocale } from "@/shared/format";
+import { IconButton } from "@/shared/ui/IconButton";
+import { PAGE, PageHeader } from "@/shared/ui/PageHeader";
 import { BalancesCard } from "./BalancesCard";
+import { CriticalBanner } from "./CriticalBanner";
+import { KpiBand } from "./KpiBand";
+import { ToSort } from "./ToSort";
+import { TopCategories } from "./TopCategories";
+import { TrendChart } from "./TrendChart";
+import { lastTwelve } from "./trend";
 
 /**
- * Wizard steps that can be finished later, and where in Admin that happens. "accounts" has
- * no `setup_progress` entry of its own (connecting a bank is not a wizard step) so it is
- * judged by whether any account exists yet, not by `progress`.
+ * The household at a glance, most important first: anything that makes the figures wrong,
+ * the headline figures, the last twelve months next to where this month's money went, each
+ * category's calendar year in full, then what is left to categorise beside the accounts. Built only from what
+ * finpanel already serves; blocks with nothing to show stay out of the way. Warnings and
+ * setup reminders live in the notifications panel, not here.
  */
-const RESUMABLE = [
-  { step: "household", to: "/admin", labelKey: "setup.steps.household" },
-  {
-    step: "integrations",
-    to: "/admin/integrations",
-    labelKey: "setup.steps.integrations",
-  },
-  {
-    step: "categories",
-    to: "/admin/categories",
-    labelKey: "setup.steps.categories",
-  },
-  {
-    step: "accounts",
-    to: "/admin/accounts",
-    labelKey: "setup.steps.accounts",
-  },
-] as const;
-
 export function HomePage() {
-  const { t } = useTranslation();
-  const navigate = useNavigateFn();
+  const { t, i18n } = useTranslation();
+  const locale = useLocale();
   const household = useHousehold();
   const accounts = useAccounts();
-  const progress = household.data?.setup_progress ?? {};
-  // Both queries feed the same list; waiting for both to settle avoids showing a partial
-  // set of buttons (e.g. only "Accounts") for one render before the rest catch up. Bringing
-  // `hasAccounts` under the same gate (rather than leaving it `false` from `data` being
-  // `undefined` pre-fetch) matters beyond `unfinished`: nothing here otherwise stops that
-  // pre-fetch "no accounts" reading from driving a real render.
-  const ready = !household.isPending && !accounts.isPending;
-  const hasAccounts = ready && (accounts.data?.length ?? 0) > 0;
-  // Setup used to end on "nothing to show yet" with no mention of the steps just skipped.
-  const unfinished = ready
-    ? RESUMABLE.filter((r) =>
-        r.step === "accounts"
-          ? !hasAccounts
-          : progress[r.step as keyof typeof progress] === "skipped",
-      )
-    : [];
+  const enabledPages = useSetting<string[]>(
+    "navigation.enabled_pages",
+    PAGES.map((p) => p.key),
+  );
+  // Spending blocks link into Expenses; a household that hid that page doesn't get them.
+  const expenses = enabledPages.includes("expenses");
+  const categories = useCategories(true).data ?? [];
+  const twelve = useLastTwelve(categories);
+  const month = twelve.month;
+  const summary = useSummary(month);
+
+  // Gated on the settled query: `data` is undefined before the fetch, and that must not
+  // read as "no accounts" for a render.
+  const accountList = accounts.data ?? [];
+  const hasAccounts = !accounts.isPending && accountList.length > 0;
+
+  const trend = lastTwelve(twelve.months, month);
+  const previous = trend[10];
+  const previousFigures =
+    previous && previous.source !== "empty" ? previous : undefined;
+  const chart = expenses && !twelve.isPending;
+  const topSlot = expenses && hasAccounts;
+  // The by-category table is a calendar year, this one unless the person steps back.
+  const thisYear = yearOf(month);
+  const [year, setYear] = useState(thisYear);
+  const yearData = useYear(year).data;
+  const currency = twelve.currency ?? household.data?.base_currency ?? "EUR";
+
+  // The current month as context for every figure below. A month name is vocabulary, so
+  // it takes the UI language with the household's region for ordering.
+  const monthText = new Intl.DateTimeFormat(
+    displayLocale(i18n.language, locale),
+    { month: "long", year: "numeric" },
+  ).format(new Date());
 
   return (
     // Layout owns the page's single <main>; pages are plain sections inside it.
-    <section className="flex flex-col gap-4 p-6">
-      <h1 className="text-xl font-semibold">{t("nav.home")}</h1>
-      {unfinished.length > 0 && (
-        <div className="rounded-lg bg-surface-muted p-4">
-          <h2 className="text-sm font-semibold">{t("home.finishSetup")}</h2>
-          <p className="mt-1 text-sm text-text-muted">
-            {t("home.finishSetupBody")}
-          </p>
-          <div className="mt-3 flex flex-wrap gap-2">
-            {unfinished.map((r) => (
-              <Button
-                key={r.step}
-                variant="secondary"
-                onClick={() => navigate({ to: r.to })}
-              >
-                {t(r.labelKey)}
-              </Button>
-            ))}
-          </div>
-        </div>
+    <section className={PAGE}>
+      <PageHeader title={t("nav.home")} description={monthText} />
+      <CriticalBanner />
+      {/* BalancesCard owns the first-run state (no accounts yet): its copy names what is
+          missing and where to fix it, so no figures render around an empty household. */}
+      {hasAccounts && (
+        <KpiBand
+          accounts={accountList}
+          month={month}
+          summary={expenses ? summary.data : undefined}
+          previous={previousFigures}
+        />
       )}
-      {/* BalancesCard owns the empty state too (zero accounts, or still loading): its own
-          copy is specific to what's missing, so the page no longer needs a second, generic
-          "nothing to show yet" placeholder alongside it. */}
-      <BalancesCard />
+      {/* Cards in a row stretch to the taller one, and each card's footer sits at its
+          bottom. Phone: one column in the same order. */}
+      {/* The year's trend beside where this month's money went; each category's year in
+          full beneath; then what is left to categorise beside the accounts. Cards in a row
+          stretch to the taller one. Phone: one column in this order. */}
+      <CardRow cols={3}>
+        {chart && (
+          <div className={topSlot ? "xl:col-span-2" : "xl:col-span-3"}>
+            <TrendChart
+              months={trend}
+              series={twelve.series}
+              categories={categories}
+              currency={currency}
+              current={month}
+            />
+          </div>
+        )}
+        {topSlot &&
+          // Held back until the colour key is known, so its bars don't change colour; a
+          // placeholder keeps its place so the chart beside it never changes width.
+          (summary.data && !twelve.isPending ? (
+            <TopCategories
+              month={month}
+              summary={summary.data}
+              categories={categories}
+              colour={twelve.series.colour}
+            />
+          ) : (
+            <div
+              aria-hidden="true"
+              className="min-h-64 animate-pulse rounded-lg bg-surface-subtle"
+            />
+          ))}
+        {chart && (
+          <YearTable
+            months={yearData?.months ?? []}
+            currency={currency}
+            categories={categories}
+            series={twelve.series}
+            title={t("home.categoryTable.title")}
+            emptyText={t("home.categoryTable.empty", { year })}
+            actions={
+              <div className="flex items-center gap-1">
+                <IconButton
+                  size="sm"
+                  label={t("home.categoryTable.previous")}
+                  icon={<ChevronLeft aria-hidden="true" className="h-4 w-4" />}
+                  onClick={() => setYear(year - 1)}
+                />
+                <span className="min-w-12 text-center text-sm font-medium tabular-nums text-text">
+                  {year}
+                </span>
+                <IconButton
+                  size="sm"
+                  label={t("home.categoryTable.next")}
+                  icon={<ChevronRight aria-hidden="true" className="h-4 w-4" />}
+                  disabled={year >= thisYear}
+                  onClick={() => setYear(year + 1)}
+                />
+              </div>
+            }
+            className="xl:col-span-3"
+          />
+        )}
+        {expenses && hasAccounts && (
+          <div className="xl:col-span-2">
+            <ToSort month={month} categories={categories} />
+          </div>
+        )}
+        <div className={expenses && hasAccounts ? "" : "xl:col-span-3"}>
+          <BalancesCard />
+        </div>
+      </CardRow>
     </section>
   );
 }

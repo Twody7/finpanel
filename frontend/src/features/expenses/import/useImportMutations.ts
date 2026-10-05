@@ -31,13 +31,5 @@ export function useImportMutations() {
         unwrap(await api.POST("/expenses/import", { body })),
       onSuccess: refresh,
     }),
-    undo: useMutation({
-      mutationFn: async (id: string) => {
-        await api.DELETE("/expenses/imports/{import_id}", {
-          params: { path: { import_id: id } },
-        });
-      },
-      onSuccess: refresh,
-    }),
   };
 }

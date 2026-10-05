@@ -131,7 +131,7 @@ test("sync now: queued/running disables the button with a spinner, and the statu
 
   await waitFor(() => expect(button).toBeDisabled());
   expect(button).toHaveAttribute("aria-busy", "true");
-  // The label is unchanged - only the row's Status cell says "Syncing…", not the button.
+  // The label is unchanged - only the row's status cell says "Syncing…", not the button.
   expect(button).toHaveAccessibleName(/sync current account now/i);
   expect(await screen.findByText(/syncing/i)).toBeInTheDocument();
 });
@@ -268,9 +268,9 @@ test("sync now: a run-level failure surfaces one error toast and returns the but
 
 test("a healthy account shows its balance and no badge at all", async () => {
   show([bankAccount], [connection]);
-  const row = (await screen.findByDisplayValue("Current account")).closest(
-    "tr",
-  )!;
+  const row = (
+    await screen.findByDisplayValue("Current account")
+  ).closest<HTMLElement>('[role="row"]')!;
   expect(within(row).getByText(/2,480\.15/)).toBeInTheDocument();
   // The masked tail is what tells two "Current account" rows apart.
   expect(within(row).getByText(/4821/)).toBeInTheDocument();
@@ -280,28 +280,28 @@ test("a healthy account shows its balance and no badge at all", async () => {
 });
 
 test("a bank account's row shows when its balance was last confirmed, not when it last changed", async () => {
-  // This is exactly the screen the original bug was reported against - the accounts table
+  // This is exactly the screen the original bug was reported against - the accounts list
   // has no other test covering this, and `bankAccount` sets `last_synced_at` and
   // `captured_at` apart precisely so a regression here can't hide behind the two being equal.
   show([bankAccount], [connection]);
-  const row = (await screen.findByDisplayValue("Current account")).closest(
-    "tr",
-  )!;
+  const row = (
+    await screen.findByDisplayValue("Current account")
+  ).closest<HTMLElement>('[role="row"]')!;
   // Scoped to the balance cell specifically: the status cell also says "Synced ... ago" from
   // the same `last_synced_at`, which would otherwise match "minutes ago" too and make this
   // assertion pass regardless of which timestamp the balance cell itself used.
   const balanceCell = within(row)
     .getByText(/2,480\.15/)
-    .closest("td")!;
+    .closest<HTMLElement>('[role="cell"]')!;
   expect(within(balanceCell).getByText(/minutes? ago/i)).toBeInTheDocument();
   expect(within(balanceCell).queryByText(/days? ago/i)).not.toBeInTheDocument();
 });
 
 test("a rate-limited account warns and refuses to let you make it worse", async () => {
   show([{ ...bankAccount, last_sync_status: "rate_limited" }], [connection]);
-  const row = (await screen.findByDisplayValue("Current account")).closest(
-    "tr",
-  )!;
+  const row = (
+    await screen.findByDisplayValue("Current account")
+  ).closest<HTMLElement>('[role="row"]')!;
   expect(within(row).getByText(/rate-limited/i)).toBeInTheDocument();
   expect(
     within(row).getByRole("button", { name: /sync current account now/i }),
@@ -346,9 +346,9 @@ test("an account waiting for its first sync says so instead of showing zero", as
     ],
     [connection],
   );
-  const row = (await screen.findByDisplayValue("Current account")).closest(
-    "tr",
-  )!;
+  const row = (
+    await screen.findByDisplayValue("Current account")
+  ).closest<HTMLElement>('[role="row"]')!;
   expect(within(row).getByText(/waiting for first sync/i)).toBeInTheDocument();
   // 0.00 would be a lie and a dash reads as broken.
   expect(within(row).queryByText("€0.00")).not.toBeInTheDocument();
@@ -380,11 +380,13 @@ test("manual accounts sit in their own group and never show a sync status", asyn
     ],
     [],
   );
-  const row = (await screen.findByDisplayValue("IBKR cash")).closest("tr")!;
+  const row = (
+    await screen.findByDisplayValue("IBKR cash")
+  ).closest<HTMLElement>('[role="row"]')!;
   // The raw enum value ("broker_cash") must never reach the screen untranslated.
-  expect(within(row).getByText("Broker cash")).toBeInTheDocument();
+  expect(within(row).getByText("Cash at a broker")).toBeInTheDocument();
   expect(within(row).getByText(/manual/i)).toBeInTheDocument();
-  // An em dash in a status column reads as broken, not as "not applicable".
+  // An em dash in a status cell reads as broken, not as "not applicable".
   expect(within(row).queryByText("—")).not.toBeInTheDocument();
 });
 
@@ -430,4 +432,195 @@ test("renaming an account commits on blur and reverts on Escape", async () => {
   expect(field).toHaveValue("Joint");
   // Escape reverted the field locally; it must not have issued a second request.
   expect(patches).toHaveLength(1);
+});
+
+test("an account left out of totals says so in words, not only by its switch", async () => {
+  show([{ ...bankAccount, include_in_totals: false }], [connection]);
+  const row = (
+    await screen.findByDisplayValue("Current account")
+  ).closest<HTMLElement>('[role="row"]')!;
+  expect(within(row).getByText(/not in totals/i)).toBeInTheDocument();
+  expect(
+    within(row).getByRole("switch", { name: /include current account/i }),
+  ).not.toBeChecked();
+});
+
+test("a lapsing consent says what stops, and its alert holds the one Reconnect", async () => {
+  const soon = new Date(Date.now() + 6 * 24 * 3600 * 1000).toISOString();
+  show([bankAccount], [{ ...connection, valid_until: soon }]);
+  const alert = await screen.findByRole("alert");
+  expect(alert).toHaveTextContent(/balances stop updating/i);
+  // The fix sits beside the consequence; the header doesn't repeat it.
+  expect(
+    within(alert).getByRole("button", { name: /reconnect/i }),
+  ).toBeInTheDocument();
+  expect(screen.getAllByRole("button", { name: /reconnect/i })).toHaveLength(1);
+});
+
+test("each group stays a table to assistive tech, with one named row per account", async () => {
+  // The rows look like a divided list, but screen readers (and the e2e suite, which finds an
+  // account by `getByRole("row", { name })`) still get a table named after the bank.
+  show([bankAccount], [connection]);
+  const table = await screen.findByRole("table", { name: "Mock ASPSP" });
+  expect(
+    within(table)
+      .getAllByRole("columnheader")
+      .map((h) => h.textContent),
+  ).toEqual(["Account", "Balance", "Status", "In totals", "Actions"]);
+  expect(
+    within(table).getByRole("row", { name: /current account/i }),
+  ).toBeInTheDocument();
+});
+
+test("a bank's balance code is said in words, and an unknown one is shown as sent", async () => {
+  show(
+    [
+      bankAccount,
+      {
+        ...bankAccount,
+        id: "a2",
+        provider_uid: "p2",
+        display_name: "Card",
+        balance: { ...bankAccount.balance, balance_type: "ZZZZ" },
+      },
+    ],
+    [connection],
+  );
+  // ISO 20022's "CLBD" means nothing to a household; "Booked balance" does.
+  expect(await screen.findByText(/booked balance/i)).toBeInTheDocument();
+  expect(screen.queryByText(/CLBD/)).not.toBeInTheDocument();
+  expect(screen.getByText(/ZZZZ/)).toBeInTheDocument();
+});
+
+test("an expired consent disables syncing and says why, leaving Reconnect as the way on", async () => {
+  show(
+    [{ ...bankAccount, last_sync_status: "consent_expired" }],
+    [{ ...connection, status: "expired", account_count: 1 }],
+  );
+  // Every sync against an expired consent is guaranteed to fail.
+  const syncAll = await screen.findByRole("button", { name: /sync all/i });
+  const syncOne = screen.getByRole("button", {
+    name: new RegExp(`sync ${bankAccount.display_name}`, "i"),
+  });
+  expect(syncAll).toBeDisabled();
+  expect(syncOne).toBeDisabled();
+  expect(syncAll).toHaveAccessibleDescription(/until you reconnect/i);
+  expect(syncOne).toHaveAccessibleDescription(/until you reconnect/i);
+  expect(screen.getByRole("button", { name: /reconnect/i })).toBeEnabled();
+});
+
+test("the bank's last error is shown on its connection, not swallowed", async () => {
+  show(
+    [bankAccount],
+    [{ ...connection, status: "revoked", last_error: "ASPSP timed out" }],
+  );
+  // The API always returned it; nothing displayed it, so a broken connection gave no clue.
+  expect(await screen.findByText(/ASPSP timed out/)).toBeInTheDocument();
+});
+
+test("on an expired connection the last error joins the existing alert", async () => {
+  show(
+    [{ ...bankAccount, last_sync_status: "consent_expired" }],
+    [
+      {
+        ...connection,
+        status: "expired",
+        last_error: "Consent revoked by PSU",
+      },
+    ],
+  );
+  const alert = await screen.findByRole("alert");
+  expect(alert).toHaveTextContent(/Consent revoked by PSU/);
+  expect(screen.getAllByRole("alert")).toHaveLength(1);
+});
+
+test("an overdrawn balance reads red as well as by its minus sign", async () => {
+  show(
+    [
+      {
+        ...bankAccount,
+        balance: { ...bankAccount.balance, amount: "-80.0000" },
+      },
+    ],
+    [connection],
+  );
+  const row = (
+    await screen.findByDisplayValue("Current account")
+  ).closest<HTMLElement>('[role="row"]')!;
+  expect(within(row).getByText("−€80.00")).toHaveClass("text-danger");
+});
+
+describe("with Hide amounts on", () => {
+  beforeEach(() => localStorage.setItem("finpanel.hideAmounts", "true"));
+  afterEach(() => localStorage.removeItem("finpanel.hideAmounts"));
+
+  test("a balance blurs and is announced as hidden; the row stays usable", async () => {
+    show([bankAccount], [connection]);
+    const row = (
+      await screen.findByDisplayValue("Current account")
+    ).closest<HTMLElement>('[role="row"]')!;
+    expect(within(row).getByText(/2,480\.15/)).toHaveAttribute(
+      "aria-hidden",
+      "true",
+    );
+    expect(within(row).getByText("hidden")).toHaveClass("sr-only");
+    expect(within(row).getByText(/synced/i)).toBeInTheDocument();
+  });
+});
+
+test("sync all: every account of the bank starts syncing, not only the last", async () => {
+  const savings = {
+    ...bankAccount,
+    id: "a2",
+    display_name: "Savings",
+    iban_tail: "0317",
+  };
+  let n = 0;
+  server.use(
+    http.get("/api/v1/accounts", () =>
+      HttpResponse.json([bankAccount, savings]),
+    ),
+    http.get("/api/v1/banking/connections", () =>
+      HttpResponse.json([{ ...connection, account_count: 2 }]),
+    ),
+    http.post("/api/v1/accounts/:id/sync", () =>
+      HttpResponse.json(jobRun({ id: `run${++n}`, status: "queued" }), {
+        status: 202,
+      }),
+    ),
+    http.get("/api/v1/jobs/runs/:id", async () => {
+      await delay(20);
+      return HttpResponse.json(jobRun({ status: "running" }));
+    }),
+  );
+  render(<AccountsList onManage={() => {}} highlightConnectionId={null} />, {
+    wrapper: TestProviders,
+  });
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: /sync all/i }));
+  await waitFor(() => expect(screen.getAllByText(/syncing/i)).toHaveLength(2));
+});
+
+test("a sync that cannot run says why, with a way to fix it", async () => {
+  showSyncable(() =>
+    jobRun({
+      metadata: {
+        status: "not_configured",
+        detail: "Enable Banking has no application ID yet.",
+        synced: 0,
+        expired: 0,
+        account_id: "a1",
+      },
+    }),
+  );
+  const user = userEvent.setup();
+  await clickSyncNow(user);
+  expect(
+    await screen.findByText(
+      "Couldn't sync: Enable Banking has no application ID yet.",
+    ),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByRole("link", { name: "Open Integrations" }),
+  ).toHaveAttribute("href", "/admin/integrations");
 });

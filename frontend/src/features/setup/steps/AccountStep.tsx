@@ -3,7 +3,8 @@ import { useTranslation } from "react-i18next";
 import { ZxcvbnFactory } from "@zxcvbn-ts/core";
 import * as zxcvbnCommonPackage from "@zxcvbn-ts/language-common";
 import * as zxcvbnEnPackage from "@zxcvbn-ts/language-en";
-import { Badge } from "@/shared/ui/Badge";
+import { Check, ChevronRight } from "lucide-react";
+import { Alert } from "@/shared/ui/Alert";
 import { Input } from "@/shared/ui/Input";
 import { PasswordInput } from "@/shared/ui/PasswordInput";
 import { Button } from "@/shared/ui/Button";
@@ -13,6 +14,7 @@ import { useSetupStatus } from "@/features/auth/useSession";
 import { TotpEnrolment } from "@/features/auth/TotpEnrolment";
 import { usernameProblem } from "@/features/auth/username";
 import { passwordProblem, passwordProblemKey } from "@/features/auth/password";
+import { WizardActions } from "../WizardActions";
 
 // Built once at module scope: loading the dictionaries and constructing the matcher is
 // relatively expensive, and the options never change between renders.
@@ -26,6 +28,13 @@ const zxcvbn = new ZxcvbnFactory({
 });
 
 const MIN_SCORE = 3;
+
+/** Bar fill per level: danger, warning, success, always next to the level in words. */
+const METER_FILL = {
+  weak: "bg-danger",
+  fair: "bg-warning",
+  strong: "bg-success",
+} as const;
 
 /** The three words the strength meter's four bars are worth saying out loud. */
 function strengthLevel(score: number): "weak" | "fair" | "strong" {
@@ -129,34 +138,52 @@ export function AccountStep({ onDone }: Props) {
 
   if (bootstrapped) {
     return (
-      <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-5">
         {/* Re-rendering under the same heading read as "the form vanished"; say what
             happened instead. */}
-        <div className="flex items-center gap-2">
-          <Badge tone="positive">✓</Badge>
-          <h2 className="text-lg font-semibold">
+        <div className="flex items-center gap-3">
+          <span
+            aria-hidden="true"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-success/10 text-success ring-1 ring-inset ring-success/40"
+          >
+            <Check className="h-5 w-5" />
+          </span>
+          <h2 className="text-lg font-semibold tracking-tight text-text">
             {t("setup.account.created", { username: username.trim() })}
           </h2>
         </div>
-        <details className="rounded border border-text-muted/20 p-3">
-          <summary className="cursor-pointer text-sm font-medium">
+        <details className="group rounded-md border border-border">
+          <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-md px-4 text-sm font-medium text-text hover:bg-surface-subtle [&::-webkit-details-marker]:hidden">
+            <ChevronRight
+              aria-hidden="true"
+              className="h-4 w-4 shrink-0 text-text-muted transition-transform group-open:rotate-90 rtl:rotate-180 rtl:group-open:rotate-90"
+            />
             {t("setup.account.totpPrompt")}
           </summary>
-          <div className="mt-3">
+          <div className="border-t border-border p-4">
             <TotpEnrolment enabled={false} />
           </div>
         </details>
-        <Button type="button" onClick={onDone}>
-          {t("setup.account.continue")}
-        </Button>
+        <WizardActions
+          primary={
+            <Button type="button" onClick={onDone}>
+              {t("setup.account.continue")}
+            </Button>
+          }
+        />
       </div>
     );
   }
 
+  const level = strengthLevel(score);
   return (
-    <form onSubmit={submit} className="flex flex-col gap-4">
-      <h2 className="text-lg font-semibold">{t("setup.account.title")}</h2>
-      <p className="text-sm text-text-muted">{t("setup.account.intro")}</p>
+    <form onSubmit={submit} className="flex flex-col gap-5">
+      <div className="flex flex-col gap-1">
+        <h2 className="text-lg font-semibold tracking-tight text-text">
+          {t("setup.account.title")}
+        </h2>
+        <p className="text-sm text-text-muted">{t("setup.account.intro")}</p>
+      </div>
       <Input
         label={t("setup.account.username")}
         type="text"
@@ -167,7 +194,7 @@ export function AccountStep({ onDone }: Props) {
         required
         error={shownError("username")}
       />
-      <div className="flex flex-col gap-1">
+      <div className="flex flex-col gap-2">
         <PasswordInput
           label={t("setup.account.password")}
           autoComplete="new-password"
@@ -177,34 +204,38 @@ export function AccountStep({ onDone }: Props) {
           required
           error={shownError("password")}
         />
-        <div
-          aria-hidden="true"
-          className="flex gap-1"
-          data-testid="password-strength"
-        >
-          {[0, 1, 2, 3].map((i) => (
-            <span
-              key={i}
-              // The empty track was bg-surface-muted, the colour of the card behind it, so
-              // the meter's total length was invisible: a tint of the muted text always reads.
-              className={`h-1 flex-1 rounded ${
-                i < score
-                  ? score >= MIN_SCORE
-                    ? "bg-positive"
-                    : "bg-warning"
-                  : "bg-text-muted/30"
-              }`}
-            />
-          ))}
+        <div className="flex items-center gap-3">
+          <div
+            aria-hidden="true"
+            className="flex flex-1 gap-1"
+            data-testid="password-strength"
+          >
+            {[0, 1, 2, 3].map((i) => (
+              <span
+                key={i}
+                // A typed password always lights the first bar, so "weak" is never an empty
+                // track. The fill follows the level; the word beside it carries the meaning.
+                className={`h-1.5 flex-1 rounded-full transition-colors ${
+                  password && i < Math.max(score, 1)
+                    ? METER_FILL[level]
+                    : "bg-border-strong"
+                }`}
+              />
+            ))}
+          </div>
+          {/* The bars are decorative; this is the same reading in words, announced as it
+              changes. */}
+          <span
+            aria-live="polite"
+            className="min-w-[9.5rem] whitespace-nowrap text-right text-xs text-text-muted"
+          >
+            {password
+              ? t("setup.account.strength", {
+                  level: t(`setup.account.strengthLevel.${level}`),
+                })
+              : ""}
+          </span>
         </div>
-        {/* The bars are decorative; this is the same reading for a screen reader. */}
-        <span aria-live="polite" className="sr-only">
-          {password
-            ? t("setup.account.strength", {
-                level: t(`setup.account.strengthLevel.${strengthLevel(score)}`),
-              })
-            : ""}
-        </span>
       </div>
       <PasswordInput
         label={t("setup.account.confirmPassword")}
@@ -220,6 +251,7 @@ export function AccountStep({ onDone }: Props) {
           label={t("setup.account.bootstrapToken")}
           hint={t("setup.account.tokenHint")}
           autoComplete="off"
+          className="font-mono"
           value={bootstrapToken}
           onChange={edit("bootstrap_token", setBootstrapToken)}
           onBlur={touch("bootstrap_token")}
@@ -228,13 +260,17 @@ export function AccountStep({ onDone }: Props) {
         />
       )}
       {error && (
-        <p role="alert" className="text-sm text-negative">
+        <Alert tone="danger" role="alert">
           {error}
-        </p>
+        </Alert>
       )}
-      <Button type="submit" loading={bootstrap.isPending}>
-        {t("setup.account.submit")}
-      </Button>
+      <WizardActions
+        primary={
+          <Button type="submit" loading={bootstrap.isPending}>
+            {t("setup.account.submit")}
+          </Button>
+        }
+      />
     </form>
   );
 }

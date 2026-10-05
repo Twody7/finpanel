@@ -54,7 +54,7 @@ test("no categories points at Categories", async () => {
   renderExpenses("/expenses?month=2026-09");
   expect(
     await screen.findByRole("heading", {
-      name: "Add categories to start sorting",
+      name: "Add categories to start categorising",
     }),
   ).toBeInTheDocument();
   expect(
@@ -78,7 +78,7 @@ test("a fully sorted month celebrates quietly and points at the next one", async
   renderExpenses("/expenses?month=2026-09&view=triage");
   expect(
     await screen.findByText(
-      "September is sorted ✓ — 58 entries, €1,842.30 spent",
+      "September is fully categorised ✓ — 58 entries, €1,842.30 spent",
     ),
   ).toBeInTheDocument();
   expect(screen.getByRole("link", { name: "See overview" })).toHaveAttribute(
@@ -86,7 +86,7 @@ test("a fully sorted month celebrates quietly and points at the next one", async
     expect.stringContaining("/expenses/overview"),
   );
   expect(
-    screen.getByRole("link", { name: /Next month to sort: August/ }),
+    screen.getByRole("link", { name: /Next month to categorise: August/ }),
   ).toBeInTheDocument();
 });
 
@@ -114,7 +114,7 @@ test("hide sorted refetches the page", async () => {
   );
   const { user } = renderExpenses("/expenses?month=2026-09&view=triage");
   await user.click(
-    await screen.findByRole("button", { name: "Hide sorted (1)" }),
+    await screen.findByRole("button", { name: "Hide categorised (1)" }),
   );
   await waitFor(() => expect(calls).toBeGreaterThanOrEqual(2));
 });
@@ -159,7 +159,7 @@ test("the sorted card shows without the spent figure while the summary fails", a
   );
   renderExpenses("/expenses?month=2026-09&view=triage");
   expect(
-    await screen.findByText("September is sorted ✓ — 1 entry"),
+    await screen.findByText("September is fully categorised ✓ — 1 entry"),
   ).toBeInTheDocument();
 });
 
@@ -181,7 +181,7 @@ test("cards show placeholders after a beat while the month loads, not a blank pa
   expect(screen.queryByText("Loading…")).not.toBeInTheDocument();
   // …but a slow one gets card-shaped placeholders.
   expect(await screen.findByTestId("summary-skeleton")).toHaveClass(
-    "h-24",
+    "h-36",
     "animate-pulse",
   );
   expect(screen.getByText("Loading…")).toBeInTheDocument();
@@ -223,7 +223,7 @@ describe("on a phone", () => {
     );
     renderExpenses("/expenses?month=2026-09&view=triage");
     expect(
-      await screen.findByText(/September is sorted ✓ — 58 entries/),
+      await screen.findByText(/September is fully categorised ✓ — 58 entries/),
     ).toBeInTheDocument();
     expect(
       screen.getByRole("link", { name: "See overview" }),
@@ -252,7 +252,7 @@ describe("on a phone", () => {
     );
     const { user } = renderExpenses("/expenses?month=2026-09&view=triage");
     await user.click(
-      await screen.findByRole("button", { name: "Hide sorted (1)" }),
+      await screen.findByRole("button", { name: "Hide categorised (1)" }),
     );
     await waitFor(() => expect(calls).toBeGreaterThanOrEqual(2));
   });

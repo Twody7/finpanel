@@ -16,10 +16,10 @@ from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any, cast
 
-from sqlalchemy import CursorResult, delete, select
+from sqlalchemy import CursorResult, delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from finpanel.core.registry import SyncHookContext, sync_hooks
+from finpanel.core.registry import SyncHookContext, sync_floors, sync_hooks
 from finpanel.modules.banking import service
 from finpanel.modules.banking.models import Account, BankConnection, BankTransaction
 from finpanel.modules.banking.provider import (
@@ -142,11 +142,24 @@ async def sync_account(
     try:
         result.balances = await _sync_balances(session, provider, account)
         date_from, date_to = sync_window(account, today=moment.date())
-        result.created, result.updated, touched = await _sync_transactions(
-            session, provider, account, date_from, date_to, run_at=moment
-        )
-        result.removed = await _sweep_pending(session, account, date_from, date_to, run_at=moment)
-        await _run_hooks(session, account, touched)
+        # A pending entry older than the overlap (a hold can last weeks) is still re-asked
+        # for, so it is either returned or swept: never left beside its own booked entry.
+        oldest = await _oldest_pending(session, account)
+        if oldest is not None:
+            earliest = moment.date() - timedelta(days=account.history_days)
+            date_from = min(date_from, max(oldest, earliest))
+        # Months whose totals came from a spreadsheet are never fetched (see sync_floors).
+        floor = await sync_floors.floor(session, account.household_id)
+        if floor is not None and floor > date_from:
+            date_from = floor
+        if date_from <= date_to:
+            result.created, result.updated, touched = await _sync_transactions(
+                session, provider, account, date_from, date_to, run_at=moment, floor=floor
+            )
+            result.removed = await _sweep_pending(
+                session, account, date_from, date_to, run_at=moment
+            )
+            await _run_hooks(session, account, touched)
     except ProviderRateLimited as exc:
         # No state change at all: the next cycle simply tries again.
         return await _record_failure(session, account, result, "rate_limited", exc)
@@ -308,6 +321,7 @@ async def _sync_transactions(
     date_to: date,
     *,
     run_at: datetime,
+    floor: date | None = None,
 ) -> tuple[int, int, list[uuid.UUID]]:
     created = updated = 0
     touched: list[uuid.UUID] = []
@@ -320,6 +334,8 @@ async def _sync_transactions(
             # A bank that sends none of the three dates still has to land somewhere sortable,
             # and effective_date is NOT NULL. The run date is the only honest fallback.
             effective = tx.effective_date or run_at.date()
+            if floor is not None and effective < floor:
+                continue  # a bank that ignores date_from: imported months stay unfetched
             key = dedupe_key(account.id, tx, effective)
             existing = await _find_by_key(session, account.id, key)
             if existing is None and (tx.provider_transaction_id or tx.entry_reference):
@@ -435,6 +451,18 @@ def _refresh_row(
     row.bank_transaction_code = tx.bank_transaction_code
     row.raw = tx.raw
     row.last_seen_at = run_at
+
+
+async def _oldest_pending(session: AsyncSession, account: Account) -> date | None:
+    oldest: date | None = (
+        await session.execute(
+            select(func.min(BankTransaction.effective_date)).where(
+                BankTransaction.account_id == account.id,
+                BankTransaction.status == "pending",
+            )
+        )
+    ).scalar_one()
+    return oldest
 
 
 async def _sweep_pending(

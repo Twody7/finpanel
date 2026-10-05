@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from finpanel.core.registry import SyncHookContext, sync_hooks
-from finpanel.modules.expenses import rules, transfers
+from finpanel.core.registry import SyncHookContext, sync_floors, sync_hooks
+from finpanel.modules.expenses import imports, rules, transfers
 
 
 async def _pair(session: AsyncSession, ctx: SyncHookContext) -> None:
@@ -20,3 +20,5 @@ def register() -> None:
     """Idempotent. Transfers first: a matched pair is stronger evidence than a text rule."""
     sync_hooks.register("expenses.transfers", _pair)
     sync_hooks.register("expenses.rules", _rules)
+    # Imported months come from the spreadsheet: their transactions are never fetched.
+    sync_floors.register("expenses.imports", imports.first_unimported_month)

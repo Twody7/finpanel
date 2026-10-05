@@ -3,17 +3,26 @@ import { useTranslation } from "react-i18next";
 import type { Category } from "@/features/categories/useCategories";
 import { useLocale } from "@/features/household/useLocale";
 import { displayLocale, formatMoney } from "@/shared/format";
-import { sign } from "@/shared/decimal";
 import { Badge } from "@/shared/ui/Badge";
+import { Tooltip } from "@/shared/ui/Tooltip";
 import type { Txn } from "../api";
 import { CategoryPicker } from "./CategoryPicker";
-import { OutcomeLabel, RuleNote } from "./OutcomeTag";
+import {
+  amountTone,
+  SetByBadge,
+  useOutcomeParts,
+  useSetBy,
+} from "./OutcomeTag";
 import type { PickerOption } from "./pickerOptions";
 import { RowMenu, type MenuItem } from "./RowMenu";
 
 type Props = {
+  /** Called for a click on the row's own surface: puts keyboard focus on the row. */
+  onRowClick?: () => void;
   row: Txn;
   active: boolean;
+  /** The table has focus: only then does the active row show its bar. */
+  focused: boolean;
   selected: boolean;
   showAccount: boolean;
   categories: Category[];
@@ -31,6 +40,8 @@ type Props = {
   onMenuOpenChange: (open: boolean) => void;
   onEditRule?: () => void;
   onRemember?: () => void;
+  /** The open picker's key strip: what ⇧↵ does on this row decides its wording. */
+  keysHint?: string;
 };
 
 export const TriageRow = forwardRef<HTMLElement, Props>(
@@ -57,10 +68,14 @@ export const TriageRow = forwardRef<HTMLElement, Props>(
     const menuItems: MenuItem[] = [];
     if (r.rule && p.onEditRule)
       menuItems.push({
-        label: t("expenses.menu.editRule"),
+        // The pattern in the item's name: keyboard users reach it here, not by hovering.
+        label: t("expenses.menu.editRule", { pattern: r.rule.pattern }),
         onSelect: p.onEditRule,
       });
-    if (sorted && r.status === "booked" && p.onRemember)
+    // Never a second rule beside the one (or the transfer matcher) that already decides it.
+    const setAutomatically =
+      r.triage_source === "rule" || r.triage_source === "transfer_match";
+    if (sorted && r.status === "booked" && !setAutomatically && p.onRemember)
       menuItems.push({
         label: t("expenses.menu.remember"),
         onSelect: p.onRemember,
@@ -73,79 +88,124 @@ export const TriageRow = forwardRef<HTMLElement, Props>(
       });
     if (sorted)
       menuItems.push({ label: t("expenses.menu.clear"), onSelect: p.onClear });
-    const outcomeTitle =
-      r.classification === "categorised"
-        ? p.categories.find((c) => c.id === r.category_id)?.name
-        : undefined;
+    const outcome = useOutcomeParts(r, p.categories);
+    // A rule or the transfer matcher set it: the lightning in the By rule column says so,
+    // and the picker's description names the rule, so the reason is heard with the outcome.
+    const setBy = useSetBy(r);
+    // Sorted and pending rows step back so the ones still to do lead; a selected row keeps
+    // body text, because muted text on the primary tint falls short of AA.
+    const recede = (sorted || pending) && !p.selected;
+    // Date, meta and the pending note are muted, except on a selected row (see above).
+    const muted = p.selected ? "" : "text-text-muted";
+    const meta = [r.remittance_information, p.showAccount && r.account_name]
+      .filter(Boolean)
+      .join(" · ");
+    const tone = amountTone(r, p.categories);
+    const pendingHelpId = `pending-${r.id}`;
     return (
       <tr
         aria-selected={p.selected}
-        onClick={p.onActivate}
+        onClick={(e) => {
+          p.onActivate();
+          // A click on the row itself (not on a control in it) hands it the keyboard, as the
+          // footer's "Click a row" promises; a control keeps the focus it just took.
+          const target = e.target as HTMLElement;
+          if (!target.closest("button, a, input, select, textarea, label"))
+            p.onRowClick?.();
+        }}
         // Focus landing anywhere in a row (Tab, a click, a test's .focus()) makes it the active row.
         onFocus={p.onActivate}
-        className={`border-t border-text-muted/10 ${p.active ? "shadow-[inset_3px_0_0_rgb(var(--accent))]" : ""} ${sorted || pending ? "text-text-muted" : ""}`}
+        // The active row (the one the keys act on) carries a primary bar on its leading edge,
+        // whether or not it is also selected - while the table has focus, when the keys
+        // would act on it.
+        // One fixed 48px line: every cell centred and truncating, its full text in a title.
+        className={`h-12 cursor-pointer border-t border-border transition-colors first:border-t-0 ${p.selected ? "bg-primary-subtle" : "hover:bg-surface-subtle/60"} ${p.active && p.focused ? "shadow-[inset_3px_0_0_rgb(var(--primary))]" : ""} ${recede ? "text-text-muted" : "text-text"}`}
       >
-        <td role="gridcell" className="px-2 py-2 align-top">
-          <input
-            type="checkbox"
-            tabIndex={-1}
-            checked={p.selected}
-            onChange={p.onToggleSelect}
-            aria-label={t("expenses.table.select", {
-              description: r.description,
-            })}
-          />
+        <td role="gridcell" className="pl-4 pr-2 align-middle">
+          <span className="flex items-center">
+            <input
+              type="checkbox"
+              tabIndex={-1}
+              checked={p.selected}
+              onChange={p.onToggleSelect}
+              aria-label={t("expenses.table.select", {
+                description: r.description,
+              })}
+            />
+          </span>
         </td>
         <td
           role="gridcell"
-          className="whitespace-nowrap px-2 py-2 align-top tabular-nums"
+          title={date}
+          className={`truncate px-3 align-middle text-xs leading-5 tabular-nums ${muted}`}
         >
-          {sorted && <span aria-hidden="true">✓ </span>}
           {date}
-          {!pending && <RuleNote row={r} />}
         </td>
-        <td role="gridcell" className="px-2 py-2 align-top">
-          <div className="truncate" title={r.description}>
-            {r.description}
-          </div>
+        <td role="gridcell" className="px-3 align-middle">
+          {/* The meta shares the line and gives way first: the description keeps up to
+              ~65% of the cell before it truncates too. */}
           <div
-            className="truncate text-xs text-text-muted"
-            title={r.remittance_information ?? undefined}
+            className="flex min-w-0 items-baseline gap-2 leading-5"
+            title={meta ? `${r.description} · ${meta}` : r.description}
           >
-            {r.remittance_information}
-            {p.showAccount && ` · ${r.account_name}`}
+            <span
+              className={`truncate ${meta ? "max-w-[65%] shrink-0" : ""} ${sorted || pending ? "" : "font-medium"}`}
+            >
+              {r.description}
+            </span>
+            {meta && (
+              <span className={`min-w-0 truncate text-xs ${muted}`}>
+                {meta}
+              </span>
+            )}
           </div>
         </td>
         <td
           role="gridcell"
-          className={`whitespace-nowrap px-2 py-2 text-right align-top tabular-nums ${sign(r.amount) > 0 ? "text-positive" : ""}`}
+          title={amount}
+          className="truncate px-3 text-right align-middle font-medium leading-5 tabular-nums"
         >
-          {amount}
-        </td>
-        {/* py-1: the trigger's own border and padding put its text on the row's first line. */}
-        <td role="gridcell" className="px-2 py-1 align-top">
-          {pending ? (
-            <span
-              ref={ref}
-              tabIndex={p.active ? 0 : -1}
-              className="flex items-center gap-2 py-1 text-sm"
-            >
-              <Badge tone="warning">{t("expenses.outcome.pending")}</Badge>
-              {t("expenses.outcome.sortOnceBooked")}
+          {/* The bank's sign stays; against the category's kind, a word says what it means. */}
+          {tone.against && (
+            <span className={`mr-1.5 text-xs font-normal ${muted}`}>
+              {t(`expenses.outcome.${tone.against}`)}
             </span>
+          )}
+          <span className={tone.income ? "text-success" : ""}>{amount}</span>
+        </td>
+        <td role="gridcell" className="px-2 align-middle">
+          {pending ? (
+            <>
+              {/* Why it waits, on hover or focus; assistive tech hears it as the
+                  description. */}
+              <Tooltip label={t("expenses.outcome.pendingHelp")} side="top">
+                <span
+                  ref={ref}
+                  tabIndex={p.active ? 0 : -1}
+                  aria-describedby={pendingHelpId}
+                  className={`flex h-8 cursor-help items-center gap-2 whitespace-nowrap rounded-md px-0.5 text-xs ${muted}`}
+                >
+                  <Badge tone="warning">{t("expenses.outcome.pending")}</Badge>
+                  <span className="min-w-0 truncate">
+                    {t("expenses.outcome.sortOnceBooked")}
+                  </span>
+                </span>
+              </Tooltip>
+              <span id={pendingHelpId} className="sr-only">
+                {t("expenses.outcome.pendingHelp")}
+              </span>
+            </>
           ) : (
             <CategoryPicker
               ref={ref as React.Ref<HTMLButtonElement>}
               id={`pick-${r.id}`}
               label={label}
-              display={
-                sorted ? (
-                  <OutcomeLabel row={r} categories={p.categories} />
-                ) : (
-                  t("expenses.picker.choose")
-                )
-              }
-              displayTitle={sorted ? outcomeTitle : undefined}
+              description={setBy?.description}
+              keysHint={p.keysHint}
+              mark={sorted ? outcome?.mark : undefined}
+              display={sorted ? outcome?.text : t("expenses.picker.choose")}
+              displayTitle={sorted ? outcome?.text : undefined}
+              quiet={sorted}
               options={p.options}
               open={p.open}
               query={p.query}
@@ -157,7 +217,10 @@ export const TriageRow = forwardRef<HTMLElement, Props>(
             />
           )}
         </td>
-        <td role="gridcell" className="px-1 py-2 align-top">
+        <td role="gridcell" className="px-2 text-center align-middle">
+          {setBy && <SetByBadge words={setBy} />}
+        </td>
+        <td role="gridcell" className="pr-3 align-middle">
           <RowMenu
             label={t("expenses.menu.label", { description: r.description })}
             items={menuItems}

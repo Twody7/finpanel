@@ -74,7 +74,7 @@ test("deleting asks first and explains what happens to sorted entries", async ()
   await user.click(screen.getByRole("menuitem", { name: "Delete" }));
   const dialog = await screen.findByRole("dialog");
   expect(dialog).toHaveTextContent(
-    "Entries sorted by this rule keep their category.",
+    "Entries this rule categorised keep their category.",
   );
   await user.click(within(dialog).getByRole("button", { name: "Delete rule" }));
   await waitFor(() => expect(deleted).toBe(true));

@@ -3,16 +3,30 @@
     "name": "finpanel"
   },
   "nav": {
-    "home": "Home",
+    "home": "Dashboard",
     "expenses": "Expenses",
     "transfers": "Transfers",
     "investments": "Investments",
     "admin": "Admin",
     "logout": "Log out",
     "toggleTheme": "Toggle theme",
+    "theme": "Theme",
+    "themeLight": "Light",
+    "themeDark": "Dark",
     "main": "Main",
     "menu": "Menu",
-    "skipToContent": "Skip to content"
+    "closeMenu": "Close menu",
+    "signedInAs": "Signed in as {{name}}",
+    "skipToContent": "Skip to content",
+    "pinSidebar": "Keep sidebar open",
+    "account": "Account: {{name}}",
+    "accountMenu": "Account",
+    "collapseSidebar": "Collapse sidebar",
+    "hideAmounts": "Hide amounts",
+    "showAmounts": "Show amounts",
+    "notifications": "Notifications",
+    "notificationsNew_one": "Notifications, {{count}} new",
+    "notificationsNew_other": "Notifications, {{count}} new"
   },
   "errors": {
     "title": "Something went wrong",
@@ -35,26 +49,81 @@
     "totpInvalid": "That code was not accepted. Check your authenticator app and try again.",
     "totpExpired": "Your sign-in timed out, please enter your password again.",
     "noAccount": "This instance has no login yet.",
-    "createAccount": "Create it in the setup wizard"
+    "createAccount": "Create it in the setup wizard",
+    "intro": "Use the account you created during setup.",
+    "totpIntro": "Two-factor authentication is on for this account.",
+    "differentAccount": "Use a different account"
   },
   "home": {
-    "finishSetup": "Finish setting up",
-    "finishSetupBody": "You skipped these during setup. You can pick them up whenever you like.",
+    "kpi": {
+      "title": "This month at a glance",
+      "cash": "Cash available",
+      "accounts_one": "Across {{count}} account",
+      "accounts_other": "Across {{count}} accounts",
+      "spent": "Spent in {{month}}",
+      "income": "Income in {{month}}",
+      "net": "Net in {{month}}",
+      "nothingYet": "Nothing this month yet",
+      "provisional": "Provisional",
+      "toSort_one": "{{count}} entry still to categorise",
+      "toSort_other": "{{count}} entries still to categorise",
+      "previous": "{{month}}: <amount>{{amount}}</amount>"
+    },
+    "trend": {
+      "title": "Spending and income: last 12 months",
+      "overview": "See overview",
+      "empty": "Monthly spending appears here once transactions sync or you import past months.",
+      "noData": "No data",
+      "month": "Month",
+      "spent": "Spent",
+      "income": "Income",
+      "net": "Net",
+      "monthSoFar": "{{month}} so far",
+      "view": "Show",
+      "total": "Total",
+      "byCategory": "By category",
+      "categoryChart": "Monthly spending by category"
+    },
+    "categories": {
+      "title": "Biggest spending categories",
+      "overview": "See overview",
+      "empty": "Nothing categorised as spending yet.",
+      "toSort": "To categorise",
+      "share": "· {{share}}",
+      "more_one": "+{{count}} more",
+      "more_other": "+{{count}} more"
+    },
     "balances": {
-      "title": "Balances",
+      "title": "Accounts",
+      "manage": "Manage",
       "notInTotals": "Not in totals",
       "noConversion": "finpanel doesn't convert between currencies yet, so each is totalled on its own.",
       "currencyTotal": "{{currency}} total",
-      "stale_one": "{{count}} account hasn't synced since {{relative}}. Check Admin → Accounts.",
-      "stale_other": "{{count}} accounts haven't synced. Check Admin → Accounts.",
-      "consentExpiring_one": "Your bank access expires in {{count}} day. Reconnect in Admin → Accounts to keep it going.",
-      "consentExpiring_other": "Your bank access expires in {{count}} days. Reconnect in Admin → Accounts to keep it going.",
-      "consentExpired": "Your bank access has expired. Reconnect in Admin → Accounts to keep your balances up to date.",
       "empty": {
         "title": "No accounts yet",
         "body": "Connect a bank or add a manual account to see your balances here.",
         "action": "Go to Accounts"
-      }
+      },
+      "viewAll": "View all {{count}} accounts"
+    },
+    "critical": {
+      "fix": "Fix",
+      "fixLabel": "Fix: {{title}}"
+    },
+    "toSort": {
+      "title": "To categorise",
+      "count_one": "{{count}} entry",
+      "count_other": "{{count}} entries",
+      "sortAll": "Categorise in Expenses",
+      "more_one": "+{{count}} more to categorise",
+      "more_other": "+{{count}} more to categorise",
+      "done": "Everything in {{month}} is categorised"
+    },
+    "categoryTable": {
+      "title": "Spending by category",
+      "previous": "Previous year",
+      "next": "Next year",
+      "empty": "Nothing categorised as spending in {{year}}."
     }
   },
   "setup": {
@@ -144,12 +213,12 @@
       "hide": "Hide key",
       "hidden": "Key hidden.",
       "handleFirst": "Reveal or copy the key first.",
-      "expired": "The key can no longer be shown here: setup has finished, or more than a day has passed since the login was created. On the server, run `docker compose exec api cat /data/master.key` to read it, save it somewhere safe, then confirm below."
+      "expired": "The key can no longer be shown here: setup has finished, or more than a day has passed since the login was created. On the server, run `docker compose exec api cat /data/master.key` to read it, save it somewhere safe, then confirm below.",
+      "onceTitle": "Shown only once"
     }
   },
   "categories": {
     "title": "Category list",
-    "manageTitle": "Manage categories",
     "emoji": "Emoji",
     "name": "Name",
     "kind": "Kind",
@@ -168,13 +237,55 @@
     "dragHandle": "Drag to reorder {{name}}",
     "dragHint": "Drag to reorder, or focus and press Space, then the arrow keys",
     "archiveNamed": "Archive {{name}}",
+    "actions": "Actions",
+    "delete": "Delete",
+    "deleteNamed": "Delete {{name}}",
+    "deleteTitle": "Delete {{name}}?",
+    "deleteBody": "Nothing uses this category, so it can go for good. This can't be undone.",
+    "deleted": "Category deleted",
     "archiveHint": "Hide this category. It keeps its history and can be restored from the archived list.",
     "archivedCount_one": "{{count}} archived category",
     "archivedCount_other": "{{count}} archived categories",
     "archivedHint": "Archived categories keep their history and their name. Restore one instead of creating it again.",
     "restore": "Restore",
     "restoreNamed": "Restore {{name}}",
-    "archived": "Category archived"
+    "archived": "Category archived",
+    "emptyTitle": "No categories yet",
+    "emptyBody": "Start from the default set and adjust it, or add your own.",
+    "emptyBodyNoDefaults": "Add one with Add category, or restore an archived one.",
+    "kindHint": "Expense: money in counts as a refund. Income: money out counts as a reversal.",
+    "details": {
+      "button": "Details for {{name}}",
+      "count_one": "1 transaction · last on {{date}}",
+      "count_other": "{{count}} transactions · last on {{date}}",
+      "importedOnly_one": "No transactions yet · totals imported for 1 month",
+      "importedOnly_other": "No transactions yet · totals imported for {{count}} months",
+      "nothing": "Nothing in this category yet.",
+      "spentYear": "Spent in the last 12 months:",
+      "receivedYear": "Received in the last 12 months:",
+      "perMonth": "a month",
+      "twelve": "Last 12 months",
+      "average": "Monthly average",
+      "imported": "Imported",
+      "noTotals": "Its monthly totals will show here once transactions are categorised.",
+      "tip": "{{month}}: {{amount}}",
+      "tipSoFar": "{{month}} so far: {{amount}}",
+      "tipHidden": "{{month}}: hidden",
+      "rules": "Rules",
+      "manageRules": "Manage rules",
+      "noRules": "No rule sets this category.",
+      "matched_one": "Matched once this year · last {{date}}",
+      "matched_other": "Matched {{count}} times this year · last {{date}}",
+      "noMatches": "No matches this year",
+      "alsoOffers": "Also offers {{names}}",
+      "off": "Off",
+      "paused": "Paused",
+      "moreRules_one": "and 1 more",
+      "moreRules_other": "and {{count}} more",
+      "latest": "Latest transactions",
+      "noTransactions": "No transactions yet. The chart shows imported totals."
+    },
+    "detailsColumn": "Details"
   },
   "accounts": {
     "title": "Accounts",
@@ -192,10 +303,11 @@
     "archivedCount_other": "{{count}} archived accounts",
     "archivedHint": "Archived accounts keep their history and their name. Restore one instead of connecting or adding it again.",
     "columns": {
+      "totals": "In totals",
       "account": "Account",
       "balance": "Balance",
       "status": "Status",
-      "totals": "In totals"
+      "actions": "Actions"
     },
     "sync": {
       "running": "Syncing…",
@@ -203,6 +315,8 @@
       "doneNew_other": "✓ Synced just now · {{count}} new transactions",
       "doneNone": "✓ Synced just now · nothing new",
       "slow": "This is taking longer than usual. Check Jobs for progress.",
+      "problem": "Couldn't sync: {{detail}}",
+      "openIntegrations": "Open Integrations",
       "failedToast": "Couldn't sync {{name}}. {{error}}",
       "ok": "Synced <time>{{relative}}</time>",
       "rateLimited": "Rate-limited",
@@ -221,33 +335,55 @@
       "search": "Search banks",
       "duration": "This connection lasts until {{date}}. You'll sign in at the bank again to renew it.",
       "continue": "Continue to {{bank}}",
-      "leaving": "Taking you to {{bank}}'s sign-in page…"
+      "leaving": "Taking you to {{bank}}'s sign-in page…",
+      "loading": "Loading banks…",
+      "noMatch": "No banks match your search.",
+      "changeBank": "Choose another bank"
     },
     "connection": {
       "expires": "Valid until {{date}}",
-      "expiresSoon": "{{bank}}'s access expires in {{days}} days. Reconnect to keep it going.",
-      "expired": "{{bank}}'s access expired on {{date}}. Reconnect to resume syncing.",
+      "expired": "Access to {{bank}} ended on {{date}}. Balances stop updating until you reconnect.",
       "disconnected": "Disconnected",
       "reconnect": "Reconnect",
       "syncAll": "Sync all",
       "remove": "Remove",
       "removeTitle": "Remove {{bank}}?",
-      "removeWarning": "Your accounts and their history stay, but they stop updating. You can connect again later."
+      "removeWarning": "Your accounts and their history stay, but they stop updating. You can connect again later.",
+      "badge": {
+        "active": "Active",
+        "expiresIn_one": "Expires in {{count}} day",
+        "expiresIn_other": "Expires in {{count}} days",
+        "expired": "Expired",
+        "failed": "Failed"
+      },
+      "expiresSoon_one": "Access to {{bank}} ends in {{count}} day. After that, balances stop updating until you reconnect.",
+      "expiresSoon_other": "Access to {{bank}} ends in {{count}} days. After that, balances stop updating until you reconnect.",
+      "ended": "Access to {{bank}} has ended. Balances stop updating until you reconnect.",
+      "failed": "{{bank}} stopped accepting this connection. Balances stop updating until you reconnect.",
+      "lastError": "The bank said:",
+      "lastErrorTitle": "The bank reported a problem"
     },
     "manual": {
       "title": "Manual accounts",
       "kind": {
-        "broker_cash": "Broker cash",
-        "exchange_cash": "Exchange cash",
-        "cash": "Cash",
-        "other": "Other"
+        "broker_cash": "Cash at a broker",
+        "exchange_cash": "Cash on a crypto exchange",
+        "cash": "Physical cash",
+        "other": "Something else"
+      },
+      "kindHint": {
+        "broker_cash": "Money at an investment broker that isn't invested yet.",
+        "exchange_cash": "Euros or dollars held on a crypto exchange, not the coins themselves.",
+        "cash": "Notes and coins: a wallet, a jar, a safe.",
+        "other": "Any balance you track by hand, like a meal card."
       },
       "addTitle": "Add a manual account",
       "name": "Name",
-      "kindLabel": "Kind",
+      "kindLabel": "Type",
       "currency": "Currency",
       "openingBalance": "Opening balance",
-      "add": "Add account"
+      "add": "Add account",
+      "description": "Balances you update by hand."
     },
     "manage": {
       "interval": "How often it syncs",
@@ -293,6 +429,13 @@
       "tryAgain": "Try again",
       "goToIntegrations": "Go to Integrations",
       "codeLabel": "Error code: {{code}}"
+    },
+    "description": "Bank connections and the accounts you update by hand.",
+    "notInTotals": "Not in totals",
+    "balanceType": {
+      "booked": "Booked balance",
+      "available": "Available balance",
+      "expected": "Expected balance"
     }
   },
   "settings": {
@@ -314,7 +457,7 @@
       "alternative": "Prefer to let Enable Banking create the key? Choose \"Generate in the browser and export private key\" in the control panel, download the private key, and upload it under \"I already have a private key\".",
       "keyStatus": "Signing key: configured (fingerprint {{fingerprint}})",
       "connected": "Connected to application {{id}}",
-      "nextStep": "Next: connect your bank accounts →",
+      "nextStep": "Next: connect your bank accounts",
       "advancedTitle": "Advanced: bring your own private key",
       "advancedIntro": "finpanel signs Enable Banking requests with this RSA private key. Generate key pair above creates it for you. Use this section only if Enable Banking generated the key for you (\"Generate in the browser and export private key\") or you manage keys yourself.",
       "advancedReplaceHelp": "Store a different private key; the certificate above changes with it.",
@@ -347,6 +490,7 @@
     "clearWarning": "The stored key is deleted; Enable Banking calls stop working until you set a new one.",
     "cleared": "Cleared",
     "test": "Test connection",
+    "saveFirst": "Save first: the test uses saved values.",
     "uploadPem": "Upload PEM file",
     "noFile": "No file selected",
     "probe": {
@@ -422,10 +566,17 @@
     "general": {
       "household": "Household",
       "menu": "Menu entries",
-      "alwaysVisible": "Always visible"
+      "alwaysVisible": "Always visible",
+      "householdDescription": "Name, currency and how numbers and dates appear.",
+      "menuDescription": "Pages shown in the sidebar. Admin is always there."
     },
     "categories": {
-      "seedDefaults": "Seed defaults"
+      "seedDefaults": "Add default categories"
+    },
+    "nav": {
+      "label": "Admin sections",
+      "household": "Household",
+      "system": "System"
     }
   },
   "security": {
@@ -444,7 +595,7 @@
       "enabledBody": "You'll be asked for a code from your authenticator app after your password.",
       "disabledBadge": "Not enabled",
       "disabledBody": "Add a second step to signing in: a code from an authenticator app on your phone.",
-      "manualSecret": "Manual entry secret:",
+      "manualSecret": "Can't scan? Enter this key in the app instead:",
       "code": "Authentication code",
       "confirm": "Confirm",
       "recoveryIntro": "Save these recovery codes somewhere safe. Each one can be used once if you lose access to your authenticator app.",
@@ -455,7 +606,10 @@
       "done": "Done",
       "disable": "Disable two-factor authentication",
       "password": "Password",
-      "confirmDisable": "Disable"
+      "confirmDisable": "Disable",
+      "scanIntro": "Scan this code with your authenticator app, then enter the code it shows to finish.",
+      "recoveryTitle": "Save your recovery codes",
+      "disableBody": "Enter your password to turn it off. Signing in will then need only your password."
     },
     "sessions": {
       "title": "Active sessions",
@@ -470,23 +624,23 @@
       "revokeTitle": "Sign this device out?",
       "revokeWarning": "{{agent}} is signed out immediately and has to sign in again.",
       "revokeConfirm": "Revoke",
-      "empty": "No other devices are signed in."
+      "empty": "No other devices are signed in.",
+      "description": "Devices signed in to this account. Revoking one signs it out straight away."
     },
     "settings": {
-      "title": "Sessions & retention"
+      "title": "Sessions & retention",
+      "description": "How long a sign-in lasts, and how long the audit log keeps events."
     }
   },
   "jobs": {
     "title": "Scheduled jobs",
     "intro": "Jobs run in the worker's scheduler and are re-registered on every restart. \"Run now\" queues a run; the worker picks it up within ten seconds.",
     "name": "Job",
-    "description": "Description",
-    "trigger": "Trigger",
+    "trigger": "Schedule",
     "lastRun": "Last run",
     "never": "Never run",
     "runNow": "Run now",
     "history": "History",
-    "queued": "Queued — it will start within a few seconds.",
     "empty": "No scheduled jobs are registered.",
     "details": "Details",
     "dailyAt": "Daily at {{time}}",
@@ -506,6 +660,15 @@
       "error": "Error",
       "running": "Running",
       "queued": "Queued"
+    },
+    "noRuns": "This job hasn't run yet.",
+    "active": {
+      "title": "Running now",
+      "running": "Started {{when}}",
+      "queued": "Queued {{when}}",
+      "started": "{{job}} started.",
+      "waiting": "{{job}} is queued.",
+      "finished": "{{job}} finished: {{status}}."
     }
   },
   "audit": {
@@ -522,7 +685,9 @@
     "prev": "Previous",
     "next": "Next",
     "empty": "No events match these filters.",
-    "pageInfo": "{{from}}–{{to}} of {{total}}"
+    "pageInfo": "{{from}}–{{to}} of {{total}}",
+    "title": "Audit log",
+    "filters": "Filter events"
   },
   "common": {
     "showPassword": "Show password",
@@ -535,7 +700,7 @@
     "notAvailable": "—",
     "error": "Something went wrong",
     "comingSoon": "Coming soon",
-    "comingSoonBody": "This page arrives with a later release.",
+    "comingSoonBody": "This section is planned for a later release. Nothing here is live yet.",
     "close": "Close",
     "dismiss": "Dismiss",
     "undo": "Undo",
@@ -545,27 +710,31 @@
     "back": "Back",
     "continueOnly": "Continue",
     "skipStep": "Skip this step",
-    "skipRest": "Skip the rest and review"
+    "skipRest": "Skip the rest and review",
+    "amountHidden": "hidden"
   },
   "expenses": {
     "empty": {
       "noAccounts": "Connect a bank to see your transactions",
       "connect": "Connect a bank",
       "orImport": "or import past months",
-      "noCategories": "Add categories to start sorting",
+      "noCategories": "Add categories to start categorising",
       "manageCategories": "Manage categories",
+      "importedTitle": "{{month}} was imported as totals",
+      "importedBody": "This month came from a spreadsheet, so there are no individual transactions to categorise. The figures above are the totals you imported.",
+      "importedAction": "See where the money went",
       "firstSync": "Waiting for the first sync",
       "firstSyncBody": "Your bank’s entries appear here after the first sync.",
       "goToAccounts": "Go to Accounts",
       "noEntries": "No entries in {{month}}",
       "lastSynced": "Last synced {{when}}",
-      "sorted_one": "{{month}} is sorted ✓ — {{count}} entry, {{spent}} spent",
-      "sorted_other": "{{month}} is sorted ✓ — {{count}} entries, {{spent}} spent",
-      "sortedNoSpent_one": "{{month}} is sorted ✓ — {{count}} entry",
-      "sortedNoSpent_other": "{{month}} is sorted ✓ — {{count}} entries",
+      "sorted_one": "{{month}} is fully categorised ✓ — {{count}} entry, {{spent}} spent",
+      "sorted_other": "{{month}} is fully categorised ✓ — {{count}} entries, {{spent}} spent",
+      "sortedNoSpent_one": "{{month}} is fully categorised ✓ — {{count}} entry",
+      "sortedNoSpent_other": "{{month}} is fully categorised ✓ — {{count}} entries",
       "seeOverview": "See overview",
-      "nextToSort": "Next month to sort: {{month}}",
-      "hideSorted": "Hide sorted ({{count}})"
+      "nextToSort": "Next month to categorise: {{month}}",
+      "hideSorted": "Hide categorised ({{count}})"
     },
     "bulk": {
       "selected": "{{count}} selected",
@@ -576,9 +745,18 @@
     "undo": {
       "assigned": "{{outcome}} → {{count}} entries",
       "assignedOne": "{{outcome}} assigned",
-      "cleared": "Cleared"
+      "cleared": "Cleared",
+      "assignedRefund": "{{outcome}} assigned as a refund",
+      "assignedReversal": "{{outcome}} assigned as a reversal"
     },
-    "announce": { "assigned": "{{outcome}} assigned. {{count}} left." },
+    "announce": {
+      "assigned": "{{outcome}} assigned. {{count}} left.",
+      "selected_one": "{{count}} selected",
+      "selected_other": "{{count}} selected",
+      "selectionCleared": "Selection cleared",
+      "newestFirst": "Showing newest first",
+      "oldestFirst": "Showing oldest first"
+    },
     "rules": {
       "label": "Rules",
       "search": "Search rules",
@@ -590,50 +768,35 @@
       "lastMatch": "Last match",
       "paused": "Paused: category archived",
       "empty": "No rules yet",
-      "emptyBody": "Sort an entry and press ⇧↵ to remember it.",
+      "emptyBody": "Categorise an entry, then press ⇧↵ to create a rule from it.",
       "delete": "Delete",
       "deleteTitle": "Delete this rule?",
-      "deleteBody": "Entries sorted by this rule keep their category.",
+      "deleteBody": "Entries this rule categorised keep their category.",
       "deleteConfirm": "Delete rule",
       "edit": "Edit",
       "exclude": "Exclude",
       "toggle": "Enable rule {{pattern}}",
       "filterChip": "Rule: “{{pattern}}”",
-      "clearFilter": "Show all entries"
+      "clearFilter": "Show all entries",
+      "description": "Rules categorise matching entries as they arrive. Turning one off keeps what it already did.",
+      "noMatch": "No rules match “{{query}}”."
     },
     "menu": {
       "label": "More actions for {{description}}",
-      "editRule": "Edit rule",
-      "remember": "Remember for similar entries",
+      "editRule": "Edit rule “{{pattern}}”",
+      "remember": "Create rule",
       "unpair": "Unpair",
       "clear": "Clear"
-    },
-    "keys": {
-      "title": "Keyboard shortcuts",
-      "rows": [
-        ["↑ ↓", "Move between rows; ↓ on the last row goes to the next page"],
-        ["Letters", "Open the picker, filtered"],
-        ["↵", "Assign the highlighted option and move to the next entry"],
-        ["1–9", "Pick a suggested category"],
-        ["⇧↵", "Assign, then remember for similar entries"],
-        ["Space · ⇧↑↓ · ⌘A", "Select · extend · select all on this page"],
-        ["Delete", "Clear the outcome"],
-        ["⇧F10", "Open the row menu"],
-        ["⌘Z", "Undo"],
-        ["Esc", "Close the picker, then clear the selection"],
-        ["[ ]", "Previous / next month"],
-        ["?", "This list"]
-      ]
     },
     "summary": {
       "spent": "Spent",
       "income": "Income",
       "net": "Net",
-      "progress": "{{sorted}} of {{total}} sorted",
-      "toSort": "{{count}} to sort",
-      "provisional": "Provisional until {{count}} are sorted",
-      "pending": "{{amount}} pending",
-      "notYetSorted": "+ {{amount}} not yet sorted",
+      "progress": "{{sorted}} of {{total}} categorised",
+      "toSort": "{{count}} to categorise",
+      "provisional": "Provisional until {{count}} are categorised",
+      "pending": "<amount>{{amount}}</amount> pending",
+      "notYetSorted": "+ <amount>{{amount}}</amount> not yet categorised",
       "otherCurrency_one": "{{count}} entry in another currency is not included",
       "otherCurrency_other": "{{count}} entries in other currencies are not included",
       "imported": "Imported"
@@ -655,7 +818,8 @@
       "select": "Select",
       "done": "Done",
       "search": "Search categories",
-      "remember": "Remember for similar entries"
+      "remember": "Create rule",
+      "editRule": "Also update rule “{{pattern}}”"
     },
     "picker": {
       "choose": "Choose…",
@@ -664,10 +828,19 @@
       "noMatch": "No category matches",
       "transfer": "Internal transfer",
       "exclude": "Exclude",
-      "possibleTransfer": "Possible transfer: {{account}} {{amount}}"
+      "possibleTransfer": "Possible transfer: {{account}} {{amount}}",
+      "currentSr": ", current",
+      "suggestedSr": ", suggested by a rule",
+      "asRefund": "as refund",
+      "reducesIncome": "reduces income",
+      "keys": {
+        "create": "↑↓ choose · ↵ assign · ⇧↵ assign + rule · Esc close",
+        "edit": "↑↓ choose · ↵ assign · ⇧↵ edit rule · Esc close",
+        "plain": "↑↓ choose · ↵ assign · Esc close"
+      }
     },
     "views": {
-      "triage": "To sort",
+      "triage": "To categorise",
       "rule": "By rule",
       "all": "All"
     },
@@ -678,7 +851,10 @@
       "description": "Description",
       "amount": "Amount",
       "category": "Category",
-      "selectColumn": "Select",
+      "selectAll": "Select all on this page",
+      "byRule": "By rule",
+      "newestFirst": ", newest first",
+      "oldestFirst": ", oldest first",
       "actions": "Actions",
       "select": "Select {{description}}",
       "filters": {
@@ -692,31 +868,29 @@
       "range": "{{from}}–{{to}} of {{total}}",
       "previous": "Previous",
       "next": "Next",
-      "hint": "↑↓ move · type to pick · ↵ assign · ⇧↵ assign & remember · ? all keys"
+      "hintIdle": "Click or Tab to a row to use the keyboard",
+      "hintFocused": "↑↓ move · ↵ categorise · ⌫ clear · ⌘Z undo"
     },
     "outcome": {
-      "byRule": "by rule",
-      "byRuleTitle": "Sorted by rule “{{pattern}}”",
-      "byRuleLabel": "Sorted by rule: {{pattern}}",
-      "byRuleLabelNoPattern": "Sorted by rule",
+      "byRuleLabel": "Set by rule “{{pattern}}”",
+      "byRuleLabelNoPattern": "Set by rule",
       "transfer": "Internal transfer",
-      "transferTo": "⇄ {{from}} → {{to}}, {{date}}",
+      "transferTo": "{{from}} → {{to}}, {{date}}",
       "excluded": "Excluded",
       "pending": "Pending",
-      "sortOnceBooked": "Sort once booked",
-      "archived": "{{name}} (archived)"
+      "sortOnceBooked": "Bank still processing",
+      "archived": "{{name}} (archived)",
+      "matchedAutomatically": "Matched automatically",
+      "pendingHelp": "The bank is still processing this. You can categorise it once it’s done — the amount may change, or it may disappear.",
+      "refund": "refund",
+      "reversal": "reversal"
     },
     "overview": {
       "month": "{{month}}",
-      "uncategorised": "Uncategorised ({{count}})",
-      "uncategorisedLegend": "Uncategorised",
-      "refunds": "{{amount}} (refunds)",
+      "refunds": "<amount>{{amount}}</amount> (refunds)",
       "income": "Income",
       "comparison": "Compared with {{month}}",
       "noComparison": "No data for the same month last year.",
-      "year": "{{year}} by month",
-      "yearHeading": "Spending in {{year}}",
-      "yearTable": "{{year}} by category",
       "other": "Other",
       "soFar": "so far",
       "imported": "Imported",
@@ -726,21 +900,28 @@
       "thisMonth": "This month",
       "lastYear": "Same month last year",
       "difference": "Difference",
-      "category": "Category"
+      "category": "Category",
+      "monthEmpty": "Nothing categorised as spending this month.",
+      "toSort": "To categorise ({{count}})",
+      "toSortLegend": "To categorise",
+      "usual": "Versus your usual",
+      "usualBar": "Bar: this month",
+      "usualTick_one": "Line: the month before",
+      "usualTick_other": "Line: average of the {{count}} months before",
+      "usualTooSoon": "Needs {{count}} months of history to compare.",
+      "usualSr": "{{amount}} this month, usually {{average}}: ",
+      "vsUsual": "vs <amount>{{average}}</amount> usual",
+      "asUsual": "As usual (<amount>{{average}}</amount>)",
+      "usualTip": "This month {{amount}} · Usual {{average}}",
+      "usualTipHidden": "Bar: this month · Line: usual",
+      "usualAll": "Show all {{count}} categories",
+      "usualFewer": "Show the biggest changes only",
+      "share": "{{share}} of spending"
     },
     "import": {
-      "imports": "Imports",
-      "new": "New import",
-      "none": "No imports yet",
-      "fileCol": "File",
-      "date": "Imported",
-      "monthsCol": "Months",
-      "net": "Net",
-      "undo": "Undo {{file}}",
-      "undoShort": "Undo",
-      "undoTitle": "Undo this import?",
-      "undoBody": "Its month totals are removed from the charts. Figures it replaced are not restored — import the earlier file again if you need them. Bank transactions are not affected.",
-      "undoConfirm": "Undo import",
+      "title": "Import a spreadsheet",
+      "intro": "Load a year of monthly totals per category from a spreadsheet. Any month you import replaces the bank transactions stored for it.",
+      "start": "Start import",
       "steps": {
         "upload": "Upload",
         "grid": "Check the grid",
@@ -750,13 +931,28 @@
       "stepsLabel": "Import progress",
       "file": "Spreadsheet (.xlsx or .csv)",
       "sheets": "Sheets to include",
-      "orientationColumns": "Months run across columns",
-      "orientationRows": "Months run down rows",
+      "orientationColumns": "Months go across (one per column)",
+      "orientationRows": "Months go down (one per row)",
+      "skipColumn": "Skip",
+      "chooseMonth": "Choose…",
+      "monthForColumn": "Month for column {{name}}",
+      "monthForRow": "Month for row {{name}}",
+      "fill_one": "Fill {{from}} as {{first}}",
+      "fill_other": "Fill {{from}}–{{to}} as {{first}}–{{last}}",
+      "filled_one": "Filled column {{from}}: {{first}}.",
+      "filled_other": "Filled {{count}} columns, {{from}} to {{to}}: {{first}} to {{last}}.",
+      "sheetRegion": "Sheet {{sheet}}",
+      "gridHelpRows": "The sheet is turned so its rows run across the top. Choose the month each one holds, or Skip it, and untick the columns you don't want. A totals column is one like any other: untick it so nothing is counted twice.",
+      "chooseMonths_one": "Choose a month for 1 column, or Skip it.",
+      "chooseMonths_other": "Choose a month for {{count}} columns, or Skip them.",
+      "gridHelp": "Choose the month each column holds, or Skip it, and untick the rows you don't want. A totals row is a row like any other: untick it so nothing is counted twice.",
+      "allRows": "Import all rows",
+      "importRow": "Import {{row}}",
+      "willImport_one": "{{rows}} of {{total}} rows · 1 month will be imported",
+      "willImport_other": "{{rows}} of {{total}} rows · {{count}} months will be imported",
       "decimal": "Decimal separator",
       "decimalComma": "Comma (1.234,56)",
       "decimalDot": "Point (1,234.56)",
-      "ignoredHeader": "Not a month — assign one",
-      "otherYear": "Column “{{header}}” is from {{year}}, not {{importYear}}; it is ignored — choose {{year}} as the import year to use it.",
       "duplicateMonth": "In “{{sheet}}”, more than one column is set to {{month}}. Assign one of them to another month or leave it unassigned; they are never added together.",
       "formulaCells": "Cells {{cells}} are formulas with no saved result. Open the file in Excel or LibreOffice, save it, and upload it again. These rows are left out.",
       "unreadableCells": "Cells {{cells}} could not be read as amounts. Check the decimal separator.",
@@ -771,15 +967,24 @@
       "decideAll": "Choose a category or Skip for every row to continue.",
       "year": "Year",
       "months": "Months to import",
-      "live": "{{count}} live entries — imported figures replace them in charts",
+      "live_one": "1 bank transaction — deleted if you import this month",
+      "live_other": "{{count}} bank transactions — deleted if you import this month",
+      "deleteWarning_one": "Importing deletes 1 bank transaction from {{months}}. The imported totals replace it, and bank sync skips these months from now on. This can't be undone.",
+      "deleteWarning_other": "Importing deletes {{count}} bank transactions from {{months}}. The imported totals replace them, and bank sync skips these months from now on. This can't be undone.",
+      "importAndDelete_one": "Import and delete 1 transaction",
+      "importAndDelete_other": "Import and delete {{count}} transactions",
       "conflict": "{{category}} appears on more than one sheet. Import it from:",
       "back": "Back",
       "next": "Next",
       "import": "Import",
-      "done": "Imported {{count}} months from {{file}}"
+      "done": "Imported {{count}} months from {{file}}.",
+      "doneDeleted_one": "Imported {{months}} months from {{file}}. Deleted 1 bank transaction.",
+      "doneDeleted_other": "Imported {{months}} months from {{file}}. Deleted {{count}} bank transactions.",
+      "noneBody": "Import monthly totals from a spreadsheet to fill in months your bank connection doesn’t cover.",
+      "orientation": "Layout"
     },
     "remember": {
-      "title": "Remember for similar entries",
+      "title": "New rule",
       "editTitle": "Edit rule",
       "pattern": "Matches when the description contains",
       "patternHint": "Trim it to the words that always appear, like “corner grocer”.",
@@ -788,16 +993,50 @@
       "another": "+ Offer another category",
       "recurring": "Recurring bill",
       "recurringHint": "Used to predict next month’s bills.",
-      "apply": "Apply to matching unsorted entries",
-      "matches_one": "Matches {{count}} entry in the last 12 months · {{unsorted}} unsorted in {{month}}",
-      "matches_other": "Matches {{count}} entries in the last 12 months · {{unsorted}} unsorted in {{month}}",
-      "alreadySorted": "{{count}} already sorted differently — they won’t change",
+      "apply": "Also apply to matching entries still to categorise",
+      "matches_one": "Matches {{count}} entry in the last 12 months · {{unsorted}} to categorise in {{month}}",
+      "matches_other": "Matches {{count}} entries in the last 12 months · {{unsorted}} to categorise in {{month}}",
+      "alreadySorted": "{{count}} already categorised differently — they won’t change",
       "overlap": "Overlaps the rule “{{pattern}}”",
       "save": "Save rule",
       "saved_one": "Rule saved · applied to {{count}} other entry",
       "saved_other": "Rule saved · applied to {{count}} other entries",
       "view": "View",
-      "remember": "Remember"
+      "remember": "Create rule",
+      "editRule": "Edit rule"
     }
+  },
+  "notifications": {
+    "title": "Notifications",
+    "dismiss": "Dismiss: {{title}}",
+    "dismissAll": "Dismiss all",
+    "fixToClear": "Fix this to clear it.",
+    "emptyTitle": "You're all caught up",
+    "emptyBody": "Bank and sync problems will show up here.",
+    "consentExpired": {
+      "title": "Access to {{bank}} has expired",
+      "body": "Balances and transactions from this bank stop updating until you reconnect."
+    },
+    "consentExpiring": {
+      "title_one": "{{bank}} access expires in {{count}} day",
+      "title_other": "{{bank}} access expires in {{count}} days",
+      "body": "Reconnect before then to keep balances updating."
+    },
+    "syncStale": {
+      "title": "{{account}} hasn't synced since {{relative}}",
+      "body": "Its balance and transactions may be out of date."
+    },
+    "syncNever": {
+      "title": "{{account}} has never synced"
+    },
+    "setup": {
+      "title": "Finish setting up: {{step}}",
+      "body": "You skipped this during setup. Pick it up whenever you like."
+    },
+    "noAccounts": {
+      "title": "Connect a bank or add an account",
+      "body": "Balances and spending appear once there is an account."
+    },
+    "critical": "Needs fixing"
   }
 }

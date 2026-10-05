@@ -1,32 +1,40 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/shared/ui/Button";
-import { ImportsList } from "./ImportsList";
+import { Card, SectionHeader } from "@/shared/ui/Card";
 import { ImportWizard } from "./ImportWizard";
 
+/**
+ * A one-off step, not a list of past imports: the wizard writes a year's month totals and
+ * that is all that stays. The card says what it does, then becomes the wizard.
+ */
 export function ImportTab() {
   const { t } = useTranslation();
   const [wizard, setWizard] = useState(false);
+  const start = useRef<HTMLButtonElement>(null);
+  const opened = useRef(false);
+  // Closing the wizard hands focus back to the button that opened it.
+  useEffect(() => {
+    if (wizard) opened.current = true;
+    else if (opened.current) start.current?.focus();
+  }, [wizard]);
   return (
-    <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-2">
-      <div className="rounded-lg bg-surface-muted p-4 xl:col-span-2">
-        <div className="mb-3 flex items-center justify-between gap-3">
-          <h2 className="text-base font-semibold">
-            {t("expenses.import.imports")}
-          </h2>
-          {!wizard && (
-            <Button onClick={() => setWizard(true)}>
-              {t("expenses.import.new")}
+    <Card>
+      {wizard ? (
+        <ImportWizard onClose={() => setWizard(false)} />
+      ) : (
+        <div className="flex flex-col gap-4">
+          <SectionHeader
+            title={t("expenses.import.title")}
+            description={t("expenses.import.intro")}
+          />
+          <div>
+            <Button ref={start} onClick={() => setWizard(true)}>
+              {t("expenses.import.start")}
             </Button>
-          )}
-        </div>
-        <ImportsList />
-      </div>
-      {wizard && (
-        <div className="rounded-lg bg-surface-muted p-4 xl:col-span-2">
-          <ImportWizard onClose={() => setWizard(false)} />
+          </div>
         </div>
       )}
-    </div>
+    </Card>
   );
 }

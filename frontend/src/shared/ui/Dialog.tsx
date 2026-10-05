@@ -7,6 +7,8 @@ import {
   type ReactNode,
 } from "react";
 import { useTranslation } from "react-i18next";
+import { X } from "lucide-react";
+import { IconButton } from "./IconButton";
 
 type Props = {
   open: boolean;
@@ -15,6 +17,11 @@ type Props = {
   children: ReactNode;
   /** Opt-in: focus this element on open instead of the browser default (the close button). */
   initialFocus?: RefObject<HTMLElement>;
+  /**
+   * "auto" sizes to the content (up to 40rem); "md" is always 40rem, for content that opens
+   * and closes (details, a log) and must not make the dialog change width.
+   */
+  size?: "auto" | "md";
 };
 
 export function Dialog({
@@ -23,6 +30,7 @@ export function Dialog({
   title,
   children,
   initialFocus,
+  size = "auto",
 }: Props) {
   const { t } = useTranslation();
   const ref = useRef<HTMLDialogElement>(null);
@@ -54,32 +62,20 @@ export function Dialog({
       onClick={onBackdropClick}
       // Named by its own heading, and bounded so a long run history cannot outgrow a phone.
       aria-labelledby={titleId}
-      className="max-h-[85vh] max-w-[min(40rem,92vw)] overflow-y-auto rounded-lg bg-surface p-0 text-text backdrop:bg-black/40"
+      className={`max-h-[85vh] max-w-[min(40rem,92vw)] ${size === "md" ? "w-[min(40rem,92vw)]" : ""} overflow-y-auto rounded-xl border border-border bg-surface p-0 text-text shadow-lg backdrop:bg-brand-navy/50 open:animate-dialog-in`}
     >
-      <div className="flex min-w-[min(20rem,88vw)] flex-col gap-4 p-6">
+      <div className="flex min-w-[min(20rem,88vw)] flex-col gap-5 p-6">
         <div className="flex items-start justify-between gap-4">
-          <h2 id={titleId} className="text-lg font-semibold">
+          <h2 id={titleId} className="pt-1.5 text-lg font-semibold">
             {title}
           </h2>
-          <button
-            type="button"
-            aria-label={t("common.close")}
+          <IconButton
+            label={t("common.close")}
             onClick={onClose}
-            className="-mr-2 -mt-1 rounded p-1 text-text-muted hover:bg-surface-muted hover:text-text"
-          >
-            <svg
-              aria-hidden="true"
-              width="18"
-              height="18"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-            >
-              <path d="M6 6l12 12M18 6L6 18" />
-            </svg>
-          </button>
+            size="sm"
+            className="-mr-2"
+            icon={<X aria-hidden="true" className="h-4 w-4" />}
+          />
         </div>
         {children}
       </div>

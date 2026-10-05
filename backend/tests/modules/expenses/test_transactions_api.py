@@ -77,6 +77,24 @@ async def test_cursors_walk_both_ways(
     assert (await logged_in.get(BASE, params={"cursor": "garbage"})).status_code == 400
 
 
+async def test_oldest_first_walks_both_ways_in_date_order(
+    app: FastAPI, household: Household, logged_in: httpx.AsyncClient
+) -> None:
+    await _setup(app, household)
+    newest = (await logged_in.get(BASE, params={"limit": 100})).json()["items"]
+    asc = {"order": "asc", "limit": 2}
+    p1 = (await logged_in.get(BASE, params=asc)).json()
+    assert [i["id"] for i in p1["items"]] == [i["id"] for i in reversed(newest)][:2]
+    assert p1["prev_cursor"] is None and p1["next_cursor"]
+    p2 = (await logged_in.get(BASE, params={**asc, "cursor": p1["next_cursor"]})).json()
+    assert p2["start_index"] == 2
+    assert [i["id"] for i in p2["items"]] == [i["id"] for i in reversed(newest)][2:4]
+    back = (await logged_in.get(BASE, params={**asc, "cursor": p2["prev_cursor"]})).json()
+    assert [i["id"] for i in back["items"]] == [i["id"] for i in p1["items"]]
+    assert back["start_index"] == 0
+    assert (await logged_in.get(BASE, params={"order": "sideways"})).status_code == 422
+
+
 async def test_sort_undo_and_clear(
     app: FastAPI, household: Household, logged_in: httpx.AsyncClient
 ) -> None:
@@ -209,3 +227,132 @@ async def test_restore_rejects_inconsistent_snapshots_and_survives_deleted_rules
     ).status_code == 404
     pending = dict(forged, id=str(ids["p"]), classification="excluded")
     assert (await logged_in.post(url, headers=h, json={"previous": [pending]})).status_code == 409
+
+
+async def _row(client: httpx.AsyncClient, tx_id: uuid.UUID) -> dict[str, object]:
+    items = (await client.get(BASE, params={"month": "2026-09"})).json()["items"]
+    row: dict[str, object] = next(i for i in items if i["id"] == str(tx_id))
+    return row
+
+
+async def test_clear_brings_a_rules_suggestions_back_without_sorting_the_row(
+    app: FastAPI, household: Household, logged_in: httpx.AsyncClient
+) -> None:
+    ids = await _setup(app, household)
+    async with committed(app) as s:
+        child = await category(s, household, "Child")
+    h = await csrf(logged_in)
+    created = await logged_in.post(
+        "/api/v1/rules",
+        headers=h,
+        json={
+            "pattern": "Corner Grocer",
+            "action": "categorise",
+            "category_ids": [str(ids["food"]), str(child)],
+        },
+    )
+    assert created.status_code == 201
+    suggested = [str(ids["food"]), str(child)]
+    assert (await _row(logged_in, ids["a"]))["shortlist"] == suggested
+    # Picking a category outside the rule drops the suggestion; clearing must bring it back.
+    async with committed(app) as s:
+        rent = await category(s, household, "Rent")
+    await logged_in.put(
+        f"{BASE}/{ids['a']}/triage",
+        headers=h,
+        json={"outcome": {"kind": "category", "category_id": str(rent)}},
+    )
+    assert (await _row(logged_in, ids["a"]))["shortlist"] == []
+    cleared = await logged_in.delete(f"{BASE}/{ids['a']}/triage", headers=h)
+    assert cleared.status_code == 200
+    # The response carries them too, and whose they are, for a list that does not refetch.
+    assert cleared.json()["shortlist"] == suggested
+    rule_id = created.json()["rule"]["id"]
+    assert cleared.json()["suggested_rule"] == {"id": rule_id, "pattern": "corner grocer"}
+    row = await _row(logged_in, ids["a"])
+    assert (row["classification"], row["shortlist"]) == (None, suggested)
+
+
+async def test_clearing_a_rule_set_row_suggests_the_rule_instead_of_reapplying_it(
+    app: FastAPI, household: Household, logged_in: httpx.AsyncClient
+) -> None:
+    ids = await _setup(app, household)
+    h = await csrf(logged_in)
+    created = await logged_in.post(
+        "/api/v1/rules",
+        headers=h,
+        json={"pattern": "Corner Grocer", "action": "categorise", "category_ids": [str(ids["food"])]},
+    )
+    assert created.json()["applied"] == 1
+    assert (await _row(logged_in, ids["a"]))["triage_source"] == "rule"
+    await logged_in.delete(f"{BASE}/{ids['a']}/triage", headers=h)
+    row = await _row(logged_in, ids["a"])
+    # Clear means clear: the rule does not put its category straight back, it suggests it.
+    assert (row["classification"], row["triage_source"]) == (None, None)
+    assert row["shortlist"] == [str(ids["food"])]
+
+
+async def test_picking_a_rules_suggestion_counts_as_set_by_that_rule(
+    app: FastAPI, household: Household, logged_in: httpx.AsyncClient
+) -> None:
+    ids = await _setup(app, household)
+    async with committed(app) as s:
+        child = await category(s, household, "Child")
+        rent = await category(s, household, "Rent")
+    h = await csrf(logged_in)
+    created = await logged_in.post(
+        "/api/v1/rules",
+        headers=h,
+        json={
+            "pattern": "Corner Grocer",
+            "action": "categorise",
+            "category_ids": [str(ids["food"]), str(child)],
+        },
+    )
+    rule = created.json()["rule"]
+    before = await _row(logged_in, ids["a"])
+    assert before["suggested_rule"] == {"id": rule["id"], "pattern": "corner grocer"}
+    await logged_in.put(
+        f"{BASE}/{ids['a']}/triage",
+        headers=h,
+        json={"outcome": {"kind": "category", "category_id": str(child)}},
+    )
+    row = await _row(logged_in, ids["a"])
+    assert (row["triage_source"], row["rule"]) == (
+        "rule",
+        {"id": rule["id"], "pattern": "corner grocer"},
+    )
+    # The rule's options stay on top for a change of mind, and a pick among them stays its.
+    assert row["suggested_rule"] == {"id": rule["id"], "pattern": "corner grocer"}
+    assert row["shortlist"] == [str(ids["food"]), str(child)]
+    await logged_in.put(
+        f"{BASE}/{ids['a']}/triage",
+        headers=h,
+        json={"outcome": {"kind": "category", "category_id": str(ids["food"])}},
+    )
+    row = await _row(logged_in, ids["a"])
+    assert (row["category_id"], row["triage_source"]) == (str(ids["food"]), "rule")
+    await logged_in.put(
+        f"{BASE}/{ids['a']}/triage",
+        headers=h,
+        json={"outcome": {"kind": "category", "category_id": str(child)}},
+    )
+    # Saving the rule again re-decides what it owns, and leaves a pick among its categories.
+    patched = await logged_in.patch(
+        f"/api/v1/rules/{rule['id']}", headers=h, json={"is_recurring": True}
+    )
+    assert patched.status_code == 200
+    row = await _row(logged_in, ids["a"])
+    assert (row["classification"], row["category_id"], row["triage_source"]) == (
+        "categorised",
+        str(child),
+        "rule",
+    )
+    # A category the rule does not suggest stays the person's own choice.
+    await logged_in.put(
+        f"{BASE}/{ids['a']}/triage",
+        headers=h,
+        json={"outcome": {"kind": "category", "category_id": str(rent)}},
+    )
+    row = await _row(logged_in, ids["a"])
+    assert (row["triage_source"], row["rule"]) == ("manual", None)

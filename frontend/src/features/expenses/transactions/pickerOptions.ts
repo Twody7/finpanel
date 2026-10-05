@@ -4,7 +4,8 @@ import type { TFunction } from "i18next";
 import { formatMoney } from "@/shared/format";
 import type { Outcome, Txn } from "../api";
 
-export type PickerOption =
+/** `current`: the row already has this outcome, so picking it again changes nothing. */
+export type PickerOption = { current?: boolean } & (
   | { kind: "possible_transfer"; key: string; peerId: string; label: string }
   | {
       kind: "category";
@@ -12,11 +13,16 @@ export type PickerOption =
       categoryId: string;
       emoji: string;
       label: string;
-      shortcut: number | null;
       group: "shortlist" | "match" | "other";
+      /**
+       * The category's kind runs against the money's direction: money in under an expense
+       * counts as a refund, money out under income as a reversal. Allowed, and said so.
+       */
+      against?: "refund" | "reversal";
     }
   | { kind: "transfer"; key: "transfer"; label: string }
-  | { kind: "excluded"; key: "excluded"; label: string };
+  | { kind: "excluded"; key: "excluded"; label: string }
+);
 
 type Input = {
   categories: Category[];
@@ -40,21 +46,30 @@ export function buildOptions(i: Input): PickerOption[] {
     .map((id) => byId.get(id))
     .filter((c): c is Category => !!c);
   const shortIds = new Set(short.map((c) => c.id));
-  const wanted = sign(i.amount) < 0 ? "expense" : "income";
+  const direction = sign(i.amount);
+  const wanted = direction < 0 ? "expense" : "income";
   const rest = active.filter((c) => !shortIds.has(c.id));
+  const against = (c: Category) =>
+    direction > 0 && c.kind === "expense"
+      ? ("refund" as const)
+      : direction < 0 && c.kind === "income"
+        ? ("reversal" as const)
+        : undefined;
   const cat = (
     c: Category,
     group: "shortlist" | "match" | "other",
-    shortcut: number | null,
-  ): PickerOption => ({
-    kind: "category",
-    key: `c:${c.id}`,
-    categoryId: c.id,
-    emoji: c.emoji,
-    label: c.name,
-    shortcut,
-    group,
-  });
+  ): PickerOption => {
+    const a = against(c);
+    return {
+      kind: "category",
+      key: `c:${c.id}`,
+      categoryId: c.id,
+      emoji: c.emoji,
+      label: c.name,
+      group,
+      ...(a ? { against: a } : {}),
+    };
+  };
   return [
     ...(i.possibleTransfer
       ? [
@@ -66,9 +81,9 @@ export function buildOptions(i: Input): PickerOption[] {
           },
         ]
       : []),
-    ...short.map((c, n) => cat(c, "shortlist", n < 9 ? n + 1 : null)),
-    ...rest.filter((c) => c.kind === wanted).map((c) => cat(c, "match", null)),
-    ...rest.filter((c) => c.kind !== wanted).map((c) => cat(c, "other", null)),
+    ...short.map((c) => cat(c, "shortlist")),
+    ...rest.filter((c) => c.kind === wanted).map((c) => cat(c, "match")),
+    ...rest.filter((c) => c.kind !== wanted).map((c) => cat(c, "other")),
     { kind: "transfer", key: "transfer", label: i.labels.transfer },
     { kind: "excluded", key: "excluded", label: i.labels.exclude },
   ];
@@ -93,9 +108,6 @@ export function filterOptions(
   return [...prefix, ...contains];
 }
 
-export const shortcutOption = (options: PickerOption[], n: number) =>
-  options.find((o) => o.kind === "category" && o.shortcut === n) ?? null;
-
 export function outcomeOf(o: PickerOption): Outcome {
   switch (o.kind) {
     case "category":
@@ -116,10 +128,36 @@ type RowOptionsInput = {
   t: TFunction;
 };
 
-/** The options for one row, with the possible-transfer peer labelled in the household's format. */
+/** Whether `o` is the outcome `row` already has. */
+function isCurrent(o: PickerOption, row: Txn): boolean {
+  switch (o.kind) {
+    case "category":
+      return (
+        row.classification === "categorised" && row.category_id === o.categoryId
+      );
+    case "transfer":
+      return row.classification === "transfer";
+    case "excluded":
+      return row.classification === "excluded";
+    case "possible_transfer":
+      return false;
+  }
+}
+
+/** Where a freshly opened (or refiltered) list lands: its first option the row does not have. */
+export const landingOption = (options: PickerOption[]) =>
+  Math.max(
+    options.findIndex((o) => !o.current),
+    0,
+  );
+
+/**
+ * The options for one row, with the possible-transfer peer labelled in the household's format
+ * and the row's current outcome marked.
+ */
 export function optionsForRow({ row, categories, locale, t }: RowOptionsInput) {
   const peer = row.possible_transfer;
-  return buildOptions({
+  const options = buildOptions({
     categories,
     amount: row.amount,
     shortlist: row.shortlist,
@@ -139,4 +177,5 @@ export function optionsForRow({ row, categories, locale, t }: RowOptionsInput) {
       exclude: t("expenses.picker.exclude"),
     },
   });
+  return options.map((o) => (isCurrent(o, row) ? { ...o, current: true } : o));
 }

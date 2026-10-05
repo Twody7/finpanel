@@ -1,5 +1,5 @@
-import { render, screen, waitFor } from "@testing-library/react";
-import { QueryClient } from "@tanstack/react-query";
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import {
   createMemoryHistory,
   createRootRoute,
@@ -8,59 +8,9 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { TestProviders } from "@/test/providers";
-import { server, http, HttpResponse } from "@/test/server";
 import { Layout } from "./Layout";
 
-function show(queryClient: QueryClient) {
-  const rootRoute = createRootRoute({
-    component: () => (
-      <TestProviders queryClient={queryClient}>
-        <Layout>
-          <p>content</p>
-        </Layout>
-      </TestProviders>
-    ),
-  });
-  const router = createRouter({ routeTree: rootRoute });
-  render(<RouterProvider router={router} />);
-}
-
-test("the month header reads in English for a pt-PT household, not Portuguese", async () => {
-  // The UI is English-only; a long month name is vocabulary and must follow the UI
-  // language, not the household's locale. Before the fix this rendered "setembro de 2026".
-  //
-  // useLocale() falls back to "en-GB" before the household query settles, which is itself
-  // English — so a naive findByText("September 2026") would pass on the very first,
-  // pre-fetch render even with the bug still present. Waiting on the household query's own
-  // "success" status makes sure the assertion runs against the settled, locale-driven render.
-  // Pin the clock: the header shows the current month, and this test names one.
-  vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 8, 15) });
-  server.use(
-    http.get("/api/v1/household", () =>
-      HttpResponse.json({
-        id: "h",
-        name: "My household",
-        base_currency: "EUR",
-        locale: "pt-PT",
-        number_format: "auto",
-        setup_completed: true,
-        setup_progress: {},
-      }),
-    ),
-  );
-  const queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-  });
-  show(queryClient);
-  await waitFor(() =>
-    expect(queryClient.getQueryState(["household"])?.status).toBe("success"),
-  );
-  expect(await screen.findByText("September 2026")).toBeInTheDocument();
-  expect(screen.queryByText(/setembro/i)).not.toBeInTheDocument();
-  vi.useRealTimers();
-});
-
-test("a page that owns a month switcher hides the header month and stays current in the nav", async () => {
+test("the section link is current on one of its pages", async () => {
   const rootRoute = createRootRoute({
     component: () => (
       <TestProviders>
@@ -81,7 +31,6 @@ test("a page that owns a month switcher hides the header month and stays current
   render(<RouterProvider router={router} />);
   const link = await screen.findByRole("link", { name: "Expenses" });
   expect(link).toHaveAttribute("aria-current", "page");
-  expect(screen.queryByText(/^[A-Z][a-z]+ \d{4}$/)).not.toBeInTheDocument();
   await waitFor(() => expect(document.title).toMatch(/^Expenses/));
 });
 
@@ -130,4 +79,77 @@ test("the section link stays active on one of its tabs", async () => {
   expect(screen.getByRole("link", { name: "Admin" })).not.toHaveAttribute(
     "aria-current",
   );
+});
+
+test("the collapsed rail keeps every link named, and the current one marked", async () => {
+  showAt("/expenses");
+  // Labels are visually hidden in the 64px rail, never removed: links keep their names.
+  const expenses = await screen.findByRole("link", { name: "Expenses" });
+  expect(expenses).toHaveAttribute("aria-current", "page");
+  expect(screen.getByRole("link", { name: "Dashboard" })).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Admin" })).toBeInTheDocument();
+});
+
+test("Keep sidebar open pins the rail, remembers it, and becomes Collapse sidebar", async () => {
+  localStorage.removeItem("sidebarPinned");
+  showAt("/");
+  const user = userEvent.setup();
+  await user.click(
+    await screen.findByRole("button", { name: /keep sidebar open/i }),
+  );
+  expect(localStorage.getItem("sidebarPinned")).toBe("true");
+  // An action name rather than a pressed state: the button says what it will do.
+  await user.click(screen.getByRole("button", { name: /collapse sidebar/i }));
+  expect(localStorage.getItem("sidebarPinned")).toBe("false");
+  expect(
+    screen.getByRole("button", { name: /keep sidebar open/i }),
+  ).toBeInTheDocument();
+  localStorage.removeItem("sidebarPinned");
+});
+
+test("the account button holds the theme and Log out, and Esc returns to it", async () => {
+  showAt("/");
+  const user = userEvent.setup();
+  const account = await screen.findByRole("button", { name: /^account/i });
+  expect(account).toHaveAttribute("aria-expanded", "false");
+  expect(screen.queryByRole("button", { name: /log out/i })).toBeNull();
+  await user.click(account);
+  expect(account).toHaveAttribute("aria-expanded", "true");
+  const panel = screen.getByRole("group", { name: /^account$/i });
+  // Light and Dark only: "follow the OS" stays the default until the first choice.
+  expect(within(panel).getAllByRole("radio")).toHaveLength(2);
+  expect(
+    within(panel).getByRole("button", { name: /log out/i }),
+  ).toBeInTheDocument();
+  await user.keyboard("{Escape}");
+  expect(account).toHaveAttribute("aria-expanded", "false");
+  expect(account).toHaveFocus();
+});
+
+test("Hide amounts is one switch that remembers its state", async () => {
+  localStorage.removeItem("finpanel.hideAmounts");
+  showAt("/");
+  const toggle = await screen.findByRole("button", { name: /hide amounts/i });
+  expect(toggle).toHaveAttribute("aria-pressed", "false");
+  await userEvent.setup().click(toggle);
+  expect(toggle).toHaveAttribute("aria-pressed", "true");
+  expect(localStorage.getItem("finpanel.hideAmounts")).toBe("true");
+  localStorage.removeItem("finpanel.hideAmounts");
+});
+
+test("the bell opens the notifications drawer with a card per notification", async () => {
+  showAt("/");
+  const user = userEvent.setup();
+  await user.click(
+    await screen.findByRole("button", { name: /^notifications/i }),
+  );
+  const drawer = await screen.findByRole("dialog", { name: /notifications/i });
+  // No accounts yet in this fixture: the setup reminder is the one card, and it can be
+  // dismissed (only critical problems can't).
+  expect(
+    await within(drawer).findByRole("link", { name: /connect a bank/i }),
+  ).toBeInTheDocument();
+  expect(
+    within(drawer).getByRole("button", { name: /dismiss: connect a bank/i }),
+  ).toBeInTheDocument();
 });

@@ -1,6 +1,8 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { PAGES } from "@/app/navigation";
+import { Alert } from "@/shared/ui/Alert";
+import { CARD, CARD_PADDING, SectionHeader, CardRow } from "@/shared/ui/Card";
 import { Switch } from "@/shared/ui/Switch";
 import { errorMessage } from "@/shared/api/errorMessage";
 import { HouseholdForm } from "@/features/household/HouseholdForm";
@@ -8,6 +10,8 @@ import { useSetSetting, useSetting } from "@/features/settings/useSettings";
 
 export function GeneralTab() {
   const { t } = useTranslation();
+  const householdId = useId();
+  const menuId = useId();
   const enabledPages = useSetting<string[]>(
     "navigation.enabled_pages",
     PAGES.map((p) => p.key),
@@ -35,51 +39,69 @@ export function GeneralTab() {
   return (
     // A grid of cards, not a stack: a card declares how many columns it spans, never how
     // wide its fields are. `items-start` stops the shorter card stretching to match the
-    // taller one. The split is at `xl`, not `lg` - the sidebar plus padding leaves only
-    // ~750px at 1024, which is not two usable columns.
-    <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-2">
-      <div className="rounded-lg bg-surface-muted p-4">
-        <h3 className="mb-3 text-sm font-semibold">
-          {t("admin.general.household")}
-        </h3>
+    // taller one. The split is at `2xl`: from `xl` Admin's own section nav takes a 200px
+    // column, which leaves ~750px at 1280 - not two usable columns.
+    <CardRow from="2xl">
+      <section
+        aria-labelledby={householdId}
+        className={`${CARD} ${CARD_PADDING} flex flex-col gap-4`}
+      >
+        <SectionHeader
+          titleId={householdId}
+          title={t("admin.general.household")}
+          description={t("admin.general.householdDescription")}
+        />
         <HouseholdForm submitLabel={t("common.save")} columns={2} />
-      </div>
-      <div className="rounded-lg bg-surface-muted p-4">
-        <h3 className="mb-3 text-sm font-semibold">
-          {t("admin.general.menu")}
-        </h3>
-        <div className="flex flex-col gap-2">
-          {PAGES.map((p) =>
-            // Home is where "/" lands whatever the menu says, so turning it off would leave
-            // the sidebar contradicting the routes. Shown as permanently on, like Admin.
-            p.key === "home" ? (
-              <div key={p.key} className="flex items-center gap-2">
-                <Switch
-                  label={t(p.labelKey)}
-                  checked
-                  disabled
-                  onChange={() => {}}
-                />
-                <span className="text-xs text-text-muted">
-                  {t("admin.general.alwaysVisible")}
-                </span>
-              </div>
-            ) : (
-              <Switch
-                key={p.key}
-                label={t(p.labelKey)}
-                checked={enabledPages.includes(p.key)}
-                onChange={(checked) => void toggle(p.key, checked)}
-              />
-            ),
-          )}
-        </div>
+      </section>
+      <section
+        aria-labelledby={menuId}
+        className={`${CARD} ${CARD_PADDING} flex flex-col gap-3`}
+      >
+        <SectionHeader
+          titleId={menuId}
+          title={t("admin.general.menu")}
+          description={t("admin.general.menuDescription")}
+        />
+        {/* Each switch saves on its own, so there is no Save button in this card. */}
+        <ul className="flex flex-col divide-y divide-border">
+          {PAGES.map((p) => (
+            <li
+              key={p.key}
+              className="flex min-h-12 items-center justify-between gap-3 py-2"
+            >
+              {
+                // Home is where "/" lands whatever the menu says, so turning it off would
+                // leave the sidebar contradicting the routes. Shown as permanently on, like
+                // Admin.
+                p.key === "home" ? (
+                  <>
+                    <Switch
+                      label={t(p.labelKey)}
+                      checked
+                      disabled
+                      onChange={() => {}}
+                    />
+                    <span className="text-xs text-text-muted">
+                      {t("admin.general.alwaysVisible")}
+                    </span>
+                  </>
+                ) : (
+                  <Switch
+                    label={t(p.labelKey)}
+                    checked={enabledPages.includes(p.key)}
+                    onChange={(checked) => void toggle(p.key, checked)}
+                  />
+                )
+              }
+            </li>
+          ))}
+        </ul>
         {error && (
-          <p role="alert" className="mt-2 text-sm text-negative">
+          <Alert tone="danger" role="alert">
             {error}
-          </p>
+          </Alert>
         )}
-      </div>
-    </div>
+      </section>
+    </CardRow>
   );
 }

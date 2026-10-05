@@ -19,6 +19,7 @@ from finpanel.modules.expenses.rules import month_bounds
 from finpanel.modules.expenses.schemas import (
     BulkTriageIn,
     CountsOut,
+    Order,
     Outcome,
     OutcomeCategory,
     OutcomeTransfer,
@@ -80,6 +81,7 @@ async def transaction_page(
     q: str | None,
     cursor: str | None,
     limit: int,
+    order: Order = "desc",
 ) -> TransactionPageOut:
     date_from, date_to = month_bounds(month) if month else (None, None)
     f = tx.TxFilter(household_id, date_from, date_to, view, category_id, account_id, rule_id, q)
@@ -87,7 +89,10 @@ async def transaction_page(
     if cursor:
         direction, pos = decode_cursor(cursor)
         older, newer = (pos, None) if direction == "older" else (None, pos)
-    page = await tx.list_transactions(session, f, older_than=older, newer_than=newer, limit=limit)
+    oldest_first = order == "asc"
+    page = await tx.list_transactions(
+        session, f, oldest_first=oldest_first, older_than=older, newer_than=newer, limit=limit
+    )
     rule_by_id = await rules.rule_map(session, household_id)
     peer_ids = [r.transfer_peer_id for r in page.rows if r.transfer_peer_id]
     peers = {r.id: r for r in await tx.rows_by_ids(session, household_id, peer_ids)}
@@ -96,6 +101,12 @@ async def transaction_page(
     for r in page.rows:
         rule = rule_by_id.get(r.rule_id) if r.rule_id else None
         suggested = rule_by_id.get(r.suggested_rule_id) if r.suggested_rule_id else None
+        # A rule's options lead the picker while the row waits for a choice among them, and
+        # after one: a row picked from them stays the rule's, so the others stay on top.
+        if suggested and not (
+            r.classification is None or (r.triage_source == "rule" and r.rule_id == suggested.id)
+        ):
+            suggested = None
         items.append(
             TransactionOut(
                 id=r.id,
@@ -117,7 +128,10 @@ async def transaction_page(
                     Literal["manual", "rule", "transfer_match"] | None, r.triage_source
                 ),
                 rule=RuleRefOut(id=rule.id, pattern=rule.pattern) if rule else None,
-                shortlist=suggested.category_ids if suggested and r.classification is None else [],
+                suggested_rule=(
+                    RuleRefOut(id=suggested.id, pattern=suggested.pattern) if suggested else None
+                ),
+                shortlist=suggested.category_ids if suggested else [],
                 transfer_peer=_peer(peers.get(r.transfer_peer_id)) if r.transfer_peer_id else None,
                 possible_transfer=_peer(possible.get(r.id)),
             )
@@ -126,8 +140,16 @@ async def transaction_page(
         items=items,
         total=page.total,
         start_index=page.start_index,
-        next_cursor=encode_cursor("older", page.rows[-1].position) if page.has_older else None,
-        prev_cursor=encode_cursor("newer", page.rows[0].position) if page.has_newer else None,
+        next_cursor=(
+            encode_cursor("newer" if oldest_first else "older", page.rows[-1].position)
+            if page.has_next
+            else None
+        ),
+        prev_cursor=(
+            encode_cursor("older" if oldest_first else "newer", page.rows[0].position)
+            if page.has_prev
+            else None
+        ),
     )
 
 
@@ -152,13 +174,26 @@ async def _write(
 ) -> list[tx.Snapshot]:
     if isinstance(outcome, OutcomeCategory):
         await _usable_category(session, outcome.category_id)
-        return await tx.set_outcome(
+        snaps = await tx.set_outcome(
             session,
             household_id,
             ids,
             classification="categorised",
             category_id=outcome.category_id,
         )
+        # One of the categories a rule suggested: the rule decided, the person only chose
+        # among its options, so the row is the rule's (its lightning, Edit rule, no Create).
+        rule_by_id = await rules.rule_map(session, household_id)
+        suggested = [
+            (s.id, s.suggested_rule_id)
+            for s in snaps
+            if s.suggested_rule_id is not None
+            and (r := rule_by_id.get(s.suggested_rule_id)) is not None
+            and r.enabled
+            and outcome.category_id in r.category_ids
+        ]
+        await tx.attribute_to_rules(session, household_id, suggested)
+        return snaps
     if isinstance(outcome, OutcomeTransfer):
         if outcome.peer_id is not None:
             await transfers.check_pair(session, household_id, ids[0], outcome.peer_id)
@@ -196,7 +231,18 @@ async def clear(
     session: AsyncSession, household_id: uuid.UUID, transaction_id: uuid.UUID
 ) -> TriageOut:
     snaps = await tx.clear_outcome(session, household_id, [transaction_id])
-    return TriageOut(previous=[_snapshot(s) for s in snaps], rule=None, applied=0)
+    suggesting = (await rules.suggest_after_clear(session, household_id, [transaction_id])).get(
+        transaction_id
+    )
+    return TriageOut(
+        previous=[_snapshot(s) for s in snaps],
+        rule=None,
+        applied=0,
+        shortlist=list(suggesting.options) if suggesting else [],
+        suggested_rule=(
+            RuleRefOut(id=suggesting.id, pattern=suggesting.pattern) if suggesting else None
+        ),
+    )
 
 
 async def restore(session: AsyncSession, household_id: uuid.UUID, body: RestoreIn) -> None:

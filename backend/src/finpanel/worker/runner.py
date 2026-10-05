@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from finpanel.core.config import Settings
@@ -55,21 +55,49 @@ async def run_job(
         return row
 
 
-async def poll_queued(ctx: JobContext) -> int:
-    async with ctx.session_factory() as s:
-        queued = list(
-            (
-                await s.execute(
-                    select(JobRun).where(JobRun.status == "queued").order_by(JobRun.created_at)
-                )
-            ).scalars()
-        )
-        for run in queued:
+async def poll_queued(ctx: JobContext, registry: JobRegistry = job_registry) -> int:
+    """Runs the queued rows oldest first, claiming each only as it starts.
+
+    A run waiting its turn stays "queued", so the Jobs tab never shows it as running. The
+    scheduler gives this job one instance at a time; SKIP LOCKED keeps a second worker from
+    claiming the same row all the same.
+    """
+    done = 0
+    while True:
+        async with ctx.session_factory() as s:
+            q = (
+                select(JobRun)
+                .where(JobRun.status == "queued")
+                .order_by(JobRun.created_at, JobRun.id)
+                .limit(1)
+                .with_for_update(skip_locked=True)
+            )
+            run = (await s.execute(q)).scalar_one_or_none()
+            if run is None:
+                return done
             run.status = "running"
+            await s.commit()
+        await run_job(ctx, run.job_name, run, registry=registry)
+        done += 1
+
+
+INTERRUPTED = "Interrupted: the worker stopped before this run finished."
+
+
+async def fail_interrupted(ctx: JobContext) -> int:
+    """Marks the runs a previous worker left "running" as failed; called before it starts.
+
+    One worker runs the jobs, so on its start nothing can still be running: such a row was
+    cut off by a restart or a crash, and would otherwise spin in the Jobs tab forever.
+    """
+    async with ctx.session_factory() as s:
+        result = await s.execute(
+            update(JobRun)
+            .where(JobRun.status == "running")
+            .values(status="failed", error=INTERRUPTED, finished_at=datetime.now(UTC))
+        )
         await s.commit()
-    for run in queued:
-        await run_job(ctx, run.job_name, run)
-    return len(queued)
+    return int(result.rowcount)  # type: ignore[attr-defined]
 
 
 def build_scheduler(ctx: JobContext) -> AsyncIOScheduler:

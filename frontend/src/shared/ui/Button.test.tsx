@@ -1,8 +1,8 @@
 import { render, screen } from "@testing-library/react";
 import { Button } from "./Button";
 
-// Dark theme's --accent and --negative are 400-weight colours: white on them is ~2.2:1 and
-// ~2.7:1. The filled variants must use the --on-* foreground token, never a literal white.
+// Dark theme's --primary and --danger are light colours: white on them is 3.3:1 and 2.8:1.
+// The filled variants must use the --on-* foreground token, never a literal white.
 test("filled variants take their foreground from the on-* tokens", () => {
   render(
     <>
@@ -12,9 +12,9 @@ test("filled variants take their foreground from the on-* tokens", () => {
   );
   const primary = screen.getByRole("button", { name: "Save" });
   const danger = screen.getByRole("button", { name: "Delete" });
-  expect(primary).toHaveClass("bg-accent", "text-on-accent");
+  expect(primary).toHaveClass("bg-primary", "text-on-primary");
   expect(primary).not.toHaveClass("text-white");
-  expect(danger).toHaveClass("bg-negative", "text-on-negative");
+  expect(danger).toHaveClass("bg-danger", "text-on-danger");
   expect(danger).not.toHaveClass("text-white");
 });
 
@@ -29,8 +29,8 @@ test("a loading button renders a spinner ahead of its label and keeps aria-busy"
   expect(spinner).toBeInTheDocument();
   expect(spinner).toHaveClass("animate-spin");
   // The spinner must precede the label so it reads as "working" rather than trailing decoration.
-  expect(spinner?.parentElement?.firstElementChild).toBe(spinner);
-  expect(spinner?.parentElement?.textContent).toBe("Save");
+  expect(button.firstElementChild).toBe(spinner);
+  expect(button.textContent).toBe("Save");
 });
 
 test("a normal button renders no spinner and no aria-busy attribute", () => {
@@ -40,13 +40,11 @@ test("a normal button renders no spinner and no aria-busy attribute", () => {
   expect(button.querySelector("svg")).not.toBeInTheDocument();
 });
 
-// Every admin card is bg-surface-muted, and secondary used to share that exact class -
-// zero contrast, no border, no shadow: a secondary button on a card was invisible. It must
-// carry its own ground plus a border (mirroring ghost) so it reads on bg-surface-muted cards
-// as well as bg-surface, whichever it lands on.
-test("the secondary variant has its own ground and a border, distinct from bg-surface-muted", () => {
+// Secondary once shared the card colour exactly - no border, no shadow - and vanished on a
+// card. Cards are bg-surface now, which secondary shares, so its strong border is what makes
+// it a button; it must never lose it.
+test("the secondary variant carries a strong border on its surface ground", () => {
   render(<Button variant="secondary">Test connection</Button>);
   const button = screen.getByRole("button", { name: "Test connection" });
-  expect(button).toHaveClass("border", "bg-surface");
-  expect(button).not.toHaveClass("bg-surface-muted");
+  expect(button).toHaveClass("border", "border-border-strong", "bg-surface");
 });

@@ -83,3 +83,33 @@ test("regenerating asks for confirmation before calling the endpoint again", asy
   );
   await vi.waitFor(() => expect(calls).toBe(1));
 });
+
+test("a failed regenerate says so inside the still-open confirm dialog", async () => {
+  server.use(
+    http.get("/api/v1/settings/enable-banking/certificate", () =>
+      HttpResponse.json(certificate),
+    ),
+    http.post("/api/v1/settings/enable-banking/keypair", () =>
+      HttpResponse.json(
+        { title: "Key generation failed", status: 500, detail: "Disk full" },
+        { status: 500 },
+      ),
+    ),
+  );
+  render(
+    <TestProviders>
+      <CertificateSection />
+    </TestProviders>,
+  );
+  const user = userEvent.setup();
+  await user.click(
+    await screen.findByRole("button", { name: /^regenerate$/i }),
+  );
+  const dialog = screen.getByRole("dialog");
+  await user.click(
+    within(dialog).getByRole("button", { name: /^regenerate$/i }),
+  );
+  // It used to render behind the modal, invisible until the dialog was dismissed.
+  expect(await within(dialog).findByRole("alert")).toBeInTheDocument();
+  expect(dialog).toHaveAttribute("open");
+});

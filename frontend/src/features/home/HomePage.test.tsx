@@ -1,8 +1,12 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { QueryClient } from "@tanstack/react-query";
+import { summary, year } from "@/features/expenses/fixtures";
 import { HomePage } from "./HomePage";
 import { TestProviders } from "@/test/providers";
 import { server, http, HttpResponse } from "@/test/server";
+
+const DAY = 24 * 3600 * 1000;
 
 const household = (setup_progress: Record<string, string>) =>
   http.get("/api/v1/household", () =>
@@ -17,97 +21,557 @@ const household = (setup_progress: Record<string, string>) =>
     }),
   );
 
-test("has an h1 and no <main> of its own (Layout owns the landmark)", async () => {
-  server.use(household({}));
-  const { container } = render(
+const base = {
+  id: "a1",
+  kind: "bank",
+  connection_id: "c1",
+  aspsp_name: "Mock ASPSP",
+  display_name: "Current account",
+  provider_name: null,
+  product: null,
+  iban_tail: "4821",
+  currency: "EUR",
+  manual_kind: null,
+  include_in_totals: true,
+  sync_interval_hours: 6,
+  history_days: 90,
+  last_synced_at: new Date().toISOString(),
+  last_sync_status: "ok",
+  last_sync_error: null,
+  archived_at: null,
+  transaction_count: 12,
+  balance: {
+    amount: "2480.1500",
+    currency: "EUR",
+    balance_type: "CLBD",
+    reference_date: "2026-09-14",
+    source: "provider",
+    captured_at: new Date().toISOString(),
+  },
+};
+const account = (over: Record<string, unknown> = {}) => ({ ...base, ...over });
+const connection = (over: Record<string, unknown>) => ({
+  id: "c1",
+  aspsp_name: "Mock ASPSP",
+  aspsp_country: "PT",
+  status: "active",
+  valid_until: new Date(Date.now() + 90 * DAY).toISOString(),
+  authorized_at: "2026-09-14T10:00:00Z",
+  account_count: 1,
+  last_error: null,
+  ...over,
+});
+
+function show(
+  accounts: unknown[] = [account()],
+  connections: unknown[] = [],
+  progress: Record<string, string> = {},
+) {
+  server.use(
+    household(progress),
+    http.get("/api/v1/accounts", () => HttpResponse.json(accounts)),
+    http.get("/api/v1/banking/connections", () =>
+      HttpResponse.json(connections),
+    ),
+  );
+  return render(
     <TestProviders>
       <HomePage />
     </TestProviders>,
   );
-  expect(screen.getByRole("heading", { level: 1 })).toBeInTheDocument();
+}
+
+afterEach(() => {
+  vi.useRealTimers();
+  localStorage.clear();
+});
+
+test("is the Dashboard, with an h1 and no <main> of its own (Layout owns the landmark)", async () => {
+  const { container } = show();
+  expect(
+    screen.getByRole("heading", { level: 1, name: "Dashboard" }),
+  ).toBeInTheDocument();
   expect(container.querySelector("main")).toBeNull();
 });
 
-test("offers the steps skipped during setup as a way back in", async () => {
-  server.use(
-    household({
-      household: "done",
-      integrations: "skipped",
-      categories: "skipped",
+test("an account that stopped syncing shows above the figures, with a way to fix it", async () => {
+  show([
+    account({
+      display_name: "CGD",
+      last_sync_status: "error",
+      last_sync_error: "boom",
+      last_synced_at: new Date(Date.now() - 3 * DAY).toISOString(),
     }),
-  );
-  const navigate = vi.fn();
-  render(
-    <TestProviders navigate={navigate}>
-      <HomePage />
-    </TestProviders>,
-  );
-  // Setup used to end on a dead end that never mentioned what had been skipped.
-  expect(await screen.findByText(/finish setting up/i)).toBeInTheDocument();
+  ]);
+  const fix = await screen.findByRole("link", {
+    name: /fix: cgd hasn't synced since/i,
+  });
+  expect(fix).toHaveAttribute("href", "/admin/accounts");
+  // Critical: it clears when fixed, not when waved away.
   expect(
-    screen.queryByRole("button", { name: /^household$/i }),
+    screen.queryByRole("button", { name: /dismiss/i }),
   ).not.toBeInTheDocument();
-  await userEvent
-    .setup()
-    .click(screen.getByRole("button", { name: /^integrations$/i }));
-  expect(navigate).toHaveBeenCalledWith({ to: "/admin/integrations" });
+  // Above the KPI band: a broken figure is read with its warning, not after it.
+  const totals = await screen.findByTestId("currency-totals");
+  expect(
+    fix.compareDocumentPosition(totals) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
 });
 
-test("says nothing about setup when nothing was skipped", async () => {
-  server.use(
-    household({ household: "done", categories: "done" }),
-    // An account already exists, so the new "connect your bank" nudge (added for
-    // households with zero accounts) does not reintroduce the finish-setup card here.
-    http.get("/api/v1/accounts", () =>
-      HttpResponse.json([
-        {
-          id: "a1",
-          kind: "manual",
-          connection_id: null,
-          aspsp_name: null,
-          display_name: "Cash",
-          provider_name: null,
-          product: null,
-          iban_tail: null,
-          currency: "EUR",
-          manual_kind: "cash",
-          include_in_totals: true,
-          sync_interval_hours: 6,
-          history_days: 90,
-          last_synced_at: null,
-          last_sync_status: null,
-          last_sync_error: null,
-          archived_at: null,
-          transaction_count: 0,
-          balance: null,
-        },
-      ]),
-    ),
+test("lost bank access shows on the Dashboard", async () => {
+  show(
+    [account()],
+    [
+      connection({
+        status: "expired",
+        valid_until: new Date(Date.now() - 3 * DAY).toISOString(),
+      }),
+    ],
   );
-  render(
-    <TestProviders>
-      <HomePage />
-    </TestProviders>,
+  expect(
+    await screen.findByText("Access to Mock ASPSP has expired"),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByRole("link", { name: /fix: access to mock aspsp/i }),
+  ).toBeInTheDocument();
+});
+
+test("warnings and setup reminders stay in the bell, not on the Dashboard", async () => {
+  show(
+    [account()],
+    [connection({ valid_until: new Date(Date.now() + 6 * DAY).toISOString() })],
+    { household: "done", integrations: "skipped" },
   );
-  // Waiting on the account itself (rendered by BalancesCard only once its query has
-  // settled) rather than a generic placeholder proves the *settled* state was checked, not
-  // a transient pre-fetch render that happens to say the same thing.
-  expect(await screen.findByText("Cash")).toBeInTheDocument();
+  // Settled: the account row renders only once its query has.
+  expect(await screen.findByText("Current account")).toBeInTheDocument();
+  await waitFor(() =>
+    expect(screen.getByTestId("currency-totals")).toBeInTheDocument(),
+  );
+  expect(screen.queryByText(/expires in 6 days/i)).not.toBeInTheDocument();
   expect(screen.queryByText(/finish setting up/i)).not.toBeInTheDocument();
+  expect(screen.queryByRole("link", { name: /^fix/i })).not.toBeInTheDocument();
 });
 
 test("a household with no accounts sees BalancesCard's own empty state, not a generic one", async () => {
+  show([]);
+  expect(await screen.findByText(/no accounts yet/i)).toBeInTheDocument();
+  expect(screen.queryByText(/welcome to finpanel/i)).not.toBeInTheDocument();
+});
+
+test("net is green above zero and red below; spent stays neutral", async () => {
   server.use(
-    household({ household: "done", categories: "done" }),
-    http.get("/api/v1/accounts", () => HttpResponse.json([])),
+    http.get("/api/v1/expenses/summary", () =>
+      HttpResponse.json(
+        summary({
+          booked: 4,
+          spent: "1300.0000",
+          income: "1000.0000",
+          net: "-300.0000",
+        }),
+      ),
+    ),
   );
+  show();
+  const net = await screen.findByText("−€300.00");
+  expect(net.closest(".text-danger")).not.toBeNull();
+  const spent = screen.getByText("€1,300.00");
+  expect(spent.closest(".text-danger, .text-success")).toBeNull();
+});
+
+test("a negative cash total is red, its minus sign kept", async () => {
+  show([account({ balance: { ...base.balance, amount: "-120.5000" } })]);
+  const totals = await screen.findByTestId("currency-totals");
+  const figure = within(totals).getByText("−€120.50");
+  expect(figure.closest(".text-danger")).not.toBeNull();
+});
+
+test("Hide amounts blurs totals and balances but not a single entry's amount", async () => {
+  localStorage.setItem("finpanel.hideAmounts", "true");
+  show();
+  const totals = await screen.findByTestId("currency-totals");
+  // Screen readers hear "hidden"; the figure itself is aria-hidden.
+  expect(within(totals).getByText("hidden")).toBeInTheDocument();
+  expect(within(totals).getByText("€2,480.15")).toHaveAttribute(
+    "aria-hidden",
+    "true",
+  );
+  const rows = await screen.findByTestId("account-rows");
+  expect(within(rows).getByText("€2,480.15")).toHaveAttribute(
+    "aria-hidden",
+    "true",
+  );
+});
+
+test("the accounts card shows five accounts and links to all of them", async () => {
+  show(
+    Array.from({ length: 7 }, (_, i) =>
+      account({ id: `a${i}`, display_name: `Account ${i}` }),
+    ),
+  );
+  const rows = await screen.findByTestId("account-rows");
+  expect(within(rows).getAllByRole("listitem")).toHaveLength(5);
+  expect(
+    screen.getByRole("link", { name: "View all 7 accounts" }),
+  ).toHaveAttribute("href", "/admin/accounts");
+});
+
+test("an overdrawn account's balance is red", async () => {
+  show([account({ balance: { ...base.balance, amount: "-50.0000" } })]);
+  const rows = await screen.findByTestId("account-rows");
+  expect(
+    within(rows).getByText("−€50.00").closest(".text-danger"),
+  ).not.toBeNull();
+});
+
+test("biggest categories give each one's share of the month's spending, then what is still to categorise", async () => {
+  server.use(
+    http.get("/api/v1/expenses/summary", () =>
+      HttpResponse.json(
+        summary({
+          booked: 5,
+          spent: "1600.0000",
+          unsorted: 2,
+          unsorted_out_total: "80.0000",
+          categories: [
+            { category_id: "c-rent", total: "-1000.0000" },
+            { category_id: "c-food", total: "-600.0000" },
+          ],
+        }),
+      ),
+    ),
+  );
+  show();
+  const card = (
+    await screen.findByRole("heading", { name: "Biggest spending categories" })
+  ).closest("section")!;
+  await within(card).findByText("Rent");
+  expect(within(card).getByText("· 63%")).toBeInTheDocument();
+  expect(within(card).getByText("· 38%")).toBeInTheDocument();
+  expect(within(card).getByText("To categorise")).toBeInTheDocument();
+  expect(within(card).getByText("€80.00")).toBeInTheDocument();
+});
+
+test("the chart's table gives spent, income and net per month", async () => {
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 8, 15) });
+  const y = year();
+  y.months[7] = {
+    ...y.months[7]!,
+    source: "live",
+    spent: "1200.0000",
+    income: "1000.0000",
+    net: "-200.0000",
+  };
+  server.use(
+    http.get("/api/v1/expenses/year", ({ request }) =>
+      HttpResponse.json(
+        new URL(request.url).searchParams.get("year") === "2026"
+          ? y
+          : year({ year: 2025, months: [] }),
+      ),
+    ),
+  );
+  show();
+  const table = await screen.findByRole("table", {
+    name: "Spending and income: last 12 months",
+  });
+  expect(
+    within(table)
+      .getAllByRole("columnheader")
+      .map((h) => h.textContent),
+  ).toEqual(["Month", "Spent", "Income", "Net"]);
+  const august = within(table).getByRole("row", { name: /august 2026/i });
+  expect(within(august).getByText("€1,200.00")).toBeInTheDocument();
+  expect(within(august).getByText("€1,000.00")).toBeInTheDocument();
+  expect(within(august).getByText("−€200.00")).toBeInTheDocument();
+  // The running month says so.
+  expect(
+    within(table).getByRole("rowheader", { name: "September 2026 so far" }),
+  ).toBeInTheDocument();
+});
+
+test("the page's month reads in English for a pt-PT household, not Portuguese", async () => {
+  // The UI is English-only; a long month name is vocabulary and must follow the UI
+  // language, not the household's locale. Before the fix this rendered "setembro de 2026".
+  //
+  // useLocale() falls back to "en-GB" before the household query settles, which is itself
+  // English — so a naive findByText("September 2026") would pass on the very first,
+  // pre-fetch render even with the bug still present. Waiting on the household query's own
+  // "success" status makes sure the assertion runs against the settled, locale-driven render.
+  // Pin the clock: the header shows the current month, and this test names one.
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 8, 15) });
+  server.use(
+    http.get("/api/v1/household", () =>
+      HttpResponse.json({
+        id: "h",
+        name: "My household",
+        base_currency: "EUR",
+        locale: "pt-PT",
+        number_format: "auto",
+        setup_completed: true,
+        setup_progress: {},
+      }),
+    ),
+  );
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
   render(
-    <TestProviders>
+    <TestProviders queryClient={queryClient}>
       <HomePage />
     </TestProviders>,
   );
-  // BalancesCard's empty state names what's missing and where to fix it; the old generic
-  // "Welcome to finpanel" placeholder said neither and is gone.
-  expect(await screen.findByText(/no accounts yet/i)).toBeInTheDocument();
-  expect(screen.queryByText(/welcome to finpanel/i)).not.toBeInTheDocument();
+  await waitFor(() =>
+    expect(queryClient.getQueryState(["household"])?.status).toBe("success"),
+  );
+  expect((await screen.findAllByText("September 2026")).length).toBeGreaterThan(
+    0,
+  );
+  expect(screen.queryByText(/setembro/i)).not.toBeInTheDocument();
+});
+
+describe("spending over the last 12 months", () => {
+  beforeEach(() =>
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 8, 15) }),
+  );
+
+  // October 2025 to September 2026: Rent in November, Food all through, January imported.
+  function serveYears() {
+    const thisYear = year();
+    thisYear.months[0] = {
+      ...thisYear.months[0]!,
+      source: "imported",
+      spent: "50.0000",
+      net: "-50.0000",
+      categories: [{ category_id: "c-food", total: "-50.0000" }],
+    };
+    thisYear.months[7] = {
+      ...thisYear.months[7]!,
+      source: "live",
+      spent: "300.0000",
+      income: "2950.0000",
+      net: "2650.0000",
+      categories: [
+        { category_id: "c-food", total: "-300.0000" },
+        { category_id: "c-salary", total: "2950.0000" },
+      ],
+    };
+    const lastYear = year({
+      year: 2025,
+      months: year().months.map((m) => ({
+        ...m,
+        month: m.month.replace("2026", "2025"),
+      })),
+    });
+    lastYear.months[10] = {
+      ...lastYear.months[10]!,
+      source: "live",
+      spent: "900.0000",
+      net: "-900.0000",
+      categories: [{ category_id: "c-rent", total: "-900.0000" }],
+    };
+    // Outside the window: never shown, never ranked.
+    lastYear.months[2] = {
+      ...lastYear.months[2]!,
+      source: "live",
+      spent: "5000.0000",
+      categories: [{ category_id: "c-health", total: "-5000.0000" }],
+    };
+    server.use(
+      http.get("/api/v1/expenses/year", ({ request }) =>
+        HttpResponse.json(
+          new URL(request.url).searchParams.get("year") === "2026"
+            ? thisYear
+            : lastYear,
+        ),
+      ),
+    );
+  }
+
+  const trendCard = async () =>
+    (
+      await screen.findByRole("heading", {
+        name: "Spending and income: last 12 months",
+      })
+    ).closest("section")!;
+
+  test("spent, income and net each show last month's figure beneath", async () => {
+    serveYears();
+    server.use(
+      http.get("/api/v1/expenses/summary", () =>
+        HttpResponse.json(
+          summary({
+            booked: 3,
+            spent: "120.0000",
+            income: "0.0000",
+            net: "-120.0000",
+          }),
+        ),
+      ),
+    );
+    show();
+    const band = await screen.findByRole("region", { name: /This month/ });
+    // August (the month before 15 September): spent 300, income 2950, net +2650.
+    await waitFor(() =>
+      expect(within(band).getByText(/€300\.00/)).toBeInTheDocument(),
+    );
+    expect(within(band).getByText(/€2,950\.00/)).toBeInTheDocument();
+    expect(within(band).getByText(/\+€2,650\.00/)).toBeInTheDocument();
+    expect(within(band).getAllByText(/^August:/)).toHaveLength(3);
+  });
+
+  test("See overview opens the current month", async () => {
+    serveYears();
+    show();
+    const card = await trendCard();
+    expect(
+      within(card).getByRole("link", { name: "See overview" }),
+    ).toHaveAttribute("href", "/expenses/overview?month=2026-09");
+  });
+
+  test("the trend switches to spending by category, keeps the income line, and remembers the choice", async () => {
+    serveYears();
+    const user = userEvent.setup();
+    const { unmount } = show();
+    const card = await trendCard();
+    const total = within(card).getByRole("button", { name: "Total" });
+    const byCategory = within(card).getByRole("button", {
+      name: "By category",
+    });
+    expect(total).toHaveAttribute("aria-pressed", "true");
+    expect(byCategory).toHaveAttribute("aria-pressed", "false");
+
+    await user.click(byCategory);
+    expect(byCategory).toHaveAttribute("aria-pressed", "true");
+    const chart = within(card).getByRole("img", {
+      name: "Monthly spending by category",
+    });
+    // Twelve rolling months, the running one marked; the legend names the top categories.
+    expect(within(chart).getByText("Oct")).toBeInTheDocument();
+    expect(within(chart).getByText("so far")).toBeInTheDocument();
+    const legend = within(card).getByRole("list");
+    expect(within(legend).getByText("Food")).toBeInTheDocument();
+    expect(within(legend).getByText("Rent")).toBeInTheDocument();
+    expect(within(legend).queryByText("Health")).toBeNull();
+    expect(within(legend).getByText("Income")).toBeInTheDocument();
+    expect(within(legend).getByText("Imported")).toBeInTheDocument();
+    expect(within(chart).getAllByTestId("income-line").length).toBeGreaterThan(
+      0,
+    );
+    expect(localStorage.getItem("finpanel.trendView")).toBe("category");
+
+    unmount();
+    show();
+    const again = await trendCard();
+    expect(
+      within(again).getByRole("button", { name: "By category" }),
+    ).toHaveAttribute("aria-pressed", "true");
+    // The same figures stay readable for screen readers in either view.
+    expect(
+      within(again).getByRole("table", {
+        name: "Spending and income: last 12 months",
+      }),
+    ).toBeInTheDocument();
+  });
+
+  test("a full-width card gives each category's spending over the calendar year, a year at a time", async () => {
+    serveYears();
+    const user = userEvent.setup();
+    show();
+    const table = await screen.findByRole("table", {
+      name: "Spending by category",
+    });
+    const heads = within(table)
+      .getAllByRole("columnheader")
+      .map((h) => h.textContent);
+    // One calendar year: January to December, its number in the header, not the columns.
+    expect(heads.slice(0, 3)).toEqual(["Category", "JanImported", "Feb"]);
+    expect(heads.at(-1)).toBe("Dec");
+    expect(screen.getByText("2026")).toBeInTheDocument();
+    const food = within(table).getByRole("row", { name: /Food/ });
+    expect(within(food).getByText("€300.00")).toBeInTheDocument();
+    // Last year's months stay out of this year's table.
+    expect(within(table).queryByRole("row", { name: /Rent/ })).toBeNull();
+    expect(within(table).queryByRole("row", { name: /Salary/ })).toBeNull();
+    // No year after the running one; the one before is a click away.
+    expect(screen.getByRole("button", { name: "Next year" })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "Previous year" }));
+    expect(await screen.findByText("2025")).toBeInTheDocument();
+    const before = await screen.findByRole("table", {
+      name: "Spending by category",
+    });
+    await waitFor(() =>
+      expect(
+        within(before).getByRole("row", { name: /Rent/ }),
+      ).toBeInTheDocument(),
+    );
+    expect(
+      within(before).getByRole("row", { name: /Health/ }),
+    ).toBeInTheDocument();
+  });
+
+  test("the month's biggest categories take the same colours as the twelve-month charts", async () => {
+    serveYears();
+    server.use(
+      http.get("/api/v1/expenses/summary", () =>
+        HttpResponse.json(
+          summary({
+            booked: 3,
+            spent: "500.0000",
+            categories: [
+              { category_id: "c-food", total: "-300.0000" },
+              { category_id: "c-rent", total: "-150.0000" },
+              { category_id: "c-health", total: "-50.0000" },
+            ],
+          }),
+        ),
+      ),
+    );
+    show();
+    const card = (
+      await screen.findByRole("heading", {
+        name: "Biggest spending categories",
+      })
+    ).closest("section")!;
+    const bar = (name: string) =>
+      within(card).getByText(name).closest("li")!.querySelector(".h-full");
+    // Over the last 12 months Rent (900) leads Food (350); Health spent nothing in them.
+    expect(bar("Rent")).toHaveClass("bg-chart-1");
+    expect(bar("Food")).toHaveClass("bg-chart-2");
+    expect(bar("Health")).toHaveClass("bg-chart-other");
+  });
+
+  test("with nothing categorised the category card stays out of the way", async () => {
+    show();
+    await trendCard();
+    expect(
+      screen.queryByRole("heading", {
+        name: "Spending by category: last 12 months",
+      }),
+    ).toBeNull();
+  });
+
+  test("Hide amounts blurs the category chart's axis and hover text, and the table", async () => {
+    localStorage.setItem("finpanel.hideAmounts", "true");
+    localStorage.setItem("finpanel.trendView", "category");
+    serveYears();
+    show();
+    const card = await trendCard();
+    const chart = within(card).getByRole("img", {
+      name: "Monthly spending by category",
+    });
+    // The axis is the Total view's: whole units beside the plot, blurred while hidden.
+    expect(within(card).getByText("€3,000")).toHaveClass("blur-[0.4em]");
+    const tips = [...chart.querySelectorAll("rect > title")].map(
+      (t) => t.textContent,
+    );
+    expect(tips).toContain("August 2026: hidden\nIncome: hidden");
+    expect(tips.join(" ")).not.toMatch(/€/);
+    const table = screen.getByRole("table", {
+      name: "Spending by category",
+    });
+    expect(within(table).getAllByText("€300.00")[0]).toHaveAttribute(
+      "aria-hidden",
+      "true",
+    );
+  });
 });

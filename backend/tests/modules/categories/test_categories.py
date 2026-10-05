@@ -100,3 +100,40 @@ async def test_restore_unknown_category_is_404(logged_in: httpx.AsyncClient) -> 
         "/api/v1/categories/00000000-0000-7000-8000-000000000000/restore", headers=h
     )
     assert r.status_code == 404
+
+
+async def test_an_unused_category_can_be_deleted_and_a_used_one_cannot(
+    app: object, household: object, logged_in: httpx.AsyncClient
+) -> None:
+    import uuid
+    from datetime import date
+
+    from finpanel.modules.banking.models import BankTransaction
+    from tests.modules.expenses.conftest import add_tx, bank_account, committed
+
+    h = await _csrf(logged_in)
+    make = lambda name: logged_in.post(  # noqa: E731
+        "/api/v1/categories",
+        headers=h,
+        json={"name": name, "emoji": "🏷️", "kind": "expense", "is_utility": False},
+    )
+    unused = (await make("Unused")).json()["id"]
+    used = (await make("Used")).json()["id"]
+    async with committed(app) as s:  # type: ignore[arg-type]
+        account = await bank_account(household, s)  # type: ignore[arg-type]
+        row: BankTransaction = await add_tx(s, account, "-5.00", date(2026, 9, 1))
+        row.classification, row.category_id, row.triage_source = (
+            "categorised",
+            uuid.UUID(used),
+            "manual",
+        )
+    listed = {c["name"]: c for c in (await logged_in.get("/api/v1/categories")).json()}
+    # The list says which can go: nothing points at Unused, a transaction points at Used.
+    assert (listed["Unused"]["in_use"], listed["Used"]["in_use"]) == (False, True)
+    r = await logged_in.delete(f"/api/v1/categories/{used}/permanent", headers=h)
+    assert r.status_code == 409
+    assert "archive" in r.json()["detail"].lower()
+    r = await logged_in.delete(f"/api/v1/categories/{unused}/permanent", headers=h)
+    assert r.status_code == 204
+    names = [c["name"] for c in (await logged_in.get("/api/v1/categories")).json()]
+    assert "Unused" not in names and "Used" in names

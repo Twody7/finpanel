@@ -1,24 +1,10 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { server } from "@/test/server";
 import { summary, year } from "../fixtures";
 import { renderExpenses } from "../testing";
 
-test("shows the month's bars, a hatched uncategorised bar and the year table with imported months marked", async () => {
-  const base = year();
-  const y = {
-    ...base,
-    months: base.months.map((m, i) =>
-      i === 0
-        ? {
-            ...m,
-            source: "imported" as const,
-            spent: "300.0000",
-            categories: [{ category_id: "c-food", total: "-300.0000" }],
-          }
-        : m,
-    ),
-  };
+test("is about the month only: its bars and the comparison, no year charts", async () => {
   server.use(
     http.get("/api/v1/expenses/summary", () =>
       HttpResponse.json(
@@ -29,16 +15,23 @@ test("shows the month's bars, a hatched uncategorised bar and the year table wit
         }),
       ),
     ),
-    http.get("/api/v1/expenses/year", () => HttpResponse.json(y)),
   );
   renderExpenses("/expenses/overview?month=2026-09");
   const month = await screen.findByRole("region", { name: "September" });
   expect(within(month).getByText("Food")).toBeInTheDocument();
-  expect(within(month).getByText("Uncategorised (3)")).toBeInTheDocument();
-  const table = screen.getByRole("table", { name: "2026 by category" });
+  expect(within(month).getByText("To categorise (3)")).toBeInTheDocument();
   expect(
-    within(table).getByRole("columnheader", { name: /Jan.*Imported/ }),
+    screen.getByRole("heading", { name: /^Compared with/ }),
   ).toBeInTheDocument();
+  // Each bar says its share of the month's spending: 412.50 of 432.50.
+  expect(within(month).getByText("95%")).toBeInTheDocument();
+  expect(
+    screen.getByRole("region", { name: "Versus your usual" }),
+  ).toBeInTheDocument();
+  // The year's columns and table moved to the Dashboard, over the last 12 months.
+  expect(screen.queryByRole("heading", { name: /^Spending in/ })).toBeNull();
+  expect(screen.queryByRole("img", { name: /by month/ })).toBeNull();
+  expect(screen.queryByRole("table", { name: /by category/ })).toBeNull();
 });
 
 describe("overview cases", () => {
@@ -62,11 +55,11 @@ describe("overview cases", () => {
     );
   }
 
-  test("the uncategorised bar is hatched and the refund is a text row", async () => {
+  test("the to-categorise bar is hatched and the refund is a text row", async () => {
     serve();
     renderExpenses("/expenses/overview?month=2026-09");
     const month = await screen.findByRole("region", { name: "September" });
-    const row = within(month).getByText("Uncategorised (3)").closest("div")!;
+    const row = within(month).getByText("To categorise (3)").closest("div")!;
     const bar = row.querySelector<HTMLElement>(
       "[style*='repeating-linear-gradient']",
     );
@@ -78,78 +71,146 @@ describe("overview cases", () => {
     expect(within(month).getByText("+€12.00 (refunds)")).toBeInTheDocument();
   });
 
-  test("the current month reads 'so far' and an imported month is marked in the chart", async () => {
+  test("a category's colour comes from the last 12 months, as on the Dashboard", async () => {
     vi.useFakeTimers({
       toFake: ["Date"],
       now: new Date("2026-09-15T12:00:00Z"),
     });
+    // Rent leads the last 12 months and Food spent nothing in them, so on an older month
+    // Food stays grey even where it outspends Rent: one key for every page, not one per month.
     const base = year();
-    serve({
+    const rent = {
       ...base,
       months: base.months.map((m, i) =>
-        i === 0 ? { ...m, source: "imported" as const, spent: "10.0000" } : m,
-      ),
-    });
-    renderExpenses("/expenses/overview?month=2026-09");
-    const chart = await screen.findByRole("img", { name: "2026 by month" });
-    expect(within(chart).getByText("so far")).toBeInTheDocument();
-    // The imported axis suffix is gone: hatching, legend and table badges say "imported".
-    expect(within(chart).getByText("Jan")).toBeInTheDocument();
-    expect(within(chart).queryByText(/·/)).toBeNull();
-    const legend = chart.closest("section")!;
-    expect(within(legend).getByText("Imported")).toBeInTheDocument();
-  });
-
-  test("year card has its own heading, an income tick, and an uncategorised legend entry", async () => {
-    const base = year();
-    serve({
-      ...base,
-      months: base.months.map((m, i) =>
-        i === 1
+        i === 3
           ? {
               ...m,
               source: "live" as const,
-              spent: "100.0000",
-              income: "2950.0000",
-              unsorted_out_total: "60.0000",
-              categories: [{ category_id: "c-food", total: "-100.0000" }],
+              spent: "800.0000",
+              categories: [{ category_id: "c-rent", total: "-800.0000" }],
             }
           : m,
       ),
-    });
-    renderExpenses("/expenses/overview?month=2026-09");
-    const heading = await screen.findByRole("heading", {
-      name: "Spending in 2026",
-    });
-    const card = heading.closest("section")!;
-    expect(within(card).getAllByTestId("income-tick")).toHaveLength(1);
-    expect(within(card).getByText("Uncategorised")).toBeInTheDocument();
-    // Gridlines are labelled at the nice maximum and its half.
-    expect(within(card).getByText("€3,000.00")).toBeInTheDocument();
-    expect(within(card).getByText("€1,500.00")).toBeInTheDocument();
+    };
+    server.use(
+      // Only the window's years have data: February 2024's own year has none.
+      http.get("/api/v1/expenses/year", ({ request }) => {
+        const y = Number(new URL(request.url).searchParams.get("year"));
+        return HttpResponse.json(
+          y === 2026 ? rent : year({ year: y, months: [] }),
+        );
+      }),
+      http.get("/api/v1/expenses/summary", () =>
+        HttpResponse.json(
+          summary({
+            categories: [
+              { category_id: "c-food", total: "-412.5000" },
+              { category_id: "c-rent", total: "-100.0000" },
+            ],
+          }),
+        ),
+      ),
+    );
+    renderExpenses("/expenses/overview?month=2024-02");
+    const month = await screen.findByRole("region", { name: "February" });
+    const fill = (name: string) =>
+      within(month)
+        .getByText(name)
+        .closest("div")!
+        .querySelector<HTMLElement>("[style*='background-color']")?.style
+        .backgroundColor;
+    expect(fill("Rent")).toBe("rgb(var(--chart-1))");
+    expect(fill("Food")).toBe("rgb(var(--chart-other))");
   });
+});
 
-  test("a category keeps one colour in the month card and the year legend", async () => {
-    const base = year();
-    serve({
-      ...base,
-      months: base.months.map((m, i) =>
-        i === 0
-          ? {
-              ...m,
-              source: "live" as const,
-              spent: "300.0000",
-              categories: [{ category_id: "c-food", total: "-300.0000" }],
-            }
-          : m,
+test("net figures in the comparison take the net colour; differences stay plain", async () => {
+  server.use(
+    http.get("/api/v1/expenses/summary", () =>
+      HttpResponse.json(
+        summary({
+          spent: "412.5000",
+          net: "-412.5000",
+          booked: 4,
+          categories: [{ category_id: "c-food", total: "-412.5000" }],
+        }),
       ),
-    });
+    ),
+    http.get("/api/v1/expenses/year", () => HttpResponse.json(year())),
+  );
+  renderExpenses("/expenses/overview?month=2026-09");
+  const net = await screen.findByRole("rowheader", { name: "Net" });
+  const cells = within(net.closest("tr")!).getAllByRole("cell");
+  expect(cells[0]).toHaveClass("text-danger");
+  expect(cells[1]).toHaveClass("text-danger");
+  expect(cells[2]).not.toHaveClass("text-danger");
+});
+
+describe("with Hide amounts on", () => {
+  beforeEach(() => localStorage.setItem("finpanel.hideAmounts", "true"));
+  afterEach(() => localStorage.removeItem("finpanel.hideAmounts"));
+
+  test("the month's totals blur; its bars stay", async () => {
+    server.use(
+      http.get("/api/v1/expenses/summary", () =>
+        HttpResponse.json(
+          summary({
+            booked: 4,
+            categories: [{ category_id: "c-food", total: "-412.5000" }],
+          }),
+        ),
+      ),
+    );
     renderExpenses("/expenses/overview?month=2026-09");
     const month = await screen.findByRole("region", { name: "September" });
-    const bar = within(month)
-      .getByText("Food")
-      .closest("div")!
-      .querySelector<HTMLElement>("[style*='background-color']");
-    expect(bar?.style.backgroundColor).toBe("rgb(var(--chart-1))");
+    expect(within(month).getByText("€412.50")).toHaveAttribute(
+      "aria-hidden",
+      "true",
+    );
+    // The bar itself still shows the proportion.
+    expect(
+      within(month)
+        .getByText("Food")
+        .closest("div")!
+        .querySelector("[style*='background-color']"),
+    ).not.toBeNull();
   });
+});
+
+test("versus your usual: this month's spending against the average of the months before", async () => {
+  const months = year().months.map((m, i) =>
+    i >= 5 && i <= 7
+      ? {
+          ...m,
+          source: "live" as const,
+          categories: [{ category_id: "c-food", total: "-300.0000" }],
+        }
+      : m,
+  );
+  server.use(
+    // Only 2026 has these months; the year before has none.
+    http.get("/api/v1/expenses/year", ({ request }) =>
+      new URL(request.url).searchParams.get("year") === "2026"
+        ? HttpResponse.json(year({ months }))
+        : HttpResponse.json(year({ year: 2025, months: [] })),
+    ),
+    http.get("/api/v1/expenses/summary", () =>
+      HttpResponse.json(
+        summary({
+          categories: [{ category_id: "c-food", total: "-420.0000" }],
+        }),
+      ),
+    ),
+  );
+  renderExpenses("/expenses/overview?month=2026-09");
+  const usual = await screen.findByRole("region", {
+    name: "Versus your usual",
+  });
+  await waitFor(() =>
+    expect(within(usual).getByText("Food")).toBeInTheDocument(),
+  );
+  expect(usual).toHaveTextContent(/\+€?120[.,]00/);
+  // The usual is printed beside the difference: the line has a value.
+  expect(usual).toHaveTextContent(/vs €?300[.,]00\s?€? usual/);
+  expect(usual).toHaveTextContent("Line: average of the 3 months before");
 });

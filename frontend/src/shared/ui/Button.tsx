@@ -1,56 +1,75 @@
-import type { ButtonHTMLAttributes } from "react";
+import { forwardRef, type ButtonHTMLAttributes, type ReactNode } from "react";
+
+type Variant = "primary" | "secondary" | "danger" | "ghost";
+type Size = "sm" | "md";
 
 type Props = ButtonHTMLAttributes<HTMLButtonElement> & {
-  variant?: "primary" | "secondary" | "danger" | "ghost";
+  variant?: Variant;
+  size?: Size;
   loading?: boolean;
+  /** An icon before the label; it is decorative, the label names the button. */
+  icon?: ReactNode;
 };
 
-const styles = {
-  primary: "bg-accent text-on-accent hover:opacity-90",
-  // Cards are bg-surface-muted, and this used to be bg-surface-muted too - a secondary
-  // button on a card had zero contrast: no fill, no border, no shadow, invisible. It needs
-  // its own ground (bg-surface) and a border so it reads on bg-surface *and* bg-surface-muted,
-  // mirroring how ghost already carries border border-text-muted/30 for the same reason.
+// Brand Kit v2: primary is the one blue action in a context; secondary sits on the surface
+// with a strong border so it reads on a card and on the page alike; ghost is for low-emphasis
+// actions; danger only for an action that destroys something. Green is never a button.
+const variants: Record<Variant, string> = {
+  primary: "bg-primary text-on-primary hover:bg-primary-hover",
   secondary:
-    "border border-text-muted/30 bg-surface text-text hover:bg-surface-muted",
-  danger: "bg-negative text-on-negative hover:opacity-90",
-  ghost:
-    "bg-transparent text-text border border-text-muted/30 hover:bg-surface-muted",
+    "border border-border-strong bg-surface text-text hover:border-input hover:bg-surface-subtle",
+  danger: "bg-danger text-on-danger hover:bg-danger/90",
+  ghost: "text-text hover:bg-surface-subtle",
 };
 
-export function Button({
-  // Buttons submit forms by default in HTML; almost none of ours should, so opt in explicitly.
-  type = "button",
-  variant = "primary",
-  loading,
-  className = "",
-  children,
-  disabled,
-  ...rest
-}: Props) {
+const sizes: Record<Size, string> = {
+  // 40px is the kit's default control height; 32px is for dense rows and toolbars.
+  md: "min-h-10 px-4 text-sm",
+  sm: "min-h-8 px-3 text-sm",
+};
+
+/** The same look on something that is not a <button> (a router link styled as an action). */
+export function buttonClass(variant: Variant = "primary", size: Size = "md") {
+  return `inline-flex items-center justify-center gap-2 rounded-md font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-55 aria-disabled:cursor-not-allowed aria-disabled:opacity-55 ${sizes[size]} ${variants[variant]}`;
+}
+
+export const Button = forwardRef<HTMLButtonElement, Props>(function Button(
+  {
+    // Buttons submit forms by default in HTML; almost none of ours should, so opt in explicitly.
+    type = "button",
+    variant = "primary",
+    size = "md",
+    loading,
+    icon,
+    className = "",
+    children,
+    disabled,
+    ...rest
+  },
+  ref,
+) {
   return (
     <button
+      ref={ref}
       type={type}
-      className={`rounded px-3 py-2 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60 disabled:opacity-50 ${styles[variant]} ${className}`}
+      className={`${buttonClass(variant, size)} ${className}`}
       disabled={disabled || loading}
       aria-busy={loading}
       {...rest}
     >
-      <span className="flex items-center justify-center gap-2">
-        {loading && <Spinner />}
-        {children}
-      </span>
+      {loading ? <Spinner /> : icon}
+      {children}
     </button>
   );
-}
+});
 
 /** Hand-written so loading doesn't pull in an icon dependency; aria-hidden because `aria-busy`
  * on the button already conveys the state to assistive tech. */
-function Spinner() {
+export function Spinner({ className = "h-4 w-4" }: { className?: string }) {
   return (
     <svg
       aria-hidden="true"
-      className="h-4 w-4 animate-spin"
+      className={`animate-spin ${className}`}
       viewBox="0 0 24 24"
       fill="none"
     >

@@ -74,11 +74,11 @@ test("prefills the pattern, previews it live and saves a rule", async () => {
   await user.type(pattern, "corner grocer");
   expect(
     await screen.findByText(
-      "Matches 23 entries in the last 12 months · 4 unsorted in September",
+      "Matches 23 entries in the last 12 months · 4 to categorise in September",
     ),
   ).toBeInTheDocument();
   expect(
-    screen.getByText(/2 already sorted differently — they won’t change/),
+    screen.getByText(/2 already categorised differently — they won’t change/),
   ).toBeInTheDocument();
   expect(screen.getByText(/Overlaps the rule “corner”/)).toBeInTheDocument();
   const buttons = screen.getAllByRole("button");
@@ -374,4 +374,46 @@ test("preview sample rows use short dates and household-locale money", async () 
   expect(item).toHaveTextContent(/^29 Sept? · CORNER GROCER · /);
   expect(item.textContent).not.toContain("2026-09-29");
   expect(item.textContent).toMatch(/1,234\.50/);
+});
+
+test("editing a rule from a re-assigned row starts from the category just chosen", async () => {
+  let patched: unknown;
+  server.use(
+    http.post("/api/v1/rules/preview", () => HttpResponse.json(preview)),
+    http.patch("/api/v1/rules/r1", async ({ request }) => {
+      patched = await request.json();
+      return HttpResponse.json({ rule: savedRule, applied: 0 });
+    }),
+  );
+  const user = userEvent.setup();
+  render(
+    <TestProviders>
+      <RememberDialog
+        open
+        onClose={() => {}}
+        month="2026-09"
+        mode={{
+          kind: "edit",
+          rule: { ...savedRule, category_ids: ["c-food", "c-rent"] },
+          outcome: { kind: "category", category_id: "c-rent" },
+        }}
+      />
+    </TestProviders>,
+  );
+  expect(
+    await screen.findByLabelText("Matches when the description contains"),
+  ).toHaveValue("corner grocer");
+  // The chosen category leads; the rule's other suggestion stays behind it.
+  await waitFor(() =>
+    expect(screen.getByLabelText("Category")).toHaveValue("c:c-rent"),
+  );
+  expect(screen.getByLabelText("Category 2")).toHaveValue("c-food");
+  await user.click(screen.getByRole("button", { name: "Save rule" }));
+  await waitFor(() =>
+    expect(patched).toMatchObject({
+      pattern: "corner grocer",
+      action: "categorise",
+      category_ids: ["c-rent", "c-food"],
+    }),
+  );
 });

@@ -1,17 +1,25 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Archive, RefreshCw } from "lucide-react";
 import { Dialog } from "@/shared/ui/Dialog";
 import { ConfirmDialog } from "@/shared/ui/ConfirmDialog";
 import { Button } from "@/shared/ui/Button";
 import { Input } from "@/shared/ui/Input";
 import { Select } from "@/shared/ui/Select";
 import { formatMoney } from "@/shared/format";
+import { useHideAmounts } from "@/shared/privacy";
 import { useLocale } from "@/features/household/useLocale";
 import { useAccountMutations, type Account } from "./useAccounts";
+import type { SyncRowState } from "./useSyncTracking";
 
 type Props = {
   account: Account;
   onClose: () => void;
+  /** Hands a started sync to the accounts list's tracking, so the row shows it as it would
+   *  for its own Sync now button. */
+  onSyncStarted?: (accountId: string, runId: string, name: string) => void;
+  /** The account's sync as the list tracks it: the button spins until its run is done. */
+  syncState?: SyncRowState;
 };
 
 /**
@@ -26,9 +34,15 @@ export const SYNC_INTERVAL_OPTIONS = [6, 12, 24] as const;
  * depth for a bank account, the manual balance for a manual one, and (for both) Sync now and
  * Archive.
  */
-export function ManageAccountDialog({ account, onClose }: Props) {
+export function ManageAccountDialog({
+  account,
+  onClose,
+  onSyncStarted,
+  syncState,
+}: Props) {
   const { t } = useTranslation();
   const locale = useLocale();
+  const [amountsHidden] = useHideAmounts();
   const { update, setBalance, archive, syncNow } = useAccountMutations();
 
   const [historyDays, setHistoryDays] = useState(String(account.history_days));
@@ -71,15 +85,17 @@ export function ManageAccountDialog({ account, onClose }: Props) {
   return (
     <>
       <Dialog open onClose={onClose} title={account.display_name}>
-        <div className="flex flex-col gap-4">
+        <div className="flex flex-col gap-5 sm:w-96">
           {identity.length > 0 && (
-            <p className="text-sm text-text-muted">{identity.join(" · ")}</p>
+            <p className="-mt-3 text-sm text-text-muted">
+              {identity.join(" · ")}
+            </p>
           )}
 
           {!isManual && (
-            <>
+            <div className="flex flex-col gap-4">
               <Select
-                className="w-full max-w-xs"
+                className="w-full"
                 label={t("accounts.manage.interval")}
                 value={String(account.sync_interval_hours)}
                 onChange={(e) =>
@@ -94,7 +110,7 @@ export function ManageAccountDialog({ account, onClose }: Props) {
                 }))}
               />
               <Input
-                className="w-32"
+                className="w-32 tabular-nums"
                 type="number"
                 label={t("accounts.manage.history")}
                 hint={t("accounts.manage.historyHint")}
@@ -104,49 +120,61 @@ export function ManageAccountDialog({ account, onClose }: Props) {
                 onChange={(e) => setHistoryDays(e.target.value)}
                 onBlur={saveHistoryDays}
               />
-              <p className="text-sm text-text-muted">
-                {t("accounts.manage.transactionCount", {
-                  count: account.transaction_count,
-                })}
-              </p>
-              <div>
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
+                <p className="text-sm text-text-muted">
+                  {t("accounts.manage.transactionCount", {
+                    count: account.transaction_count,
+                  })}
+                </p>
                 <Button
                   variant="secondary"
+                  size="sm"
+                  icon={<RefreshCw aria-hidden="true" className="h-4 w-4" />}
                   aria-label={t("accounts.syncNamed", {
                     name: account.display_name,
                   })}
-                  loading={syncNow.isPending}
+                  loading={syncNow.isPending || syncState?.phase === "polling"}
                   onClick={() =>
-                    syncNow.mutate({
-                      id: account.id,
-                      name: account.display_name,
-                    })
+                    syncNow.mutate(
+                      { id: account.id, name: account.display_name },
+                      {
+                        onSuccess: (run) =>
+                          onSyncStarted?.(
+                            account.id,
+                            run.id,
+                            account.display_name,
+                          ),
+                      },
+                    )
                   }
                 >
                   {t("accounts.syncNow")}
                 </Button>
               </div>
-            </>
+            </div>
           )}
 
           {isManual && account.balance && (
-            <div className="flex flex-col gap-2">
+            <div className="flex flex-col gap-3">
               <Input
-                className="w-40"
+                className="w-48 text-right tabular-nums"
                 label={t("accounts.manage.balance")}
                 inputMode="decimal"
+                // The value being replaced stays in view, as the field's hint, while it's edited.
+                // The hint is plain text, so it cannot blur: under "Hide amounts" it says
+                // "hidden" in place of the balance.
+                hint={t("accounts.manage.previousBalance", {
+                  amount: amountsHidden
+                    ? t("common.amountHidden")
+                    : formatMoney(
+                        account.balance.amount,
+                        account.balance.currency,
+                        locale,
+                      ),
+                })}
                 value={balanceInput}
                 onChange={(e) => setBalanceInput(e.target.value)}
               />
-              <p className="text-xs text-text-muted">
-                {t("accounts.manage.previousBalance", {
-                  amount: formatMoney(
-                    account.balance.amount,
-                    account.balance.currency,
-                    locale,
-                  ),
-                })}
-              </p>
               <div>
                 <Button loading={setBalance.isPending} onClick={saveBalance}>
                   {t("common.save")}
@@ -155,8 +183,14 @@ export function ManageAccountDialog({ account, onClose }: Props) {
             </div>
           )}
 
-          <div className="flex items-center justify-between gap-2 border-t border-text-muted/20 pt-4">
-            <Button variant="ghost" onClick={() => setConfirmingArchive(true)}>
+          <div className="flex items-center justify-between gap-2 border-t border-border pt-4">
+            {/* Not a danger button: archiving is undone from the archived list. The confirm
+                step still says so before anything happens. */}
+            <Button
+              variant="ghost"
+              icon={<Archive aria-hidden="true" className="h-4 w-4" />}
+              onClick={() => setConfirmingArchive(true)}
+            >
               {t("accounts.manage.archive")}
             </Button>
             <Button variant="secondary" onClick={onClose}>

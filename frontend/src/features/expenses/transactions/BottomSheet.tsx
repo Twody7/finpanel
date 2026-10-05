@@ -1,4 +1,7 @@
 import { useEffect, useId, useRef, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
+import { X } from "lucide-react";
+import { IconButton } from "@/shared/ui/IconButton";
 
 type Props = {
   open: boolean;
@@ -9,6 +12,7 @@ type Props = {
 
 /** A modal sheet pinned to the bottom of a phone screen. `showModal` gives focus trapping and Esc. */
 export function BottomSheet({ open, onClose, title, children }: Props) {
+  const { t } = useTranslation();
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   useEffect(() => {
@@ -23,12 +27,25 @@ export function BottomSheet({ open, onClose, title, children }: Props) {
       aria-labelledby={titleId}
       onClose={onClose}
       onClick={(e) => e.target === ref.current && onClose()}
-      className="fixed inset-x-0 bottom-0 m-0 mt-auto max-h-[85vh] w-full max-w-none rounded-t-xl open:flex open:flex-col bg-surface p-0 text-text backdrop:bg-black/40"
+      className="fixed inset-x-0 bottom-0 m-0 mt-auto max-h-[85vh] w-full max-w-none rounded-t-xl border-t border-border bg-surface p-0 text-text shadow-lg backdrop:bg-brand-navy/50 open:flex open:animate-dialog-in open:flex-col"
     >
-      <div className="flex min-h-0 flex-1 flex-col gap-3 p-4">
-        <h2 id={titleId} className="truncate text-base font-semibold">
-          {title}
-        </h2>
+      {/* The bottom inset keeps the last control clear of a phone's home indicator. */}
+      <div className="flex min-h-0 flex-1 flex-col gap-3 px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-2">
+        <span
+          aria-hidden="true"
+          className="mx-auto h-1 w-10 shrink-0 rounded-full bg-border-strong"
+        />
+        <div className="flex items-center justify-between gap-3">
+          <h2 id={titleId} className="truncate text-base font-semibold">
+            {title}
+          </h2>
+          <IconButton
+            label={t("common.close")}
+            onClick={onClose}
+            className="-mr-2 h-11 w-11"
+            icon={<X aria-hidden="true" className="h-5 w-5" />}
+          />
+        </div>
         {children}
       </div>
     </dialog>

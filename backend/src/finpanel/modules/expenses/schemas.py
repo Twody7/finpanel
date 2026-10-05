@@ -9,6 +9,8 @@ from pydantic import BaseModel, Field, model_validator
 
 MONTH_PATTERN = r"^\d{4}-(0[1-9]|1[0-2])$"
 RuleAction = Literal["categorise", "transfer", "exclude"]
+# The transaction list runs newest first by default.
+Order = Literal["asc", "desc"]
 
 
 def _check_options(action: str | None, category_ids: list[uuid.UUID] | None) -> None:
@@ -157,6 +159,10 @@ class TriageOut(BaseModel):
     previous: list[TriageSnapshot]
     rule: RuleOut | None
     applied: int
+    # After a Clear: the row's suggested categories again, and the rule they come from, so
+    # the list can show them in place and a pick among them is that rule's.
+    shortlist: list[uuid.UUID] = []
+    suggested_rule: RuleRefOut | None = None
 
 
 class RestoreIn(BaseModel):
@@ -192,6 +198,8 @@ class TransactionOut(BaseModel):
     category_id: uuid.UUID | None
     triage_source: Literal["manual", "rule", "transfer_match"] | None
     rule: RuleRefOut | None
+    # While unsorted: the rule whose categories `shortlist` holds, for a pick among them.
+    suggested_rule: RuleRefOut | None = None
     shortlist: list[uuid.UUID]
     transfer_peer: PeerOut | None
     possible_transfer: PeerOut | None
@@ -242,6 +250,8 @@ class YearMonthOut(BaseModel):
     net: Decimal
     categories: list[CategoryAmountOut]
     sorted_count: int
+    # Every stored transaction of the month: what importing it would delete.
+    transaction_count: int = 0
     unsorted_out_total: Decimal
 
 
@@ -252,19 +262,20 @@ class YearOut(BaseModel):
 
 
 class ImportHeaderOut(BaseModel):
+    """A column as the person sees it (its letter; a row number when months go down)."""
+
     index: int
     text: str
-    month: int | None
-    year: int | None = None
 
 
 class ImportLineOut(BaseModel):
     label: str
     values: dict[str, Decimal]
+    # The row's other cells, as written, to show the sheet as it is.
+    texts: dict[str, str]
     formula_cells: list[str]
     unreadable_cells: list[str]
     suggested_category_id: uuid.UUID | None
-    suggested_skip: bool
 
 
 class ImportSheetOut(BaseModel):
@@ -317,9 +328,8 @@ class ImportIn(BaseModel):
 
 
 class ImportOut(BaseModel):
-    id: uuid.UUID
-    file_name: str
+    """What an import did: the months it wrote, and how many bank transactions it replaced."""
+
     year: int
-    created_at: datetime
     months: list[int]
-    net: Decimal
+    deleted: int

@@ -1,0 +1,45 @@
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import {
+  createMemoryHistory,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
+import { TestProviders } from "@/test/providers";
+import { server, http, HttpResponse } from "@/test/server";
+import { routeTree } from "./router";
+
+test("the shell is mounted once: moving between pages keeps the same sidebar", async () => {
+  server.use(
+    http.get("/api/v1/auth/session", () =>
+      HttpResponse.json({
+        user: {
+          id: "1",
+          username: "dave",
+          totp_enabled: false,
+          setup_completed: true,
+        },
+        csrf_token: "t",
+      }),
+    ),
+  );
+  const router = createRouter({
+    routeTree,
+    history: createMemoryHistory({ initialEntries: ["/transfers"] }),
+  });
+  render(
+    <TestProviders>
+      <RouterProvider router={router} />
+    </TestProviders>,
+  );
+  const nav = await screen.findByRole("navigation", { name: /main/i });
+  await userEvent
+    .setup()
+    .click(screen.getByRole("link", { name: "Investments" }));
+  expect(
+    await screen.findByRole("link", { name: "Investments", current: "page" }),
+  ).toBeInTheDocument();
+  // Each page used to render its own shell, so navigating rebuilt the sidebar (collapsed,
+  // under a pointer still hovering it). The same element proves it survived.
+  expect(screen.getByRole("navigation", { name: /main/i })).toBe(nav);
+});

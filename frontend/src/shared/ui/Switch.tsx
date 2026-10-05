@@ -28,14 +28,14 @@ export function Switch({
         : { "aria-labelledby": labelId })}
       disabled={disabled}
       onClick={() => onChange(!checked)}
-      className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full ring-1 ring-text-muted/30 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60 disabled:opacity-50 ${
-        // The off state used to be bg-surface-muted, which is the colour of the cards these
-        // switches sit on: the track simply vanished. A tint of the muted text always reads.
-        checked ? "bg-accent" : "bg-text-muted/30"
+      className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-55 ${
+        // The off track is the 3:1 control outline colour: it has to read as a control on a
+        // white card and on the page, which a tint of the card colour never did.
+        checked ? "bg-primary" : "bg-input"
       }`}
     >
       <span
-        className={`inline-block h-4 w-4 transform rounded-full bg-surface transition ${
+        className={`inline-block h-4 w-4 transform rounded-full bg-surface shadow-sm transition-transform ${
           checked ? "translate-x-6" : "translate-x-1"
         }`}
       />
@@ -43,7 +43,7 @@ export function Switch({
   );
   if (hideLabel) return control;
   return (
-    <label className="flex items-center gap-2 text-sm">
+    <label className="flex cursor-pointer items-center gap-3 text-sm">
       {control}
       <span id={labelId}>{label}</span>
     </label>

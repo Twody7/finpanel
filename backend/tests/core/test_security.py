@@ -69,3 +69,18 @@ def test_csp_matches_the_nginx_copy_and_forbids_plugins_and_frames() -> None:
     assert "object-src 'none'" in CSP and "frame-src 'none'" in CSP
     inc = (Path(__file__).resolve().parents[3] / "deploy/nginx/security-headers.inc").read_text()
     assert f'"{CSP}"' in inc
+
+
+def test_every_nginx_location_with_its_own_headers_reincludes_the_security_headers() -> None:
+    # nginx drops every inherited add_header once a location declares one of its own, so a
+    # location that sets Cache-Control but forgets this include serves no CSP, no HSTS and
+    # no nosniff - silently.
+    import re
+    from pathlib import Path
+
+    conf = (Path(__file__).resolve().parents[3] / "deploy/nginx/default.conf.template").read_text()
+    blocks = re.findall(r"location [^{]+\{(.*?)\n    \}", conf, flags=re.S)
+    assert blocks
+    for body in blocks:
+        if "add_header" in body:
+            assert "include /etc/nginx/security-headers.inc;" in body, body

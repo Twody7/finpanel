@@ -145,3 +145,33 @@ test("says so when the provider cannot be reached", async () => {
   await user.selectOptions(await screen.findByLabelText(/country/i), "PT");
   expect(await screen.findByText(/could not be reached/i)).toBeInTheDocument();
 });
+
+test("a chosen bank can be swapped for another without changing country", async () => {
+  server.use(http.get("/api/v1/banking/banks", () => HttpResponse.json(banks)));
+  const user = userEvent.setup();
+  render(<ConnectDialog open onClose={() => {}} />, { wrapper: TestProviders });
+
+  await user.click(await screen.findByRole("button", { name: /BBVA/ }));
+  expect(
+    screen.getByRole("button", { name: /continue to bbva/i }),
+  ).toBeInTheDocument();
+
+  await user.click(
+    screen.getByRole("button", { name: /choose another bank/i }),
+  );
+  expect(
+    screen.queryByRole("button", { name: /continue to/i }),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.getByRole("button", { name: /Mock ASPSP/ }),
+  ).toBeInTheDocument();
+});
+
+test("a search that matches nothing says so instead of leaving a blank list", async () => {
+  server.use(http.get("/api/v1/banking/banks", () => HttpResponse.json(banks)));
+  const user = userEvent.setup();
+  render(<ConnectDialog open onClose={() => {}} />, { wrapper: TestProviders });
+
+  await user.type(await screen.findByLabelText(/search/i), "zzz");
+  expect(screen.getByText(/no banks match/i)).toBeInTheDocument();
+});

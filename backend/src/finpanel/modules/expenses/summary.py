@@ -106,6 +106,7 @@ async def year_view(session: AsyncSession, household_id: uuid.UUID, year: int) -
     for t in await tx.category_totals(session, household_id, start, end, currency):
         live[t.month].append(t)
     sorted_counts = await tx.sorted_counts_by_month(session, household_id, year)
+    transaction_counts = await tx.transaction_counts_by_month(session, household_id, year)
     months: list[YearMonthOut] = []
     for m in range(1, 13):
         first = date(year, m, 1)
@@ -133,6 +134,7 @@ async def year_view(session: AsyncSession, household_id: uuid.UUID, year: int) -
                 net=net,
                 categories=cats,
                 sorted_count=sorted_counts.get(m, 0),
+                transaction_count=transaction_counts.get(m, 0),
                 unsorted_out_total=unsorted_out,
             )
         )

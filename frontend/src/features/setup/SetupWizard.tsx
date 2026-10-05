@@ -1,6 +1,11 @@
-import { useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { LogOut } from "lucide-react";
+import { Alert } from "@/shared/ui/Alert";
 import { Button } from "@/shared/ui/Button";
+import { Card } from "@/shared/ui/Card";
+import { Logo } from "@/shared/ui/Logo";
+import { PageHeader } from "@/shared/ui/PageHeader";
 import { Stepper } from "@/shared/ui/Stepper";
 import { ThemeToggle } from "@/shared/ui/ThemeToggle";
 import {
@@ -14,12 +19,17 @@ import {
   useSetSetupProgress,
   type SetupProgress,
 } from "@/features/household/useHousehold";
-import { AccountStep } from "./steps/AccountStep";
 import { EncryptionKeyStep } from "./steps/EncryptionKeyStep";
 import { HouseholdStep } from "./steps/HouseholdStep";
 import { IntegrationsStep } from "./steps/IntegrationsStep";
 import { CategoriesStep } from "./steps/CategoriesStep";
 import { ReviewStep } from "./steps/ReviewStep";
+import { TableSkeleton } from "@/shared/ui/TableSkeleton";
+
+// The account step carries the password-strength dictionaries; only a first run needs them.
+const AccountStep = lazy(() =>
+  import("./steps/AccountStep").then((m) => ({ default: m.AccountStep })),
+);
 
 export type StepKey =
   | "account"
@@ -159,46 +169,59 @@ export function SetupWizard() {
   };
 
   return (
-    <>
+    <div className="min-h-screen bg-background">
       {/* The wizard renders outside Layout, so it carries its own way out and its own
           theme toggle: stopping halfway used to leave closing the tab as the only exit. */}
-      <header className="flex items-center justify-between gap-3 border-b border-text-muted/10 px-4 py-3">
-        <span className="text-lg font-semibold">{t("app.name")}</span>
-        <div className="flex items-center gap-3">
-          <ThemeToggle />
-          {session.data && (
-            <Button variant="ghost" onClick={() => logout.mutate()}>
-              {t("nav.logout")}
-            </Button>
-          )}
+      <header className="border-b border-border bg-surface">
+        <div className="mx-auto flex h-16 max-w-content items-center justify-between gap-3 px-4 md:px-6">
+          {/* The artwork carries its own clear space, so it sits nearly flush. */}
+          <Logo className="h-11" />
+          <div className="flex items-center gap-2">
+            <ThemeToggle compact />
+            {session.data && (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="text-text-muted hover:text-text"
+                icon={<LogOut aria-hidden="true" className="h-4 w-4" />}
+                title={t("nav.logout")}
+                onClick={() => logout.mutate()}
+              >
+                {/* Icon only on a phone, where the logo and theme control fill the bar; the
+                    hidden text still names the button. */}
+                <span className="sr-only sm:not-sr-only">
+                  {t("nav.logout")}
+                </span>
+              </Button>
+            )}
+          </div>
         </div>
       </header>
-      <main className="mx-auto mt-10 max-w-3xl p-4">
-        <h1 className="text-xl font-semibold">{t("setup.title")}</h1>
-        {reusedExisting && (
-          <p
-            role="status"
-            className="mt-3 rounded border border-text-muted/20 bg-surface p-3 text-sm"
-          >
-            {t("setup.accountReset")}
-          </p>
-        )}
-        {/* Carries the progress on its own below sm, where the circles are hidden. */}
-        <p className="mb-4 mt-1 text-sm text-text-muted">
-          {t("common.stepOf", {
+      <main className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 py-8 md:py-10">
+        <PageHeader
+          title={t("setup.title")}
+          // Carries the progress on its own below sm, where the stepper is hidden.
+          description={t("common.stepOf", {
             current: index + 1,
             total: steps.length,
             step: t(`setup.steps.${current}`),
           })}
-        </p>
+        />
+        {reusedExisting && (
+          <Alert tone="info" role="status">
+            {t("setup.accountReset")}
+          </Alert>
+        )}
         <Stepper
           steps={stepperItems}
           label={t("setup.progress")}
           onSelect={(key) => goTo(steps.indexOf(key as StepKey))}
         />
-        <section className="mt-6 rounded-lg bg-surface-muted p-6">
+        <Card as="section" padded={false} className="p-4 sm:p-8">
           {current === "account" && (
-            <AccountStep onDone={() => advance("done")} />
+            <Suspense fallback={<TableSkeleton rows={4} />}>
+              <AccountStep onDone={() => advance("done")} />
+            </Suspense>
           )}
           {current === "encryption" && (
             <EncryptionKeyStep onDone={() => advance("done")} />
@@ -216,8 +239,8 @@ export function SetupWizard() {
               onBack={onBack}
             />
           )}
-        </section>
+        </Card>
       </main>
-    </>
+    </div>
   );
 }

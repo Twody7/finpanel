@@ -1,0 +1,152 @@
+/*
+ * finpanel Brand Kit v2 design tokens, in the form Tailwind needs.
+ *
+ * Every colour below is the kit's own value (tokens/design-tokens.json, semantic.light /
+ * semantic.dark / chart), written as space-separated RGB channels instead of hex so that
+ * Tailwind's opacity modifiers (`bg-primary/10`) work. The hex each line came from is in
+ * its comment; change the kit first, then this file.
+ *
+ * Two additions the kit does not define, both forced by its own "WCAG AA for normal text"
+ * requirement:
+ * - --success-text / --warning-text. The kit's light success (#0F9F6E, 3.4:1 on white) and
+ *   warning (#B7791F, 3.6:1) are fine for fills, icons and borders but fail AA as text, so
+ *   text in those tones uses a darker step of the same hue (5.3:1 and 5.9:1). In the dark
+ *   theme the kit's values already pass and are reused unchanged. Tailwind maps `text-success`
+ *   and `text-warning` to these, so no call site has to remember.
+ * - --on-primary / --on-danger. White clears AA on the light fills (5.4:1, 4.8:1) but not on
+ *   the dark theme's lighter ones (3.3:1, 2.8:1), which take the dark background instead.
+ * - --primary-subtle-text: text on a primary-subtle fill (the selected nav item). Light reuses
+ *   primary (4.8:1); dark primary on its subtle fill is 4.35:1, so dark takes the kit's own
+ *   primaryHover (5.6:1).
+ * - --focus-ring. WCAG 2.2 wants a focus indicator at 3:1 against what is around it; the kit's
+ *   light focus cyan is 2.3:1 on white, so light mode rings in primary (5.4:1). The dark
+ *   theme's focus cyan passes (9:1) and is used as is.
+ * - --input-border. The kit's border-strong (1.5:1 on white) is right for secondary buttons,
+ *   whose text names them, but an empty text field is identified by its outline alone, which
+ *   needs 3:1. The muted text colour at 75% gives it (3.0:1 light, 4.4:1 dark) without a
+ *   new hue.
+ */
+:root {
+  color-scheme: light;
+
+  /* Brand (identity only: the logo, rare accents). */
+  --brand-navy: 14 35 60; /* #0E233C */
+  --brand-blue: 8 93 243; /* #085DF3 */
+  --brand-cyan: 27 187 242; /* #1BBBF2 */
+  --brand-teal: 29 191 166; /* #1DBFA6 */
+  --brand-green: 35 188 136; /* #23BC88 */
+  /* The logo's bars, cyan to teal to green: used once per screen, on the selected nav
+     item's icon tile. Brand values, so the same in both themes. */
+  --brand-bars: linear-gradient(
+    45deg,
+    rgb(var(--brand-cyan)),
+    rgb(var(--brand-teal)),
+    rgb(var(--brand-green))
+  );
+
+  /* Semantic, light. */
+  --background: 248 250 252; /* bg #F8FAFC */
+  --surface: 255 255 255; /* surface #FFFFFF */
+  --surface-subtle: 241 245 249; /* surfaceSubtle #F1F5F9 */
+  --text: 14 35 60; /* text #0E233C */
+  --text-muted: 100 116 139; /* textMuted #64748B */
+  --border: 226 232 240; /* border #E2E8F0 */
+  --border-strong: 203 213 225; /* borderStrong #CBD5E1 */
+  --primary: 8 93 243; /* primary #085DF3 */
+  --primary-hover: 7 77 202; /* primaryHover #074DCA */
+  --primary-subtle: 234 241 255; /* primarySubtle #EAF1FF */
+  --focus: 35 183 242; /* focus #23B7F2 */
+  --success: 15 159 110; /* success #0F9F6E */
+  --warning: 183 121 31; /* warning #B7791F */
+  --danger: 220 38 38; /* danger #DC2626 */
+  --info: 10 86 217; /* info #0A56D9 */
+  --success-text: 11 122 85; /* AA step of success, see header */
+  --warning-text: 138 90 18; /* AA step of warning, see header */
+  --on-primary: 255 255 255;
+  --on-danger: 255 255 255;
+  --primary-subtle-text: 8 93 243;
+  --focus-ring: 8 93 243;
+
+  /* Chart palette, in the kit's categorical order: Blue, Cyan, Green, Teal, Indigo, Amber,
+     then Slate for "other" and the uncategorised hatch. Marks only, never text. */
+  --chart-1: 8 93 243; /* #085DF3 */
+  --chart-2: 27 187 242; /* #1BBBF2 */
+  --chart-3: 35 188 136; /* #23BC88 */
+  --chart-4: 29 191 166; /* #1DBFA6 */
+  --chart-5: 99 102 241; /* #6366F1 */
+  --chart-6: 245 158 11; /* #F59E0B */
+  --chart-other: 148 163 184; /* #94A3B8 */
+
+  /* Shape, depth, motion. */
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 18px;
+  --shadow-sm: 0 1px 2px rgba(14, 35, 60, 0.06);
+  --shadow-md: 0 8px 24px rgba(14, 35, 60, 0.08);
+  --shadow-lg: 0 16px 40px rgba(14, 35, 60, 0.12);
+  --motion-fast: 120ms;
+  --motion-normal: 180ms;
+  --motion-slow: 260ms;
+  --motion-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+/* The dark set appears twice: once for an explicit choice, once for "follow the OS" (no
+   data-theme attribute). Plain CSS has no way to share one block between the two. */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --background: 7 17 31; /* bg #07111F */
+  --surface: 11 23 40; /* surface #0B1728 */
+  --surface-subtle: 17 36 60; /* surfaceSubtle #11243C */
+  --text: 248 250 252; /* text #F8FAFC */
+  --text-muted: 168 182 200; /* textMuted #A8B6C8 */
+  --border: 32 52 78; /* border #20344E */
+  --border-strong: 54 80 108; /* borderStrong #36506C */
+  --primary: 74 139 255; /* primary #4A8BFF */
+  --primary-hover: 107 162 255; /* primaryHover #6BA2FF */
+  --primary-subtle: 16 42 83; /* primarySubtle #102A53 */
+  --focus: 48 197 247; /* focus #30C5F7 */
+  --success: 57 217 161; /* success #39D9A1 */
+  --warning: 224 166 59; /* warning #E0A63B */
+  --danger: 248 113 113; /* danger #F87171 */
+  --info: 96 165 250; /* info #60A5FA */
+  --success-text: 57 217 161;
+  --warning-text: 224 166 59;
+  --on-primary: 7 17 31;
+  --on-danger: 7 17 31;
+  --primary-subtle-text: 107 162 255;
+  --focus-ring: 48 197 247;
+  /* Shadows barely register on a dark ground; borders carry the structure there. */
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.35);
+  --shadow-lg: 0 16px 40px rgba(0, 0, 0, 0.45);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --background: 7 17 31;
+    --surface: 11 23 40;
+    --surface-subtle: 17 36 60;
+    --text: 248 250 252;
+    --text-muted: 168 182 200;
+    --border: 32 52 78;
+    --border-strong: 54 80 108;
+    --primary: 74 139 255;
+    --primary-hover: 107 162 255;
+    --primary-subtle: 16 42 83;
+    --focus: 48 197 247;
+    --success: 57 217 161;
+    --warning: 224 166 59;
+    --danger: 248 113 113;
+    --info: 96 165 250;
+    --success-text: 57 217 161;
+    --warning-text: 224 166 59;
+    --on-primary: 7 17 31;
+    --on-danger: 7 17 31;
+    --primary-subtle-text: 107 162 255;
+    --focus-ring: 48 197 247;
+    --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
+    --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.35);
+    --shadow-lg: 0 16px 40px rgba(0, 0, 0, 0.45);
+  }
+}

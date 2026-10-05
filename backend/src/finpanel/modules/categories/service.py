@@ -3,14 +3,15 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import func, select
+from sqlalchemy import Column, func, select, union
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finpanel.core.audit import record as audit
 from finpanel.core.errors import Conflict, NotFound
 from finpanel.modules.categories.models import Category
 
-# (name, emoji, kind, is_utility) — mirrors the household's existing spreadsheet categories.
+# (name, emoji, kind, is_utility) — a generic starter set the setup wizard offers; every
+# household renames, reorders, archives or adds to it from there.
 DEFAULT_CATEGORIES: list[tuple[str, str, str, bool]] = [
     ("Rent", "🏠", "expense", False),
     ("Internet", "🌐", "expense", False),
@@ -140,6 +141,49 @@ async def update_category(
     )
     await session.flush()
     return cat
+
+
+def _references() -> list[Column[uuid.UUID]]:
+    """Every column that points at a category, read from the schema's own foreign keys.
+
+    Categories never import another module's models; this finds transactions, rule options
+    and imported totals (and anything added later) without knowing they exist.
+    """
+    target = Category.__table__.c.id
+    return [
+        fk.parent
+        for table in Category.metadata.tables.values()
+        for fk in table.foreign_keys
+        if fk.column is target
+    ]
+
+
+async def used_ids(session: AsyncSession) -> set[uuid.UUID]:
+    """Categories something still points at: these can be archived, never deleted."""
+    columns = _references()
+    if not columns:
+        return set()
+    stmt = union(*(select(c).where(c.is_not(None)) for c in columns))
+    return {row[0] for row in (await session.execute(stmt)).all()}
+
+
+async def delete_category(session: AsyncSession, actor_id: uuid.UUID, id_: uuid.UUID) -> None:
+    """Remove a category nothing uses. One in use is refused: archiving keeps its history."""
+    cat = await _get(session, id_)
+    if id_ in await used_ids(session):
+        raise Conflict(
+            f"'{cat.name}' is used by transactions, rules or imported totals; archive it instead"
+        )
+    await session.delete(cat)
+    await audit(
+        session,
+        "category.deleted",
+        actor_user_id=actor_id,
+        target_type="category",
+        target_id=str(id_),
+        metadata={},
+    )
+    await session.flush()
 
 
 async def archive_category(session: AsyncSession, actor_id: uuid.UUID, id_: uuid.UUID) -> None:

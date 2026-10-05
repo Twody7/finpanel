@@ -11,10 +11,10 @@ from collections.abc import AsyncIterator, Mapping
 from fastapi import Depends, Request
 
 from finpanel.core.deps import settings_service
+from finpanel.core.errors import Conflict
 from finpanel.core.security import client_ip
 from finpanel.modules.banking.enablebanking import EnableBankingProvider
-from finpanel.modules.banking.errors import provider_error_to_app_error
-from finpanel.modules.banking.provider import BankProvider, ProviderAuthError
+from finpanel.modules.banking.provider import BankProvider
 from finpanel.modules.settings.service import SettingsService
 
 APP_ID = "enable_banking.app_id"
@@ -42,8 +42,22 @@ async def build_provider(
 ) -> BankProvider:
     app_id = await svc.get(APP_ID)
     private_key_pem = await svc.get(PRIVATE_KEY)
-    if not app_id or not private_key_pem:
-        raise provider_error_to_app_error(ProviderAuthError("Enable Banking is not configured"))
+    # Said where it is fixed (Integrations) and wherever a sync reports it: name what is
+    # missing, never "check the Integrations tab" to someone already on it.
+    if not app_id and not private_key_pem:
+        raise Conflict(
+            "Enable Banking needs its Application ID and private key: add both, then save."
+        )
+    if not app_id:
+        raise Conflict(
+            "Enable Banking's Application ID is empty: paste it from the Enable Banking "
+            "control panel, then save."
+        )
+    if not private_key_pem:
+        raise Conflict(
+            "Enable Banking has no private key yet: generate a key pair (or add your own), "
+            "then save."
+        )
     return EnableBankingProvider(str(app_id), str(private_key_pem), psu_headers=psu_headers)
 
 

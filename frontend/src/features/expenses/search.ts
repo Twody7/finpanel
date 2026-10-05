@@ -12,6 +12,8 @@ export type ExpensesSearch = {
   month?: string;
   view?: ExpensesView;
   rule?: string;
+  /** Only "asc" is ever written: newest first is the default and leaves the URL alone. */
+  order?: "asc";
 };
 
 export const isExpensesTab = (v: unknown): v is ExpensesTab =>
@@ -30,5 +32,6 @@ export function validateExpensesSearch(
         ? (search.view as ExpensesView)
         : undefined,
     rule: typeof search.rule === "string" ? search.rule : undefined,
+    order: search.order === "asc" ? "asc" : undefined,
   };
 }

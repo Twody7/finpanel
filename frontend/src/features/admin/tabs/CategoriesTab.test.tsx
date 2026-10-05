@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { CategoriesTab } from "./CategoriesTab";
 import { TestProviders } from "@/test/providers";
 import { server, http, HttpResponse, problem } from "@/test/server";
+import { CATEGORIES } from "@/features/expenses/fixtures";
 
 test("shows the create-conflict detail in an alert", async () => {
   server.use(
@@ -64,4 +65,40 @@ test("archiving offers an Undo that restores the category", async () => {
   // Reversible, so an Undo in the toast rather than a confirm dialog in front of it.
   await user.click(await screen.findByRole("button", { name: /^undo$/i }));
   await vi.waitFor(() => expect(restored).toBe(true));
+});
+
+test("the details panel shows the first category, follows a click, and passes on when its category is archived", async () => {
+  const list = CATEGORIES.filter((c) => !c.archived_at);
+  let gone: string | null = null;
+  server.use(
+    http.get("/api/v1/categories", () =>
+      HttpResponse.json(list.filter((c) => c.id !== gone)),
+    ),
+    http.delete("/api/v1/categories/:id", ({ params }) => {
+      gone = params.id as string;
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
+  render(
+    <TestProviders>
+      <CategoriesTab />
+    </TestProviders>,
+  );
+  const user = userEvent.setup();
+  // Never an empty panel: the first category until another is picked.
+  expect(
+    await screen.findByRole("region", { name: "Details for Food" }),
+  ).toBeInTheDocument();
+  await user.click(screen.getByDisplayValue("Health"));
+  expect(
+    screen.getByRole("region", { name: "Details for Health" }),
+  ).toBeInTheDocument();
+  expect(screen.getByDisplayValue("Health").closest("tr")).toHaveAttribute(
+    "aria-current",
+    "true",
+  );
+  await user.click(screen.getByRole("button", { name: "Archive Health" }));
+  expect(
+    await screen.findByRole("region", { name: "Details for Child health" }),
+  ).toBeInTheDocument();
 });

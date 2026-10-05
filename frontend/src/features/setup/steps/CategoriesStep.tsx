@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Alert } from "@/shared/ui/Alert";
 import { Button } from "@/shared/ui/Button";
 import { WizardActions } from "../WizardActions";
 import { errorMessage } from "@/shared/api/errorMessage";
@@ -44,10 +45,14 @@ export function CategoriesStep({
   }, [categories.data, seed, t]);
 
   return (
-    <div className="flex flex-col gap-4">
-      <h2 className="text-lg font-semibold">{t("setup.categories.title")}</h2>
-      {/* Sixteen categories appearing by themselves need explaining. */}
-      <p className="text-sm text-text-muted">{t("setup.categories.intro")}</p>
+    <div className="flex flex-col gap-5">
+      <div className="flex flex-col gap-1">
+        <h2 className="text-lg font-semibold tracking-tight text-text">
+          {t("setup.categories.title")}
+        </h2>
+        {/* Sixteen categories appearing by themselves need explaining. */}
+        <p className="text-sm text-text-muted">{t("setup.categories.intro")}</p>
+      </div>
       <CategoryEditor
         categories={categories.data ?? []}
         onCreate={(c) => create.mutate(c, { onSuccess, onError })}
@@ -59,9 +64,9 @@ export function CategoriesStep({
         onReorder={(ids) => reorder.mutate(ids, { onSuccess, onError })}
       />
       {error && (
-        <p role="alert" className="text-sm text-negative">
+        <Alert tone="danger" role="alert">
           {error}
-        </p>
+        </Alert>
       )}
       <WizardActions
         onBack={onBack}

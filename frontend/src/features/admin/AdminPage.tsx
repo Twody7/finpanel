@@ -1,14 +1,31 @@
-import { useNavigate, useParams } from "@tanstack/react-router";
+import { lazy, Suspense, useEffect, useId, useRef } from "react";
+import { Link, useParams } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
-import { Tabs, tabId, tabPanelId } from "@/shared/ui/Tabs";
+import {
+  CalendarClock,
+  Landmark,
+  Plug,
+  ScrollText,
+  ShieldCheck,
+  SlidersHorizontal,
+  Tags,
+  type LucideIcon,
+} from "lucide-react";
+import { PAGE, PageHeader } from "@/shared/ui/PageHeader";
 import { useDocumentTitle } from "@/app/useDocumentTitle";
 import { GeneralTab } from "./tabs/GeneralTab";
-import { SecurityTab } from "./tabs/SecurityTab";
 import { IntegrationsTab } from "./tabs/IntegrationsTab";
 import { CategoriesTab } from "./tabs/CategoriesTab";
 import { JobsTab } from "./tabs/JobsTab";
 import { AuditTab } from "./tabs/AuditTab";
 import { AccountsTab } from "@/features/accounts/AccountsTab";
+import { TableSkeleton } from "@/shared/ui/TableSkeleton";
+
+// Security carries the password-strength dictionaries (most of the app's code by weight),
+// so it loads only when that section is opened.
+const SecurityTab = lazy(() =>
+  import("./tabs/SecurityTab").then((m) => ({ default: m.SecurityTab })),
+);
 
 const TAB_KEYS = [
   "general",
@@ -25,49 +42,138 @@ function isTabKey(v: string | undefined): v is TabKey {
   return !!v && (TAB_KEYS as readonly string[]).includes(v);
 }
 
+// What the household itself owns, then the machinery that keeps finpanel running.
+const GROUPS: { key: "household" | "system"; tabs: TabKey[] }[] = [
+  { key: "household", tabs: ["general", "accounts", "categories"] },
+  { key: "system", tabs: ["security", "integrations", "jobs", "audit"] },
+];
+
+const ICONS: Record<TabKey, LucideIcon> = {
+  general: SlidersHorizontal,
+  accounts: Landmark,
+  categories: Tags,
+  security: ShieldCheck,
+  integrations: Plug,
+  jobs: CalendarClock,
+  audit: ScrollText,
+};
+
+// An underline strip like shared/ui/Tabs at every width: a side column took width from every
+// section and made the page's frame look narrower than the rest of the app. The current
+// section is marked by a 2px primary bar and weight, never colour alone.
+const ITEM_BASE =
+  "group flex shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 px-3 pb-2.5 pt-2 text-sm transition-colors focus-visible:outline-offset-[-2px]";
+const ITEM_ACTIVE = "border-primary font-semibold text-text";
+const ITEM_IDLE =
+  "border-transparent font-medium text-text-muted hover:border-border-strong hover:text-text";
+
 export function AdminPage() {
   const { t } = useTranslation();
-  const navigate = useNavigate();
   const { tab } = useParams({ strict: false }) as { tab?: string };
   const active: TabKey = isTabKey(tab) ? tab : "general";
   useDocumentTitle(`${t("admin.title")} · ${t(`admin.tabs.${active}`)}`);
+  const groupId = useId();
+  const stripRef = useRef<HTMLDivElement>(null);
+  const activeRef = useRef<HTMLAnchorElement>(null);
+  const panelRef = useRef<HTMLElement>(null);
+  const mounted = useRef(false);
 
-  function changeTab(key: string) {
-    void navigate({
-      to: "/admin/{-$tab}",
-      params: { tab: key === "general" ? undefined : key },
-    });
-  }
+  useEffect(() => {
+    // Below xl the strip scrolls sideways; on a phone "Audit" starts off-screen, so bring the
+    // current item into view. Scrolling the strip itself (not scrollIntoView) leaves the
+    // page's own vertical position alone.
+    const strip = stripRef.current;
+    const item = activeRef.current;
+    if (strip && item && strip.scrollWidth > strip.clientWidth) {
+      strip.scrollLeft =
+        item.offsetLeft - (strip.clientWidth - item.offsetWidth) / 2;
+    }
+    // A keyboard user who just picked a section lands in it, as a page load would put
+    // them; never on first render, where focus belongs to the page.
+    if (mounted.current && strip?.contains(document.activeElement)) {
+      panelRef.current?.focus();
+    }
+    mounted.current = true;
+  }, [active]);
 
   return (
     // Layout owns the page's single <main>; pages are plain sections inside it.
-    // Capped so fields, buttons and tables don't stretch the full width of a wide screen.
-    // Deliberately left-aligned, not `mx-auto`-centred: Layout's header spans full width
-    // with the logout button hard right, so centring this content would leave it drifting
-    // away from both the sidebar and that header.
-    <section className="flex w-full max-w-7xl flex-col gap-4 p-6">
-      <h1 className="text-xl font-semibold">{t("admin.title")}</h1>
-      <Tabs
-        tabs={TAB_KEYS.map((key) => ({ key, label: t(`admin.tabs.${key}`) }))}
-        value={active}
-        onChange={changeTab}
-      />
-      <div
-        role="tabpanel"
-        id={tabPanelId(active)}
-        aria-labelledby={tabId(active)}
-        // Focusable so that a keyboard user leaving the tab strip lands in the panel, and
-        // so a screen reader announces the panel that the arrow keys just switched to.
-        tabIndex={0}
-        className="outline-none"
-      >
-        {active === "general" && <GeneralTab />}
-        {active === "accounts" && <AccountsTab />}
-        {active === "security" && <SecurityTab />}
-        {active === "integrations" && <IntegrationsTab />}
-        {active === "categories" && <CategoriesTab />}
-        {active === "jobs" && <JobsTab />}
-        {active === "audit" && <AuditTab />}
+    <section className={PAGE}>
+      <PageHeader title={t("admin.title")} />
+      <div className="flex flex-col gap-6 ">
+        {/* Each section is its own URL, so this is navigation (links, aria-current), not an
+            ARIA tab strip with arrow-key roving. */}
+        <nav aria-label={t("admin.nav.label")} className=" ">
+          <div
+            ref={stripRef}
+            // The strip's rule is an inset shadow, not a border: the items' 2px bar then paints
+            // over it without a negative margin, which in a scroller adds 1px of vertical scroll.
+            // `relative` makes it the items' offsetParent, which the scroll above measures in.
+            className="relative flex gap-1 overflow-x-auto shadow-[inset_0_-1px_0_rgb(var(--border))] "
+          >
+            {GROUPS.map((g) => (
+              <div key={g.key} className="flex shrink-0 ">
+                {/* The group names only make sense in the column; the strip runs on. They
+                    still name each list for a screen reader at every width. */}
+                <span
+                  id={`${groupId}-${g.key}`}
+                  className="hidden px-3 pb-1 text-xs text-text-muted "
+                >
+                  {t(`admin.nav.${g.key}`)}
+                </span>
+                <ul
+                  aria-labelledby={`${groupId}-${g.key}`}
+                  className="flex gap-1 "
+                >
+                  {g.tabs.map((key) => {
+                    const Icon = ICONS[key];
+                    const current = key === active;
+                    return (
+                      <li key={key} className="flex">
+                        <Link
+                          ref={current ? activeRef : undefined}
+                          to="/admin/{-$tab}"
+                          params={{ tab: key === "general" ? undefined : key }}
+                          // Exact, or "/admin" would count as current on every section.
+                          activeOptions={{ exact: true, includeSearch: false }}
+                          aria-current={current ? "page" : undefined}
+                          className={`${ITEM_BASE} w-full ${current ? ITEM_ACTIVE : ITEM_IDLE}`}
+                        >
+                          {/* As on the Expenses tabs: the label's colour, 14px. */}
+                          <Icon
+                            aria-hidden="true"
+                            className="h-3.5 w-3.5 shrink-0"
+                          />
+                          {t(`admin.tabs.${key}`)}
+                        </Link>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            ))}
+          </div>
+        </nav>
+        <section
+          ref={panelRef}
+          aria-label={t(`admin.tabs.${active}`)}
+          // Focused after a section is picked from the nav (see above), so it is a target
+          // for script only: -1 keeps it out of the Tab order and the ring off.
+          tabIndex={-1}
+          className="min-w-0 flex-1 outline-none"
+        >
+          {active === "general" && <GeneralTab />}
+          {active === "accounts" && <AccountsTab />}
+          {active === "security" && (
+            <Suspense fallback={<TableSkeleton rows={6} />}>
+              <SecurityTab />
+            </Suspense>
+          )}
+          {active === "integrations" && <IntegrationsTab />}
+          {active === "categories" && <CategoriesTab />}
+          {active === "jobs" && <JobsTab />}
+          {active === "audit" && <AuditTab />}
+        </section>
       </div>
     </section>
   );

@@ -44,7 +44,7 @@ test("selecting rows shows the bulk bar and assigns them together", async () => 
   );
   const { user } = renderExpenses("/expenses?month=2026-09&view=triage");
   (await screen.findByRole("combobox", { name: /Category for One/ })).focus();
-  await user.keyboard(" {Shift>}{ArrowDown}{/Shift}");
+  await user.keyboard(" {ArrowDown} ");
   expect(screen.getByText("2 selected")).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Exclude" }));
   await waitFor(() => expect(body?.ids).toEqual(["t1", "t2"]));
@@ -67,12 +67,12 @@ test("undo restores the previous state, from the toast and from the keyboard", a
   );
   const { user } = renderExpenses("/expenses?month=2026-09&view=triage");
   (await screen.findByRole("combobox", { name: /Category for One/ })).focus();
-  await user.keyboard("food{Enter}");
+  await user.keyboard("{Enter}food{Enter}");
   expect(await screen.findByText("Food assigned. 2 left.")).toBeInTheDocument();
   await user.click(await screen.findByRole("button", { name: "Undo" }));
   await waitFor(() => expect(restored).toHaveLength(1));
   screen.getByRole("combobox", { name: /Category for One/ }).focus(); // the toast button took focus
-  await user.keyboard("food{Enter}");
+  await user.keyboard("{Enter}food{Enter}");
   await user.keyboard("{Meta>}z{/Meta}");
   await waitFor(() => expect(restored).toHaveLength(2));
 });
@@ -100,7 +100,7 @@ test("a failed undo shows an error and keeps the entry for another try", async (
   );
   const { user } = renderExpenses("/expenses?month=2026-09&view=triage");
   (await screen.findByRole("combobox", { name: /Category for One/ })).focus();
-  await user.keyboard("food{Enter}");
+  await user.keyboard("{Enter}food{Enter}");
   await user.keyboard("{Meta>}z{/Meta}");
   await waitFor(() =>
     expect(document.querySelector("[aria-live=assertive]")).toHaveTextContent(
@@ -113,13 +113,40 @@ test("a failed undo shows an error and keeps the entry for another try", async (
   await waitFor(() => expect(restored).toHaveLength(1));
 });
 
-test("? opens the list of every shortcut", async () => {
+const liveRegion = () =>
+  screen.getAllByRole("status").find((el) => el.classList.contains("sr-only"));
+
+test("the header box selects every row on the page, then clears them", async () => {
+  const { user } = renderExpenses("/expenses?month=2026-09&view=triage");
+  await screen.findByRole("combobox", { name: /Category for One/ });
+  const all = screen.getByRole("checkbox", { name: "Select all on this page" });
+  await user.click(all);
+  expect(screen.getByRole("toolbar")).toHaveTextContent("3 selected");
+  expect(all).toBeChecked();
+  // The bulk bar shows the count; assistive tech hears it too.
+  expect(liveRegion()).toHaveTextContent("3 selected");
+  await user.click(all);
+  expect(screen.queryByRole("toolbar")).not.toBeInTheDocument();
+  expect(liveRegion()).toHaveTextContent("Selection cleared");
+});
+
+test("part of the page selected: the header box is mixed, and a click selects the rest", async () => {
   const { user } = renderExpenses("/expenses?month=2026-09&view=triage");
   (await screen.findByRole("combobox", { name: /Category for One/ })).focus();
-  await user.keyboard("?");
-  expect(
-    await screen.findByRole("dialog", { name: "Keyboard shortcuts" }),
-  ).toBeInTheDocument();
+  await user.keyboard(" ");
+  const all = screen.getByRole("checkbox", { name: "Select all on this page" });
+  expect(all).toHaveAttribute("aria-checked", "mixed");
+  expect((all as HTMLInputElement).indeterminate).toBe(true);
+  await user.click(all);
+  expect(screen.getByRole("toolbar")).toHaveTextContent("3 selected");
+});
+
+test("Esc that drops a selection says so", async () => {
+  const { user } = renderExpenses("/expenses?month=2026-09&view=triage");
+  (await screen.findByRole("combobox", { name: /Category for One/ })).focus();
+  await user.keyboard(" {Escape}");
+  expect(screen.queryByRole("toolbar")).not.toBeInTheDocument();
+  expect(liveRegion()).toHaveTextContent("Selection cleared");
 });
 
 describe("row menu keyboard", () => {
@@ -149,7 +176,7 @@ describe("row menu keyboard", () => {
     expect(trigger()).toHaveFocus();
   });
 
-  test("Shift+F10 opens the menu on its first item; arrows and Enter activate Clear", async () => {
+  test("the trigger opens the menu on its first item; arrows and Enter activate Clear", async () => {
     let cleared = false;
     server.use(
       http.delete("/api/v1/transactions/:id/triage", () => {
@@ -163,10 +190,11 @@ describe("row menu keyboard", () => {
     );
     const { user } = renderExpenses("/expenses?month=2026-09&view=triage");
     (await screen.findByRole("combobox", { name: /Category for One/ })).focus();
-    await user.keyboard("{Shift>}{F10}{/Shift}");
+    await user.tab();
+    await user.keyboard("{Enter}");
     expect(
       await screen.findByRole("menuitem", {
-        name: "Remember for similar entries",
+        name: "Create rule",
       }),
     ).toHaveFocus();
     await user.keyboard("{ArrowDown}{ArrowDown}{ArrowUp}{Enter}");
@@ -177,7 +205,8 @@ describe("row menu keyboard", () => {
   test("Esc closes the menu and returns focus to the trigger", async () => {
     const { user } = renderExpenses("/expenses?month=2026-09&view=triage");
     (await screen.findByRole("combobox", { name: /Category for One/ })).focus();
-    await user.keyboard("{ContextMenu}");
+    await user.tab();
+    await user.keyboard("{Enter}");
     await screen.findByRole("menu");
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
@@ -200,4 +229,68 @@ test("the bulk bar takes the filters' slot at the same height, so the table does
     within(slot).getByRole("combobox", { name: "Assign" }),
   ).toBeInTheDocument();
   expect(slot.querySelector("label")).toBeNull();
+});
+
+describe("date order", () => {
+  test("the Date header flips newest first to oldest first, in the URL and the request", async () => {
+    const orders: (string | null)[] = [];
+    server.use(
+      http.get("/api/v1/transactions", ({ request }) => {
+        orders.push(new URL(request.url).searchParams.get("order"));
+        return HttpResponse.json(page(rows));
+      }),
+    );
+    const { router, user } = renderExpenses(
+      "/expenses?month=2026-09&view=triage",
+    );
+    await screen.findByRole("combobox", { name: /Category for One/ });
+    const header = screen.getByRole("columnheader", { name: /Date/ });
+    expect(header).toHaveAttribute("aria-sort", "descending");
+    const button = within(header).getByRole("button", {
+      name: "Date, newest first",
+    });
+    await user.click(button);
+    await waitFor(() =>
+      expect(router.state.location.search).toMatchObject({ order: "asc" }),
+    );
+    await waitFor(() => expect(orders.at(-1)).toBe("asc"));
+    expect(header).toHaveAttribute("aria-sort", "ascending");
+    expect(button).toHaveAccessibleName("Date, oldest first");
+    // The click keeps focus on the header, and says what changed.
+    expect(button).toHaveFocus();
+    expect(liveRegion()).toHaveTextContent("Showing oldest first");
+    await user.click(button);
+    await waitFor(() =>
+      expect(router.state.location.search).not.toHaveProperty("order"),
+    );
+    // Newest first again (that page may come from the cache, without a request).
+    expect(header).toHaveAttribute("aria-sort", "descending");
+  });
+
+  test("keys on the header's controls stay theirs: Enter and Space never reach the rows", async () => {
+    const { user } = renderExpenses("/expenses?month=2026-09&view=triage");
+    await screen.findByRole("combobox", { name: /Category for One/ });
+    const all = screen.getByRole("checkbox", {
+      name: "Select all on this page",
+    });
+    all.focus();
+    await user.keyboard(" ");
+    expect(screen.getByRole("toolbar")).toHaveTextContent("3 selected");
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+    screen.getByRole("button", { name: "Date, newest first" }).focus();
+    await user.keyboard("{Enter}");
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Date, oldest first" }),
+    ).toHaveFocus();
+  });
+
+  test("an oldest-first link opens oldest first", async () => {
+    renderExpenses("/expenses?month=2026-09&view=triage&order=asc");
+    await screen.findByRole("combobox", { name: /Category for One/ });
+    expect(screen.getByRole("columnheader", { name: /Date/ })).toHaveAttribute(
+      "aria-sort",
+      "ascending",
+    );
+  });
 });

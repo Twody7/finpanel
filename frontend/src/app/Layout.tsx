@@ -1,42 +1,156 @@
-import { useEffect, useState, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type FocusEvent,
+  type ReactNode,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useRouterState } from "@tanstack/react-router";
-import { PAGES } from "./navigation";
+import {
+  ArrowLeftRight,
+  Bell,
+  Eye,
+  EyeOff,
+  LayoutDashboard,
+  LogOut,
+  Menu,
+  PanelLeftClose,
+  Pin,
+  ReceiptText,
+  Settings,
+  TrendingUp,
+  X,
+  type LucideIcon,
+} from "lucide-react";
+import { PAGES, type PageKey } from "./navigation";
 import { useSession, useLogout } from "@/features/auth/useSession";
-import { useLocale } from "@/features/household/useLocale";
 import { useSetting } from "@/features/settings/useSettings";
 import { Button } from "@/shared/ui/Button";
+import { IconButton } from "@/shared/ui/IconButton";
+import { Logo } from "@/shared/ui/Logo";
 import { ThemeToggle } from "@/shared/ui/ThemeToggle";
-import { displayLocale } from "@/shared/format";
+import { Tooltip } from "@/shared/ui/Tooltip";
+import { useMediaQuery } from "@/shared/useMediaQuery";
+import { useHideAmounts } from "@/shared/privacy";
+import { NotificationsPanel } from "@/features/notifications/NotificationsPanel";
+import { useNotifications } from "@/features/notifications/useNotifications";
 import { useDocumentTitle } from "./useDocumentTitle";
 
-function MonthCyclePlaceholder() {
-  const { i18n } = useTranslation();
-  const locale = useLocale();
-  // A long month name is vocabulary (a translator would translate "September"), so it takes
-  // the UI language; the composed tag still carries the household's region for the
-  // month/year ordering, though English has none.
-  const label = new Intl.DateTimeFormat(displayLocale(i18n.language, locale), {
-    month: "long",
-    year: "numeric",
-  }).format(new Date());
-  return <span className="text-sm text-text-muted">{label}</span>;
+const ICONS: Record<PageKey, LucideIcon> = {
+  home: LayoutDashboard,
+  expenses: ReceiptText,
+  transfers: ArrowLeftRight,
+  investments: TrendingUp,
+};
+
+const PIN_KEY = "sidebarPinned";
+// Hover intent: open only after the pointer rests on the rail, close a moment after it
+// leaves, so passing over it on the way to the content never flashes the overlay open.
+const OPEN_DELAY_MS = 150;
+const CLOSE_DELAY_MS = 250;
+
+// Each item is 40px tall; its icon sits in a 28px tile centred on the rail's 64px column,
+// so nothing moves as the rail opens and the label is simply revealed beside it. Selected:
+// the icon tile filled with the logo's own bars (cyan to teal to green) and a semibold
+// primary label - no row fill. A deliberate departure from the kit's "primary-subtle
+// background" rule, chosen by the product owner: the filled tile is a shape that marks the
+// current page on its own, and a blue row around it was one accent too many. Hover keeps a
+// grey row fill and no tile, so it never reads as selected.
+const NAV_ITEM =
+  "group flex h-10 items-center gap-3 overflow-hidden whitespace-nowrap rounded-md px-[6px] text-sm font-medium text-text-muted transition-colors hover:bg-surface-subtle hover:text-text [&.active]:font-semibold [&.active]:text-primary-subtle-text [&.active]:hover:text-primary-subtle-text";
+const NAV_TILE =
+  "grid h-7 w-7 shrink-0 place-items-center rounded-[8px] transition-colors group-[.active]:bg-brand-bars";
+const NAV_ICON =
+  "h-4 w-4 text-text-muted transition-colors group-hover:text-text group-[.active]:text-brand-navy group-[.active]:group-hover:text-brand-navy";
+
+/** A label that fades in just after the rail starts to open and out at once as it closes,
+ *  instead of being wiped in by the moving edge. Always rendered, so it still names its
+ *  link while hidden. */
+const reveal = (shown: boolean) =>
+  `transition-[opacity,transform] ${
+    shown
+      ? "translate-x-0 opacity-100 duration-normal delay-[60ms]"
+      : "-translate-x-1 opacity-0 duration-fast"
+  }`;
+
+function readPinned(): boolean {
+  try {
+    return localStorage.getItem(PIN_KEY) === "true";
+  } catch {
+    return false;
+  }
 }
 
 export function Layout({ children }: { children: ReactNode }) {
   const { t } = useTranslation();
-  const { data } = useSession();
-  const logout = useLogout();
   const enabledPages = useSetting<string[]>(
     "navigation.enabled_pages",
     PAGES.map((p) => p.key),
   );
   const visiblePages = PAGES.filter((p) => enabledPages.includes(p.key));
+  const desktop = useMediaQuery("(min-width: 768px)");
+  // Hover expansion only for a real mouse: on a touch tablet a tap goes straight to the
+  // page, and labels come from pinning instead.
+  const canHover = useMediaQuery("(hover: hover) and (pointer: fine)");
 
-  // Below md the sidebar is a drawer over the content; above it, a permanent column.
+  // Below md the sidebar is a drawer over the content.
   const [menuOpen, setMenuOpen] = useState(false);
+  const menuButton = useRef<HTMLButtonElement>(null);
+  const drawer = useRef<HTMLElement>(null);
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   useEffect(() => setMenuOpen(false), [pathname]);
+
+  // From md up: a 64px icon rail that overlays the content at 240px while hovered or
+  // focused, or a 240px column that pushes the content when pinned.
+  const [pinned, setPinned] = useState(readPinned);
+  const [hovered, setHovered] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const [accountOpen, setAccountOpen] = useState(false);
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const notes = useNotifications();
+  const [hideAmounts, setHideAmounts] = useHideAmounts();
+  const openNotifications = () => {
+    // The drawer takes over: the hover rail folds away behind it.
+    clearTimeout(timer.current);
+    setHovered(false);
+    setFocused(false);
+    setMenuOpen(false);
+    setNotificationsOpen(true);
+  };
+  const expanded = !desktop || pinned || hovered || focused || accountOpen;
+  const timer = useRef<ReturnType<typeof setTimeout>>();
+  // After Esc the rail stays shut until the pointer leaves and comes back: the pointer that
+  // is still resting on it must not reopen what the person just dismissed.
+  const dismissed = useRef(false);
+  const schedule = (open: boolean) => {
+    if (open && dismissed.current) return;
+    clearTimeout(timer.current);
+    timer.current = setTimeout(
+      () => setHovered(open),
+      open ? OPEN_DELAY_MS : CLOSE_DELAY_MS,
+    );
+  };
+  useEffect(() => () => clearTimeout(timer.current), []);
+  // Where the pointer is, tracked even while pinned: unpinning must not collapse the rail
+  // out from under the pointer (or the focus) that just pressed the button.
+  const pointerInside = useRef(false);
+  const togglePin = () => {
+    const next = !pinned;
+    try {
+      localStorage.setItem(PIN_KEY, String(next));
+    } catch {
+      /* storage unavailable: the choice lasts this visit */
+    }
+    if (!next) {
+      setHovered(pointerInside.current);
+      setFocused(drawer.current?.contains(document.activeElement) ?? false);
+    }
+    setPinned(next);
+  };
+
   // Sub-paths count: /expenses/rules is still the Expenses page. A route with an optional
   // tab segment ("/expenses/{-$tab}") matches on the prefix before that segment.
   const page = PAGES.find((p) => {
@@ -55,103 +169,542 @@ export function Layout({ children }: { children: ReactNode }) {
           : "nav.home",
     ),
   );
+
+  // An open drawer is modal: Esc closes it, Tab stays inside it, and focus goes back to the
+  // menu button afterwards. The page behind is `inert` (below), so nothing there is reachable.
   useEffect(() => {
     if (!menuOpen) return;
-    const onKey = (e: KeyboardEvent) =>
-      e.key === "Escape" && setMenuOpen(false);
+    const panel = drawer.current;
+    const opener = menuButton.current;
+    panel?.querySelector<HTMLElement>("a, button")?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMenuOpen(false);
+      if (e.key !== "Tab" || !panel) return;
+      const items = [
+        ...panel.querySelectorAll<HTMLElement>(
+          "a[href], button:not([disabled])",
+        ),
+      ];
+      const first = items[0];
+      const last = items[items.length - 1];
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault();
+        last?.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first?.focus();
+      }
+    };
     document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      opener?.focus();
+    };
   }, [menuOpen]);
 
-  const navLink =
-    "rounded px-3 py-2 text-sm hover:bg-surface [&.active]:bg-surface [&.active]:font-medium";
+  // Keyboard users open the rail by tabbing into it and close it by tabbing out (or Esc);
+  // a mouse click that focuses an item does not count, or every click would pop it open.
+  const onRailFocus = (e: FocusEvent<HTMLElement>) => {
+    let visible = true;
+    try {
+      visible = e.target.matches(":focus-visible");
+    } catch {
+      /* selector unsupported: treat as keyboard focus */
+    }
+    if (visible) setFocused(true);
+  };
+  const onRailBlur = (e: FocusEvent<HTMLElement>) => {
+    const next = e.relatedTarget as Node | null;
+    if (!next || !e.currentTarget.contains(next)) setFocused(false);
+  };
+
+  const navLink = (
+    key: string,
+    to: string,
+    label: string,
+    Icon: LucideIcon,
+  ) => (
+    <Link
+      key={key}
+      to={to}
+      // A nav link opens the section, not whichever tab the current page is on.
+      params={{ tab: undefined }}
+      className={NAV_ITEM}
+    >
+      <span className={NAV_TILE}>
+        <Icon aria-hidden="true" className={NAV_ICON} />
+      </span>
+      <span className={reveal(expanded)}>{label}</span>
+    </Link>
+  );
 
   return (
-    <div className="flex min-h-screen">
+    <div className="min-h-screen bg-background">
       <a
         href="#content"
-        className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-50 focus:rounded focus:bg-accent focus:px-3 focus:py-2 focus:text-sm focus:text-on-accent"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[60] focus:rounded-md focus:bg-primary focus:px-3 focus:py-2 focus:text-sm focus:font-medium focus:text-on-primary"
       >
         {t("nav.skipToContent")}
       </a>
+
+      {/* Below md: a slim bar with the menu button and the mark. Above it the rail holds
+          everything, so there is no top bar at all. */}
+      <header className="sticky top-0 z-20 flex h-14 items-center gap-2 border-b border-border bg-surface px-2 md:hidden">
+        <IconButton
+          ref={menuButton}
+          label={t("nav.menu")}
+          aria-expanded={menuOpen}
+          aria-controls="main-nav"
+          onClick={() => setMenuOpen(true)}
+          className="h-11 w-11"
+          icon={<Menu aria-hidden="true" className="h-5 w-5" />}
+        />
+        <Link to="/" className="flex items-center rounded-md p-1">
+          <Logo variant="mark" className="h-7" />
+        </Link>
+        {/* Phone only: on desktop the rail carries these, and two of each would be
+            two controls with one name. */}
+        {!desktop && (
+          <div className="ml-auto flex items-center">
+            <IconButton
+              label={t("nav.hideAmounts")}
+              aria-pressed={hideAmounts}
+              onClick={() => setHideAmounts(!hideAmounts)}
+              className="h-11 w-11"
+              icon={
+                hideAmounts ? (
+                  <EyeOff aria-hidden="true" className="h-5 w-5" />
+                ) : (
+                  <Eye aria-hidden="true" className="h-5 w-5" />
+                )
+              }
+            />
+            <span className="relative">
+              <IconButton
+                label={notificationsLabel(t, notes.notifications.length)}
+                onClick={openNotifications}
+                className="h-11 w-11"
+                icon={<Bell aria-hidden="true" className="h-5 w-5" />}
+              />
+              <Dot
+                tone={dotTone(notes.notifications)}
+                className="right-2.5 top-2.5"
+              />
+            </span>
+          </div>
+        )}
+      </header>
+
       {menuOpen && (
         <div
           // Clicking away from an open drawer closes it, as Esc does.
           aria-hidden="true"
           onClick={() => setMenuOpen(false)}
-          className="fixed inset-0 z-30 bg-black/40 md:hidden"
+          className="fixed inset-0 z-30 bg-brand-navy/50 md:hidden"
         />
       )}
+
       <nav
         id="main-nav"
+        ref={drawer}
         aria-label={t("nav.main")}
-        className={`w-56 flex-col gap-1 border-r border-text-muted/10 bg-surface-muted p-4 max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:z-40 md:flex ${
-          menuOpen ? "flex" : "hidden"
+        onMouseEnter={() => {
+          pointerInside.current = true;
+          if (canHover && !pinned) schedule(true);
+        }}
+        onMouseLeave={() => {
+          pointerInside.current = false;
+          dismissed.current = false;
+          if (canHover && !pinned) schedule(false);
+        }}
+        onFocus={desktop && !pinned ? onRailFocus : undefined}
+        onBlur={desktop && !pinned ? onRailBlur : undefined}
+        onKeyDown={(e) => {
+          if (e.key === "Escape" && desktop && !pinned) {
+            clearTimeout(timer.current);
+            dismissed.current = true;
+            setFocused(false);
+            setHovered(false);
+          }
+        }}
+        // Opening glides (260ms, soft start, long settle); closing leaves quicker (180ms).
+        className={`fixed inset-y-0 left-0 z-40 flex-col overflow-hidden border-r border-border bg-surface transition-[width,box-shadow] md:flex ${
+          menuOpen ? "flex w-sidebar animate-drawer-in shadow-lg" : "hidden"
+        } ${
+          desktop
+            ? expanded
+              ? `w-sidebar duration-slow ease-emphasized ${pinned ? "" : "shadow-lg"}`
+              : "w-rail duration-normal ease-exit"
+            : ""
         }`}
       >
-        <span className="mb-4 text-lg font-semibold">{t("app.name")}</span>
-        {visiblePages.map((p) => (
+        <div className="relative flex h-20 shrink-0 items-center justify-between gap-2 px-3">
+          {/* The mark and the full logo are stacked and crossfade, the mark on the same
+              column in both, so the wordmark seems to grow out of it as the rail opens. */}
           <Link
-            key={p.key}
-            to={p.path}
-            // A nav link opens the section, not whichever tab the current page is on.
-            params={{ tab: undefined }}
-            className={navLink}
+            to="/"
+            // A fixed box: the SVGs carry no intrinsic width (a squeezed flex item would
+            // collapse to nothing in the 64px rail), and its focus ring must stop short of
+            // the pin button.
+            className="relative flex h-[62px] w-[180px] shrink-0 items-center overflow-hidden rounded-md"
           >
-            {t(p.labelKey)}
-          </Link>
-        ))}
-        <Link
-          to="/admin/{-$tab}"
-          params={{ tab: undefined }}
-          className={navLink}
-        >
-          {t("nav.admin")}
-        </Link>
-      </nav>
-      <div className="flex flex-1 flex-col">
-        <header className="flex items-center justify-between gap-3 border-b border-text-muted/10 px-4 py-3 md:px-6">
-          <div className="flex items-center gap-3">
-            <button
-              type="button"
-              aria-label={t("nav.menu")}
-              aria-expanded={menuOpen}
-              aria-controls="main-nav"
-              onClick={() => setMenuOpen((o) => !o)}
-              className="rounded p-1 hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60 md:hidden"
+            <Logo
+              // 40px of visible mark (1.4x the nav's icon tiles), centred on the collapsed
+              // mark's column, so the crossfade reads as the mark growing in place.
+              className={`-ml-[7px] h-[62px] max-w-none transition-opacity ${
+                expanded
+                  ? "opacity-100 duration-normal delay-[40ms]"
+                  : "opacity-0 duration-fast"
+              }`}
+            />
+            <span
+              className={`absolute left-1 top-1/2 -translate-y-1/2 transition-opacity ${
+                expanded
+                  ? "opacity-0 duration-fast"
+                  : "opacity-100 duration-normal"
+              }`}
             >
-              <svg
-                aria-hidden="true"
-                width="20"
-                height="20"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
+              <Logo variant="mark" alt="" className="h-8 w-8" />
+            </span>
+          </Link>
+          {menuOpen ? (
+            <IconButton
+              label={t("nav.closeMenu")}
+              onClick={() => setMenuOpen(false)}
+              className="md:hidden"
+              icon={<X aria-hidden="true" className="h-5 w-5" />}
+            />
+          ) : (
+            desktop && (
+              // Only while the rail is open: hidden (not just transparent) when collapsed,
+              // so it can never hold focus out of sight.
+              <span
+                className={`absolute right-3 top-1/2 -translate-y-1/2 ${reveal(expanded)} ${expanded ? "visible" : "invisible"}`}
               >
-                <path d="M4 6h16M4 12h16M4 18h16" />
-              </svg>
-            </button>
-            {/* Pages that own a month switcher hide this; sub-project 4 replaces it with the real cycle. */}
-            {!pathname.startsWith("/expenses") && <MonthCyclePlaceholder />}
-          </div>
-          <div className="flex items-center gap-3">
-            <ThemeToggle />
-            {data?.user.username && (
-              <span className="text-sm text-text-muted">
-                {data.user.username}
+                <Tooltip
+                  label={
+                    pinned ? t("nav.collapseSidebar") : t("nav.pinSidebar")
+                  }
+                >
+                  <IconButton
+                    label={
+                      pinned ? t("nav.collapseSidebar") : t("nav.pinSidebar")
+                    }
+                    title={undefined}
+                    size="sm"
+                    onClick={togglePin}
+                    icon={
+                      pinned ? (
+                        <PanelLeftClose
+                          aria-hidden="true"
+                          className="h-4 w-4"
+                        />
+                      ) : (
+                        <Pin aria-hidden="true" className="h-4 w-4" />
+                      )
+                    }
+                  />
+                </Tooltip>
               </span>
+            )
+          )}
+        </div>
+
+        <div className="flex flex-1 flex-col gap-1 overflow-y-auto overflow-x-hidden px-3 py-2">
+          {visiblePages.map((p) =>
+            navLink(p.key, p.path, t(p.labelKey), ICONS[p.key]),
+          )}
+          <div className="mt-auto flex flex-col gap-1 border-t border-border pt-3">
+            {desktop && (
+              <>
+                <RailButton
+                  label={t("nav.hideAmounts")}
+                  pressed={hideAmounts}
+                  onClick={() => setHideAmounts(!hideAmounts)}
+                  icon={hideAmounts ? EyeOff : Eye}
+                  shown={expanded}
+                />
+                <RailButton
+                  label={notificationsLabel(t, notes.notifications.length)}
+                  visibleLabel={t("nav.notifications")}
+                  onClick={openNotifications}
+                  icon={Bell}
+                  dot={dotTone(notes.notifications)}
+                  shown={expanded}
+                />
+              </>
             )}
-            <Button variant="ghost" onClick={() => logout.mutate()}>
-              {t("nav.logout")}
-            </Button>
+            {navLink("admin", "/admin/{-$tab}", t("nav.admin"), Settings)}
           </div>
-        </header>
+        </div>
+
+        {desktop ? (
+          <AccountMenu
+            expanded={expanded}
+            open={accountOpen}
+            onOpenChange={setAccountOpen}
+          />
+        ) : (
+          <DrawerFooter />
+        )}
+      </nav>
+
+      {/* The page column (PAGE: mx-auto, max 1440px) centres in the space beside the rail,
+          so with the rail closed the content is balanced in what is actually free. Pinning
+          widens that space's left edge once, with a short step so the move reads as the
+          click's effect; hovering never moves the content (the open rail overlays it). */}
+      <div
+        style={{ ["--rail-w" as string]: pinned ? "240px" : "64px" }}
+        className="md:pl-[var(--rail-w)] md:transition-[padding] md:duration-normal md:ease-emphasized"
+      >
         {/* The only <main> in the app: pages render plain sections inside it. */}
-        <main id="content" tabIndex={-1} className="flex-1 outline-none">
+        <main
+          id="content"
+          tabIndex={-1}
+          className="min-h-[calc(100vh-3.5rem)] outline-none md:min-h-screen"
+          // While the drawer is open the page behind it is out of reach, as with a dialog.
+          {...(menuOpen ? { inert: "" } : {})}
+        >
           {children}
         </main>
+      </div>
+
+      <NotificationsPanel
+        open={notificationsOpen}
+        onClose={() => setNotificationsOpen(false)}
+        notifications={notes.notifications}
+        onDismiss={notes.dismiss}
+        onDismissAll={notes.dismissAll}
+      />
+    </div>
+  );
+}
+
+type DotTone = "critical" | "warning" | "setup" | null;
+
+/** The bell's dot: red while anything critical is open, amber for warnings, blue when only
+ *  setup reminders are left; none when all clear. Its meaning is also in the bell's name. */
+function dotTone(list: { tone: "critical" | "warning" | "setup" }[]): DotTone {
+  if (list.some((n) => n.tone === "critical")) return "critical";
+  if (list.some((n) => n.tone === "warning")) return "warning";
+  return list.length ? "setup" : null;
+}
+
+function Dot({ tone, className = "" }: { tone: DotTone; className?: string }) {
+  if (!tone) return null;
+  const colour =
+    tone === "critical"
+      ? "bg-danger"
+      : tone === "warning"
+        ? "bg-warning"
+        : "bg-primary";
+  return (
+    <span
+      aria-hidden="true"
+      className={`pointer-events-none absolute h-2 w-2 rounded-full ring-2 ring-surface ${colour} ${className}`}
+    />
+  );
+}
+
+function notificationsLabel(
+  t: (key: string, opts?: Record<string, unknown>) => string,
+  count: number,
+) {
+  return count ? t("nav.notificationsNew", { count }) : t("nav.notifications");
+}
+
+/** A rail item that is an action rather than a page: same rhythm as the nav links. */
+function RailButton({
+  label,
+  visibleLabel,
+  icon: Icon,
+  onClick,
+  pressed,
+  dot = null,
+  shown,
+}: {
+  label: string;
+  /** Shorter on-screen text when the accessible name says more (the bell's count). */
+  visibleLabel?: string;
+  icon: LucideIcon;
+  onClick: () => void;
+  pressed?: boolean;
+  dot?: DotTone;
+  shown: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      aria-pressed={pressed}
+      onClick={onClick}
+      className={NAV_ITEM}
+    >
+      <span
+        className={`relative ${NAV_TILE} ${pressed ? "bg-surface-subtle" : ""}`}
+      >
+        <Icon aria-hidden="true" className={NAV_ICON} />
+        <Dot tone={dot} className="-right-0.5 -top-0.5" />
+      </span>
+      <span aria-hidden="true" className={reveal(shown)}>
+        {visibleLabel ?? label}
+      </span>
+    </button>
+  );
+}
+
+/** The signed-in person's initials, for the account button. */
+function initials(name: string) {
+  return name
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim()
+    .slice(0, 2)
+    .toUpperCase();
+}
+
+/**
+ * Who is signed in, the theme and the way out, behind one button at the foot of the rail.
+ * A disclosure, not an ARIA menu: the panel holds a radiogroup, a line of text and a button.
+ * It opens to the right of the rail; Esc, a click outside or tabbing out closes it and puts
+ * focus back on the button.
+ */
+function AccountMenu({
+  expanded,
+  open,
+  onOpenChange,
+}: {
+  expanded: boolean;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
+  const { t } = useTranslation();
+  const { data } = useSession();
+  const logout = useLogout();
+  const panelId = useId();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  const name = data?.user.username ?? "";
+
+  const close = useCallback(
+    (refocus: boolean) => {
+      onOpenChange(false);
+      if (refocus) trigger.current?.focus();
+    },
+    [onOpenChange],
+  );
+
+  useEffect(() => {
+    if (!open) return;
+    panel.current?.querySelector<HTMLElement>("button")?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") close(true);
+    };
+    const onDown = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (
+        !panel.current?.contains(target) &&
+        !trigger.current?.contains(target)
+      )
+        close(false);
+    };
+    document.addEventListener("keydown", onKey);
+    document.addEventListener("mousedown", onDown);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.removeEventListener("mousedown", onDown);
+    };
+  }, [open, close]);
+
+  return (
+    <div className="shrink-0 border-t border-border p-3">
+      <button
+        ref={trigger}
+        type="button"
+        aria-expanded={open}
+        aria-controls={panelId}
+        aria-label={t("nav.account", { name })}
+        onClick={() => onOpenChange(!open)}
+        className="flex h-10 w-full items-center gap-3 overflow-hidden whitespace-nowrap rounded-md text-left transition-colors hover:bg-surface-subtle"
+      >
+        <span
+          aria-hidden="true"
+          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary-subtle text-xs font-semibold text-primary-subtle-text"
+        >
+          {initials(name)}
+        </span>
+        <span
+          className={`min-w-0 truncate text-sm font-medium text-text ${reveal(expanded)}`}
+        >
+          {name}
+        </span>
+      </button>
+      {open && (
+        // Fixed, not inside the rail's clipped box, so it can sit beside the rail.
+        <div
+          ref={panel}
+          id={panelId}
+          role="group"
+          aria-label={t("nav.accountMenu")}
+          onBlur={(e) => {
+            const next = e.relatedTarget as Node | null;
+            if (
+              next &&
+              !e.currentTarget.contains(next) &&
+              next !== trigger.current
+            )
+              close(false);
+          }}
+          className="fixed bottom-3 left-[calc(theme(spacing.sidebar)+8px)] z-50 flex w-64 animate-dialog-in flex-col gap-3 rounded-lg border border-border bg-surface p-3 shadow-md"
+        >
+          <p className="truncate px-1 text-xs text-text-muted">
+            {t("nav.signedInAs", { name })}
+          </p>
+          <ThemeToggle />
+          <div className="border-t border-border" />
+          <Button
+            variant="ghost"
+            size="sm"
+            className="justify-start"
+            icon={<LogOut aria-hidden="true" className="h-4 w-4" />}
+            onClick={() => logout.mutate()}
+          >
+            {t("nav.logout")}
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** The phone drawer's foot: the same things as the account menu, inline, since a popover
+ *  inside a modal drawer would only complicate its focus trap. */
+function DrawerFooter() {
+  const { t } = useTranslation();
+  const { data } = useSession();
+  const logout = useLogout();
+  return (
+    <div className="flex shrink-0 flex-col gap-3 border-t border-border p-4">
+      <ThemeToggle />
+      <div className="flex items-center justify-between gap-2">
+        {data?.user.username ? (
+          <span
+            className="min-w-0 truncate text-sm font-medium text-text"
+            title={t("nav.signedInAs", { name: data.user.username })}
+          >
+            {data.user.username}
+          </span>
+        ) : (
+          <span />
+        )}
+        <Button
+          variant="ghost"
+          size="sm"
+          className="-mr-2 text-text-muted hover:text-text"
+          icon={<LogOut aria-hidden="true" className="h-4 w-4" />}
+          onClick={() => logout.mutate()}
+        >
+          {t("nav.logout")}
+        </Button>
       </div>
     </div>
   );

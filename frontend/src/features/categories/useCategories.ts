@@ -76,6 +76,19 @@ export function useCategoryMutations() {
         refresh();
       },
     }),
+    // Only for a category nothing uses (the server refuses one in use, 409): gone for good,
+    // so the editor confirms first, and there is no Undo.
+    remove: useMutation({
+      mutationFn: async (id: string) => {
+        await api.DELETE("/categories/{category_id}/permanent", {
+          params: { path: { category_id: id } },
+        });
+      },
+      onSuccess: () => {
+        toast.push({ kind: "success", message: t("categories.deleted") });
+        refresh();
+      },
+    }),
     reorder: useMutation({
       mutationFn: async (ids: string[]) => {
         await api.PUT("/categories/order", { body: { ids } });

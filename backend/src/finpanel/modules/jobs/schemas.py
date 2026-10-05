@@ -24,3 +24,4 @@ class JobOut(BaseModel):
     description: str
     trigger: dict[str, Any]
     last_run: JobRunOut | None
+    active_run: JobRunOut | None = None

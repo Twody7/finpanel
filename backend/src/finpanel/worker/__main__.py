@@ -12,7 +12,7 @@ from finpanel.core.models_registry import import_all_models
 from finpanel.core.registry import settings_registry
 from finpanel.modules.settings.service import DataKeyProvider
 from finpanel.worker import maintenance
-from finpanel.worker.runner import JobContext, build_scheduler
+from finpanel.worker.runner import JobContext, build_scheduler, fail_interrupted
 
 
 def register_registries() -> None:
@@ -47,6 +47,7 @@ async def main() -> None:
     engine = make_engine(settings.database_url.get_secret_value())
     data_keys = DataKeyProvider(master_key.resolve(settings, create=True).key)
     ctx = JobContext(make_session_factory(engine), settings, data_keys)
+    await fail_interrupted(ctx)
     sched = build_scheduler(ctx)
     sched.start()
     logging.getLogger("finpanel.worker").info(

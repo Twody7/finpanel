@@ -8,7 +8,15 @@ import { useTranslation } from "react-i18next";
 import { api, unwrap } from "@/shared/api/client";
 import { errorMessage } from "@/shared/api/errorMessage";
 import { useToast } from "@/shared/ui/Toast";
-import type { Outcome, Rule, Snapshot, TriageOut, Txn, TxnPage } from "../api";
+import {
+  expensesKeys,
+  type Outcome,
+  type Rule,
+  type Snapshot,
+  type TriageOut,
+  type Txn,
+  type TxnPage,
+} from "../api";
 import { pop, push, type UndoEntry } from "./undoStack";
 
 /** What a row looks like once the outcome lands, so the table can show it before the server answers. */
@@ -16,6 +24,7 @@ export function applyOutcome(row: Txn, outcome: Outcome | null): Txn {
   const base = {
     ...row,
     rule: null,
+    suggested_rule: null,
     shortlist: [],
     transfer_peer: null,
     category_id: null,
@@ -23,11 +32,19 @@ export function applyOutcome(row: Txn, outcome: Outcome | null): Txn {
   if (outcome === null)
     return { ...base, classification: null, triage_source: null };
   if (outcome.kind === "category") {
+    // One of a rule's suggestions: the server records it as that rule's, and so does this.
+    const byRule =
+      row.suggested_rule && row.shortlist.includes(outcome.category_id)
+        ? row.suggested_rule
+        : null;
     return {
       ...base,
       classification: "categorised",
       category_id: outcome.category_id,
-      triage_source: "manual",
+      triage_source: byRule ? "rule" : "manual",
+      rule: byRule,
+      // Still the rule's: its other options stay on top for a change of mind.
+      ...(byRule ? { suggested_rule: byRule, shortlist: row.shortlist } : {}),
     };
   }
   if (outcome.kind === "transfer") {
@@ -58,24 +75,65 @@ export function applyRule(row: Txn, rule: Rule): Txn {
   };
 }
 
-export function applySnapshot(row: Txn, s: Snapshot): Txn {
+/**
+ * A row put back as the server recorded it. The snapshot is the authority on the outcome
+ * (what the server restores); it names rules by id only, so their words, the suggestions and
+ * a possible transfer come from the row as it looked before the write when it matches, else
+ * from the rules list. A screen that was out of step can then never bring back a wrong row.
+ */
+export function applySnapshot(
+  row: Txn,
+  s: Snapshot,
+  rules: readonly Rule[] = [],
+  before?: Txn,
+): Txn {
+  const was = before?.id === row.id ? before : undefined;
+  const ref = (id: string | null | undefined) => {
+    if (!id) return null;
+    if (was?.rule?.id === id) return was.rule;
+    if (was?.suggested_rule?.id === id) return was.suggested_rule;
+    const known = rules.find((r) => r.id === id);
+    return { id, pattern: known?.pattern ?? "" };
+  };
+  // As the server lists it: a rule's options lead while the row waits for a choice among
+  // them, and after one made from them.
+  const suggesting =
+    s.suggested_rule_id &&
+    (s.classification === null ||
+      (s.triage_source === "rule" && s.rule_id === s.suggested_rule_id))
+      ? s.suggested_rule_id
+      : null;
+  const options =
+    suggesting && was?.suggested_rule?.id === suggesting
+      ? was.shortlist
+      : (rules.find((r) => r.id === suggesting)?.category_ids ?? []);
   return {
     ...row,
     classification: s.classification,
     category_id: s.category_id,
     triage_source: s.triage_source,
-    rule: s.rule_id
-      ? row.rule?.id === s.rule_id
-        ? row.rule
-        : { id: s.rule_id, pattern: "" }
-      : null,
-    transfer_peer: s.transfer_peer_id ? row.transfer_peer : null,
+    rule: ref(s.rule_id),
+    suggested_rule: suggesting ? ref(suggesting) : null,
+    shortlist: suggesting ? options : [],
+    transfer_peer:
+      s.transfer_peer_id === null
+        ? null
+        : was?.transfer_peer?.id === s.transfer_peer_id
+          ? was.transfer_peer
+          : row.transfer_peer,
+    possible_transfer: was ? was.possible_transfer : row.possible_transfer,
   };
 }
 
+/**
+ * The rule action an assignment's toast offers beside Undo: a plain callback is Create rule;
+ * a labelled one says what it does instead (Edit rule, for a row a rule had set).
+ */
+export type RuleAction = (() => void) | { label: string; onClick: () => void };
+
 export function useTriageActions(
   queryKey: QueryKey,
-  labelFor: (outcome: Outcome | null, count: number) => string,
+  labelFor: (outcome: Outcome | null, count: number, rows: Txn[]) => string,
 ) {
   const qc = useQueryClient();
   const toast = useToast();
@@ -92,20 +150,21 @@ export function useTriageActions(
   const remember = (
     label: string,
     previous: Snapshot[],
-    onRemember?: () => void,
+    before: Txn[],
+    onRemember?: RuleAction,
   ) => {
     // The toast's Undo reverses this entry, whatever has been sorted since.
-    const entry: UndoEntry = { label, previous };
+    const entry: UndoEntry = { label, previous, before };
     update(push(stackRef.current, entry));
     toast.push({
       kind: "success",
       message: label,
       dedupeKey: String(++entrySeq.current),
       action: { label: t("common.undo"), onClick: () => undo(entry) },
-      secondaryAction: onRemember && {
-        label: t("expenses.remember.remember"),
-        onClick: onRemember,
-      },
+      secondaryAction:
+        typeof onRemember === "function"
+          ? { label: t("expenses.remember.remember"), onClick: onRemember }
+          : onRemember,
     });
   };
 
@@ -135,7 +194,7 @@ export function useTriageActions(
     }: {
       rows: Txn[];
       outcome: Outcome;
-      onRemember?: () => void;
+      onRemember?: RuleAction;
     }): Promise<TriageOut> =>
       rows.length === 1 && rows[0]
         ? unwrap(
@@ -157,8 +216,9 @@ export function useTriageActions(
     },
     onSuccess: (out, { rows, outcome, onRemember }) => {
       remember(
-        labelFor(outcome, rows.length),
+        labelFor(outcome, rows.length, rows),
         out.previous,
+        rows,
         // Remember is offered for one entry: a rule is learned from a single description.
         rows.length === 1 ? onRemember : undefined,
       );
@@ -179,8 +239,17 @@ export function useTriageActions(
       patch((r) => (r.id === row.id ? applyOutcome(r, null) : r));
       return ctx;
     },
-    onSuccess: (out) => {
-      remember(labelFor(null, 1), out.previous);
+    onSuccess: (out, row) => {
+      // The server looked at the row's rules again: their suggestions are back, in place.
+      const shortlist = out.shortlist ?? [];
+      const suggested_rule = out.suggested_rule ?? null;
+      if (shortlist.length)
+        patch((r) =>
+          r.id === row.id && r.classification === null
+            ? { ...r, shortlist, suggested_rule }
+            : r,
+        );
+      remember(labelFor(null, 1, [row]), out.previous, [row]);
       refreshTotals();
     },
     onError: rollback,
@@ -192,12 +261,14 @@ export function useTriageActions(
         body: { previous: entry.previous },
       });
     },
-    onMutate: async ({ previous }) => {
+    onMutate: async ({ previous, before = [] }) => {
       const ctx = await begin();
       const byId = new Map(previous.map((s) => [s.id, s]));
+      const was = new Map(before.map((r) => [r.id, r]));
+      const rules = qc.getQueryData<Rule[]>(expensesKeys.rules) ?? [];
       patch((r) => {
         const snap = byId.get(r.id);
-        return snap ? applySnapshot(r, snap) : r;
+        return snap ? applySnapshot(r, snap, rules, was.get(r.id)) : r;
       });
       return ctx;
     },
@@ -232,7 +303,7 @@ export function useTriageActions(
   }
 
   return {
-    assign: (rows: Txn[], outcome: Outcome, onRemember?: () => void) =>
+    assign: (rows: Txn[], outcome: Outcome, onRemember?: RuleAction) =>
       assignMutation.mutateAsync({ rows, outcome, onRemember }),
     clear: (row: Txn) => clearMutation.mutateAsync(row),
     undo,

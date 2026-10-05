@@ -180,7 +180,7 @@ test('fieldLayout="inline" (default omitted) wraps fields in the stacked flex-co
 // integers never fit one row at any width - the third always stranded onto its own line.
 // A deliberate 2-column grid with items-end shares a baseline across the boxes despite
 // labels wrapping to different heights.
-test('fieldLayout="inline" wraps fields in a 2-column grid instead of the stacked column', () => {
+test('fieldLayout="inline" puts the short fields on one line, three across, instead of the stacked column', () => {
   render(
     <TestProviders>
       <IntegrationsForm
@@ -193,14 +193,14 @@ test('fieldLayout="inline" wraps fields in a 2-column grid instead of the stacke
     </TestProviders>,
   );
   const idleInput = screen.getByLabelText(/idle/i);
-  const container = idleInput.closest(".max-w-2xl, .grid-cols-2");
+  const container = idleInput.closest(".max-w-2xl, .items-end");
   expect(container).not.toBeNull();
-  expect(container!.className).toContain("grid-cols-2");
+  expect(container!.className).toContain("sm:grid-cols-3");
   expect(container!.className).toContain("items-end");
   expect(container!.className).not.toContain("max-w-2xl");
   // Both retention fields still share the same grid container.
   const maxHoursInput = screen.getByLabelText(/maximum session duration/i);
-  expect(maxHoursInput.closest(".grid-cols-2")).toBe(container);
+  expect(maxHoursInput.closest(".items-end")).toBe(container);
 });
 
 test("Test connection shows and reports the result once a probe is registered for the group", async () => {
@@ -225,4 +225,39 @@ test("Test connection shows and reports the result once a probe is registered fo
     await screen.findByRole("button", { name: /test connection/i }),
   );
   expect(await screen.findByText(/^connected$/i)).toBeInTheDocument();
+});
+
+// The setup wizard already puts its step in a card; there the groups follow one another as
+// plain sections, so no card lands inside that card. Only the admin tab's grid draws cards.
+test('cardLayout "stack" (the default) draws no card chrome; "grid" does', () => {
+  const { unmount } = render(
+    <TestProviders>
+      <IntegrationsForm
+        items={items}
+        onSave={vi.fn()}
+        onClear={vi.fn().mockResolvedValue(undefined)}
+        onProbe={vi.fn()}
+      />
+    </TestProviders>,
+  );
+  const stacked = screen.getByRole("region", { name: /enable banking/i });
+  expect(stacked).not.toHaveClass("rounded-lg");
+  unmount();
+
+  render(
+    <TestProviders>
+      <IntegrationsForm
+        items={items}
+        onSave={vi.fn()}
+        onClear={vi.fn().mockResolvedValue(undefined)}
+        onProbe={vi.fn()}
+        cardLayout="grid"
+      />
+    </TestProviders>,
+  );
+  expect(screen.getByRole("region", { name: /enable banking/i })).toHaveClass(
+    "rounded-lg",
+    "border",
+    "bg-surface",
+  );
 });

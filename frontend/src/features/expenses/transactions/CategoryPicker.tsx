@@ -1,4 +1,5 @@
 import {
+  Fragment,
   forwardRef,
   useImperativeHandle,
   useLayoutEffect,
@@ -7,11 +8,13 @@ import {
   type ReactNode,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { CHEVRON } from "@/shared/ui/Select";
+import { ArrowLeftRight, Ban, Check, ChevronDown, Zap } from "lucide-react";
+import { SelectChevron } from "@/shared/ui/Select";
 import type { PickerOption } from "./pickerOptions";
 
-// The popover's tallest: the list's max-h-72 (18rem) plus the filter line and padding.
-const POPOVER_HEIGHT = 340;
+// The popover's tallest: the list (7.5 rows of 36px) plus the filter line, the key strip
+// and padding.
+const POPOVER_HEIGHT = 352;
 
 type Props = {
   id: string;
@@ -19,6 +22,12 @@ type Props = {
   display: ReactNode;
   /** The full text of `display`, for when the trigger truncates it. */
   displayTitle?: string;
+  /** A sorted row's emoji or icon, in front of `display`. */
+  mark?: ReactNode;
+  /** Why the row has its outcome (the rule that set it), read after the label. */
+  description?: string;
+  /** The open popover's closing line of keys, for sighted keyboard users. */
+  keysHint?: string;
   options: PickerOption[];
   open: boolean;
   query: string;
@@ -27,7 +36,22 @@ type Props = {
   onToggle: () => void;
   onPick: (o: PickerOption) => void;
   onHover?: (index: number) => void;
+  /**
+   * A row that is already sorted: the trigger is a filled neutral chip sized to its content,
+   * so a sorted list reads as chips and the rows still to do stand out as outlined fields.
+   */
+  quiet?: boolean;
 };
+
+const MARK = "flex w-5 shrink-0 items-center justify-center text-text-muted";
+
+// Sorted: the button is the chip, content-sized in a full-width wrapper (the popover keeps
+// the cell's width). Body text on the quiet fill; muted text there would miss AA.
+const CHIP =
+  "group inline-flex h-8 max-w-full items-center gap-1.5 rounded-md bg-surface-subtle px-2 text-left text-sm text-text ring-1 ring-inset ring-border transition-colors hover:bg-surface hover:ring-border-strong aria-expanded:bg-surface aria-expanded:ring-primary";
+// Still to sort: an outlined field like every Select, which is what asks to be filled in.
+const FIELD =
+  "relative flex h-8 w-full items-center rounded-md border border-input bg-surface pl-2.5 pr-8 text-left text-sm text-text-muted transition-colors hover:border-text-muted aria-expanded:border-primary";
 
 /**
  * A select-only ARIA 1.2 combobox. Focus never leaves the button: typing filters (the table
@@ -37,6 +61,7 @@ export const CategoryPicker = forwardRef<HTMLButtonElement, Props>(
   function CategoryPicker(p, ref) {
     const { t } = useTranslation();
     const listId = `${p.id}-list`;
+    const descId = `${p.id}-desc`;
     const optionId = (n: number) => `${p.id}-opt-${n}`;
     const button = useRef<HTMLButtonElement>(null);
     useImperativeHandle(ref, () => button.current as HTMLButtonElement);
@@ -50,8 +75,13 @@ export const CategoryPicker = forwardRef<HTMLButtonElement, Props>(
           r.top > POPOVER_HEIGHT,
       );
     }, [p.open]);
+    const isSuggestion = (o: PickerOption | undefined) =>
+      o?.kind === "category" && o.group === "shortlist";
+    const divided =
+      p.options.some(isSuggestion) && p.options.some((o) => !isSuggestion(o));
     return (
-      <div className="relative w-full">
+      // Flex, so a content-sized chip sits on no text baseline that would add height below it.
+      <div className="relative flex w-full">
         <button
           ref={button}
           type="button"
@@ -63,23 +93,48 @@ export const CategoryPicker = forwardRef<HTMLButtonElement, Props>(
           aria-activedescendant={
             p.open && p.options.length ? optionId(p.activeOption) : undefined
           }
+          aria-describedby={p.description ? descId : undefined}
           tabIndex={p.tabIndex}
           onClick={p.onToggle}
-          // The same chevron as every Select, inset like the text.
-          className="flex w-full items-center rounded border border-text-muted/30 bg-surface bg-[length:1rem_1rem] bg-[right_0.5rem_center] bg-no-repeat py-1 pl-2 pr-8 text-left text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
-          style={{ backgroundImage: CHEVRON }}
+          className={p.quiet ? CHIP : FIELD}
         >
-          <span className="truncate" title={p.displayTitle}>
-            {p.display}
-          </span>
+          {p.quiet ? (
+            <>
+              {p.mark && (
+                <span aria-hidden="true" className="emoji items-center">
+                  {p.mark}
+                </span>
+              )}
+              <span className="min-w-0 truncate" title={p.displayTitle}>
+                {p.display}
+              </span>
+              <ChevronDown
+                aria-hidden="true"
+                className="h-3.5 w-3.5 shrink-0 text-text-muted transition-[color,transform] group-hover:text-text group-aria-expanded:rotate-180 group-aria-expanded:text-text motion-reduce:transition-none"
+              />
+            </>
+          ) : (
+            <>
+              <span className="block min-w-0 truncate" title={p.displayTitle}>
+                {p.display}
+              </span>
+              {/* The same chevron as every Select, inset like the text. */}
+              <SelectChevron />
+            </>
+          )}
         </button>
+        {p.description && (
+          <span id={descId} className="sr-only">
+            {p.description}
+          </span>
+        )}
         {p.open && (
           // The trigger's width, under (or over) it: the Amount column to its left stays visible.
           <div
-            className={`absolute left-0 z-20 w-full rounded-lg bg-surface shadow-lg ring-1 ring-text-muted/20 ${up ? "bottom-full mb-1" : "top-full mt-1"}`}
+            className={`absolute left-0 z-20 w-full rounded-md border border-border bg-surface p-1 shadow-md ${up ? "bottom-full mb-1" : "top-full mt-1"}`}
           >
             {p.query && (
-              <p className="px-3 pt-2 text-xs text-text-muted">
+              <p className="px-2.5 pb-1 pt-1.5 text-xs text-text-muted">
                 {t("expenses.picker.filter", { query: p.query })}
               </p>
             )}
@@ -87,7 +142,10 @@ export const CategoryPicker = forwardRef<HTMLButtonElement, Props>(
               role="listbox"
               id={listId}
               aria-label={p.label}
-              className="max-h-72 overflow-y-auto py-1"
+              // Seven and a half rows (plus the suggestions' 9px divider when there is one): the
+              // half row at the bottom says the list goes on, where a whole number of rows
+              // would end flush and look complete.
+              className={`overflow-y-auto ${divided ? "max-h-[17.4375rem]" : "max-h-[16.875rem]"}`}
             >
               {p.options.map((o, n) => {
                 const prev = p.options[n - 1];
@@ -96,47 +154,109 @@ export const CategoryPicker = forwardRef<HTMLButtonElement, Props>(
                   prev.group === "shortlist" &&
                   !(o.kind === "category" && o.group === "shortlist");
                 return (
-                  <li
-                    key={o.key}
-                    id={optionId(n)}
-                    role="option"
-                    // Long names truncate; the full one stays on hover.
-                    title={o.label}
-                    aria-selected={n === p.activeOption}
-                    onMouseDown={(e) => {
-                      e.preventDefault();
-                      p.onPick(o);
-                    }}
-                    onMouseEnter={() => p.onHover?.(n)}
-                    className={`flex cursor-pointer items-center gap-2 px-3 py-1.5 text-sm ${divider ? "border-t border-text-muted/20" : ""} ${
-                      n === p.activeOption
-                        ? "bg-accent/15"
-                        : "hover:bg-surface-muted"
-                    }`}
-                  >
-                    {o.kind === "category" && (
-                      <span aria-hidden="true">{o.emoji}</span>
+                  <Fragment key={o.key}>
+                    {/* Suggestions above, everything else below. Hidden from assistive
+                        tech: a listbox may only hold options. */}
+                    {divider && (
+                      <li
+                        aria-hidden="true"
+                        className="mx-1 my-1 h-px bg-border"
+                      />
                     )}
-                    {o.kind === "transfer" && <span aria-hidden="true">⇄</span>}
-                    {o.kind === "possible_transfer" && (
-                      <span aria-hidden="true">⇄</span>
-                    )}
-                    {o.kind === "excluded" && <span aria-hidden="true">⊘</span>}
-                    <span className="flex-1 truncate">{o.label}</span>
-                    {o.kind === "category" && o.shortcut && (
-                      <kbd className="rounded bg-surface-muted px-1 text-xs text-text-muted">
-                        {o.shortcut}
-                      </kbd>
-                    )}
-                  </li>
+                    <li
+                      id={optionId(n)}
+                      role="option"
+                      // Long names truncate; the full one stays on hover.
+                      title={o.label}
+                      aria-selected={n === p.activeOption}
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        p.onPick(o);
+                      }}
+                      onMouseEnter={() => p.onHover?.(n)}
+                      className={`flex min-h-9 cursor-pointer items-center gap-2 rounded px-2.5 text-sm text-text ${
+                        n === p.activeOption
+                          ? "bg-primary-subtle"
+                          : "hover:bg-surface-subtle"
+                      }`}
+                    >
+                      {o.kind === "category" && (
+                        <span aria-hidden="true" className={MARK}>
+                          {o.emoji}
+                        </span>
+                      )}
+                      {(o.kind === "transfer" ||
+                        o.kind === "possible_transfer") && (
+                        <span aria-hidden="true" className={MARK}>
+                          <ArrowLeftRight className="h-4 w-4" />
+                        </span>
+                      )}
+                      {o.kind === "excluded" && (
+                        <span aria-hidden="true" className={MARK}>
+                          <Ban className="h-4 w-4" />
+                        </span>
+                      )}
+                      <span className="flex-1 truncate">{o.label}</span>
+                      {/* Against the money's direction: allowed, and said what it means.
+                          The space keeps the words apart in the option's name; flex layout
+                          drops it on screen. */}
+                      {o.kind === "category" && o.against && " "}
+                      {o.kind === "category" && o.against && (
+                        <span
+                          className={`shrink-0 text-xs ${n === p.activeOption ? "" : "text-text-muted"}`}
+                        >
+                          {t(
+                            o.against === "refund"
+                              ? "expenses.picker.asRefund"
+                              : "expenses.picker.reducesIncome",
+                          )}
+                        </span>
+                      )}
+                      {/* Suggested by the rule that matched this entry: the lightning that
+                          marks rule-set rows and the Rules tab, muted off the highlight. */}
+                      {o.kind === "category" && o.group === "shortlist" && (
+                        <span
+                          className={`flex shrink-0 items-center ${n === p.activeOption ? "" : "text-text-muted"}`}
+                        >
+                          <Zap aria-hidden="true" className="h-3.5 w-3.5" />
+                          <span className="sr-only">
+                            {t("expenses.picker.suggestedSr")}
+                          </span>
+                        </span>
+                      )}
+                      {/* What the row already has: picking it again only closes the list.
+                          A check alone, muted off the highlight; assistive tech hears
+                          ", current" in the name. */}
+                      {o.current && (
+                        <span
+                          className={`flex shrink-0 items-center ${n === p.activeOption ? "" : "text-text-muted"}`}
+                        >
+                          <Check aria-hidden="true" className="h-4 w-4" />
+                          <span className="sr-only">
+                            {t("expenses.picker.currentSr")}
+                          </span>
+                        </span>
+                      )}
+                    </li>
+                  </Fragment>
                 );
               })}
               {p.options.length === 0 && (
-                <li className="px-3 py-2 text-sm text-text-muted">
+                <li className="px-2.5 py-2 text-sm text-text-muted">
                   {t("expenses.picker.noMatch")}
                 </li>
               )}
             </ul>
+            {/* The keys that work in here, for sighted keyboard users; assistive tech has
+                the combobox's own semantics. */}
+            {p.keysHint && (
+              <p
+                aria-hidden="true"
+                className="mt-1 border-t border-border px-2.5 pb-1 pt-2 text-xs leading-5 text-text-muted"
+              >
+                {p.keysHint}
+              </p>
+            )}
           </div>
         )}
       </div>

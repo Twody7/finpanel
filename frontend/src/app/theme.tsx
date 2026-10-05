@@ -9,7 +9,12 @@ import {
 } from "react";
 
 export type Theme = "light" | "dark";
-type ThemeApi = { theme: Theme | null; toggle: () => void };
+type ThemeApi = {
+  theme: Theme | null;
+  toggle: () => void;
+  /** null goes back to following the OS. */
+  setTheme: (theme: Theme | null) => void;
+};
 
 const ThemeContext = createContext<ThemeApi | null>(null);
 
@@ -36,19 +41,24 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     else document.documentElement.removeAttribute("data-theme");
   }, [theme]);
 
-  const toggle = useCallback(() => {
-    setTheme((current) => {
-      const next: Theme = current === "dark" ? "light" : "dark";
-      try {
-        localStorage.setItem("theme", next);
-      } catch {
-        /* storage unavailable */
-      }
-      return next;
-    });
+  const choose = useCallback((next: Theme | null) => {
+    try {
+      if (next) localStorage.setItem("theme", next);
+      else localStorage.removeItem("theme");
+    } catch {
+      /* storage unavailable */
+    }
+    setTheme(next);
   }, []);
+  const toggle = useCallback(
+    () => choose(theme === "dark" ? "light" : "dark"),
+    [theme, choose],
+  );
 
-  const api = useMemo(() => ({ theme, toggle }), [theme, toggle]);
+  const api = useMemo(
+    () => ({ theme, toggle, setTheme: choose }),
+    [theme, toggle, choose],
+  );
   return <ThemeContext.Provider value={api}>{children}</ThemeContext.Provider>;
 }
 

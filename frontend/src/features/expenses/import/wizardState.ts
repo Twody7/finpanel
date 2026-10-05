@@ -14,11 +14,14 @@ export type Choices = Record<string, SheetChoice>;
 export function initialSheetChoice(s: Sheet): SheetChoice {
   return {
     include: true,
+    // Which column holds which month is the person's choice: nothing is preset.
     monthOverrides: {},
     mapping: Object.fromEntries(
       s.lines.map((l) => [
         l.label,
-        l.formula_cells.length || l.suggested_skip
+        // Rows with no figures (titles, the row of month names, headings) and formulas start
+        // unticked; a totals row is unticked by the person.
+        l.formula_cells.length || Object.keys(l.values).length === 0
           ? "skip"
           : (l.suggested_category_id ?? ""),
       ]),
@@ -26,53 +29,89 @@ export function initialSheetChoice(s: Sheet): SheetChoice {
   };
 }
 
+const cellIn = (l: Sheet["lines"][number], index: number) =>
+  String(index) in l.values || String(index) in l.texts;
+
+/** Columns with anything in them: a column that is empty all the way down is never shown. */
+export const visibleHeaders = (s: Sheet) =>
+  s.headers.filter((h) => s.lines.some((l) => cellIn(l, h.index)));
+
+/**
+ * A column holding an amount in a row being imported: it needs a month, or a Skip. A number
+ * only in unticked rows (a year in a title row, say) asks for nothing.
+ */
+export const hasNumbers = (s: Sheet, choice: SheetChoice, index: number) =>
+  s.lines.some(
+    (l) => lineIncluded(choice, l.label) && String(index) in l.values,
+  );
+
+/** The month a column was given; Skip, or no choice yet, is null. */
+export const monthFor = (choice: SheetChoice, index: number): number | null =>
+  choice.monthOverrides[index] ?? null;
+
+/** Columns of amounts still waiting for a month or a Skip. Text-only columns count as Skip. */
+export const unsetColumns = (s: Sheet, choice: SheetChoice) =>
+  visibleHeaders(s).filter(
+    (h) =>
+      hasNumbers(s, choice, h.index) && !(h.index in choice.monthOverrides),
+  );
+
+/**
+ * What "Fill next columns" would do after a month was chosen for `from`: the columns of
+ * amounts right after it that are still unset, given the following months in order (past
+ * December into January), stopping at the first gap (a column already decided, or one with no
+ * amounts), at a month already used in the sheet, or once twelve months are placed. Nothing
+ * can tell a totals column apart, so the button names the columns it will fill.
+ */
+export function fillPlan(
+  s: Sheet,
+  choice: SheetChoice,
+  from: number,
+): [number, number][] {
+  const start = monthFor(choice, from);
+  if (start === null) return [];
+  const used = new Set(
+    Object.values(choice.monthOverrides).filter((m): m is number => m !== null),
+  );
+  const after = visibleHeaders(s).filter((h) => h.index > from);
+  const plan: [number, number][] = [];
+  let month = start;
+  for (const h of after) {
+    if (
+      !hasNumbers(s, choice, h.index) ||
+      h.index in choice.monthOverrides ||
+      used.size + plan.length >= 12
+    )
+      break;
+    month = (month % 12) + 1;
+    if (used.has(month)) break;
+    plan.push([h.index, month]);
+  }
+  return plan;
+}
+
+/** A row is imported unless it is skipped. */
+export const lineIncluded = (choice: SheetChoice, label: string) =>
+  choice.mapping[label] !== "skip";
+
+/** Ticking a row back gives it its suggested category, or leaves it for the Match step. */
+export const lineChoice = (line: Sheet["lines"][number], on: boolean) =>
+  on ? (line.suggested_category_id ?? "") : "skip";
+
 export function initialChoices(p: ImportPreview): Choices {
   return Object.fromEntries(
     p.sheets.map((s) => [s.name, initialSheetChoice(s)]),
   );
 }
 
-/**
- * The month a header lands in. A hand-made choice always wins; otherwise a header that
- * carries a year only counts when it is the import year (no year given: no filtering).
- */
-export function monthFor(
-  sheet: Sheet,
-  choice: SheetChoice,
-  headerIndex: number,
-  year?: number,
-): number | null {
-  if (headerIndex in choice.monthOverrides)
-    return choice.monthOverrides[headerIndex] ?? null;
-  const header = sheet.headers.find((h) => h.index === headerIndex);
-  if (!header) return null;
-  if (year !== undefined && header.year != null && header.year !== year)
-    return null;
-  return header.month ?? null;
-}
-
-/** Headers left out because they name a month of another year (and were not assigned by hand). */
-export const otherYearHeaders = (
-  sheet: Sheet,
-  choice: SheetChoice,
-  year: number,
-) =>
-  sheet.headers.filter(
-    (h) =>
-      h.month != null &&
-      h.year != null &&
-      h.year !== year &&
-      !(h.index in choice.monthOverrides),
-  );
-
-/** Months that more than one header of an included sheet lands in. Summing them would double the figure. */
-export function duplicateMonths(p: ImportPreview, c: Choices, year: number) {
+/** Months that more than one column of an included sheet was given. Summing them would double the figure. */
+export function duplicateMonths(p: ImportPreview, c: Choices) {
   return includedSheets(p, c).flatMap((s) => {
     const choice = sheetChoice(c, s.name);
     const byMonth = new Map<number, number>();
     const dupes = new Set<number>();
     for (const h of s.headers) {
-      const month = monthFor(s, choice, h.index, year);
+      const month = monthFor(choice, h.index);
       if (month === null) continue;
       if (byMonth.has(month)) dupes.add(month);
       byMonth.set(month, h.index);
@@ -81,24 +120,6 @@ export function duplicateMonths(p: ImportPreview, c: Choices, year: number) {
       .sort((a, b) => a - b)
       .map((month) => ({ sheet: s.name, month }));
   });
-}
-
-/** The year most of the sheets' dated headers name (the later one on a tie), to preselect as the import year. */
-export function dominantYear(p: ImportPreview): number | null {
-  const counts = new Map<number, number>();
-  for (const s of p.sheets)
-    for (const h of s.headers)
-      if (h.month != null && h.year != null)
-        counts.set(h.year, (counts.get(h.year) ?? 0) + 1);
-  let best: number | null = null;
-  for (const [y, n] of counts)
-    if (
-      best === null ||
-      n > (counts.get(best) ?? 0) ||
-      (n === (counts.get(best) ?? 0) && y > best)
-    )
-      best = y;
-  return best;
 }
 
 const NONE: SheetChoice = { include: false, monthOverrides: {}, mapping: {} };
@@ -144,7 +165,6 @@ function mappedLines(
   p: ImportPreview,
   c: Choices,
   conflictChoice: Record<string, string>,
-  year: number,
 ) {
   const clashing = new Set(conflicts(p, c).map((x) => x.categoryId));
   return includedSheets(p, c).flatMap((s) =>
@@ -155,7 +175,7 @@ function mappedLines(
         return [];
       const values: Record<number, string> = {};
       for (const [index, value] of Object.entries(l.values)) {
-        const month = monthFor(s, sheetChoice(c, s.name), Number(index), year);
+        const month = monthFor(sheetChoice(c, s.name), Number(index));
         // Two headers in one month are a validation error (duplicateMonths), never a sum.
         if (month === null || month in values) continue;
         values[month] = value;
@@ -171,10 +191,9 @@ export function monthTotals(
   p: ImportPreview,
   c: Choices,
   conflictChoice: Record<string, string>,
-  year: number,
 ) {
   const out: Record<number, string> = {};
-  for (const line of mappedLines(p, c, conflictChoice, year))
+  for (const line of mappedLines(p, c, conflictChoice))
     for (const [month, value] of Object.entries(line.values))
       out[Number(month)] = sum([out[Number(month)] ?? "0", value]);
   return out;
@@ -194,7 +213,7 @@ export function toImportIn(
     file_name: o.fileName,
     year: o.year,
     months: [...o.months].sort((a, b) => a - b),
-    lines: mappedLines(p, c, o.conflictChoice, o.year),
+    lines: mappedLines(p, c, o.conflictChoice),
   };
 }
 
@@ -204,10 +223,9 @@ export function monthFlows(
   c: Choices,
   conflictChoice: Record<string, string>,
   kindOf: (categoryId: string) => "expense" | "income",
-  year: number,
 ) {
   const out: Record<number, { spent: string; income: string }> = {};
-  for (const line of mappedLines(p, c, conflictChoice, year)) {
+  for (const line of mappedLines(p, c, conflictChoice)) {
     const key = kindOf(line.category_id) === "income" ? "income" : "spent";
     for (const [month, value] of Object.entries(line.values)) {
       const row = (out[Number(month)] ??= { spent: "0", income: "0" });

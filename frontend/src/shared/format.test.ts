@@ -61,7 +61,10 @@ test("money is formatted from the server's decimal string without losing precisi
   // The API serves Numeric(18,4) as a string; routing it through parseFloat is how
   // cents go missing, so Intl gets the string directly.
   expect(formatMoney("1234.5600", "EUR", "en-GB")).toBe("€1,234.56");
-  expect(formatMoney("-12.3400", "EUR", "en-GB")).toBe("-€12.34");
+  // A true minus sign (U+2212), not the keyboard hyphen: with tabular figures the hyphen
+  // reads short and detached from the number.
+  expect(formatMoney("-12.3400", "EUR", "en-GB")).toBe("\u2212€12.34");
+  expect(formatMoney("-12.3400", "EUR", "pt-PT")).toBe("\u221212,34\u00a0€");
 });
 
 test("relative times read the way a person would say them", () => {

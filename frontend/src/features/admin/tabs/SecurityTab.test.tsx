@@ -179,9 +179,7 @@ test("Sessions & retention card shows the idle minutes setting and saves an edit
   );
   const user = userEvent.setup();
   const card = within(
-    (
-      await screen.findByRole("heading", { name: /sessions & retention/i })
-    ).closest("div")!,
+    await screen.findByRole("region", { name: /sessions & retention/i }),
   );
   // The embedded settings form no longer emits a second "Security" heading or a card
   // inside this card.
@@ -199,9 +197,9 @@ test("Sessions & retention card shows the idle minutes setting and saves an edit
 
 // jsdom computes no geometry, so "the sessions table is full width" is not observable here.
 // What the old layout did was `flex flex-col gap-6`, one card per row: this asserts the
-// structural replacement instead - a two-column grid, split at `xl`, `items-start` so the
-// shorter right-hand column doesn't stretch, and the sessions card spanning both columns.
-test("tab body is an items-start xl:grid-cols-2 grid, and the sessions card spans both columns", async () => {
+// structural replacement instead - a two-column card row, split at `2xl`, its cards stretching
+// to the taller one (the app-wide rule), and the sessions card spanning both columns.
+test("tab body is a card row (2xl:grid-cols-2, cards stretch), and the sessions card spans both columns", async () => {
   server.use(
     http.get("/api/v1/auth/session", () =>
       HttpResponse.json({
@@ -223,14 +221,14 @@ test("tab body is an items-start xl:grid-cols-2 grid, and the sessions card span
   );
   const root = container.firstElementChild as HTMLElement;
   expect(root.className).toContain("grid");
-  expect(root.className).toContain("xl:grid-cols-2");
-  expect(root.className).toContain("items-start");
+  expect(root.className).toContain("2xl:grid-cols-2");
+  // Cards in a row stretch to the tallest: the shared CardRow rule.
+  expect(root.className).not.toContain("items-start");
 
-  const sessionsHeading = await screen.findByRole("heading", {
+  const sessionsCard = await screen.findByRole("region", {
     name: /active sessions/i,
   });
-  const sessionsCard = sessionsHeading.closest("div")!;
-  expect(sessionsCard.className).toContain("xl:col-span-2");
+  expect(sessionsCard.className).toContain("2xl:col-span-2");
   // The sessions card is a direct grid item (sibling of the password card and the nested
   // 2FA/retention column), not buried inside another wrapper.
   expect(sessionsCard.parentElement).toBe(root);
@@ -239,7 +237,7 @@ test("tab body is an items-start xl:grid-cols-2 grid, and the sessions card span
 // The UX report requires the 2FA and "Sessions & retention" cards to be nested inside a
 // single grid cell (`flex flex-col gap-4`) rather than the DOM being reordered into two
 // separate `flex` columns, so tab order keeps following reading order.
-test("the 2FA and Sessions & retention cards are nested in one flex-col grid cell, not separate grid items", async () => {
+test("rows: password beside two-factor, then sessions and retention each across both columns", async () => {
   server.use(
     http.get("/api/v1/auth/session", () =>
       HttpResponse.json({
@@ -263,24 +261,20 @@ test("the 2FA and Sessions & retention cards are nested in one flex-col grid cel
     </TestProviders>,
   );
   const root = container.firstElementChild as HTMLElement;
-  const totpHeading = await screen.findByRole("heading", {
+  const totpCard = await screen.findByRole("region", {
     name: /two-factor authentication/i,
   });
-  const retentionHeading = await screen.findByRole("heading", {
+  const retentionCard = await screen.findByRole("region", {
     name: /sessions & retention/i,
   });
-  const totpCard = totpHeading.closest("div")!;
-  const retentionCard = retentionHeading.closest("div")!;
-  expect(totpCard.parentElement).toBe(retentionCard.parentElement);
-  const nestedColumn = totpCard.parentElement!;
-  expect(nestedColumn.className).toContain("flex-col");
-  expect(nestedColumn.className).not.toContain("grid");
-  // Discriminates from the old flat `flex flex-col gap-6` stack, where every card
-  // (password, 2FA, sessions, retention) was a direct child of the same root container:
-  // here the root has exactly three grid items (password card, this nested column, and
-  // the sessions card), and the nested column is a distinct element from the root.
-  expect(nestedColumn).not.toBe(root);
-  expect(root.children).toHaveLength(3);
+  // Four cards in the one card row: password and two-factor share the first row, the
+  // sessions and the retention settings each span both columns beneath.
+  expect(totpCard.parentElement).toBe(root);
+  expect(retentionCard.parentElement).toBe(root);
+  expect(root.children).toHaveLength(4);
+  expect(root.firstElementChild).toHaveAccessibleName(/change password/i);
+  expect(root.children[1]).toBe(totpCard);
+  expect(retentionCard.className).toContain("2xl:col-span-2");
 });
 
 test("change-password form reports the password rule when the field is left", async () => {

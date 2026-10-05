@@ -4,36 +4,83 @@ import {
   createRouter,
   Outlet,
 } from "@tanstack/react-router";
+import { lazy, Suspense, type ComponentType } from "react";
 import { LoginPage } from "@/features/auth/LoginPage";
-import { SetupWizard } from "@/features/setup/SetupWizard";
-import { HomePage } from "@/features/home/HomePage";
 import { ComingSoon } from "@/features/placeholder/ComingSoon";
-import { AdminPage } from "@/features/admin/AdminPage";
-import { ExpensesPage } from "@/features/expenses/ExpensesPage";
 import { validateExpensesSearch } from "@/features/expenses/search";
+import { Delayed } from "@/shared/ui/Delayed";
+import { Skeleton } from "@/shared/ui/Skeleton";
+import { PAGE } from "@/shared/ui/PageHeader";
 import { Layout } from "./Layout";
 import { AuthGuard } from "./AuthGuard";
 import { NotFoundPage, RouteErrorPage } from "./ErrorPages";
 
+// Pages load on demand, so the first visit fetches the shell and the page it asked for, not
+// all of them. The setup wizard and Admin carry the password-strength dictionaries, which
+// are most of the old single bundle's weight.
+const named = <K extends string>(
+  load: () => Promise<Record<K, ComponentType>>,
+  name: K,
+) => lazy(() => load().then((m) => ({ default: m[name] })));
+const HomePage = named(() => import("@/features/home/HomePage"), "HomePage");
+const ExpensesPage = named(
+  () => import("@/features/expenses/ExpensesPage"),
+  "ExpensesPage",
+);
+const AdminPage = named(
+  () => import("@/features/admin/AdminPage"),
+  "AdminPage",
+);
+const SetupWizard = named(
+  () => import("@/features/setup/SetupWizard"),
+  "SetupWizard",
+);
+
+/** What a page shows while its code downloads: nothing for a fast load, its outline for a slow one. */
+function PageLoading() {
+  return (
+    <Delayed ms={300}>
+      <div role="status" aria-busy="true" className={PAGE}>
+        <Skeleton className="h-8 w-48" />
+        <Skeleton className="h-28 rounded-lg" />
+        <Skeleton className="h-64 rounded-lg" />
+      </div>
+    </Delayed>
+  );
+}
+
 const rootRoute = createRootRoute({ component: () => <Outlet /> });
+
+// One shell for every signed-in page, mounted once: navigating swaps only the page inside
+// it. When each route rendered its own <Layout>, every click on the sidebar tore the shell
+// down and rebuilt it collapsed, under a pointer that was still hovering it.
+const appRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  id: "app",
+  component: () => (
+    <Layout>
+      <Outlet />
+    </Layout>
+  ),
+});
 
 function protectedRoute<T extends string>(
   path: T,
-  Component: () => JSX.Element,
+  Component: ComponentType,
   options?: {
     validateSearch?: (search: Record<string, unknown>) => unknown;
   },
 ) {
   return createRoute({
-    getParentRoute: () => rootRoute,
+    getParentRoute: () => appRoute,
     path,
     validateSearch: options?.validateSearch,
     component: () => (
-      <Layout>
-        <AuthGuard pathname={path}>
+      <AuthGuard pathname={path}>
+        <Suspense fallback={<PageLoading />}>
           <Component />
-        </AuthGuard>
-      </Layout>
+        </Suspense>
+      </AuthGuard>
     ),
   });
 }
@@ -48,7 +95,11 @@ const loginRoute = createRoute({
 const setupRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/setup",
-  component: SetupWizard,
+  component: () => (
+    <Suspense fallback={<PageLoading />}>
+      <SetupWizard />
+    </Suspense>
+  ),
 });
 
 const homeRoute = protectedRoute("/", HomePage);
@@ -71,14 +122,16 @@ const adminRoute = protectedRoute("/admin/{-$tab}", AdminPage, {
   }),
 });
 
-const routeTree = rootRoute.addChildren([
+export const routeTree = rootRoute.addChildren([
   loginRoute,
   setupRoute,
-  homeRoute,
-  expensesRoute,
-  transfersRoute,
-  investmentsRoute,
-  adminRoute,
+  appRoute.addChildren([
+    homeRoute,
+    expensesRoute,
+    transfersRoute,
+    investmentsRoute,
+    adminRoute,
+  ]),
 ]);
 
 // Both render inside Layout when the failing route is a protected one, so the user keeps

@@ -10,6 +10,9 @@ import {
   toUnits,
 } from "@/shared/decimal";
 import type { Summary, Year } from "../api";
+import { addMonths } from "../month";
+
+export type YearMonth = Year["months"][number];
 
 export type Bar = {
   categoryId: string;
@@ -126,12 +129,44 @@ export function monthBars(
   };
 }
 
-export function yearSeries(y: Year, categories: Category[]) {
+/**
+ * The twelve months up to and including `current`, oldest first, from the months of up to two
+ * years. A month the API did not mention is empty: no data, which is not zero spending.
+ */
+export function lastTwelveMonths(
+  months: YearMonth[],
+  current: string,
+): YearMonth[] {
+  return Array.from({ length: 12 }, (_, i) => {
+    const month = addMonths(current, i - 11);
+    return (
+      months.find((m) => m.month === month) ?? {
+        month,
+        source: "empty",
+        spent: "0.0000",
+        income: "0.0000",
+        net: "0.0000",
+        categories: [],
+        sorted_count: 0,
+        transaction_count: 0,
+        unsorted_out_total: "0.0000",
+      }
+    );
+  });
+}
+
+/**
+ * Stacked-column data for a run of months (in practice the last twelve): the top expense
+ * categories over those months, everything else as Other, and one scale for them all. Its
+ * `colour` is the single category colour key: every chart and swatch that shows a category
+ * takes its colour from here, so a category looks the same everywhere.
+ */
+export function yearSeries(input: YearMonth[], categories: Category[]) {
   const expense = new Set(
     categories.filter((c) => c.kind !== "income").map((c) => c.id),
   );
   const annual = new Map<string, string>();
-  for (const m of y.months)
+  for (const m of input)
     for (const { category_id, total } of m.categories)
       if (expense.has(category_id))
         annual.set(
@@ -143,14 +178,14 @@ export function yearSeries(y: Year, categories: Category[]) {
     .slice(0, TOP_CATEGORIES)
     .map(([id]) => id);
   const keys = [...top, OTHER];
-  // The single colour key for the page: the year's top categories get a slot, all else is grey.
+  // The top categories get a slot each, in the kit's categorical order; all else is grey.
   const colour = (id: string): Colour => {
     const slot = top.indexOf(id);
     return slot < 0
       ? GREY
       : { css: `rgb(var(--chart-${slot + 1}))`, swatch: SWATCHES[slot]! };
   };
-  const months = y.months.map((m) => {
+  const months = input.map((m) => {
     const spend = new Map<string, string>();
     for (const { category_id, total } of m.categories) {
       if (!expense.has(category_id)) continue;
@@ -164,7 +199,7 @@ export function yearSeries(y: Year, categories: Category[]) {
         key,
         amount: spend.get(key) ?? "0.0000",
       })),
-      // Unsorted outflow is real spending not yet in a category; only live months have it.
+      // Outflow still to categorise is real spending not yet in a category; only live months have it.
       uncategorised:
         m.source === "live" && sign(m.unsorted_out_total) > 0
           ? m.unsorted_out_total
@@ -197,3 +232,86 @@ export function yearSeries(y: Year, categories: Category[]) {
 }
 
 export type YearSeries = ReturnType<typeof yearSeries>;
+
+/** Months of history before a usual is worth showing. */
+export const USUAL_MIN_MONTHS = 3;
+
+export type UsualRow = {
+  categoryId: string;
+  label: string;
+  emoji: string;
+  /** This month's spending, and the average over the months before it (both positive). */
+  amount: string;
+  average: string;
+  /** amount - average: above the usual is positive. */
+  difference: string;
+  /** Bar and tick on one scale: the largest of any row's month or usual. */
+  ratio: number;
+  averageRatio: number;
+};
+
+/**
+ * Each spending category this month against its usual: the average over the up to twelve
+ * months before it that have data (a month with none is unknown, not zero). Rows run from
+ * the biggest change, either way, to the smallest. Income categories and refunds are not
+ * spending; a category's spending in a month is its outgoing total.
+ */
+export function usualComparison(
+  month: string,
+  months: YearMonth[],
+  summary: Pick<Summary, "categories">,
+  categories: Category[],
+) {
+  const from = addMonths(month, -12);
+  const prior = months.filter(
+    (m) => m.month >= from && m.month < month && m.source !== "empty",
+  );
+  const spending = (cs: { category_id: string; total: string }[]) => {
+    const out = new Map<string, string>();
+    for (const { category_id, total } of cs)
+      if (sign(total) < 0) out.set(category_id, abs(total));
+    return out;
+  };
+  const now = spending(summary.categories);
+  const before = prior.map((m) => spending(m.categories));
+  const n = BigInt(Math.max(prior.length, 1));
+  const rows: UsualRow[] = [];
+  for (const c of categories) {
+    if (c.kind === "income") continue;
+    const amount = now.get(c.id) ?? "0";
+    const total = sum(before.map((b) => b.get(c.id) ?? "0"));
+    if (sign(amount) === 0 && sign(total) === 0) continue;
+    const average = fromUnits(toUnits(total) / n);
+    rows.push({
+      categoryId: c.id,
+      label: c.name,
+      emoji: c.emoji,
+      amount: fromUnits(toUnits(amount)),
+      average,
+      difference: sum([amount, negate(average)]),
+      ratio: 0,
+      averageRatio: 0,
+    });
+  }
+  rows.sort((a, b) => compare(abs(b.difference), abs(a.difference)));
+  const scale = rows.reduce(
+    (m, r) => larger(m, larger(r.amount, r.average)),
+    "0",
+  );
+  for (const r of rows) {
+    r.ratio = ratio(r.amount, scale);
+    r.averageRatio = ratio(r.average, scale);
+  }
+  return { months: prior.length, rows };
+}
+
+/** The y axis's money, the same in every trend view: whole units, the narrow symbol. */
+export const axisMoney = (locale: string, currency: string) => {
+  const f = new Intl.NumberFormat(locale, {
+    style: "currency",
+    currency,
+    currencyDisplay: "narrowSymbol",
+    maximumFractionDigits: 0,
+  });
+  return (v: string) => f.format(v as never);
+};

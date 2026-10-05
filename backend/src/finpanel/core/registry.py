@@ -3,6 +3,7 @@ from __future__ import annotations
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
+from datetime import date
 from typing import TYPE_CHECKING, Any, Literal
 
 if TYPE_CHECKING:
@@ -125,3 +126,31 @@ class SyncHookRegistry:
 
 
 sync_hooks = SyncHookRegistry()
+
+
+SyncFloor = Callable[["AsyncSession", uuid.UUID], Awaitable[date | None]]
+
+
+class SyncFloorRegistry:
+    """The earliest date a household's bank sync may fetch, as modules see it.
+
+    Expenses registers the month after the last one whose totals were imported: those months
+    come from the spreadsheet, and their transactions would only be categorised twice. The
+    latest floor wins; with none registered (or none set) sync fetches its usual window.
+    """
+
+    def __init__(self) -> None:
+        self._items: dict[str, SyncFloor] = {}
+
+    def register(self, name: str, floor: SyncFloor) -> None:
+        self._items[name] = floor
+
+    def names(self) -> list[str]:
+        return list(self._items)
+
+    async def floor(self, session: AsyncSession, household_id: uuid.UUID) -> date | None:
+        found = [d for f in self._items.values() if (d := await f(session, household_id))]
+        return max(found, default=None)
+
+
+sync_floors = SyncFloorRegistry()

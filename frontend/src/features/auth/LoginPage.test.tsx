@@ -180,3 +180,31 @@ test("points at the setup wizard when the instance has no login", async () => {
   );
   expect(navigate).toHaveBeenCalledWith({ to: "/setup" });
 });
+
+test("the code step offers a way back to sign in as someone else", async () => {
+  server.use(
+    http.post("/api/v1/auth/login", () =>
+      HttpResponse.json({ status: "totp_required" }),
+    ),
+  );
+  render(
+    <TestProviders>
+      <LoginPage />
+    </TestProviders>,
+  );
+  const user = userEvent.setup();
+  await user.type(screen.getByLabelText(/username/i), "dave");
+  await user.type(screen.getByLabelText(/^password/i), "good");
+  await user.click(screen.getByRole("button", { name: /sign in/i }));
+  await screen.findByLabelText(/authentication code/i);
+  // Without this the only way out was waiting for the pre-auth window to expire.
+  await user.click(
+    screen.getByRole("button", { name: /use a different account/i }),
+  );
+  expect(screen.getByLabelText(/username/i)).toHaveValue("");
+  expect(screen.getByLabelText(/^password/i)).toHaveValue("");
+  expect(
+    screen.queryByLabelText(/authentication code/i),
+  ).not.toBeInTheDocument();
+  expect(screen.getByLabelText(/username/i)).toHaveFocus();
+});

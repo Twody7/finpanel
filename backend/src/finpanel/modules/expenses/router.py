@@ -14,6 +14,7 @@ from finpanel.modules.expenses.schemas import (
     MONTH_PATTERN,
     BulkTriageIn,
     CountsOut,
+    Order,
     RestoreIn,
     TransactionPageOut,
     TriageIn,
@@ -33,6 +34,7 @@ async def list_(
     q: str | None = Query(None, max_length=100),
     cursor: str | None = Query(None, max_length=200),
     limit: int = Query(100, ge=1, le=100),
+    order: Order = "desc",
     user: User = Depends(current_user),
     db: AsyncSession = Depends(get_session),
 ) -> TransactionPageOut:
@@ -47,6 +49,7 @@ async def list_(
         q=q,
         cursor=cursor,
         limit=limit,
+        order=order,
     )
 
 

@@ -1,23 +1,31 @@
 import { useEffect, type ReactNode } from "react";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
+import {
+  CalendarX2,
+  FileSpreadsheet,
+  Landmark,
+  RefreshCw,
+  Tags,
+} from "lucide-react";
 import { useAccounts } from "@/features/accounts/useAccounts";
 import { useCategories } from "@/features/categories/useCategories";
 import { useLocale } from "@/features/household/useLocale";
 import { errorMessage } from "@/shared/api/errorMessage";
 import { displayLocale, formatRelative } from "@/shared/format";
+import { Alert } from "@/shared/ui/Alert";
+import { buttonClass } from "@/shared/ui/Button";
+import { Card } from "@/shared/ui/Card";
 import { Delayed } from "@/shared/ui/Delayed";
 import { EmptyState } from "@/shared/ui/EmptyState";
 import { TableSkeleton } from "@/shared/ui/TableSkeleton";
 import { useCounts, useSummary } from "../api";
-import { addMonths, currentMonth, maxMonth, monthName } from "../month";
+import { monthName } from "../month";
 import type { ExpensesSearch, ExpensesView } from "../search";
 import { SummaryCard } from "./SummaryCard";
 import { TriageTable } from "./TriageTable";
 
-const primaryLink =
-  "inline-block rounded bg-accent px-3 py-2 text-sm font-medium text-on-accent hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60";
-const secondaryLink = "text-sm text-accent underline";
+const secondaryLink = "text-sm link";
 
 export function TransactionsTab({ month }: { month: string }) {
   const { t, i18n } = useTranslation();
@@ -47,30 +55,47 @@ export function TransactionsTab({ month }: { month: string }) {
     }
   }, [search.view, landing, navigate]);
   const view: ExpensesView = search.view ?? landing ?? "all";
-  // Same ceiling as the month switcher's disabled arrow.
-  const overall = useCounts();
-  const max = maxMonth(
-    currentMonth(),
-    overall.data?.latest_unsorted_month,
-    search.month,
-  );
 
   // What stands in for the table, in the order a household would fix it: no bank, no
   // categories, a bank that has not synced yet, a month with nothing in it.
   let empty: ReactNode = null;
   const hasEntries = (counts.data?.all ?? 0) > 0;
-  // Existing history is never hidden behind a setup prompt (e.g. every account archived).
-  if (accountsQuery.data && accounts.length === 0 && !hasEntries) {
+  // A month whose totals were imported has no transactions by design: its figures stand
+  // above, and the note says where they came from (never "connect a bank").
+  const importedMonth = summary.data?.source === "imported" && !hasEntries;
+  if (importedMonth) {
     empty = (
       <EmptyState
         titleAs="h2"
+        icon={<FileSpreadsheet />}
+        title={t("expenses.empty.importedTitle", {
+          month: monthName(month, displayLocale(i18n.language, locale)),
+        })}
+        body={t("expenses.empty.importedBody")}
+        action={
+          <Link
+            to="/expenses/{-$tab}"
+            params={{ tab: "overview" }}
+            search={(prev: ExpensesSearch) => ({ ...prev, month })}
+            className={buttonClass("secondary")}
+          >
+            {t("expenses.empty.importedAction")}
+          </Link>
+        }
+      />
+    );
+  } else if (accountsQuery.data && accounts.length === 0 && !hasEntries) {
+    empty = (
+      <EmptyState
+        titleAs="h2"
+        icon={<Landmark />}
         title={t("expenses.empty.noAccounts")}
         action={
           <div className="flex flex-col items-center gap-2">
             <Link
               to="/admin/{-$tab}"
               params={{ tab: "accounts" }}
-              className={primaryLink}
+              className={buttonClass("primary")}
             >
               {t("expenses.empty.connect")}
             </Link>
@@ -93,12 +118,13 @@ export function TransactionsTab({ month }: { month: string }) {
     empty = (
       <EmptyState
         titleAs="h2"
+        icon={<Tags />}
         title={t("expenses.empty.noCategories")}
         action={
           <Link
             to="/admin/{-$tab}"
             params={{ tab: "categories" }}
-            className={primaryLink}
+            className={buttonClass("primary")}
           >
             {t("expenses.empty.manageCategories")}
           </Link>
@@ -116,13 +142,15 @@ export function TransactionsTab({ month }: { month: string }) {
       empty = (
         <EmptyState
           titleAs="h2"
+          icon={<RefreshCw />}
           title={t("expenses.empty.firstSync")}
           body={t("expenses.empty.firstSyncBody")}
           action={
             <Link
               to="/admin/{-$tab}"
               params={{ tab: "accounts" }}
-              className={primaryLink}
+              // Nothing is wrong and nothing has to be done: the sync will come on its own.
+              className={buttonClass("secondary")}
             >
               {t("expenses.empty.goToAccounts")}
             </Link>
@@ -133,6 +161,7 @@ export function TransactionsTab({ month }: { month: string }) {
       empty = (
         <EmptyState
           titleAs="h2"
+          icon={<CalendarX2 />}
           title={t("expenses.empty.noEntries", {
             month: monthName(month, displayLocale(i18n.language, locale)),
           })}
@@ -150,36 +179,50 @@ export function TransactionsTab({ month }: { month: string }) {
   const loading = accountsQuery.isPending || categoriesQuery.isPending;
 
   return (
-    <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-2">
-      {summary.data && !empty && <SummaryCard summary={summary.data} />}
+    <div className="flex flex-col gap-4">
+      {summary.data && (!empty || importedMonth) && (
+        <SummaryCard summary={summary.data} />
+      )}
       {/* Card-shaped placeholders for a slow first load; a fast one shows no flash. */}
       {summary.isPending && !empty && (
         <Delayed>
           <div
             data-testid="summary-skeleton"
             aria-hidden="true"
-            className="h-24 animate-pulse rounded-lg bg-surface-muted xl:col-span-2"
+            className="h-36 animate-pulse rounded-lg bg-surface-subtle"
           />
         </Delayed>
       )}
-      {empty && <div className="xl:col-span-2">{empty}</div>}
+      {empty}
       {(counts.isPending || loading) && !empty && (
         <Delayed>
-          <div className="rounded-lg bg-surface-muted p-4 xl:col-span-2">
+          <Card>
             <TableSkeleton rows={6} />
-          </div>
+          </Card>
         </Delayed>
       )}
       {counts.isError && (
-        <p role="alert" className="text-sm text-negative xl:col-span-2">
+        <Alert tone="danger" role="alert">
           {errorMessage(counts.error, t)}
-        </p>
+        </Alert>
       )}
       {counts.data && !empty && !loading && (
         <TriageTable
           month={month}
           view={view}
           ruleId={search.rule}
+          oldestFirst={search.order === "asc"}
+          onOrderChange={(oldest) =>
+            void navigate({
+              to: ".",
+              // A way of looking, not a place: no history entry per flip.
+              replace: true,
+              search: (prev: ExpensesSearch) => ({
+                ...prev,
+                order: oldest ? "asc" : undefined,
+              }),
+            })
+          }
           accounts={accounts.map((a) => ({
             id: a.id,
             display_name: a.display_name,
@@ -190,17 +233,6 @@ export function TransactionsTab({ month }: { month: string }) {
               search: (prev: ExpensesSearch) => ({ ...prev, view: next }),
             })
           }
-          onMonthStep={(delta) => {
-            const next = addMonths(month, delta);
-            if (next > max) return;
-            void navigate({
-              to: ".",
-              search: (prev: ExpensesSearch) => ({
-                ...prev,
-                month: next,
-              }),
-            });
-          }}
         />
       )}
     </div>

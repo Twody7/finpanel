@@ -22,8 +22,6 @@ from typing import Literal
 import openpyxl
 from openpyxl.utils import get_column_letter
 
-from finpanel.modules.expenses.months import month_of, month_year_of
-
 MAX_FILE_BYTES = 1_048_576
 MAX_UNCOMPRESSED = 20 * 1_048_576
 MAX_ROWS = 60
@@ -33,13 +31,13 @@ MAX_SHEETS = 20
 # reported as too big instead of being silently cut.
 _SCAN_ROWS = 500
 _SCAN_COLS = 100
+# How far past the scan window to look for stray values before giving up. Formatting or a chart
+# anchor can stretch a sheet's declared size to Excel's limits; only real values count.
+_OVERFLOW_ROWS = 5000
+_OVERFLOW_COLS = 200
 _CENT = Decimal("0.01")
 UNREADABLE = "Couldn't read this file — save it as .xlsx or .csv and try again"
 
-_MONTH_NAMES = (
-    "January", "February", "March", "April", "May", "June",
-    "July", "August", "September", "October", "November", "December",
-)  # fmt: skip
 Cell = str | Decimal | date | None
 Orientation = Literal["columns", "rows"]
 
@@ -57,16 +55,23 @@ _FORMULA = _Formula()
 
 @dataclass(frozen=True)
 class Header:
+    """One column of the sheet as shown (a row, when months go down): its letter or number."""
+
     index: int
     text: str
-    month: int | None
-    year: int | None = None
 
 
 @dataclass(frozen=True)
 class Line:
+    """One row as shown: its numbers by column, its other cells as text, and a label to match.
+
+    The label is the row's first text cell. Which column holds which month is the person's
+    choice in the wizard: nothing here guesses it from words, in any language.
+    """
+
     label: str
     values: dict[int, Decimal]
+    texts: dict[int, str]
     formula_cells: tuple[str, ...]
     unreadable_cells: tuple[str, ...]
 
@@ -156,7 +161,10 @@ def _read_xlsx(data: bytes) -> list[_Grid]:
         grids = []
         for name in values.sheetnames:
             ws_v, ws_f = values[name], formulas[name]
-            if (ws_v.max_row or 0) > _SCAN_ROWS or (ws_v.max_column or 0) > _SCAN_COLS:
+            # The declared dimension (max_row/max_column) counts styled cells and chart anchors,
+            # so a workbook with a coloured column or an embedded chart looks enormous. Read
+            # the bounded window and reject only real values found outside it.
+            if _has_values_outside_window(ws_v):
                 raise ImportFileError(
                     f"Sheet '{name}' has more than {MAX_ROWS} rows or {MAX_COLS} columns"
                 )
@@ -179,6 +187,22 @@ def _read_xlsx(data: bytes) -> list[_Grid]:
     finally:
         values.close()
         formulas.close()
+
+
+def _has_values_outside_window(ws: object) -> bool:
+    below = ws.iter_rows(  # type: ignore[attr-defined]
+        min_row=_SCAN_ROWS + 1,
+        max_row=_SCAN_ROWS + _OVERFLOW_ROWS,
+        max_col=_SCAN_COLS + _OVERFLOW_COLS,
+        values_only=True,
+    )
+    right = ws.iter_rows(  # type: ignore[attr-defined]
+        max_row=_SCAN_ROWS,
+        min_col=_SCAN_COLS + 1,
+        max_col=_SCAN_COLS + _OVERFLOW_COLS,
+        values_only=True,
+    )
+    return any(v is not None for rows in (below, right) for row in rows for v in row)
 
 
 def _read_csv(data: bytes) -> tuple[_Grid, str]:
@@ -266,15 +290,16 @@ def _value(cell: Cell, decimal_separator: str) -> Decimal | None:
         raise ValueError(str(cell)) from exc
 
 
+# Text that tries to be a number (digits and number punctuation only): when it cannot be read
+# it is reported, while words are simply text.
+_NUMERIC_LOOKING = re.compile(
+    r"^[\d\s.,()+\-\u20ac$\u00a0\u202f]*\d[\d\s.,()+\-\u20ac$\u00a0\u202f]*$"
+)
+
+
 def _shape(grid: _Grid, decimal_separator: str, override: str | None) -> ParsedSheet:
     cells = grid.cells
-    across = sum(1 for c in cells[0][1:] if not isinstance(c, _Formula) and month_of(c))
-    down = sum(1 for row in cells[1:] if not isinstance(row[0], _Formula) and month_of(row[0]))
-    orientation: Orientation
-    if override in ("columns", "rows"):
-        orientation = override  # type: ignore[assignment]
-    else:
-        orientation = "rows" if down > across else "columns"
+    orientation: Orientation = "rows" if override == "rows" else "columns"
 
     def at(r: int, c: int) -> tuple[Cell | _Formula, str]:
         """Cell at (r, c) of the oriented grid, and its address in the original sheet."""
@@ -285,47 +310,52 @@ def _shape(grid: _Grid, decimal_separator: str, override: str | None) -> ParsedS
 
     width = len(cells[0]) if orientation == "columns" else len(cells)
     height = len(cells) if orientation == "columns" else len(cells[0])
-    headers: list[Header] = []
-    warnings: list[str] = []
-    taken: set[tuple[int, int | None]] = set()
-    for i in range(1, width):
-        cell, _ = at(0, i)
-        found = None if isinstance(cell, _Formula) else month_year_of(cell)
-        month, year = found if found else (None, None)
-        if month is not None and (month, year) in taken:
-            # The same month twice (same year, or neither carrying one) is never summed: the
-            # first column keeps it and the second is left for the user to place by hand.
-            warnings.append(
-                f"Two columns are both {_MONTH_NAMES[month - 1]}"
-                f"{f' {year}' if year else ''}; the second is ignored — "
-                "assign it by hand if needed."
-            )
-            month = None
-        elif month is not None:
-            taken.add((month, year))
-        headers.append(Header(i, _text(cell), month, year if month is not None else None))
-    lines = []
-    for r in range(1, height):
-        label_cell, _ = at(r, 0)
-        label = _text(label_cell).strip()
+    # Named as the person sees their sheet: column letters, or row numbers when months go down.
+    headers = [
+        Header(
+            i,
+            get_column_letter(grid.left + i + 1)
+            if orientation == "columns"
+            else str(grid.top + i + 1),
+        )
+        for i in range(width)
+    ]
+    lines: list[Line] = []
+    for r in range(height):
+        label = ""
         values: dict[int, Decimal] = {}
+        texts: dict[int, str] = {}
         formula: list[str] = []
         unreadable: list[str] = []
-        for h in headers:
-            cell, address = at(r, h.index)
+        for i in range(width):
+            cell, address = at(r, i)
+            if cell is None:
+                continue
             if isinstance(cell, _Formula):
                 formula.append(address)
                 continue
-            try:
-                value = _value(cell, decimal_separator)
-            except ValueError:
-                unreadable.append(address)
+            # A date is a heading, never an amount: shown as written, never summed.
+            if isinstance(cell, Decimal) or (
+                isinstance(cell, str) and _NUMERIC_LOOKING.match(cell)
+            ):
+                try:
+                    value = _value(cell, decimal_separator)
+                except ValueError:
+                    unreadable.append(address)
+                    texts[i] = _text(cell)
+                    continue
+                if value is not None:
+                    values[i] = value
                 continue
-            if value is not None:
-                values[h.index] = value
-        if not (label or values or formula or unreadable):
+            text = _text(cell).strip()
+            if text:
+                texts[i] = text
+                label = label or text
+        if not (values or texts or formula or unreadable):
             continue
-        lines.append(Line(label or f"Row {r + 1}", values, tuple(formula), tuple(unreadable)))
-    if not any(h.month for h in headers):
-        warnings.append("No months were recognised in this sheet")
-    return ParsedSheet(grid.name, orientation, headers, lines, warnings)
+        number = (grid.top if orientation == "columns" else grid.left) + r + 1
+        name = (
+            f"Row {number}" if orientation == "columns" else f"Column {get_column_letter(number)}"
+        )
+        lines.append(Line(label or name, values, texts, tuple(formula), tuple(unreadable)))
+    return ParsedSheet(grid.name, orientation, headers, lines, [])

@@ -3,10 +3,19 @@ import { useTranslation } from "react-i18next";
 import { useLocale } from "@/features/household/useLocale";
 import { add, negate } from "@/shared/decimal";
 import { displayLocale, formatMoney } from "@/shared/format";
+import { netTone } from "@/shared/tone";
+import { CARD, CARD_PADDING, SectionHeader } from "@/shared/ui/Card";
+import { Sensitive } from "@/shared/ui/Sensitive";
+import { TD, TH, TR } from "@/shared/ui/Table";
 import { useSummary } from "../api";
 import { addMonths, monthLabel } from "../month";
-import { CARD } from "./labels";
 
+/**
+ * This month against the same month a year earlier. The difference is always signed, so a
+ * rise or a fall reads without colour; it stays in the body colour because "more" is bad
+ * for spending and good for income, and one colour cannot mean both. Net itself is a result,
+ * not a change, so its two figures take the net colour. Every figure blurs under "Hide amounts".
+ */
 export function ComparisonCard({ month }: { month: string }) {
   const { t, i18n } = useTranslation();
   const locale = useLocale();
@@ -26,51 +35,78 @@ export function ComparisonCard({ month }: { month: string }) {
   ];
   const money = (x: string, signDisplay?: "exceptZero") =>
     formatMoney(x, a.currency, locale, { signDisplay });
+  const amount = "text-right whitespace-nowrap tabular-nums";
   return (
-    <section aria-labelledby={headingId} className={CARD}>
-      <h2 id={headingId} className="mb-3 text-base font-semibold">
-        {t("expenses.overview.comparison", {
+    <section
+      aria-labelledby={headingId}
+      className={`${CARD} ${CARD_PADDING} flex flex-col gap-4`}
+    >
+      <SectionHeader
+        titleId={headingId}
+        title={t("expenses.overview.comparison", {
           month: monthLabel(previous, vocab),
         })}
-      </h2>
+      />
       {empty ? (
-        <p className="text-sm text-text-muted">
+        <p className="py-6 text-center text-sm text-text-muted">
           {t("expenses.overview.noComparison")}
         </p>
       ) : (
-        <div className="overflow-x-auto">
+        <div className="-mx-3 overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
-              <tr className="text-left text-text-muted">
-                <td className="py-1 pr-3" />
-                <th scope="col" className="px-3 py-1 text-right font-medium">
+              <tr>
+                <td className={TH} />
+                <th scope="col" className={`${TH} text-right`}>
                   {t("expenses.overview.thisMonth")}
                 </th>
-                <th scope="col" className="px-3 py-1 text-right font-medium">
+                <th scope="col" className={`${TH} text-right`}>
                   {t("expenses.overview.lastYear")}
                 </th>
-                <th scope="col" className="py-1 pl-3 text-right font-medium">
+                <th scope="col" className={`${TH} text-right`}>
                   {t("expenses.overview.difference")}
                 </th>
               </tr>
             </thead>
             <tbody>
-              {rows.map((r) => (
-                <tr key={r.key} className="border-t border-text-muted/20">
-                  <th scope="row" className="py-1.5 pr-3 text-left font-medium">
-                    {t(`expenses.overview.${r.key}`)}
-                  </th>
-                  <td className="px-3 py-1.5 text-right tabular-nums">
-                    {money(r.now)}
-                  </td>
-                  <td className="px-3 py-1.5 text-right tabular-nums">
-                    {money(r.before)}
-                  </td>
-                  <td className="py-1.5 pl-3 text-right tabular-nums">
-                    {money(add(r.now, negate(r.before)), "exceptZero")}
-                  </td>
-                </tr>
-              ))}
+              {rows.map((r) => {
+                // Net is the result of the two rows above it: set apart like a total.
+                const total = r.key === "net";
+                return (
+                  <tr
+                    key={r.key}
+                    className={
+                      total ? "border-t border-border-strong font-semibold" : TR
+                    }
+                  >
+                    <th
+                      scope="row"
+                      className={`${TD} text-left ${total ? "font-semibold" : "font-medium"}`}
+                    >
+                      {t(`expenses.overview.${r.key}`)}
+                    </th>
+                    <td
+                      className={`${TD} ${amount} ${total ? netTone(r.now) : ""}`}
+                    >
+                      <Sensitive>
+                        {money(r.now, total ? "exceptZero" : undefined)}
+                      </Sensitive>
+                    </td>
+                    <td
+                      className={`${TD} ${amount} ${total ? netTone(r.before) : ""}`}
+                    >
+                      <Sensitive>
+                        {money(r.before, total ? "exceptZero" : undefined)}
+                      </Sensitive>
+                    </td>
+                    <td className={`${TD} ${amount}`}>
+                      <Sensitive>
+                        {money(add(r.now, negate(r.before)), "exceptZero")}
+                      </Sensitive>
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>

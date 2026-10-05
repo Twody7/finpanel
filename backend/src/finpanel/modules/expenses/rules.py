@@ -130,6 +130,15 @@ def _desired(row: tx.TxRow, specs: Sequence[RuleSpec]) -> tx.RuleState:
     if win is None:
         return tx.RuleState(row.id, None, None, None, None)
     if win.action == "categorise" and len(win.options) > 1:
+        # A person's pick among its own suggestions stands; a row the rule sorted alone,
+        # before it had several options, goes back to them.
+        if (
+            row.classification == "categorised"
+            and row.rule_id == win.id
+            and row.suggested_rule_id == win.id
+            and row.category_id in win.options
+        ):
+            return _current(row)
         return tx.RuleState(row.id, None, None, None, win.id)
     if win.action == "categorise":
         return tx.RuleState(row.id, "categorised", win.options[0], win.id, None)
@@ -178,6 +187,34 @@ async def apply_rules(
             newly_sorted.append(row.id)
     await tx.write_rule_states(session, household_id, changes)
     return newly_sorted
+
+
+async def suggest_after_clear(
+    session: AsyncSession, household_id: uuid.UUID, ids: Sequence[uuid.UUID]
+) -> dict[uuid.UUID, RuleSpec]:
+    """Give rows a person just cleared the matching rule's categories back as suggestions.
+
+    Picking a category drops a row's suggestion, and nothing else looks at the row again
+    until a sync or a rule save. This never sorts it: a Clear the rule undid at once would
+    look like a Clear that did nothing. A one-category rule is suggested like any other.
+    Returns each suggesting rule by row, for a list that shows it without a refetch.
+    """
+    specs = await load_specs(session, household_id)
+    changes: list[tx.RuleState] = []
+    suggesting: dict[uuid.UUID, RuleSpec] = {}
+    for row in await tx.rule_candidates(session, household_id, ids=ids):
+        if row.classification is not None:
+            continue
+        win = best_match(match_text(row.counterparty_name, row.remittance_information), specs)
+        suggested = win if win is not None and win.action == "categorise" else None
+        if suggested:
+            suggesting[row.id] = suggested
+        if (suggested.id if suggested else None) != row.suggested_rule_id:
+            changes.append(
+                tx.RuleState(row.id, None, None, None, suggested.id if suggested else None)
+            )
+    await tx.write_rule_states(session, household_id, changes)
+    return suggesting
 
 
 def _pattern(raw: str) -> str:

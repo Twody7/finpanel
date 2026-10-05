@@ -158,3 +158,56 @@ async def test_a_corrected_amount_is_handed_to_the_hooks_again(
     a, b = await _stored(db, "out"), await _stored(db, "in")
     assert (a.classification, b.classification) == ("transfer", "transfer")
     assert b.transfer_peer_id == a.id
+
+
+async def _imported(db: AsyncSession, household: Household, month: date) -> None:
+    from decimal import Decimal
+
+    from finpanel.modules.expenses.models import ExpenseImport, ImportedMonthTotal
+
+    food = await category(db, household, f"Imported {month}")
+    imp = ExpenseImport(household_id=household.id, file_name="2026.xlsx", year=month.year)
+    db.add(imp)
+    await db.flush()
+    db.add(
+        ImportedMonthTotal(
+            import_id=imp.id,
+            household_id=household.id,
+            month=month,
+            category_id=food,
+            amount=Decimal("-100"),
+            currency="EUR",
+        )
+    )
+    await db.flush()
+
+
+async def test_months_whose_totals_were_imported_are_never_fetched(
+    household: Household, db: AsyncSession
+) -> None:
+    await _imported(db, household, date(2026, 8, 1))
+    account = await bank_account(household, db)
+    provider = _provider(
+        make_transaction("-5.00", entry_reference="aug", booking_date=date(2026, 8, 20)),
+        make_transaction("-6.00", entry_reference="sep", booking_date=date(2026, 9, 10)),
+    )
+    await sync.sync_account(db, provider, account, now=NOW)
+    # The bank is asked from the month after the last imported one...
+    assert provider.transaction_calls[0][1] == date(2026, 9, 1)
+    # ...and anything older it sends anyway is not stored.
+    stored = (await db.execute(select(BankTransaction.dedupe_key))).scalars().all()
+    assert list(stored) == ["sep"]
+
+
+async def test_nothing_is_fetched_when_every_month_up_to_now_was_imported(
+    household: Household, db: AsyncSession
+) -> None:
+    await _imported(db, household, date(2026, 9, 1))
+    account = await bank_account(household, db)
+    provider = _provider(
+        make_transaction("-6.00", entry_reference="sep", booking_date=date(2026, 9, 10))
+    )
+    result = await sync.sync_account(db, provider, account, now=NOW)
+    assert result.status == "ok"
+    assert provider.transaction_calls == []
+    assert (await db.execute(select(BankTransaction))).first() is None
