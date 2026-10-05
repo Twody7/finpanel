@@ -1,4 +1,4 @@
-import { memo, useState } from "react";
+import { memo } from "react";
 import lightRaw from "@/assets/brand/finpanel-logo-horizontal.svg?raw";
 import darkRaw from "@/assets/brand/finpanel-logo-horizontal-dark.svg?raw";
 import "@/styles/logo.css";
@@ -22,8 +22,8 @@ const escapeAttr = (v: string) =>
  *  - `style="a:b"` becomes `a="b"`, because production's `style-src 'self'` blocks inline
  *    styles in injected markup;
  *  - the Inkscape-only `sodipodi:namedview` element is dropped;
- *  - the root viewBox is reframed to the artwork's own extent plus equal clear space (the
- *    files carry 64 units on the left and 391 on the right, which reads as off-centre);
+ *  - the root viewBox is reframed to the artwork's measured ink bounds plus 64 units of clear space on every
+ *    side (the files carry far more on the right, which reads as off-centre);
  *    paths are untouched, and any width/height on the root is dropped;
  *  - the svg is hidden from assistive tech, the wrapper carries the one accessible name.
  */
@@ -50,7 +50,7 @@ function prepare(raw: string, suffix: string): string {
   svg = svg.replace(/<svg\b[^>]*>/, (tag) =>
     tag
       .replace(/\s(?:width|height)="[^"]*"/g, "")
-      .replace(/viewBox="[^"]*"/, 'viewBox="0 0 1721 574"')
+      .replace(/viewBox="[^"]*"/, 'viewBox="18.7 36.4 1702.1 544.8"')
       .replace("<svg", '<svg aria-hidden="true" focusable="false"'),
   );
   return svg;
@@ -62,23 +62,18 @@ const DARK = prepare(darkRaw, "-d");
 /**
  * The horizontal logo that builds itself once on mount (see styles/logo.css). Both theme
  * copies are rendered and CSS shows the active one. The wrapper reserves the artwork's
- * 1721:574 box so nothing shifts, and carries the size via `className` (height).
+ * 1702.1:544.8 box so nothing shifts, and carries the size via `className` (height).
  */
 export const AnimatedLogo = memo(function AnimatedLogo({
   className = "h-20",
 }: {
   className?: string;
 }) {
-  // TEMP: A/B preview, remove before merge
-  const [variant] = useState(() =>
-    new URLSearchParams(window.location.search).get("logo") === "b" ? "b" : "a",
-  );
   return (
     <span
       role="img"
       aria-label="finpanel"
-      data-variant={variant}
-      className={`animated-logo block aspect-[1721/574] [&>span]:h-full [&_svg]:h-full [&_svg]:w-auto ${className}`}
+      className={`animated-logo block aspect-[1702.1/544.8] [&>span]:h-full [&_svg]:overflow-visible [&_svg]:h-full [&_svg]:w-auto ${className}`}
     >
       <span
         className="block dark:hidden"
