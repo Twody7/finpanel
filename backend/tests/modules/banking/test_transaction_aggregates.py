@@ -109,7 +109,26 @@ async def test_aggregates_use_the_counts_in_month(household: Household, db: Asyn
     stats = await tx.month_stats(db, household.id, date(2026, 7, 1), date(2026, 7, 31), "EUR")
     assert (stats.booked, stats.sorted) == (1, 1)
     assert (await tx.sorted_counts_by_month(db, household.id, 2026)) == {5: 1, 7: 1}
+
+
+async def test_transaction_counts_follow_the_booked_month_the_import_deletes(
+    household: Household, db: AsyncSession
+) -> None:
+    # The import wizard warns with these counts, and `delete_in_months` deletes by booked
+    # month: a row booked in May that counts in March is May's to delete, not March's.
+    a = await bank_account(household, db)
+    await add_tx(
+        db,
+        a,
+        "-62.00",
+        date(2026, 5, 12),
+        counts_in_month=date(2026, 3, 1),
+        counts_in_source="manual",
+    )
+    await add_tx(db, a, "-10.00", date(2026, 7, 2))
     assert (await tx.transaction_counts_by_month(db, household.id, 2026)) == {5: 1, 7: 1}
+    assert await tx.delete_in_months(db, household.id, [date(2026, 3, 1)]) == 0
+    assert await tx.delete_in_months(db, household.id, [date(2026, 5, 1)]) == 1
 
 
 async def test_reporting_month_expression_is_served_by_its_index(

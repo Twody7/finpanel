@@ -868,11 +868,19 @@ async def sorted_counts_by_month(
 async def transaction_counts_by_month(
     session: AsyncSession, household_id: uuid.UUID, year: int
 ) -> dict[int, int]:
-    """Every stored transaction, any status, by month of the year."""
-    month = extract("month", REPORTING_MONTH).label("m")
+    """Every stored transaction, any status, by month of the year it is booked in.
+
+    Booked month (`effective_date`), not the counts-in month: this measures the bank data an
+    import of that month replaces, and `delete_in_months` deletes by `effective_date`.
+    """
+    month = extract("month", T.effective_date).label("m")
     stmt = (
         select(month, func.count())
-        .where(*_reporting_in(household_id, date(year, 1, 1), date(year, 12, 31)))
+        .where(
+            T.household_id == household_id,
+            T.effective_date >= date(year, 1, 1),
+            T.effective_date <= date(year, 12, 31),
+        )
         .group_by(month)
     )
     return {int(m): int(n) for m, n in (await session.execute(stmt)).all()}

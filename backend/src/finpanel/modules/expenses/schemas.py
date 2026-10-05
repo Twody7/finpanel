@@ -297,7 +297,7 @@ class YearMonthOut(BaseModel):
     net: Decimal
     categories: list[CategoryAmountOut]
     sorted_count: int
-    # Every stored transaction of the month: what importing it would delete.
+    # Every stored transaction booked in the month: what importing it would delete.
     transaction_count: int = 0
     unsorted_out_total: Decimal
 
