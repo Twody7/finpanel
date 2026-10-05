@@ -143,6 +143,8 @@ export function RememberDialog({ open, onClose, month, mode }: Props) {
           exclude_rule_id: mode.kind === "edit" ? mode.rule.id : null,
           // Typing a half-finished number must not fire a request the server would refuse.
           month_shift: shiftError ? NO_SHIFT : month_shift,
+          // Off, the save sorts nothing still to categorise, so none of it would move month.
+          apply,
         }
       : null,
   );

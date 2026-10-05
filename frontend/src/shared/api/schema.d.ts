@@ -1853,6 +1853,11 @@ export interface components {
       action?: ("categorise" | "transfer" | "exclude") | null;
       /** Category Ids */
       category_ids?: string[];
+      /**
+       * Apply
+       * @default true
+       */
+      apply: boolean;
     };
     /** RulePreviewOut */
     RulePreviewOut: {

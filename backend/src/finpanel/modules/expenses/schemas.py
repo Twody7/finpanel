@@ -96,6 +96,9 @@ class RulePreviewIn(BaseModel):
     # The rule as being edited, so the preview can tell which hand-sorted entries agree with it.
     action: RuleAction | None = None
     category_ids: list[uuid.UUID] = Field(default_factory=list, max_length=9)
+    # The rule's "apply to matching entries" switch: off, a save sorts no unsorted entry, so
+    # none of them moves month.
+    apply: bool = True
 
 
 class PreviewRowOut(BaseModel):
@@ -121,6 +124,7 @@ class RulePreviewOut(BaseModel):
     already_sorted: int
     already_sorted_samples: list[PreviewRowOut]
     overlaps: list[RuleOverlapOut]
+    # Entries the save would make (or keep) the rule's whose month its shift changes.
     moves_month: int
     # Hand-sorted entries that agree with the rule and whose month its shift would change.
     adoptable: list[PreviewRowOut]

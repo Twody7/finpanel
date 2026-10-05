@@ -494,17 +494,12 @@ def _preview_row(r: tx.TxRow) -> PreviewRowOut:
     )
 
 
-async def _adoptable(
-    session: AsyncSession,
-    household_id: uuid.UUID,
-    body: RulePreviewIn,
-    pattern: str,
-    hits: list[tx.TxRow],
-) -> list[tx.TxRow]:
-    """Hand-sorted hits that would agree with the rule being previewed, newest first."""
-    shift = body.month_shift
-    if body.action is None or (not shift.months_earlier and shift.next_month_from_day is None):
-        return []
+async def _preview_spec(
+    session: AsyncSession, household_id: uuid.UUID, body: RulePreviewIn, pattern: str
+) -> tuple[RuleSpec, list[RuleSpec]] | None:
+    """The rule being previewed as it would be saved, and every rule it would compete with."""
+    if body.action is None:
+        return None
     existing = (
         await session.get(CategorisationRule, body.exclude_rule_id)
         if body.exclude_rule_id
@@ -512,6 +507,7 @@ async def _adoptable(
     )
     if existing is not None and existing.household_id != household_id:
         existing = None
+    shift = body.month_shift
     spec = RuleSpec(
         existing.id if existing else uuid.uuid4(),
         pattern,
@@ -522,7 +518,49 @@ async def _adoptable(
         shift.next_month_from_day,
     )
     others = [r for r in await load_specs(session, household_id) if r.id != spec.id]
-    return [r for r in hits if _agrees(r, spec, [*others, spec])]
+    return spec, [*others, spec]
+
+
+def _adoptable(
+    body: RulePreviewIn,
+    previewed: tuple[RuleSpec, list[RuleSpec]] | None,
+    hits: list[tx.TxRow],
+) -> list[tx.TxRow]:
+    """Hand-sorted hits that would agree with the rule being previewed, newest first."""
+    shift = body.month_shift
+    if previewed is None or (not shift.months_earlier and shift.next_month_from_day is None):
+        return []
+    spec, specs = previewed
+    return [r for r in hits if _agrees(r, spec, specs)]
+
+
+def _moves_month(
+    row: tx.TxRow, body: RulePreviewIn, previewed: tuple[RuleSpec, list[RuleSpec]] | None
+) -> bool:
+    """Whether saving the previewed rule would move this hit to another month.
+
+    Only rows the save makes (or keeps) the rule's: unsorted ones it would sort when applied,
+    and its own. A person's month, a hand-sorted entry (adoptable ones too: that depends on a
+    choice still to come) and another rule's row stay where they are.
+    """
+    shift = body.month_shift
+    if row.counts_in_source == "manual":
+        return False
+    if rule_month(shift.months_earlier, shift.next_month_from_day, row.effective_date) is None:
+        return False
+    if row.classification is None:
+        if not body.apply:
+            return False
+        if previewed is None:
+            return True
+        spec, specs = previewed
+        want = _desired(row, specs)
+        return want.rule_id == spec.id and want.classification is not None
+    return (
+        body.exclude_rule_id is not None
+        and row.triage_source == "rule"
+        and row.rule_id == body.exclude_rule_id
+    )
 
 
 async def preview(
@@ -535,12 +573,8 @@ async def preview(
         for r in rows
         if matches(pattern, match_text(r.counterparty_name, r.remittance_information))
     ]
-    shift = body.month_shift
-    moves_month = sum(
-        1
-        for r in hits
-        if rule_month(shift.months_earlier, shift.next_month_from_day, r.effective_date) is not None
-    )
+    previewed = await _preview_spec(session, household_id, body, pattern)
+    moves_month = sum(1 for r in hits if _moves_month(r, body, previewed))
     if body.month:
         start, end = month_bounds(body.month)
         unsorted_in_month = sum(
@@ -548,13 +582,17 @@ async def preview(
         )
     else:
         unsorted_in_month = sum(1 for r in hits if r.classification is None)
+    adoptable = _adoptable(body, previewed, hits)
+    # An adoptable entry has its own line ("you'll choose"); it is not also "already
+    # categorised differently — they won't change".
+    offered = {r.id for r in adoptable}
     sorted_hits = [
         r
         for r in hits
         if r.classification is not None
+        and r.id not in offered
         and (r.triage_source != "rule" or r.rule_id != body.exclude_rule_id)
     ]
-    adoptable = await _adoptable(session, household_id, body, pattern, hits)
     overlaps = [
         RuleOverlapOut(id=r.id, pattern=r.pattern)
         for r in await _rules(session, household_id)

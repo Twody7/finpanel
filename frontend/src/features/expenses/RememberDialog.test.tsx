@@ -682,6 +682,23 @@ test("the preview carries the shift and says how many entries would move", async
   );
 });
 
+test("the preview asks again with the apply switch, which decides what would move", async () => {
+  const previews: { apply?: unknown }[] = [];
+  server.use(
+    http.post("/api/v1/rules/preview", async ({ request }) => {
+      previews.push((await request.json()) as never);
+      return HttpResponse.json(preview);
+    }),
+  );
+  const user = userEvent.setup();
+  renderShift();
+  await waitFor(() => expect(previews.at(-1)?.apply).toBe(true));
+  await user.click(
+    screen.getByLabelText("Also apply to matching entries still to categorise"),
+  );
+  await waitFor(() => expect(previews.at(-1)?.apply).toBe(false));
+});
+
 test("the preview says nothing about months when no entry would move", async () => {
   server.use(
     http.post("/api/v1/rules/preview", () =>

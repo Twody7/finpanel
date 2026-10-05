@@ -724,6 +724,76 @@ async def test_preview_skips_entries_another_rule_matches_better_or_the_shift_wo
     assert out.adoptable_total == 1
 
 
+async def test_preview_says_one_thing_about_each_hand_sorted_entry(
+    household: Household, db: AsyncSession
+) -> None:
+    # The owner's EDP case: a hand-sorted bill that agrees with the rule is offered for
+    # adoption; it is not also "already categorised differently", and it does not move month
+    # until the person says so. Only the bill in another category stays "already categorised".
+    power = await category(db, household, "Electricity")
+    other = await category(db, household, "Other")
+    agree = await _hand_sorted(db, household, power, date(2026, 7, 12))
+    elsewhere = await _hand_sorted(db, household, other, date(2026, 7, 13))
+    out = await rules.preview(db, household.id, _edp_preview(power), today=TODAY)
+    assert out.adoptable_total == 1 and out.adoptable_ids == [agree.id]
+    assert out.already_sorted == 1
+    assert [r.id for r in out.already_sorted_samples] == [elsewhere.id]
+    assert out.moves_month == 0
+
+
+async def test_preview_moves_month_counts_only_rows_the_save_makes_the_rules(
+    household: Household, db: AsyncSession
+) -> None:
+    power = await category(db, household, "Electricity")
+    other = await category(db, household, "Other")
+    a = await bank_account(household, db)
+    own = await add_tx(db, a, "-62.00", date(2026, 7, 12), counterparty="EDP Comercial")
+    gas = await add_tx(db, a, "-30.00", date(2026, 7, 13), counterparty="EDP Comercial gas")
+    await rules.create_rule(db, household.id, household.id, _cat("edp comercial gas", other))
+    rule, _ = await rules.create_rule(db, household.id, household.id, _cat("edp comercial", power))
+    await db.refresh(own)
+    await db.refresh(gas)
+    assert (own.rule_id, gas.rule_id is not None and gas.rule_id != rule.id) == (rule.id, True)
+    await add_tx(db, a, "-62.00", date(2026, 7, 14), counterparty="EDP Comercial")  # unsorted
+    await add_tx(  # unsorted, but the person set its month
+        db,
+        a,
+        "-62.00",
+        date(2026, 7, 15),
+        counterparty="EDP Comercial",
+        counts_in_month=date(2026, 6, 1),
+        counts_in_source="manual",
+    )
+    await _hand_sorted(db, household, other, date(2026, 7, 16))  # categorised differently
+    await _hand_sorted(db, household, power, date(2026, 7, 17))  # adoptable: depends on a choice
+    await add_tx(db, a, "-62.00", date(2026, 7, 2), counterparty="EDP Comercial")  # day < 25
+
+    applying = await rules.preview(
+        db, household.id, _edp_preview(power, exclude_rule_id=rule.id), today=TODAY
+    )
+    # The rule's own row and the unsorted July 14 and July 2 bills; not the hand-set month,
+    # the other rule's row, nor the hand-sorted ones (the adoptable one included).
+    assert applying.moves_month == 3
+    not_applying = await rules.preview(
+        db,
+        household.id,
+        _edp_preview(power, exclude_rule_id=rule.id).model_copy(update={"apply": False}),
+        today=TODAY,
+    )
+    assert not_applying.moves_month == 1  # only the rule's own row
+    from_day = await rules.preview(
+        db,
+        household.id,
+        _edp_preview(
+            power,
+            exclude_rule_id=rule.id,
+            month_shift=MonthShift(next_month_from_day=13),
+        ),
+        today=TODAY,
+    )
+    assert from_day.moves_month == 1  # July 14 moves; the rule's July 12 and July 2 do not
+
+
 async def test_creating_a_rule_adopts_confirmed_entries_and_they_count_in_the_shifted_month(
     household: Household, db: AsyncSession
 ) -> None:
