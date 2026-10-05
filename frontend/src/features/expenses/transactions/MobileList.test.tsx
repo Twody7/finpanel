@@ -86,12 +86,12 @@ test("shortlist options are one tap away on the row", async () => {
 test("a pending row opens a sheet that says why it waits, with nothing to pick", async () => {
   const { user } = renderExpenses("/expenses?month=2026-09&view=triage");
   const row = await screen.findByRole("button", { name: /Café Central/ });
-  expect(row).toHaveTextContent("Not booked yet");
+  expect(row).toHaveTextContent("Bank still processing");
   await user.click(row);
   const sheet = await screen.findByRole("dialog", { name: "Café Central" });
   expect(
     within(sheet).getByText(
-      "The bank hasn’t booked this yet. You can categorise it once it’s booked — the amount may change or it may disappear.",
+      "The bank is still processing this. You can categorise it once it’s done — the amount may change, or it may disappear.",
     ),
   ).toBeInTheDocument();
   expect(within(sheet).queryByRole("searchbox")).not.toBeInTheDocument();

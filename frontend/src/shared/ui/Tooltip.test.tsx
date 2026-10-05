@@ -50,12 +50,14 @@ test("side=top centres the tip above its anchor", async () => {
       toJSON: () => ({}),
     });
   render(
-    <Tooltip label="Not booked yet" side="top">
+    <Tooltip label="Bank still processing" side="top">
       <button type="button">pending</button>
     </Tooltip>,
   );
   await userEvent.setup().hover(screen.getByRole("button"));
-  const tip = await screen.findByText("Not booked yet", { selector: "span" });
+  const tip = await screen.findByText("Bank still processing", {
+    selector: "span",
+  });
   expect(tip).toHaveStyle({ left: "130px", top: "192px" });
   expect(tip).toHaveClass("-translate-x-1/2", "-translate-y-full");
   rect.mockRestore();

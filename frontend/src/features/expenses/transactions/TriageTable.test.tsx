@@ -158,7 +158,7 @@ test("presets show counts and the rows render with their outcome", async () => {
   expect(
     within(grid).getByRole("combobox", { name: /Category for EDP/ }),
   ).toHaveTextContent("Food");
-  expect(within(grid).getByText("Not booked yet")).toBeInTheDocument();
+  expect(within(grid).getByText("Bank still processing")).toBeInTheDocument();
   // The footer sits outside the grid so its buttons are not grid tab stops.
   expect(within(grid).queryByText("1–4 of 4")).not.toBeInTheDocument();
   expect(screen.getByText("1–4 of 4")).toBeInTheDocument();
@@ -1283,9 +1283,9 @@ describe("the keyboard, found", () => {
 
 test("a pending row explains itself on hover and to assistive tech", async () => {
   const { user } = renderExpenses("/expenses?month=2026-09&view=all");
-  const note = await screen.findByText("Not booked yet");
+  const note = await screen.findByText("Bank still processing");
   const why =
-    "The bank hasn’t booked this yet. You can categorise it once it’s booked — the amount may change or it may disappear.";
+    "The bank is still processing this. You can categorise it once it’s done — the amount may change, or it may disappear.";
   const focusable = note.closest("[tabindex]") as HTMLElement;
   expect(focusable).toHaveAccessibleDescription(why);
   expect(within(focusable).getByText("Pending")).toBeInTheDocument();
