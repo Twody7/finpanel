@@ -9,7 +9,7 @@ const manual = {
   kind: "manual",
   connection_id: null,
   aspsp_name: null,
-  display_name: "Broker cash",
+  display_name: "Cash at a broker",
   provider_name: null,
   product: null,
   iban_tail: null,

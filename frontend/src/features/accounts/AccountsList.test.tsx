@@ -384,7 +384,7 @@ test("manual accounts sit in their own group and never show a sync status", asyn
     await screen.findByDisplayValue("IBKR cash")
   ).closest<HTMLElement>('[role="row"]')!;
   // The raw enum value ("broker_cash") must never reach the screen untranslated.
-  expect(within(row).getByText("Broker cash")).toBeInTheDocument();
+  expect(within(row).getByText("Cash at a broker")).toBeInTheDocument();
   expect(within(row).getByText(/manual/i)).toBeInTheDocument();
   // An em dash in a status cell reads as broken, not as "not applicable".
   expect(within(row).queryByText("—")).not.toBeInTheDocument();

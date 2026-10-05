@@ -59,7 +59,7 @@ test("shows one total per currency and never a combined figure", async () => {
       id: "a3",
       kind: "manual",
       connection_id: null,
-      display_name: "Broker cash",
+      display_name: "Cash at a broker",
       currency: "USD",
       manual_kind: "broker_cash",
       balance: {
@@ -90,7 +90,7 @@ test("one account per currency still totals each currency, not just the one with
       id: "a2",
       kind: "manual",
       connection_id: null,
-      display_name: "Broker cash",
+      display_name: "Cash at a broker",
       currency: "USD",
       manual_kind: "broker_cash",
       balance: {
@@ -253,7 +253,7 @@ test("with two currencies every account row names its own", async () => {
       id: "a2",
       kind: "manual",
       connection_id: null,
-      display_name: "Broker cash",
+      display_name: "Cash at a broker",
       currency: "USD",
       manual_kind: "broker_cash",
       balance: { ...base.balance, amount: "10.0000", currency: "USD" },

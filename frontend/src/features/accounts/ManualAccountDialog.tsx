@@ -110,6 +110,8 @@ export function ManualAccountDialog({ open, onClose }: Props) {
         <Select
           className="w-full"
           label={t("accounts.manual.kindLabel")}
+          // A native select cannot describe its options: the chosen one is explained below.
+          hint={t(`accounts.manual.kindHint.${kind}`)}
           value={kind}
           onChange={(e) =>
             setKind(e.target.value as ManualAccountIn["manual_kind"])

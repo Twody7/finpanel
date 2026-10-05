@@ -100,7 +100,7 @@ test("creates a manual account: name, kind, currency, opening balance", async ({
 
   await createManualAccount(page, {
     name: EUR_ACCOUNT_NAME,
-    kindLabel: "Broker cash",
+    kindLabel: "Cash at a broker",
     currency: "EUR",
     amount: OPENING_BALANCE,
   });
@@ -108,7 +108,7 @@ test("creates a manual account: name, kind, currency, opening balance", async ({
   const row = page.getByRole("row", { name: new RegExp(EUR_ACCOUNT_NAME) });
   await expect(row).toBeVisible();
   // The humanized label, never the raw "broker_cash" slug.
-  await expect(row).toContainText("Broker cash");
+  await expect(row).toContainText("Cash at a broker");
   await expect(row).not.toContainText("broker_cash");
   await expect(row).toContainText(OPENING_BALANCE);
 });

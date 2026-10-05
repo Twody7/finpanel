@@ -329,14 +329,20 @@
     "manual": {
       "title": "Manual accounts",
       "kind": {
-        "broker_cash": "Broker cash",
-        "exchange_cash": "Exchange cash",
-        "cash": "Cash",
-        "other": "Other"
+        "broker_cash": "Cash at a broker",
+        "exchange_cash": "Cash on a crypto exchange",
+        "cash": "Physical cash",
+        "other": "Something else"
+      },
+      "kindHint": {
+        "broker_cash": "Money at an investment broker that isn't invested yet.",
+        "exchange_cash": "Euros or dollars held on a crypto exchange, not the coins themselves.",
+        "cash": "Notes and coins: a wallet, a jar, a safe.",
+        "other": "Any balance you track by hand, like a meal card."
       },
       "addTitle": "Add a manual account",
       "name": "Name",
-      "kindLabel": "Kind",
+      "kindLabel": "Type",
       "currency": "Currency",
       "openingBalance": "Opening balance",
       "add": "Add account",
