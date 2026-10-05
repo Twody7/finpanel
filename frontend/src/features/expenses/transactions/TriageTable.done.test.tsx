@@ -114,6 +114,7 @@ describe("phone", () => {
     expect(done).toHaveClass("bg-success/10");
     expect(within(done).getByText("Categorised")).toHaveClass("sr-only");
     expect(within(done).getByText("EDP")).toHaveClass("text-text");
+    expect(done.querySelector("svg")).toHaveClass("text-success");
     const todo = screen.getByText("Corner Grocer").closest("li")!;
     expect(todo).not.toHaveClass("bg-success/10");
     expect(within(todo).queryByText("Categorised")).not.toBeInTheDocument();

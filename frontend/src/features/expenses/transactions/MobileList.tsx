@@ -105,7 +105,7 @@ export function MobileList({
                     <>
                       <Check
                         aria-hidden="true"
-                        className="mr-1.5 h-4 w-4 shrink-0 self-center text-success-text"
+                        className="mr-1.5 h-4 w-4 shrink-0 self-center text-success"
                         strokeWidth={3}
                       />
                       <span className="sr-only">
