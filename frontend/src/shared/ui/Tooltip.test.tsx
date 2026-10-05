@@ -1,5 +1,5 @@
 import { createRef } from "react";
-import { render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Tooltip } from "./Tooltip";
 
@@ -98,4 +98,23 @@ test("the wrapped element keeps its own ref and focus handlers", async () => {
   expect(ref.current).toBe(screen.getByRole("button", { name: "pin" }));
   await userEvent.setup().tab();
   expect(onFocus).toHaveBeenCalledTimes(1);
+});
+
+test("follow puts the tip over the pointer and keeps it there, with no sliding entrance", async () => {
+  vi.useFakeTimers();
+  render(
+    <Tooltip label="This month 10 €" side="top" hoverOnly follow>
+      <div data-testid="bar" style={{ width: 400 }} />
+    </Tooltip>,
+  );
+  const bar = screen.getByTestId("bar");
+  fireEvent.mouseEnter(bar, { clientX: 120 });
+  act(() => vi.advanceTimersByTime(500));
+  const tip = screen.getByText("This month 10 €", { selector: "span" });
+  expect(tip.style.left).toBe("120px");
+  // An opacity-only fade: a transform animation would fight the tip's own placement.
+  expect(tip.className).toContain("animate-fade-in");
+  fireEvent.mouseMove(bar, { clientX: 260 });
+  expect(tip.style.left).toBe("260px");
+  vi.useRealTimers();
 });

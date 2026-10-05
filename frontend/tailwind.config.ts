@@ -127,6 +127,12 @@ export default {
           from: { opacity: "0", transform: "translateY(8px)" },
           to: { opacity: "1", transform: "none" },
         },
+        // Opacity only: an element placed by its own transform (a tooltip) must not have it
+        // overridden while it animates, or it jumps once the animation ends.
+        "fade-in": {
+          from: { opacity: "0" },
+          to: { opacity: "1" },
+        },
         "drawer-in": {
           from: { transform: "translateX(-100%)" },
           to: { transform: "none" },
@@ -139,6 +145,7 @@ export default {
       animation: {
         "dialog-in": "dialog-in 180ms cubic-bezier(0.2, 0.8, 0.2, 1)",
         "toast-in": "toast-in 180ms cubic-bezier(0.2, 0.8, 0.2, 1)",
+        "fade-in": "fade-in 120ms ease-out",
         "drawer-in": "drawer-in 180ms cubic-bezier(0.2, 0.8, 0.2, 1)",
         "drawer-in-right": "drawer-in-right 260ms cubic-bezier(0.2, 0, 0, 1)",
       },

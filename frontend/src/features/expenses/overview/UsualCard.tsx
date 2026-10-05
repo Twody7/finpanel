@@ -107,6 +107,7 @@ export function UsualCard({ month, summary, categories, colour }: Props) {
                   <Tooltip
                     side="top"
                     hoverOnly
+                    follow
                     label={
                       hidden
                         ? t("expenses.overview.usualTipHidden")

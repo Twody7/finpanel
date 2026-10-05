@@ -16,6 +16,7 @@ const GAP = 8;
 
 type ChildProps = {
   onMouseEnter?: (e: MouseEvent<HTMLElement>) => void;
+  onMouseMove?: (e: MouseEvent<HTMLElement>) => void;
   onMouseLeave?: (e: MouseEvent<HTMLElement>) => void;
   onFocus?: (e: FocusEvent<HTMLElement>) => void;
   onBlur?: (e: FocusEvent<HTMLElement>) => void;
@@ -38,19 +39,22 @@ function setRef<T>(ref: Ref<T> | undefined, value: T) {
  *
  * `side` puts it to the right of the element (the rail's controls) or centred above it (an
  * element inside a row). `hoverOnly` is for a non-focusable element, such as a badge inside a
- * button, whose words reach the keyboard some other way. The wrapped element keeps its own
- * ref and handlers.
+ * button, whose words reach the keyboard some other way. `follow` (with side "top") puts it
+ * over the pointer rather than the element's middle, for a wide target such as a chart bar.
+ * The wrapped element keeps its own ref and handlers.
  */
 export function Tooltip({
   label,
   children,
   side = "right",
   hoverOnly = false,
+  follow = false,
 }: {
   label: string;
   children: ReactElement;
   side?: "right" | "top";
   hoverOnly?: boolean;
+  follow?: boolean;
 }) {
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
   const anchor = useRef<HTMLElement | null>(null);
@@ -60,12 +64,17 @@ export function Tooltip({
   // React 18 keeps an element's ref beside its props.
   const ownRef = (children as { ref?: Ref<HTMLElement> }).ref;
 
+  const pointer = useRef<number | null>(null);
   const show = () => {
     const r = anchor.current?.getBoundingClientRect();
     if (!r) return;
+    const x =
+      follow && pointer.current !== null
+        ? pointer.current
+        : r.left + r.width / 2;
     setAt(
       side === "top"
-        ? { x: r.left + r.width / 2, y: r.top - GAP }
+        ? { x, y: r.top - GAP }
         : { x: r.right + GAP, y: r.top + r.height / 2 },
     );
   };
@@ -98,9 +107,18 @@ export function Tooltip({
       setRef(ownRef, el);
     },
     onMouseEnter: (e: MouseEvent<HTMLElement>) => {
+      pointer.current = e.clientX;
       clearTimeout(timer.current);
       timer.current = setTimeout(show, SHOW_DELAY_MS);
       own.onMouseEnter?.(e);
+    },
+    onMouseMove: (e: MouseEvent<HTMLElement>) => {
+      if (follow) {
+        pointer.current = e.clientX;
+        // Already showing: keep it over the pointer as it moves along.
+        setAt((at) => (at ? { ...at, x: e.clientX } : at));
+      }
+      own.onMouseMove?.(e);
     },
     onMouseLeave: (e: MouseEvent<HTMLElement>) => {
       hide();
@@ -140,7 +158,7 @@ export function Tooltip({
             aria-hidden="true"
             style={{ left: at.x, top: at.y }}
             // Sized to its words up to 20rem, then wrapping: a sentence never runs off screen.
-            className={`pointer-events-none fixed z-[60] w-max max-w-xs animate-toast-in rounded-md bg-brand-navy px-2 py-1 text-xs font-medium text-on-primary shadow-md dark:bg-surface-subtle dark:text-text ${
+            className={`pointer-events-none fixed z-[60] w-max max-w-xs animate-fade-in rounded-md bg-brand-navy px-2 py-1 text-xs font-medium text-on-primary shadow-md dark:bg-surface-subtle dark:text-text ${
               side === "top"
                 ? "-translate-x-1/2 -translate-y-full"
                 : "-translate-y-1/2"
