@@ -171,6 +171,29 @@ export function RememberDialog({ open, onClose, month, mode }: Props) {
   const adoptable = shifted && !preview.isError ? preview.data : undefined;
   const adoptTotal = adoptable?.adoptable_total ?? 0;
   const busy = create.isPending || update.isPending;
+  // The adoptable entries as they were when step 2 opened: a later preview refetch must not
+  // change what the person is deciding on.
+  const [offer, setOffer] = useState<{
+    rows: NonNullable<typeof adoptable>["adoptable"];
+    ids: string[];
+    total: number;
+  }>();
+  const closed = useRef(false);
+  const close = () => {
+    setWaiting(false);
+    if (closed.current) return;
+    closed.current = true;
+    onClose();
+  };
+  const goAdopt = () => {
+    if (!adoptable) return;
+    setOffer({
+      rows: adoptable.adoptable,
+      ids: adoptable.adoptable_ids,
+      total: adoptable.adoptable_total,
+    });
+    setStep("adopt");
+  };
 
   useEffect(() => {
     if (step === "adopt") takeRef.current?.focus();
@@ -182,15 +205,16 @@ export function RememberDialog({ open, onClose, month, mode }: Props) {
 
   // Nothing is offered without a shift, or when the preview could not be had.
   useEffect(() => {
-    if (!waiting || !(previewCurrent || preview.isError)) return;
+    if (!open || !waiting || !(previewCurrent || preview.isError)) return;
     setWaiting(false);
-    if (adoptTotal > 0) setStep("adopt");
+    if (adoptTotal > 0) goAdopt();
     else void save();
     // save() reads the state this effect has just seen.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [waiting, previewCurrent, preview.isError]);
+  }, [open, waiting, previewCurrent, preview.isError]);
 
   async function settle(which: "take" | "keep", ids: string[]) {
+    if (busy) return;
     setChoice(which);
     await save(ids);
     setChoice(undefined);
@@ -201,7 +225,7 @@ export function RememberDialog({ open, onClose, month, mode }: Props) {
     setError(undefined);
     if (!shifted) return void save();
     if (previewCurrent || preview.isError) {
-      if (adoptTotal > 0) setStep("adopt");
+      if (adoptTotal > 0) goAdopt();
       else void save();
     } else setWaiting(true);
   }
@@ -233,6 +257,8 @@ export function RememberDialog({ open, onClose, month, mode }: Props) {
     <A,>(set: (v: A) => void) =>
     (v: A) => {
       setError(undefined);
+      // A save waiting on the preview was for the values before this edit.
+      setWaiting(false);
       set(v);
     };
 
@@ -273,7 +299,7 @@ export function RememberDialog({ open, onClose, month, mode }: Props) {
             }),
         },
       });
-      onClose();
+      close();
     } catch (e) {
       setError(errorMessage(e, t));
     }
@@ -296,12 +322,15 @@ export function RememberDialog({ open, onClose, month, mode }: Props) {
   return (
     <Dialog
       open={open}
-      onClose={onClose}
+      onClose={close}
+      closeDisabled={busy}
       initialFocus={patternRef}
       size="md"
       title={
         step === "adopt"
-          ? t("expenses.remember.adoptTitle", { count: adoptTotal })
+          ? t("expenses.remember.adoptTitle", {
+              count: offer?.total ?? adoptTotal,
+            })
           : t(
               mode.kind === "edit"
                 ? "expenses.remember.editTitle"
@@ -309,11 +338,11 @@ export function RememberDialog({ open, onClose, month, mode }: Props) {
             )
       }
     >
-      {step === "adopt" && adoptable ? (
+      {step === "adopt" && offer ? (
         <div className="flex flex-col gap-4">
           <p id={bodyId} className="max-w-prose text-sm text-text">
             {t("expenses.remember.adoptBody", {
-              count: adoptTotal,
+              count: offer.total,
               shift:
                 shiftKind === "earlier"
                   ? t("expenses.remember.adoptShiftEarlier", { count: n })
@@ -325,7 +354,7 @@ export function RememberDialog({ open, onClose, month, mode }: Props) {
               aria-label={t("expenses.remember.adoptListLabel")}
               className="max-h-60 divide-y divide-border overflow-y-auto"
             >
-              {adoptable.adoptable.map((r) => (
+              {offer.rows.map((r) => (
                 <li
                   key={r.id}
                   className="grid grid-cols-[3.5rem_1fr_auto] items-baseline gap-x-3 py-1 tabular-nums"
@@ -346,10 +375,10 @@ export function RememberDialog({ open, onClose, month, mode }: Props) {
                 </li>
               ))}
             </ul>
-            {adoptTotal > adoptable.adoptable.length && (
+            {offer.total > offer.rows.length && (
               <p className="mt-2 border-t border-border pt-2 text-xs text-text">
                 {t("expenses.remember.adoptMore", {
-                  count: adoptTotal - adoptable.adoptable.length,
+                  count: offer.total - offer.rows.length,
                 })}
               </p>
             )}
@@ -366,6 +395,7 @@ export function RememberDialog({ open, onClose, month, mode }: Props) {
               disabled={busy}
               onClick={() => {
                 cameBack.current = true;
+                setWaiting(false);
                 setError(undefined);
                 setStep("form");
               }}
@@ -380,7 +410,7 @@ export function RememberDialog({ open, onClose, month, mode }: Props) {
                 disabled={busy && choice !== "keep"}
                 onClick={() => void settle("keep", [])}
               >
-                {t("expenses.remember.adoptKeep", { count: adoptTotal })}
+                {t("expenses.remember.adoptKeep", { count: offer.total })}
               </Button>
               <Button
                 ref={takeRef}
@@ -388,9 +418,9 @@ export function RememberDialog({ open, onClose, month, mode }: Props) {
                 aria-describedby={bodyId}
                 loading={busy && choice === "take"}
                 disabled={busy && choice !== "take"}
-                onClick={() => void settle("take", adoptable.adoptable_ids)}
+                onClick={() => void settle("take", offer.ids)}
               >
-                {t("expenses.remember.adoptTake", { count: adoptTotal })}
+                {t("expenses.remember.adoptTake", { count: offer.total })}
               </Button>
             </div>
           </div>
@@ -592,7 +622,7 @@ export function RememberDialog({ open, onClose, month, mode }: Props) {
             </Alert>
           )}
           <div className="flex justify-end gap-2">
-            <Button variant="secondary" onClick={onClose}>
+            <Button variant="secondary" onClick={close}>
               {t("common.cancel")}
             </Button>
             <Button

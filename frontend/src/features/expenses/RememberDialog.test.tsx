@@ -1009,7 +1009,7 @@ describe("letting the rule take entries categorised by hand", () => {
     );
     const user = await openShifted("earlier");
     await user.click(screen.getByRole("button", { name: "Save rule" }));
-    await waitFor(() => expect(cap.saved).toHaveLength(1), { timeout: 4000 });
+    await waitFor(() => expect(cap.saved).toHaveLength(1));
   });
 });
 
@@ -1034,4 +1034,122 @@ describe("rule dialog layout", () => {
       screen.getByRole("option", { name: "The next month, from a day on" }),
     ).toBeInTheDocument();
   });
+});
+
+describe("a save waiting for the preview", () => {
+  // The first preview answers at once; later ones wait for `release`.
+  function gatedServer() {
+    let release: () => void = () => {};
+    const gate = new Promise<void>((r) => (release = r));
+    const cap: { saved: unknown[] } = { saved: [] };
+    let calls = 0;
+    server.use(
+      http.post("/api/v1/rules/preview", async () => {
+        calls += 1;
+        if (calls > 1) await gate;
+        return HttpResponse.json(calls > 1 ? adoptPreview(2) : adoptPreview(0));
+      }),
+      http.post("/api/v1/rules", async ({ request }) => {
+        cap.saved.push(await request.json());
+        return HttpResponse.json(
+          { rule: savedRule, applied: 0, adopted: 0, applied_ids: [] },
+          { status: 201 },
+        );
+      }),
+    );
+    return { cap, release };
+  }
+
+  test("closing the dialog drops it: nothing is saved or offered once the preview settles", async () => {
+    const { cap, release } = gatedServer();
+    const onClose = vi.fn();
+    const user = await openShifted("own", onClose);
+    await screen.findByText(/Matches 23 entries/);
+    await user.selectOptions(screen.getByLabelText("Counts in"), "earlier");
+    await user.click(screen.getByRole("button", { name: "Save rule" }));
+    fireEvent(screen.getByRole("dialog"), new Event("cancel"));
+    expect(onClose).toHaveBeenCalled();
+    release();
+    await new Promise((r) => setTimeout(r, 100));
+    expect(cap.saved).toHaveLength(0);
+    expect(
+      screen.queryByRole("button", { name: "Let the rule take them" }),
+    ).not.toBeInTheDocument();
+  });
+
+  test("an edit drops it: the person presses Save again for the new values", async () => {
+    const { cap, release } = gatedServer();
+    const user = await openShifted("own");
+    await screen.findByText(/Matches 23 entries/);
+    await user.selectOptions(screen.getByLabelText("Counts in"), "earlier");
+    await user.click(screen.getByRole("button", { name: "Save rule" }));
+    await user.type(
+      screen.getByLabelText("Matches when the description contains"),
+      "x",
+    );
+    release();
+    await new Promise((r) => setTimeout(r, 500));
+    expect(cap.saved).toHaveLength(0);
+    expect(
+      screen.queryByRole("button", { name: "Let the rule take them" }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save rule" })).toBeEnabled();
+  });
+});
+
+test("while a save is in flight the dialog cannot be closed, and it closes once after", async () => {
+  let release: () => void = () => {};
+  const gate = new Promise<void>((r) => (release = r));
+  server.use(
+    http.post("/api/v1/rules/preview", () => HttpResponse.json(preview)),
+    http.post("/api/v1/rules", async () => {
+      await gate;
+      return HttpResponse.json(
+        { rule: savedRule, applied: 0, adopted: 0, applied_ids: [] },
+        { status: 201 },
+      );
+    }),
+  );
+  const onClose = vi.fn();
+  const user = await openShifted("own", onClose);
+  await screen.findByText(/Matches 23 entries/);
+  await user.click(screen.getByRole("button", { name: "Save rule" }));
+  const dialog = screen.getByRole("dialog");
+  await waitFor(() =>
+    expect(
+      within(dialog).getByRole("button", { name: "Close" }),
+    ).toBeDisabled(),
+  );
+  fireEvent(dialog, new Event("cancel", { cancelable: true }));
+  await user.click(dialog);
+  expect(onClose).not.toHaveBeenCalled();
+  release();
+  await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  fireEvent(dialog, new Event("close"));
+  expect(onClose).toHaveBeenCalledTimes(1);
+});
+
+test("step 2 keeps its entries when the preview later fails", async () => {
+  let fail = false;
+  server.use(
+    http.post("/api/v1/rules/preview", () =>
+      fail
+        ? HttpResponse.json({ title: "boom", status: 500 }, { status: 500 })
+        : HttpResponse.json(adoptPreview(2)),
+    ),
+  );
+  const user = await openShifted("earlier");
+  await screen.findByText(/also match/);
+  await user.click(screen.getByRole("button", { name: "Save rule" }));
+  await screen.findByRole("button", { name: "Let the rule take them" });
+  fail = true;
+  fireEvent.focus(window);
+  document.dispatchEvent(new Event("visibilitychange"));
+  await new Promise((r) => setTimeout(r, 200));
+  expect(
+    screen.getByRole("heading", { name: "Let the rule take these entries?" }),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByRole("button", { name: "Let the rule take them" }),
+  ).toBeInTheDocument();
 });

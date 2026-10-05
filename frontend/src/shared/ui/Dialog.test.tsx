@@ -1,5 +1,5 @@
 import { createRef } from "react";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Dialog } from "./Dialog";
 import { TestProviders } from "@/test/providers";
@@ -52,4 +52,22 @@ test("initialFocus puts focus on the given element after opening", () => {
     </TestProviders>,
   );
   expect(screen.getByRole("button", { name: "target" })).toHaveFocus();
+});
+
+test("closeDisabled disables the close button and ignores Escape and the backdrop", async () => {
+  const onClose = vi.fn();
+  render(
+    <TestProviders>
+      <Dialog open onClose={onClose} title="Saving" closeDisabled>
+        <button type="button">inside</button>
+      </Dialog>
+    </TestProviders>,
+  );
+  const user = userEvent.setup();
+  expect(screen.getByRole("button", { name: "Close" })).toBeDisabled();
+  await user.click(screen.getByRole("dialog"));
+  const cancel = new Event("cancel", { cancelable: true });
+  fireEvent(screen.getByRole("dialog"), cancel);
+  expect(cancel.defaultPrevented).toBe(true);
+  expect(onClose).not.toHaveBeenCalled();
 });
