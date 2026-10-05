@@ -5,6 +5,7 @@ import type { Category } from "@/features/categories/useCategories";
 import { monthLabel } from "@/features/expenses/month";
 import type { YearSeries } from "@/features/expenses/overview/chartData";
 import { monthName } from "@/features/expenses/overview/labels";
+import { axisMoney } from "@/features/expenses/overview/chartData";
 import { LEGEND, YearColumns } from "@/features/expenses/overview/YearColumns";
 import { useLocale } from "@/features/household/useLocale";
 import { displayLocale, formatMoney } from "@/shared/format";
@@ -79,16 +80,12 @@ export function TrendChart({
   const vocab = displayLocale(i18n.language, locale);
   const headingId = useId();
   const [view, setView] = useView();
-  const chart = trendChart(months, current);
+  // One scale for both views: the category stacks' (it covers refunds clamped out of the
+  // stacks and the running month's uncategorised spending too).
+  const chart = trendChart(months, current, series.max);
   const money = (v: string, signDisplay?: "exceptZero") =>
     formatMoney(v, currency, locale, { signDisplay });
-  const axis = (v: string) =>
-    new Intl.NumberFormat(locale, {
-      style: "currency",
-      currency,
-      currencyDisplay: "narrowSymbol",
-      maximumFractionDigits: 0,
-    }).format(v as never);
+  const axis = axisMoney(locale, currency);
   const title = (c: TrendColumn) =>
     c.running
       ? t("home.trend.monthSoFar", { month: monthLabel(c.month, vocab) })

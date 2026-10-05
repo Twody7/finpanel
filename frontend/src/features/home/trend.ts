@@ -46,12 +46,17 @@ const share = (v: string, top: string) =>
  * through a month with no data; the segment into the running month is dashed, because that
  * month's income is still arriving.
  */
-export function trendChart(months: TrendMonth[], current: string) {
+export function trendChart(
+  months: TrendMonth[],
+  current: string,
+  /** The scale the By category view uses, so both views share one axis. */
+  scale?: string,
+) {
   const present = months.filter((m) => m.source !== "empty");
   const peak = present
     .flatMap((m) => [m.spent, m.income])
     .reduce(larger, "0.0000");
-  const top = niceMax(peak);
+  const top = scale && toUnits(scale) > 0n ? scale : niceMax(peak);
   const half = fromUnits(toUnits(top) / 2n);
   const n = months.length;
   const columns = months.map((m, i) => {

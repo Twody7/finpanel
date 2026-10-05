@@ -559,7 +559,8 @@ describe("spending over the last 12 months", () => {
     const chart = within(card).getByRole("img", {
       name: "Monthly spending by category",
     });
-    expect(within(chart).getByText("€3,000.00")).toHaveAttribute("filter");
+    // The axis is the Total view's: whole units beside the plot, blurred while hidden.
+    expect(within(card).getByText("€3,000")).toHaveClass("blur-[0.4em]");
     const tips = [...chart.querySelectorAll("rect > title")].map(
       (t) => t.textContent,
     );

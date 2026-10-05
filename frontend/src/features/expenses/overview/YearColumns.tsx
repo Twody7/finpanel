@@ -6,8 +6,15 @@ import { ratio, sign } from "@/shared/decimal";
 import { displayLocale, formatMoney } from "@/shared/format";
 import { useHideAmounts } from "@/shared/privacy";
 import { currentMonth, monthLabel } from "../month";
-import { OTHER, stackRects, UNCATEGORISED, type YearSeries } from "./chartData";
+import {
+  OTHER,
+  stackRects,
+  UNCATEGORISED,
+  type YearSeries,
+  axisMoney,
+} from "./chartData";
 import { monthName } from "./labels";
+import { Sensitive } from "@/shared/ui/Sensitive";
 import { useMediaQuery } from "@/shared/useMediaQuery";
 
 const FALLBACK_W = 720; // used until the container has been measured (and in jsdom)
@@ -58,9 +65,9 @@ type Props = {
  * must not read as one of them. Hovering a month gives its figures; a table elsewhere on the
  * page is the same data in full, and the accessible alternative to the drawing.
  *
- * Under "Hide amounts" the columns keep their shapes but the axis labels blur (an SVG filter:
- * HTML's blur wrapper cannot live inside an <svg>), and the native hover text, which cannot be
- * blurred, says "hidden" in place of each figure.
+ * Under "Hide amounts" the columns keep their shapes, the axis labels (HTML, beside the plot)
+ * blur, and the native hover text, which cannot be blurred, says "hidden" in place of each
+ * figure.
  */
 /**
  * The legend row of both Dashboard trend views: on top, with room for its wrapped lines held
@@ -84,7 +91,6 @@ export function YearColumns({ series, categories, currency, title }: Props) {
   const titleId = useId();
   const hatchId = useId();
   const uncatId = useId();
-  const blurId = useId();
   const [hidden] = useHideAmounts();
   const [ref, W] = useWidth();
   const { keys, months, max, half, colour, hasUncategorised } = series;
@@ -95,6 +101,7 @@ export function YearColumns({ series, categories, currency, title }: Props) {
   const now = currentMonth();
   const hasImported = months.some((m) => m.source === "imported");
   const money = (a: string) => formatMoney(a, currency, locale);
+  const axis = axisMoney(locale, currency);
   const tipMoney = (a: string) =>
     hidden ? t("common.amountHidden") : money(a);
   const yOf = (a: string) => BASE - ratio(a, max) * PLOT;
@@ -171,77 +178,91 @@ export function YearColumns({ series, categories, currency, title }: Props) {
           </li>
         )}
       </ul>
-      <div ref={ref}>
-        <svg
-          viewBox={`0 0 ${W} ${H}`}
-          width={W}
-          height={H}
-          role="img"
-          aria-labelledby={titleId}
-          className="block max-w-full"
+      {/* The y axis as in the Total view: three labels beside the plot, on its gridlines. */}
+      <div className="flex gap-3">
+        <div
+          aria-hidden="true"
+          className="relative mt-6 w-14 shrink-0 text-right text-xs tabular-nums text-text-muted"
+          style={{ height: PLOT }}
         >
-          <title id={titleId}>{title}</title>
-          <defs>
-            {/* The same strength as Sensitive's blur (0.4em of 12px), with room around the
-                text so the blur fades out rather than ending at the label's box. */}
-            <filter id={blurId} x="-25%" y="-100%" width="150%" height="300%">
-              <feGaussianBlur stdDeviation="4.8" />
-            </filter>
-            <pattern
-              id={hatchId}
-              width="6"
-              height="6"
-              patternUnits="userSpaceOnUse"
-              patternTransform="rotate(45)"
-            >
-              <line
-                x1="0"
-                y1="0"
-                x2="0"
-                y2="6"
-                stroke="rgb(var(--surface))"
-                strokeWidth="2"
-                opacity="0.7"
-              />
-            </pattern>
-            <pattern
-              id={uncatId}
-              width="6"
-              height="6"
-              patternUnits="userSpaceOnUse"
-              patternTransform="rotate(45)"
-            >
-              <line
-                x1="0"
-                y1="0"
-                x2="0"
-                y2="6"
-                stroke="rgb(var(--chart-other))"
-                strokeWidth="2"
-              />
-            </pattern>
-          </defs>
-          {/* Each month's whole slot answers the pointer, not just its painted marks, and tints
+          <span className="absolute right-0 top-0 -translate-y-1/2">
+            <Sensitive>{axis(max)}</Sensitive>
+          </span>
+          <span className="absolute right-0 top-1/2 -translate-y-1/2">
+            <Sensitive>{axis(half)}</Sensitive>
+          </span>
+          <span className="absolute bottom-0 right-0 translate-y-1/2">
+            {axis("0")}
+          </span>
+        </div>
+        <div ref={ref} className="min-w-0 flex-1">
+          <svg
+            viewBox={`0 0 ${W} ${H}`}
+            width={W}
+            height={H}
+            role="img"
+            aria-labelledby={titleId}
+            className="block max-w-full"
+          >
+            <title id={titleId}>{title}</title>
+            <defs>
+              <pattern
+                id={hatchId}
+                width="6"
+                height="6"
+                patternUnits="userSpaceOnUse"
+                patternTransform="rotate(45)"
+              >
+                <line
+                  x1="0"
+                  y1="0"
+                  x2="0"
+                  y2="6"
+                  stroke="rgb(var(--surface))"
+                  strokeWidth="2"
+                  opacity="0.7"
+                />
+              </pattern>
+              <pattern
+                id={uncatId}
+                width="6"
+                height="6"
+                patternUnits="userSpaceOnUse"
+                patternTransform="rotate(45)"
+              >
+                <line
+                  x1="0"
+                  y1="0"
+                  x2="0"
+                  y2="6"
+                  stroke="rgb(var(--chart-other))"
+                  strokeWidth="2"
+                />
+              </pattern>
+            </defs>
+            {/* Each month's whole slot answers the pointer, not just its painted marks, and tints
               on hover so it is clear which month the tooltip describes. Everything drawn on
               top lets the pointer through to it. */}
-          {months.map((m, i) => (
-            <rect
-              key={m.month}
-              x={i * SLOT + 1}
-              y={TOP - 8}
-              width={Math.max(SLOT - 2, 0)}
-              height={BASE - TOP + 8}
-              rx="4"
-              fill="transparent"
-              className="transition-colors hover:fill-surface-subtle"
-            >
-              <title>{tip(m)}</title>
-            </rect>
-          ))}
-          {/* Recessive dashed gridlines at the scale maximum and half of it, labelled above. */}
-          {grid.map((g) => (
-            <g key={g.y} pointerEvents="none">
+            {months.map((m, i) => (
+              <rect
+                key={m.month}
+                x={i * SLOT + 1}
+                y={TOP - 8}
+                width={Math.max(SLOT - 2, 0)}
+                height={BASE - TOP + 8}
+                rx="4"
+                fill="transparent"
+                className="transition-colors hover:fill-surface-subtle"
+              >
+                <title>{tip(m)}</title>
+              </rect>
+            ))}
+            {/* Recessive dashed gridlines at the scale maximum and half of it; their labels
+              sit in the axis column beside the plot, as in the Total view. */}
+            {grid.map((g) => (
               <line
+                key={g.y}
+                pointerEvents="none"
                 x1="0"
                 x2={W}
                 y1={g.y}
@@ -250,137 +271,127 @@ export function YearColumns({ series, categories, currency, title }: Props) {
                 strokeWidth="1"
                 strokeDasharray="4 4"
               />
-              <text
-                x="0"
-                y={g.y - 6}
-                fontSize="12"
-                fill="rgb(var(--text-muted))"
-                filter={hidden ? `url(#${blurId})` : undefined}
-                className={`tabular-nums ${hidden ? "select-none" : ""}`}
-              >
-                {money(g.amount)}
-              </text>
-            </g>
-          ))}
-          {months.map((m, i) => {
-            const x = i * SLOT + (SLOT - COLUMN) / 2;
-            const heights = [
-              ...m.segments.map((s) =>
-                sign(s.amount) > 0 ? ratio(s.amount, max) * PLOT : 0,
-              ),
-              sign(m.uncategorised) > 0
-                ? ratio(m.uncategorised, max) * PLOT
-                : 0,
-            ];
-            const rects = stackRects(heights, BASE, GAP);
-            const isNow = m.month === now;
-            return (
-              <g key={m.month} pointerEvents="none">
-                {rects.map((r) => {
-                  const d = r.top
-                    ? topRounded(x, r.y, COLUMN, r.h)
-                    : `M${x},${r.y}h${COLUMN}v${r.h}h${-COLUMN}Z`;
-                  const seg = m.segments[r.index];
-                  const key = seg?.key ?? UNCATEGORISED;
-                  return (
-                    <g key={key}>
-                      <path
-                        d={d}
-                        fill={seg ? colour(seg.key).css : `url(#${uncatId})`}
-                      />
-                      {!seg && (
+            ))}
+            {months.map((m, i) => {
+              const x = i * SLOT + (SLOT - COLUMN) / 2;
+              const heights = [
+                ...m.segments.map((s) =>
+                  sign(s.amount) > 0 ? ratio(s.amount, max) * PLOT : 0,
+                ),
+                sign(m.uncategorised) > 0
+                  ? ratio(m.uncategorised, max) * PLOT
+                  : 0,
+              ];
+              const rects = stackRects(heights, BASE, GAP);
+              const isNow = m.month === now;
+              return (
+                <g key={m.month} pointerEvents="none">
+                  {rects.map((r) => {
+                    const d = r.top
+                      ? topRounded(x, r.y, COLUMN, r.h)
+                      : `M${x},${r.y}h${COLUMN}v${r.h}h${-COLUMN}Z`;
+                    const seg = m.segments[r.index];
+                    const key = seg?.key ?? UNCATEGORISED;
+                    return (
+                      <g key={key}>
                         <path
                           d={d}
-                          fill="none"
-                          stroke="rgb(var(--chart-other))"
-                          strokeWidth="1"
+                          fill={seg ? colour(seg.key).css : `url(#${uncatId})`}
                         />
-                      )}
-                      {seg && m.source === "imported" && (
-                        <path d={d} fill={`url(#${hatchId})`} />
-                      )}
-                    </g>
-                  );
-                })}
-                <text
-                  x={centre(i)}
-                  y={BASE + 18}
-                  textAnchor="middle"
-                  fontSize="12"
-                  fontWeight={isNow ? 500 : undefined}
-                  fill={isNow ? "rgb(var(--text))" : "rgb(var(--text-muted))"}
-                >
-                  {monthName(m.month, vocab, "short")}
-                </text>
-                {isNow && (
+                        {!seg && (
+                          <path
+                            d={d}
+                            fill="none"
+                            stroke="rgb(var(--chart-other))"
+                            strokeWidth="1"
+                          />
+                        )}
+                        {seg && m.source === "imported" && (
+                          <path d={d} fill={`url(#${hatchId})`} />
+                        )}
+                      </g>
+                    );
+                  })}
                   <text
                     x={centre(i)}
-                    y={BASE + 32}
+                    y={BASE + 18}
                     textAnchor="middle"
                     fontSize="12"
-                    fill="rgb(var(--text-muted))"
+                    fontWeight={isNow ? 500 : undefined}
+                    fill={isNow ? "rgb(var(--text))" : "rgb(var(--text-muted))"}
                   >
-                    {t("expenses.overview.soFar")}
+                    {monthName(m.month, vocab, "short")}
                   </text>
-                )}
-              </g>
-            );
-          })}
-          <line
-            x1="0"
-            x2={W}
-            y1={BASE}
-            y2={BASE}
-            pointerEvents="none"
-            stroke="rgb(var(--border-strong))"
-            strokeWidth="1"
-          />
-          <g pointerEvents="none" data-testid="income-line">
-            {[
-              ["rgb(var(--surface))", 5],
-              ["rgb(var(--text))", 2],
-            ].map(([stroke, w]) => (
-              <g key={String(w)}>
-                {incomeSegments.map((s) => (
-                  <line
-                    key={s.to}
-                    x1={centre(s.from)}
-                    y1={yOf(months[s.from]!.income)}
-                    x2={centre(s.to)}
-                    y2={yOf(months[s.to]!.income)}
-                    stroke={String(stroke)}
-                    strokeWidth={Number(w)}
-                    strokeLinecap="round"
-                    strokeDasharray={s.dashed && w === 2 ? "4 3" : undefined}
-                  />
-                ))}
-              </g>
-            ))}
-            {/* The running month's marker is hollow: its income is not all in yet. */}
-            {months.map(
-              (m, i) =>
-                m.source !== "empty" && (
-                  <circle
-                    key={m.month}
-                    cx={centre(i)}
-                    cy={yOf(m.income)}
-                    r="3"
-                    fill={
-                      m.month === now
-                        ? "rgb(var(--surface))"
-                        : "rgb(var(--text))"
-                    }
-                    stroke={
-                      m.month === now
-                        ? "rgb(var(--text))"
-                        : "rgb(var(--surface))"
-                    }
-                    strokeWidth={m.month === now ? 1.5 : 2}
-                  />
-                ),
-            )}
-          </g>
-        </svg>
+                  {isNow && (
+                    <text
+                      x={centre(i)}
+                      y={BASE + 32}
+                      textAnchor="middle"
+                      fontSize="12"
+                      fill="rgb(var(--text-muted))"
+                    >
+                      {t("expenses.overview.soFar")}
+                    </text>
+                  )}
+                </g>
+              );
+            })}
+            <line
+              x1="0"
+              x2={W}
+              y1={BASE}
+              y2={BASE}
+              pointerEvents="none"
+              stroke="rgb(var(--border-strong))"
+              strokeWidth="1"
+            />
+            <g pointerEvents="none" data-testid="income-line">
+              {[
+                ["rgb(var(--surface))", 5],
+                ["rgb(var(--text))", 2],
+              ].map(([stroke, w]) => (
+                <g key={String(w)}>
+                  {incomeSegments.map((s) => (
+                    <line
+                      key={s.to}
+                      x1={centre(s.from)}
+                      y1={yOf(months[s.from]!.income)}
+                      x2={centre(s.to)}
+                      y2={yOf(months[s.to]!.income)}
+                      stroke={String(stroke)}
+                      strokeWidth={Number(w)}
+                      strokeLinecap="round"
+                      strokeDasharray={s.dashed && w === 2 ? "4 3" : undefined}
+                    />
+                  ))}
+                </g>
+              ))}
+              {/* The running month's marker is hollow: its income is not all in yet. */}
+              {months.map(
+                (m, i) =>
+                  m.source !== "empty" && (
+                    <circle
+                      key={m.month}
+                      cx={centre(i)}
+                      cy={yOf(m.income)}
+                      r="3"
+                      fill={
+                        m.month === now
+                          ? "rgb(var(--surface))"
+                          : "rgb(var(--text))"
+                      }
+                      stroke={
+                        m.month === now
+                          ? "rgb(var(--text))"
+                          : "rgb(var(--surface))"
+                      }
+                      strokeWidth={m.month === now ? 1.5 : 2}
+                    />
+                  ),
+              )}
+            </g>
+          </svg>
+        </div>
       </div>
     </div>
   );

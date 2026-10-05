@@ -304,3 +304,14 @@ export function usualComparison(
   }
   return { months: prior.length, rows };
 }
+
+/** The y axis's money, the same in every trend view: whole units, the narrow symbol. */
+export const axisMoney = (locale: string, currency: string) => {
+  const f = new Intl.NumberFormat(locale, {
+    style: "currency",
+    currency,
+    currencyDisplay: "narrowSymbol",
+    maximumFractionDigits: 0,
+  });
+  return (v: string) => f.format(v as never);
+};
