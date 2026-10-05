@@ -10,7 +10,8 @@ from finpanel.core.audit import record as audit
 from finpanel.core.errors import Conflict, NotFound
 from finpanel.modules.categories.models import Category
 
-# (name, emoji, kind, is_utility) — mirrors the household's existing spreadsheet categories.
+# (name, emoji, kind, is_utility) — a generic starter set the setup wizard offers; every
+# household renames, reorders, archives or adds to it from there.
 DEFAULT_CATEGORIES: list[tuple[str, str, str, bool]] = [
     ("Rent", "🏠", "expense", False),
     ("Internet", "🌐", "expense", False),
