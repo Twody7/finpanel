@@ -604,3 +604,40 @@ async def test_hooks_are_not_called_when_nothing_was_written(
     monkeypatch.setattr(sync_hooks, "_items", {"spy": spy})
     await sync.sync_account(db, FakeBankProvider(), account, now=NOW)
     assert called == []
+
+
+async def test_a_pending_entry_older_than_the_overlap_is_still_swept_once_it_books(
+    household: Household, db: AsyncSession, provider: FakeBankProvider
+) -> None:
+    # A hold (a hotel, a car hire) can stay pending for weeks: older than the week a routine
+    # sync re-reads. The window must reach back to it, or it is never removed and its booked
+    # entry, arriving under another reference and amount, shows the expense twice.
+    account = await _bank_account(household, db)
+    held = NOW.date() - timedelta(days=14)
+    provider.pages = [
+        ProviderTransactionPage(
+            (make_transaction("-200.00", booked=False, booking_date=None, value_date=held),),
+            None,
+        )
+    ]
+    await sync.sync_account(db, provider, account, now=NOW)
+    later = NOW + timedelta(days=1)
+    provider.pages = [
+        ProviderTransactionPage(
+            (
+                make_transaction(
+                    "-180.00",
+                    booked=True,
+                    booking_date=later.date(),
+                    provider_transaction_id="tx-hold",
+                ),
+            ),
+            None,
+        )
+    ]
+    provider.transaction_calls.clear()
+    result = await sync.sync_account(db, provider, account, now=later)
+    assert provider.transaction_calls[0][1] <= held
+    assert result.removed == 1
+    rows = (await db.execute(select(BankTransaction))).scalars().all()
+    assert [(r.status, r.amount) for r in rows] == [("booked", Decimal("-180.0000"))]

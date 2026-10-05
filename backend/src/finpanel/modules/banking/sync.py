@@ -16,7 +16,7 @@ from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any, cast
 
-from sqlalchemy import CursorResult, delete, select
+from sqlalchemy import CursorResult, delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finpanel.core.registry import SyncHookContext, sync_floors, sync_hooks
@@ -142,6 +142,12 @@ async def sync_account(
     try:
         result.balances = await _sync_balances(session, provider, account)
         date_from, date_to = sync_window(account, today=moment.date())
+        # A pending entry older than the overlap (a hold can last weeks) is still re-asked
+        # for, so it is either returned or swept: never left beside its own booked entry.
+        oldest = await _oldest_pending(session, account)
+        if oldest is not None:
+            earliest = moment.date() - timedelta(days=account.history_days)
+            date_from = min(date_from, max(oldest, earliest))
         # Months whose totals came from a spreadsheet are never fetched (see sync_floors).
         floor = await sync_floors.floor(session, account.household_id)
         if floor is not None and floor > date_from:
@@ -445,6 +451,18 @@ def _refresh_row(
     row.bank_transaction_code = tx.bank_transaction_code
     row.raw = tx.raw
     row.last_seen_at = run_at
+
+
+async def _oldest_pending(session: AsyncSession, account: Account) -> date | None:
+    oldest: date | None = (
+        await session.execute(
+            select(func.min(BankTransaction.effective_date)).where(
+                BankTransaction.account_id == account.id,
+                BankTransaction.status == "pending",
+            )
+        )
+    ).scalar_one()
+    return oldest
 
 
 async def _sweep_pending(
