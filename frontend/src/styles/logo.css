@@ -1,0 +1,54 @@
+/* The sign-in logo builds itself once on mount: roof drops in, bars grow from the baseline,
+   the wordmark slides in. The base state is the final state, so reduced motion (and any
+   browser that skips this block) shows the finished logo. `backwards` holds the "from" frame
+   during each delay. Targets are structural: the kit's Inkscape ids are duplicated. */
+@media (prefers-reduced-motion: no-preference) {
+  .animated-logo svg > g:first-of-type > path {
+    animation: logo-roof 360ms var(--motion-ease) 0ms backwards;
+  }
+  .animated-logo svg > g:first-of-type > rect {
+    transform-box: fill-box;
+    transform-origin: 50% 100%;
+  }
+  .animated-logo svg > g:first-of-type > rect:nth-of-type(1) {
+    animation: logo-bar 420ms var(--motion-ease) 140ms backwards;
+  }
+  .animated-logo svg > g:first-of-type > rect:nth-of-type(2) {
+    animation: logo-bar 420ms var(--motion-ease) 230ms backwards;
+  }
+  .animated-logo svg > g:first-of-type > rect:nth-of-type(3) {
+    animation: logo-bar 420ms var(--motion-ease) 320ms backwards;
+  }
+  .animated-logo svg > g[aria-label="finpanel"] {
+    animation: logo-wordmark 420ms var(--motion-ease) 300ms backwards;
+  }
+
+  @keyframes logo-roof {
+    from {
+      opacity: 0;
+      transform: translateY(-6%);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+  @keyframes logo-bar {
+    from {
+      transform: scaleY(0);
+    }
+    to {
+      transform: scaleY(1);
+    }
+  }
+  @keyframes logo-wordmark {
+    from {
+      opacity: 0;
+      transform: translateX(-3%);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+}
