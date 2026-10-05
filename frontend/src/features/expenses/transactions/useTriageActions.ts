@@ -63,6 +63,22 @@ export function applyOutcome(row: Txn, outcome: Outcome | null): Txn {
   return { ...base, classification: "excluded", triage_source: "manual" };
 }
 
+/**
+ * Whether a month change takes the row out of the list for `listMonth`: a row booked in
+ * another month is listed only for counting here, so moved away it goes. A reset of a row a
+ * rule sorted may land in the listed month (the rule's shift): the server says, not us.
+ */
+export function monthChangeDrops(
+  row: Txn,
+  month: string | null,
+  listMonth?: string,
+): boolean {
+  if (listMonth === undefined) return false;
+  if (month === null && row.triage_source === "rule") return false;
+  const next = month ?? row.effective_date.slice(0, 7);
+  return next !== listMonth && row.effective_date.slice(0, 7) !== listMonth;
+}
+
 /** What a row looks like once a single-outcome rule has sorted it. */
 export function applyRule(row: Txn, rule: Rule): Txn {
   const outcome: Outcome =
@@ -167,9 +183,10 @@ export function useTriageActions(
     previous: Snapshot[],
     before: Txn[],
     onRemember?: RuleAction,
+    dropped?: string[],
   ) => {
     // The toast's Undo reverses this entry, whatever has been sorted since.
-    const entry: UndoEntry = { label, previous, before };
+    const entry: UndoEntry = { label, previous, before, dropped };
     update(push(stackRef.current, entry));
     toast.push({
       kind: "success",
@@ -287,12 +304,8 @@ export function useTriageActions(
     onMutate: async ({ row, month }) => {
       const ctx = await begin();
       const next = month ?? row.effective_date.slice(0, 7);
-      // A row booked in another month is only here because it counts here: moved away, it
-      // leaves the list. A row booked here stays, greyed.
-      const leaves =
-        listMonth !== undefined &&
-        next !== listMonth &&
-        row.effective_date.slice(0, 7) !== listMonth;
+      const leaves = monthChangeDrops(row, month, listMonth);
+      // The page is one item short until the next refetch: no backfill, by design.
       qc.setQueryData<TxnPage>(queryKey, (old) =>
         old
           ? {
@@ -316,9 +329,9 @@ export function useTriageActions(
             }
           : old,
       );
-      return ctx;
+      return { ...ctx, leaves };
     },
-    onSuccess: (out, { row, month }) => {
+    onSuccess: (out, { row, month }, ctx) => {
       remember(
         month
           ? t("expenses.month.saved", {
@@ -328,6 +341,8 @@ export function useTriageActions(
           : t("expenses.month.resetDone", { description: row.description }),
         out.previous,
         [row],
+        undefined,
+        ctx?.leaves ? [row.id] : undefined,
       );
       // A reset may land on a rule's month the client cannot work out: re-read in the
       // background without moving rows now.
@@ -360,16 +375,13 @@ export function useTriageActions(
       });
       return ctx;
     },
-    onSuccess: (_data, { before = [] }) => {
+    onSuccess: (_data, { dropped }) => {
       // A snapshot cannot rebuild a transfer's peer; mark the list stale so the next refetch
-      // (returning to the tab) does, without swapping rows under the person now. A row the
-      // list let go (moved to another month) has nothing to patch: read the list again.
-      const here = new Set(
-        qc.getQueryData<TxnPage>(queryKey)?.items.map((r) => r.id),
-      );
+      // (returning to the tab) does, without swapping rows under the person now. Only a row
+      // a month change dropped has nothing to patch: that undo reads the list again.
       void qc.invalidateQueries({
         queryKey: ["expenses", "txns"],
-        refetchType: before.some((r) => !here.has(r.id)) ? "active" : "none",
+        refetchType: dropped?.length ? "active" : "none",
       });
       refreshTotals();
     },

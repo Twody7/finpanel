@@ -28,7 +28,7 @@ function setup() {
     { wrapper },
   );
   const cached = () => client.getQueryData<TxnPage>(key)?.items[0];
-  return { hook, cached };
+  return { hook, cached, client };
 }
 
 test("setMonth moves the row optimistically, and undo puts the previous snapshot back", async () => {
@@ -113,4 +113,97 @@ test("a reset sends a null month and drops the manual mark", async () => {
     counts_in_source: null,
     counted_elsewhere: false,
   });
+});
+
+const answer = (previous: unknown[] = []) =>
+  HttpResponse.json({
+    previous,
+    rule: null,
+    applied: 0,
+    shortlist: [],
+    suggested_rule: null,
+  });
+const snap = (id: string) => ({
+  id,
+  classification: null,
+  category_id: null,
+  triage_source: null,
+  rule_id: null,
+  suggested_rule_id: null,
+  transfer_peer_id: null,
+  counts_in_month: null,
+  counts_in_source: null,
+});
+const refetchTypes = (spy: { mock: { calls: unknown[][] } }) =>
+  spy.mock.calls
+    .map((c) => c[0] as { queryKey: unknown[]; refetchType?: string })
+    .filter((o) => o.queryKey[1] === "txns")
+    .map((o) => o.refetchType);
+
+test("undoing an assignment for a row not on the cached page does not refetch the list", async () => {
+  server.use(
+    http.put("/api/v1/transactions/ghost/triage", () =>
+      answer([snap("ghost")]),
+    ),
+    http.post("/api/v1/transactions/triage/restore", () =>
+      HttpResponse.json({}),
+    ),
+  );
+  const { hook, client } = setup();
+  const spy = vi.spyOn(client, "invalidateQueries");
+  await act(async () => {
+    await hook.result.current.assign([txn({ id: "ghost" })], {
+      kind: "excluded",
+    });
+  });
+  spy.mockClear();
+  act(() => hook.result.current.undo());
+  await waitFor(() => expect(refetchTypes(spy)).toEqual(["none"]));
+});
+
+test("undoing a month change that dropped the row reads the list again", async () => {
+  const moved = txn({
+    id: "m",
+    effective_date: "2026-06-30",
+    counts_in_month: "2026-07",
+    counts_in_source: "manual",
+  });
+  server.use(
+    http.put("/api/v1/transactions/m/month", () => answer([snap("m")])),
+    http.post("/api/v1/transactions/triage/restore", () =>
+      HttpResponse.json({}),
+    ),
+  );
+  const { hook, client } = setup();
+  const spy = vi.spyOn(client, "invalidateQueries");
+  await act(async () => {
+    await hook.result.current.setMonth(moved, "2026-05");
+  });
+  expect(client.getQueryData<TxnPage>(key)?.items.map((r) => r.id)).toEqual([
+    "a",
+  ]);
+  spy.mockClear();
+  act(() => hook.result.current.undo());
+  await waitFor(() => expect(refetchTypes(spy)).toEqual(["active"]));
+});
+
+test("a reset keeps a moved-in row a rule sorted: its month is the server's to say", async () => {
+  server.use(http.put("/api/v1/transactions/m/month", () => answer()));
+  const ruled = txn({
+    id: "m",
+    effective_date: "2026-06-30",
+    counts_in_month: "2026-07",
+    counts_in_source: "manual",
+    triage_source: "rule",
+    rule: { id: "r1", pattern: "edp" },
+  });
+  const { hook, client } = setup();
+  client.setQueryData(key, page([row, ruled], { total: 2 }));
+  await act(async () => {
+    await hook.result.current.setMonth(ruled, null);
+  });
+  expect(client.getQueryData<TxnPage>(key)?.items.map((r) => r.id)).toEqual([
+    "a",
+    "m",
+  ]);
 });

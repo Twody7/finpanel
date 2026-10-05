@@ -50,7 +50,11 @@ import { MobileList } from "./MobileList";
 import { RuleFilterChip } from "./RuleFilterChip";
 import { TriageRow } from "./TriageRow";
 import { amountTone } from "./OutcomeTag";
-import { useTriageActions, type RuleAction } from "./useTriageActions";
+import {
+  monthChangeDrops,
+  useTriageActions,
+  type RuleAction,
+} from "./useTriageActions";
 
 type Props = {
   month: string;
@@ -689,10 +693,7 @@ export function TriageTable({
           onClose={() => setMonthRow(undefined)}
           onSave={async (m) => {
             const at = rows.findIndex((r) => r.id === monthRow.id);
-            const next = m ?? monthRow.effective_date.slice(0, 7);
-            // Booked elsewhere, it is listed only for counting here: moved away, it goes.
-            const leaves =
-              next !== month && monthRow.effective_date.slice(0, 7) !== month;
+            const leaves = monthChangeDrops(monthRow, m, month);
             await actions.setMonth(monthRow, m);
             setMonthRow(undefined);
             if (leaves && at !== -1) {
