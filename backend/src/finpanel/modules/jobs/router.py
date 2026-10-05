@@ -37,12 +37,14 @@ async def list_jobs(
     out = []
     for d in job_registry.all():
         last = await service.last_run(db, d.name)
+        active = await service.active_run(db, d.name)
         out.append(
             JobOut(
                 name=d.name,
                 description=d.description,
                 trigger=d.trigger,
                 last_run=_run(last) if last else None,
+                active_run=_run(active) if active else None,
             )
         )
     return out

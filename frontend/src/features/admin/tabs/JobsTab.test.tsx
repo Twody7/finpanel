@@ -1,5 +1,6 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { QueryClient } from "@tanstack/react-query";
 import { JobsTab } from "./JobsTab";
 import { TestProviders } from "@/test/providers";
 import { server, http, HttpResponse } from "@/test/server";
@@ -150,4 +151,101 @@ test("the card sits in the same card row every other tab uses: cards stretch, ne
   const card = screen.getByRole("region", { name: /scheduled jobs/i });
   expect(card.className).toContain("xl:col-span-2");
   expect(card.parentElement).toBe(root);
+});
+
+const run = (status: string, extra: Record<string, unknown> = {}) => ({
+  id: `run-${status}`,
+  job_name: "maintenance.prune_sessions",
+  status,
+  created_at: new Date().toISOString(),
+  started_at: status === "running" ? new Date().toISOString() : null,
+  finished_at: null,
+  error: null,
+  metadata: {},
+  payload: {},
+  ...extra,
+});
+
+const job = (active_run: unknown, last_run: unknown = null) => ({
+  name: "maintenance.prune_sessions",
+  description: "Delete expired sessions",
+  trigger: { trigger: "interval", hours: 1 },
+  last_run,
+  active_run,
+});
+
+test("nothing active, no Running now card", async () => {
+  server.use(http.get("/api/v1/jobs", () => HttpResponse.json([job(null)])));
+  render(
+    <TestProviders>
+      <JobsTab />
+    </TestProviders>,
+  );
+  await screen.findByText("Delete expired sessions");
+  expect(screen.queryByRole("region", { name: "Running now" })).toBeNull();
+});
+
+test("Run now shows the queued run at once, then follows it until it is done", async () => {
+  let state: "idle" | "queued" | "running" | "done" = "idle";
+  server.use(
+    http.get("/api/v1/jobs", () =>
+      HttpResponse.json([
+        state === "done"
+          ? job(null, run("success", { finished_at: new Date().toISOString() }))
+          : job(state === "idle" ? null : run(state)),
+      ]),
+    ),
+    http.post("/api/v1/jobs/:name/run", () =>
+      HttpResponse.json(run("queued"), { status: 202 }),
+    ),
+  );
+  render(
+    <TestProviders>
+      <JobsTab />
+    </TestProviders>,
+  );
+  const runNow = await screen.findByRole("button", { name: /run now/i });
+  state = "queued";
+  await userEvent.setup().click(runNow);
+  const card = await screen.findByRole("region", { name: "Running now" });
+  expect(card).toHaveTextContent("Delete expired sessions");
+  expect(card).toHaveTextContent("Queued");
+  // A second press would only queue a duplicate.
+  expect(screen.getByRole("button", { name: /run now/i })).toBeDisabled();
+});
+
+test("a running job shows a spinner and its start; the live region says what changed", async () => {
+  let state: "running" | "done" = "running";
+  server.use(
+    http.get("/api/v1/jobs", () =>
+      HttpResponse.json([
+        state === "running"
+          ? job(run("running"))
+          : job(
+              null,
+              run("success", { finished_at: new Date().toISOString() }),
+            ),
+      ]),
+    ),
+  );
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  render(
+    <TestProviders queryClient={queryClient}>
+      <JobsTab />
+    </TestProviders>,
+  );
+  const card = await screen.findByRole("region", { name: "Running now" });
+  expect(card.querySelector("svg.animate-spin")).not.toBeNull();
+  expect(card).toHaveTextContent(/started/i);
+  state = "done";
+  await queryClient.invalidateQueries({ queryKey: ["jobs"] });
+  await vi.waitFor(() =>
+    expect(screen.queryByRole("region", { name: "Running now" })).toBeNull(),
+  );
+  expect(
+    screen.getByText("Delete expired sessions finished: Success."),
+  ).toHaveAttribute("role", "status");
+  expect(screen.getByRole("button", { name: /run now/i })).toBeEnabled();
 });

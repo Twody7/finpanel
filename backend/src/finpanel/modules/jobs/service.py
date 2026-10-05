@@ -50,11 +50,26 @@ async def get_run(session: AsyncSession, run_id: uuid.UUID) -> JobRun:
     return run
 
 
+ACTIVE = ("queued", "running")
+
+
 async def last_run(session: AsyncSession, job_name: str) -> JobRun | None:
+    """The job's last finished run; one still queued or running is its `active_run`."""
     q = (
         select(JobRun)
-        .where(JobRun.job_name == job_name, JobRun.status != "queued")
+        .where(JobRun.job_name == job_name, JobRun.status.not_in(ACTIVE))
         .order_by(JobRun.created_at.desc())
+        .limit(1)
+    )
+    return (await session.execute(q)).scalar_one_or_none()
+
+
+async def active_run(session: AsyncSession, job_name: str) -> JobRun | None:
+    """The run in progress, else the next one waiting; None when the job is idle."""
+    q = (
+        select(JobRun)
+        .where(JobRun.job_name == job_name, JobRun.status.in_(ACTIVE))
+        .order_by((JobRun.status == "running").desc(), JobRun.created_at, JobRun.id)
         .limit(1)
     )
     return (await session.execute(q)).scalar_one_or_none()

@@ -1,7 +1,7 @@
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
-import { History, Play } from "lucide-react";
+import { History, Hourglass, Loader2, Play } from "lucide-react";
 import { Table } from "@/shared/ui/Table";
 import { Alert } from "@/shared/ui/Alert";
 import { Badge } from "@/shared/ui/Badge";
@@ -9,9 +9,8 @@ import { Button } from "@/shared/ui/Button";
 import { CARD, CARD_PADDING, SectionHeader, CardRow } from "@/shared/ui/Card";
 import { Dialog } from "@/shared/ui/Dialog";
 import { TableSkeleton } from "@/shared/ui/TableSkeleton";
-import { useToast } from "@/shared/ui/Toast";
 import { errorMessage } from "@/shared/api/errorMessage";
-import { formatDate, formatDuration } from "@/shared/format";
+import { formatDate, formatDuration, formatRelative } from "@/shared/format";
 import { useLocale } from "@/features/household/useLocale";
 import {
   useJobRuns,
@@ -156,26 +155,125 @@ function JobRunsDialog({
   );
 }
 
-/** How long after a manual run the jobs table polls quickly (see useJobs). */
-const BOOST_MS = 30_000;
+/** A clock that ticks every second while `on`, for "started 12 seconds ago". */
+function useNow(on: boolean): Date {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    if (!on) return;
+    setNow(new Date());
+    const id = setInterval(() => setNow(new Date()), 1000);
+    return () => clearInterval(id);
+  }, [on]);
+  return now;
+}
+
+/**
+ * The runs queued or under way, one line each, so a run started here can be followed to
+ * its end. Absent when nothing is active: the jobs table below says what last happened.
+ */
+function ActiveRuns({ jobs }: { jobs: Job[] }) {
+  const { t, i18n } = useTranslation();
+  const headingId = useId();
+  const active = jobs.filter((j) => j.active_run);
+  const now = useNow(active.length > 0);
+  if (active.length === 0) return null;
+  return (
+    <section
+      aria-labelledby={headingId}
+      className={`${CARD} ${CARD_PADDING} flex flex-col gap-3 xl:col-span-2`}
+    >
+      <SectionHeader titleId={headingId} title={t("jobs.active.title")} />
+      <ul className="flex flex-col divide-y divide-border">
+        {active.map((j) => {
+          const r = j.active_run!;
+          const running = r.status === "running";
+          const since = running ? (r.started_at ?? r.created_at) : r.created_at;
+          return (
+            <li
+              key={r.id}
+              className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 py-2 text-sm"
+            >
+              {/* The badge says it in words; the icon only shows it moving. */}
+              {running ? (
+                <Loader2
+                  aria-hidden="true"
+                  className="h-4 w-4 shrink-0 animate-spin text-primary"
+                />
+              ) : (
+                <Hourglass
+                  aria-hidden="true"
+                  className="h-4 w-4 shrink-0 text-text-muted"
+                />
+              )}
+              <span className="min-w-0 flex-1 font-medium text-text">
+                {j.description}
+              </span>
+              <Badge tone={statusTone(r.status)}>
+                {statusLabel(t, r.status)}
+              </Badge>
+              {!Number.isNaN(Date.parse(since)) && (
+                <span className="whitespace-nowrap text-xs text-text-muted tabular-nums">
+                  {t(running ? "jobs.active.running" : "jobs.active.queued", {
+                    when: formatRelative(since, i18n.language, now),
+                  })}
+                </span>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
+/**
+ * Says what changed, for assistive tech: a run queued, started, finished. The card above
+ * comes and goes, so it cannot be the live region itself; this one is always there.
+ */
+function useRunAnnouncement(jobs: Job[] | undefined): string {
+  const { t } = useTranslation();
+  const previous = useRef<Map<string, string> | null>(null);
+  const [message, setMessage] = useState("");
+  useEffect(() => {
+    if (!jobs) return;
+    const current = new Map(
+      jobs.flatMap((j) =>
+        j.active_run ? [[j.name, j.active_run.status]] : [],
+      ) as [string, string][],
+    );
+    const before = previous.current;
+    previous.current = current;
+    // The first load is the page arriving, not news.
+    if (!before) return;
+    const lines = jobs.flatMap((j) => {
+      const was = before.get(j.name);
+      const is = current.get(j.name);
+      if (was === is) return [];
+      const job = j.description;
+      if (is === "running") return [t("jobs.active.started", { job })];
+      if (is === "queued") return [t("jobs.active.waiting", { job })];
+      const status = j.last_run ? statusLabel(t, j.last_run.status) : "";
+      return [t("jobs.active.finished", { job, status })];
+    });
+    if (lines.length > 0) setMessage(lines.join(" "));
+  }, [jobs, t]);
+  return message;
+}
 
 export function JobsTab() {
   const { t } = useTranslation();
-  const toast = useToast();
-  const [fastUntil, setFastUntil] = useState(0);
-  const jobs = useJobs(fastUntil);
+  const jobs = useJobs();
   const runJob = useRunJob();
   const [openJob, setOpenJob] = useState<Job | null>(null);
   const [error, setError] = useState<string | null>(null);
   const headingId = useId();
+  const announcement = useRunAnnouncement(jobs.data);
 
   async function run(name: string) {
     setError(null);
     try {
+      // "Run now" only enqueues; the run appears under Running now straight away.
       await runJob.mutateAsync(name);
-      // "Run now" only enqueues; say so, because nothing on screen changes for a few seconds.
-      toast.push({ kind: "success", message: t("jobs.queued") });
-      setFastUntil(Date.now() + BOOST_MS);
     } catch (err) {
       setError(errorMessage(err, t));
     }
@@ -185,6 +283,10 @@ export function JobsTab() {
     // The governing rule is a grid of cards, even when there is only one: AuditTab keeps the
     // same grid wrapper around its cards, so the rule is applied one way across the tabs.
     <CardRow>
+      {/* Out of the grid's flow (sr-only is absolute), so it takes no cell and no gap. */}
+      <p role="status" className="sr-only">
+        {announcement}
+      </p>
       {/* Consistency, not density: the table already uses the full width correctly, and the
           whitespace below it on a short jobs list is not a defect to fill with invented data
           (JobOut has no next_run). */}
@@ -243,6 +345,8 @@ export function JobsTab() {
                       size="sm"
                       icon={<Play aria-hidden="true" className="h-4 w-4" />}
                       loading={runJob.isPending && runJob.variables === j.name}
+                      // One run at a time: a second press would only queue a duplicate.
+                      disabled={!!j.active_run}
                       onClick={() => void run(j.name)}
                     >
                       {t("jobs.runNow")}
@@ -271,6 +375,9 @@ export function JobsTab() {
         )}
         <JobRunsDialog job={openJob} onClose={() => setOpenJob(null)} />
       </section>
+      {/* Below the table, not above it: appearing above would push the rows down under the
+          pointer that just pressed Run now, and a second click would land on another job. */}
+      <ActiveRuns jobs={jobs.data ?? []} />
     </CardRow>
   );
 }

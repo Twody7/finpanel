@@ -1503,6 +1503,7 @@ export interface components {
         [key: string]: unknown;
       };
       last_run: components["schemas"]["JobRunOut"] | null;
+      active_run?: components["schemas"]["JobRunOut"] | null;
     };
     /** JobRunOut */
     JobRunOut: {

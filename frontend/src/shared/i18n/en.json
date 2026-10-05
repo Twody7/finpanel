@@ -609,7 +609,6 @@
     "never": "Never run",
     "runNow": "Run now",
     "history": "History",
-    "queued": "Queued — it will start within a few seconds.",
     "empty": "No scheduled jobs are registered.",
     "details": "Details",
     "dailyAt": "Daily at {{time}}",
@@ -630,7 +629,15 @@
       "running": "Running",
       "queued": "Queued"
     },
-    "noRuns": "This job hasn't run yet."
+    "noRuns": "This job hasn't run yet.",
+    "active": {
+      "title": "Running now",
+      "running": "Started {{when}}",
+      "queued": "Queued {{when}}",
+      "started": "{{job}} started.",
+      "waiting": "{{job}} is queued.",
+      "finished": "{{job}} finished: {{status}}."
+    }
   },
   "audit": {
     "action": "Action",

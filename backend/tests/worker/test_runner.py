@@ -8,7 +8,7 @@ from finpanel.core.registry import JobDescriptor, JobRegistry
 from finpanel.modules.auth.models import Session, User
 from finpanel.modules.jobs.models import JobRun
 from finpanel.modules.jobs.service import enqueue
-from finpanel.worker.runner import JobContext, poll_queued, run_job
+from finpanel.worker.runner import JobContext, fail_interrupted, poll_queued, run_job
 
 
 def _ctx(app: FastAPI) -> JobContext:
@@ -100,3 +100,47 @@ async def test_scheduled_run_gets_an_empty_payload(app: FastAPI) -> None:
     reg.register(JobDescriptor("t.sched", echo, {"trigger": "interval", "hours": 1}))
     await run_job(_ctx(app), "t.sched", registry=reg)
     assert seen == [{}]
+
+
+async def test_queued_runs_wait_as_queued_until_their_turn(app: FastAPI) -> None:
+    # The poll used to mark every queued run "running" before working through them, so the
+    # ones still waiting looked as if they had started.
+    reg = JobRegistry()
+    seen: list[list[str]] = []
+    ctx = _ctx(app)
+
+    async def record(_: JobContext, _payload: dict[str, Any]) -> dict[str, Any]:
+        async with ctx.session_factory() as s:
+            q = (
+                select(JobRun.status)
+                .where(JobRun.job_name == "t.wait")
+                .order_by(JobRun.created_at, JobRun.id)
+            )
+            seen.append(list((await s.execute(q)).scalars()))
+        return {}
+
+    reg.register(JobDescriptor("t.wait", record, {"trigger": "interval", "hours": 1}))
+    async with ctx.session_factory() as s:
+        await enqueue(s, "t.wait", registry=reg)
+        await enqueue(s, "t.wait", registry=reg)
+        await s.commit()
+    assert await poll_queued(ctx, registry=reg) == 2
+    assert seen == [["running", "queued"], ["success", "running"]]
+
+
+async def test_a_run_the_worker_never_finished_is_failed_on_start(app: FastAPI) -> None:
+    ctx = _ctx(app)
+    async with ctx.session_factory() as s:
+        stuck = JobRun(job_name="maintenance.prune_sessions", status="running")
+        waiting = JobRun(job_name="maintenance.prune_sessions", status="queued")
+        s.add_all([stuck, waiting])
+        await s.commit()
+        stuck_id, waiting_id = stuck.id, waiting.id
+    assert await fail_interrupted(ctx) == 1
+    async with ctx.session_factory() as s:
+        row = await s.get(JobRun, stuck_id)
+        assert row is not None and row.status == "failed" and row.finished_at is not None
+        assert row.error is not None and "interrupted" in row.error.lower()
+        # A queued run never started: the poll will still pick it up.
+        still = await s.get(JobRun, waiting_id)
+        assert still is not None and still.status == "queued"
