@@ -6,7 +6,7 @@ import calendar
 import uuid
 from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
@@ -208,6 +208,28 @@ async def refresh_rule_months(
     await tx.write_rule_months(session, household_id, changes)
 
 
+def _outcome(spec: RuleSpec) -> tuple[tx.Classification, uuid.UUID | None] | None:
+    """What a rule decides alone, or None when it decides nothing (several categories)."""
+    if spec.action == "categorise":
+        return ("categorised", spec.options[0]) if len(spec.options) == 1 else None
+    return ("transfer" if spec.action == "transfer" else "excluded", None)
+
+
+def _agrees(row: tx.TxRow, spec: RuleSpec, specs: Sequence[RuleSpec]) -> bool:
+    """A hand-sorted entry the rule would sort the same way, and whose month its shift moves."""
+    outcome = _outcome(spec)
+    if outcome is None or row.status != "booked" or row.triage_source != "manual":
+        return False
+    if row.transfer_peer_id is not None or row.counts_in_source == "manual":
+        return False
+    if (row.classification, row.category_id) != (outcome[0], outcome[1]):
+        return False
+    win = best_match(match_text(row.counterparty_name, row.remittance_information), specs)
+    if win is None or win.id != spec.id:
+        return False
+    return rule_month(spec.months_earlier, spec.next_month_from_day, row.effective_date) is not None
+
+
 async def apply_rules(
     session: AsyncSession,
     household_id: uuid.UUID,
@@ -328,6 +350,29 @@ async def _saved(session: AsyncSession, household_id: uuid.UUID, rule_id: uuid.U
     return (await rule_map(session, household_id))[rule_id]
 
 
+async def _adopt(
+    session: AsyncSession, household_id: uuid.UUID, rule_id: uuid.UUID, ids: Sequence[uuid.UUID]
+) -> list[uuid.UUID]:
+    """Take the confirmed hand-sorted entries that still agree with the saved rule."""
+    if not ids:
+        return []
+    specs = await load_specs(session, household_id)
+    spec = next((r for r in specs if r.id == rule_id), None)
+    outcome = _outcome(spec) if spec else None
+    if spec is None or outcome is None:
+        return []
+    rows = await tx.rows_by_ids(session, household_id, list(dict.fromkeys(ids)))
+    agreeing = [r.id for r in rows if _agrees(r, spec, specs)]
+    return await tx.adopt_into_rule(
+        session,
+        household_id,
+        rule_id,
+        agreeing,
+        classification=outcome[0],
+        category_id=outcome[1],
+    )
+
+
 async def create_rule(
     session: AsyncSession, household_id: uuid.UUID, actor_id: uuid.UUID, body: RuleIn
 ) -> tuple[RuleOut, list[uuid.UUID]]:
@@ -346,13 +391,16 @@ async def create_rule(
         session.add(rule)
     await _replace_options(session, rule.id, body.category_ids)
     applied = await apply_rules(session, household_id, rule_id=rule.id) if body.apply else []
+    adopted = await _adopt(session, household_id, rule.id, body.adopt_ids)
+    await refresh_rule_months(session, household_id, ids=adopted)
+    applied = [*applied, *adopted]
     await audit(
         session,
         "rule.created",
         actor_user_id=actor_id,
         target_type="categorisation_rule",
         target_id=str(rule.id),
-        metadata={"applied": len(applied)},
+        metadata={"applied": len(applied) - len(adopted), "adopted": len(adopted)},
     )
     await session.flush()
     return await _saved(session, household_id, rule.id), applied
@@ -390,14 +438,16 @@ async def update_rule(
     await _replace_options(session, rule.id, category_ids)
     applied = await apply_rules(session, household_id, rule_id=rule.id) if body.apply else []
     await session.flush()
+    adopted = await _adopt(session, household_id, rule.id, body.adopt_ids)
     await refresh_rule_months(session, household_id, rule_id=rule.id)
+    applied = [*applied, *adopted]
     await audit(
         session,
         "rule.updated",
         actor_user_id=actor_id,
         target_type="categorisation_rule",
         target_id=str(rule.id),
-        metadata={"applied": len(applied)},
+        metadata={"applied": len(applied) - len(adopted), "adopted": len(adopted)},
     )
     await session.flush()
     return await _saved(session, household_id, rule.id), applied
@@ -432,6 +482,37 @@ def _preview_row(r: tx.TxRow) -> PreviewRowOut:
     )
 
 
+async def _adoptable(
+    session: AsyncSession,
+    household_id: uuid.UUID,
+    body: RulePreviewIn,
+    pattern: str,
+    hits: list[tx.TxRow],
+) -> list[tx.TxRow]:
+    """Hand-sorted hits that would agree with the rule being previewed, newest first."""
+    shift = body.month_shift
+    if body.action is None or (not shift.months_earlier and shift.next_month_from_day is None):
+        return []
+    existing = (
+        await session.get(CategorisationRule, body.exclude_rule_id)
+        if body.exclude_rule_id
+        else None
+    )
+    if existing is not None and existing.household_id != household_id:
+        existing = None
+    spec = RuleSpec(
+        existing.id if existing else uuid.uuid4(),
+        pattern,
+        body.action,
+        tuple(body.category_ids),
+        existing.created_at if existing else datetime.now(UTC),
+        shift.months_earlier,
+        shift.next_month_from_day,
+    )
+    others = [r for r in await load_specs(session, household_id) if r.id != spec.id]
+    return [r for r in hits if _agrees(r, spec, [*others, spec])]
+
+
 async def preview(
     session: AsyncSession, household_id: uuid.UUID, body: RulePreviewIn, *, today: date
 ) -> RulePreviewOut:
@@ -461,6 +542,7 @@ async def preview(
         if r.classification is not None
         and (r.triage_source != "rule" or r.rule_id != body.exclude_rule_id)
     ]
+    adoptable = await _adoptable(session, household_id, body, pattern, hits)
     overlaps = [
         RuleOverlapOut(id=r.id, pattern=r.pattern)
         for r in await _rules(session, household_id)
@@ -477,4 +559,7 @@ async def preview(
         already_sorted_samples=[_preview_row(r) for r in sorted_hits[:5]],
         overlaps=overlaps,
         moves_month=moves_month,
+        adoptable=[_preview_row(r) for r in adoptable[:50]],
+        adoptable_total=len(adoptable),
+        adoptable_ids=[r.id for r in adoptable[:500]],
     )

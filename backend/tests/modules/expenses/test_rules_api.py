@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import uuid
 from datetime import date
 
 import httpx
@@ -107,3 +108,41 @@ async def test_month_shift_validation_and_round_trip(
         json={"pattern": "edp", "month_shift": {"months_earlier": 2}},
     )
     assert prev.json()["moves_month"] == 0
+
+
+async def test_adopt_ids_are_capped_and_reported(
+    app: FastAPI, household: Household, logged_in: httpx.AsyncClient
+) -> None:
+    async with committed(app) as s:
+        a = await bank_account(household, s)
+        food = await category(s, household, "Food")
+        row = await add_tx(
+            s,
+            a,
+            "-1.00",
+            date(2026, 7, 12),
+            counterparty="EDP",
+            classification="categorised",
+            category_id=food,
+            triage_source="manual",
+        )
+        row_id = str(row.id)
+    h = await csrf(logged_in)
+    base = {"pattern": "edp", "action": "categorise", "category_ids": [str(food)]}
+    too_many = await logged_in.post(
+        "/api/v1/rules", headers=h, json={**base, "adopt_ids": [str(uuid.uuid4())] * 501}
+    )
+    assert too_many.status_code == 422
+    prev = await logged_in.post(
+        "/api/v1/rules/preview",
+        headers=h,
+        json={**base, "month_shift": {"months_earlier": 2}},
+    )
+    assert [r["id"] for r in prev.json()["adoptable"]] == [row_id]
+    ok = await logged_in.post(
+        "/api/v1/rules",
+        headers=h,
+        json={**base, "month_shift": {"months_earlier": 2}, "adopt_ids": [row_id]},
+    )
+    body = ok.json()
+    assert (body["adopted"], body["applied"], body["applied_ids"]) == (1, 0, [row_id])

@@ -657,6 +657,38 @@ async def write_rule_months(
     await session.flush()
 
 
+async def adopt_into_rule(
+    session: AsyncSession,
+    household_id: uuid.UUID,
+    rule_id: uuid.UUID,
+    ids: Sequence[uuid.UUID],
+    *,
+    classification: Classification,
+    category_id: uuid.UUID | None,
+) -> list[uuid.UUID]:
+    """Hand-sorted booked rows whose outcome the rule shares become the rule's.
+
+    Re-checked under the lock: a row someone re-sorted since is left alone. A person's
+    month on a row stays; only the sort's owner changes.
+    """
+    if not ids:
+        return []
+    rows, _ = await _lock(session, household_id, ids)
+    changed: list[uuid.UUID] = []
+    for t in rows:
+        if (
+            t.status == "booked"
+            and t.triage_source == "manual"
+            and t.classification == classification
+            and (classification != "categorised" or t.category_id == category_id)
+        ):
+            t.triage_source = "rule"
+            t.rule_id = rule_id
+            changed.append(t.id)
+    await session.flush()
+    return changed
+
+
 async def rule_owned_rows(
     session: AsyncSession,
     household_id: uuid.UUID,

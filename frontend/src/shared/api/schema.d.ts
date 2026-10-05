@@ -1773,6 +1773,8 @@ export interface components {
        */
       apply: boolean;
       month_shift?: components["schemas"]["MonthShift"];
+      /** Adopt Ids */
+      adopt_ids?: string[];
     };
     /** RuleOut */
     RuleOut: {
@@ -1835,6 +1837,8 @@ export interface components {
        */
       apply: boolean;
       month_shift?: components["schemas"]["MonthShift"] | null;
+      /** Adopt Ids */
+      adopt_ids?: string[];
     };
     /** RulePreviewIn */
     RulePreviewIn: {
@@ -1845,6 +1849,10 @@ export interface components {
       /** Exclude Rule Id */
       exclude_rule_id?: string | null;
       month_shift?: components["schemas"]["MonthShift"];
+      /** Action */
+      action?: ("categorise" | "transfer" | "exclude") | null;
+      /** Category Ids */
+      category_ids?: string[];
     };
     /** RulePreviewOut */
     RulePreviewOut: {
@@ -1864,6 +1872,12 @@ export interface components {
       overlaps: components["schemas"]["RuleOverlapOut"][];
       /** Moves Month */
       moves_month: number;
+      /** Adoptable */
+      adoptable: components["schemas"]["PreviewRowOut"][];
+      /** Adoptable Total */
+      adoptable_total: number;
+      /** Adoptable Ids */
+      adoptable_ids: string[];
     };
     /** RuleRefOut */
     RuleRefOut: {
@@ -1880,6 +1894,11 @@ export interface components {
       rule: components["schemas"]["RuleOut"];
       /** Applied */
       applied: number;
+      /**
+       * Adopted
+       * @default 0
+       */
+      adopted: number;
       /** Applied Ids */
       applied_ids: string[];
     };

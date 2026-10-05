@@ -45,6 +45,8 @@ class RuleIn(BaseModel):
     enabled: bool = True
     apply: bool = True
     month_shift: MonthShift = Field(default_factory=MonthShift)
+    # Hand-sorted entries the person confirmed this rule may take; each is re-checked on save.
+    adopt_ids: list[uuid.UUID] = Field(default_factory=list, max_length=500)
 
     @model_validator(mode="after")
     def _options(self) -> RuleIn:
@@ -60,6 +62,7 @@ class RulePatch(BaseModel):
     enabled: bool | None = None
     apply: bool = True
     month_shift: MonthShift | None = None
+    adopt_ids: list[uuid.UUID] = Field(default_factory=list, max_length=500)
 
 
 class RuleOut(BaseModel):
@@ -79,7 +82,9 @@ class RuleOut(BaseModel):
 class RuleSavedOut(BaseModel):
     rule: RuleOut
     applied: int
-    # The rows this save newly sorted, so the list can show them sorted where they stand.
+    # How many hand-sorted entries the rule took (they are also counted in `applied_ids`).
+    adopted: int = 0
+    # The rows this save newly sorted or adopted, so the list can show them where they stand.
     applied_ids: list[uuid.UUID]
 
 
@@ -88,6 +93,9 @@ class RulePreviewIn(BaseModel):
     month: str | None = Field(default=None, pattern=MONTH_PATTERN)
     exclude_rule_id: uuid.UUID | None = None
     month_shift: MonthShift = Field(default_factory=MonthShift)
+    # The rule as being edited, so the preview can tell which hand-sorted entries agree with it.
+    action: RuleAction | None = None
+    category_ids: list[uuid.UUID] = Field(default_factory=list, max_length=9)
 
 
 class PreviewRowOut(BaseModel):
@@ -114,6 +122,11 @@ class RulePreviewOut(BaseModel):
     already_sorted_samples: list[PreviewRowOut]
     overlaps: list[RuleOverlapOut]
     moves_month: int
+    # Hand-sorted entries that agree with the rule and whose month its shift would change.
+    adoptable: list[PreviewRowOut]
+    adoptable_total: int
+    # Every adoptable id (capped like `adopt_ids`): a confirmation takes more than the rows shown.
+    adoptable_ids: list[uuid.UUID] = Field(max_length=500)
 
 
 class OutcomeCategory(BaseModel):

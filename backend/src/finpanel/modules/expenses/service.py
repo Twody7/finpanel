@@ -225,7 +225,7 @@ async def triage_one(
     applied = 0
     if body.remember is not None:
         rule, applied_ids = await rules.create_rule(session, household_id, actor_id, body.remember)
-        applied = len(applied_ids)
+        applied = len(set(applied_ids) - set(body.remember.adopt_ids))
     return TriageOut(previous=[_snapshot(s) for s in snaps], rule=rule, applied=applied)
 
 
