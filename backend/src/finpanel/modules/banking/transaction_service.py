@@ -252,7 +252,7 @@ async def count_views(
 async def latest_unsorted_date(session: AsyncSession, household_id: uuid.UUID) -> date | None:
     value: date | None = (
         await session.execute(
-            select(func.max(T.effective_date)).where(T.household_id == household_id, _UNSORTED)
+            select(func.max(REPORTING_MONTH)).where(T.household_id == household_id, _UNSORTED)
         )
     ).scalar_one()
     return value
@@ -356,6 +356,9 @@ class Snapshot:
     rule_id: uuid.UUID | None
     suggested_rule_id: uuid.UUID | None
     transfer_peer_id: uuid.UUID | None
+    # Defaults: the undo request's snapshot schema gains these fields later than the service.
+    counts_in_month: date | None = None
+    counts_in_source: str | None = None
 
 
 @dataclass(frozen=True)
@@ -376,7 +379,16 @@ def _snap(t: BankTransaction) -> Snapshot:
         t.rule_id,
         t.suggested_rule_id,
         t.transfer_peer_id,
+        t.counts_in_month,
+        t.counts_in_source,
     )
+
+
+def _drop_rule_month(t: BankTransaction) -> None:
+    """A rule's month goes with the rule's decision; a person's month stays."""
+    if t.counts_in_source == "rule":
+        t.counts_in_month = None
+        t.counts_in_source = None
 
 
 def _clear(t: BankTransaction) -> None:
@@ -386,6 +398,7 @@ def _clear(t: BankTransaction) -> None:
     t.rule_id = None
     t.transfer_peer_id = None
     t.triaged_at = None
+    _drop_rule_month(t)
 
 
 async def _lock(
@@ -481,6 +494,7 @@ async def set_outcome(
         t.suggested_rule_id = None
         t.transfer_peer_id = None
         t.triaged_at = moment
+        _drop_rule_month(t)
     await session.flush()
     return snaps
 
@@ -534,6 +548,7 @@ async def pair_transfer(
         t.suggested_rule_id = None
         t.transfer_peer_id = peer.id
         t.triaged_at = moment
+        _drop_rule_month(t)
     await session.flush()
     return snaps
 
@@ -577,6 +592,11 @@ async def restore(
             else None
         )
         t.triaged_at = moment if s.classification is not None else None
+        month_rule_ok = s.counts_in_source != "rule" or rule_ok
+        t.counts_in_month = s.counts_in_month
+        t.counts_in_source = (
+            s.counts_in_source if month_rule_ok or s.counts_in_source is None else "manual"
+        )
     await session.flush()
 
 
@@ -604,6 +624,62 @@ async def write_rule_states(
     await session.flush()
 
 
+async def set_counts_in_month(
+    session: AsyncSession, household_id: uuid.UUID, tx_id: uuid.UUID, month: date | None
+) -> Snapshot:
+    """A person's month for one entry, or None to go back to the booked (or rule's) month."""
+    rows, _ = await _lock(session, household_id, [tx_id])
+    t = rows[0]
+    if t.status != "booked":
+        raise PendingTransaction()
+    snap = _snap(t)
+    t.counts_in_month = month
+    t.counts_in_source = "manual" if month is not None else None
+    await session.flush()
+    return snap
+
+
+async def write_rule_months(
+    session: AsyncSession,
+    household_id: uuid.UUID,
+    months: Sequence[tuple[uuid.UUID, date | None]],
+) -> None:
+    """Write rule-sourced months, leaving a person's month and rows no rule sorts alone."""
+    if not months:
+        return
+    rows = {t.id: t for t in await _load(session, household_id, [i for i, _ in months])}
+    for tx_id, month in months:
+        t = rows[tx_id]
+        if t.counts_in_source == "manual" or t.triage_source != "rule":
+            continue
+        t.counts_in_month = month
+        t.counts_in_source = "rule" if month is not None else None
+    await session.flush()
+
+
+async def rule_owned_rows(
+    session: AsyncSession,
+    household_id: uuid.UUID,
+    *,
+    rule_id: uuid.UUID | None = None,
+    ids: Sequence[uuid.UUID] | None = None,
+) -> list[TxRow]:
+    """Booked rows a rule sorted, optionally narrowed to one rule and/or some ids."""
+    conds: list[ColumnElement[bool]] = [
+        T.household_id == household_id,
+        T.status == "booked",
+        T.triage_source == "rule",
+        T.rule_id.is_not(None),
+    ]
+    if rule_id is not None:
+        conds.append(T.rule_id == rule_id)
+    if ids is not None:
+        if not ids:
+            return []
+        conds.append(T.id.in_(list(ids)))
+    return await _rows(session, *conds)
+
+
 async def attribute_to_rules(
     session: AsyncSession, household_id: uuid.UUID, pairs: Sequence[tuple[uuid.UUID, uuid.UUID]]
 ) -> None:
@@ -629,6 +705,13 @@ async def attribute_to_rules(
 
 async def detach_rule(session: AsyncSession, household_id: uuid.UUID, rule_id: uuid.UUID) -> None:
     """Before a rule is deleted: what it sorted stays sorted, now owned by the household."""
+    # First: the triage_source update below clears the rule link this where clause needs.
+    await session.execute(
+        update(T)
+        .where(T.household_id == household_id, T.rule_id == rule_id, T.counts_in_source == "rule")
+        .values(counts_in_source="manual")
+        .execution_options(synchronize_session=False)
+    )
     await session.execute(
         update(T)
         .where(T.household_id == household_id, T.rule_id == rule_id, T.triage_source == "rule")

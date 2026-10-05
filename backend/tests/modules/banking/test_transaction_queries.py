@@ -120,6 +120,31 @@ async def test_latest_unsorted_date_ignores_pending_and_sorted(
     assert await tx.latest_unsorted_date(db, household.id) == date(2026, 8, 1)
 
 
+async def test_latest_unsorted_date_follows_the_counts_in_month(
+    household: Household, db: AsyncSession
+) -> None:
+    a = await bank_account(household, db)
+    await add_tx(db, a, "-1.00", date(2026, 6, 20))
+    await add_tx(
+        db,
+        a,
+        "-1.00",
+        date(2026, 7, 12),
+        counts_in_month=date(2026, 5, 1),
+        counts_in_source="manual",
+    )
+    assert await tx.latest_unsorted_date(db, household.id) == date(2026, 6, 1)
+    await add_tx(
+        db,
+        a,
+        "-1.00",
+        date(2026, 7, 14),
+        counts_in_month=date(2026, 9, 1),
+        counts_in_source="manual",
+    )
+    assert await tx.latest_unsorted_date(db, household.id) == date(2026, 9, 1)
+
+
 async def test_rule_candidates_are_unsorted_or_owned_by_the_rule(
     household: Household, db: AsyncSession
 ) -> None:
