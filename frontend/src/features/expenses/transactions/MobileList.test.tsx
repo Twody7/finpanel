@@ -204,6 +204,7 @@ const rule = {
   pattern: "edp",
   action: "categorise",
   category_ids: ["c-food"],
+  month_shift: { months_earlier: 0, next_month_from_day: null },
   is_recurring: false,
   enabled: true,
   paused: false,

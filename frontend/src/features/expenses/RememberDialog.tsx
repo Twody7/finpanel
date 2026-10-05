@@ -54,12 +54,7 @@ function initial(mode: RememberMode): {
 } {
   if (mode.kind === "edit") {
     const o = mode.outcome;
-    // Rules cached before the field existed (and hand-built fixtures) have no shift.
-    const shift: Rule["month_shift"] = (mode.rule.month_shift as
-      Rule["month_shift"] | undefined) ?? {
-      months_earlier: 0,
-      next_month_from_day: null,
-    };
+    const shift = mode.rule.month_shift;
     const earlierNow = shift.months_earlier > 0;
     const dayNow = shift.next_month_from_day != null;
     return {
