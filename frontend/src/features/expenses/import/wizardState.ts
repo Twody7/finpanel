@@ -36,9 +36,14 @@ const cellIn = (l: Sheet["lines"][number], index: number) =>
 export const visibleHeaders = (s: Sheet) =>
   s.headers.filter((h) => s.lines.some((l) => cellIn(l, h.index)));
 
-/** A column holding at least one amount: it needs a month, or a Skip. */
-export const hasNumbers = (s: Sheet, index: number) =>
-  s.lines.some((l) => String(index) in l.values);
+/**
+ * A column holding an amount in a row being imported: it needs a month, or a Skip. A number
+ * only in unticked rows (a year in a title row, say) asks for nothing.
+ */
+export const hasNumbers = (s: Sheet, choice: SheetChoice, index: number) =>
+  s.lines.some(
+    (l) => lineIncluded(choice, l.label) && String(index) in l.values,
+  );
 
 /** The month a column was given; Skip, or no choice yet, is null. */
 export const monthFor = (choice: SheetChoice, index: number): number | null =>
@@ -47,7 +52,8 @@ export const monthFor = (choice: SheetChoice, index: number): number | null =>
 /** Columns of amounts still waiting for a month or a Skip. Text-only columns count as Skip. */
 export const unsetColumns = (s: Sheet, choice: SheetChoice) =>
   visibleHeaders(s).filter(
-    (h) => hasNumbers(s, h.index) && !(h.index in choice.monthOverrides),
+    (h) =>
+      hasNumbers(s, choice, h.index) && !(h.index in choice.monthOverrides),
   );
 
 /**
@@ -72,7 +78,7 @@ export function fillPlan(
   let month = start;
   for (const h of after) {
     if (
-      !hasNumbers(s, h.index) ||
+      !hasNumbers(s, choice, h.index) ||
       h.index in choice.monthOverrides ||
       used.size + plan.length >= 12
     )

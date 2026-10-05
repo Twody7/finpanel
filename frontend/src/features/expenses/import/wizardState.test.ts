@@ -221,3 +221,21 @@ test("two columns given one month are a duplicate and are not summed", () => {
   }).lines[0]!;
   expect(food.values[1]).toBe("100.00");
 });
+
+test("a number only in unticked rows (a year in a title row) asks for no month", () => {
+  const sheet = {
+    ...preview.sheets[0]!,
+    lines: [
+      line("Title", { values: { "0": "2026.00" }, texts: {} }),
+      line("Food", { values: { "1": "10.00" } }),
+    ],
+  };
+  const choice: SheetChoice = {
+    include: true,
+    monthOverrides: {},
+    mapping: {},
+  };
+  expect(unsetColumns(sheet, choice).map((h) => h.text)).toEqual(["A", "B"]);
+  choice.mapping.Title = "skip";
+  expect(unsetColumns(sheet, choice).map((h) => h.text)).toEqual(["B"]);
+});

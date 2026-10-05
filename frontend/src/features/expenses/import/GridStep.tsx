@@ -3,7 +3,6 @@ import { useTranslation } from "react-i18next";
 import { displayLocale } from "@/shared/format";
 import { useLocale } from "@/features/household/useLocale";
 import { Alert } from "@/shared/ui/Alert";
-import { Button } from "@/shared/ui/Button";
 import { Select } from "@/shared/ui/Select";
 import { TD, TH, TR } from "@/shared/ui/Table";
 import { formatDecimal } from "./figures";
@@ -215,7 +214,7 @@ export function GridStep({
                         </label>
                       </th>
                       {headers.map((h) => {
-                        const numbers = hasNumbers(s, h.index);
+                        const numbers = hasNumbers(s, choice, h.index);
                         const isUnset = unset.includes(h);
                         const month = monthFor(choice, h.index);
                         const value = isUnset
@@ -240,7 +239,7 @@ export function GridStep({
                         return (
                           <th
                             key={h.index}
-                            className={`${TH} py-2 text-right align-bottom`}
+                            className={`${TH} py-2 text-right align-top`}
                           >
                             <div className="flex flex-col items-end gap-1">
                               <span aria-hidden="true">{h.text}</span>
@@ -282,10 +281,9 @@ export function GridStep({
                               {/* After one month is chosen: the columns that follow, in
                                   order, named so the range can be checked against the sheet. */}
                               {span && (
-                                <Button
-                                  variant="ghost"
-                                  size="sm"
-                                  className="whitespace-nowrap"
+                                <button
+                                  type="button"
+                                  className="link-action whitespace-nowrap"
                                   onClick={() => {
                                     onMonths(s.name, Object.fromEntries(plan));
                                     setAnnounced(
@@ -304,7 +302,7 @@ export function GridStep({
                                     count: plan.length,
                                     ...span,
                                   })}
-                                </Button>
+                                </button>
                               )}
                             </div>
                           </th>
@@ -365,7 +363,7 @@ export function GridStep({
                 {t("expenses.import.willImport", {
                   rows: included.length,
                   total: s.lines.length,
-                  months: importedMonths,
+                  count: importedMonths,
                 })}
               </p>
             </section>
