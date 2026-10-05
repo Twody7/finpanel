@@ -54,6 +54,7 @@ Self-hosted household finance control panel. Backend: FastAPI (`backend/src/finp
 - Looping a TanStack mutation with `mutate(x, { onSuccess })`: only the latest call's callback fires. Use `mutateAsync` per item.
 - Showing a spinner only for the HTTP call when the endpoint just enqueues a job: keep it until the job run finishes.
 - Treating green vitest runs as proof a layout works: jsdom has no geometry. Look in a browser.
+- Renaming UI text without updating `frontend/e2e/`: `make test` skips Playwright, CI's `e2e` job does not. Run `./scripts/e2e.sh`.
 
 ## Commit convention
 Plain conventional commits (`type(scope): summary`). No trailers, no co-author lines, no mention of AI assistance — in commit messages or PR descriptions.

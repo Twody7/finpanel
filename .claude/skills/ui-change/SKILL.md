@@ -123,3 +123,6 @@ cards never nested) still apply on top of this.
       look defends the bug.
 - [ ] `make lint`, `make typecheck`, `make test` green; `make gen-client` committed if a route
       or schema changed.
+- [ ] Renamed a label, button, heading or option? `make test` does not run the Playwright suite:
+      grep `frontend/e2e/` for the old text and run `./scripts/e2e.sh` (its own compose project),
+      or CI's `e2e` job fails on it.

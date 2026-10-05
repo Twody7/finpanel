@@ -51,7 +51,7 @@ async function createManualAccount(
 ) {
   const dialog = await openManualAccountDialog(page);
   await dialog.getByLabel(/^name$/i).fill(opts.name);
-  await dialog.getByLabel(/^kind$/i).selectOption({ label: opts.kindLabel });
+  await dialog.getByLabel(/^type$/i).selectOption({ label: opts.kindLabel });
   // Currency is a dropdown (defaulting to the household's base currency), not free text; a
   // real bank's own account currencies aren't a household's to type in.
   await dialog.getByLabel(/^currency$/i).selectOption({ value: opts.currency });
@@ -220,14 +220,14 @@ test("adds a second manual account in a different currency", async ({
 
   await createManualAccount(page, {
     name: USD_ACCOUNT_NAME,
-    kindLabel: "Cash",
+    kindLabel: "Physical cash",
     currency: "USD",
     amount: USD_BALANCE,
   });
 
   const row = page.getByRole("row", { name: new RegExp(USD_ACCOUNT_NAME) });
   await expect(row).toBeVisible();
-  await expect(row).toContainText("Cash");
+  await expect(row).toContainText("Physical cash");
   await expect(row).toContainText(USD_BALANCE);
 });
 
