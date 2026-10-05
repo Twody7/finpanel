@@ -22,6 +22,8 @@ type Props = {
    * and closes (details, a log) and must not make the dialog change width.
    */
   size?: "auto" | "md";
+  /** Opt-in: while something is being saved, the close button is disabled and Escape and the backdrop do nothing. */
+  closeDisabled?: boolean;
 };
 
 export function Dialog({
@@ -31,6 +33,7 @@ export function Dialog({
   children,
   initialFocus,
   size = "auto",
+  closeDisabled = false,
 }: Props) {
   const { t } = useTranslation();
   const ref = useRef<HTMLDialogElement>(null);
@@ -51,14 +54,17 @@ export function Dialog({
   // The <dialog> box itself has no padding, so a click whose target is the dialog element
   // (rather than something inside the content wrapper) can only have landed on the backdrop.
   const onBackdropClick = (e: MouseEvent<HTMLDialogElement>) => {
-    if (e.target === e.currentTarget) onClose();
+    if (e.target === e.currentTarget && !closeDisabled) onClose();
   };
 
   return (
     <dialog
       ref={ref}
       onClose={onClose}
-      onCancel={onClose}
+      onCancel={(e) => {
+        if (closeDisabled) e.preventDefault();
+        else onClose();
+      }}
       onClick={onBackdropClick}
       // Named by its own heading, and bounded so a long run history cannot outgrow a phone.
       aria-labelledby={titleId}
@@ -72,6 +78,7 @@ export function Dialog({
           <IconButton
             label={t("common.close")}
             onClick={onClose}
+            disabled={closeDisabled}
             size="sm"
             className="-mr-2"
             icon={<X aria-hidden="true" className="h-4 w-4" />}

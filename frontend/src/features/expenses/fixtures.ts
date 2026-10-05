@@ -50,6 +50,9 @@ export const txn = (o: Partial<Txn> = {}): Txn => ({
   shortlist: [],
   transfer_peer: null,
   possible_transfer: null,
+  counts_in_month: "2026-09",
+  counts_in_source: null,
+  counted_elsewhere: false,
   ...o,
 });
 

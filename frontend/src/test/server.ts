@@ -83,6 +83,15 @@ export const handlers = [
   http.get("/api/v1/transactions/counts", () => HttpResponse.json(counts())),
   http.get("/api/v1/expenses/summary", () => HttpResponse.json(summary())),
   http.get("/api/v1/expenses/year", () => HttpResponse.json(year())),
+  http.put("/api/v1/transactions/:id/month", () =>
+    HttpResponse.json({
+      previous: [],
+      rule: null,
+      applied: 0,
+      shortlist: [],
+      suggested_rule: null,
+    }),
+  ),
   http.get("/api/v1/rules", () => HttpResponse.json([])),
   http.get("/api/v1/categories", () => HttpResponse.json(CATEGORIES)),
   http.get("/api/v1/banking/connections", () => HttpResponse.json([])),

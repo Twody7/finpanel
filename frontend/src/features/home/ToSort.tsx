@@ -99,6 +99,7 @@ export function ToSort({
               outcome: outcomeName(outcome),
               count,
             }),
+    shown,
   );
 
   const [picker, setPicker] = useState<Picker>(null);

@@ -1,16 +1,26 @@
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
 
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finpanel.core.errors import AppError, Conflict, NotFound
+from finpanel.modules.banking import transaction_service as tx
+from finpanel.modules.banking.models import BankTransaction
 from finpanel.modules.categories import service as categories
-from finpanel.modules.expenses import rules
+from finpanel.modules.expenses import rules, service
 from finpanel.modules.expenses.models import CategorisationRule
-from finpanel.modules.expenses.schemas import RuleIn, RulePatch, RulePreviewIn
+from finpanel.modules.expenses.schemas import (
+    MonthShift,
+    OutcomeCategory,
+    RuleIn,
+    RulePatch,
+    RulePreviewIn,
+    TriageIn,
+)
 from finpanel.modules.household.models import Household
 from tests.modules.expenses.conftest import add_tx, bank_account, category
 
@@ -368,3 +378,668 @@ async def test_applied_ids_only_hold_rows_the_saved_rule_decided(
     assert (mine.classification, mine.rule_id) == ("transfer", second.id)
     # The earlier rule's row is still sorted by it, just not reported for the new one.
     assert (theirs.classification, theirs.rule_id) == ("excluded", first.id)
+
+
+@pytest.mark.parametrize(
+    ("earlier", "from_day", "booked", "expected"),
+    [
+        (0, None, date(2026, 7, 12), None),
+        (2, None, date(2026, 7, 12), date(2026, 5, 1)),
+        (2, None, date(2026, 2, 10), date(2025, 12, 1)),
+        (12, None, date(2026, 1, 31), date(2025, 1, 1)),
+        (0, 25, date(2026, 9, 29), date(2026, 10, 1)),
+        (0, 25, date(2026, 9, 24), None),
+        (0, 25, date(2026, 12, 28), date(2027, 1, 1)),
+        (0, 31, date(2026, 9, 30), None),
+        (0, 31, date(2026, 10, 31), date(2026, 11, 1)),
+    ],
+)
+def test_rule_month(
+    earlier: int, from_day: int | None, booked: date, expected: date | None
+) -> None:
+    assert rules.rule_month(earlier, from_day, booked) == expected
+
+
+async def test_a_shifting_rule_moves_what_it_sorts_and_edits_move_them_again(
+    household: Household, db: AsyncSession
+) -> None:
+    a = await bank_account(household, db)
+    power = await category(db, household, "Electricity")
+    jul = await add_tx(db, a, "-62.00", date(2026, 7, 12), counterparty="EDP Comercial")
+    hand = await add_tx(db, a, "-58.00", date(2026, 6, 12), counterparty="EDP Comercial")
+    await tx.set_counts_in_month(db, household.id, hand.id, date(2026, 3, 1))
+    rule, _ = await rules.create_rule(
+        db,
+        household.id,
+        household.id,
+        RuleIn(
+            pattern="edp comercial",
+            action="categorise",
+            category_ids=[power],
+            month_shift=MonthShift(months_earlier=2),
+        ),
+    )
+    await db.refresh(jul)
+    await db.refresh(hand)
+    assert (jul.counts_in_month, jul.counts_in_source) == (date(2026, 5, 1), "rule")
+    assert (hand.counts_in_month, hand.counts_in_source) == (date(2026, 3, 1), "manual")
+    await rules.update_rule(
+        db,
+        household.id,
+        household.id,
+        rule.id,
+        RulePatch(month_shift=MonthShift(months_earlier=1), apply=False),
+    )
+    await db.refresh(jul)
+    assert jul.counts_in_month == date(2026, 6, 1)
+    await rules.update_rule(
+        db, household.id, household.id, rule.id, RulePatch(month_shift=MonthShift(), apply=False)
+    )
+    await db.refresh(jul)
+    assert (jul.counts_in_month, jul.counts_in_source) == (None, None)
+    await tx.set_counts_in_month(db, household.id, hand.id, None)  # Reset to booked month
+    await rules.refresh_rule_months(db, household.id, ids=[hand.id])
+    await db.refresh(hand)
+    assert hand.counts_in_month is None  # the rule's shift is now 0
+
+
+async def test_an_early_salary_counts_in_the_next_month(
+    household: Household, db: AsyncSession
+) -> None:
+    a = await bank_account(household, db)
+    pay = await category(db, household, "Salary", kind="income")
+    await add_tx(db, a, "2950.00", date(2026, 9, 29), counterparty="ACME SA")
+    on_time = await add_tx(db, a, "2950.00", date(2026, 11, 2), counterparty="ACME SA")
+    await rules.create_rule(
+        db,
+        household.id,
+        household.id,
+        RuleIn(
+            pattern="acme sa",
+            action="categorise",
+            category_ids=[pay],
+            month_shift=MonthShift(next_month_from_day=25),
+        ),
+    )
+    oct_ = await tx.category_totals(db, household.id, date(2026, 10, 1), date(2026, 10, 31), "EUR")
+    sept = await tx.category_totals(db, household.id, date(2026, 9, 1), date(2026, 9, 30), "EUR")
+    assert oct_ == [tx.CategoryTotal(date(2026, 10, 1), pay, Decimal("2950.0000"))]
+    assert sept == []
+    await db.refresh(on_time)
+    assert on_time.counts_in_month is None
+
+
+async def test_a_row_that_falls_to_another_rule_takes_that_rules_month(
+    household: Household, db: AsyncSession
+) -> None:
+    a = await bank_account(household, db)
+    power = await category(db, household, "Electricity")
+    row = await add_tx(db, a, "-62.00", date(2026, 7, 12), counterparty="EDP Comercial")
+    x, _ = await rules.create_rule(
+        db,
+        household.id,
+        household.id,
+        RuleIn(
+            pattern="edp comercial",
+            action="categorise",
+            category_ids=[power],
+            month_shift=MonthShift(months_earlier=2),
+        ),
+    )
+    await db.refresh(row)
+    assert row.counts_in_month == date(2026, 5, 1)
+    await rules.create_rule(
+        db,
+        household.id,
+        household.id,
+        RuleIn(
+            pattern="edp",
+            action="categorise",
+            category_ids=[power],
+            apply=False,
+            month_shift=MonthShift(months_earlier=1),
+        ),
+    )
+    await rules.update_rule(db, household.id, household.id, x.id, RulePatch(pattern="zzz"))
+    await db.refresh(row)
+    assert row.rule_id != x.id
+    assert (row.counts_in_month, row.counts_in_source) == (date(2026, 6, 1), "rule")
+
+
+async def test_picking_a_suggested_category_applies_the_rules_shift(
+    household: Household, db: AsyncSession
+) -> None:
+    a = await bank_account(household, db)
+    health = await category(db, household, "Health")
+    child = await category(db, household, "Child health")
+    row = await add_tx(db, a, "-20.00", date(2026, 7, 12), counterparty="Farmácia Silva")
+    await rules.create_rule(
+        db,
+        household.id,
+        household.id,
+        RuleIn(
+            pattern="farmacia silva",
+            action="categorise",
+            category_ids=[health, child],
+            month_shift=MonthShift(months_earlier=1),
+        ),
+    )
+    await db.refresh(row)
+    assert row.counts_in_month is None
+    await service.triage_one(
+        db,
+        household.id,
+        household.id,
+        row.id,
+        TriageIn(outcome=OutcomeCategory(kind="category", category_id=child)),
+    )
+    await db.refresh(row)
+    assert (row.counts_in_month, row.counts_in_source) == (date(2026, 6, 1), "rule")
+
+
+async def test_the_sync_hook_path_applies_a_rules_shift(
+    household: Household, db: AsyncSession
+) -> None:
+    a = await bank_account(household, db)
+    pay = await category(db, household, "Salary", kind="income")
+    await rules.create_rule(
+        db,
+        household.id,
+        household.id,
+        RuleIn(
+            pattern="acme sa",
+            action="categorise",
+            category_ids=[pay],
+            month_shift=MonthShift(next_month_from_day=25),
+        ),
+    )
+    row = await add_tx(db, a, "2950.00", date(2026, 9, 29), counterparty="ACME SA")
+    await rules.apply_rules(db, household.id, ids=[row.id])
+    await db.refresh(row)
+    assert (row.counts_in_month, row.counts_in_source) == (date(2026, 10, 1), "rule")
+
+
+async def test_preview_counts_the_hits_a_shift_would_move(
+    household: Household, db: AsyncSession
+) -> None:
+    a = await bank_account(household, db)
+    await add_tx(db, a, "-1.00", date(2026, 9, 26), counterparty="ACME SA")
+    await add_tx(db, a, "-1.00", date(2026, 9, 10), counterparty="ACME SA")
+    from_day = await rules.preview(
+        db,
+        household.id,
+        RulePreviewIn(pattern="acme sa", month_shift=MonthShift(next_month_from_day=25)),
+        today=TODAY,
+    )
+    earlier = await rules.preview(
+        db,
+        household.id,
+        RulePreviewIn(pattern="acme sa", month_shift=MonthShift(months_earlier=1)),
+        today=TODAY,
+    )
+    assert (from_day.moves_month, earlier.moves_month) == (1, 2)
+
+
+async def _hand_sorted(
+    db: AsyncSession, household: Household, cat: uuid.UUID | None, day: date, **kw: object
+) -> BankTransaction:
+    fields: dict[str, object] = {
+        "classification": "categorised",
+        "category_id": cat,
+        "triage_source": "manual",
+        **kw,
+    }
+    a = await bank_account(household, db, uid=f"uid-{uuid.uuid4()}")
+    return await add_tx(db, a, "-62.00", day, counterparty="EDP Comercial", **fields)
+
+
+def _edp_preview(
+    cat: uuid.UUID | None,
+    *,
+    month_shift: MonthShift | None = None,
+    exclude_rule_id: uuid.UUID | None = None,
+) -> RulePreviewIn:
+    return RulePreviewIn(
+        pattern="edp comercial",
+        action="categorise",
+        category_ids=[cat] if cat else [],
+        month_shift=month_shift or MonthShift(months_earlier=2),
+        exclude_rule_id=exclude_rule_id,
+    )
+
+
+async def test_preview_lists_the_hand_sorted_entries_a_shift_would_adopt(
+    household: Household, db: AsyncSession
+) -> None:
+    power = await category(db, household, "Electricity")
+    other = await category(db, household, "Other")
+    ok = await _hand_sorted(db, household, power, date(2026, 7, 12))
+    await _hand_sorted(db, household, other, date(2026, 7, 13))  # different category
+    await _hand_sorted(
+        db,
+        household,
+        power,
+        date(2026, 7, 14),
+        counts_in_month=date(2026, 1, 1),
+        counts_in_source="manual",
+    )
+    await _hand_sorted(db, household, power, date(2026, 7, 15), status="pending")
+    out = await rules.preview(db, household.id, _edp_preview(power), today=TODAY)
+    assert [r.id for r in out.adoptable] == [ok.id]
+    assert out.adoptable_total == 1
+
+
+async def test_preview_adopts_nothing_without_a_decision_or_a_shift_or_a_single_category(
+    household: Household, db: AsyncSession
+) -> None:
+    power = await category(db, household, "Electricity")
+    other = await category(db, household, "Other")
+    await _hand_sorted(db, household, power, date(2026, 7, 12))
+    zero = await rules.preview(
+        db, household.id, _edp_preview(power, month_shift=MonthShift()), today=TODAY
+    )
+    absent = await rules.preview(
+        db,
+        household.id,
+        RulePreviewIn(pattern="edp comercial", month_shift=MonthShift(months_earlier=2)),
+        today=TODAY,
+    )
+    several = await rules.preview(
+        db,
+        household.id,
+        RulePreviewIn(
+            pattern="edp comercial",
+            action="categorise",
+            category_ids=[power, other],
+            month_shift=MonthShift(months_earlier=2),
+        ),
+        today=TODAY,
+    )
+    assert [o.adoptable_total for o in (zero, absent, several)] == [0, 0, 0]
+    assert zero.adoptable == []
+
+
+async def test_preview_skips_entries_another_rule_matches_better_or_the_shift_would_not_move(
+    household: Household, db: AsyncSession
+) -> None:
+    power = await category(db, household, "Electricity")
+    await _hand_sorted(db, household, power, date(2026, 7, 12))
+    older, _ = await rules.create_rule(
+        db, household.id, household.id, _cat("edp comercial", power, apply=False)
+    )
+    beaten = await rules.preview(db, household.id, _edp_preview(power), today=TODAY)
+    edited = await rules.preview(
+        db, household.id, _edp_preview(power, exclude_rule_id=older.id), today=TODAY
+    )
+    # An older rule with the same pattern keeps the entry; editing that rule replaces it.
+    assert (beaten.adoptable_total, edited.adoptable_total) == (0, 1)
+    a = await bank_account(household, db, uid="uid-x")
+    await add_tx(
+        db,
+        a,
+        "-5.00",
+        date(2026, 7, 3),
+        counterparty="ACME SA",
+        classification="categorised",
+        category_id=power,
+        triage_source="manual",
+    )
+    await add_tx(
+        db,
+        a,
+        "-5.00",
+        date(2026, 7, 4),
+        counterparty="ACME SA energia",
+        classification="categorised",
+        category_id=power,
+        triage_source="manual",
+    )
+    await rules.create_rule(
+        db, household.id, household.id, _cat("acme sa energia", power, apply=False)
+    )
+    out = await rules.preview(
+        db,
+        household.id,
+        RulePreviewIn(
+            pattern="acme sa",
+            action="categorise",
+            category_ids=[power],
+            month_shift=MonthShift(next_month_from_day=25),
+        ),
+        today=TODAY,
+    )
+    assert out.adoptable_total == 0  # booked early in the month: the shift would not move them
+    out = await rules.preview(
+        db,
+        household.id,
+        RulePreviewIn(
+            pattern="acme sa",
+            action="categorise",
+            category_ids=[power],
+            month_shift=MonthShift(months_earlier=1),
+        ),
+        today=TODAY,
+    )
+    # The "acme sa energia" row belongs to the longer rule, not to this one.
+    assert out.adoptable_total == 1
+
+
+async def test_preview_says_one_thing_about_each_hand_sorted_entry(
+    household: Household, db: AsyncSession
+) -> None:
+    # The owner's EDP case: a hand-sorted bill that agrees with the rule is offered for
+    # adoption; it is not also "already categorised differently", and it does not move month
+    # until the person says so. Only the bill in another category stays "already categorised".
+    power = await category(db, household, "Electricity")
+    other = await category(db, household, "Other")
+    agree = await _hand_sorted(db, household, power, date(2026, 7, 12))
+    elsewhere = await _hand_sorted(db, household, other, date(2026, 7, 13))
+    out = await rules.preview(db, household.id, _edp_preview(power), today=TODAY)
+    assert out.adoptable_total == 1 and out.adoptable_ids == [agree.id]
+    assert out.already_sorted == 1
+    assert [r.id for r in out.already_sorted_samples] == [elsewhere.id]
+    assert out.moves_month == 0
+
+
+async def test_preview_moves_month_counts_only_rows_the_save_makes_the_rules(
+    household: Household, db: AsyncSession
+) -> None:
+    power = await category(db, household, "Electricity")
+    other = await category(db, household, "Other")
+    a = await bank_account(household, db)
+    own = await add_tx(db, a, "-62.00", date(2026, 7, 12), counterparty="EDP Comercial")
+    gas = await add_tx(db, a, "-30.00", date(2026, 7, 13), counterparty="EDP Comercial gas")
+    await rules.create_rule(db, household.id, household.id, _cat("edp comercial gas", other))
+    rule, _ = await rules.create_rule(db, household.id, household.id, _cat("edp comercial", power))
+    await db.refresh(own)
+    await db.refresh(gas)
+    assert (own.rule_id, gas.rule_id is not None and gas.rule_id != rule.id) == (rule.id, True)
+    await add_tx(db, a, "-62.00", date(2026, 7, 14), counterparty="EDP Comercial")  # unsorted
+    await add_tx(  # unsorted, but the person set its month
+        db,
+        a,
+        "-62.00",
+        date(2026, 7, 15),
+        counterparty="EDP Comercial",
+        counts_in_month=date(2026, 6, 1),
+        counts_in_source="manual",
+    )
+    await _hand_sorted(db, household, other, date(2026, 7, 16))  # categorised differently
+    await _hand_sorted(db, household, power, date(2026, 7, 17))  # adoptable: depends on a choice
+    await add_tx(db, a, "-62.00", date(2026, 7, 2), counterparty="EDP Comercial")  # day < 25
+
+    applying = await rules.preview(
+        db, household.id, _edp_preview(power, exclude_rule_id=rule.id), today=TODAY
+    )
+    # The rule's own row and the unsorted July 14 and July 2 bills; not the hand-set month,
+    # the other rule's row, nor the hand-sorted ones (the adoptable one included).
+    assert applying.moves_month == 3
+    not_applying = await rules.preview(
+        db,
+        household.id,
+        _edp_preview(power, exclude_rule_id=rule.id).model_copy(update={"apply": False}),
+        today=TODAY,
+    )
+    assert not_applying.moves_month == 1  # only the rule's own row
+    from_day = await rules.preview(
+        db,
+        household.id,
+        _edp_preview(
+            power,
+            exclude_rule_id=rule.id,
+            month_shift=MonthShift(next_month_from_day=13),
+        ),
+        today=TODAY,
+    )
+    assert from_day.moves_month == 1  # July 14 moves; the rule's July 12 and July 2 do not
+
+
+async def test_creating_a_rule_adopts_confirmed_entries_and_they_count_in_the_shifted_month(
+    household: Household, db: AsyncSession
+) -> None:
+    power = await category(db, household, "Electricity")
+    row = await _hand_sorted(db, household, power, date(2026, 7, 12))
+    out, applied = await rules.create_rule(
+        db,
+        household.id,
+        household.id,
+        _cat(
+            "edp comercial",
+            power,
+            month_shift=MonthShift(months_earlier=2),
+            adopt_ids=[row.id],
+        ),
+    )
+    await db.refresh(row)
+    assert applied == [row.id]
+    assert (row.triage_source, row.rule_id) == ("rule", out.id)
+    assert (row.counts_in_month, row.counts_in_source) == (date(2026, 5, 1), "rule")
+
+
+async def test_a_stale_adopt_id_is_skipped(household: Household, db: AsyncSession) -> None:
+    power = await category(db, household, "Electricity")
+    other = await category(db, household, "Other")
+    row = await _hand_sorted(db, household, power, date(2026, 7, 12))
+    await tx.set_outcome(  # re-sorted by hand between the preview and the save
+        db,
+        household.id,
+        [row.id],
+        classification="categorised",
+        category_id=other,
+    )
+    _, applied = await rules.create_rule(
+        db,
+        household.id,
+        household.id,
+        _cat(
+            "edp comercial",
+            power,
+            month_shift=MonthShift(months_earlier=2),
+            adopt_ids=[row.id, uuid.uuid4()],
+        ),
+    )
+    await db.refresh(row)
+    assert applied == []
+    assert (row.triage_source, row.category_id, row.counts_in_month) == ("manual", other, None)
+
+
+async def test_adopt_into_rule_re_checks_every_row_under_the_lock(
+    household: Household, db: AsyncSession
+) -> None:
+    # Called directly, as if each row changed after the save's unlocked `_agrees` passed it:
+    # only the lock's own re-check stands between them and the rule.
+    power = await category(db, household, "Electricity")
+    other = await category(db, household, "Other")
+    rule = CategorisationRule(
+        household_id=household.id, pattern="edp comercial", action="categorise"
+    )
+    db.add(rule)
+    await db.flush()
+    ok = await _hand_sorted(db, household, power, date(2026, 7, 12))
+    pinned = await _hand_sorted(
+        db,
+        household,
+        power,
+        date(2026, 7, 13),
+        counts_in_month=date(2026, 6, 1),
+        counts_in_source="manual",
+    )
+    resorted = await _hand_sorted(db, household, other, date(2026, 7, 14))
+    peer = await _hand_sorted(db, household, None, date(2026, 7, 15), classification="transfer")
+    paired = await _hand_sorted(
+        db, household, None, date(2026, 7, 15), classification="transfer", transfer_peer_id=peer.id
+    )
+    pending = await _hand_sorted(db, household, power, date(2026, 7, 16), status="pending")
+    by_rule = await _hand_sorted(db, household, power, date(2026, 7, 17))
+    by_rule.triage_source, by_rule.rule_id = "rule", rule.id
+    await db.flush()
+
+    taken = await tx.adopt_into_rule(
+        db,
+        household.id,
+        rule.id,
+        [ok.id, pinned.id, resorted.id, pending.id, by_rule.id],
+        classification="categorised",
+        category_id=power,
+    )
+    paired_taken = await tx.adopt_into_rule(
+        db, household.id, rule.id, [paired.id], classification="transfer", category_id=None
+    )
+    assert (taken, paired_taken) == ([ok.id], [])
+    for row in (pinned, resorted, pending, paired):
+        await db.refresh(row)
+        assert (row.triage_source, row.rule_id) == ("manual", None), row.effective_date
+
+
+async def test_updating_a_rule_adopts_too(household: Household, db: AsyncSession) -> None:
+    power = await category(db, household, "Electricity")
+    row = await _hand_sorted(db, household, power, date(2026, 7, 12))
+    rule, _ = await rules.create_rule(db, household.id, household.id, _cat("edp comercial", power))
+    await db.refresh(row)
+    assert row.triage_source == "manual"
+    _, applied = await rules.update_rule(
+        db,
+        household.id,
+        household.id,
+        rule.id,
+        RulePatch(month_shift=MonthShift(months_earlier=2), adopt_ids=[row.id]),
+    )
+    await db.refresh(row)
+    assert applied == [row.id]
+    assert (row.triage_source, row.counts_in_month) == ("rule", date(2026, 5, 1))
+
+
+async def test_remember_adopts_only_the_confirmed_row(
+    household: Household, db: AsyncSession
+) -> None:
+    power = await category(db, household, "Electricity")
+    row = await _hand_sorted(db, household, power, date(2026, 7, 12))
+    bystander = await _hand_sorted(db, household, power, date(2026, 6, 12))
+    out = await service.triage_one(
+        db,
+        household.id,
+        household.id,
+        row.id,
+        TriageIn(
+            outcome=OutcomeCategory(kind="category", category_id=power),
+            remember=_cat(
+                "edp comercial",
+                power,
+                month_shift=MonthShift(months_earlier=2),
+                adopt_ids=[row.id],
+            ),
+        ),
+    )
+    await db.refresh(row)
+    await db.refresh(bystander)
+    assert out.applied == 0
+    assert (row.triage_source, row.counts_in_month) == ("rule", date(2026, 5, 1))
+    assert (bystander.triage_source, bystander.counts_in_month) == ("manual", None)
+
+
+async def test_every_adoptable_id_comes_back_beyond_the_rows_shown_and_saving_takes_them_all(
+    household: Household, db: AsyncSession
+) -> None:
+    power = await category(db, household, "Electricity")
+    a = await bank_account(household, db, uid="uid-many")
+    rows = [
+        await add_tx(
+            db,
+            a,
+            "-1.00",
+            date(2026, 6, 1) + timedelta(days=i),
+            counterparty="EDP Comercial",
+            classification="categorised",
+            category_id=power,
+            triage_source="manual",
+        )
+        for i in range(55)
+    ]
+    out = await rules.preview(db, household.id, _edp_preview(power), today=TODAY)
+    assert (len(out.adoptable), out.adoptable_total) == (50, 55)
+    assert set(out.adoptable_ids) == {r.id for r in rows}
+    assert [r.id for r in out.adoptable] == [r.id for r in reversed(rows[5:])]  # newest 50
+    rule, applied = await rules.create_rule(
+        db,
+        household.id,
+        household.id,
+        _cat(
+            "edp comercial",
+            power,
+            month_shift=MonthShift(months_earlier=2),
+            adopt_ids=out.adoptable_ids,
+        ),
+    )
+    assert set(applied) == {r.id for r in rows}
+
+
+def _transfer_rule(**kw: object) -> RuleIn:
+    return RuleIn(
+        pattern="edp comercial", action="transfer", month_shift=MonthShift(months_earlier=2), **kw
+    )  # type: ignore[arg-type]
+
+
+async def test_a_hand_paired_transfer_is_never_adopted(
+    household: Household, db: AsyncSession
+) -> None:
+    free = await _hand_sorted(db, household, None, date(2026, 7, 12), classification="transfer")
+    a = await bank_account(household, db, uid="uid-pair")
+    peer = await add_tx(db, a, "62.00", date(2026, 7, 12), counterparty="Elsewhere")
+    paired = await _hand_sorted(db, household, None, date(2026, 7, 13), classification="transfer")
+    await tx.pair_transfer(db, household.id, paired.id, peer.id, source="manual")
+    await db.refresh(paired)
+    assert paired.transfer_peer_id == peer.id
+    out = await rules.preview(
+        db,
+        household.id,
+        RulePreviewIn(
+            pattern="edp comercial", action="transfer", month_shift=MonthShift(months_earlier=2)
+        ),
+        today=TODAY,
+    )
+    assert out.adoptable_ids == [free.id]  # the paired one is absent
+    _, applied = await rules.create_rule(
+        db, household.id, household.id, _transfer_rule(adopt_ids=[free.id, paired.id])
+    )
+    await db.refresh(paired)
+    await db.refresh(free)
+    assert applied.adopted == [free.id]
+    assert (free.triage_source, free.counts_in_month) == ("rule", date(2026, 5, 1))
+    assert (paired.triage_source, paired.transfer_peer_id) == ("manual", peer.id)
+
+
+async def test_an_exclude_rule_adopts_hand_excluded_entries(
+    household: Household, db: AsyncSession
+) -> None:
+    row = await _hand_sorted(db, household, None, date(2026, 7, 12), classification="excluded")
+    kept = await _hand_sorted(db, household, None, date(2026, 7, 13), classification="transfer")
+    _, applied = await rules.create_rule(
+        db,
+        household.id,
+        household.id,
+        RuleIn(
+            pattern="edp comercial",
+            action="exclude",
+            month_shift=MonthShift(months_earlier=2),
+            adopt_ids=[row.id, kept.id],
+        ),
+    )
+    await db.refresh(row)
+    await db.refresh(kept)
+    assert applied.adopted == [row.id]
+    assert (row.triage_source, row.counts_in_month) == ("rule", date(2026, 5, 1))
+    assert kept.triage_source == "manual"
+
+
+async def test_adopted_counts_only_what_was_adopted(household: Household, db: AsyncSession) -> None:
+    power = await category(db, household, "Electricity")
+    a = await bank_account(household, db, uid="uid-unsorted")
+    unsorted = await add_tx(db, a, "-1.00", date(2026, 7, 12), counterparty="EDP Comercial")
+    # Sent as an adopt id, but unsorted: the rule sorts it, it is not an adoption.
+    _, applied = await rules.create_rule(
+        db,
+        household.id,
+        household.id,
+        _cat("edp comercial", power, adopt_ids=[unsorted.id]),
+    )
+    assert (list(applied), applied.adopted, applied.newly_sorted) == ([unsorted.id], [], 1)

@@ -356,3 +356,104 @@ async def test_picking_a_rules_suggestion_counts_as_set_by_that_rule(
     )
     row = await _row(logged_in, ids["a"])
     assert (row["triage_source"], row["rule"]) == ("manual", None)
+
+
+async def test_set_reset_and_undo_an_entrys_month(
+    household: Household, app: FastAPI, logged_in: httpx.AsyncClient
+) -> None:
+    ids = await _setup(app, household)
+    h = await csrf(logged_in)
+    r = await logged_in.put(f"{BASE}/{ids['a']}/month", headers=h, json={"month": "2026-08"})
+    assert r.status_code == 200
+    previous = r.json()["previous"]
+    assert previous[0]["counts_in_month"] is None
+    sept = (await logged_in.get(BASE, params={"month": "2026-09"})).json()["items"]
+    row = next(i for i in sept if i["id"] == str(ids["a"]))
+    assert (row["counts_in_month"], row["counts_in_source"], row["counted_elsewhere"]) == (
+        "2026-08",
+        "manual",
+        True,
+    )
+    aug = (await logged_in.get(BASE, params={"month": "2026-08"})).json()["items"]
+    assert [i["id"] for i in aug] == [str(ids["a"])] and aug[0]["counted_elsewhere"] is False
+    counts = (await logged_in.get(f"{BASE}/counts", params={"month": "2026-09"})).json()
+    assert counts["all"] == 5
+    undo = await logged_in.post(f"{BASE}/triage/restore", headers=h, json={"previous": previous})
+    assert undo.status_code == 204
+    sept = (await logged_in.get(BASE, params={"month": "2026-09"})).json()["items"]
+    assert next(i for i in sept if i["id"] == str(ids["a"]))["counts_in_month"] == "2026-09"
+
+
+async def test_a_reset_gives_a_rule_sorted_entry_its_rules_month_back(
+    household: Household, app: FastAPI, logged_in: httpx.AsyncClient
+) -> None:
+    ids = await _setup(app, household)
+    h = await csrf(logged_in)
+    created = await logged_in.post(
+        "/api/v1/rules",
+        headers=h,
+        json={
+            "pattern": "Corner Grocer",
+            "action": "categorise",
+            "category_ids": [str(ids["food"])],
+            "month_shift": {"months_earlier": 2},
+        },
+    )
+    assert created.status_code == 201
+    july = (await logged_in.get(BASE, params={"month": "2026-07"})).json()["items"]
+    assert [(i["id"], i["counts_in_source"]) for i in july] == [(str(ids["a"]), "rule")]
+    r = await logged_in.put(f"{BASE}/{ids['a']}/month", headers=h, json={"month": "2026-08"})
+    assert r.status_code == 200
+    aug = (await logged_in.get(BASE, params={"month": "2026-08"})).json()["items"]
+    assert [(i["id"], i["counts_in_source"]) for i in aug] == [(str(ids["a"]), "manual")]
+    reset = await logged_in.put(f"{BASE}/{ids['a']}/month", headers=h, json={"month": None})
+    assert reset.status_code == 200
+    # Back to the rule's month (July, two before September), not to the booked month.
+    july = (await logged_in.get(BASE, params={"month": "2026-07"})).json()["items"]
+    row = next(i for i in july if i["id"] == str(ids["a"]))
+    assert (row["counts_in_month"], row["counts_in_source"], row["counted_elsewhere"]) == (
+        "2026-07",
+        "rule",
+        False,
+    )
+    sept = (await logged_in.get(BASE, params={"month": "2026-09"})).json()["items"]
+    row = next(i for i in sept if i["id"] == str(ids["a"]))
+    assert (row["counts_in_month"], row["counted_elsewhere"]) == ("2026-07", True)
+
+
+async def test_month_refusals(
+    household: Household, app: FastAPI, logged_in: httpx.AsyncClient
+) -> None:
+    ids = await _setup(app, household)
+    h = await csrf(logged_in)
+    url = f"{BASE}/{ids['a']}/month"
+    pending = await logged_in.put(f"{BASE}/{ids['p']}/month", headers=h, json={"month": "2026-08"})
+    assert pending.status_code == 409
+    for bad in ("2026-8", "2026-08-01", "2025-08", "2099-01"):
+        assert (await logged_in.put(url, headers=h, json={"month": bad})).status_code == 422
+    assert (await logged_in.put(url, json={"month": "2026-08"})).status_code == 403
+
+
+async def test_sorting_then_undoing_keeps_a_hand_set_month(
+    household: Household, app: FastAPI, logged_in: httpx.AsyncClient
+) -> None:
+    ids = await _setup(app, household)
+    h = await csrf(logged_in)
+    await logged_in.put(f"{BASE}/{ids['a']}/month", headers=h, json={"month": "2026-08"})
+    r = await logged_in.put(
+        f"{BASE}/{ids['a']}/triage",
+        headers=h,
+        json={"outcome": {"kind": "category", "category_id": str(ids["food"])}},
+    )
+    assert r.status_code == 200
+    previous = r.json()["previous"]
+    assert (previous[0]["counts_in_month"], previous[0]["counts_in_source"]) == (
+        "2026-08-01",
+        "manual",
+    )
+    undo = await logged_in.post(f"{BASE}/triage/restore", headers=h, json={"previous": previous})
+    assert undo.status_code == 204
+    aug = (await logged_in.get(BASE, params={"month": "2026-08"})).json()["items"]
+    row = next(i for i in aug if i["id"] == str(ids["a"]))
+    assert (row["counts_in_month"], row["counts_in_source"]) == ("2026-08", "manual")
+    assert row["classification"] is None

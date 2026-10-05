@@ -9,6 +9,7 @@ import { Button } from "@/shared/ui/Button";
 import { Input } from "@/shared/ui/Input";
 import { Switch } from "@/shared/ui/Switch";
 import type { Txn } from "../api";
+import { countsInNote } from "./countsIn";
 import { BottomSheet } from "./BottomSheet";
 import { amountTone, OutcomeLabel, RuleBadge, setByWords } from "./OutcomeTag";
 import {
@@ -26,6 +27,7 @@ type Props = {
   onPick: (row: Txn, option: PickerOption) => void;
   onRemember: (row: Txn, option: PickerOption) => void;
   onClear: (row: Txn) => void;
+  onCountMonth: (row: Txn) => void;
   selectMode: boolean;
   selected: ReadonlySet<string>;
   onToggleSelect: (row: Txn) => void;
@@ -43,6 +45,7 @@ export function MobileList({
   onPick,
   onRemember,
   onClear,
+  onCountMonth,
   selectMode,
   selected,
   onToggleSelect,
@@ -97,6 +100,8 @@ export function MobileList({
           const isSelected = selectMode && selected.has(r.id);
           const done = markDone && sorted;
           const tone = amountTone(r, categories);
+          const elsewhere = r.counted_elsewhere;
+          const note = countsInNote(r, date, words, t)?.note;
           const body = (
             <>
               <span className="flex items-baseline justify-between gap-3">
@@ -114,7 +119,7 @@ export function MobileList({
                     </>
                   )}
                   <span
-                    className={`truncate ${sorted || pending ? "" : "font-medium"} ${done ? "text-text" : ""}`}
+                    className={`truncate ${sorted || pending || elsewhere ? "" : "font-medium"} ${done ? "text-text" : ""}`}
                   >
                     {r.description}
                   </span>
@@ -130,7 +135,7 @@ export function MobileList({
                     </span>
                   )}
                   <span
-                    className={`font-medium ${tone.income ? "text-success" : ""}`}
+                    className={`font-medium ${tone.income && !elsewhere ? "text-success" : ""}`}
                   >
                     {amount}
                   </span>
@@ -166,6 +171,14 @@ export function MobileList({
                 </span>
                 {!pending && <RuleBadge row={r} />}
               </span>
+              {/* Its own line: the outcome chip above is the part that truncates. */}
+              {note && (
+                <span
+                  className={`text-xs ${isSelected ? "text-text" : "text-text-muted"}`}
+                >
+                  {note}
+                </span>
+              )}
             </>
           );
           const chips = pending
@@ -203,7 +216,7 @@ export function MobileList({
                   onClick={() => open(r)}
                   // The row is the scroll box's full width: the ring goes inside it.
                   // A pending row opens the sheet too: it says why the row waits.
-                  className={`flex min-h-11 w-full flex-col justify-center gap-1 px-4 py-2.5 text-left text-sm transition-colors hover:bg-surface-subtle/60 focus-visible:outline-offset-[-2px] ${(sorted || pending) && !done ? "text-text-muted" : "text-text"}`}
+                  className={`flex min-h-11 w-full flex-col justify-center gap-1 px-4 py-2.5 text-left text-sm transition-colors hover:bg-surface-subtle/60 focus-visible:outline-offset-[-2px] ${(sorted || pending || elsewhere) && !done ? "text-text-muted" : "text-text"}`}
                 >
                   {body}
                 </button>
@@ -317,6 +330,18 @@ export function MobileList({
                 </li>
               ))}
             </ul>
+            {sheetRow.status === "booked" && (
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  close();
+                  onCountMonth(sheetRow);
+                }}
+                className="min-h-11 w-full"
+              >
+                {t("expenses.menu.countInMonth")}
+              </Button>
+            )}
             {sheetRow.classification !== null && (
               <Button
                 variant="secondary"

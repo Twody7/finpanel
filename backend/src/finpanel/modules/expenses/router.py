@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import uuid
+from datetime import date
 
 from fastapi import APIRouter, Depends, Query, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -14,6 +15,7 @@ from finpanel.modules.expenses.schemas import (
     MONTH_PATTERN,
     BulkTriageIn,
     CountsOut,
+    MonthIn,
     Order,
     RestoreIn,
     TransactionPageOut,
@@ -92,6 +94,22 @@ async def triage(
     db: AsyncSession = Depends(get_session),
 ) -> TriageOut:
     out = await service.triage_one(db, user.household_id, user.id, transaction_id, body)
+    await db.commit()
+    return out
+
+
+@router.put(
+    "/{transaction_id}/month", response_model=TriageOut, dependencies=[Depends(require_csrf)]
+)
+async def set_month(
+    transaction_id: uuid.UUID,
+    body: MonthIn,
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_session),
+) -> TriageOut:
+    out = await service.set_month(
+        db, user.household_id, user.id, transaction_id, body, today=date.today()
+    )
     await db.commit()
     return out
 

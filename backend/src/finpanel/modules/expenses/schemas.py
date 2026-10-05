@@ -24,6 +24,19 @@ def _check_options(action: str | None, category_ids: list[uuid.UUID] | None) -> 
         raise ValueError("Only a categorise rule offers categories")
 
 
+class MonthShift(BaseModel):
+    """Which month a rule's entries count in: N months earlier, or the next month from day D."""
+
+    months_earlier: int = Field(default=0, ge=0, le=12)
+    next_month_from_day: int | None = Field(default=None, ge=2, le=31)
+
+    @model_validator(mode="after")
+    def _one(self) -> MonthShift:
+        if self.months_earlier and self.next_month_from_day is not None:
+            raise ValueError("A rule shifts by months or from a day, not both")
+        return self
+
+
 class RuleIn(BaseModel):
     pattern: str = Field(min_length=1, max_length=200)
     action: RuleAction
@@ -31,6 +44,9 @@ class RuleIn(BaseModel):
     is_recurring: bool = False
     enabled: bool = True
     apply: bool = True
+    month_shift: MonthShift = Field(default_factory=MonthShift)
+    # Hand-sorted entries the person confirmed this rule may take; each is re-checked on save.
+    adopt_ids: list[uuid.UUID] = Field(default_factory=list, max_length=500)
 
     @model_validator(mode="after")
     def _options(self) -> RuleIn:
@@ -45,6 +61,8 @@ class RulePatch(BaseModel):
     is_recurring: bool | None = None
     enabled: bool | None = None
     apply: bool = True
+    month_shift: MonthShift | None = None
+    adopt_ids: list[uuid.UUID] = Field(default_factory=list, max_length=500)
 
 
 class RuleOut(BaseModel):
@@ -58,12 +76,15 @@ class RuleOut(BaseModel):
     matched_this_year: int
     last_match: date | None
     created_at: datetime
+    month_shift: MonthShift
 
 
 class RuleSavedOut(BaseModel):
     rule: RuleOut
     applied: int
-    # The rows this save newly sorted, so the list can show them sorted where they stand.
+    # How many hand-sorted entries the rule took (they are also counted in `applied_ids`).
+    adopted: int = 0
+    # The rows this save newly sorted or adopted, so the list can show them where they stand.
     applied_ids: list[uuid.UUID]
 
 
@@ -71,6 +92,13 @@ class RulePreviewIn(BaseModel):
     pattern: str = Field(min_length=1, max_length=200)
     month: str | None = Field(default=None, pattern=MONTH_PATTERN)
     exclude_rule_id: uuid.UUID | None = None
+    month_shift: MonthShift = Field(default_factory=MonthShift)
+    # The rule as being edited, so the preview can tell which hand-sorted entries agree with it.
+    action: RuleAction | None = None
+    category_ids: list[uuid.UUID] = Field(default_factory=list, max_length=9)
+    # The rule's "apply to matching entries" switch: off, a save sorts no unsorted entry, so
+    # none of them moves month.
+    apply: bool = True
 
 
 class PreviewRowOut(BaseModel):
@@ -96,6 +124,13 @@ class RulePreviewOut(BaseModel):
     already_sorted: int
     already_sorted_samples: list[PreviewRowOut]
     overlaps: list[RuleOverlapOut]
+    # Entries the save would make (or keep) the rule's whose month its shift changes.
+    moves_month: int
+    # Hand-sorted entries that agree with the rule and whose month its shift would change.
+    adoptable: list[PreviewRowOut]
+    adoptable_total: int
+    # Every adoptable id (capped like `adopt_ids`): a confirmation takes more than the rows shown.
+    adoptable_ids: list[uuid.UUID] = Field(max_length=500)
 
 
 class OutcomeCategory(BaseModel):
@@ -143,6 +178,9 @@ class TriageSnapshot(BaseModel):
     rule_id: uuid.UUID | None
     suggested_rule_id: uuid.UUID | None
     transfer_peer_id: uuid.UUID | None
+    # Defaults keep payloads from older clients valid.
+    counts_in_month: date | None = None
+    counts_in_source: Literal["manual", "rule"] | None = None
 
     @model_validator(mode="after")
     def _consistent(self) -> TriageSnapshot:
@@ -152,7 +190,17 @@ class TriageSnapshot(BaseModel):
             raise ValueError("A sorted entry has a source, an unsorted one has none")
         if self.transfer_peer_id is not None and self.classification != "transfer":
             raise ValueError("Only a transfer has a peer")
+        if (self.counts_in_month is None) != (self.counts_in_source is None):
+            raise ValueError("A month and its source go together")
+        if self.counts_in_month is not None and self.counts_in_month.day != 1:
+            raise ValueError("A month is its first day")
+        if self.counts_in_source == "rule" and self.triage_source != "rule":
+            raise ValueError("Only a rule's entry carries a rule's month")
         return self
+
+
+class MonthIn(BaseModel):
+    month: str | None = Field(default=None, pattern=MONTH_PATTERN)
 
 
 class TriageOut(BaseModel):
@@ -203,6 +251,9 @@ class TransactionOut(BaseModel):
     shortlist: list[uuid.UUID]
     transfer_peer: PeerOut | None
     possible_transfer: PeerOut | None
+    counts_in_month: str
+    counts_in_source: Literal["manual", "rule"] | None
+    counted_elsewhere: bool
 
 
 class TransactionPageOut(BaseModel):
@@ -250,7 +301,7 @@ class YearMonthOut(BaseModel):
     net: Decimal
     categories: list[CategoryAmountOut]
     sorted_count: int
-    # Every stored transaction of the month: what importing it would delete.
+    # Every stored transaction booked in the month: what importing it would delete.
     transaction_count: int = 0
     unsorted_out_total: Decimal
 

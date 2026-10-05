@@ -15,6 +15,7 @@ import {
   useSetBy,
 } from "./OutcomeTag";
 import type { PickerOption } from "./pickerOptions";
+import { useCountsIn } from "./countsIn";
 import { RowMenu, type MenuItem } from "./RowMenu";
 
 type Props = {
@@ -43,6 +44,7 @@ type Props = {
   onMenuOpenChange: (open: boolean) => void;
   onEditRule?: () => void;
   onRemember?: () => void;
+  onCountIn?: () => void;
   /** The open picker's key strip: what ⇧↵ does on this row decides its wording. */
   keysHint?: string;
 };
@@ -83,6 +85,11 @@ export const TriageRow = forwardRef<HTMLElement, Props>(
         label: t("expenses.menu.remember"),
         onSelect: p.onRemember,
       });
+    if (r.status === "booked" && p.onCountIn)
+      menuItems.push({
+        label: t("expenses.menu.countInMonth"),
+        onSelect: p.onCountIn,
+      });
     // Unpair and Clear are the same call: the API releases the peer along with the outcome.
     if (r.transfer_peer)
       menuItems.push({
@@ -97,7 +104,9 @@ export const TriageRow = forwardRef<HTMLElement, Props>(
     const setBy = useSetBy(r);
     // Sorted and pending rows step back so the ones still to do lead; a selected row keeps
     // body text, because muted text on the primary tint falls short of AA.
-    const recede = (sorted || pending) && !p.selected;
+    // An entry counted in another month steps back the same way, by text colour only.
+    const recede = (sorted || pending || r.counted_elsewhere) && !p.selected;
+    const countsIn = useCountsIn(r, date);
     // A done row (To categorise view) wears a success fill and a check instead of the
     // checkbox; the checkbox stays in the DOM, unseen, so its label and Space still work.
     const marked = !!p.done && !p.selected;
@@ -167,13 +176,25 @@ export const TriageRow = forwardRef<HTMLElement, Props>(
             </span>
           </span>
         </td>
-        <td
-          role="gridcell"
-          title={date}
-          className={`truncate px-3 align-middle text-xs leading-5 tabular-nums ${muted}`}
-        >
-          {date}
-        </td>
+        {countsIn ? (
+          // Two text-xs lines are 32px: the row stays 48px.
+          <td
+            role="gridcell"
+            title={countsIn.title}
+            className={`px-3 align-middle text-xs tabular-nums ${muted}`}
+          >
+            <span className="block truncate leading-4">{date}</span>
+            <span className="block truncate leading-4">{countsIn.note}</span>
+          </td>
+        ) : (
+          <td
+            role="gridcell"
+            title={date}
+            className={`truncate px-3 align-middle text-xs leading-5 tabular-nums ${muted}`}
+          >
+            {date}
+          </td>
+        )}
         <td role="gridcell" className="px-3 align-middle">
           {/* The meta shares the line and gives way first: the description keeps up to
               ~65% of the cell before it truncates too. */}
@@ -182,7 +203,7 @@ export const TriageRow = forwardRef<HTMLElement, Props>(
             title={meta ? `${r.description} · ${meta}` : r.description}
           >
             <span
-              className={`truncate ${meta ? "max-w-[65%] shrink-0" : ""} ${sorted || pending ? "" : "font-medium"} ${p.done ? "text-text" : ""}`}
+              className={`truncate ${meta ? "max-w-[65%] shrink-0" : ""} ${sorted || pending || r.counted_elsewhere ? "" : "font-medium"} ${p.done ? "text-text" : ""}`}
             >
               {r.description}
             </span>
@@ -204,7 +225,13 @@ export const TriageRow = forwardRef<HTMLElement, Props>(
               {t(`expenses.outcome.${tone.against}`)}
             </span>
           )}
-          <span className={tone.income ? "text-success" : ""}>{amount}</span>
+          <span
+            className={
+              tone.income && !r.counted_elsewhere ? "text-success" : ""
+            }
+          >
+            {amount}
+          </span>
         </td>
         <td role="gridcell" className="px-2 align-middle">
           {pending ? (

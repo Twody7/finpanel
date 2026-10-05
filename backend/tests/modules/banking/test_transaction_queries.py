@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import uuid
 from datetime import date, timedelta
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -43,7 +44,7 @@ async def test_month_and_view_filters(household: Household, db: AsyncSession) ->
     assert [r.id for r in triage.rows] == [unsorted.id]
     assert [r.id for r in rule.rows] == [by_rule.id]
     assert everything.total == 3
-    assert await tx.count_views(db, household.id, sept["date_from"], sept["date_to"]) == {
+    assert await tx.count_views(db, household.id, date(2026, 9, 1)) == {
         "triage": 1,
         "rule": 1,
         "all": 3,
@@ -117,6 +118,31 @@ async def test_latest_unsorted_date_ignores_pending_and_sorted(
         db, a, "-1.00", date(2026, 9, 9), classification="excluded", triage_source="manual"
     )
     assert await tx.latest_unsorted_date(db, household.id) == date(2026, 8, 1)
+
+
+async def test_latest_unsorted_date_follows_the_counts_in_month(
+    household: Household, db: AsyncSession
+) -> None:
+    a = await bank_account(household, db)
+    await add_tx(db, a, "-1.00", date(2026, 6, 20))
+    await add_tx(
+        db,
+        a,
+        "-1.00",
+        date(2026, 7, 12),
+        counts_in_month=date(2026, 5, 1),
+        counts_in_source="manual",
+    )
+    assert await tx.latest_unsorted_date(db, household.id) == date(2026, 6, 1)
+    await add_tx(
+        db,
+        a,
+        "-1.00",
+        date(2026, 7, 14),
+        counts_in_month=date(2026, 9, 1),
+        counts_in_source="manual",
+    )
+    assert await tx.latest_unsorted_date(db, household.id) == date(2026, 9, 1)
 
 
 async def test_rule_candidates_are_unsorted_or_owned_by_the_rule(
@@ -223,3 +249,62 @@ async def test_oldest_first_pages_forward_and_back(household: Household, db: Asy
     )
     assert [r.id for r in back.rows] == [rows[0].id, rows[1].id]
     assert back.start_index == 0
+
+
+async def test_a_month_lists_rows_counting_in_it_and_rows_booked_in_it(
+    household: Household, db: AsyncSession
+) -> None:
+    a = await bank_account(household, db)
+    moved_in = await add_tx(
+        db,
+        a,
+        "-62.00",
+        date(2026, 7, 12),
+        counts_in_month=date(2026, 5, 1),
+        counts_in_source="manual",
+    )
+    own = await add_tx(db, a, "-5.00", date(2026, 5, 3))
+    moved_out = await add_tx(
+        db,
+        a,
+        "40.00",
+        date(2026, 5, 20),
+        counts_in_month=date(2026, 4, 1),
+        counts_in_source="manual",
+    )
+    page = await tx.list_transactions(db, tx.TxFilter(household.id, month=date(2026, 5, 1)))
+    assert [r.id for r in page.rows] == [moved_in.id, moved_out.id, own.id]
+    assert page.rows[0].reporting_month == date(2026, 5, 1)
+    assert page.rows[1].reporting_month == date(2026, 4, 1)
+    counts = await tx.count_views(db, household.id, date(2026, 5, 1))
+    assert counts == {"triage": 2, "rule": 0, "all": 2}  # moved_out counts in April
+
+
+async def test_keyset_pages_do_not_repeat_or_skip_moved_rows(
+    household: Household, db: AsyncSession
+) -> None:
+    a = await bank_account(household, db)
+    ids = []
+    for day in range(1, 11):
+        ids.append((await add_tx(db, a, "-1.00", date(2026, 5, day))).id)
+        ids.append(
+            (
+                await add_tx(
+                    db,
+                    a,
+                    "-1.00",
+                    date(2026, 7, day),
+                    counts_in_month=date(2026, 5, 1),
+                    counts_in_source="manual",
+                )
+            ).id
+        )
+    f = tx.TxFilter(household.id, month=date(2026, 5, 1))
+    seen: list[uuid.UUID] = []
+    page = await tx.list_transactions(db, f, limit=3)
+    while True:
+        seen += [r.id for r in page.rows]
+        if not page.has_next:
+            break
+        page = await tx.list_transactions(db, f, older_than=page.rows[-1].position, limit=3)
+    assert sorted(seen) == sorted(ids) and len(seen) == len(set(seen))

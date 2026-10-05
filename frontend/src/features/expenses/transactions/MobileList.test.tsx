@@ -204,6 +204,7 @@ const rule = {
   pattern: "edp",
   action: "categorise",
   category_ids: ["c-food"],
+  month_shift: { months_earlier: 0, next_month_from_day: null },
   is_recurring: false,
   enabled: true,
   paused: false,
@@ -315,4 +316,82 @@ test("money in under an expense reads as a refund, not as income", async () => {
   const amount = within(row).getByText("+€30.00");
   expect(amount).not.toHaveClass("text-success");
   expect(amount.parentElement).toHaveTextContent(/refund\s*\+€30\.00$/);
+});
+
+test("the sheet's Count in another month opens the month dialog, above Clear", async () => {
+  server.use(
+    http.get("/api/v1/transactions", () =>
+      HttpResponse.json(
+        page([
+          txn({
+            id: "t1",
+            description: "Corner Grocer",
+            classification: "categorised",
+            category_id: "c-food",
+            triage_source: "manual",
+          }),
+          txn({ id: "t3", description: "Café Central", status: "pending" }),
+        ]),
+      ),
+    ),
+  );
+  const { user } = renderExpenses("/expenses?month=2026-09&view=triage");
+  await user.click(await screen.findByRole("button", { name: /Corner Grocer/ }));
+  const sheet = await screen.findByRole("dialog", { name: "Corner Grocer" });
+  const buttons = within(sheet).getAllByRole("button");
+  const names = buttons.map((b) => b.textContent);
+  expect(names.indexOf("Count in another month")).toBe(
+    names.indexOf("Clear") - 1,
+  );
+  await user.click(
+    within(sheet).getByRole("button", { name: "Count in another month" }),
+  );
+  expect(
+    await screen.findByRole("dialog", { name: "Count in another month" }),
+  ).toBeInTheDocument();
+});
+
+test("a pending row's sheet has no Count in another month", async () => {
+  const { user } = renderExpenses("/expenses?month=2026-09&view=triage");
+  await user.click(await screen.findByRole("button", { name: /Café Central/ }));
+  const sheet = await screen.findByRole("dialog", { name: "Café Central" });
+  expect(
+    within(sheet).queryByRole("button", { name: "Count in another month" }),
+  ).not.toBeInTheDocument();
+});
+
+test("a moved-in row has its note on its own line; a counted-elsewhere row is muted", async () => {
+  server.use(
+    http.get("/api/v1/transactions", () =>
+      HttpResponse.json(
+        page([
+          txn({
+            id: "m1",
+            description: "Gym",
+            effective_date: "2026-08-30",
+            counts_in_month: "2026-09",
+            counts_in_source: "manual",
+          }),
+          txn({
+            id: "e1",
+            description: "Salary",
+            amount: "1500.0000",
+            counts_in_month: "2026-10",
+            counts_in_source: "manual",
+            counted_elsewhere: true,
+          }),
+        ]),
+      ),
+    ),
+  );
+  renderExpenses("/expenses?month=2026-09&view=triage");
+  const gym = await screen.findByRole("button", { name: /Gym/ });
+  expect(within(gym).getByText("Counts in Sept")).toHaveClass("text-xs");
+  const salary = screen.getByRole("button", { name: /Salary/ });
+  expect(within(salary).getByText("Counts in Oct")).toBeInTheDocument();
+  expect(salary).toHaveClass("text-text-muted");
+  expect(within(salary).getByText("+€1,500.00")).not.toHaveClass(
+    "text-success",
+  );
+  expect(within(salary).getByText("Salary")).not.toHaveClass("font-medium");
 });

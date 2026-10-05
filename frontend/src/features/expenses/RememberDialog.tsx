@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AlertTriangle } from "lucide-react";
 import { useNavigateFn } from "@/app/navigate";
@@ -32,6 +32,13 @@ type Props = {
   mode: RememberMode;
 };
 type Action = "categorise" | "transfer" | "exclude";
+type ShiftKind = "own" | "earlier" | "next";
+const DEFAULT_EARLIER = "1";
+const DEFAULT_DAY = "28";
+const NO_SHIFT: Rule["month_shift"] = {
+  months_earlier: 0,
+  next_month_from_day: null,
+};
 
 const actionOf = (o: Outcome): Action =>
   o.kind === "category"
@@ -45,10 +52,19 @@ function initial(mode: RememberMode): {
   action: Action;
   categoryIds: string[];
   recurring: boolean;
+  shiftKind: ShiftKind;
+  earlier: string;
+  day: string;
 } {
   if (mode.kind === "edit") {
     const o = mode.outcome;
+    const shift = mode.rule.month_shift;
+    const earlierNow = shift.months_earlier > 0;
+    const dayNow = shift.next_month_from_day != null;
     return {
+      shiftKind: earlierNow ? "earlier" : dayNow ? "next" : "own",
+      earlier: earlierNow ? String(shift.months_earlier) : DEFAULT_EARLIER,
+      day: dayNow ? String(shift.next_month_from_day) : DEFAULT_DAY,
       pattern: mode.rule.pattern,
       action: o ? actionOf(o) : mode.rule.action,
       // The chosen category leads; the rule's other suggestions stay behind it.
@@ -72,6 +88,9 @@ function initial(mode: RememberMode): {
     action: actionOf(o),
     categoryIds: o.kind === "category" ? [o.category_id] : [],
     recurring: false,
+    shiftKind: "own",
+    earlier: DEFAULT_EARLIER,
+    day: DEFAULT_DAY,
   };
 }
 
@@ -87,27 +106,131 @@ export function RememberDialog({ open, onClose, month, mode }: Props) {
   const [action, setAction] = useState<Action>(start.action);
   const [categoryIds, setCategoryIds] = useState(start.categoryIds);
   const [recurring, setRecurring] = useState(start.recurring);
+  const [shiftKind, setShiftKind] = useState<ShiftKind>(start.shiftKind);
+  // One value per choice, so switching back and forth keeps what was typed.
+  const [earlier, setEarlier] = useState(start.earlier);
+  const [day, setDay] = useState(start.day);
   const [apply, setApply] = useState(true);
   // Shown inside the dialog: a toast sits beneath the modal's top layer and would go unseen.
   const [error, setError] = useState<string>();
   const debounced = useDebounced(pattern, 300);
+  // Whole numbers only: parseFloat would let "2.5" or "3 months" through.
+  const typed = shiftKind === "earlier" ? earlier : day;
+  const n = /^\d+$/.test(typed) ? Number.parseInt(typed, 10) : NaN;
+  const shiftError =
+    action !== "categorise"
+      ? undefined
+      : shiftKind === "earlier" && !(n >= 1 && n <= 12)
+        ? t("expenses.remember.monthsEarlierError")
+        : shiftKind === "next" && !(n >= 2 && n <= 31)
+          ? t("expenses.remember.fromDayError")
+          : undefined;
+  const month_shift =
+    action !== "categorise"
+      ? NO_SHIFT
+      : {
+          months_earlier: shiftKind === "earlier" ? n : 0,
+          next_month_from_day: shiftKind === "next" ? n : null,
+        };
   const preview = useRulePreview(
     open
       ? {
           pattern: debounced,
           month,
+          action,
+          category_ids:
+            action === "categorise" ? categoryIds.filter(Boolean) : [],
           exclude_rule_id: mode.kind === "edit" ? mode.rule.id : null,
+          // Typing a half-finished number must not fire a request the server would refuse.
+          month_shift: shiftError ? NO_SHIFT : month_shift,
+          // Off, the save sorts nothing still to categorise, so none of it would move month.
+          apply,
         }
       : null,
   );
   const { create, update } = useRuleMutations();
   const householdLocale = useLocale();
   const patternRef = useRef<HTMLInputElement>(null);
+  const saveRef = useRef<HTMLButtonElement>(null);
+  const takeRef = useRef<HTMLButtonElement>(null);
+  const cameBack = useRef(false);
+  const bodyId = useId();
+  const [step, setStep] = useState<"form" | "adopt">("form");
+  // Save was pressed before the preview caught up with the form; it carries on once it has.
+  const [waiting, setWaiting] = useState(false);
+  const [choice, setChoice] = useState<"take" | "keep">();
   // Dialog focuses the field; the caret goes to the end so typing extends the pattern.
   useEffect(() => {
     const el = patternRef.current;
     if (open && el) el.setSelectionRange(el.value.length, el.value.length);
   }, [open]);
+
+  // The preview is for these inputs only once the debounce, the request and any
+  // keep-previous-data placeholder have all caught up with the form.
+  const previewCurrent =
+    debounced === pattern && !preview.isFetching && !preview.isPlaceholderData;
+  const shifted = action === "categorise" && shiftKind !== "own" && !shiftError;
+  const adoptable = shifted && !preview.isError ? preview.data : undefined;
+  const adoptTotal = adoptable?.adoptable_total ?? 0;
+  const busy = create.isPending || update.isPending;
+  // The adoptable entries as they were when step 2 opened: a later preview refetch must not
+  // change what the person is deciding on.
+  const [offer, setOffer] = useState<{
+    rows: NonNullable<typeof adoptable>["adoptable"];
+    ids: string[];
+    total: number;
+  }>();
+  const closed = useRef(false);
+  const close = () => {
+    setWaiting(false);
+    if (closed.current) return;
+    closed.current = true;
+    onClose();
+  };
+  const goAdopt = () => {
+    if (!adoptable) return;
+    setOffer({
+      rows: adoptable.adoptable,
+      ids: adoptable.adoptable_ids,
+      total: adoptable.adoptable_total,
+    });
+    setStep("adopt");
+  };
+
+  useEffect(() => {
+    if (step === "adopt") takeRef.current?.focus();
+    else if (cameBack.current) {
+      cameBack.current = false;
+      saveRef.current?.focus();
+    }
+  }, [step]);
+
+  // Nothing is offered without a shift, or when the preview could not be had.
+  useEffect(() => {
+    if (!open || !waiting || !(previewCurrent || preview.isError)) return;
+    setWaiting(false);
+    if (adoptTotal > 0) goAdopt();
+    else void save();
+    // save() reads the state this effect has just seen.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, waiting, previewCurrent, preview.isError]);
+
+  async function settle(which: "take" | "keep", ids: string[]) {
+    if (busy) return;
+    setChoice(which);
+    await save(ids);
+    setChoice(undefined);
+  }
+
+  function onSave() {
+    if (busy || waiting || !pattern.trim() || shiftError) return;
+    setError(undefined);
+    if (!shifted) return void save();
+    if (previewCurrent || preview.isError) {
+      if (adoptTotal > 0) goAdopt();
+      else void save();
+    } else setWaiting(true);
+  }
 
   const categoryOptions = categories.map((c) => ({
     value: c.id,
@@ -136,17 +259,21 @@ export function RememberDialog({ open, onClose, month, mode }: Props) {
     <A,>(set: (v: A) => void) =>
     (v: A) => {
       setError(undefined);
+      // A save waiting on the preview was for the values before this edit.
+      setWaiting(false);
       set(v);
     };
 
-  async function save() {
+  async function save(adoptIds?: string[]) {
     setError(undefined);
     const body = {
+      ...(adoptIds ? { adopt_ids: adoptIds } : {}),
       pattern: pattern.trim(),
       action,
       category_ids: action === "categorise" ? categoryIds.filter(Boolean) : [],
       is_recurring: recurring,
       apply,
+      month_shift,
     };
     try {
       const saved =
@@ -155,7 +282,12 @@ export function RememberDialog({ open, onClose, month, mode }: Props) {
           : await create.mutateAsync({ ...body, enabled: true });
       toast.push({
         kind: "success",
-        message: t("expenses.remember.saved", { count: saved.applied }),
+        message:
+          saved.adopted > 0
+            ? saved.applied === 0
+              ? t("expenses.remember.savedTook", { count: saved.adopted })
+              : `${t("expenses.remember.saved", { count: saved.applied })} · ${t("expenses.remember.tookOver", { count: saved.adopted })}`
+            : t("expenses.remember.saved", { count: saved.applied }),
         action: {
           label: t("expenses.remember.view"),
           onClick: () =>
@@ -169,7 +301,7 @@ export function RememberDialog({ open, onClose, month, mode }: Props) {
             }),
         },
       });
-      onClose();
+      close();
     } catch (e) {
       setError(errorMessage(e, t));
     }
@@ -192,156 +324,320 @@ export function RememberDialog({ open, onClose, month, mode }: Props) {
   return (
     <Dialog
       open={open}
-      onClose={onClose}
+      onClose={close}
+      closeDisabled={busy}
       initialFocus={patternRef}
-      title={t(
-        mode.kind === "edit"
-          ? "expenses.remember.editTitle"
-          : "expenses.remember.title",
-      )}
+      size="md"
+      title={
+        step === "adopt"
+          ? t("expenses.remember.adoptTitle", {
+              count: offer?.total ?? adoptTotal,
+            })
+          : t(
+              mode.kind === "edit"
+                ? "expenses.remember.editTitle"
+                : "expenses.remember.title",
+            )
+      }
     >
-      <div className="flex flex-col gap-4">
-        <div className="w-full max-w-sm">
-          <Input
-            label={t("expenses.remember.pattern")}
-            hint={t("expenses.remember.patternHint")}
-            value={pattern}
-            ref={patternRef}
-            onChange={(e) => edit(setPattern)(e.target.value)}
-            onKeyDown={(e) => {
-              if (
-                e.key === "Enter" &&
-                !e.nativeEvent.isComposing &&
-                pattern.trim() &&
-                !create.isPending &&
-                !update.isPending
-              ) {
-                e.preventDefault();
-                void save();
-              }
-            }}
-            className="w-full"
-          />
-        </div>
-        <div className="flex flex-col gap-2">
-          <div className="w-full max-w-xs">
-            <Select
-              label={t("expenses.remember.outcome")}
-              value={firstValue}
-              onChange={(e) => {
-                setError(undefined);
-                setFirst(e.target.value);
-              }}
-              options={outcomeOptions}
-              className="w-full"
-            />
-          </div>
-          {categoryIds.slice(1).map((id, n) => (
-            <div key={n} className="w-full max-w-xs">
-              <Select
-                label={t("expenses.remember.outcomeN", { n: n + 2 })}
-                value={id}
-                onChange={(e) =>
-                  edit(setCategoryIds)(
-                    categoryIds.map((c, i) =>
-                      i === n + 1 ? e.target.value : c,
-                    ),
-                  )
-                }
-                options={[{ value: "", label: "—" }, ...categoryOptions]}
-                className="w-full"
-              />
-            </div>
-          ))}
-          {action === "categorise" && categoryIds.length < 9 && (
-            <Button
-              variant="ghost"
-              className="self-start"
-              onClick={() => edit(setCategoryIds)([...categoryIds, ""])}
-            >
-              {t("expenses.remember.another")}
-            </Button>
-          )}
-        </div>
-        <div>
-          <Switch
-            label={t("expenses.remember.recurring")}
-            checked={recurring}
-            onChange={edit(setRecurring)}
-          />
-          <p className="mt-1 pl-14 text-xs text-text-muted">
-            {t("expenses.remember.recurringHint")}
+      {step === "adopt" && offer ? (
+        <div className="flex flex-col gap-4">
+          <p id={bodyId} className="max-w-prose text-sm text-text">
+            {t("expenses.remember.adoptBody", {
+              count: offer.total,
+              shift:
+                shiftKind === "earlier"
+                  ? t("expenses.remember.adoptShiftEarlier", { count: n })
+                  : t("expenses.remember.adoptShiftNext", { day: n }),
+            })}
           </p>
-        </div>
-        <Switch
-          label={t("expenses.remember.apply")}
-          checked={apply}
-          onChange={edit(setApply)}
-        />
-        {/* A quiet panel on the subtle fill: everything on it is body text, because muted
-            text there falls short of AA. */}
-        {p && debounced.trim() && (
-          <div className="flex max-w-prose flex-col gap-1 rounded-md bg-surface-subtle p-3 text-sm text-text">
-            <p className="font-medium">
-              {t("expenses.remember.matches", {
-                count: p.matches,
-                unsorted: p.unsorted_in_month,
-                month: monthName,
-              })}
-            </p>
-            {p.already_sorted > 0 && (
-              <p>
-                {t("expenses.remember.alreadySorted", {
-                  count: p.already_sorted,
+          <div className="rounded-md bg-surface-subtle p-3 text-sm text-text">
+            <ul
+              aria-label={t("expenses.remember.adoptListLabel")}
+              className="max-h-60 divide-y divide-border overflow-y-auto"
+            >
+              {offer.rows.map((r) => (
+                <li
+                  key={r.id}
+                  className="grid grid-cols-[3.5rem_1fr_auto] items-baseline gap-x-3 py-1 tabular-nums"
+                >
+                  <span>
+                    {sampleDate.format(
+                      new Date(`${r.effective_date}T00:00:00Z`),
+                    )}
+                  </span>
+                  <span className="truncate" title={r.description}>
+                    {r.description}
+                  </span>
+                  <span className="text-right">
+                    {formatMoney(r.amount, r.currency, householdLocale, {
+                      signDisplay: "exceptZero",
+                    })}
+                  </span>
+                </li>
+              ))}
+            </ul>
+            {offer.total > offer.rows.length && (
+              <p className="mt-2 border-t border-border pt-2 text-xs text-text">
+                {t("expenses.remember.adoptMore", {
+                  count: offer.total - offer.rows.length,
                 })}
               </p>
             )}
-            {p.overlaps.map((o) => (
-              <p key={o.id} className="flex items-start gap-1.5">
-                <AlertTriangle
-                  aria-hidden="true"
-                  className="mt-0.5 h-4 w-4 shrink-0 text-warning"
+          </div>
+          {error && (
+            <Alert tone="danger" role="alert" className="max-w-prose">
+              {error}
+            </Alert>
+          )}
+          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <Button
+              variant="secondary"
+              className="w-full sm:w-auto"
+              disabled={busy}
+              onClick={() => {
+                cameBack.current = true;
+                setWaiting(false);
+                setError(undefined);
+                setStep("form");
+              }}
+            >
+              {t("common.back")}
+            </Button>
+            <div className="flex flex-col-reverse gap-2 sm:flex-row">
+              <Button
+                variant="secondary"
+                className="w-full sm:w-auto"
+                loading={busy && choice === "keep"}
+                disabled={busy && choice !== "keep"}
+                onClick={() => void settle("keep", [])}
+              >
+                {t("expenses.remember.adoptKeep", { count: offer.total })}
+              </Button>
+              <Button
+                ref={takeRef}
+                className="w-full sm:w-auto"
+                aria-describedby={bodyId}
+                loading={busy && choice === "take"}
+                disabled={busy && choice !== "take"}
+                onClick={() => void settle("take", offer.ids)}
+              >
+                {t("expenses.remember.adoptTake", { count: offer.total })}
+              </Button>
+            </div>
+          </div>
+        </div>
+      ) : (
+        <div className="flex flex-col gap-4">
+          <div className="w-full max-w-sm">
+            <Input
+              label={t("expenses.remember.pattern")}
+              hint={t("expenses.remember.patternHint")}
+              value={pattern}
+              ref={patternRef}
+              onChange={(e) => edit(setPattern)(e.target.value)}
+              onKeyDown={(e) => {
+                if (
+                  e.key === "Enter" &&
+                  !e.nativeEvent.isComposing &&
+                  !e.repeat
+                ) {
+                  e.preventDefault();
+                  onSave();
+                }
+              }}
+            />
+          </div>
+          <div className="flex flex-col gap-2">
+            <div className="w-full max-w-sm">
+              <Select
+                label={t("expenses.remember.outcome")}
+                value={firstValue}
+                onChange={(e) => {
+                  setError(undefined);
+                  setFirst(e.target.value);
+                }}
+                options={outcomeOptions}
+                className="w-full"
+              />
+            </div>
+            {categoryIds.slice(1).map((id, n) => (
+              <div key={n} className="w-full max-w-sm">
+                <Select
+                  label={t("expenses.remember.outcomeN", { n: n + 2 })}
+                  value={id}
+                  onChange={(e) =>
+                    edit(setCategoryIds)(
+                      categoryIds.map((c, i) =>
+                        i === n + 1 ? e.target.value : c,
+                      ),
+                    )
+                  }
+                  options={[{ value: "", label: "—" }, ...categoryOptions]}
+                  className="w-full"
                 />
-                {t("expenses.remember.overlap", { pattern: o.pattern })}
-              </p>
+              </div>
             ))}
-            {p.samples.length > 0 && (
-              <ul className="mt-1 flex flex-col gap-0.5 border-t border-border pt-2 text-xs">
-                {p.samples.map((s) => (
-                  <li key={s.id} className="tabular-nums">
-                    {sampleDate.format(
-                      new Date(`${s.effective_date}T00:00:00Z`),
-                    )}
-                    {" · "}
-                    {s.description}
-                    {" · "}
-                    {formatMoney(s.amount, s.currency, householdLocale, {
-                      signDisplay: "exceptZero",
-                    })}
-                  </li>
-                ))}
-              </ul>
+            {action === "categorise" && categoryIds.length < 9 && (
+              <Button
+                variant="ghost"
+                className="self-start"
+                onClick={() => edit(setCategoryIds)([...categoryIds, ""])}
+              >
+                {t("expenses.remember.another")}
+              </Button>
             )}
           </div>
-        )}
-        {error && (
-          <Alert tone="danger" role="alert" className="max-w-prose">
-            {error}
-          </Alert>
-        )}
-        <div className="flex justify-end gap-2">
-          <Button variant="secondary" onClick={onClose}>
-            {t("common.cancel")}
-          </Button>
-          <Button
-            onClick={() => void save()}
-            loading={create.isPending || update.isPending}
-            disabled={!pattern.trim()}
-          >
-            {t("expenses.remember.save")}
-          </Button>
+          {action === "categorise" && (
+            <div className="flex flex-col gap-2">
+              <div className="w-full max-w-sm">
+                <Select
+                  label={t("expenses.remember.countsIn")}
+                  hint={t("expenses.remember.countsInHint")}
+                  value={shiftKind}
+                  onChange={(e) =>
+                    edit(setShiftKind)(e.target.value as ShiftKind)
+                  }
+                  options={[
+                    { value: "own", label: t("expenses.remember.countsOwn") },
+                    {
+                      value: "earlier",
+                      label: t("expenses.remember.countsEarlier"),
+                    },
+                    { value: "next", label: t("expenses.remember.countsNext") },
+                  ]}
+                  className="w-full"
+                />
+              </div>
+              {shiftKind === "earlier" && (
+                <div className="w-full max-w-xs">
+                  <Input
+                    type="number"
+                    inputMode="numeric"
+                    min={1}
+                    max={12}
+                    step={1}
+                    label={t("expenses.remember.monthsEarlier")}
+                    hint={t("expenses.remember.monthsEarlierHint")}
+                    error={shiftError}
+                    value={earlier}
+                    onChange={(e) => edit(setEarlier)(e.target.value)}
+                    className="w-32"
+                  />
+                </div>
+              )}
+              {shiftKind === "next" && (
+                <div className="w-full max-w-xs">
+                  <Input
+                    type="number"
+                    inputMode="numeric"
+                    min={2}
+                    max={31}
+                    step={1}
+                    label={t("expenses.remember.fromDay")}
+                    hint={t("expenses.remember.fromDayHint")}
+                    error={shiftError}
+                    value={day}
+                    onChange={(e) => edit(setDay)(e.target.value)}
+                    className="w-32"
+                  />
+                </div>
+              )}
+            </div>
+          )}
+          <div>
+            <Switch
+              label={t("expenses.remember.recurring")}
+              checked={recurring}
+              onChange={edit(setRecurring)}
+            />
+            <p className="mt-1 pl-14 text-xs text-text-muted">
+              {t("expenses.remember.recurringHint")}
+            </p>
+          </div>
+          <Switch
+            label={t("expenses.remember.apply")}
+            checked={apply}
+            onChange={edit(setApply)}
+          />
+          {/* A quiet panel on the subtle fill: everything on it is body text, because muted
+            text there falls short of AA. */}
+          {p && debounced.trim() && (
+            <div className="flex max-w-prose flex-col gap-1 rounded-md bg-surface-subtle p-3 text-sm text-text">
+              <p className="font-medium">
+                {t("expenses.remember.matches", {
+                  count: p.matches,
+                  unsorted: p.unsorted_in_month,
+                  month: monthName,
+                })}
+              </p>
+              {p.moves_month > 0 && (
+                <p>
+                  {t("expenses.remember.movesMonth", { count: p.moves_month })}
+                </p>
+              )}
+              {shifted && p.adoptable_total > 0 && (
+                <p>
+                  {t("expenses.remember.adoptable", {
+                    count: p.adoptable_total,
+                  })}
+                </p>
+              )}
+              {p.already_sorted > 0 && (
+                <p>
+                  {t("expenses.remember.alreadySorted", {
+                    count: p.already_sorted,
+                  })}
+                </p>
+              )}
+              {p.overlaps.map((o) => (
+                <p key={o.id} className="flex items-start gap-1.5">
+                  <AlertTriangle
+                    aria-hidden="true"
+                    className="mt-0.5 h-4 w-4 shrink-0 text-warning"
+                  />
+                  {t("expenses.remember.overlap", { pattern: o.pattern })}
+                </p>
+              ))}
+              {p.samples.length > 0 && (
+                <ul className="mt-1 flex flex-col gap-0.5 border-t border-border pt-2 text-xs">
+                  {p.samples.map((s) => (
+                    <li key={s.id} className="tabular-nums">
+                      {sampleDate.format(
+                        new Date(`${s.effective_date}T00:00:00Z`),
+                      )}
+                      {" · "}
+                      {s.description}
+                      {" · "}
+                      {formatMoney(s.amount, s.currency, householdLocale, {
+                        signDisplay: "exceptZero",
+                      })}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+          {error && (
+            <Alert tone="danger" role="alert" className="max-w-prose">
+              {error}
+            </Alert>
+          )}
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" onClick={close}>
+              {t("common.cancel")}
+            </Button>
+            <Button
+              ref={saveRef}
+              onClick={onSave}
+              loading={busy || waiting}
+              disabled={!pattern.trim() || !!shiftError}
+            >
+              {t("expenses.remember.save")}
+            </Button>
+          </div>
         </div>
-      </div>
+      )}
     </Dialog>
   );
 }

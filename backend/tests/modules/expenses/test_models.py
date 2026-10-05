@@ -139,3 +139,68 @@ async def test_imported_month_must_be_the_first_of_the_month(
     )
     with pytest.raises(IntegrityError):
         await db.flush()
+
+
+async def test_counts_in_month_must_be_a_first_day_with_a_source(
+    household: Household, db: AsyncSession
+) -> None:
+    a = await bank_account(household, db)
+    await add_tx(
+        db,
+        a,
+        "-1.00",
+        date(2026, 7, 12),
+        counts_in_month=date(2026, 5, 1),
+        counts_in_source="manual",
+    )
+    with pytest.raises(IntegrityError):
+        async with db.begin_nested():
+            await add_tx(
+                db,
+                a,
+                "-1.00",
+                date(2026, 7, 12),
+                counts_in_month=date(2026, 5, 2),
+                counts_in_source="manual",
+            )
+    with pytest.raises(IntegrityError):
+        async with db.begin_nested():
+            await add_tx(db, a, "-1.00", date(2026, 7, 12), counts_in_month=date(2026, 5, 1))
+    with pytest.raises(IntegrityError):
+        async with db.begin_nested():
+            await add_tx(db, a, "-1.00", date(2026, 7, 12), counts_in_source="rule")
+
+
+@pytest.mark.parametrize(
+    ("months_earlier", "from_day", "ok"),
+    [
+        (0, None, True),
+        (2, None, True),
+        (0, 25, True),
+        (12, None, True),
+        (13, None, False),
+        (-1, None, False),
+        (0, 1, False),
+        (0, 32, False),
+        (2, 25, False),
+    ],
+)
+async def test_rule_month_shift_checks(
+    household: Household, db: AsyncSession, months_earlier: int, from_day: int | None, ok: bool
+) -> None:
+    rule = CategorisationRule(
+        household_id=household.id,
+        pattern=f"p{months_earlier}{from_day}",
+        action="exclude",
+        months_earlier=months_earlier,
+        next_month_from_day=from_day,
+    )
+    if ok:
+        db.add(rule)
+        await db.flush()
+        assert rule.months_earlier == months_earlier
+    else:
+        with pytest.raises(IntegrityError):
+            async with db.begin_nested():
+                db.add(rule)
+                await db.flush()

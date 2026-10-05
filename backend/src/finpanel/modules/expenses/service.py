@@ -10,15 +10,18 @@ from typing import Literal, cast
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from finpanel.core.audit import record as audit
 from finpanel.core.errors import BadRequest, Conflict, NotFound
 from finpanel.modules.banking import transaction_service as tx
 from finpanel.modules.categories import service as categories
 from finpanel.modules.expenses import rules, transfers
+from finpanel.modules.expenses.errors import Unprocessable
 from finpanel.modules.expenses.normalise import display_description
 from finpanel.modules.expenses.rules import month_bounds
 from finpanel.modules.expenses.schemas import (
     BulkTriageIn,
     CountsOut,
+    MonthIn,
     Order,
     Outcome,
     OutcomeCategory,
@@ -83,8 +86,10 @@ async def transaction_page(
     limit: int,
     order: Order = "desc",
 ) -> TransactionPageOut:
-    date_from, date_to = month_bounds(month) if month else (None, None)
-    f = tx.TxFilter(household_id, date_from, date_to, view, category_id, account_id, rule_id, q)
+    first = month_bounds(month)[0] if month else None
+    f = tx.TxFilter(
+        household_id, None, None, view, category_id, account_id, rule_id, q, month=first
+    )
     older = newer = None
     if cursor:
         direction, pos = decode_cursor(cursor)
@@ -134,6 +139,9 @@ async def transaction_page(
                 shortlist=suggested.category_ids if suggested else [],
                 transfer_peer=_peer(peers.get(r.transfer_peer_id)) if r.transfer_peer_id else None,
                 possible_transfer=_peer(possible.get(r.id)),
+                counts_in_month=r.reporting_month.strftime("%Y-%m"),
+                counts_in_source=cast(Literal["manual", "rule"] | None, r.counts_in_source),
+                counted_elsewhere=first is not None and r.reporting_month != first,
             )
         )
     return TransactionPageOut(
@@ -154,8 +162,8 @@ async def transaction_page(
 
 
 async def counts(session: AsyncSession, household_id: uuid.UUID, month: str | None) -> CountsOut:
-    date_from, date_to = month_bounds(month) if month else (None, None)
-    c = await tx.count_views(session, household_id, date_from, date_to)
+    first = month_bounds(month)[0] if month else None
+    c = await tx.count_views(session, household_id, first)
     latest = await tx.latest_unsorted_date(session, household_id)
     return CountsOut(**c, latest_unsorted_month=latest.strftime("%Y-%m") if latest else None)
 
@@ -193,6 +201,7 @@ async def _write(
             and outcome.category_id in r.category_ids
         ]
         await tx.attribute_to_rules(session, household_id, suggested)
+        await rules.refresh_rule_months(session, household_id, ids=[i for i, _ in suggested])
         return snaps
     if isinstance(outcome, OutcomeTransfer):
         if outcome.peer_id is not None:
@@ -216,7 +225,7 @@ async def triage_one(
     applied = 0
     if body.remember is not None:
         rule, applied_ids = await rules.create_rule(session, household_id, actor_id, body.remember)
-        applied = len(applied_ids)
+        applied = applied_ids.newly_sorted
     return TriageOut(previous=[_snapshot(s) for s in snaps], rule=rule, applied=applied)
 
 
@@ -256,3 +265,41 @@ async def restore(session: AsyncSession, household_id: uuid.UUID, body: RestoreI
         [tx.Snapshot(**s.model_dump()) for s in body.previous],
         valid_rule_ids=valid_rules,
     )
+
+
+async def set_month(
+    session: AsyncSession,
+    household_id: uuid.UUID,
+    actor_id: uuid.UUID,
+    transaction_id: uuid.UUID,
+    body: MonthIn,
+    *,
+    today: date,
+) -> TriageOut:
+    rows = await tx.rows_by_ids(session, household_id, [transaction_id])
+    if not rows:
+        raise NotFound("Transaction not found")
+    booked = rows[0].effective_date.replace(day=1)
+    target = month_bounds(body.month)[0] if body.month else None
+    if target is not None:
+        distance = abs((target.year - booked.year) * 12 + target.month - booked.month)
+        if distance > 12:
+            raise Unprocessable("Choose a month within a year of when it was booked")
+        if target > today.replace(day=1):
+            raise Unprocessable("An entry can't count in a month that hasn't started")
+    snap = await tx.set_counts_in_month(session, household_id, transaction_id, target)
+    if target is None:
+        # Back to the booked month, or to the rule's month when a shifting rule sorted it.
+        await rules.refresh_rule_months(session, household_id, ids=[transaction_id])
+    await audit(
+        session,
+        "transaction.month_set",
+        actor_user_id=actor_id,
+        target_type="bank_transaction",
+        target_id=str(transaction_id),
+        metadata={
+            "from": snap.counts_in_month.isoformat() if snap.counts_in_month else None,
+            "to": target.isoformat() if target else None,
+        },
+    )
+    return TriageOut(previous=[_snapshot(snap)], rule=None, applied=0)

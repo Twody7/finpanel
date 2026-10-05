@@ -763,6 +763,10 @@
       "match": "Match",
       "outcome": "Outcome",
       "recurring": "Recurring",
+      "countsIn": "Counts in",
+      "shiftEarlier_one": "{{count}} month earlier",
+      "shiftEarlier_other": "{{count}} months earlier",
+      "shiftNext": "Next month from day {{day}}",
       "matched": "Matched this year",
       "lastMatch": "Last match",
       "paused": "Paused: category archived",
@@ -785,7 +789,8 @@
       "editRule": "Edit rule “{{pattern}}”",
       "remember": "Create rule",
       "unpair": "Unpair",
-      "clear": "Clear"
+      "clear": "Clear",
+      "countInMonth": "Count in another month"
     },
     "summary": {
       "spent": "Spent",
@@ -811,7 +816,17 @@
     "month": {
       "previous": "Previous month",
       "next": "Next month",
-      "label": "Month"
+      "label": "Month",
+      "saved": "{{description}} now counts in {{month}}",
+      "resetDone": "{{description}} counts in its booked month",
+      "title": "Count in another month",
+      "context": "{{description}} · {{amount}} · booked {{date}}",
+      "hint": "Up to 12 months either side of the booked month. Never a future month.",
+      "booked": "{{month}} (booked)",
+      "imported": "{{month}} was imported from a spreadsheet, so its totals stay as they are. This entry will show in its list but won’t change them.",
+      "resetRule": "Use the rule’s month",
+      "countsIn": "Counts in",
+      "resetAction": "Reset to booked month"
     },
     "mobile": {
       "filters": "Filters ({{count}})",
@@ -870,7 +885,11 @@
       "previous": "Previous",
       "next": "Next",
       "hintIdle": "Click or Tab to a row to use the keyboard",
-      "hintFocused": "↑↓ move · ↵ categorise · ⌫ clear · ⌘Z undo"
+      "hintFocused": "↑↓ move · ↵ categorise · ⌫ clear · ⌘Z undo",
+      "countsIn": "Counts in {{month}}",
+      "countsInYear": "Counts in {{month}} ’{{year}}",
+      "countsInTitle": "Booked {{date}} · counts in {{month}} · set by hand",
+      "countsInTitleRule": "Booked {{date}} · counts in {{month}} · set by rule"
     },
     "outcome": {
       "byRuleLabel": "Set by rule “{{pattern}}”",
@@ -1001,6 +1020,19 @@
       "another": "+ Offer another category",
       "recurring": "Recurring bill",
       "recurringHint": "Used to predict next month’s bills.",
+      "countsIn": "Counts in",
+      "countsInHint": "For bills charged late or pay that lands early.",
+      "countsOwn": "The month it’s booked in",
+      "countsEarlier": "Some months earlier",
+      "countsNext": "The next month, from a day on",
+      "monthsEarlier": "Months earlier",
+      "monthsEarlierHint": "Counts in the month this many months before it’s booked.",
+      "monthsEarlierError": "Enter a whole number from 1 to 12.",
+      "fromDay": "From day",
+      "fromDayHint": "Booked on this day or later, it counts in the next month.",
+      "fromDayError": "Enter a day from 2 to 31.",
+      "movesMonth_one": "{{count}} entry would count in a different month",
+      "movesMonth_other": "{{count}} entries would count in a different month",
       "apply": "Also apply to matching entries still to categorise",
       "matches_one": "Matches {{count}} entry in the last 12 months · {{unsorted}} to categorise in {{month}}",
       "matches_other": "Matches {{count}} entries in the last 12 months · {{unsorted}} to categorise in {{month}}",
@@ -1011,7 +1043,27 @@
       "saved_other": "Rule saved · applied to {{count}} other entries",
       "view": "View",
       "remember": "Create rule",
-      "editRule": "Edit rule"
+      "editRule": "Edit rule",
+      "adoptable_one": "{{count}} entry you categorised by hand also matches · you’ll choose whether the rule takes it",
+      "adoptable_other": "{{count}} entries you categorised by hand also match · you’ll choose whether the rule takes them",
+      "adoptTitle_one": "Let the rule take this entry?",
+      "adoptTitle_other": "Let the rule take these entries?",
+      "adoptBody_one": "{{count}} entry you categorised by hand matches this rule. If the rule takes it, it counts {{shift}}. Otherwise it stays in the month it’s booked in.",
+      "adoptBody_other": "{{count}} entries you categorised by hand match this rule. If the rule takes them, they count {{shift}}. Otherwise they stay in the month they’re booked in.",
+      "adoptShiftEarlier_one": "{{count}} month earlier",
+      "adoptShiftEarlier_other": "{{count}} months earlier",
+      "adoptShiftNext": "in the next month, when booked from day {{day}} on",
+      "adoptListLabel": "Entries the rule would take",
+      "adoptMore_one": "and {{count}} more entry",
+      "adoptMore_other": "and {{count}} more entries",
+      "adoptTake_one": "Let the rule take it",
+      "adoptTake_other": "Let the rule take them",
+      "adoptKeep_one": "Keep it as it is",
+      "adoptKeep_other": "Keep them as they are",
+      "savedTook_one": "Rule saved · took over {{count}} entry you categorised by hand",
+      "savedTook_other": "Rule saved · took over {{count}} entries you categorised by hand",
+      "tookOver_one": "took over {{count}} entry you categorised by hand",
+      "tookOver_other": "took over {{count}} entries you categorised by hand"
     }
   },
   "notifications": {

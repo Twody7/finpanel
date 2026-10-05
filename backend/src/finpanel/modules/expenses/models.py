@@ -10,6 +10,7 @@ from sqlalchemy import (
     Date,
     ForeignKey,
     Integer,
+    SmallInteger,
     String,
     UniqueConstraint,
 )
@@ -28,6 +29,17 @@ class CategorisationRule(UUIDPrimaryKeyMixin, TimestampMixin, Base):
             "action IN ('categorise', 'transfer', 'exclude')",
             name="categorisation_rule_action_ck",
         ),
+        CheckConstraint(
+            "months_earlier BETWEEN 0 AND 12", name="categorisation_rule_months_earlier_ck"
+        ),
+        CheckConstraint(
+            "next_month_from_day IS NULL OR next_month_from_day BETWEEN 2 AND 31",
+            name="categorisation_rule_next_month_from_day_ck",
+        ),
+        CheckConstraint(
+            "months_earlier = 0 OR next_month_from_day IS NULL",
+            name="categorisation_rule_one_shift_ck",
+        ),
     )
     household_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("household.id"), nullable=False)
     pattern: Mapped[str] = mapped_column(String(200), nullable=False)
@@ -35,6 +47,10 @@ class CategorisationRule(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     # Read by sub-project 4 to predict next month's bills. Stored here, not acted on here.
     is_recurring: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    # A bill always N months late counts N months earlier; a salary that may land early
+    # counts in the next month when booked on or after day D. Never both (a check says so).
+    months_earlier: Mapped[int] = mapped_column(SmallInteger, nullable=False, default=0)
+    next_month_from_day: Mapped[int | None] = mapped_column(SmallInteger)
 
 
 class CategorisationRuleOption(UUIDPrimaryKeyMixin, TimestampMixin, Base):
