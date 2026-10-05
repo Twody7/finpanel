@@ -34,6 +34,7 @@ Self-hosted household finance control panel. Backend: FastAPI (`backend/src/finp
 - Focus styling is global (`:focus-visible` in `index.css`); don't add per-element rings or `outline-none`.
 - Logos/favicons are the kit's files (`src/assets/brand/`, `public/`), rendered via `shared/ui/Logo`. Never redraw them.
 - Transaction amounts are always signed; money in may be `text-success`, money out stays `text-text`.
+- Any change to what a user sees or does in the frontend must follow `.claude/skills/ui-change/SKILL.md`: UX review first, then layout, feedback and copy rules learned from the UI/UX review, and verification in a real browser at phone to 2560px widths (jsdom proves no layout).
 
 ## Security rules (non-negotiable)
 - Secrets go through `SettingsService` with `is_secret=True`. Never log, return, or put them in OpenAPI examples.
@@ -50,6 +51,9 @@ Self-hosted household finance control panel. Backend: FastAPI (`backend/src/finp
 - Forgetting `await db.commit()` in a router after a service call.
 - Adding a table without adding it to the truncate list in the `household` fixture in `backend/tests/conftest.py` — a test using a new table will bleed state into the next test until that table is added there.
 - Regenerating the OpenAPI client (`make gen-client`) and forgetting to commit both `frontend/openapi.json` and `frontend/src/shared/api/schema.d.ts`.
+- Looping a TanStack mutation with `mutate(x, { onSuccess })`: only the latest call's callback fires. Use `mutateAsync` per item.
+- Showing a spinner only for the HTTP call when the endpoint just enqueues a job: keep it until the job run finishes.
+- Treating green vitest runs as proof a layout works: jsdom has no geometry. Look in a browser.
 
 ## Commit convention
 Plain conventional commits (`type(scope): summary`). No trailers, no co-author lines, no mention of AI assistance — in commit messages or PR descriptions.
