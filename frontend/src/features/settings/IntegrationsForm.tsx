@@ -365,12 +365,13 @@ export function IntegrationsForm({
                 <div
                   className={
                     // A flex row sized fields by their *labels*, not their w-32 inputs, so
-                    // three retention integers never fit one row at any width - "Maximum
-                    // session duration (hours)" always stranded onto its own row. A
-                    // deliberate 2-column grid with items-end shares a baseline across the
-                    // boxes despite labels wrapping to different heights.
+                    // three retention integers used to strand "Maximum session duration
+                    // (hours)" on a row of its own. Their card now spans the tab's width,
+                    // so all three share a line, held together (max-w-3xl) rather than
+                    // spread across it; items-end shares a baseline despite labels
+                    // wrapping to different heights.
                     fieldLayout === "inline"
-                      ? "grid w-full grid-cols-2 items-end gap-4"
+                      ? "grid w-full max-w-3xl grid-cols-1 items-end gap-4 sm:grid-cols-3"
                       : fieldLayout === "grid"
                         ? "grid w-full gap-6 xl:grid-cols-2"
                         : "flex w-full max-w-2xl flex-col gap-4"

@@ -237,7 +237,7 @@ test("tab body is a card row (2xl:grid-cols-2, cards stretch), and the sessions 
 // The UX report requires the 2FA and "Sessions & retention" cards to be nested inside a
 // single grid cell (`flex flex-col gap-4`) rather than the DOM being reordered into two
 // separate `flex` columns, so tab order keeps following reading order.
-test("the 2FA and Sessions & retention cards are nested in one flex-col grid cell, not separate grid items", async () => {
+test("rows: password beside two-factor, then sessions and retention each across both columns", async () => {
   server.use(
     http.get("/api/v1/auth/session", () =>
       HttpResponse.json({
@@ -267,16 +267,14 @@ test("the 2FA and Sessions & retention cards are nested in one flex-col grid cel
   const retentionCard = await screen.findByRole("region", {
     name: /sessions & retention/i,
   });
-  expect(totpCard.parentElement).toBe(retentionCard.parentElement);
-  const nestedColumn = totpCard.parentElement!;
-  expect(nestedColumn.className).toContain("flex-col");
-  expect(nestedColumn.className).not.toContain("grid");
-  // Discriminates from the old flat `flex flex-col gap-6` stack, where every card
-  // (password, 2FA, sessions, retention) was a direct child of the same root container:
-  // here the root has exactly three grid items (password card, this nested column, and
-  // the sessions card), and the nested column is a distinct element from the root.
-  expect(nestedColumn).not.toBe(root);
-  expect(root.children).toHaveLength(3);
+  // Four cards in the one card row: password and two-factor share the first row, the
+  // sessions and the retention settings each span both columns beneath.
+  expect(totpCard.parentElement).toBe(root);
+  expect(retentionCard.parentElement).toBe(root);
+  expect(root.children).toHaveLength(4);
+  expect(root.firstElementChild).toHaveAccessibleName(/change password/i);
+  expect(root.children[1]).toBe(totpCard);
+  expect(retentionCard.className).toContain("2xl:col-span-2");
 });
 
 test("change-password form reports the password rule when the field is left", async () => {

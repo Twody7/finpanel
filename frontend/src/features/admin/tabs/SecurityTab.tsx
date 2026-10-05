@@ -99,7 +99,8 @@ function ChangePasswordForm() {
         title={t("security.password.title")}
         description={t("security.password.revokesOthers")}
       />
-      <form onSubmit={submit} className="flex w-full flex-col gap-4">
+      {/* Fills the card, so the Save sits in its bottom-right corner when the row stretches. */}
+      <form onSubmit={submit} className="flex w-full flex-1 flex-col gap-4">
         <PasswordInput
           className="w-full max-w-sm"
           label={t("security.password.current")}
@@ -108,32 +109,35 @@ function ChangePasswordForm() {
           onChange={(e) => setCurrent(e.target.value)}
           required
         />
-        <PasswordInput
-          className="w-full max-w-sm"
-          label={t("security.password.new")}
-          autoComplete="new-password"
-          value={next}
-          onChange={(e) => setNext(e.target.value)}
-          onBlur={() => setTouched((p) => ({ ...p, next: true }))}
-          required
-          error={newError ?? undefined}
-        />
-        <PasswordInput
-          className="w-full max-w-sm"
-          label={t("security.password.confirm")}
-          autoComplete="new-password"
-          value={confirm}
-          onChange={(e) => setConfirm(e.target.value)}
-          onBlur={() => setTouched((p) => ({ ...p, confirm: true }))}
-          required
-          error={confirmError ?? undefined}
-        />
+        {/* The new password and its confirmation side by side: one pair, one line. */}
+        <div className="grid max-w-2xl grid-cols-1 gap-4 sm:grid-cols-2">
+          <PasswordInput
+            className="w-full"
+            label={t("security.password.new")}
+            autoComplete="new-password"
+            value={next}
+            onChange={(e) => setNext(e.target.value)}
+            onBlur={() => setTouched((p) => ({ ...p, next: true }))}
+            required
+            error={newError ?? undefined}
+          />
+          <PasswordInput
+            className="w-full"
+            label={t("security.password.confirm")}
+            autoComplete="new-password"
+            value={confirm}
+            onChange={(e) => setConfirm(e.target.value)}
+            onBlur={() => setTouched((p) => ({ ...p, confirm: true }))}
+            required
+            error={confirmError ?? undefined}
+          />
+        </div>
         {error && (
           <Alert tone="danger" role="alert">
             {error}
           </Alert>
         )}
-        <div className="flex justify-end gap-2 pt-2">
+        <div className="mt-auto flex justify-end gap-2 pt-2">
           <Button type="submit" loading={changePassword.isPending}>
             {t("common.save")}
           </Button>
@@ -281,40 +285,38 @@ export function SecurityTab() {
   const retentionId = useId();
 
   return (
-    // A grid of cards, not a stack: the password card declares one column, the 2FA and
-    // retention cards nest inside the other column (so tab order still follows reading
-    // order instead of the DOM being reordered into two `flex` columns), and the sessions
-    // table spans both. `items-start` keeps the shorter right-hand cards from stretching
-    // to match the taller password card. The split is at `2xl`: from `xl` Admin's section
-    // nav takes a 200px column, leaving ~750px at 1280, too narrow for two.
+    // Password beside two-factor (the two things a person changes about signing in), then
+    // the sessions, then the timeouts and retention, each across the full width. The split
+    // is at `2xl`: from `xl` Admin's section nav leaves ~750px at 1280, too narrow for two.
     <CardRow from="2xl">
       <ChangePasswordForm />
-      <div className="flex flex-col gap-6">
-        <section aria-labelledby={totpId} className={CARD_CLASS}>
-          <SectionHeader titleId={totpId} title={t("security.totp.title")} />
-          <TotpEnrolment enabled={session.data?.user.totp_enabled ?? false} />
-        </section>
-        <section aria-labelledby={retentionId} className={CARD_CLASS}>
-          {/* The group also holds audit retention, so the card is not just "Session
-              timeouts"; renderHeading={false} stops the embedded form emitting a second
-              heading and a card inside this one. */}
-          <SectionHeader
-            titleId={retentionId}
-            title={t("security.settings.title")}
-            description={t("security.settings.description")}
-          />
-          <IntegrationsForm
-            items={schema.data ?? []}
-            groups={["security"]}
-            renderHeading={false}
-            fieldLayout="inline"
-            onSave={(key, value) => setSetting.mutateAsync({ key, value })}
-            onClear={(key) => unsetSetting.mutateAsync(key)}
-            onProbe={(group) => probe.mutateAsync(group)}
-          />
-        </section>
-      </div>
+      <section aria-labelledby={totpId} className={CARD_CLASS}>
+        <SectionHeader titleId={totpId} title={t("security.totp.title")} />
+        <TotpEnrolment enabled={session.data?.user.totp_enabled ?? false} />
+      </section>
       <SessionsCard className="2xl:col-span-2" />
+      <section
+        aria-labelledby={retentionId}
+        className={`${CARD_CLASS} 2xl:col-span-2`}
+      >
+        {/* The group also holds audit retention, so the card is not just "Session
+            timeouts"; renderHeading={false} stops the embedded form emitting a second
+            heading and a card inside this one. */}
+        <SectionHeader
+          titleId={retentionId}
+          title={t("security.settings.title")}
+          description={t("security.settings.description")}
+        />
+        <IntegrationsForm
+          items={schema.data ?? []}
+          groups={["security"]}
+          renderHeading={false}
+          fieldLayout="inline"
+          onSave={(key, value) => setSetting.mutateAsync({ key, value })}
+          onClear={(key) => unsetSetting.mutateAsync(key)}
+          onProbe={(group) => probe.mutateAsync(group)}
+        />
+      </section>
     </CardRow>
   );
 }
