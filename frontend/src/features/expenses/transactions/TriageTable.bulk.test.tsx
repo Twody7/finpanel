@@ -197,7 +197,7 @@ describe("row menu keyboard", () => {
         name: "Create rule",
       }),
     ).toHaveFocus();
-    await user.keyboard("{ArrowDown}{ArrowDown}{ArrowUp}{Enter}");
+    await user.keyboard("{ArrowDown}{ArrowDown}{Enter}");
     await waitFor(() => expect(cleared).toBe(true));
     expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
   });

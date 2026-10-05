@@ -24,6 +24,7 @@ import { TH } from "@/shared/ui/Table";
 import { TableSkeleton } from "@/shared/ui/TableSkeleton";
 import { useMediaQuery } from "@/shared/useMediaQuery";
 import { BulkBar } from "./BulkBar";
+import { MonthDialog } from "./MonthDialog";
 import { RememberDialog, type RememberMode } from "../RememberDialog";
 import {
   expensesKeys,
@@ -35,7 +36,7 @@ import {
   type Txn,
   type TxnParams,
 } from "../api";
-import { monthName } from "../month";
+import { monthLabel, monthName } from "../month";
 import type { ExpensesView } from "../search";
 import { initialGrid, reduce, type Command, type GridState } from "./gridKeys";
 import {
@@ -113,6 +114,7 @@ export function TriageTable({
     mode: RememberMode;
     n: number;
   } | null>(null);
+  const [monthRow, setMonthRow] = useState<Txn>();
   const rules = useRules().data;
   const openRemember = (mode: RememberMode) =>
     setRemember((r) => ({ mode, n: (r?.n ?? 0) + 1 }));
@@ -670,6 +672,25 @@ export function TriageTable({
       <div role="status" aria-live="polite" className="sr-only">
         {announcement}
       </div>
+      {monthRow && (
+        <MonthDialog
+          key={monthRow.id}
+          open
+          row={monthRow}
+          onClose={() => setMonthRow(undefined)}
+          onSave={async (m) => {
+            await actions.setMonth(monthRow, m);
+            setMonthRow(undefined);
+            setAnnouncement(
+              m
+                ? t("expenses.month.moved", {
+                    month: monthLabel(m, words),
+                  })
+                : t("expenses.month.reset"),
+            );
+          }}
+        />
+      )}
       {remember && (
         <RememberDialog
           key={remember.n}
@@ -742,6 +763,7 @@ export function TriageTable({
             onPick={(row, o) => void pick(o, false, row)}
             onRemember={(row, o) => void pick(o, true, row)}
             onClear={(row) => void actions.clear(row).catch(fail)}
+            onCountMonth={setMonthRow}
             selectMode={selectMode}
             selected={grid.selected}
             onToggleSelect={(row) =>
@@ -851,7 +873,7 @@ export function TriageTable({
               <th
                 scope="col"
                 aria-sort={oldestFirst ? "ascending" : "descending"}
-                className={`${HEAD} w-20 px-2`}
+                className={`${HEAD} w-28 px-2`}
               >
                 {/* The one column that reorders: its arrow always shows which way it runs.
                     The name says the order in words, never "sort". */}
@@ -956,6 +978,7 @@ export function TriageTable({
                 onClear={() => void actions.clear(r).catch(fail)}
                 onEditRule={() => editRuleOf(r)}
                 onRemember={() => rememberFromMenu(r)}
+                onCountIn={() => setMonthRow(r)}
                 onHoverOption={(n) => setGrid((g) => ({ ...g, option: n }))}
               />
             ))}

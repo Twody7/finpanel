@@ -833,23 +833,25 @@ describe("a still table", () => {
     // The By rule column sits between Category and the row menu.
     expect(widths).toEqual([
       "w-10",
-      "w-20",
+      "w-28",
       null,
       "w-44",
       "w-64",
       "w-20",
       "w-11",
     ]);
-    // An unsorted row has no actions yet; its ⋯ keeps the column's place, unseen.
-    const unsorted = within(grid)
-      .getByRole("combobox", { name: /Category for Corner Grocer/ })
-      .closest("tr")!;
-    const spacer = unsorted.querySelectorAll("td")[6]!.firstElementChild;
+    // A pending row has no actions yet; its ⋯ keeps the column's place, unseen.
+    const pending = within(grid).getByText("Card purchase").closest("tr")!;
+    const spacer = pending.querySelectorAll("td")[6]!.firstElementChild;
     expect(spacer).toHaveClass("invisible");
     expect(spacer).toHaveAttribute("aria-hidden", "true");
     expect(
-      screen.queryByRole("button", { name: /More actions for Corner Grocer/ }),
+      screen.queryByRole("button", { name: /More actions for Card purchase/ }),
     ).not.toBeInTheDocument();
+    // A booked row can always be counted in another month.
+    expect(
+      screen.getByRole("button", { name: /More actions for Corner Grocer/ }),
+    ).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: /More actions for EDP/ }),
     ).toBeInTheDocument();
@@ -1590,4 +1592,145 @@ test("after a Clear, picking a suggestion again is still the rule's", async () =
   expect(
     screen.queryByRole("button", { name: "Create rule" }),
   ).not.toBeInTheDocument();
+});
+
+describe("count in another month", () => {
+  test("a booked row's menu offers it, after Create rule; a pending row has none", async () => {
+    const manual = txn({
+      id: "t30",
+      description: "Lidl",
+      classification: "categorised",
+      category_id: "c-food",
+      triage_source: "manual",
+    });
+    server.use(
+      http.get("/api/v1/transactions", () =>
+        HttpResponse.json(page([...rows, manual], { total: 5 })),
+      ),
+    );
+    const { user } = renderExpenses("/expenses?month=2026-09&view=all");
+    await user.click(
+      await screen.findByRole("button", { name: /More actions for Lidl/ }),
+    );
+    const names = (await screen.findAllByRole("menuitem")).map(
+      (i) => i.textContent,
+    );
+    expect(names).toEqual(["Create rule", "Count in another month", "Clear"]);
+    await user.keyboard("{Escape}");
+    expect(
+      screen.queryByRole("button", { name: /More actions for Card purchase/ }),
+    ).not.toBeInTheDocument();
+  });
+
+  test("saving in the dialog moves the entry and offers Undo", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 9, 5) });
+    let body: unknown;
+    server.use(
+      http.put("/api/v1/transactions/t1/month", async ({ request }) => {
+        body = await request.json();
+        return HttpResponse.json({ previous: [], rule: null, applied: 0 });
+      }),
+    );
+    const { user } = renderExpenses("/expenses?month=2026-09&view=all");
+    await user.click(
+      await screen.findByRole("button", {
+        name: /More actions for Corner Grocer/,
+      }),
+    );
+    await user.click(
+      await screen.findByRole("menuitem", { name: "Count in another month" }),
+    );
+    const dialog = await screen.findByRole("dialog", {
+      name: "Count in another month",
+    });
+    await user.selectOptions(
+      within(dialog).getByLabelText("Counts in"),
+      "2026-05",
+    );
+    await user.click(within(dialog).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(body).toEqual({ month: "2026-05" }));
+    expect(
+      (await screen.findAllByText("Counts in May 2026")).length,
+    ).toBeGreaterThan(0);
+    expect(screen.getByRole("button", { name: "Undo" })).toBeInTheDocument();
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: "Count in another month" }),
+      ).not.toBeInTheDocument(),
+    );
+  });
+
+  test("a row moved in shows its booked date and a Counts in note", async () => {
+    server.use(
+      http.get("/api/v1/transactions", () =>
+        HttpResponse.json(
+          page([
+            txn({
+              id: "m1",
+              description: "Gym",
+              effective_date: "2026-08-30",
+              counts_in_month: "2026-09",
+              counts_in_source: "manual",
+            }),
+            txn({
+              id: "m2",
+              description: "Insurance",
+              effective_date: "2026-12-30",
+              counts_in_month: "2027-01",
+              counts_in_source: "rule",
+            }),
+          ]),
+        ),
+      ),
+    );
+    renderExpenses("/expenses?month=2026-09&view=all");
+    const cell = (await screen.findByRole("combobox", { name: /for Gym/ }))
+      .closest("tr")!
+      .querySelectorAll("td")[1]!;
+    expect(cell).toHaveTextContent("30 AugCounts in Sept");
+    expect(cell).toHaveAttribute(
+      "title",
+      "Booked 30 Aug · counts in September · set by hand",
+    );
+    const other = screen
+      .getByRole("combobox", { name: /for Insurance/ })
+      .closest("tr")!
+      .querySelectorAll("td")[1]!;
+    expect(other).toHaveTextContent("30 DecCounts in Jan ’27");
+    expect(other).toHaveAttribute(
+      "title",
+      "Booked 30 Dec · counts in January 2027 · set by rule",
+    );
+  });
+
+  test("a row counted elsewhere is greyed by text only and keeps its controls", async () => {
+    server.use(
+      http.get("/api/v1/transactions", () =>
+        HttpResponse.json(
+          page([
+            txn({
+              id: "e1",
+              description: "Salary",
+              amount: "1500.0000",
+              counts_in_month: "2026-10",
+              counts_in_source: "manual",
+              counted_elsewhere: true,
+            }),
+          ]),
+        ),
+      ),
+    );
+    renderExpenses("/expenses?month=2026-09&view=all");
+    const picker = await screen.findByRole("combobox", { name: /for Salary/ });
+    const tr = picker.closest("tr")!;
+    expect(tr).toHaveClass("text-text-muted");
+    expect(tr.className).not.toMatch(/opacity/);
+    expect(tr.querySelectorAll("td")[1]).toHaveTextContent(
+      "27 SeptCounts in Oct",
+    );
+    expect(within(tr).getByText("Salary")).not.toHaveClass("font-medium");
+    expect(within(tr).getByText("+€1,500.00")).not.toHaveClass("text-success");
+    expect(picker).toBeEnabled();
+    expect(within(tr).getByRole("checkbox")).toBeEnabled();
+  });
 });
