@@ -197,9 +197,9 @@ test("Sessions & retention card shows the idle minutes setting and saves an edit
 
 // jsdom computes no geometry, so "the sessions table is full width" is not observable here.
 // What the old layout did was `flex flex-col gap-6`, one card per row: this asserts the
-// structural replacement instead - a two-column grid, split at `2xl`, `items-start` so the
-// shorter right-hand column doesn't stretch, and the sessions card spanning both columns.
-test("tab body is an items-start 2xl:grid-cols-2 grid, and the sessions card spans both columns", async () => {
+// structural replacement instead - a two-column card row, split at `2xl`, its cards stretching
+// to the taller one (the app-wide rule), and the sessions card spanning both columns.
+test("tab body is a card row (2xl:grid-cols-2, cards stretch), and the sessions card spans both columns", async () => {
   server.use(
     http.get("/api/v1/auth/session", () =>
       HttpResponse.json({
@@ -222,7 +222,8 @@ test("tab body is an items-start 2xl:grid-cols-2 grid, and the sessions card spa
   const root = container.firstElementChild as HTMLElement;
   expect(root.className).toContain("grid");
   expect(root.className).toContain("2xl:grid-cols-2");
-  expect(root.className).toContain("items-start");
+  // Cards in a row stretch to the tallest: the shared CardRow rule.
+  expect(root.className).not.toContain("items-start");
 
   const sessionsCard = await screen.findByRole("region", {
     name: /active sessions/i,

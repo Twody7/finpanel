@@ -4,7 +4,7 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Table } from "@/shared/ui/Table";
 import { Input } from "@/shared/ui/Input";
 import { Button } from "@/shared/ui/Button";
-import { CARD, CARD_PADDING, SectionHeader } from "@/shared/ui/Card";
+import { CARD, CARD_PADDING, SectionHeader, CardRow } from "@/shared/ui/Card";
 import { formatDate } from "@/shared/format";
 import { useAudit } from "@/features/audit/useAudit";
 import type { AuditEntry } from "@/features/audit/useAudit";
@@ -72,7 +72,7 @@ export function AuditTab() {
     // A grid of cards, not a stack, per the panel's governing rule - the filter row and the
     // table+pager both span both columns (there is nothing here to usefully two-column: the
     // filters already sit on one row at every size >= sm, and the table stays one column).
-    <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-2">
+    <CardRow>
       {/* A search landmark: the filters apply as they change, so submitting does nothing. */}
       <form
         role="search"
@@ -210,6 +210,6 @@ export function AuditTab() {
           </div>
         </div>
       </section>
-    </div>
+    </CardRow>
   );
 }

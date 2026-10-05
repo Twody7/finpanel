@@ -1,7 +1,13 @@
 import { useEffect, type ReactNode } from "react";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
-import { CalendarX2, Landmark, RefreshCw, Tags } from "lucide-react";
+import {
+  CalendarX2,
+  FileSpreadsheet,
+  Landmark,
+  RefreshCw,
+  Tags,
+} from "lucide-react";
 import { useAccounts } from "@/features/accounts/useAccounts";
 import { useCategories } from "@/features/categories/useCategories";
 import { useLocale } from "@/features/household/useLocale";
@@ -54,8 +60,31 @@ export function TransactionsTab({ month }: { month: string }) {
   // categories, a bank that has not synced yet, a month with nothing in it.
   let empty: ReactNode = null;
   const hasEntries = (counts.data?.all ?? 0) > 0;
-  // Existing history is never hidden behind a setup prompt (e.g. every account archived).
-  if (accountsQuery.data && accounts.length === 0 && !hasEntries) {
+  // A month whose totals were imported has no transactions by design: its figures stand
+  // above, and the note says where they came from (never "connect a bank").
+  const importedMonth = summary.data?.source === "imported" && !hasEntries;
+  if (importedMonth) {
+    empty = (
+      <EmptyState
+        titleAs="h2"
+        icon={<FileSpreadsheet />}
+        title={t("expenses.empty.importedTitle", {
+          month: monthName(month, displayLocale(i18n.language, locale)),
+        })}
+        body={t("expenses.empty.importedBody")}
+        action={
+          <Link
+            to="/expenses/{-$tab}"
+            params={{ tab: "overview" }}
+            search={(prev: ExpensesSearch) => ({ ...prev, month })}
+            className={buttonClass("secondary")}
+          >
+            {t("expenses.empty.importedAction")}
+          </Link>
+        }
+      />
+    );
+  } else if (accountsQuery.data && accounts.length === 0 && !hasEntries) {
     empty = (
       <EmptyState
         titleAs="h2"
@@ -151,7 +180,9 @@ export function TransactionsTab({ month }: { month: string }) {
 
   return (
     <div className="flex flex-col gap-4">
-      {summary.data && !empty && <SummaryCard summary={summary.data} />}
+      {summary.data && (!empty || importedMonth) && (
+        <SummaryCard summary={summary.data} />
+      )}
       {/* Card-shaped placeholders for a slow first load; a fast one shows no flash. */}
       {summary.isPending && !empty && (
         <Delayed>

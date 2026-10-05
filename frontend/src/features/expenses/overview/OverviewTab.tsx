@@ -1,4 +1,5 @@
 import { useCategories } from "@/features/categories/useCategories";
+import { CardRow } from "@/shared/ui/Card";
 import { useSummary } from "../api";
 import { ComparisonCard } from "./ComparisonCard";
 import { MonthBars } from "./MonthBars";
@@ -14,7 +15,7 @@ export function OverviewTab({ month }: { month: string }) {
   const summary = useSummary(month);
   const twelve = useLastTwelve(categories);
   return (
-    <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-2">
+    <CardRow>
       {/* Held back until the colour key is known, so the bars don't change colour. */}
       {summary.data && !twelve.isPending && (
         <MonthBars
@@ -25,6 +26,6 @@ export function OverviewTab({ month }: { month: string }) {
         />
       )}
       <ComparisonCard month={month} />
-    </div>
+    </CardRow>
   );
 }

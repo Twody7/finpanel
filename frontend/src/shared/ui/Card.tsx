@@ -32,6 +32,36 @@ export function Card({
   );
 }
 
+const COLUMNS = {
+  xl: { 2: "xl:grid-cols-2", 3: "xl:grid-cols-3" },
+  "2xl": { 2: "2xl:grid-cols-2", 3: "2xl:grid-cols-3" },
+} as const;
+
+/**
+ * Cards side by side: the one rule for a row of cards. They stretch to the tallest in the
+ * row (never items-start), so edges and footers line up; on a narrow screen they stack, each
+ * at its own height. A card wrapped in a div takes h-full to follow.
+ */
+export function CardRow({
+  cols = 2,
+  from = "xl",
+  className = "",
+  children,
+}: {
+  cols?: 2 | 3;
+  from?: keyof typeof COLUMNS;
+  className?: string;
+  children: ReactNode;
+}) {
+  return (
+    <div
+      className={`grid grid-cols-1 gap-6 ${COLUMNS[from][cols]} ${className}`}
+    >
+      {children}
+    </div>
+  );
+}
+
 /** A section's title row: heading, an optional one-line description, actions on the right. */
 export function SectionHeader({
   title,

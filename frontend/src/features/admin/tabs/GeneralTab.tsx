@@ -2,7 +2,7 @@ import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { PAGES } from "@/app/navigation";
 import { Alert } from "@/shared/ui/Alert";
-import { CARD, CARD_PADDING, SectionHeader } from "@/shared/ui/Card";
+import { CARD, CARD_PADDING, SectionHeader, CardRow } from "@/shared/ui/Card";
 import { Switch } from "@/shared/ui/Switch";
 import { errorMessage } from "@/shared/api/errorMessage";
 import { HouseholdForm } from "@/features/household/HouseholdForm";
@@ -41,7 +41,7 @@ export function GeneralTab() {
     // wide its fields are. `items-start` stops the shorter card stretching to match the
     // taller one. The split is at `2xl`: from `xl` Admin's own section nav takes a 200px
     // column, which leaves ~750px at 1280 - not two usable columns.
-    <div className="grid grid-cols-1 items-start gap-6 2xl:grid-cols-2">
+    <CardRow from="2xl">
       <section
         aria-labelledby={householdId}
         className={`${CARD} ${CARD_PADDING} flex flex-col gap-4`}
@@ -102,6 +102,6 @@ export function GeneralTab() {
           </Alert>
         )}
       </section>
-    </div>
+    </CardRow>
   );
 }

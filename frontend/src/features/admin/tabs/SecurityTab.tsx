@@ -7,7 +7,7 @@ import { PasswordInput } from "@/shared/ui/PasswordInput";
 import { Alert } from "@/shared/ui/Alert";
 import { Button } from "@/shared/ui/Button";
 import { Badge } from "@/shared/ui/Badge";
-import { CARD, CARD_PADDING, SectionHeader } from "@/shared/ui/Card";
+import { CARD, CARD_PADDING, SectionHeader, CardRow } from "@/shared/ui/Card";
 import { ConfirmDialog } from "@/shared/ui/ConfirmDialog";
 import { Table } from "@/shared/ui/Table";
 import { passwordProblem, passwordProblemKey } from "@/features/auth/password";
@@ -287,7 +287,7 @@ export function SecurityTab() {
     // table spans both. `items-start` keeps the shorter right-hand cards from stretching
     // to match the taller password card. The split is at `2xl`: from `xl` Admin's section
     // nav takes a 200px column, leaving ~750px at 1280, too narrow for two.
-    <div className="grid grid-cols-1 items-start gap-6 2xl:grid-cols-2">
+    <CardRow from="2xl">
       <ChangePasswordForm />
       <div className="flex flex-col gap-6">
         <section aria-labelledby={totpId} className={CARD_CLASS}>
@@ -315,6 +315,6 @@ export function SecurityTab() {
         </section>
       </div>
       <SessionsCard className="2xl:col-span-2" />
-    </div>
+    </CardRow>
   );
 }

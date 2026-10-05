@@ -1,3 +1,4 @@
+import { CardRow } from "@/shared/ui/Card";
 import { useTranslation } from "react-i18next";
 import { PAGES } from "@/app/navigation";
 import { useCategories } from "@/features/categories/useCategories";
@@ -76,9 +77,9 @@ export function HomePage() {
           previousSpent={previousSpent}
         />
       )}
-      {/* No items-start: cards in a row stretch to the taller one, and each card's footer
-          sits at its bottom. Phone: one column in the same order. */}
-      <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">
+      {/* Cards in a row stretch to the taller one, and each card's footer sits at its
+          bottom. Phone: one column in the same order. */}
+      <CardRow cols={3}>
         {chart && (
           <div className="xl:col-span-2">
             <TrendChart
@@ -120,7 +121,7 @@ export function HomePage() {
             className="xl:col-span-3"
           />
         )}
-      </div>
+      </CardRow>
     </section>
   );
 }

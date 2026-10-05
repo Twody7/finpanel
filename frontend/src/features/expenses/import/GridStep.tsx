@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { ChevronsDown, ChevronsRight } from "lucide-react";
 import { displayLocale } from "@/shared/format";
 import { useLocale } from "@/features/household/useLocale";
 import { Alert } from "@/shared/ui/Alert";
@@ -283,7 +284,8 @@ export function GridStep({
                               {span && (
                                 <button
                                   type="button"
-                                  className="link-action whitespace-nowrap"
+                                  aria-describedby={selectId(h.index)}
+                                  className="inline-flex min-h-7 items-center gap-1 whitespace-nowrap rounded-md px-2 text-xs font-medium text-primary transition-colors hover:bg-primary-subtle"
                                   onClick={() => {
                                     onMonths(s.name, Object.fromEntries(plan));
                                     setAnnounced(
@@ -298,6 +300,17 @@ export function GridStep({
                                       ?.focus();
                                   }}
                                 >
+                                  {s.orientation === "columns" ? (
+                                    <ChevronsRight
+                                      aria-hidden="true"
+                                      className="h-3.5 w-3.5"
+                                    />
+                                  ) : (
+                                    <ChevronsDown
+                                      aria-hidden="true"
+                                      className="h-3.5 w-3.5"
+                                    />
+                                  )}
                                   {t("expenses.import.fill", {
                                     count: plan.length,
                                     ...span,

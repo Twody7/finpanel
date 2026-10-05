@@ -6,7 +6,7 @@ import { Table } from "@/shared/ui/Table";
 import { Alert } from "@/shared/ui/Alert";
 import { Badge } from "@/shared/ui/Badge";
 import { Button } from "@/shared/ui/Button";
-import { CARD, CARD_PADDING, SectionHeader } from "@/shared/ui/Card";
+import { CARD, CARD_PADDING, SectionHeader, CardRow } from "@/shared/ui/Card";
 import { Dialog } from "@/shared/ui/Dialog";
 import { TableSkeleton } from "@/shared/ui/TableSkeleton";
 import { useToast } from "@/shared/ui/Toast";
@@ -182,7 +182,7 @@ export function JobsTab() {
   return (
     // The governing rule is a grid of cards, even when there is only one: AuditTab keeps the
     // same grid wrapper around its cards, so the rule is applied one way across the tabs.
-    <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-2">
+    <CardRow>
       {/* Consistency, not density: the table already uses the full width correctly, and the
           whitespace below it on a short jobs list is not a defect to fill with invented data
           (JobOut has no next_run). */}
@@ -269,6 +269,6 @@ export function JobsTab() {
         )}
         <JobRunsDialog job={openJob} onClose={() => setOpenJob(null)} />
       </section>
-    </div>
+    </CardRow>
   );
 }

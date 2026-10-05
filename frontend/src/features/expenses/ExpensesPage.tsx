@@ -1,7 +1,13 @@
 import { useEffect } from "react";
 import { useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
-import { Zap } from "lucide-react";
+import {
+  ChartBar,
+  FileSpreadsheet,
+  ListChecks,
+  Zap,
+  type LucideIcon,
+} from "lucide-react";
 import { useDocumentTitle } from "@/app/useDocumentTitle";
 import { Card } from "@/shared/ui/Card";
 import { Delayed } from "@/shared/ui/Delayed";
@@ -21,6 +27,14 @@ import {
   type ExpensesSearch,
   type ExpensesTab,
 } from "./search";
+
+// Every tab or none: Rules wears the lightning rule-set rows carry in the table.
+const TAB_ICONS: Record<ExpensesTab, LucideIcon> = {
+  transactions: ListChecks,
+  overview: ChartBar,
+  rules: Zap,
+  import: FileSpreadsheet,
+};
 
 export function ExpensesPage() {
   const { t } = useTranslation();
@@ -88,11 +102,12 @@ export function ExpensesPage() {
           tabs={EXPENSES_TABS.map((key) => ({
             key,
             label: t(`expenses.tabs.${key}`),
-            // The mark rule-set rows carry in the table, here beside where rules live.
-            icon:
-              key === "rules" ? (
-                <Zap aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
-              ) : undefined,
+            icon: (() => {
+              const Icon = TAB_ICONS[key];
+              return (
+                <Icon aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+              );
+            })(),
           }))}
           value={active}
           onChange={(key) => go({}, key as ExpensesTab)}
