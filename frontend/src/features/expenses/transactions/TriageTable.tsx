@@ -737,6 +737,7 @@ export function TriageTable({
         {!allSorted && (
           <MobileList
             rows={rows}
+            markDone={view === "triage"}
             categories={categories}
             showAccount={accounts.length > 1}
             onPick={(row, o) => void pick(o, false, row)}
@@ -917,6 +918,7 @@ export function TriageTable({
                 focused={focused}
                 keysHint={keysHint(r)}
                 selected={grid.selected.has(r.id)}
+                done={view === "triage" && r.classification !== null}
                 showAccount={accounts.length > 1}
                 categories={categories}
                 options={i === grid.row ? filtered : []}

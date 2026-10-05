@@ -1,4 +1,5 @@
 import { forwardRef } from "react";
+import { Check } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { Category } from "@/features/categories/useCategories";
 import { useLocale } from "@/features/household/useLocale";
@@ -24,6 +25,8 @@ type Props = {
   /** The table has focus: only then does the active row show its bar. */
   focused: boolean;
   selected: boolean;
+  /** To categorise view only: this row is categorised and stays in place, marked done. */
+  done?: boolean;
   showAccount: boolean;
   categories: Category[];
   options: PickerOption[];
@@ -95,6 +98,10 @@ export const TriageRow = forwardRef<HTMLElement, Props>(
     // Sorted and pending rows step back so the ones still to do lead; a selected row keeps
     // body text, because muted text on the primary tint falls short of AA.
     const recede = (sorted || pending) && !p.selected;
+    // A done row (To categorise view) wears a success fill and a check instead of the
+    // checkbox; the checkbox stays in the DOM, unseen, so its label and Space still work.
+    const marked = !!p.done && !p.selected;
+    const barShown = p.active && p.focused;
     // Date, meta and the pending note are muted, except on a selected row (see above).
     const muted = p.selected ? "" : "text-text-muted";
     const meta = [r.remittance_information, p.showAccount && r.account_name]
@@ -119,19 +126,45 @@ export const TriageRow = forwardRef<HTMLElement, Props>(
         // whether or not it is also selected - while the table has focus, when the keys
         // would act on it.
         // One fixed 48px line: every cell centred and truncating, its full text in a title.
-        className={`h-12 cursor-pointer border-t border-border transition-colors first:border-t-0 ${p.selected ? "bg-primary-subtle" : "hover:bg-surface-subtle/60"} ${p.active && p.focused ? "shadow-[inset_3px_0_0_rgb(var(--primary))]" : ""} ${recede ? "text-text-muted" : "text-text"}`}
+        className={`h-12 cursor-pointer border-t border-border transition-colors first:border-t-0 ${p.selected ? "bg-primary-subtle" : marked ? "bg-success/10" : "hover:bg-surface-subtle/60"} ${marked ? "group" : ""} ${barShown ? "shadow-[inset_3px_0_0_rgb(var(--primary))]" : ""} ${recede ? "text-text-muted" : "text-text"}`}
       >
         <td role="gridcell" className="pl-4 pr-2 align-middle">
           <span className="flex items-center">
-            <input
-              type="checkbox"
-              tabIndex={-1}
-              checked={p.selected}
-              onChange={p.onToggleSelect}
-              aria-label={t("expenses.table.select", {
-                description: r.description,
-              })}
-            />
+            {marked && (
+              <>
+                <span
+                  className={`flex h-4 w-4 items-center text-success group-focus-within:hidden group-hover:hidden ${barShown ? "hidden" : ""}`}
+                >
+                  <Check
+                    aria-hidden="true"
+                    className="h-4 w-4"
+                    strokeWidth={3}
+                  />
+                </span>
+                <span className="sr-only">
+                  {t("expenses.table.categorised")}
+                </span>
+              </>
+            )}
+            {/* On a done row the real checkbox waits in a visually hidden wrapper (still
+                focusable and named) and shows at its normal size on hover, focus or the bar. */}
+            <span
+              className={
+                marked
+                  ? `sr-only group-focus-within:not-sr-only group-hover:not-sr-only ${barShown ? "not-sr-only" : ""}`
+                  : "contents"
+              }
+            >
+              <input
+                type="checkbox"
+                tabIndex={-1}
+                checked={p.selected}
+                onChange={p.onToggleSelect}
+                aria-label={t("expenses.table.select", {
+                  description: r.description,
+                })}
+              />
+            </span>
           </span>
         </td>
         <td
@@ -149,7 +182,7 @@ export const TriageRow = forwardRef<HTMLElement, Props>(
             title={meta ? `${r.description} · ${meta}` : r.description}
           >
             <span
-              className={`truncate ${meta ? "max-w-[65%] shrink-0" : ""} ${sorted || pending ? "" : "font-medium"}`}
+              className={`truncate ${meta ? "max-w-[65%] shrink-0" : ""} ${sorted || pending ? "" : "font-medium"} ${p.done ? "text-text" : ""}`}
             >
               {r.description}
             </span>

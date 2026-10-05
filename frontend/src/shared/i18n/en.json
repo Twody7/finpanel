@@ -857,6 +857,7 @@
       "oldestFirst": ", oldest first",
       "actions": "Actions",
       "select": "Select {{description}}",
+      "categorised": "Categorised",
       "filters": {
         "category": "Category",
         "account": "Account",
