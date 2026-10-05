@@ -384,6 +384,43 @@ async def test_set_reset_and_undo_an_entrys_month(
     assert next(i for i in sept if i["id"] == str(ids["a"]))["counts_in_month"] == "2026-09"
 
 
+async def test_a_reset_gives_a_rule_sorted_entry_its_rules_month_back(
+    household: Household, app: FastAPI, logged_in: httpx.AsyncClient
+) -> None:
+    ids = await _setup(app, household)
+    h = await csrf(logged_in)
+    created = await logged_in.post(
+        "/api/v1/rules",
+        headers=h,
+        json={
+            "pattern": "Corner Grocer",
+            "action": "categorise",
+            "category_ids": [str(ids["food"])],
+            "month_shift": {"months_earlier": 2},
+        },
+    )
+    assert created.status_code == 201
+    july = (await logged_in.get(BASE, params={"month": "2026-07"})).json()["items"]
+    assert [(i["id"], i["counts_in_source"]) for i in july] == [(str(ids["a"]), "rule")]
+    r = await logged_in.put(f"{BASE}/{ids['a']}/month", headers=h, json={"month": "2026-08"})
+    assert r.status_code == 200
+    aug = (await logged_in.get(BASE, params={"month": "2026-08"})).json()["items"]
+    assert [(i["id"], i["counts_in_source"]) for i in aug] == [(str(ids["a"]), "manual")]
+    reset = await logged_in.put(f"{BASE}/{ids['a']}/month", headers=h, json={"month": None})
+    assert reset.status_code == 200
+    # Back to the rule's month (July, two before September), not to the booked month.
+    july = (await logged_in.get(BASE, params={"month": "2026-07"})).json()["items"]
+    row = next(i for i in july if i["id"] == str(ids["a"]))
+    assert (row["counts_in_month"], row["counts_in_source"], row["counted_elsewhere"]) == (
+        "2026-07",
+        "rule",
+        False,
+    )
+    sept = (await logged_in.get(BASE, params={"month": "2026-09"})).json()["items"]
+    row = next(i for i in sept if i["id"] == str(ids["a"]))
+    assert (row["counts_in_month"], row["counted_elsewhere"]) == ("2026-07", True)
+
+
 async def test_month_refusals(
     household: Household, app: FastAPI, logged_in: httpx.AsyncClient
 ) -> None:

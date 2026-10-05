@@ -843,6 +843,54 @@ async def test_a_stale_adopt_id_is_skipped(household: Household, db: AsyncSessio
     assert (row.triage_source, row.category_id, row.counts_in_month) == ("manual", other, None)
 
 
+async def test_adopt_into_rule_re_checks_every_row_under_the_lock(
+    household: Household, db: AsyncSession
+) -> None:
+    # Called directly, as if each row changed after the save's unlocked `_agrees` passed it:
+    # only the lock's own re-check stands between them and the rule.
+    power = await category(db, household, "Electricity")
+    other = await category(db, household, "Other")
+    rule = CategorisationRule(
+        household_id=household.id, pattern="edp comercial", action="categorise"
+    )
+    db.add(rule)
+    await db.flush()
+    ok = await _hand_sorted(db, household, power, date(2026, 7, 12))
+    pinned = await _hand_sorted(
+        db,
+        household,
+        power,
+        date(2026, 7, 13),
+        counts_in_month=date(2026, 6, 1),
+        counts_in_source="manual",
+    )
+    resorted = await _hand_sorted(db, household, other, date(2026, 7, 14))
+    peer = await _hand_sorted(db, household, None, date(2026, 7, 15), classification="transfer")
+    paired = await _hand_sorted(
+        db, household, None, date(2026, 7, 15), classification="transfer", transfer_peer_id=peer.id
+    )
+    pending = await _hand_sorted(db, household, power, date(2026, 7, 16), status="pending")
+    by_rule = await _hand_sorted(db, household, power, date(2026, 7, 17))
+    by_rule.triage_source, by_rule.rule_id = "rule", rule.id
+    await db.flush()
+
+    taken = await tx.adopt_into_rule(
+        db,
+        household.id,
+        rule.id,
+        [ok.id, pinned.id, resorted.id, pending.id, by_rule.id],
+        classification="categorised",
+        category_id=power,
+    )
+    paired_taken = await tx.adopt_into_rule(
+        db, household.id, rule.id, [paired.id], classification="transfer", category_id=None
+    )
+    assert (taken, paired_taken) == ([ok.id], [])
+    for row in (pinned, resorted, pending, paired):
+        await db.refresh(row)
+        assert (row.triage_source, row.rule_id) == ("manual", None), row.effective_date
+
+
 async def test_updating_a_rule_adopts_too(household: Household, db: AsyncSession) -> None:
     power = await category(db, household, "Electricity")
     row = await _hand_sorted(db, household, power, date(2026, 7, 12))
