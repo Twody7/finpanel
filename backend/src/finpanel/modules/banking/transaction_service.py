@@ -668,8 +668,8 @@ async def adopt_into_rule(
 ) -> list[uuid.UUID]:
     """Hand-sorted booked rows whose outcome the rule shares become the rule's.
 
-    Re-checked under the lock: a row someone re-sorted since is left alone. A person's
-    month on a row stays; only the sort's owner changes.
+    Re-checked under the lock: a row someone re-sorted since is left alone. A paired
+    transfer and a row with a person's month are left alone.
     """
     if not ids:
         return []
@@ -679,6 +679,8 @@ async def adopt_into_rule(
         if (
             t.status == "booked"
             and t.triage_source == "manual"
+            and t.transfer_peer_id is None
+            and t.counts_in_source != "manual"
             and t.classification == classification
             and (classification != "categorised" or t.category_id == category_id)
         ):

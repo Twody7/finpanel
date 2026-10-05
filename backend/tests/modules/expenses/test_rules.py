@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
 import pytest
@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from finpanel.core.errors import AppError, Conflict, NotFound
 from finpanel.modules.banking import transaction_service as tx
+from finpanel.modules.banking.models import BankTransaction
 from finpanel.modules.categories import service as categories
 from finpanel.modules.expenses import rules, service
 from finpanel.modules.expenses.models import CategorisationRule
@@ -580,29 +581,30 @@ async def test_preview_counts_the_hits_a_shift_would_move(
 
 
 async def _hand_sorted(
-    db: AsyncSession, household: Household, cat: uuid.UUID, day: date, **kw: object
-) -> object:
-    a = await bank_account(household, db, uid=f"uid-{uuid.uuid4()}")
-    return await add_tx(
-        db,
-        a,
-        "-62.00",
-        day,
-        counterparty="EDP Comercial",
-        classification="categorised",
-        category_id=cat,
-        triage_source="manual",
+    db: AsyncSession, household: Household, cat: uuid.UUID | None, day: date, **kw: object
+) -> BankTransaction:
+    fields: dict[str, object] = {
+        "classification": "categorised",
+        "category_id": cat,
+        "triage_source": "manual",
         **kw,
-    )
+    }
+    a = await bank_account(household, db, uid=f"uid-{uuid.uuid4()}")
+    return await add_tx(db, a, "-62.00", day, counterparty="EDP Comercial", **fields)
 
 
-def _edp_preview(cat: uuid.UUID | None, **kw: object) -> RulePreviewIn:
+def _edp_preview(
+    cat: uuid.UUID | None,
+    *,
+    month_shift: MonthShift | None = None,
+    exclude_rule_id: uuid.UUID | None = None,
+) -> RulePreviewIn:
     return RulePreviewIn(
         pattern="edp comercial",
         action="categorise",
         category_ids=[cat] if cat else [],
-        month_shift=kw.pop("month_shift", MonthShift(months_earlier=2)),  # type: ignore[arg-type]
-        **kw,  # type: ignore[arg-type]
+        month_shift=month_shift or MonthShift(months_earlier=2),
+        exclude_rule_id=exclude_rule_id,
     )
 
 
@@ -623,7 +625,7 @@ async def test_preview_lists_the_hand_sorted_entries_a_shift_would_adopt(
     )
     await _hand_sorted(db, household, power, date(2026, 7, 15), status="pending")
     out = await rules.preview(db, household.id, _edp_preview(power), today=TODAY)
-    assert [r.id for r in out.adoptable] == [ok.id]  # type: ignore[attr-defined]
+    assert [r.id for r in out.adoptable] == [ok.id]
     assert out.adoptable_total == 1
 
 
@@ -735,13 +737,13 @@ async def test_creating_a_rule_adopts_confirmed_entries_and_they_count_in_the_sh
             "edp comercial",
             power,
             month_shift=MonthShift(months_earlier=2),
-            adopt_ids=[row.id],  # type: ignore[attr-defined]
+            adopt_ids=[row.id],
         ),
     )
-    await db.refresh(row)  # type: ignore[arg-type]
-    assert applied == [row.id]  # type: ignore[attr-defined]
-    assert (row.triage_source, row.rule_id) == ("rule", out.id)  # type: ignore[attr-defined]
-    assert (row.counts_in_month, row.counts_in_source) == (date(2026, 5, 1), "rule")  # type: ignore[attr-defined]
+    await db.refresh(row)
+    assert applied == [row.id]
+    assert (row.triage_source, row.rule_id) == ("rule", out.id)
+    assert (row.counts_in_month, row.counts_in_source) == (date(2026, 5, 1), "rule")
 
 
 async def test_a_stale_adopt_id_is_skipped(household: Household, db: AsyncSession) -> None:
@@ -753,7 +755,7 @@ async def test_a_stale_adopt_id_is_skipped(household: Household, db: AsyncSessio
         household.id,
         [row.id],
         classification="categorised",
-        category_id=other,  # type: ignore[attr-defined]
+        category_id=other,
     )
     _, applied = await rules.create_rule(
         db,
@@ -763,30 +765,30 @@ async def test_a_stale_adopt_id_is_skipped(household: Household, db: AsyncSessio
             "edp comercial",
             power,
             month_shift=MonthShift(months_earlier=2),
-            adopt_ids=[row.id, uuid.uuid4()],  # type: ignore[attr-defined]
+            adopt_ids=[row.id, uuid.uuid4()],
         ),
     )
-    await db.refresh(row)  # type: ignore[arg-type]
+    await db.refresh(row)
     assert applied == []
-    assert (row.triage_source, row.category_id, row.counts_in_month) == ("manual", other, None)  # type: ignore[attr-defined]
+    assert (row.triage_source, row.category_id, row.counts_in_month) == ("manual", other, None)
 
 
 async def test_updating_a_rule_adopts_too(household: Household, db: AsyncSession) -> None:
     power = await category(db, household, "Electricity")
     row = await _hand_sorted(db, household, power, date(2026, 7, 12))
     rule, _ = await rules.create_rule(db, household.id, household.id, _cat("edp comercial", power))
-    await db.refresh(row)  # type: ignore[arg-type]
-    assert row.triage_source == "manual"  # type: ignore[attr-defined]
+    await db.refresh(row)
+    assert row.triage_source == "manual"
     _, applied = await rules.update_rule(
         db,
         household.id,
         household.id,
         rule.id,
-        RulePatch(month_shift=MonthShift(months_earlier=2), adopt_ids=[row.id]),  # type: ignore[attr-defined]
+        RulePatch(month_shift=MonthShift(months_earlier=2), adopt_ids=[row.id]),
     )
-    await db.refresh(row)  # type: ignore[arg-type]
-    assert applied == [row.id]  # type: ignore[attr-defined]
-    assert (row.triage_source, row.counts_in_month) == ("rule", date(2026, 5, 1))  # type: ignore[attr-defined]
+    await db.refresh(row)
+    assert applied == [row.id]
+    assert (row.triage_source, row.counts_in_month) == ("rule", date(2026, 5, 1))
 
 
 async def test_remember_adopts_only_the_confirmed_row(
@@ -799,22 +801,22 @@ async def test_remember_adopts_only_the_confirmed_row(
         db,
         household.id,
         household.id,
-        row.id,  # type: ignore[attr-defined]
+        row.id,
         TriageIn(
             outcome=OutcomeCategory(kind="category", category_id=power),
             remember=_cat(
                 "edp comercial",
                 power,
                 month_shift=MonthShift(months_earlier=2),
-                adopt_ids=[row.id],  # type: ignore[attr-defined]
+                adopt_ids=[row.id],
             ),
         ),
     )
-    await db.refresh(row)  # type: ignore[arg-type]
-    await db.refresh(bystander)  # type: ignore[arg-type]
+    await db.refresh(row)
+    await db.refresh(bystander)
     assert out.applied == 0
-    assert (row.triage_source, row.counts_in_month) == ("rule", date(2026, 5, 1))  # type: ignore[attr-defined]
-    assert (bystander.triage_source, bystander.counts_in_month) == ("manual", None)  # type: ignore[attr-defined]
+    assert (row.triage_source, row.counts_in_month) == ("rule", date(2026, 5, 1))
+    assert (bystander.triage_source, bystander.counts_in_month) == ("manual", None)
 
 
 async def test_every_adoptable_id_comes_back_beyond_the_rows_shown_and_saving_takes_them_all(
@@ -827,7 +829,7 @@ async def test_every_adoptable_id_comes_back_beyond_the_rows_shown_and_saving_ta
             db,
             a,
             "-1.00",
-            date(2026, 7, 1 + i % 28),
+            date(2026, 6, 1) + timedelta(days=i),
             counterparty="EDP Comercial",
             classification="categorised",
             category_id=power,
@@ -838,6 +840,7 @@ async def test_every_adoptable_id_comes_back_beyond_the_rows_shown_and_saving_ta
     out = await rules.preview(db, household.id, _edp_preview(power), today=TODAY)
     assert (len(out.adoptable), out.adoptable_total) == (50, 55)
     assert set(out.adoptable_ids) == {r.id for r in rows}
+    assert [r.id for r in out.adoptable] == [r.id for r in reversed(rows[5:])]  # newest 50
     rule, applied = await rules.create_rule(
         db,
         household.id,
@@ -850,3 +853,75 @@ async def test_every_adoptable_id_comes_back_beyond_the_rows_shown_and_saving_ta
         ),
     )
     assert set(applied) == {r.id for r in rows}
+
+
+def _transfer_rule(**kw: object) -> RuleIn:
+    return RuleIn(
+        pattern="edp comercial", action="transfer", month_shift=MonthShift(months_earlier=2), **kw
+    )  # type: ignore[arg-type]
+
+
+async def test_a_hand_paired_transfer_is_never_adopted(
+    household: Household, db: AsyncSession
+) -> None:
+    free = await _hand_sorted(db, household, None, date(2026, 7, 12), classification="transfer")
+    a = await bank_account(household, db, uid="uid-pair")
+    peer = await add_tx(db, a, "62.00", date(2026, 7, 12), counterparty="Elsewhere")
+    paired = await _hand_sorted(db, household, None, date(2026, 7, 13), classification="transfer")
+    await tx.pair_transfer(db, household.id, paired.id, peer.id, source="manual")
+    await db.refresh(paired)
+    assert paired.transfer_peer_id == peer.id
+    out = await rules.preview(
+        db,
+        household.id,
+        RulePreviewIn(
+            pattern="edp comercial", action="transfer", month_shift=MonthShift(months_earlier=2)
+        ),
+        today=TODAY,
+    )
+    assert out.adoptable_ids == [free.id]  # the paired one is absent
+    _, applied = await rules.create_rule(
+        db, household.id, household.id, _transfer_rule(adopt_ids=[free.id, paired.id])
+    )
+    await db.refresh(paired)
+    await db.refresh(free)
+    assert applied.adopted == [free.id]
+    assert (free.triage_source, free.counts_in_month) == ("rule", date(2026, 5, 1))
+    assert (paired.triage_source, paired.transfer_peer_id) == ("manual", peer.id)
+
+
+async def test_an_exclude_rule_adopts_hand_excluded_entries(
+    household: Household, db: AsyncSession
+) -> None:
+    row = await _hand_sorted(db, household, None, date(2026, 7, 12), classification="excluded")
+    kept = await _hand_sorted(db, household, None, date(2026, 7, 13), classification="transfer")
+    _, applied = await rules.create_rule(
+        db,
+        household.id,
+        household.id,
+        RuleIn(
+            pattern="edp comercial",
+            action="exclude",
+            month_shift=MonthShift(months_earlier=2),
+            adopt_ids=[row.id, kept.id],
+        ),
+    )
+    await db.refresh(row)
+    await db.refresh(kept)
+    assert applied.adopted == [row.id]
+    assert (row.triage_source, row.counts_in_month) == ("rule", date(2026, 5, 1))
+    assert kept.triage_source == "manual"
+
+
+async def test_adopted_counts_only_what_was_adopted(household: Household, db: AsyncSession) -> None:
+    power = await category(db, household, "Electricity")
+    a = await bank_account(household, db, uid="uid-unsorted")
+    unsorted = await add_tx(db, a, "-1.00", date(2026, 7, 12), counterparty="EDP Comercial")
+    # Sent as an adopt id, but unsorted: the rule sorts it, it is not an adoption.
+    _, applied = await rules.create_rule(
+        db,
+        household.id,
+        household.id,
+        _cat("edp comercial", power, adopt_ids=[unsorted.id]),
+    )
+    assert (list(applied), applied.adopted, applied.newly_sorted) == ([unsorted.id], [], 1)

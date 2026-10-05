@@ -208,6 +208,18 @@ async def refresh_rule_months(
     await tx.write_rule_months(session, household_id, changes)
 
 
+class AppliedIds(list[uuid.UUID]):
+    """The rows a save sorted or adopted (all of them, for the list), and which were adopted."""
+
+    def __init__(self, sorted_ids: Sequence[uuid.UUID], adopted: Sequence[uuid.UUID]) -> None:
+        super().__init__([*sorted_ids, *adopted])
+        self.adopted = list(adopted)
+
+    @property
+    def newly_sorted(self) -> int:
+        return len(self) - len(self.adopted)
+
+
 def _outcome(spec: RuleSpec) -> tuple[tx.Classification, uuid.UUID | None] | None:
     """What a rule decides alone, or None when it decides nothing (several categories)."""
     if spec.action == "categorise":
@@ -375,7 +387,7 @@ async def _adopt(
 
 async def create_rule(
     session: AsyncSession, household_id: uuid.UUID, actor_id: uuid.UUID, body: RuleIn
-) -> tuple[RuleOut, list[uuid.UUID]]:
+) -> tuple[RuleOut, AppliedIds]:
     pattern = _pattern(body.pattern)
     await _check_categories(session, body.category_ids)
     rule = CategorisationRule(
@@ -393,14 +405,14 @@ async def create_rule(
     applied = await apply_rules(session, household_id, rule_id=rule.id) if body.apply else []
     adopted = await _adopt(session, household_id, rule.id, body.adopt_ids)
     await refresh_rule_months(session, household_id, ids=adopted)
-    applied = [*applied, *adopted]
+    applied = AppliedIds(applied, adopted)
     await audit(
         session,
         "rule.created",
         actor_user_id=actor_id,
         target_type="categorisation_rule",
         target_id=str(rule.id),
-        metadata={"applied": len(applied) - len(adopted), "adopted": len(adopted)},
+        metadata={"applied": applied.newly_sorted, "adopted": len(adopted)},
     )
     await session.flush()
     return await _saved(session, household_id, rule.id), applied
@@ -412,7 +424,7 @@ async def update_rule(
     actor_id: uuid.UUID,
     rule_id: uuid.UUID,
     body: RulePatch,
-) -> tuple[RuleOut, list[uuid.UUID]]:
+) -> tuple[RuleOut, AppliedIds]:
     rule = await _get(session, household_id, rule_id)
     action = body.action or rule.action
     current = (await _options(session, [rule.id]))[rule.id]
@@ -440,14 +452,14 @@ async def update_rule(
     await session.flush()
     adopted = await _adopt(session, household_id, rule.id, body.adopt_ids)
     await refresh_rule_months(session, household_id, rule_id=rule.id)
-    applied = [*applied, *adopted]
+    applied = AppliedIds(applied, adopted)
     await audit(
         session,
         "rule.updated",
         actor_user_id=actor_id,
         target_type="categorisation_rule",
         target_id=str(rule.id),
-        metadata={"applied": len(applied) - len(adopted), "adopted": len(adopted)},
+        metadata={"applied": applied.newly_sorted, "adopted": len(adopted)},
     )
     await session.flush()
     return await _saved(session, household_id, rule.id), applied
