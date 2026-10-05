@@ -217,6 +217,7 @@ test("editing a rule patches it and previews without counting the rule itself", 
       category_ids: ["c-food"],
       is_recurring: false,
       apply: true,
+      month_shift: { months_earlier: 0, next_month_from_day: null },
     }),
   );
 });
@@ -417,4 +418,200 @@ test("editing a rule from a re-assigned row starts from the category just chosen
       category_ids: ["c-rent", "c-food"],
     }),
   );
+});
+
+function renderShift(
+  mode: Parameters<typeof RememberDialog>[0]["mode"] = createMode(),
+) {
+  render(
+    <TestProviders>
+      <RememberDialog open onClose={() => {}} month="2026-09" mode={mode} />
+    </TestProviders>,
+  );
+}
+function captureCreate() {
+  const sent: { body?: Record<string, unknown> } = {};
+  server.use(
+    http.post("/api/v1/rules/preview", () => HttpResponse.json(preview)),
+    http.post("/api/v1/rules", async ({ request }) => {
+      sent.body = (await request.json()) as Record<string, unknown>;
+      return HttpResponse.json(
+        { rule: savedRule, applied: 0 },
+        { status: 201 },
+      );
+    }),
+  );
+  return sent;
+}
+
+test("a new rule counts in the entry's own month and says so in its payload", async () => {
+  const sent = captureCreate();
+  const user = userEvent.setup();
+  renderShift();
+  expect(await screen.findByLabelText("Counts in")).toHaveValue("own");
+  expect(screen.queryByLabelText("Months earlier")).not.toBeInTheDocument();
+  expect(screen.queryByLabelText("From day")).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Save rule" }));
+  await waitFor(() =>
+    expect(sent.body?.month_shift).toEqual({
+      months_earlier: 0,
+      next_month_from_day: null,
+    }),
+  );
+});
+
+test("counting some months earlier sends the number of months", async () => {
+  const sent = captureCreate();
+  const user = userEvent.setup();
+  renderShift();
+  await user.selectOptions(
+    await screen.findByLabelText("Counts in"),
+    "earlier",
+  );
+  const months = screen.getByLabelText("Months earlier");
+  expect(months).toHaveValue(1);
+  await user.clear(months);
+  await user.type(months, "2");
+  await user.click(screen.getByRole("button", { name: "Save rule" }));
+  await waitFor(() =>
+    expect(sent.body?.month_shift).toEqual({
+      months_earlier: 2,
+      next_month_from_day: null,
+    }),
+  );
+});
+
+test("counting in the next month from a day sends that day", async () => {
+  const sent = captureCreate();
+  const user = userEvent.setup();
+  renderShift();
+  await user.selectOptions(await screen.findByLabelText("Counts in"), "next");
+  const day = screen.getByLabelText("From day");
+  expect(day).toHaveValue(28);
+  await user.clear(day);
+  await user.type(day, "25");
+  await user.click(screen.getByRole("button", { name: "Save rule" }));
+  await waitFor(() =>
+    expect(sent.body?.month_shift).toEqual({
+      months_earlier: 0,
+      next_month_from_day: 25,
+    }),
+  );
+});
+
+test.each([
+  ["earlier", "Months earlier", "13", "Enter a whole number from 1 to 12."],
+  ["earlier", "Months earlier", "1.5", "Enter a whole number from 1 to 12."],
+  ["earlier", "Months earlier", "", "Enter a whole number from 1 to 12."],
+  ["next", "From day", "1", "Enter a day from 2 to 31."],
+  ["next", "From day", "32", "Enter a day from 2 to 31."],
+])(
+  "%s with %j is refused inline and Save is disabled",
+  async (choice, label, typed, message) => {
+    const user = userEvent.setup();
+    server.use(
+      http.post("/api/v1/rules/preview", () => HttpResponse.json(preview)),
+    );
+    renderShift();
+    await user.selectOptions(await screen.findByLabelText("Counts in"), choice);
+    const field = screen.getByLabelText(label);
+    await user.clear(field);
+    if (typed) await user.type(field, typed);
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save rule" })).toBeDisabled();
+  },
+);
+
+test("an offered shift is sent as no shift once the action is not a category", async () => {
+  const sent = captureCreate();
+  const user = userEvent.setup();
+  renderShift();
+  await user.selectOptions(
+    await screen.findByLabelText("Counts in"),
+    "earlier",
+  );
+  await user.selectOptions(screen.getByLabelText("Category"), "exclude");
+  expect(screen.queryByLabelText("Counts in")).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Save rule" }));
+  await waitFor(() =>
+    expect(sent.body?.month_shift).toEqual({
+      months_earlier: 0,
+      next_month_from_day: null,
+    }),
+  );
+});
+
+test("editing a rule that counts months earlier opens with that choice", async () => {
+  server.use(
+    http.post("/api/v1/rules/preview", () => HttpResponse.json(preview)),
+  );
+  renderShift({
+    kind: "edit",
+    rule: {
+      ...savedRule,
+      month_shift: { months_earlier: 2, next_month_from_day: null },
+    },
+  });
+  expect(await screen.findByLabelText("Counts in")).toHaveValue("earlier");
+  expect(screen.getByLabelText("Months earlier")).toHaveValue(2);
+});
+
+test("editing a rule that counts in the next month opens with its day", async () => {
+  server.use(
+    http.post("/api/v1/rules/preview", () => HttpResponse.json(preview)),
+  );
+  renderShift({
+    kind: "edit",
+    rule: {
+      ...savedRule,
+      month_shift: { months_earlier: 0, next_month_from_day: 26 },
+    },
+  });
+  expect(await screen.findByLabelText("Counts in")).toHaveValue("next");
+  expect(screen.getByLabelText("From day")).toHaveValue(26);
+});
+
+test("the preview carries the shift and says how many entries would move", async () => {
+  const previews: { month_shift?: unknown }[] = [];
+  server.use(
+    http.post("/api/v1/rules/preview", async ({ request }) => {
+      previews.push((await request.json()) as never);
+      return HttpResponse.json({ ...preview, moves_month: 3 });
+    }),
+  );
+  const user = userEvent.setup();
+  renderShift();
+  expect(
+    await screen.findByText("3 entries would count in a different month"),
+  ).toBeInTheDocument();
+  await user.selectOptions(screen.getByLabelText("Counts in"), "next");
+  await waitFor(() =>
+    expect(previews.at(-1)?.month_shift).toEqual({
+      months_earlier: 0,
+      next_month_from_day: 28,
+    }),
+  );
+});
+
+test("the preview says nothing about months when no entry would move", async () => {
+  server.use(
+    http.post("/api/v1/rules/preview", () =>
+      HttpResponse.json({ ...preview, moves_month: 0 }),
+    ),
+  );
+  renderShift();
+  await screen.findByText(/Matches 23 entries/);
+  expect(screen.queryByText(/different month/)).not.toBeInTheDocument();
+});
+
+test("one entry would count in a different month", async () => {
+  server.use(
+    http.post("/api/v1/rules/preview", () =>
+      HttpResponse.json({ ...preview, moves_month: 1 }),
+    ),
+  );
+  renderShift();
+  expect(
+    await screen.findByText("1 entry would count in a different month"),
+  ).toBeInTheDocument();
 });

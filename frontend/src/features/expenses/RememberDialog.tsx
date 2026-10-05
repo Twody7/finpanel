@@ -32,6 +32,9 @@ type Props = {
   mode: RememberMode;
 };
 type Action = "categorise" | "transfer" | "exclude";
+type ShiftKind = "own" | "earlier" | "next";
+const DEFAULT_EARLIER = "1";
+const DEFAULT_DAY = "28";
 
 const actionOf = (o: Outcome): Action =>
   o.kind === "category"
@@ -45,10 +48,24 @@ function initial(mode: RememberMode): {
   action: Action;
   categoryIds: string[];
   recurring: boolean;
+  shiftKind: ShiftKind;
+  earlier: string;
+  day: string;
 } {
   if (mode.kind === "edit") {
     const o = mode.outcome;
+    // Rules cached before the field existed (and hand-built fixtures) have no shift.
+    const shift: Rule["month_shift"] = (mode.rule.month_shift as
+      Rule["month_shift"] | undefined) ?? {
+      months_earlier: 0,
+      next_month_from_day: null,
+    };
+    const earlierNow = shift.months_earlier > 0;
+    const dayNow = shift.next_month_from_day != null;
     return {
+      shiftKind: earlierNow ? "earlier" : dayNow ? "next" : "own",
+      earlier: earlierNow ? String(shift.months_earlier) : DEFAULT_EARLIER,
+      day: dayNow ? String(shift.next_month_from_day) : DEFAULT_DAY,
       pattern: mode.rule.pattern,
       action: o ? actionOf(o) : mode.rule.action,
       // The chosen category leads; the rule's other suggestions stay behind it.
@@ -72,6 +89,9 @@ function initial(mode: RememberMode): {
     action: actionOf(o),
     categoryIds: o.kind === "category" ? [o.category_id] : [],
     recurring: false,
+    shiftKind: "own",
+    earlier: DEFAULT_EARLIER,
+    day: DEFAULT_DAY,
   };
 }
 
@@ -87,16 +107,42 @@ export function RememberDialog({ open, onClose, month, mode }: Props) {
   const [action, setAction] = useState<Action>(start.action);
   const [categoryIds, setCategoryIds] = useState(start.categoryIds);
   const [recurring, setRecurring] = useState(start.recurring);
+  const [shiftKind, setShiftKind] = useState<ShiftKind>(start.shiftKind);
+  // One value per choice, so switching back and forth keeps what was typed.
+  const [earlier, setEarlier] = useState(start.earlier);
+  const [day, setDay] = useState(start.day);
   const [apply, setApply] = useState(true);
   // Shown inside the dialog: a toast sits beneath the modal's top layer and would go unseen.
   const [error, setError] = useState<string>();
   const debounced = useDebounced(pattern, 300);
+  // Whole numbers only: parseFloat would let "2.5" or "3 months" through.
+  const typed = shiftKind === "earlier" ? earlier : day;
+  const n = /^\d+$/.test(typed) ? Number.parseInt(typed, 10) : NaN;
+  const shiftError =
+    action !== "categorise"
+      ? undefined
+      : shiftKind === "earlier" && !(n >= 1 && n <= 12)
+        ? t("expenses.remember.monthsEarlierError")
+        : shiftKind === "next" && !(n >= 2 && n <= 31)
+          ? t("expenses.remember.fromDayError")
+          : undefined;
+  const month_shift =
+    action !== "categorise"
+      ? { months_earlier: 0, next_month_from_day: null }
+      : {
+          months_earlier: shiftKind === "earlier" ? n : 0,
+          next_month_from_day: shiftKind === "next" ? n : null,
+        };
   const preview = useRulePreview(
     open
       ? {
           pattern: debounced,
           month,
           exclude_rule_id: mode.kind === "edit" ? mode.rule.id : null,
+          // Typing a half-finished number must not fire a request the server would refuse.
+          month_shift: shiftError
+            ? { months_earlier: 0, next_month_from_day: null }
+            : month_shift,
         }
       : null,
   );
@@ -147,6 +193,7 @@ export function RememberDialog({ open, onClose, month, mode }: Props) {
       category_ids: action === "categorise" ? categoryIds.filter(Boolean) : [],
       is_recurring: recurring,
       apply,
+      month_shift,
     };
     try {
       const saved =
@@ -263,6 +310,63 @@ export function RememberDialog({ open, onClose, month, mode }: Props) {
             </Button>
           )}
         </div>
+        {action === "categorise" && (
+          <div className="flex flex-col gap-2">
+            <div className="w-full max-w-xs">
+              <Select
+                label={t("expenses.remember.countsIn")}
+                hint={t("expenses.remember.countsInHint")}
+                value={shiftKind}
+                onChange={(e) =>
+                  edit(setShiftKind)(e.target.value as ShiftKind)
+                }
+                options={[
+                  { value: "own", label: t("expenses.remember.countsOwn") },
+                  {
+                    value: "earlier",
+                    label: t("expenses.remember.countsEarlier"),
+                  },
+                  { value: "next", label: t("expenses.remember.countsNext") },
+                ]}
+                className="w-full"
+              />
+            </div>
+            {shiftKind === "earlier" && (
+              <div className="w-32">
+                <Input
+                  type="number"
+                  inputMode="numeric"
+                  min={1}
+                  max={12}
+                  step={1}
+                  label={t("expenses.remember.monthsEarlier")}
+                  hint={t("expenses.remember.monthsEarlierHint")}
+                  error={shiftError}
+                  value={earlier}
+                  onChange={(e) => edit(setEarlier)(e.target.value)}
+                  className="w-full"
+                />
+              </div>
+            )}
+            {shiftKind === "next" && (
+              <div className="w-32">
+                <Input
+                  type="number"
+                  inputMode="numeric"
+                  min={2}
+                  max={31}
+                  step={1}
+                  label={t("expenses.remember.fromDay")}
+                  hint={t("expenses.remember.fromDayHint")}
+                  error={shiftError}
+                  value={day}
+                  onChange={(e) => edit(setDay)(e.target.value)}
+                  className="w-full"
+                />
+              </div>
+            )}
+          </div>
+        )}
         <div>
           <Switch
             label={t("expenses.remember.recurring")}
@@ -289,6 +393,11 @@ export function RememberDialog({ open, onClose, month, mode }: Props) {
                 month: monthName,
               })}
             </p>
+            {p.moves_month > 0 && (
+              <p>
+                {t("expenses.remember.movesMonth", { count: p.moves_month })}
+              </p>
+            )}
             {p.already_sorted > 0 && (
               <p>
                 {t("expenses.remember.alreadySorted", {
@@ -336,7 +445,7 @@ export function RememberDialog({ open, onClose, month, mode }: Props) {
           <Button
             onClick={() => void save()}
             loading={create.isPending || update.isPending}
-            disabled={!pattern.trim()}
+            disabled={!pattern.trim() || !!shiftError}
           >
             {t("expenses.remember.save")}
           </Button>
