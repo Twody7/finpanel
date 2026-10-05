@@ -20,6 +20,7 @@ import { CSS } from "@dnd-kit/utilities";
 import {
   Archive,
   ArchiveRestore,
+  BarChart3,
   Trash2,
   GripVertical,
   Plus,
@@ -62,6 +63,12 @@ type Props = {
    * supplies the card, as the setup wizard's step does, so no card lands inside a card.
    */
   framed?: boolean;
+  /** The row whose details show beside the list (the admin tab); marked as current. */
+  selectedId?: string;
+  /** A row is picked by a click anywhere on it or by focus landing in it. */
+  onSelect?: (id: string) => void;
+  /** Where there is no room for the panel: a button per row opens the details. */
+  onDetails?: (id: string) => void;
 };
 
 export function CategoryEditor({
@@ -75,6 +82,9 @@ export function CategoryEditor({
   emptyAction,
   error,
   framed = false,
+  selectedId,
+  onSelect,
+  onDetails,
 }: Props) {
   const { t } = useTranslation();
   const listId = useId();
@@ -127,7 +137,7 @@ export function CategoryEditor({
     // arrow-key reordering model.
     <section
       aria-labelledby={listId}
-      className={`flex w-full min-w-0 flex-col gap-3 ${framed ? `max-w-4xl ${card}` : ""}`}
+      className={`flex w-full min-w-0 flex-col gap-3 ${framed ? `max-w-4xl xl:max-w-none ${card}` : ""}`}
     >
       <SectionHeader
         titleId={listId}
@@ -210,6 +220,13 @@ export function CategoryEditor({
                   <th scope="col" className={`${TH} w-full min-w-[10rem]`}>
                     {t("categories.name")}
                   </th>
+                  {onDetails && (
+                    <th scope="col" className={`${TH} w-10 xl:hidden`}>
+                      <span className="sr-only">
+                        {t("categories.detailsColumn")}
+                      </span>
+                    </th>
+                  )}
                   <th scope="col" className={TH}>
                     {t("categories.kind")}
                   </th>
@@ -234,6 +251,9 @@ export function CategoryEditor({
                       onUpdate={onUpdate}
                       onArchive={onArchive}
                       onDelete={onDelete ? () => setDeleting(c) : undefined}
+                      selected={c.id === selectedId}
+                      onSelect={onSelect && (() => onSelect(c.id))}
+                      onDetails={onDetails && (() => onDetails(c.id))}
                     />
                   ))}
                 </tbody>
@@ -310,9 +330,15 @@ function SortableRow({
   onUpdate,
   onArchive,
   onDelete,
+  selected = false,
+  onSelect,
+  onDetails,
 }: {
   category: Category;
   kindHintId: string;
+  selected?: boolean;
+  onSelect?: () => void;
+  onDetails?: () => void;
   onUpdate: Props["onUpdate"];
   onArchive: Props["onArchive"];
   /** Offered only while nothing uses the category: a used one can only be archived. */
@@ -333,10 +359,19 @@ function SortableRow({
       ref={setNodeRef}
       style={{ transform: CSS.Transform.toString(transform), transition }}
       // A row being dragged floats above the others, so it takes the floating-layer shadow.
+      // Picked by a click anywhere on the row or by focus landing in any of its controls,
+      // so renaming a category also shows its details: no extra tab stop.
+      onPointerDown={onSelect}
+      onFocus={onSelect}
+      aria-current={selected || undefined}
       className={`${TR} ${
         isDragging
           ? "relative z-10 bg-surface shadow-md"
-          : "hover:bg-surface-subtle/60"
+          : selected
+            ? // A bar on the left edge as well as the fill: not colour alone. Only where
+              // the details panel stands beside the list.
+              "hover:bg-surface-subtle/60 xl:bg-surface-subtle xl:shadow-[inset_3px_0_0_rgb(var(--primary))]"
+            : "hover:bg-surface-subtle/60"
       }`}
     >
       <td className={`${TD} py-2`}>
@@ -365,6 +400,16 @@ function SortableRow({
           onCommit={(name) => name !== c.name && onUpdate(c.id, { name })}
         />
       </td>
+      {onDetails && (
+        <td className={`${TD} py-2 xl:hidden`}>
+          <IconButton
+            size="sm"
+            label={t("categories.details.button", { name: c.name })}
+            onClick={onDetails}
+            icon={<BarChart3 aria-hidden="true" className="h-4 w-4" />}
+          />
+        </td>
+      )}
       <td className={`${TD} whitespace-nowrap py-2`}>
         <div className="relative w-fit">
           <select
