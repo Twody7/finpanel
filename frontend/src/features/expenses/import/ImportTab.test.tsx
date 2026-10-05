@@ -457,3 +457,95 @@ test("rows with figures start ticked, a totals row is unticked by hand, and the 
     ).getByRole("option", { name: "Feb" }),
   ).toBeInTheDocument();
 });
+
+const twoSheets = {
+  ...preview,
+  sheets: [
+    {
+      ...preview.sheets[0],
+      name: "One",
+      lines: [
+        line("Food", { values: { "1": "100.00" } }),
+        line("Rent", { values: { "1": "500.00" } }),
+        line("Total", { values: { "1": "600.00" } }),
+      ],
+    },
+    {
+      ...preview.sheets[0],
+      name: "Two",
+      lines: [line("Gas", { values: { "1": "30.00" } })],
+    },
+  ],
+};
+
+async function monthsThenUntick(user: User, labels: Record<string, boolean>) {
+  await user.selectOptions(
+    screen.getAllByRole("combobox", { name: "Month for column B" })[0]!,
+    "1",
+  );
+  for (const el of screen.getAllByRole("combobox", {
+    name: /^Month for column (B|C)$/,
+  }))
+    if ((el as HTMLSelectElement).value === "")
+      await user.selectOptions(el, "skip");
+  for (const [name, on] of Object.entries(labels)) {
+    const box = screen.getByRole("checkbox", { name: `Import ${name}` });
+    if ((box as HTMLInputElement).checked !== on) await user.click(box);
+  }
+}
+
+test("step 3 lists only the rows ticked in step 2", async () => {
+  const { user } = await reachStep(preview, 1);
+  await placeMonths(user);
+  await user.click(screen.getByRole("checkbox", { name: "Import Food" }));
+  await user.click(screen.getByRole("checkbox", { name: "Import Category" }));
+  await user.click(screen.getByRole("button", { name: "Next" }));
+  expect(
+    screen.getByRole("combobox", { name: "Category for Category" }),
+  ).toBeInTheDocument();
+  expect(
+    screen.queryByRole("combobox", { name: "Category for Food" }),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.getByText("Rows you unticked in the last step are not listed."),
+  ).toBeInTheDocument();
+});
+
+test("a row stays listed in step 3 after Skip is chosen there, and is unticked back in step 2", async () => {
+  const { user } = await reachStep(preview, 2);
+  const pick = () =>
+    screen.getByRole("combobox", { name: "Category for Food" });
+  await user.selectOptions(pick(), "skip");
+  expect(pick()).toHaveValue("skip");
+  await user.click(screen.getByRole("button", { name: "Back" }));
+  expect(
+    screen.getByRole("checkbox", { name: "Import Food" }),
+  ).not.toBeChecked();
+});
+
+test("a sheet with no ticked rows is left out of step 3", async () => {
+  const { user } = await reachStep(twoSheets, 1);
+  await monthsThenUntick(user, { Gas: false });
+  await user.click(screen.getByRole("button", { name: "Next" }));
+  expect(screen.getByRole("heading", { name: "One" })).toBeInTheDocument();
+  expect(
+    screen.queryByRole("heading", { name: "Two" }),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("combobox", { name: "Category for Gas" }),
+  ).not.toBeInTheDocument();
+});
+
+test("with no row ticked, step 2 warns and holds Next", async () => {
+  const { user } = await reachStep(preview, 1);
+  await placeMonths(user);
+  expect(screen.getByRole("button", { name: "Next" })).toBeEnabled();
+  expect(screen.queryByText(/No row is ticked/)).not.toBeInTheDocument();
+  await user.click(screen.getByRole("checkbox", { name: "Import Food" }));
+  expect(
+    screen.getByText("No row is ticked. Tick at least one row to continue."),
+  ).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Next" })).toBeDisabled();
+  await user.click(screen.getByRole("checkbox", { name: "Import Food" }));
+  expect(screen.getByRole("button", { name: "Next" })).toBeEnabled();
+});

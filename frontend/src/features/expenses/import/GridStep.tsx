@@ -4,6 +4,7 @@ import { ChevronsDown, ChevronsRight } from "lucide-react";
 import { displayLocale } from "@/shared/format";
 import { useLocale } from "@/features/household/useLocale";
 import { Alert } from "@/shared/ui/Alert";
+import { ScrollRegion } from "@/shared/ui/ScrollRegion";
 import { Select } from "@/shared/ui/Select";
 import { TD, TH, TR } from "@/shared/ui/Table";
 import { formatDecimal } from "./figures";
@@ -71,6 +72,9 @@ export function GridStep({
   const [announced, setAnnounced] = useState("");
 
   const duplicates = duplicateMonths(preview, choices);
+  const nothingTicked = !includedSheets(preview, choices).some((s) =>
+    s.lines.some((l) => lineIncluded(sheetChoice(choices, s.name), l.label)),
+  );
   return (
     <div className="flex flex-col gap-6">
       {error && (
@@ -183,17 +187,16 @@ export function GridStep({
               </p>
               {/* The sheet as read: a quiet inner panel, scrolling on its own; the month row
                   and the row boxes stay in view while it scrolls. */}
-              <div
-                role="region"
-                aria-label={t("expenses.import.sheetRegion", { sheet: s.name })}
-                tabIndex={0}
-                className="max-h-[70vh] overflow-auto rounded-md border border-border"
+              <ScrollRegion
+                label={t("expenses.import.sheetRegion", { sheet: s.name })}
+                hint={t("expenses.import.sheetWider")}
+                className="max-h-[min(70vh,calc(100dvh-7rem))] min-h-64 rounded-md border border-border"
               >
                 <table className="w-full text-sm">
                   <thead className="sticky top-0 z-20 bg-surface">
                     <tr>
                       <th
-                        className={`${TH} sticky left-0 z-30 bg-surface text-left`}
+                        className={`${TH} sticky left-0 z-30 border-r border-border bg-surface text-left`}
                       >
                         <label className="inline-flex min-h-6 items-center gap-2">
                           <AllRows
@@ -330,7 +333,7 @@ export function GridStep({
                         <tr key={`${l.label}-${n}`} className={TR}>
                           <th
                             scope="row"
-                            className={`${TD} sticky left-0 z-10 bg-surface text-left font-medium`}
+                            className={`${TD} sticky left-0 z-10 border-r border-border bg-surface text-left font-medium`}
                           >
                             <label className="inline-flex min-h-6 min-w-6 cursor-pointer items-center">
                               <input
@@ -370,7 +373,7 @@ export function GridStep({
                     })}
                   </tbody>
                 </table>
-              </div>
+              </ScrollRegion>
               {/* What will land, said once: the guard against counting a total twice. */}
               <p className="text-sm text-text-muted">
                 {t("expenses.import.willImport", {
@@ -383,6 +386,11 @@ export function GridStep({
           );
         })}
       </div>
+      {nothingTicked && (
+        <Alert tone="warning" className="max-w-prose">
+          {t("expenses.import.noRowsTicked")}
+        </Alert>
+      )}
     </div>
   );
 }
