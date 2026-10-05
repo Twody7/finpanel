@@ -24,6 +24,19 @@ def _check_options(action: str | None, category_ids: list[uuid.UUID] | None) -> 
         raise ValueError("Only a categorise rule offers categories")
 
 
+class MonthShift(BaseModel):
+    """Which month a rule's entries count in: N months earlier, or the next month from day D."""
+
+    months_earlier: int = Field(default=0, ge=0, le=12)
+    next_month_from_day: int | None = Field(default=None, ge=2, le=31)
+
+    @model_validator(mode="after")
+    def _one(self) -> MonthShift:
+        if self.months_earlier and self.next_month_from_day is not None:
+            raise ValueError("A rule shifts by months or from a day, not both")
+        return self
+
+
 class RuleIn(BaseModel):
     pattern: str = Field(min_length=1, max_length=200)
     action: RuleAction
@@ -31,6 +44,7 @@ class RuleIn(BaseModel):
     is_recurring: bool = False
     enabled: bool = True
     apply: bool = True
+    month_shift: MonthShift = Field(default_factory=MonthShift)
 
     @model_validator(mode="after")
     def _options(self) -> RuleIn:
@@ -45,6 +59,7 @@ class RulePatch(BaseModel):
     is_recurring: bool | None = None
     enabled: bool | None = None
     apply: bool = True
+    month_shift: MonthShift | None = None
 
 
 class RuleOut(BaseModel):
@@ -58,6 +73,7 @@ class RuleOut(BaseModel):
     matched_this_year: int
     last_match: date | None
     created_at: datetime
+    month_shift: MonthShift
 
 
 class RuleSavedOut(BaseModel):
@@ -71,6 +87,7 @@ class RulePreviewIn(BaseModel):
     pattern: str = Field(min_length=1, max_length=200)
     month: str | None = Field(default=None, pattern=MONTH_PATTERN)
     exclude_rule_id: uuid.UUID | None = None
+    month_shift: MonthShift = Field(default_factory=MonthShift)
 
 
 class PreviewRowOut(BaseModel):
@@ -96,6 +113,7 @@ class RulePreviewOut(BaseModel):
     already_sorted: int
     already_sorted_samples: list[PreviewRowOut]
     overlaps: list[RuleOverlapOut]
+    moves_month: int
 
 
 class OutcomeCategory(BaseModel):

@@ -20,6 +20,7 @@ from finpanel.modules.expenses.matching import RuleSpec, best_match, matches
 from finpanel.modules.expenses.models import CategorisationRule, CategorisationRuleOption
 from finpanel.modules.expenses.normalise import display_description, match_text, normalise
 from finpanel.modules.expenses.schemas import (
+    MonthShift,
     PreviewRowOut,
     RuleIn,
     RuleOut,
@@ -92,6 +93,9 @@ def _out(
         matched_this_year=count,
         last_match=last,
         created_at=r.created_at,
+        month_shift=MonthShift(
+            months_earlier=r.months_earlier, next_month_from_day=r.next_month_from_day
+        ),
     )
 
 
@@ -119,7 +123,15 @@ async def load_specs(session: AsyncSession, household_id: uuid.UUID) -> list[Rul
     opts = await _options(session, [r.id for r in rs])
     archived = await _archived_ids(session)
     return [
-        RuleSpec(r.id, r.pattern, r.action, tuple(opts[r.id]), r.created_at)
+        RuleSpec(
+            r.id,
+            r.pattern,
+            r.action,
+            tuple(opts[r.id]),
+            r.created_at,
+            r.months_earlier,
+            r.next_month_from_day,
+        )
         for r in rs
         if not any(c in archived for c in opts[r.id])
     ]
@@ -156,6 +168,46 @@ def _current(row: tx.TxRow) -> tx.RuleState:
     )
 
 
+def rule_month(months_earlier: int, next_month_from_day: int | None, booked: date) -> date | None:
+    """The month a rule's shift puts an entry booked on `booked` in, or None for its own."""
+    index = booked.year * 12 + booked.month - 1
+    if months_earlier:
+        index -= months_earlier
+    elif next_month_from_day is not None and booked.day >= next_month_from_day:
+        index += 1
+    else:
+        return None
+    return date(index // 12, index % 12 + 1, 1)
+
+
+async def _shifts(
+    session: AsyncSession, household_id: uuid.UUID
+) -> dict[uuid.UUID, tuple[int, int | None]]:
+    # Every rule, disabled ones too: a disabled rule still owns what it sorted.
+    return {
+        r.id: (r.months_earlier, r.next_month_from_day) for r in await _rules(session, household_id)
+    }
+
+
+async def refresh_rule_months(
+    session: AsyncSession,
+    household_id: uuid.UUID,
+    *,
+    rule_id: uuid.UUID | None = None,
+    ids: Sequence[uuid.UUID] | None = None,
+) -> None:
+    """Give every row a rule sorted the month its rule's shift says; a person's month stays."""
+    shifts = await _shifts(session, household_id)
+    changes: list[tuple[uuid.UUID, date | None]] = []
+    for row in await tx.rule_owned_rows(session, household_id, rule_id=rule_id, ids=ids):
+        if row.counts_in_source == "manual" or row.rule_id not in shifts:
+            continue
+        want = rule_month(*shifts[row.rule_id], row.effective_date)
+        if want != row.counts_in_month:
+            changes.append((row.id, want))
+    await tx.write_rule_months(session, household_id, changes)
+
+
 async def apply_rules(
     session: AsyncSession,
     household_id: uuid.UUID,
@@ -186,6 +238,7 @@ async def apply_rules(
         ):
             newly_sorted.append(row.id)
     await tx.write_rule_states(session, household_id, changes)
+    await refresh_rule_months(session, household_id, rule_id=rule_id, ids=ids)
     return newly_sorted
 
 
@@ -283,6 +336,8 @@ async def create_rule(
         action=body.action,
         is_recurring=body.is_recurring,
         enabled=body.enabled,
+        months_earlier=body.month_shift.months_earlier,
+        next_month_from_day=body.month_shift.next_month_from_day,
     )
     async with _unique_guard(session):
         session.add(rule)
@@ -326,8 +381,13 @@ async def update_rule(
             rule.is_recurring = body.is_recurring
         if body.enabled is not None:
             rule.enabled = body.enabled
+        if body.month_shift is not None:
+            rule.months_earlier = body.month_shift.months_earlier
+            rule.next_month_from_day = body.month_shift.next_month_from_day
     await _replace_options(session, rule.id, category_ids)
     applied = await apply_rules(session, household_id, rule_id=rule.id) if body.apply else []
+    await session.flush()
+    await refresh_rule_months(session, household_id, rule_id=rule.id)
     await audit(
         session,
         "rule.updated",
@@ -379,6 +439,12 @@ async def preview(
         for r in rows
         if matches(pattern, match_text(r.counterparty_name, r.remittance_information))
     ]
+    shift = body.month_shift
+    moves_month = sum(
+        1
+        for r in hits
+        if rule_month(shift.months_earlier, shift.next_month_from_day, r.effective_date) is not None
+    )
     if body.month:
         start, end = month_bounds(body.month)
         unsorted_in_month = sum(
@@ -407,4 +473,5 @@ async def preview(
         already_sorted=len(sorted_hits),
         already_sorted_samples=[_preview_row(r) for r in sorted_hits[:5]],
         overlaps=overlaps,
+        moves_month=moves_month,
     )

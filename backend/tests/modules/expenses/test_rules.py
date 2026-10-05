@@ -2,15 +2,17 @@ from __future__ import annotations
 
 import uuid
 from datetime import UTC, date, datetime
+from decimal import Decimal
 
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finpanel.core.errors import AppError, Conflict, NotFound
+from finpanel.modules.banking import transaction_service as tx
 from finpanel.modules.categories import service as categories
 from finpanel.modules.expenses import rules
 from finpanel.modules.expenses.models import CategorisationRule
-from finpanel.modules.expenses.schemas import RuleIn, RulePatch, RulePreviewIn
+from finpanel.modules.expenses.schemas import MonthShift, RuleIn, RulePatch, RulePreviewIn
 from finpanel.modules.household.models import Household
 from tests.modules.expenses.conftest import add_tx, bank_account, category
 
@@ -368,3 +370,91 @@ async def test_applied_ids_only_hold_rows_the_saved_rule_decided(
     assert (mine.classification, mine.rule_id) == ("transfer", second.id)
     # The earlier rule's row is still sorted by it, just not reported for the new one.
     assert (theirs.classification, theirs.rule_id) == ("excluded", first.id)
+
+
+@pytest.mark.parametrize(
+    ("earlier", "from_day", "booked", "expected"),
+    [
+        (0, None, date(2026, 7, 12), None),
+        (2, None, date(2026, 7, 12), date(2026, 5, 1)),
+        (2, None, date(2026, 2, 10), date(2025, 12, 1)),
+        (12, None, date(2026, 1, 31), date(2025, 1, 1)),
+        (0, 25, date(2026, 9, 29), date(2026, 10, 1)),
+        (0, 25, date(2026, 9, 24), None),
+        (0, 25, date(2026, 12, 28), date(2027, 1, 1)),
+        (0, 31, date(2026, 9, 30), None),
+    ],
+)
+def test_rule_month(
+    earlier: int, from_day: int | None, booked: date, expected: date | None
+) -> None:
+    assert rules.rule_month(earlier, from_day, booked) == expected
+
+
+async def test_a_shifting_rule_moves_what_it_sorts_and_edits_move_them_again(
+    household: Household, db: AsyncSession
+) -> None:
+    a = await bank_account(household, db)
+    power = await category(db, household, "Electricity")
+    jul = await add_tx(db, a, "-62.00", date(2026, 7, 12), counterparty="EDP Comercial")
+    hand = await add_tx(db, a, "-58.00", date(2026, 6, 12), counterparty="EDP Comercial")
+    await tx.set_counts_in_month(db, household.id, hand.id, date(2026, 3, 1))
+    rule, _ = await rules.create_rule(
+        db,
+        household.id,
+        household.id,
+        RuleIn(
+            pattern="edp comercial",
+            action="categorise",
+            category_ids=[power],
+            month_shift=MonthShift(months_earlier=2),
+        ),
+    )
+    await db.refresh(jul)
+    await db.refresh(hand)
+    assert (jul.counts_in_month, jul.counts_in_source) == (date(2026, 5, 1), "rule")
+    assert (hand.counts_in_month, hand.counts_in_source) == (date(2026, 3, 1), "manual")
+    await rules.update_rule(
+        db,
+        household.id,
+        household.id,
+        rule.id,
+        RulePatch(month_shift=MonthShift(months_earlier=1), apply=False),
+    )
+    await db.refresh(jul)
+    assert jul.counts_in_month == date(2026, 6, 1)
+    await rules.update_rule(
+        db, household.id, household.id, rule.id, RulePatch(month_shift=MonthShift(), apply=False)
+    )
+    await db.refresh(jul)
+    assert (jul.counts_in_month, jul.counts_in_source) == (None, None)
+    await tx.set_counts_in_month(db, household.id, hand.id, None)  # Reset to booked month
+    await rules.refresh_rule_months(db, household.id, ids=[hand.id])
+    await db.refresh(hand)
+    assert hand.counts_in_month is None  # the rule's shift is now 0
+
+
+async def test_an_early_salary_counts_in_the_next_month(
+    household: Household, db: AsyncSession
+) -> None:
+    a = await bank_account(household, db)
+    pay = await category(db, household, "Salary", kind="income")
+    await add_tx(db, a, "2950.00", date(2026, 9, 29), counterparty="ACME SA")
+    on_time = await add_tx(db, a, "2950.00", date(2026, 11, 2), counterparty="ACME SA")
+    await rules.create_rule(
+        db,
+        household.id,
+        household.id,
+        RuleIn(
+            pattern="acme sa",
+            action="categorise",
+            category_ids=[pay],
+            month_shift=MonthShift(next_month_from_day=25),
+        ),
+    )
+    oct_ = await tx.category_totals(db, household.id, date(2026, 10, 1), date(2026, 10, 31), "EUR")
+    sept = await tx.category_totals(db, household.id, date(2026, 9, 1), date(2026, 9, 30), "EUR")
+    assert oct_ == [tx.CategoryTotal(date(2026, 10, 1), pay, Decimal("2950.0000"))]
+    assert sept == []
+    await db.refresh(on_time)
+    assert on_time.counts_in_month is None

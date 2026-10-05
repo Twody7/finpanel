@@ -78,3 +78,32 @@ async def test_validation_errors(logged_in: httpx.AsyncClient) -> None:
         "/api/v1/rules", headers=h, json={"pattern": "1234", "action": "exclude"}
     )
     assert digits.status_code == 400
+
+
+async def test_month_shift_validation_and_round_trip(
+    app: FastAPI, household: Household, logged_in: httpx.AsyncClient
+) -> None:
+    async with committed(app) as s:
+        power = await category(s, household, "Electricity")
+    h = await csrf(logged_in)
+    base = {"pattern": "edp", "action": "categorise", "category_ids": [str(power)]}
+    bad = await logged_in.post(
+        "/api/v1/rules",
+        headers=h,
+        json={**base, "month_shift": {"months_earlier": 2, "next_month_from_day": 25}},
+    )
+    assert bad.status_code == 422
+    for shift in ({"months_earlier": 13}, {"next_month_from_day": 1}):
+        r = await logged_in.post("/api/v1/rules", headers=h, json={**base, "month_shift": shift})
+        assert r.status_code == 422
+    ok = await logged_in.post(
+        "/api/v1/rules", headers=h, json={**base, "month_shift": {"months_earlier": 2}}
+    )
+    assert ok.status_code == 201
+    assert ok.json()["rule"]["month_shift"] == {"months_earlier": 2, "next_month_from_day": None}
+    prev = await logged_in.post(
+        "/api/v1/rules/preview",
+        headers=h,
+        json={"pattern": "edp", "month_shift": {"months_earlier": 2}},
+    )
+    assert prev.json()["moves_month"] == 0

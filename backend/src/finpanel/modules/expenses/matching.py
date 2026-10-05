@@ -15,6 +15,8 @@ class RuleSpec:
     action: str
     options: tuple[uuid.UUID, ...]
     created_at: datetime
+    months_earlier: int = 0
+    next_month_from_day: int | None = None
 
 
 def matches(pattern: str, text: str) -> bool:

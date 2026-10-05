@@ -195,6 +195,7 @@ async def _write(
             and outcome.category_id in r.category_ids
         ]
         await tx.attribute_to_rules(session, household_id, suggested)
+        await rules.refresh_rule_months(session, household_id, ids=[i for i, _ in suggested])
         return snaps
     if isinstance(outcome, OutcomeTransfer):
         if outcome.peer_id is not None:
