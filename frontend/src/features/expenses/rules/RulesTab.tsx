@@ -174,6 +174,24 @@ export function RulesTab({ month }: { month: string }) {
                   ) : null,
               },
               {
+                key: "countsIn",
+                header: t("expenses.rules.countsIn"),
+                render: (r) => {
+                  const earlier = r.month_shift.months_earlier ?? 0;
+                  const day = r.month_shift.next_month_from_day;
+                  if (earlier <= 0 && day == null) return null;
+                  return (
+                    <span className={`whitespace-nowrap ${muted(r)}`}>
+                      <Badge>
+                        {earlier > 0
+                          ? t("expenses.rules.shiftEarlier", { count: earlier })
+                          : t("expenses.rules.shiftNext", { day })}
+                      </Badge>
+                    </span>
+                  );
+                },
+              },
+              {
                 key: "matched",
                 header: t("expenses.rules.matched"),
                 align: "right",

@@ -130,3 +130,54 @@ test("a rule filter in the URL shows a removable chip on the entries", async () 
     expect(router.state.location.search).not.toHaveProperty("rule"),
   );
 });
+
+test("the Counts in column shows the month shift of each rule", async () => {
+  server.use(
+    http.get("/api/v1/rules", () =>
+      HttpResponse.json([
+        rule({
+          id: "a",
+          pattern: "aaa",
+          month_shift: { months_earlier: 2, next_month_from_day: null },
+        }),
+        rule({
+          id: "b",
+          pattern: "bbb",
+          month_shift: { months_earlier: 1, next_month_from_day: null },
+        }),
+        rule({
+          id: "c",
+          pattern: "ccc",
+          month_shift: { months_earlier: 0, next_month_from_day: 25 },
+        }),
+        rule({ id: "d", pattern: "ddd" }),
+        rule({
+          id: "e",
+          pattern: "eee",
+          enabled: false,
+          month_shift: { months_earlier: 3, next_month_from_day: null },
+        }),
+      ]),
+    ),
+  );
+  renderExpenses("/expenses/rules?month=2026-09");
+  const table = await screen.findByRole("table", { name: "Rules" });
+  expect(
+    within(table).getByRole("columnheader", { name: "Counts in" }),
+  ).toBeInTheDocument();
+  await within(table).findByText("aaa");
+  const rowOf = (p: string) =>
+    within(table)
+      .getAllByRole("row")
+      .find((r) => within(r).queryByText(p))!;
+  expect(
+    within(rowOf("aaa")).getByText("2 months earlier"),
+  ).toBeInTheDocument();
+  expect(within(rowOf("bbb")).getByText("1 month earlier")).toBeInTheDocument();
+  expect(
+    within(rowOf("ccc")).getByText("Next month from day 25"),
+  ).toBeInTheDocument();
+  expect(within(rowOf("ddd")).queryByText(/earlier|Next month/)).toBeNull();
+  const badge = within(rowOf("eee")).getByText("3 months earlier");
+  expect(badge.parentElement).toHaveClass("text-text-muted");
+});
