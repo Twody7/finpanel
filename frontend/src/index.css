@@ -68,6 +68,32 @@
 }
 
 @layer components {
+  /* A scroller whose bar is always drawn: macOS draws overlay bars that appear only while
+     scrolling, so a wide table gave no sign it went on. Styling ::-webkit-scrollbar makes
+     Chrome, Safari and Edge draw a classic bar; Firefox gets the standard properties, which
+     in Chrome 121+ would switch the webkit rules off, hence the @supports guard. */
+  .scroll-visible::-webkit-scrollbar {
+    height: 12px;
+    width: 12px;
+  }
+  .scroll-visible::-webkit-scrollbar-track,
+  .scroll-visible::-webkit-scrollbar-corner {
+    background: rgb(var(--surface-subtle));
+  }
+  .scroll-visible::-webkit-scrollbar-thumb {
+    background: rgb(var(--text-muted));
+    border: 3px solid rgb(var(--surface-subtle));
+    border-radius: 9999px;
+  }
+  .scroll-visible::-webkit-scrollbar-thumb:hover {
+    background: rgb(var(--text));
+  }
+  @supports not selector(::-webkit-scrollbar) {
+    .scroll-visible {
+      scrollbar-width: thin;
+      scrollbar-color: rgb(var(--text-muted)) rgb(var(--surface-subtle));
+    }
+  }
   /* A link inside text: primary, and underlined so it is not told apart by colour alone. */
   .link {
     @apply rounded-sm font-medium text-primary underline decoration-primary/40 underline-offset-2 transition-colors hover:decoration-primary;
