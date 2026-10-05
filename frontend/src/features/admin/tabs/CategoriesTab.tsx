@@ -14,7 +14,7 @@ export function CategoriesTab() {
   const { t } = useTranslation();
   // Archived ones included: the editor lists them in its own section with a Restore button.
   const categories = useCategories(true);
-  const { create, update, archive, restore, reorder, seed } =
+  const { create, update, archive, restore, remove, reorder, seed } =
     useCategoryMutations();
   const [error, setError] = useState<string | null>(null);
 
@@ -25,12 +25,10 @@ export function CategoriesTab() {
   // genuinely has no categories. Shaped like the list card it stands in for.
   if (categories.isPending)
     return (
-      <div className="grid w-full items-start gap-6 2xl:grid-cols-[minmax(0,1fr)_20rem]">
-        <Card className="flex flex-col gap-3">
-          <SectionHeader title={t("categories.title")} />
-          <TableSkeleton />
-        </Card>
-      </div>
+      <Card className="flex max-w-4xl flex-col gap-3">
+        <SectionHeader title={t("categories.title")} />
+        <TableSkeleton />
+      </Card>
     );
 
   return (
@@ -44,6 +42,7 @@ export function CategoriesTab() {
         }
         onArchive={(id) => archive.mutate(id, { onSuccess, onError })}
         onRestore={(id) => restore.mutate(id, { onSuccess, onError })}
+        onDelete={(id) => remove.mutate(id, { onSuccess, onError })}
         onReorder={(ids) => reorder.mutate(ids, { onSuccess, onError })}
         // Rendered in the list card's empty state, not bare on the page background.
         emptyAction={

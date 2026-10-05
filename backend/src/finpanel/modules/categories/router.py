@@ -15,7 +15,7 @@ from finpanel.modules.categories.schemas import CategoryIn, CategoryOut, Categor
 router = APIRouter(prefix="/categories", tags=["categories"])
 
 
-def _out(c: Category) -> CategoryOut:
+def _out(c: Category, used: set[uuid.UUID] | None = None) -> CategoryOut:
     return CategoryOut(
         id=c.id,
         name=c.name,
@@ -24,6 +24,7 @@ def _out(c: Category) -> CategoryOut:
         is_utility=c.is_utility,
         sort_order=c.sort_order,
         archived_at=c.archived_at,
+        in_use=used is not None and c.id in used,
     )
 
 
@@ -33,7 +34,8 @@ async def list_(
     _: User = Depends(current_user),
     db: AsyncSession = Depends(get_session),
 ) -> list[CategoryOut]:
-    return [_out(c) for c in await service.list_categories(db, include_archived)]
+    used = await service.used_ids(db)
+    return [_out(c, used) for c in await service.list_categories(db, include_archived)]
 
 
 @router.post(
@@ -93,6 +95,22 @@ async def restore(
     cat = await service.restore_category(db, user.id, category_id)
     await db.commit()
     return _out(cat)
+
+
+@router.delete(
+    "/{category_id}/permanent",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(require_csrf)],
+)
+async def delete(
+    category_id: uuid.UUID,
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_session),
+) -> Response:
+    """Delete a category nothing uses (409 otherwise: archive it instead)."""
+    await service.delete_category(db, user.id, category_id)
+    await db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.delete(

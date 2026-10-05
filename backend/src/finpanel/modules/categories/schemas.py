@@ -49,6 +49,8 @@ class CategoryOut(BaseModel):
     is_utility: bool
     sort_order: int
     archived_at: datetime | None
+    # Something (a transaction, a rule, an imported total) points at it: archive, not delete.
+    in_use: bool = False
 
 
 class OrderIn(BaseModel):

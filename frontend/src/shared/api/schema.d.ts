@@ -415,6 +415,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/categories/{category_id}/permanent": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /**
+     * Delete
+     * @description Delete a category nothing uses (409 otherwise: archive it instead).
+     */
+    delete: operations["delete_api_v1_categories__category_id__permanent_delete"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/settings/schema": {
     parameters: {
       query?: never;
@@ -1249,6 +1269,11 @@ export interface components {
       sort_order: number;
       /** Archived At */
       archived_at: string | null;
+      /**
+       * In Use
+       * @default false
+       */
+      in_use: boolean;
     };
     /** CategoryPatch */
     CategoryPatch: {
@@ -2783,6 +2808,35 @@ export interface operations {
         content: {
           "application/json": components["schemas"]["CategoryOut"];
         };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  delete_api_v1_categories__category_id__permanent_delete: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        category_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
       };
       /** @description Validation Error */
       422: {

@@ -12,6 +12,7 @@ const cats = [
     is_utility: false,
     sort_order: 0,
     archived_at: null,
+    in_use: false,
   },
   {
     id: "2",
@@ -21,6 +22,7 @@ const cats = [
     is_utility: true,
     sort_order: 1,
     archived_at: null,
+    in_use: false,
   },
   {
     id: "3",
@@ -30,6 +32,7 @@ const cats = [
     is_utility: false,
     sort_order: 2,
     archived_at: "2026-09-10T00:00:00Z",
+    in_use: false,
   },
 ];
 
@@ -125,43 +128,58 @@ test("lists archived categories apart and restores them", async () => {
 // capped-width column: this asserts the structural replacement instead - a grid root
 // (never `max-w-3xl`) with the list in its own card and Add/Archived pinned in a second,
 // `20rem` sticky aside card.
-test("framed, the root is a grid of two cards with a 20rem sticky aside", () => {
+test("framed, it is one card held to its content's width, with Add in its header and the archived list inside", () => {
   setup({ framed: true });
-
-  // The table sits in its own card, the first grid child.
-  const listCard = screen.getByRole("region", { name: "Category list" });
-  expect(listCard).toContainElement(screen.getByRole("table"));
-  expect(listCard).toHaveClass("rounded-lg", "border", "bg-surface");
-  const root = listCard.parentElement as HTMLElement;
-  expect(root.className).toContain("grid");
-  expect(root.className).toContain("2xl:grid-cols-[minmax(0,1fr)_20rem]");
-  expect(root.className).not.toContain("max-w-3xl");
-  expect(root.className).not.toContain("flex-col");
-
-  // Add category and the archived disclosure share a second card, the other grid child,
-  // sticky at `2xl`.
-  const asideCard = screen.getByRole("region", { name: "Manage categories" });
-  expect(asideCard).not.toBe(listCard);
-  expect(asideCard.parentElement).toBe(root);
-  expect(asideCard).toHaveClass("rounded-lg", "border", "bg-surface");
-  expect(asideCard.className).toContain("2xl:sticky");
+  const card = screen.getByRole("region", { name: "Category list" });
+  expect(card).toContainElement(screen.getByRole("table"));
+  expect(card).toHaveClass("rounded-lg", "border", "bg-surface", "max-w-4xl");
+  // Everything lives in the one card: no aside beside it.
   expect(
-    within(asideCard).getByRole("button", { name: /add category/i }),
-  ).toBeInTheDocument();
+    screen.queryByRole("region", { name: "Manage categories" }),
+  ).toBeNull();
   expect(
-    within(asideCard).getByText("1 archived category"),
+    within(card).getByRole("button", { name: /add category/i }),
   ).toBeInTheDocument();
+  expect(within(card).getByText("1 archived category")).toBeInTheDocument();
 });
 
-// The setup wizard already puts its step in a card: there the editor must not add cards of
-// its own inside it.
-test("unframed (the default), neither block draws card chrome", () => {
+// The setup wizard already puts its step in a card: there the editor must not add one of
+// its own.
+test("unframed (the default), it draws no card chrome", () => {
   setup();
-  for (const name of ["Category list", "Manage categories"]) {
-    const region = screen.getByRole("region", { name });
-    expect(region).not.toHaveClass("rounded-lg");
-    expect(region).not.toHaveClass("bg-surface");
-  }
+  const region = screen.getByRole("region", { name: "Category list" });
+  expect(region).not.toHaveClass("rounded-lg");
+  expect(region).not.toHaveClass("bg-surface");
+});
+
+test("a category nothing uses can be deleted, after a confirmation; one in use only archived", async () => {
+  const onDelete = vi.fn();
+  const used = cats.map((c, i) => (i === 0 ? { ...c, in_use: true } : c));
+  render(
+    <TestProviders>
+      <CategoryEditor
+        categories={used}
+        onUpdate={vi.fn()}
+        onReorder={vi.fn()}
+        onArchive={vi.fn()}
+        onRestore={vi.fn()}
+        onCreate={vi.fn()}
+        onDelete={onDelete}
+      />
+    </TestProviders>,
+  );
+  const user = userEvent.setup();
+  const [first, second] = used;
+  expect(
+    screen.queryByRole("button", { name: `Delete ${first!.name}` }),
+  ).toBeNull();
+  await user.click(
+    screen.getByRole("button", { name: `Delete ${second!.name}` }),
+  );
+  const dialog = await screen.findByRole("dialog");
+  expect(dialog).toHaveTextContent("This can't be undone.");
+  await user.click(within(dialog).getByRole("button", { name: "Delete" }));
+  expect(onDelete).toHaveBeenCalledWith(second!.id);
 });
 
 test("an empty list says so and offers the caller's action, not a bare header row", () => {

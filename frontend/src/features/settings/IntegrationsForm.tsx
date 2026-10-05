@@ -62,7 +62,9 @@ type Props = {
  *  a broken integration exactly when the user is deciding whether to trust the thing. */
 function probeTextTone(result: ProbeResult): string {
   if (result.status === "ok") return "text-success";
-  return result.status === "not_implemented" ? "text-text-muted" : "text-danger";
+  return result.status === "not_implemented"
+    ? "text-text-muted"
+    : "text-danger";
 }
 
 function probeResultText(t: TFunction, result: ProbeResult): string {
