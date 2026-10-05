@@ -251,6 +251,20 @@ test("biggest categories give each one's share of the month's spending, then wha
   expect(within(card).getByText("€80.00")).toBeInTheDocument();
 });
 
+test("uncategorised entries link to the month with a plain note", async () => {
+  server.use(
+    http.get("/api/v1/expenses/summary", () =>
+      HttpResponse.json(summary({ booked: 5, unsorted: 3 })),
+    ),
+  );
+  show();
+  expect(
+    await screen.findByRole("link", {
+      name: "3 entries to categorise · figures may change",
+    }),
+  ).toBeInTheDocument();
+});
+
 test("the chart's table gives spent, income and net per month", async () => {
   vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 8, 15) });
   const y = year();

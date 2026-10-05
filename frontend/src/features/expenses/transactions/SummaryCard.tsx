@@ -18,15 +18,15 @@ import type { Summary } from "../api";
 export function SummaryCard({ summary: s }: { summary: Summary }) {
   const { t } = useTranslation();
   const locale = useLocale();
-  const provisional = s.source === "live" && s.unsorted > 0;
+  const hasUnsorted = s.source === "live" && s.unsorted > 0;
   const money = (v: string, signDisplay?: "exceptZero") =>
     formatMoney(v, s.currency, locale, { signDisplay });
-  const star = provisional ? "*" : "";
+  const star = hasUnsorted ? "*" : "";
   // A count ratio, not money.
   const percent = s.booked ? Math.round((s.sorted / s.booked) * 100) : 100;
   const progress = s.source === "live" && s.booked > 0;
   const imported = s.source === "imported";
-  const notes = provisional || s.other_currency > 0;
+  const notes = hasUnsorted || s.other_currency > 0;
   return (
     <div className={`${CARD} overflow-hidden`}>
       {/* gap-px over a border-coloured ground draws the dividers at every breakpoint. On a
@@ -43,7 +43,7 @@ export function SummaryCard({ summary: s }: { summary: Summary }) {
             }
             // The asterisk alone undersells it: say how much spending is still unsorted.
             note={
-              provisional && sign(s.unsorted_out_total) > 0 ? (
+              hasUnsorted && sign(s.unsorted_out_total) > 0 ? (
                 <Trans
                   i18nKey="expenses.summary.notYetSorted"
                   values={{ amount: money(s.unsorted_out_total) }}
@@ -126,8 +126,8 @@ export function SummaryCard({ summary: s }: { summary: Summary }) {
           )}
           {notes && (
             <p className="max-w-prose text-xs text-text-muted">
-              {provisional &&
-                `* ${t("expenses.summary.provisional", { count: s.unsorted })} `}
+              {hasUnsorted &&
+                `${t("expenses.summary.unsortedNote", { count: s.unsorted })} `}
               {s.other_currency > 0 &&
                 t("expenses.summary.otherCurrency", {
                   count: s.other_currency,
