@@ -130,6 +130,7 @@ const savedRule = {
   matched_this_year: 23,
   last_match: "2026-09-27",
   created_at: "2026-09-30T00:00:00Z",
+  month_shift: { months_earlier: 0, next_month_from_day: null },
 };
 const createMode = (category_id = "c-food") =>
   ({
