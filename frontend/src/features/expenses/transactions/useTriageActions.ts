@@ -287,23 +287,45 @@ export function useTriageActions(
     onMutate: async ({ row, month }) => {
       const ctx = await begin();
       const next = month ?? row.effective_date.slice(0, 7);
-      patch((r) =>
-        r.id === row.id
+      // A row booked in another month is only here because it counts here: moved away, it
+      // leaves the list. A row booked here stays, greyed.
+      const leaves =
+        listMonth !== undefined &&
+        next !== listMonth &&
+        row.effective_date.slice(0, 7) !== listMonth;
+      qc.setQueryData<TxnPage>(queryKey, (old) =>
+        old
           ? {
-              ...r,
-              counts_in_month: next,
-              counts_in_source: month ? "manual" : null,
-              counted_elsewhere: listMonth !== undefined && next !== listMonth,
+              ...old,
+              total: leaves ? Math.max(old.total - 1, 0) : old.total,
+              items: old.items.flatMap((r) =>
+                r.id !== row.id
+                  ? [r]
+                  : leaves
+                    ? []
+                    : [
+                        {
+                          ...r,
+                          counts_in_month: next,
+                          counts_in_source: month ? ("manual" as const) : null,
+                          counted_elsewhere:
+                            listMonth !== undefined && next !== listMonth,
+                        },
+                      ],
+              ),
             }
-          : r,
+          : old,
       );
       return ctx;
     },
     onSuccess: (out, { row, month }) => {
       remember(
         month
-          ? t("expenses.month.moved", { month: monthLabel(month, words) })
-          : t("expenses.month.reset"),
+          ? t("expenses.month.saved", {
+              description: row.description,
+              month: monthLabel(month, words),
+            })
+          : t("expenses.month.resetDone", { description: row.description }),
         out.previous,
         [row],
       );
@@ -338,12 +360,16 @@ export function useTriageActions(
       });
       return ctx;
     },
-    onSuccess: () => {
+    onSuccess: (_data, { before = [] }) => {
       // A snapshot cannot rebuild a transfer's peer; mark the list stale so the next refetch
-      // (returning to the tab) does, without swapping rows under the person now.
+      // (returning to the tab) does, without swapping rows under the person now. A row the
+      // list let go (moved to another month) has nothing to patch: read the list again.
+      const here = new Set(
+        qc.getQueryData<TxnPage>(queryKey)?.items.map((r) => r.id),
+      );
       void qc.invalidateQueries({
         queryKey: ["expenses", "txns"],
-        refetchType: "none",
+        refetchType: before.some((r) => !here.has(r.id)) ? "active" : "none",
       });
       refreshTotals();
     },

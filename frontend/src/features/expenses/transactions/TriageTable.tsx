@@ -189,6 +189,9 @@ export function TriageTable({
   const actions = useTriageActions(expensesKeys.txns(params), labelFor, month);
   const rows = useMemo(() => list.data?.items ?? [], [list.data]);
   const focusRefs = useRef<(HTMLElement | null)[]>([]);
+  // Set when a month change took the row out of the list: the dialog's focus return has
+  // nowhere to go, so the row now at its index (or the table) takes it.
+  const focusAfterMonth = useRef(false);
 
   const active: Txn | undefined = rows[grid.row];
   const options = useMemo(() => {
@@ -216,6 +219,12 @@ export function TriageTable({
     )
       el.focus();
   }, [grid.row, rows]);
+
+  useEffect(() => {
+    if (!focusAfterMonth.current || monthRow) return;
+    focusAfterMonth.current = false;
+    (rows.length ? focusRefs.current[grid.row] : tableRef.current)?.focus();
+  }, [monthRow, rows, grid.row]);
 
   // Click away from an open picker closes it.
   useEffect(() => {
@@ -679,14 +688,33 @@ export function TriageTable({
           row={monthRow}
           onClose={() => setMonthRow(undefined)}
           onSave={async (m) => {
+            const at = rows.findIndex((r) => r.id === monthRow.id);
+            const next = m ?? monthRow.effective_date.slice(0, 7);
+            // Booked elsewhere, it is listed only for counting here: moved away, it goes.
+            const leaves =
+              next !== month && monthRow.effective_date.slice(0, 7) !== month;
             await actions.setMonth(monthRow, m);
             setMonthRow(undefined);
+            if (leaves && at !== -1) {
+              const left = rows.length - 1;
+              setGrid((g) => ({
+                ...g,
+                row: Math.max(Math.min(at, left - 1), 0),
+                open: false,
+                query: "",
+                option: 0,
+              }));
+              focusAfterMonth.current = true;
+            }
             setAnnouncement(
               m
-                ? t("expenses.month.moved", {
+                ? t("expenses.month.saved", {
+                    description: monthRow.description,
                     month: monthLabel(m, words),
                   })
-                : t("expenses.month.reset"),
+                : t("expenses.month.resetDone", {
+                    description: monthRow.description,
+                  }),
             );
           }}
         />
@@ -838,6 +866,8 @@ export function TriageTable({
         <table
           ref={tableRef}
           role="grid"
+          // Not a tab stop: only where focus lands when the list empties under it.
+          tabIndex={-1}
           aria-label={t("expenses.table.label")}
           onKeyDown={onKeyDown}
           onFocus={() => setFocused(true)}

@@ -1,5 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { focusManager } from "@tanstack/react-query";
+import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { server } from "@/test/server";
 import { counts, page, summary, SYNCED_ACCOUNT, txn } from "../fixtures";
@@ -1654,15 +1655,110 @@ describe("count in another month", () => {
     );
     await user.click(within(dialog).getByRole("button", { name: "Save" }));
     await waitFor(() => expect(body).toEqual({ month: "2026-05" }));
-    expect(
-      (await screen.findAllByText("Counts in May 2026")).length,
-    ).toBeGreaterThan(0);
-    expect(screen.getByRole("button", { name: "Undo" })).toBeInTheDocument();
+    const undo = await screen.findByRole("button", { name: "Undo" });
+    const toast = undo.closest('[role="status"]')!;
+    expect(toast).toHaveTextContent("Corner Grocer now counts in May 2026");
+    const live = Array.from(
+      document.querySelectorAll<HTMLElement>('[role="status"].sr-only'),
+    ).map((e) => e.textContent);
+    expect(live).toContain("Corner Grocer now counts in May 2026");
     await waitFor(() =>
       expect(
         screen.queryByRole("dialog", { name: "Count in another month" }),
       ).not.toBeInTheDocument(),
     );
+  });
+
+  describe("focus after a month change", () => {
+    const movedIn = (id: string, description: string) =>
+      txn({
+        id,
+        description,
+        effective_date: "2026-08-30",
+        counts_in_month: "2026-09",
+        counts_in_source: "manual",
+      });
+
+    async function moveAway(list: ReturnType<typeof txn>[], name: RegExp) {
+      vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 9, 5) });
+      server.use(
+        http.get("/api/v1/transactions", () =>
+          HttpResponse.json(page(list, { total: list.length })),
+        ),
+        http.put("/api/v1/transactions/:id/month", () =>
+          HttpResponse.json({ previous: [], rule: null, applied: 0 }),
+        ),
+        http.post("/api/v1/transactions/triage/restore", () =>
+          HttpResponse.json({}),
+        ),
+      );
+      const { user } = renderExpenses("/expenses?month=2026-09&view=all");
+      await user.click(await screen.findByRole("button", { name }));
+      await user.click(
+        await screen.findByRole("menuitem", { name: "Count in another month" }),
+      );
+      const dialog = await screen.findByRole("dialog", {
+        name: "Count in another month",
+      });
+      await user.selectOptions(
+        within(dialog).getByLabelText("Counts in"),
+        "2026-10",
+      );
+      await user.click(within(dialog).getByRole("button", { name: "Save" }));
+      await waitFor(() =>
+        expect(
+          screen.queryByRole("dialog", { name: "Count in another month" }),
+        ).not.toBeInTheDocument(),
+      );
+    }
+
+    test("a moved-in row that moves away hands focus to the row now at its index", async () => {
+      await moveAway(
+        [
+          txn({ id: "a1", description: "Alpha" }),
+          movedIn("m1", "Gym"),
+          txn({ id: "b1", description: "Beta" }),
+        ],
+        /More actions for Gym/,
+      );
+      expect(screen.queryByText("Gym")).not.toBeInTheDocument();
+      await waitFor(() =>
+        expect(
+          screen.getByRole("combobox", { name: /for Beta/ }),
+        ).toHaveFocus(),
+      );
+    });
+
+    test("Undo brings the moved-away row back", async () => {
+      await moveAway(
+        [txn({ id: "a1", description: "Alpha" }), movedIn("m1", "Gym")],
+        /More actions for Gym/,
+      );
+      expect(screen.queryByText("Gym")).not.toBeInTheDocument();
+      await userEvent.click(
+        await screen.findByRole("button", { name: "Undo" }),
+      );
+      expect(await screen.findByText("Gym")).toBeInTheDocument();
+    });
+
+    test("when it was the only row, focus goes to the table", async () => {
+      await moveAway([movedIn("m1", "Gym")], /More actions for Gym/);
+      await waitFor(() => expect(screen.getByRole("grid")).toHaveFocus());
+    });
+
+    test("a row booked in this month that moves elsewhere stays, and focus is not taken", async () => {
+      await moveAway(
+        [
+          txn({ id: "a1", description: "Alpha" }),
+          txn({ id: "b1", description: "Beta", counts_in_month: "2026-09" }),
+        ],
+        /More actions for Beta/,
+      );
+      expect(screen.getByText("Beta")).toBeInTheDocument();
+      // jsdom does not hand focus back from a closed <dialog>, so this proves only that
+      // the table does not take it.
+      expect(screen.getByRole("grid")).not.toHaveFocus();
+    });
   });
 
   test("a row moved in shows its booked date and a Counts in note", async () => {
