@@ -28,7 +28,7 @@ const show = (o: Parameters<typeof summary>[0]) =>
     </TestProviders>,
   );
 
-test("totals are provisional while entries are unsorted", async () => {
+test("totals carry a note while entries are uncategorised", async () => {
   show({
     spent: "1842.3000",
     income: "2950.0000",
@@ -45,7 +45,9 @@ test("totals are provisional while entries are unsorted", async () => {
     screen.getByRole("progressbar", { name: "46 of 58 categorised" }),
   ).toHaveAttribute("aria-valuenow", "46");
   expect(
-    screen.getByText(/\* Provisional until 12 are categorised/),
+    screen.getByText(
+      /\* Changes once the remaining 12 entries are categorised/,
+    ),
   ).toBeInTheDocument();
   expect(screen.getByText(/84,20.*pending/)).toBeInTheDocument();
 });

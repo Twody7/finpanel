@@ -20,6 +20,8 @@ import {
 
 type Props = {
   rows: Txn[];
+  /** To categorise view only: categorised rows stay in place, marked done. */
+  markDone?: boolean;
   categories: Category[];
   showAccount: boolean;
   onPick: (row: Txn, option: PickerOption) => void;
@@ -37,6 +39,7 @@ const optionText = (o: PickerOption) =>
 /** The phone's transaction list: tap a row for the full picker, or a chip for a suggestion. */
 export function MobileList({
   rows,
+  markDone = false,
   categories,
   showAccount,
   onPick,
@@ -95,16 +98,31 @@ export function MobileList({
           const pending = r.status === "pending";
           const sorted = r.classification !== null;
           const isSelected = selectMode && selected.has(r.id);
+          const done = markDone && sorted;
           const tone = amountTone(r, categories);
           const elsewhere = r.counted_elsewhere;
           const note = countsInNote(r, date, words, t)?.note;
           const body = (
             <>
               <span className="flex items-baseline justify-between gap-3">
-                <span
-                  className={`truncate ${sorted || pending || elsewhere ? "" : "font-medium"}`}
-                >
-                  {r.description}
+                <span className="flex min-w-0 items-baseline">
+                  {done && (
+                    <>
+                      <Check
+                        aria-hidden="true"
+                        className="mr-1.5 h-4 w-4 shrink-0 self-center text-success"
+                        strokeWidth={3}
+                      />
+                      <span className="sr-only">
+                        {t("expenses.table.categorised")}
+                      </span>
+                    </>
+                  )}
+                  <span
+                    className={`truncate ${sorted || pending || elsewhere ? "" : "font-medium"} ${done ? "text-text" : ""}`}
+                  >
+                    {r.description}
+                  </span>
                 </span>
                 <span className="shrink-0 tabular-nums">
                   {/* The bank's sign stays; against the category's kind, a word says
@@ -171,7 +189,7 @@ export function MobileList({
           return (
             <li
               key={r.id}
-              className={`transition-colors ${isSelected ? "bg-primary-subtle" : ""}`}
+              className={`transition-colors ${isSelected ? "bg-primary-subtle" : done ? "bg-success/10" : ""}`}
             >
               {pending && selectMode ? (
                 <div className="flex min-h-11 flex-col justify-center gap-1 px-4 py-2.5 text-sm text-text-muted">
@@ -198,7 +216,7 @@ export function MobileList({
                   onClick={() => open(r)}
                   // The row is the scroll box's full width: the ring goes inside it.
                   // A pending row opens the sheet too: it says why the row waits.
-                  className={`flex min-h-11 w-full flex-col justify-center gap-1 px-4 py-2.5 text-left text-sm transition-colors hover:bg-surface-subtle/60 focus-visible:outline-offset-[-2px] ${sorted || pending || elsewhere ? "text-text-muted" : "text-text"}`}
+                  className={`flex min-h-11 w-full flex-col justify-center gap-1 px-4 py-2.5 text-left text-sm transition-colors hover:bg-surface-subtle/60 focus-visible:outline-offset-[-2px] ${(sorted || pending || elsewhere) && !done ? "text-text-muted" : "text-text"}`}
                 >
                   {body}
                 </button>

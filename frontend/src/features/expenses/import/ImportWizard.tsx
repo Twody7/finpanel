@@ -19,6 +19,7 @@ import {
   pendingConflicts,
   includedSheets,
   initialChoices,
+  lineIncluded,
   monthTotals,
   sheetChoice,
   toImportIn,
@@ -136,6 +137,12 @@ export function ImportWizard({ onClose }: { onClose: () => void }) {
       (!preview || includedSheets(preview, choices).length === 0)) ||
     (step === 1 &&
       (duplicates.length > 0 ||
+        (!!preview &&
+          !includedSheets(preview, choices).some((s) =>
+            s.lines.some((l) =>
+              lineIncluded(sheetChoice(choices, s.name), l.label),
+            ),
+          )) ||
         (!!preview &&
           includedSheets(preview, choices).some(
             (s) => unsetColumns(s, sheetChoice(choices, s.name)).length > 0,
