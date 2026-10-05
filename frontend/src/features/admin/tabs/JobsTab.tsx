@@ -96,6 +96,8 @@ function JobRunsDialog({
     <Dialog
       open={!!job}
       onClose={onClose}
+      // One width whether or not a run's details are open.
+      size="md"
       // The dotted job name is an identifier; the description is what the job does.
       title={job?.description ?? ""}
     >
@@ -142,7 +144,7 @@ function JobRunsDialog({
                   {t("jobs.details")}
                 </summary>
                 {/* Body-colour text: muted text on the subtle fill falls short of AA. */}
-                <pre className="mt-2 overflow-x-auto rounded-md bg-surface-subtle p-3 font-mono text-xs text-text">
+                <pre className="mt-2 max-h-64 overflow-y-auto whitespace-pre-wrap break-words rounded-md bg-surface-subtle p-3 font-mono text-xs text-text">
                   {JSON.stringify(r.metadata, null, 2)}
                 </pre>
               </details>

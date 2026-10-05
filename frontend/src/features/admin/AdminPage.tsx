@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useId, useRef } from "react";
 import { Link, useParams } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import {
-  Clock,
+  CalendarClock,
   Landmark,
   Plug,
   ScrollText,
@@ -54,7 +54,7 @@ const ICONS: Record<TabKey, LucideIcon> = {
   categories: Tags,
   security: ShieldCheck,
   integrations: Plug,
-  jobs: Clock,
+  jobs: CalendarClock,
   audit: ScrollText,
 };
 
@@ -62,7 +62,7 @@ const ICONS: Record<TabKey, LucideIcon> = {
 // section and made the page's frame look narrower than the rest of the app. The current
 // section is marked by a 2px primary bar and weight, never colour alone.
 const ITEM_BASE =
-  "group flex shrink-0 items-center gap-3 whitespace-nowrap border-b-2 px-3 pb-2.5 pt-2 text-sm transition-colors focus-visible:outline-offset-[-2px]";
+  "group flex shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 px-3 pb-2.5 pt-2 text-sm transition-colors focus-visible:outline-offset-[-2px]";
 const ITEM_ACTIVE = "border-primary font-semibold text-text";
 const ITEM_IDLE =
   "border-transparent font-medium text-text-muted hover:border-border-strong hover:text-text";
@@ -139,13 +139,10 @@ export function AdminPage() {
                           aria-current={current ? "page" : undefined}
                           className={`${ITEM_BASE} w-full ${current ? ITEM_ACTIVE : ITEM_IDLE}`}
                         >
+                          {/* As on the Expenses tabs: the label's colour, 14px. */}
                           <Icon
                             aria-hidden="true"
-                            className={`hidden h-[18px] w-[18px] shrink-0 transition-colors  ${
-                              current
-                                ? "text-primary"
-                                : "text-text-muted group-hover:text-text"
-                            }`}
+                            className="h-3.5 w-3.5 shrink-0"
                           />
                           {t(`admin.tabs.${key}`)}
                         </Link>
