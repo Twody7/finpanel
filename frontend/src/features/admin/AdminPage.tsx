@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useId, useRef } from "react";
 import { Link, useParams } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import {
+  CalendarCheck,
   CalendarClock,
   Landmark,
   Plug,
@@ -19,6 +20,7 @@ import { CategoriesTab } from "./tabs/CategoriesTab";
 import { JobsTab } from "./tabs/JobsTab";
 import { AuditTab } from "./tabs/AuditTab";
 import { AccountsTab } from "@/features/accounts/AccountsTab";
+import { PlanTab } from "@/features/plan/PlanTab";
 import { TableSkeleton } from "@/shared/ui/TableSkeleton";
 
 // Security carries the password-strength dictionaries (most of the app's code by weight),
@@ -30,6 +32,7 @@ const SecurityTab = lazy(() =>
 const TAB_KEYS = [
   "general",
   "accounts",
+  "plan",
   "security",
   "integrations",
   "categories",
@@ -44,13 +47,14 @@ function isTabKey(v: string | undefined): v is TabKey {
 
 // What the household itself owns, then the machinery that keeps finpanel running.
 const GROUPS: { key: "household" | "system"; tabs: TabKey[] }[] = [
-  { key: "household", tabs: ["general", "accounts", "categories"] },
+  { key: "household", tabs: ["general", "accounts", "plan", "categories"] },
   { key: "system", tabs: ["security", "integrations", "jobs", "audit"] },
 ];
 
 const ICONS: Record<TabKey, LucideIcon> = {
   general: SlidersHorizontal,
   accounts: Landmark,
+  plan: CalendarCheck,
   categories: Tags,
   security: ShieldCheck,
   integrations: Plug,
@@ -164,6 +168,7 @@ export function AdminPage() {
         >
           {active === "general" && <GeneralTab />}
           {active === "accounts" && <AccountsTab />}
+          {active === "plan" && <PlanTab />}
           {active === "security" && (
             <Suspense fallback={<TableSkeleton rows={6} />}>
               <SecurityTab />
