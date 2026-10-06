@@ -84,3 +84,14 @@ async def test_current_summarises_this_month(
 
 async def test_a_month_that_is_not_a_month_is_refused(logged_in: httpx.AsyncClient) -> None:
     assert (await logged_in.get("/api/v1/plan/2026-13")).status_code == 422
+
+
+async def test_closing_last_month_over_http(
+    app: FastAPI, household: Household, logged_in: httpx.AsyncClient
+) -> None:
+    h = await csrf(logged_in)
+    assert (await logged_in.post(f"/api/v1/plan/{THIS}/close", headers=h)).status_code == 409
+    closed = await logged_in.post(f"/api/v1/plan/{LAST}/close", headers=h)
+    assert closed.status_code == 200 and closed.json()["status"] == "closed"
+    again = await logged_in.post(f"/api/v1/plan/{LAST}/reclose", headers=h)
+    assert again.status_code == 200 and again.json()["close"]["closed_at"] is not None

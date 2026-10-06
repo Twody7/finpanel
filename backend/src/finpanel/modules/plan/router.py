@@ -12,7 +12,7 @@ from finpanel.core.deps import current_user, require_csrf, settings_service
 from finpanel.modules.auth.models import User
 from finpanel.modules.expenses.schemas import MONTH_PATTERN
 from finpanel.modules.household import service as household_service
-from finpanel.modules.plan import accounts, matching, months, service
+from finpanel.modules.plan import accounts, closing, matching, months, service
 from finpanel.modules.plan.context import Ctx
 from finpanel.modules.plan.descriptors import ROUNDING_KEY
 from finpanel.modules.plan.schemas import (
@@ -156,6 +156,30 @@ async def reopen(
     ctx: Ctx = Depends(context),
 ) -> PlanOut:
     await service.reopen(db, user.id, user.household_id, months.first(month), ctx)
+    await db.commit()
+    return await _view(db, user, month, ctx)
+
+
+@router.post("/{month}/close", response_model=PlanOut, dependencies=[Depends(require_csrf)])
+async def close(
+    month: Month,
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_session),
+    ctx: Ctx = Depends(context),
+) -> PlanOut:
+    await closing.close_month(db, user.id, user.household_id, months.first(month), ctx, again=False)
+    await db.commit()
+    return await _view(db, user, month, ctx)
+
+
+@router.post("/{month}/reclose", response_model=PlanOut, dependencies=[Depends(require_csrf)])
+async def reclose(
+    month: Month,
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_session),
+    ctx: Ctx = Depends(context),
+) -> PlanOut:
+    await closing.close_month(db, user.id, user.household_id, months.first(month), ctx, again=True)
     await db.commit()
     return await _view(db, user, month, ctx)
 

@@ -6,11 +6,11 @@ import secrets
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from typing import Any, cast
 
-from sqlalchemy import CursorResult, func, select, update
+from sqlalchemy import CursorResult, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finpanel.core import crypto
@@ -561,6 +561,40 @@ async def list_accounts(
         )
         for a in accounts
     ]
+
+
+@dataclass(frozen=True)
+class BalanceAsOf:
+    account_id: uuid.UUID
+    amount: Decimal
+    currency: str
+    captured_at: datetime
+
+
+async def balances_as_of(
+    session: AsyncSession, household_id: uuid.UUID, day: date
+) -> list[BalanceAsOf]:
+    """Each counted account's newest snapshot captured on or before `day` (UTC), for a month
+    close. An account archived after that day still counts: it held money then."""
+    end = datetime.combine(day + timedelta(days=1), time.min, tzinfo=UTC)
+    counted = select(Account.id).where(
+        Account.household_id == household_id,
+        Account.include_in_totals.is_(True),
+        or_(Account.archived_at.is_(None), Account.archived_at >= end),
+    )
+    rows = (
+        await session.execute(
+            select(AccountBalance)
+            .where(AccountBalance.account_id.in_(counted), AccountBalance.captured_at < end)
+            .distinct(AccountBalance.account_id)
+            .order_by(
+                AccountBalance.account_id,
+                AccountBalance.captured_at.desc(),
+                AccountBalance.id.desc(),
+            )
+        )
+    ).scalars()
+    return [BalanceAsOf(r.account_id, r.amount, r.currency, r.captured_at) for r in rows]
 
 
 async def get_account(
