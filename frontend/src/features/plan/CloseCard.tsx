@@ -19,7 +19,7 @@ import { useMoney } from "./money";
 
 const LINK = "font-medium text-primary underline underline-offset-2";
 
-/** Card 5: keep a past month's figures, and re-close when they drift (UX spec §7). */
+/** Card 5: keep a past month's figures, and update them when they drift (UX spec §7). */
 export function CloseCard({
   plan,
   month,
@@ -37,7 +37,8 @@ export function CloseCard({
   const { money, text } = useMoney(plan.currency);
   const categories = useCategories(true).data ?? [];
   const close = useCloseMonth(month);
-  const reclose = useRecloseMonth(month);
+  // The API keeps its /reclose name; people see "Update figures".
+  const update = useRecloseMonth(month);
   const cancelRef = useRef<HTMLButtonElement>(null);
   const [asking, setAsking] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -70,10 +71,10 @@ export function CloseCard({
     if (ok) setAsking(false);
   };
 
-  const onReclose = () =>
+  const onUpdate = () =>
     void run(
-      () => reclose.mutateAsync(),
-      t("plan.close.reclosed", { month: name }),
+      () => update.mutateAsync(),
+      t("plan.close.updated", { month: name }),
     );
 
   if (closed) {
@@ -95,10 +96,10 @@ export function CloseCard({
           <Button
             size="sm"
             variant="secondary"
-            loading={reclose.isPending}
-            onClick={onReclose}
+            loading={update.isPending}
+            onClick={onUpdate}
           >
-            {t("plan.close.reclose")}
+            {t("plan.close.update")}
           </Button>
         }
       >
@@ -138,7 +139,7 @@ export function CloseCard({
           titleId={CLOSE_TITLE_ID}
           headingTabIndex={-1}
           title={t("plan.close.closedTitle", { month: name })}
-          description={t("plan.close.closedOn", { date })}
+          description={t("plan.close.asOf", { date })}
         />
         <div
           // Written out whole: Tailwind only generates classes it finds as literal text.

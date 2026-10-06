@@ -8,7 +8,7 @@ import { errorMessage } from "@/shared/api/errorMessage";
 import { isApiError } from "@/shared/api/errors";
 import { compare, sign } from "@/shared/decimal";
 import { Alert } from "@/shared/ui/Alert";
-import { Button, buttonClass } from "@/shared/ui/Button";
+import { Button } from "@/shared/ui/Button";
 import { CARD, CARD_PADDING, SectionHeader } from "@/shared/ui/Card";
 import { planKeys, useConfirmPlan, useReopenPlan, type Plan } from "./api";
 import { ConfirmGateDialog } from "./ConfirmGateDialog";
@@ -23,10 +23,13 @@ export function SplitCard({
   plan,
   month,
   locale,
+  className = "",
 }: {
   plan: Plan;
   month: string;
   locale: string;
+  /** How the card sits in its row (h-full alone in a cell). */
+  className?: string;
 }) {
   const { t } = useTranslation();
   const navigate = useNavigateFn();
@@ -122,7 +125,7 @@ export function SplitCard({
   return (
     <section
       aria-labelledby={titleId}
-      className={`${CARD} ${CARD_PADDING} flex flex-col gap-4`}
+      className={`${CARD} ${CARD_PADDING} flex flex-col gap-4 ${className}`}
     >
       <SectionHeader
         titleId={titleId}
@@ -134,7 +137,7 @@ export function SplitCard({
         )}
         actions={
           confirmed || !plan.plannable ? undefined : (
-            <AppLink to="/admin/plan" className={buttonClass("ghost", "sm")}>
+            <AppLink to="/admin/plan" className="link-action">
               {t("plan.split.changeShares")}
             </AppLink>
           )

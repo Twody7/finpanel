@@ -21,7 +21,7 @@ import { displayLocale } from "@/shared/format";
 import { Alert } from "@/shared/ui/Alert";
 import { Badge, type BadgeTone } from "@/shared/ui/Badge";
 import { Button, buttonClass } from "@/shared/ui/Button";
-import { CARD, CARD_PADDING } from "@/shared/ui/Card";
+import { CARD, CARD_PADDING, CardRow } from "@/shared/ui/Card";
 import { Delayed } from "@/shared/ui/Delayed";
 import { EmptyState } from "@/shared/ui/EmptyState";
 import { PAGE, PageHeader } from "@/shared/ui/PageHeader";
@@ -123,49 +123,52 @@ function describe(
 function PlanSkeleton() {
   return (
     <Delayed>
-      <div
-        aria-busy="true"
-        className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]"
-      >
-        <div className={`${CARD} ${CARD_PADDING} flex flex-col gap-4`}>
-          <Skeleton className="h-5 w-40" />
-          <div className="grid grid-cols-[1.25rem_minmax(0,1fr)_auto] gap-x-3 gap-y-3">
-            {Array.from({ length: 6 }, (_, i) => (
-              <div key={i} className="col-span-3 grid grid-cols-subgrid">
-                <span />
-                <Skeleton className="h-4 w-32" />
-                <Skeleton className="h-4 w-20" />
-              </div>
-            ))}
+      <div aria-busy="true">
+        <CardRow cols="3:2">
+          <div className={`${CARD} ${CARD_PADDING} flex h-full flex-col gap-4`}>
+            <Skeleton className="h-5 w-40" />
+            <div className="grid grid-cols-[1.25rem_minmax(0,1fr)_auto] gap-x-3 gap-y-3">
+              {Array.from({ length: 6 }, (_, i) => (
+                <div key={i} className="col-span-3 grid grid-cols-subgrid">
+                  <span />
+                  <Skeleton className="h-4 w-32" />
+                  <Skeleton className="h-4 w-20" />
+                </div>
+              ))}
+            </div>
+            <div className="flex flex-col gap-3 border-t border-border pt-4">
+              {Array.from({ length: 3 }, (_, i) => (
+                <div
+                  key={i}
+                  className="flex items-center justify-between gap-3"
+                >
+                  <Skeleton className="h-4 w-32" />
+                  <Skeleton className="h-10 w-32" />
+                </div>
+              ))}
+            </div>
           </div>
-          <div className="flex flex-col gap-3 border-t border-border pt-4">
+          <div className={`${CARD} ${CARD_PADDING} flex h-full flex-col gap-4`}>
+            <Skeleton className="h-5 w-40" />
             {Array.from({ length: 3 }, (_, i) => (
-              <div key={i} className="flex items-center justify-between gap-3">
-                <Skeleton className="h-4 w-32" />
-                <Skeleton className="h-10 w-32" />
-              </div>
+              <Skeleton key={i} className="h-4 w-full" />
             ))}
+            <div className="mt-auto flex justify-end">
+              <Skeleton className="h-10 w-36" />
+            </div>
           </div>
-        </div>
-        <div className={`${CARD} ${CARD_PADDING} flex flex-col gap-4`}>
-          <Skeleton className="h-5 w-40" />
-          {Array.from({ length: 3 }, (_, i) => (
-            <Skeleton key={i} className="h-4 w-full" />
-          ))}
-          <div className="flex justify-end">
-            <Skeleton className="h-10 w-36" />
-          </div>
-        </div>
+        </CardRow>
       </div>
     </Delayed>
   );
 }
 
 /**
- * Cards 1-5 of the plan (UX spec §2 and §11). Waiting and Available sit on the left, Split on
- * the right, which stays in view before confirming so Confirm is reachable while bills are
- * edited. DOM order is the phone order. The checklist sits under Split, and on past months the
- * Close card comes first, full width above the grid.
+ * The plan's cards (UX feedback spec §5). A full-width card first when there is one (Waiting
+ * while waiting, Close on a past month), then one 3:2 row: Available on the left, and on the
+ * right Split, or Split above the checklist once confirmed. Cards in the row stretch to the
+ * same height; in the right-hand stack the last card takes the slack. DOM order is the phone
+ * order.
  */
 function PlanCards({
   plan,
@@ -180,40 +183,43 @@ function PlanCards({
   const past = month < currentMonth();
   const planning =
     plan.plannable && (plan.status === "waiting" || plan.status === "ready");
-  const close = past ? (
+  const above = past ? (
     <CloseCard
       plan={plan}
       month={month}
       locale={locale}
       confirmed={confirmed}
     />
+  ) : planning && plan.status === "waiting" ? (
+    <WaitingCard plan={plan} month={month} />
   ) : null;
   // A past month that was never confirmed has no plan to show, only its Close card.
-  if (!confirmed && !planning) return close;
+  if (!confirmed && !planning) return above;
   return (
     <>
-      {close}
-      <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+      {above}
+      <CardRow cols="3:2">
+        <AvailableCard plan={plan} month={month} className="h-full" />
+        {/* Always a stack, even with Split alone in it: Confirm and Reopen then keep the
+            same Split card mounted, and with it the focus they move. */}
         <div className="flex min-w-0 flex-col gap-6">
-          {planning && plan.status === "waiting" && (
-            <WaitingCard plan={plan} month={month} />
-          )}
-          <AvailableCard plan={plan} month={month} />
-        </div>
-        <div
-          className={`flex min-w-0 flex-col gap-6 ${confirmed ? "" : "xl:sticky xl:top-6"}`}
-        >
-          <SplitCard plan={plan} month={month} locale={locale} />
+          <SplitCard
+            plan={plan}
+            month={month}
+            locale={locale}
+            className={confirmed ? "" : "flex-1"}
+          />
           {confirmed && (
             <ChecklistCard
               plan={plan}
               month={month}
               locale={locale}
               upcoming={!past}
+              className="flex-1"
             />
           )}
         </div>
-      </div>
+      </CardRow>
     </>
   );
 }

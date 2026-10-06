@@ -67,7 +67,7 @@ test("a closed past month is read-only", async () => {
   renderPlan("/plan?month=2026-08");
   expect((await status()).getByText(/^closed$/i)).toBeInTheDocument();
   expect(
-    (await status()).getByText(/closed on 2 oct 2026/i),
+    (await status()).getByText(/^figures as of 2 oct 2026\.$/i),
   ).toBeInTheDocument();
   expect(
     screen.queryByRole("button", { name: /confirm plan/i }),
@@ -126,4 +126,53 @@ test("a failed load says so and can be retried", async () => {
   expect(
     await (await status()).findByText(/waiting for income/i),
   ).toBeInTheDocument();
+});
+
+test("peer cards share a stretched row, and the right stack's last card takes the slack", async () => {
+  server.use(
+    http.get("/api/v1/plan/:month", () =>
+      HttpResponse.json(
+        planFixture({
+          status: "planned",
+          transfers: planFixture().transfers.map((t, i) => ({
+            ...t,
+            id: `t${i}`,
+          })),
+        }),
+      ),
+    ),
+  );
+  renderPlan("/plan?month=2026-10");
+  // jsdom computes no layout: this encodes the rule; the browser check proves the edges.
+  const available = await screen.findByRole("region", {
+    name: /available to split/i,
+  });
+  const checklist = screen.getByRole("region", { name: /transfer checklist/i });
+  const split = screen.getByRole("region", { name: /^split$/i });
+  const row = available.parentElement!;
+  expect(row).not.toHaveClass("items-start");
+  expect(row.className).toContain("xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]");
+  expect(available).toHaveClass("h-full");
+  const stack = split.parentElement!;
+  expect(stack.parentElement).toBe(row);
+  expect(stack.lastElementChild).toBe(checklist);
+  expect(checklist).toHaveClass("flex-1");
+  expect(split).not.toHaveClass("flex-1");
+  expect(stack.className).not.toContain("sticky");
+});
+
+test("while waiting the Waiting card spans the page above the Available | Split row", async () => {
+  renderPlan("/plan?month=2026-10");
+  const waiting = await screen.findByRole("region", {
+    name: /waiting for income/i,
+  });
+  const available = screen.getByRole("region", { name: /available to split/i });
+  const row = available.parentElement!;
+  const split = screen.getByRole("region", { name: /^split$/i });
+  expect(waiting.parentElement).not.toBe(row);
+  expect(row.contains(waiting)).toBe(false);
+  // Split is the right cell's only card: it takes the cell's height (flex-1 in the same stack
+  // that holds the checklist once confirmed, so Confirm -> Reopen keeps focus).
+  expect(split.parentElement!.parentElement).toBe(row);
+  expect(split).toHaveClass("flex-1");
 });

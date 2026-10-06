@@ -10,7 +10,7 @@ import { add, compare, fromUnits, negate, toUnits } from "@/shared/decimal";
 import { formatMoney } from "@/shared/format";
 import { Alert } from "@/shared/ui/Alert";
 import { Badge } from "@/shared/ui/Badge";
-import { Button, buttonClass } from "@/shared/ui/Button";
+import { Button } from "@/shared/ui/Button";
 import { Card, SectionHeader } from "@/shared/ui/Card";
 import { Delayed } from "@/shared/ui/Delayed";
 import { Input } from "@/shared/ui/Input";
@@ -490,10 +490,7 @@ function ExpectedCard({
           title={t("admin.plan.expected.title")}
           description={t("admin.plan.expected.description")}
           actions={
-            <AppLink
-              to="/expenses/rules"
-              className={buttonClass("ghost", "sm")}
-            >
+            <AppLink to="/expenses/rules" className="link-action">
               {t("admin.plan.expected.manage")}
             </AppLink>
           }

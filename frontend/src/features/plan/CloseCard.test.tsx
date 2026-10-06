@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { http, HttpResponse, server } from "@/test/server";
 import { planFixture } from "./fixtures";
 import { renderPlan } from "./testing";
@@ -40,7 +40,14 @@ test("closing lists what is still open and confirms Close anyway", async () => {
   expect(
     within(card).getByRole("link", { name: /1 transfer still to do/i }),
   ).toHaveAttribute("href", "#checklist");
+  expect(within(card).getByText(/update them/i)).toBeInTheDocument();
+  expect(screen.queryByText(/re-?close/i)).toBeNull();
   await user.click(within(card).getByRole("button", { name: /close anyway/i }));
+  const dialog = screen.getByRole("dialog");
+  expect(
+    within(dialog).getByText(/you can update them later/i),
+  ).toBeInTheDocument();
+  expect(within(dialog).queryByText(/re-?close/i)).toBeNull();
   await user.click(
     within(screen.getByRole("dialog")).getByRole("button", {
       name: /^close september$/i,
@@ -134,13 +141,19 @@ const closedPlan = (over = {}) =>
     },
   });
 
-test("changes since closing are listed with Re-close", async () => {
-  let reclosed = false;
+test("changes since closing are listed with Update figures", async () => {
+  let updated = false;
   server.use(
     http.get("/api/v1/plan/:month", () => HttpResponse.json(closedPlan())),
     http.post("/api/v1/plan/:month/reclose", () => {
-      reclosed = true;
-      return HttpResponse.json(closedPlan({ changed: false, changes: [] }));
+      updated = true;
+      return HttpResponse.json(
+        closedPlan({
+          changed: false,
+          changes: [],
+          closed_at: "2026-10-06T09:00:00Z",
+        }),
+      );
     }),
   );
   const { user } = renderPlan("/plan?month=2026-09");
@@ -149,12 +162,27 @@ test("changes since closing are listed with Re-close", async () => {
   expect(within(card).getByText("Food")).toBeInTheDocument();
   expect(within(card).getByText("−€38.00")).toBeInTheDocument();
   expect(within(card).getByText(/a deleted category/i)).toBeInTheDocument();
-  expect(within(card).getByText("€1,200.00")).toBeInTheDocument();
+  expect(
+    within(card).getByText(/figures as of 2 oct 2026/i),
+  ).toBeInTheDocument();
   expect(
     within(card).getByRole("link", { name: /see september in expenses/i }),
   ).toHaveAttribute("href", expect.stringContaining("/expenses/overview"));
-  await user.click(screen.getByRole("button", { name: /re-close/i }));
-  expect(reclosed).toBe(true);
+  expect(screen.queryByText(/re-?close/i)).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Update figures" }));
+  expect(updated).toBe(true);
+  expect(
+    await screen.findByText("September’s figures updated"),
+  ).toBeInTheDocument();
+  expect(screen.queryByText(/changed since closing/i)).toBeNull();
+  expect(
+    within(card).getByText(/figures as of 6 oct 2026/i),
+  ).toBeInTheDocument();
+  await waitFor(() =>
+    expect(
+      screen.getByRole("heading", { name: /september at closing/i }),
+    ).toHaveFocus(),
+  );
 });
 
 test("each change says what it was and is now", async () => {
@@ -197,7 +225,7 @@ test("with Hide amounts on, a change's before and after are hidden too", async (
   }
 });
 
-test("an unchanged closed month shows its snapshot and no Re-close", async () => {
+test("an unchanged closed month shows its snapshot and no Update figures", async () => {
   server.use(
     http.get("/api/v1/plan/:month", () =>
       HttpResponse.json(closedPlan({ changed: false, changes: [] })),
@@ -208,5 +236,6 @@ test("an unchanged closed month shows its snapshot and no Re-close", async () =>
     name: /september at closing/i,
   });
   expect(within(card).getByText("+€1,800.00")).toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: /re-close/i })).toBeNull();
+  expect(screen.queryByRole("button", { name: /update figures/i })).toBeNull();
+  expect(screen.queryByText(/re-?close/i)).toBeNull();
 });

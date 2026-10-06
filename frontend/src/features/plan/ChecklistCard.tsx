@@ -211,12 +211,15 @@ export function ChecklistCard({
   month,
   locale,
   upcoming,
+  className = "",
 }: {
   plan: Plan;
   month: string;
   locale: string;
   /** The current or next month: the one the done footer says when it can be closed. */
   upcoming: boolean;
+  /** How the card sits in its row: h-full alone in a cell, flex-1 last in a stack. */
+  className?: string;
 }) {
   const { t } = useTranslation();
   const done = plan.transfers.filter((x) => x.state !== "todo").length;
@@ -225,7 +228,7 @@ export function ChecklistCard({
     <section
       id="checklist"
       aria-labelledby={CHECKLIST_TITLE_ID}
-      className={`${CARD} ${CARD_PADDING} flex flex-col gap-4 [container-type:inline-size]`}
+      className={`${CARD} ${CARD_PADDING} flex flex-col gap-4 [container-type:inline-size] ${className}`}
     >
       <SectionHeader
         titleId={CHECKLIST_TITLE_ID}

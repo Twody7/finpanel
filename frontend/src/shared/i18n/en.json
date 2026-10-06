@@ -1191,7 +1191,7 @@
       "planned": "{{done}} of {{total}} transfers done.",
       "done": "Every transfer is done or skipped. You can close {{month}} from {{date}}.",
       "notClosed": "{{month}} isn’t closed yet.",
-      "closed": "Closed on {{date}}."
+      "closed": "Figures as of {{date}}."
     },
     "loadError": "Couldn’t load the plan",
     "retry": "Try again",
@@ -1321,7 +1321,7 @@
     "close": {
       "title": "Close {{month}}",
       "closedTitle": "{{month}} at closing",
-      "description": "Closing keeps {{month}}’s figures as they are now. If anything changes later, you can re-close.",
+      "description": "Closing keeps {{month}}’s figures as they are now and shows where its money went. If anything changes later, you can update them.",
       "notPlanned": "No plan was confirmed for {{month}}. You can still close it to keep its figures.",
       "stillOpen": "Still open",
       "toCategorise_one": "{{count}} entry to categorise",
@@ -1331,10 +1331,10 @@
       "nothingOpen": "Nothing left open.",
       "closeAnyway": "Close anyway",
       "anywayTitle": "Close {{month}} anyway?",
-      "anywayBody": "Still open: {{items}}. Closing keeps {{month}}’s figures as they are now, and you can re-close later.",
+      "anywayBody": "Still open: {{items}}. Closing keeps {{month}}’s figures as they are now, and you can update them later.",
       "and": " and ",
       "closed": "{{month}} closed",
-      "closedOn": "Closed on {{date}}.",
+      "asOf": "Figures as of {{date}}.",
       "spent": "Spent",
       "income": "Income",
       "net": "Net",
@@ -1343,8 +1343,8 @@
       "changedBody": "Entries counting in {{month}} changed after it was closed:",
       "wasNow": "was <before>{{before}}</before>, now <after>{{after}}</after>",
       "deletedCategory": "A deleted category",
-      "reclose": "Re-close",
-      "reclosed": "{{month}} re-closed with today’s figures"
+      "update": "Update figures",
+      "updated": "{{month}}’s figures updated"
     }
   }
 }

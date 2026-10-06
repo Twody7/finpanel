@@ -249,6 +249,9 @@ test("expected incomes and bills are listed with a link to the rules", async () 
       "Bill",
     ),
   ).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: /manage rules/i })).toHaveClass(
+    "link-action",
+  );
   expect(screen.getByRole("link", { name: /manage rules/i })).toHaveAttribute(
     "href",
     "/expenses/rules",

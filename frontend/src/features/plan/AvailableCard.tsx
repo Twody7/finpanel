@@ -357,14 +357,23 @@ function Sum({ plan }: { plan: Plan }) {
 }
 
 /** Card 2: what there is to split, how it adds up, and the bills and one-offs behind it (UX spec §4). */
-export function AvailableCard({ plan, month }: { plan: Plan; month: string }) {
+export function AvailableCard({
+  plan,
+  month,
+  className = "",
+}: {
+  plan: Plan;
+  month: string;
+  /** How the card sits in its row: h-full to end level with its neighbour. */
+  className?: string;
+}) {
   const { t } = useTranslation();
   const confirmed = isConfirmed(plan);
   const readOnly = isFrozen(plan);
   return (
     <section
       aria-labelledby={AVAILABLE_TITLE_ID}
-      className={`${CARD} ${CARD_PADDING} flex flex-col gap-4 [container-type:inline-size]`}
+      className={`${CARD} ${CARD_PADDING} flex flex-col gap-4 [container-type:inline-size] ${className}`}
     >
       <SectionHeader
         titleId={AVAILABLE_TITLE_ID}
