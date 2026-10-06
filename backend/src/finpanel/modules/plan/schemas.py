@@ -1,0 +1,246 @@
+"""Requests and responses of the monthly plan API. Money is a decimal string on the wire."""
+
+from __future__ import annotations
+
+import uuid
+from datetime import date, datetime
+from decimal import Decimal
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, Field, model_validator
+
+from finpanel.modules.plan.compute import RoundingStep
+
+Role = Literal["everyday", "savings", "investing"]
+PlanStatus = Literal["waiting", "ready", "planned", "done", "closed"]
+TransferState = Literal["todo", "matched", "manual", "skipped"]
+AmountIn = Annotated[Decimal, Field(ge=0, max_digits=18, decimal_places=4)]
+ShareIn = Annotated[Decimal, Field(ge=0, le=100, max_digits=5, decimal_places=2)]
+
+
+class PlanAccountIn(BaseModel):
+    role: Role
+    buffer: AmountIn | None = None
+    share: ShareIn | None = None
+    match_text: str | None = Field(default=None, max_length=140)
+
+    @model_validator(mode="after")
+    def _fields_of_the_role(self) -> PlanAccountIn:
+        self.match_text = (self.match_text or "").strip() or None
+        if self.role == "everyday":
+            if self.share is not None or self.match_text is not None:
+                raise ValueError("An everyday account has a buffer, not a share or match text")
+            if self.buffer is None:
+                self.buffer = Decimal("0")
+        else:
+            if self.buffer is not None:
+                raise ValueError("Only an everyday account has a buffer")
+            if self.share is None:
+                raise ValueError("A savings or investing account needs a share")
+        return self
+
+
+class PlanAccountOut(BaseModel):
+    account_id: uuid.UUID
+    display_name: str
+    kind: Literal["bank", "manual"]
+    currency: str
+    # False in another currency than the household's: such accounts join once FX lands.
+    eligible: bool
+    balance: Decimal | None
+    role: Role | None
+    buffer: Decimal | None
+    share: Decimal | None
+    match_text: str | None
+
+
+class ExpectationOut(BaseModel):
+    rule_id: uuid.UUID
+    label: str
+    kind: Literal["income", "bill"]
+    category_id: uuid.UUID
+    estimate: Decimal
+    months: int
+
+
+class PlanSettingsOut(BaseModel):
+    currency: str
+    accounts: list[PlanAccountOut]
+    shares_total: Decimal
+    rounding_step: RoundingStep
+    expectations: list[ExpectationOut]
+
+
+class IncomeLineOut(BaseModel):
+    rule_id: uuid.UUID
+    label: str
+    category_id: uuid.UUID
+    estimate: Decimal
+    months: int
+    # The person's amount for this month when they set one, else the estimate.
+    amount: Decimal
+    overridden: bool
+    arrived: bool
+    arrived_amount: Decimal | None
+
+
+class BillLineOut(BaseModel):
+    rule_id: uuid.UUID
+    label: str
+    category_id: uuid.UUID
+    estimate: Decimal
+    months: int
+    amount: Decimal
+    overridden: bool
+    included: bool
+    paid: bool
+    paid_amount: Decimal | None
+
+
+class OneOffOut(BaseModel):
+    id: uuid.UUID
+    label: str
+    amount: Decimal
+    category_id: uuid.UUID | None
+
+
+class BalanceOut(BaseModel):
+    account_id: uuid.UUID
+    display_name: str
+    balance: Decimal | None
+    buffer: Decimal
+
+
+class BreakdownOut(BaseModel):
+    everyday_total: Decimal
+    bills_to_come: Decimal
+    one_offs_total: Decimal
+    buffers_total: Decimal
+    incomes_expected: Decimal
+    available: Decimal
+    short: Decimal
+    # What rounding left in everyday.
+    remainder: Decimal
+
+
+class FrozenPlan(BaseModel):
+    """The breakdown as it stood on Confirm (monthly_plan.frozen)."""
+
+    incomes: list[IncomeLineOut]
+    bills: list[BillLineOut]
+    one_offs: list[OneOffOut]
+    balances: list[BalanceOut]
+    breakdown: BreakdownOut
+
+
+class MatchedEntryOut(BaseModel):
+    id: uuid.UUID
+    account_name: str
+    description: str
+    amount: Decimal
+    effective_date: date
+
+
+class TransferOut(BaseModel):
+    # None until the plan is confirmed: before that the lines are a preview.
+    id: uuid.UUID | None
+    account_id: uuid.UUID
+    display_name: str
+    # None when the account no longer has a destination role.
+    role: Literal["savings", "investing"] | None
+    kind: Literal["bank", "manual"]
+    share: Decimal
+    amount: Decimal
+    state: TransferState
+    matched: MatchedEntryOut | None
+    # Ticked, tracked by hand, and its balance not yet brought up to date.
+    can_record_balance: bool
+
+
+class CategoryChangeOut(BaseModel):
+    category_id: uuid.UUID
+    before: Decimal
+    after: Decimal
+    delta: Decimal
+
+
+class CloseOut(BaseModel):
+    # From the first day of the next month.
+    closable: bool
+    closed_at: datetime | None
+    open_unsorted: int
+    open_transfers: int
+    # The snapshot, once closed.
+    spent: Decimal | None
+    income: Decimal | None
+    net: Decimal | None
+    # Live figures against the snapshot, per category, when they differ.
+    changes: list[CategoryChangeOut]
+    changed: bool
+
+
+class PlanOut(BaseModel):
+    month: str
+    status: PlanStatus
+    # At least one account has the everyday role.
+    configured: bool
+    plannable: bool
+    currency: str
+    rounding_step: RoundingStep
+    shares_total: Decimal
+    incomes: list[IncomeLineOut]
+    bills: list[BillLineOut]
+    one_offs: list[OneOffOut]
+    balances: list[BalanceOut]
+    breakdown: BreakdownOut
+    transfers: list[TransferOut]
+    can_reopen: bool
+    # "YYYY-MM" of the month before when it isn't closed and had anything in it.
+    previous_open: str | None
+    close: CloseOut
+
+
+class LineIn(BaseModel):
+    # None keeps the estimate.
+    amount: AmountIn | None = None
+    included: bool = True
+
+
+class OneOffIn(BaseModel):
+    label: str = Field(min_length=1, max_length=120)
+    amount: Annotated[Decimal, Field(gt=0, max_digits=18, decimal_places=4)]
+    category_id: uuid.UUID | None = None
+
+    @model_validator(mode="after")
+    def _strip(self) -> OneOffIn:
+        self.label = self.label.strip()
+        if not self.label:
+            raise ValueError("A one-off amount needs a name")
+        return self
+
+
+class OneOffPatch(BaseModel):
+    label: str | None = Field(default=None, min_length=1, max_length=120)
+    amount: Annotated[Decimal, Field(gt=0, max_digits=18, decimal_places=4)] | None = None
+    category_id: uuid.UUID | None = None
+    clear_category: bool = False
+
+
+class ConfirmIn(BaseModel):
+    # Set after the person chose "Plan anyway" in the gate dialog.
+    acknowledge_open_previous: bool = False
+
+
+class TransferStateIn(BaseModel):
+    state: Literal["todo", "manual", "skipped"]
+
+
+class PlanCurrentOut(BaseModel):
+    month: str
+    configured: bool
+    status: PlanStatus
+    available: Decimal
+    short: Decimal
+    transfers_done: int
+    transfers_total: int
+    previous_open: str | None

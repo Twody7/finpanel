@@ -45,6 +45,9 @@ class SettingsRegistry:
             raise ValueError(f"setting {desc.key} already registered")
         self._items[desc.key] = desc
 
+    def has(self, key: str) -> bool:
+        return key in self._items
+
     def get(self, key: str) -> SettingDescriptor:
         return self._items[key]
 

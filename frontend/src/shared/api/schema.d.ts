@@ -1056,6 +1056,41 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/plan/settings": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get Settings */
+    get: operations["get_settings_api_v1_plan_settings_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/plan/settings/accounts/{account_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** Put Account */
+    put: operations["put_account_api_v1_plan_settings_accounts__account_id__put"];
+    post?: never;
+    /** Delete Account */
+    delete: operations["delete_account_api_v1_plan_settings_accounts__account_id__delete"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1369,6 +1404,30 @@ export interface components {
     EnrolResponse: {
       /** Otpauth Uri */
       otpauth_uri: string;
+    };
+    /** ExpectationOut */
+    ExpectationOut: {
+      /**
+       * Rule Id
+       * Format: uuid
+       */
+      rule_id: string;
+      /** Label */
+      label: string;
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: "income" | "bill";
+      /**
+       * Category Id
+       * Format: uuid
+       */
+      category_id: string;
+      /** Estimate */
+      estimate: string;
+      /** Months */
+      months: number;
     };
     /** HTTPValidationError */
     HTTPValidationError: {
@@ -1700,6 +1759,65 @@ export interface components {
        * Format: date
        */
       effective_date: string;
+    };
+    /** PlanAccountIn */
+    PlanAccountIn: {
+      /**
+       * Role
+       * @enum {string}
+       */
+      role: "everyday" | "savings" | "investing";
+      /** Buffer */
+      buffer?: number | string | null;
+      /** Share */
+      share?: number | string | null;
+      /** Match Text */
+      match_text?: string | null;
+    };
+    /** PlanAccountOut */
+    PlanAccountOut: {
+      /**
+       * Account Id
+       * Format: uuid
+       */
+      account_id: string;
+      /** Display Name */
+      display_name: string;
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: "bank" | "manual";
+      /** Currency */
+      currency: string;
+      /** Eligible */
+      eligible: boolean;
+      /** Balance */
+      balance: string | null;
+      /** Role */
+      role: ("everyday" | "savings" | "investing") | null;
+      /** Buffer */
+      buffer: string | null;
+      /** Share */
+      share: string | null;
+      /** Match Text */
+      match_text: string | null;
+    };
+    /** PlanSettingsOut */
+    PlanSettingsOut: {
+      /** Currency */
+      currency: string;
+      /** Accounts */
+      accounts: components["schemas"]["PlanAccountOut"][];
+      /** Shares Total */
+      shares_total: string;
+      /**
+       * Rounding Step
+       * @enum {string}
+       */
+      rounding_step: "none" | "1" | "10" | "50" | "100";
+      /** Expectations */
+      expectations: components["schemas"]["ExpectationOut"][];
     };
     /** PreviewRowOut */
     PreviewRowOut: {
@@ -4139,6 +4257,88 @@ export interface operations {
         content: {
           "application/json": components["schemas"]["ImportOut"];
         };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  get_settings_api_v1_plan_settings_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PlanSettingsOut"];
+        };
+      };
+    };
+  };
+  put_account_api_v1_plan_settings_accounts__account_id__put: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        account_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PlanAccountIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  delete_account_api_v1_plan_settings_accounts__account_id__delete: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        account_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
       };
       /** @description Validation Error */
       422: {

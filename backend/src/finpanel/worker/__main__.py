@@ -30,6 +30,7 @@ def register_registries() -> None:
     """
     from finpanel.modules.banking import jobs as banking_jobs
     from finpanel.modules.expenses import descriptors as expenses_descriptors
+    from finpanel.modules.plan import descriptors as plan_descriptors
     from finpanel.modules.settings.descriptors import register_all
 
     import_all_models()
@@ -38,6 +39,7 @@ def register_registries() -> None:
     maintenance.register()
     banking_jobs.register()
     expenses_descriptors.register()
+    plan_descriptors.register()
 
 
 async def main() -> None:
