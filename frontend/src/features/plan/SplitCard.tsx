@@ -164,7 +164,7 @@ export function SplitCard({
             </li>
           ))}
         </ul>
-      ) : !destinations ? (
+      ) : !confirmed && !destinations ? (
         <p className="text-sm text-text-muted">
           {t("plan.split.noDestinations")}{" "}
           <AppLink to="/admin/plan" className={LINK}>

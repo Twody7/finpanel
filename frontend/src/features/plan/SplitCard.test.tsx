@@ -267,3 +267,28 @@ test("when a transfer is done the plan can't be reopened, and says so", async ()
     screen.queryByRole("button", { name: /confirm plan/i }),
   ).not.toBeInTheDocument();
 });
+
+test("a plan confirmed while short says there was nothing to split", async () => {
+  server.use(
+    http.get("/api/v1/plan/:month", () =>
+      HttpResponse.json(
+        planFixture({
+          status: "planned",
+          transfers: [],
+          shares_total: "0.00",
+          breakdown: {
+            ...planFixture().breakdown,
+            available: "-120.00",
+            short: "120.00",
+          },
+        }),
+      ),
+    ),
+  );
+  renderPlan();
+  expect(
+    await screen.findByText(/nothing to split this month/i),
+  ).toBeInTheDocument();
+  expect(screen.queryByText(/no savings or investing account yet/i)).toBeNull();
+  expect(screen.queryByRole("button", { name: /confirm plan/i })).toBeNull();
+});
