@@ -130,7 +130,11 @@ def create_app() -> FastAPI:
                 lambda r: client_ip(r) or "unknown",
                 RateLimiter(CALLBACK_RATE_PER_MINUTE),
             ),
-            (lambda r: r.url.path.startswith("/api/v1/"), by_client_ip, RateLimiter(300)),
+            (
+                lambda r: r.url.path.startswith("/api/v1/"),
+                by_client_ip,
+                RateLimiter(settings.rate_limit_api_per_minute),
+            ),
         ],
     )
     app.add_middleware(RequestIdMiddleware)

@@ -72,3 +72,5 @@ def test_default_auth_rate_limit_is_10_per_minute(monkeypatch: pytest.MonkeyPatc
         monkeypatch.setenv(k, v)
     monkeypatch.delenv("FINPANEL_RATE_LIMIT_AUTH_PER_MINUTE", raising=False)
     assert Settings().rate_limit_auth_per_minute == 10
+    monkeypatch.delenv("FINPANEL_RATE_LIMIT_API_PER_MINUTE", raising=False)
+    assert Settings().rate_limit_api_per_minute == 300

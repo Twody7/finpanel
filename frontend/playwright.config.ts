@@ -29,8 +29,16 @@ export default defineConfig({
     },
     {
       name: "chromium",
-      testIgnore: "setup-and-login.spec.ts",
+      testIgnore: ["setup-and-login.spec.ts", "monthly-plan.spec.ts"],
       dependencies: ["setup"],
+      use: { ...devices["Desktop Chrome"], storageState: STORAGE_STATE },
+    },
+    // Adds EUR accounts to the one shared instance, which would change the totals
+    // `accounts.spec.ts` asserts on Home if the two ran side by side, so it runs after it.
+    {
+      name: "plan",
+      testMatch: "monthly-plan.spec.ts",
+      dependencies: ["chromium"],
       use: { ...devices["Desktop Chrome"], storageState: STORAGE_STATE },
     },
   ],

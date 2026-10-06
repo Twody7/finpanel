@@ -36,6 +36,9 @@ compose down -v --remove-orphans >/dev/null 2>&1 || true
   # a second login and a session revoke well within a minute, which legitimately crosses that
   # threshold. Raise it for this throwaway stack only - never touches the real default.
   echo "FINPANEL_RATE_LIMIT_AUTH_PER_MINUTE=1000"
+  # Likewise the catch-all (300/min per IP): the whole suite is one browser on one IP and its
+  # page loads alone now come close to that, so a slow run would see 429s mid-spec.
+  echo "FINPANEL_RATE_LIMIT_API_PER_MINUTE=3000"
   # A known setup token so the Playwright spec can enter it (the api would otherwise mint one
   # and print it in its log).
   echo "FINPANEL_BOOTSTRAP_TOKEN=e2e-setup-token"

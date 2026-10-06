@@ -24,6 +24,7 @@ class Settings(BaseSettings):
     bootstrap_token: SecretStr | None = None
     audit_retention_days: int = 365
     rate_limit_auth_per_minute: int = 10
+    rate_limit_api_per_minute: int = 300
 
     @field_validator("public_url")
     @classmethod
