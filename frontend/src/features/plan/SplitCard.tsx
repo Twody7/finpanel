@@ -136,7 +136,7 @@ export function SplitCard({
             : "plan.split.descriptionPreview",
         )}
         actions={
-          confirmed || !plan.plannable ? undefined : (
+          !plan.plannable ? undefined : (
             <AppLink to="/admin/plan" className="link-action">
               {t("plan.split.changeShares")}
             </AppLink>
@@ -223,6 +223,12 @@ export function SplitCard({
                     }).format(new Date(plan.confirmed_at)),
                   })
                 : t("plan.split.confirmed")}
+              {plan.plannable && (
+                <>
+                  {" · "}
+                  {t("plan.split.sharesNextPlan")}
+                </>
+              )}
               {plan.status === "planned" && !plan.can_reopen && (
                 <>
                   {" · "}

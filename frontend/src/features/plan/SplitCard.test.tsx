@@ -377,3 +377,50 @@ test("the estimate note's amount is hidden with Hide amounts", async () => {
     localStorage.removeItem("finpanel.hideAmounts");
   }
 });
+
+test("a confirmed, plannable plan keeps Change shares and says when it applies", async () => {
+  server.use(
+    http.get("/api/v1/plan/:month", () =>
+      HttpResponse.json(
+        planFixture({
+          status: "planned",
+          can_reopen: true,
+          plannable: true,
+          confirmed_at: "2026-10-03T12:00:00Z",
+        }),
+      ),
+    ),
+  );
+  renderPlan();
+  const card = await screen.findByRole("region", { name: /^split$/i });
+  const link = await within(card).findByRole("link", {
+    name: "Change shares",
+  });
+  expect(link).toHaveAttribute("href", "/admin/plan");
+  expect(link).toHaveClass("link-action");
+  expect(
+    within(card).getByText(/new shares apply from the next plan\./i),
+  ).toBeInTheDocument();
+});
+
+test("a past month hides Change shares and the next-plan note", async () => {
+  server.use(
+    http.get("/api/v1/plan/:month", () =>
+      HttpResponse.json(
+        planFixture({
+          status: "planned",
+          can_reopen: false,
+          plannable: false,
+          confirmed_at: "2026-09-03T12:00:00Z",
+        }),
+      ),
+    ),
+  );
+  renderPlan();
+  const card = await screen.findByRole("region", { name: /^split$/i });
+  await within(card).findByText(/^confirmed on/i);
+  expect(
+    within(card).queryByRole("link", { name: "Change shares" }),
+  ).toBeNull();
+  expect(within(card).queryByText(/new shares apply/i)).toBeNull();
+});

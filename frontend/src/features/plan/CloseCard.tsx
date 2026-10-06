@@ -147,7 +147,7 @@ export function CloseCard({
           title={t("plan.close.closedTitle", { month: name })}
           description={t("plan.close.asOf", { date })}
         />
-        <div className="grid grid-cols-1 gap-5 [@container(min-width:56rem)]:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] [@container(min-width:56rem)]:gap-8">
+        <div className="grid flex-1 grid-cols-1 gap-5 [@container(min-width:56rem)]:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] [@container(min-width:56rem)]:gap-8">
           <div className="flex min-w-0 flex-col gap-4">
             {/* Two columns on a phone (Net on its own line): figures wrap as a whole, never
                 inside a number. */}

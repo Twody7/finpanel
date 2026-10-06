@@ -1299,6 +1299,7 @@
         "saving": "Saving your changes first."
       },
       "confirmedOn": "Confirmed on {{date}}",
+      "sharesNextPlan": "New shares apply from the next plan.",
       "confirmed": "Plan confirmed",
       "reopen": "Reopen plan",
       "cantReopen": "A transfer is already done, so this plan can’t be reopened."

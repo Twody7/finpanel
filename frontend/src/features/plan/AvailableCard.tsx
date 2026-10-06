@@ -440,7 +440,7 @@ export function AvailableCard({
           ) : undefined
         }
       />
-      <div className="grid grid-cols-1 gap-4 [@container(min-width:44rem)]:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] [@container(min-width:44rem)]:gap-8">
+      <div className="grid flex-1 grid-cols-1 gap-4 [@container(min-width:44rem)]:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] [@container(min-width:44rem)]:gap-8">
         <Sum plan={plan} />
         <div className="flex min-w-0 flex-col gap-4 border-t border-border pt-4 [@container(min-width:44rem)]:border-l [@container(min-width:44rem)]:border-t-0 [@container(min-width:44rem)]:pl-8 [@container(min-width:44rem)]:pt-0">
           {incomes && <Incomes plan={plan} month={month} frozen={readOnly} />}
