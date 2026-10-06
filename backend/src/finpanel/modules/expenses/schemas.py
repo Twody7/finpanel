@@ -174,7 +174,7 @@ class TriageSnapshot(BaseModel):
     id: uuid.UUID
     classification: Literal["categorised", "transfer", "excluded"] | None
     category_id: uuid.UUID | None
-    triage_source: Literal["manual", "rule", "transfer_match"] | None
+    triage_source: Literal["manual", "rule", "transfer_match", "plan"] | None
     rule_id: uuid.UUID | None
     suggested_rule_id: uuid.UUID | None
     transfer_peer_id: uuid.UUID | None
@@ -244,7 +244,7 @@ class TransactionOut(BaseModel):
     remittance_information: str | None
     classification: Literal["categorised", "transfer", "excluded"] | None
     category_id: uuid.UUID | None
-    triage_source: Literal["manual", "rule", "transfer_match"] | None
+    triage_source: Literal["manual", "rule", "transfer_match", "plan"] | None
     rule: RuleRefOut | None
     # While unsorted: the rule whose categories `shortlist` holds, for a pick among them.
     suggested_rule: RuleRefOut | None = None

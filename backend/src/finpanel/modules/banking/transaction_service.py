@@ -94,6 +94,7 @@ class TxRow:
     transfer_peer_id: uuid.UUID | None
     counts_in_month: date | None
     counts_in_source: str | None
+    counterparty_iban: str | None = None
 
     @property
     def reporting_month(self) -> date:
@@ -134,6 +135,7 @@ def _row(t: BankTransaction, account_name: str) -> TxRow:
         transfer_peer_id=t.transfer_peer_id,
         counts_in_month=t.counts_in_month,
         counts_in_source=t.counts_in_source,
+        counterparty_iban=t.counterparty_iban,
     )
 
 
@@ -339,7 +341,7 @@ async def transfer_candidates(
 
 
 Classification = Literal["categorised", "transfer", "excluded"]
-Source = Literal["manual", "rule", "transfer_match"]
+Source = Literal["manual", "rule", "transfer_match", "plan"]
 
 
 class PendingTransaction(Conflict):

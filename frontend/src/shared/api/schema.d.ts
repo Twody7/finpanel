@@ -2026,7 +2026,7 @@ export interface components {
       /** Category Id */
       category_id: string | null;
       /** Triage Source */
-      triage_source: ("manual" | "rule" | "transfer_match") | null;
+      triage_source: ("manual" | "rule" | "transfer_match" | "plan") | null;
       rule: components["schemas"]["RuleRefOut"] | null;
       suggested_rule?: components["schemas"]["RuleRefOut"] | null;
       /** Shortlist */
@@ -2091,7 +2091,7 @@ export interface components {
       /** Category Id */
       category_id: string | null;
       /** Triage Source */
-      triage_source: ("manual" | "rule" | "transfer_match") | null;
+      triage_source: ("manual" | "rule" | "transfer_match" | "plan") | null;
       /** Rule Id */
       rule_id: string | null;
       /** Suggested Rule Id */

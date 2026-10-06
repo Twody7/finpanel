@@ -9,6 +9,7 @@ from alembic.autogenerate import compare_metadata
 from alembic.config import Config
 from alembic.migration import MigrationContext
 from sqlalchemy import Connection
+from sqlalchemy import text as sa_text
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from finpanel.core.db import Base
@@ -60,3 +61,39 @@ def test_the_schema_at_head_matches_the_models(pg_url: str) -> None:
             await engine.dispose()
 
     assert asyncio.run(diff()) == []
+
+
+def _sql(url: str, statement: str) -> list[Any]:
+    async def run() -> list[Any]:
+        engine = create_async_engine(url)
+        try:
+            async with engine.begin() as conn:
+                result = await conn.execute(sa_text(statement))
+                return list(result.all()) if result.returns_rows else []
+        finally:
+            await engine.dispose()
+
+    return asyncio.run(run())
+
+
+def test_the_monthly_plan_migration_round_trips_and_renames_the_page(pg_url: str) -> None:
+    cfg = _config(pg_url)
+    command.downgrade(cfg, "0004")
+    _sql(
+        pg_url,
+        "INSERT INTO setting (key, value_plain, is_secret) "
+        'VALUES (\'navigation.enabled_pages\', \'["home", "transfers", "expenses"]\', false) '
+        "ON CONFLICT (key) DO UPDATE SET value_plain = excluded.value_plain",
+    )
+    try:
+        command.upgrade(cfg, "head")
+        assert _sql(
+            pg_url, "SELECT value_plain FROM setting WHERE key = 'navigation.enabled_pages'"
+        ) == [(["home", "plan", "expenses"],)]
+        command.downgrade(cfg, "0004")
+        assert _sql(
+            pg_url, "SELECT value_plain FROM setting WHERE key = 'navigation.enabled_pages'"
+        ) == [(["home", "transfers", "expenses"],)]
+    finally:
+        _sql(pg_url, "DELETE FROM setting WHERE key = 'navigation.enabled_pages'")
+        command.upgrade(cfg, "head")
