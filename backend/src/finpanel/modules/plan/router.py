@@ -12,7 +12,7 @@ from finpanel.core.deps import current_user, require_csrf, settings_service
 from finpanel.modules.auth.models import User
 from finpanel.modules.expenses.schemas import MONTH_PATTERN
 from finpanel.modules.household import service as household_service
-from finpanel.modules.plan import accounts, months, service
+from finpanel.modules.plan import accounts, matching, months, service
 from finpanel.modules.plan.context import Ctx
 from finpanel.modules.plan.descriptors import ROUNDING_KEY
 from finpanel.modules.plan.schemas import (
@@ -24,6 +24,7 @@ from finpanel.modules.plan.schemas import (
     PlanCurrentOut,
     PlanOut,
     PlanSettingsOut,
+    TransferStateIn,
 )
 from finpanel.modules.settings.service import SettingsService
 
@@ -217,5 +218,40 @@ async def delete_one_off(
     ctx: Ctx = Depends(context),
 ) -> PlanOut:
     await service.delete_one_off(db, user.id, user.household_id, months.first(month), line_id, ctx)
+    await db.commit()
+    return await _view(db, user, month, ctx)
+
+
+@router.patch(
+    "/{month}/transfers/{transfer_id}", response_model=PlanOut, dependencies=[Depends(require_csrf)]
+)
+async def patch_transfer(
+    month: Month,
+    transfer_id: uuid.UUID,
+    body: TransferStateIn,
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_session),
+    ctx: Ctx = Depends(context),
+) -> PlanOut:
+    await matching.set_state(
+        db, user.id, user.household_id, months.first(month), transfer_id, body.state
+    )
+    await db.commit()
+    return await _view(db, user, month, ctx)
+
+
+@router.post(
+    "/{month}/transfers/{transfer_id}/record-balance",
+    response_model=PlanOut,
+    dependencies=[Depends(require_csrf)],
+)
+async def record_balance(
+    month: Month,
+    transfer_id: uuid.UUID,
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_session),
+    ctx: Ctx = Depends(context),
+) -> PlanOut:
+    await matching.record_balance(db, user.id, user.household_id, months.first(month), transfer_id)
     await db.commit()
     return await _view(db, user, month, ctx)

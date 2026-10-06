@@ -1,11 +1,20 @@
-"""What the plan module registers with core: its rounding setting (and, from Task 7, the
-checklist's sync hook)."""
+"""What the plan module registers with core: its rounding setting and the checklist's sync hook."""
 
 from __future__ import annotations
 
+from datetime import date
 from typing import Any
 
-from finpanel.core.registry import SettingDescriptor, SettingsRegistry, settings_registry
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from finpanel.core.registry import (
+    SettingDescriptor,
+    SettingsRegistry,
+    SyncHookContext,
+    settings_registry,
+    sync_hooks,
+)
+from finpanel.modules.plan import matching
 from finpanel.modules.plan.compute import ROUNDING_STEPS
 
 ROUNDING_KEY = "plan.rounding_step"
@@ -14,6 +23,10 @@ ROUNDING_KEY = "plan.rounding_step"
 def _rounding(value: Any) -> None:
     if value not in ROUNDING_STEPS:
         raise ValueError(f"must be one of {', '.join(ROUNDING_STEPS)}")
+
+
+async def _checklist(session: AsyncSession, ctx: SyncHookContext) -> None:
+    await matching.match_open_plans(session, ctx.household_id, date.today())
 
 
 def register(reg: SettingsRegistry = settings_registry) -> None:
@@ -29,3 +42,4 @@ def register(reg: SettingsRegistry = settings_registry) -> None:
                 validator=_rounding,
             )
         )
+    sync_hooks.register("plan.checklist", _checklist)

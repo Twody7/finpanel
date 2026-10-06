@@ -318,6 +318,56 @@ async def rule_candidates(
     return await _rows(session, *conds)
 
 
+async def outgoing_rows(
+    session: AsyncSession,
+    household_id: uuid.UUID,
+    account_ids: Sequence[uuid.UUID],
+    date_from: date,
+    date_to: date,
+    currency: str,
+) -> list[TxRow]:
+    """Booked money out of some accounts between two dates (inclusive)."""
+    if not account_ids:
+        return []
+    return await _rows(
+        session,
+        T.household_id == household_id,
+        T.status == "booked",
+        T.amount < 0,
+        T.currency == currency,
+        T.account_id.in_(list(account_ids)),
+        T.effective_date >= date_from,
+        T.effective_date <= date_to,
+    )
+
+
+async def mark_plan_transfer(
+    session: AsyncSession, household_id: uuid.UUID, tx_id: uuid.UUID
+) -> bool:
+    """A plan line matched this entry: sort it as a transfer unless someone sorted it first.
+
+    True when the entry is now (or already was) a transfer with no peer, which is what a
+    line to an account tracked by hand may take. Re-checked under the lock: a categorised
+    or excluded entry, or one paired since, is left alone and the line stays to do.
+    """
+    rows, _ = await _lock(session, household_id, [tx_id])
+    t = rows[0]
+    if t.status != "booked":
+        return False
+    if t.classification is None:
+        t.classification = "transfer"
+        t.category_id = None
+        t.triage_source = "plan"
+        t.rule_id = None
+        t.suggested_rule_id = None
+        t.transfer_peer_id = None
+        t.triaged_at = datetime.now(UTC)
+        _drop_rule_month(t)
+        await session.flush()
+        return True
+    return t.classification == "transfer" and t.transfer_peer_id is None
+
+
 async def transfer_candidates(
     session: AsyncSession, household_id: uuid.UUID, row: TxRow, *, days: int
 ) -> list[TxRow]:

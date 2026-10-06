@@ -1228,6 +1228,40 @@ export interface paths {
     patch: operations["patch_one_off_api_v1_plan__month__one_offs__line_id__patch"];
     trace?: never;
   };
+  "/plan/{month}/transfers/{transfer_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /** Patch Transfer */
+    patch: operations["patch_transfer_api_v1_plan__month__transfers__transfer_id__patch"];
+    trace?: never;
+  };
+  "/plan/{month}/transfers/{transfer_id}/record-balance": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Record Balance */
+    post: operations["record_balance_api_v1_plan__month__transfers__transfer_id__record_balance_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2567,6 +2601,14 @@ export interface components {
       matched: components["schemas"]["MatchedEntryOut"] | null;
       /** Can Record Balance */
       can_record_balance: boolean;
+    };
+    /** TransferStateIn */
+    TransferStateIn: {
+      /**
+       * State
+       * @enum {string}
+       */
+      state: "todo" | "manual" | "skipped";
     };
     /** TriageIn */
     TriageIn: {
@@ -5046,6 +5088,74 @@ export interface operations {
         "application/json": components["schemas"]["OneOffPatch"];
       };
     };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PlanOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  patch_transfer_api_v1_plan__month__transfers__transfer_id__patch: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        month: string;
+        transfer_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["TransferStateIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PlanOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  record_balance_api_v1_plan__month__transfers__transfer_id__record_balance_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        month: string;
+        transfer_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
     responses: {
       /** @description Successful Response */
       200: {

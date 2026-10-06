@@ -255,3 +255,25 @@ async def role_share(db: AsyncSession, account: object, share: str) -> None:
     ).scalar_one()  # type: ignore[attr-defined]
     row.share = Decimal(share)
     await db.flush()
+
+
+async def test_a_destination_at_zero_percent_gets_no_checklist_line(
+    household: Household, db: AsyncSession
+) -> None:
+    joint = await bank_account(household, db, name="Joint")
+    saving = await bank_account(household, db, name="Saving", uid="u2")
+    idle = await bank_account(household, db, name="Idle", uid="u3")
+    await balance(db, joint, "1000")
+    await role(db, household, joint, "everyday")
+    await role(db, household, saving, "savings", share="100")
+    await role(db, household, idle, "savings", share="0")
+    await service.confirm(
+        db, household.id, household.id, OCT, TODAY, acknowledge_open_previous=True
+    )
+    plan = await service.plan_row(db, household.id, OCT)
+    assert plan is not None
+    lines = await service.transfers_of(db, plan.id)
+    assert [t.account_id for t in lines] == [saving.id]
+    lines[0].state = "skipped"
+    await db.flush()
+    assert (await service.get_plan(db, household.id, OCT, TODAY)).status == "done"

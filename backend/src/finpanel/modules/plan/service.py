@@ -17,7 +17,7 @@ from finpanel.modules.banking import transaction_service as tx
 from finpanel.modules.categories import service as categories
 from finpanel.modules.expenses import service as expenses
 from finpanel.modules.expenses.normalise import display_description
-from finpanel.modules.plan import accounts, closing, compute, months
+from finpanel.modules.plan import accounts, closing, compute, matching, months
 from finpanel.modules.plan.compute import ZERO
 from finpanel.modules.plan.context import Ctx
 from finpanel.modules.plan.errors import PreviousMonthOpen, Unprocessable
@@ -309,6 +309,10 @@ async def get_plan(
     closed = await closing.close_row(session, household_id, month)
     if plan is not None and plan.confirmed_at is not None and plan.frozen is not None:
         frozen = FrozenPlan.model_validate(plan.frozen)
+        if closed is None:
+            await matching.match_plan(
+                session, household_id, plan, currency=plan.currency or ctx.currency
+            )
         transfers = await _checklist(session, household_id, plan)
         status = (
             "closed"
@@ -457,7 +461,8 @@ async def confirm(
         b.buffers_total,
     )
     plan.rounding_step, plan.currency = ctx.rounding, ctx.currency
-    for t in live.transfers:
+    kept = [t for t in live.transfers if t.amount != ZERO]  # no line for a 0 share
+    for t in kept:
         session.add(
             PlanTransfer(
                 plan_id=plan.id,
@@ -477,8 +482,9 @@ async def confirm(
         plan.id,
         month=months.text(month),
         available=str(b.available),
-        transfers=len(live.transfers),
+        transfers=len(kept),
     )
+    await matching.match_plan(session, household_id, plan, currency=ctx.currency)
 
 
 async def reopen(
