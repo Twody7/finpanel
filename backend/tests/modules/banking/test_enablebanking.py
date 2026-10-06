@@ -194,6 +194,8 @@ async def test_transactions_are_signed_dated_and_attributed(private_key_pem: str
                         "remittance_information": ["CARD PURCHASE", "SUPERMERCADO"],
                         "creditor": {"name": "Supermercado"},
                         "debtor": {"name": "Ignored for a debit"},
+                        "creditor_account": {"iban": "PT50 0002 0123 1234 5678 9015 4"},
+                        "debtor_account": {"iban": "PT50000000000000000000001"},
                     },
                     {
                         "transaction_amount": {"amount": "500.00", "currency": "EUR"},
@@ -201,6 +203,7 @@ async def test_transactions_are_signed_dated_and_attributed(private_key_pem: str
                         "status": "PDNG",
                         "value_date": "2026-09-03",
                         "debtor": {"name": "Employer"},
+                        "debtor_account": {"iban": "DE89370400440532013000"},
                     },
                 ],
                 "continuation_key": "next-page",
@@ -221,6 +224,9 @@ async def test_transactions_are_signed_dated_and_attributed(private_key_pem: str
     assert incoming.amount == Decimal("500.00") and incoming.booked is False
     assert incoming.counterparty_name == "Employer"
     assert incoming.effective_date == date(2026, 9, 3)
+    # Money out names the creditor's account, money in the debtor's; spaces go.
+    assert out.counterparty_iban == "PT50000201231234567890154"
+    assert incoming.counterparty_iban == "DE89370400440532013000"
 
 
 async def test_missing_optional_fields_become_none_but_a_bad_amount_raises(
@@ -248,6 +254,7 @@ async def test_missing_optional_fields_become_none_but_a_bad_amount_raises(
     ).transactions
     assert tx.counterparty_name is None and tx.remittance_information is None
     assert tx.entry_reference is None and tx.provider_transaction_id is None
+    assert tx.counterparty_iban is None
 
     def broken(request: httpx.Request) -> httpx.Response:
         return httpx.Response(

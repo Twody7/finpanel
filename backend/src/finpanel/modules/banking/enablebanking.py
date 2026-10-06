@@ -343,6 +343,8 @@ class EnableBankingProvider:
         is_credit = str(entry.get("credit_debit_indicator") or "") == "CRDT"
         # Money in names the debtor who sent it; money out names the creditor who got it.
         party = entry.get("debtor") if is_credit else entry.get("creditor")
+        party_account = entry.get("debtor_account") if is_credit else entry.get("creditor_account")
+        iban = _text(party_account.get("iban")) if isinstance(party_account, dict) else None
         return ProviderTransaction(
             # Stored signed, negative for money out, so every later sum is a plain sum.
             amount=abs(amount) if is_credit else -abs(amount),
@@ -358,4 +360,5 @@ class EnableBankingProvider:
             merchant_category_code=_text(entry.get("merchant_category_code")),
             bank_transaction_code=_text(entry.get("bank_transaction_code")),
             raw=entry,
+            counterparty_iban="".join(iban.split()).upper() if iban else None,
         )

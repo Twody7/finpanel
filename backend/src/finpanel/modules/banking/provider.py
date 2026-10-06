@@ -109,6 +109,8 @@ class ProviderTransaction:
     merchant_category_code: str | None
     bank_transaction_code: str | None
     raw: dict[str, Any]
+    # The other side's IBAN when the bank sends one; matched by the monthly plan.
+    counterparty_iban: str | None = None
 
     @property
     def effective_date(self) -> date | None:
