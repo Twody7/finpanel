@@ -2233,6 +2233,8 @@ export interface components {
       transfers: components["schemas"]["TransferOut"][];
       /** Can Reopen */
       can_reopen: boolean;
+      /** Confirmed At */
+      confirmed_at: string | null;
       /** Previous Open */
       previous_open: string | null;
       close: components["schemas"]["CloseOut"];

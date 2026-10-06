@@ -175,6 +175,44 @@ async def test_the_soft_gate_names_last_month_until_acknowledged(
     assert s  # setup used
 
 
+async def test_planning_next_month_never_gates_on_this_one(
+    household: Household, db: AsyncSession
+) -> None:
+    """October can't be closed before 1 November: planning November in October is not held
+    up by it, however much October already holds."""
+    s = await _household_setup(household, db)
+    await add_tx(db, s["joint"], "-12", date(2026, 10, 2), counterparty="CAFE", remittance="C")
+    nov = date(2026, 11, 1)
+    view = await service.get_plan(db, household.id, nov, TODAY)
+    assert view.plannable and view.previous_open is None
+    await service.start_anyway(db, household.id, household.id, nov, TODAY)
+    await service.confirm(  # no gate to acknowledge
+        db, household.id, household.id, nov, TODAY, acknowledge_open_previous=False
+    )
+    assert (await service.get_plan(db, household.id, nov, TODAY)).status == "planned"
+    # This month still names last month until it is closed.
+    assert (await service.get_plan(db, household.id, OCT, TODAY)).previous_open == "2026-09"
+    # Once November has begun, October is last month and open.
+    assert await service.previous_open(db, household.id, nov, date(2026, 11, 1)) == "2026-10"
+
+
+async def test_the_confirmed_plan_says_when_it_was_confirmed(
+    household: Household, db: AsyncSession
+) -> None:
+    await _household_setup(household, db)
+    await service.start_anyway(db, household.id, household.id, OCT, TODAY)
+    assert (await service.get_plan(db, household.id, OCT, TODAY)).confirmed_at is None
+    await service.confirm(
+        db, household.id, household.id, OCT, TODAY, acknowledge_open_previous=True
+    )
+    plan = await service.plan_row(db, household.id, OCT)
+    assert plan is not None and plan.confirmed_at is not None
+    view = await service.get_plan(db, household.id, OCT, TODAY)
+    assert view.confirmed_at == plan.confirmed_at
+    await service.reopen(db, household.id, household.id, OCT, TODAY)
+    assert (await service.get_plan(db, household.id, OCT, TODAY)).confirmed_at is None
+
+
 async def test_confirmed_figures_stay_frozen(household: Household, db: AsyncSession) -> None:
     s = await _household_setup(household, db)
     await service.start_anyway(db, household.id, household.id, OCT, TODAY)
@@ -231,7 +269,10 @@ async def test_plannable_months_cross_the_year(household: Household, db: AsyncSe
     assert not (await service.get_plan(db, household.id, date(2026, 11, 1), eve)).plannable
     # January's "last month" is December of the year before.
     await service.start_anyway(db, household.id, household.id, date(2026, 12, 1), eve)
-    assert await service.previous_open(db, household.id, date(2027, 1, 1)) == "2026-12"
+    new_year = date(2027, 1, 2)
+    assert await service.previous_open(db, household.id, date(2027, 1, 1), new_year) == "2026-12"
+    # On New Year's Eve December hasn't ended, so planning January isn't held up by it.
+    assert await service.previous_open(db, household.id, date(2027, 1, 1), eve.today) is None
 
 
 async def test_an_account_in_another_currency_is_left_out(

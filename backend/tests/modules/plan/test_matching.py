@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, date, datetime
 from decimal import Decimal
 
 import pytest
+from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finpanel.core.errors import Conflict
@@ -272,3 +274,86 @@ async def test_an_entry_ticks_one_plan_only(household: Household, db: AsyncSessi
     )
     await db.flush()
     assert await _match(db, household, nov) == 0
+
+
+async def test_recording_the_balance_adds_what_the_matched_entry_moved(
+    household: Household, db: AsyncSession
+) -> None:
+    s = await _confirmed(household, db)  # Crypto's line is 400, its balance 1000
+    await add_tx(db, s["joint"], "-402", date(2026, 10, 5), counterparty="Crypto X", remittance="R")
+    assert await _match(db, household, s["plan"]) == 1
+    view = await service.get_plan(db, household.id, OCT, TODAY)
+    (line,) = [t for t in view.transfers if t.account_id == s["crypto"].id]  # type: ignore[attr-defined]
+    assert line.can_record_balance and line.matched is not None
+    assert line.matched.amount == D("-402")
+    await matching.record_balance(db, household.id, household.id, OCT, line.id)  # type: ignore[arg-type]
+    rows = {r.account.id: r for r in await banking.list_accounts(db, household.id)}
+    assert rows[s["crypto"].id].balance.amount == D("1402.00")  # type: ignore[attr-defined, union-attr]
+
+
+async def test_older_plans_pick_first_when_their_windows_overlap(
+    household: Household, db: AsyncSession
+) -> None:
+    s = await _confirmed(household, db)
+    nov = MonthlyPlan(
+        household_id=household.id,
+        month=date(2026, 11, 1),
+        confirmed_at=datetime(2026, 10, 3, tzinfo=UTC),
+        frozen={},
+    )
+    db.add(nov)
+    await db.flush()
+    db.add(
+        PlanTransfer(
+            plan_id=nov.id,
+            account_id=s["crypto"].id,  # type: ignore[attr-defined]
+            share=D("40"),
+            amount=D("400"),
+            state="todo",
+            ignored=[],
+        )
+    )
+    await db.flush()
+    entry = await add_tx(
+        db, s["joint"], "-400", date(2026, 10, 20), counterparty="Crypto X", remittance="R"
+    )
+    assert await matching.match_open_plans(db, household.id, date(2026, 10, 21)) == 1
+    await db.refresh(s["crypto_line"])
+    assert s["crypto_line"].transaction_id == entry.id  # type: ignore[attr-defined]
+
+
+async def test_an_archived_destination_takes_no_balance(
+    household: Household, db: AsyncSession
+) -> None:
+    s = await _confirmed(household, db)
+    line = s["crypto_line"]
+    await matching.set_state(db, household.id, household.id, OCT, line.id, "manual")  # type: ignore[attr-defined]
+    await banking.archive_account(db, household.id, s["crypto"].id, household.id)  # type: ignore[attr-defined]
+    view = await service.get_plan(db, household.id, OCT, TODAY)
+    (shown,) = [t for t in view.transfers if t.id == line.id]  # type: ignore[attr-defined]
+    assert not shown.can_record_balance
+    with pytest.raises(Conflict):
+        await matching.record_balance(db, household.id, household.id, OCT, line.id)  # type: ignore[attr-defined]
+
+
+async def test_a_double_submit_records_the_balance_once(app: FastAPI, household: Household) -> None:
+    factory = app.state.session_factory
+    async with factory() as setup:
+        s = await _confirmed(household, setup)
+        line_id = s["crypto_line"].id  # type: ignore[attr-defined]
+        crypto_id = s["crypto"].id  # type: ignore[attr-defined]
+        await matching.set_state(setup, household.id, household.id, OCT, line_id, "manual")
+        await setup.commit()
+    async with factory() as first, factory() as second:
+        await matching.record_balance(first, household.id, household.id, OCT, line_id)
+        late = asyncio.create_task(
+            matching.record_balance(second, household.id, household.id, OCT, line_id)
+        )
+        await asyncio.sleep(0.5)  # the second waits on the first's lock
+        await first.commit()
+        with pytest.raises(Conflict):
+            await late
+        await second.rollback()
+    async with factory() as check:
+        rows = {r.account.id: r for r in await banking.list_accounts(check, household.id)}
+        assert rows[crypto_id].balance.amount == D("1400")  # type: ignore[union-attr]

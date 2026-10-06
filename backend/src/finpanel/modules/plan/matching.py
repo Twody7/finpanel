@@ -167,12 +167,15 @@ async def match_open_plans(session: AsyncSession, household_id: uuid.UUID, today
     )
     plans = (
         await session.execute(
-            select(MonthlyPlan).where(
+            select(MonthlyPlan)
+            .where(
                 MonthlyPlan.household_id == household_id,
                 MonthlyPlan.confirmed_at.is_not(None),
                 MonthlyPlan.month >= months.add(months.of(today), -2),
                 ~closed,
             )
+            # Windows overlap: the older plan gets first pick of an entry both could take.
+            .order_by(MonthlyPlan.month)
         )
     ).scalars()
     return sum([await match_plan(session, household_id, p, currency=currency) for p in plans])
@@ -201,7 +204,16 @@ async def _open_plan(session: AsyncSession, household_id: uuid.UUID, month: date
 
 
 async def _line(session: AsyncSession, plan: MonthlyPlan, transfer_id: uuid.UUID) -> PlanTransfer:
-    line = await session.get(PlanTransfer, transfer_id)
+    """The line, locked until the transaction ends and read fresh: a double submit waits for
+    the first to commit, then sees what it wrote."""
+    line = (
+        await session.execute(
+            select(PlanTransfer)
+            .where(PlanTransfer.id == transfer_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+    ).scalar_one_or_none()
     if line is None or line.plan_id != plan.id:
         raise NotFound("Transfer not found")
     return line
@@ -246,6 +258,8 @@ async def record_balance(
     account = await banking.get_account(session, line.account_id, household_id)
     if account.kind != "manual":
         raise Conflict("A bank account's balance comes from the bank")
+    if account.archived_at is not None:
+        raise Conflict("The account is archived: restore it to update its balance")
     if line.state not in ("matched", "manual"):
         raise Conflict("Tick the transfer first")
     if line.balance_recorded_at is not None:

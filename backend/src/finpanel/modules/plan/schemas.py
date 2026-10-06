@@ -195,7 +195,10 @@ class PlanOut(BaseModel):
     breakdown: BreakdownOut
     transfers: list[TransferOut]
     can_reopen: bool
-    # "YYYY-MM" of the month before when it isn't closed and had anything in it.
+    # When the plan was confirmed; None while it isn't (or after a reopen).
+    confirmed_at: datetime | None
+    # "YYYY-MM" of the month before once it has ended, when it isn't closed and had anything
+    # in it.
     previous_open: str | None
     close: CloseOut
 

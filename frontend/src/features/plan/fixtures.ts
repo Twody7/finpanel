@@ -96,6 +96,7 @@ export function planFixture(overrides: Partial<Plan> = {}): Plan {
       },
     ],
     can_reopen: false,
+    confirmed_at: null,
     previous_open: null,
     close: {
       closable: false,
@@ -126,7 +127,7 @@ export function settingsFixture(
         eligible: true,
         balance: "3000.00",
         role: "everyday",
-        buffer: "100.00",
+        buffer: "100.0000",
         share: null,
         match_text: null,
       },

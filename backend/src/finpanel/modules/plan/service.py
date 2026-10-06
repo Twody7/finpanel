@@ -274,6 +274,7 @@ async def _checklist(
                 matched=_entry(entries.get(t.transaction_id)) if t.transaction_id else None,
                 can_record_balance=(
                     account.kind == "manual"
+                    and account.archived_at is None
                     and t.state in ("matched", "manual")
                     and t.balance_recorded_at is None
                 ),
@@ -290,8 +291,14 @@ def _plannable(month: date, ctx: Ctx) -> bool:
     return month in (now, months.add(now, 1))
 
 
-async def previous_open(session: AsyncSession, household_id: uuid.UUID, month: date) -> str | None:
-    """Last month, when it isn't closed and had anything in it (a plan, or an entry)."""
+async def previous_open(
+    session: AsyncSession, household_id: uuid.UUID, month: date, today: date
+) -> str | None:
+    """Last month, when it has ended, isn't closed and had anything in it (a plan, or an
+    entry). Planning next month during this one never names this one: it can't be closed
+    before the first day of next month."""
+    if today < month:
+        return None
     prev = months.add(month, -1)
     if await closing.close_row(session, household_id, prev) is not None:
         return None
@@ -350,7 +357,8 @@ async def get_plan(
         breakdown=frozen.breakdown,
         transfers=transfers,
         can_reopen=can_reopen,
-        previous_open=await previous_open(session, household_id, month),
+        confirmed_at=plan.confirmed_at if plan is not None else None,
+        previous_open=await previous_open(session, household_id, month, ctx.today),
         close=await closing.close_view(session, household_id, month, closed, open_transfers, ctx),
     )
 
@@ -448,7 +456,7 @@ async def confirm(
     if live.shares_total != HUNDRED:
         raise Conflict("The savings and investing shares must add up to 100%")
     if not acknowledge_open_previous:
-        prev = await previous_open(session, household_id, month)
+        prev = await previous_open(session, household_id, month, ctx.today)
         if prev is not None:
             raise PreviousMonthOpen(f"{prev} isn't closed yet")
     plan = plan or await _ensure_row(session, household_id, month)

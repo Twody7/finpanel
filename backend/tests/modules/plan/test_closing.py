@@ -67,7 +67,7 @@ async def test_a_month_closes_from_the_first_day_of_the_next(
     assert (c.category_id, c.amount) == (food, D("-40"))
     view = await service.get_plan(db, household.id, SEP, OCT_3)
     assert view.status == "closed" and not view.plannable and view.close.changes == []
-    assert await service.previous_open(db, household.id, date(2026, 10, 1)) is None
+    assert await service.previous_open(db, household.id, date(2026, 10, 1), OCT_3.today) is None
     with pytest.raises(Conflict):
         await closing.close_month(db, household.id, household.id, SEP, OCT_3, again=False)
 
