@@ -28,7 +28,9 @@ import { PAGE, PageHeader } from "@/shared/ui/PageHeader";
 import { Skeleton } from "@/shared/ui/Skeleton";
 import { usePlan, type Plan } from "./api";
 import { AvailableCard } from "./AvailableCard";
-import { isConfirmed } from "./planState";
+import { ChecklistCard } from "./ChecklistCard";
+import { CloseCard } from "./CloseCard";
+import { closeFrom, isConfirmed } from "./planState";
 import { SplitCard } from "./SplitCard";
 import { WaitingCard } from "./WaitingCard";
 import type { PlanSearch } from "./search";
@@ -39,20 +41,6 @@ type Shown = {
   label: string;
   sentence: string;
 };
-
-/** The first day of the month after `month`, as "1 November". */
-function closeFrom(month: string, locale: string) {
-  const next = addMonths(month, 1);
-  return new Intl.DateTimeFormat(locale, {
-    day: "numeric",
-    month: "long",
-    timeZone: "UTC",
-  }).format(
-    new Date(
-      Date.UTC(Number(next.slice(0, 4)), Number(next.slice(5, 7)) - 1, 1),
-    ),
-  );
-}
 
 /** The badge and next-step sentence for a month (UX spec §2). */
 function describe(
@@ -174,10 +162,10 @@ function PlanSkeleton() {
 }
 
 /**
- * Cards 1-3 of the plan (UX spec §2 and §11). Waiting and Available sit on the left, Split on
+ * Cards 1-5 of the plan (UX spec §2 and §11). Waiting and Available sit on the left, Split on
  * the right, which stays in view before confirming so Confirm is reachable while bills are
- * edited. DOM order is the phone order. Later tasks mount the checklist under Split and the
- * Close card above this grid on past months.
+ * edited. DOM order is the phone order. The checklist sits under Split, and on past months the
+ * Close card comes first, full width above the grid.
  */
 function PlanCards({
   plan,
@@ -189,24 +177,44 @@ function PlanCards({
   locale: string;
 }) {
   const confirmed = isConfirmed(plan);
+  const past = month < currentMonth();
   const planning =
     plan.plannable && (plan.status === "waiting" || plan.status === "ready");
+  const close = past ? (
+    <CloseCard
+      plan={plan}
+      month={month}
+      locale={locale}
+      confirmed={confirmed}
+    />
+  ) : null;
   // A past month that was never confirmed has no plan to show, only its Close card.
-  if (!confirmed && !planning) return null;
+  if (!confirmed && !planning) return close;
   return (
-    <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-      <div className="flex min-w-0 flex-col gap-6">
-        {planning && plan.status === "waiting" && (
-          <WaitingCard plan={plan} month={month} />
-        )}
-        <AvailableCard plan={plan} month={month} />
+    <>
+      {close}
+      <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+        <div className="flex min-w-0 flex-col gap-6">
+          {planning && plan.status === "waiting" && (
+            <WaitingCard plan={plan} month={month} />
+          )}
+          <AvailableCard plan={plan} month={month} />
+        </div>
+        <div
+          className={`flex min-w-0 flex-col gap-6 ${confirmed ? "" : "xl:sticky xl:top-6"}`}
+        >
+          <SplitCard plan={plan} month={month} locale={locale} />
+          {confirmed && (
+            <ChecklistCard
+              plan={plan}
+              month={month}
+              locale={locale}
+              upcoming={!past}
+            />
+          )}
+        </div>
       </div>
-      <div
-        className={`flex min-w-0 flex-col gap-6 ${confirmed ? "" : "xl:sticky xl:top-6"}`}
-      >
-        <SplitCard plan={plan} month={month} locale={locale} />
-      </div>
-    </div>
+    </>
   );
 }
 

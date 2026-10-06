@@ -66,7 +66,9 @@ test("a closed past month is read-only", async () => {
   );
   renderPlan("/plan?month=2026-08");
   expect((await status()).getByText(/^closed$/i)).toBeInTheDocument();
-  expect(screen.getByText(/closed on 2 oct 2026/i)).toBeInTheDocument();
+  expect(
+    (await status()).getByText(/closed on 2 oct 2026/i),
+  ).toBeInTheDocument();
   expect(
     screen.queryByRole("button", { name: /confirm plan/i }),
   ).not.toBeInTheDocument();

@@ -11,3 +11,4 @@ export function focusHeading(id: string, scroll = false) {
     if (scroll) el.scrollIntoView({ block: "nearest" });
   });
 }
+export const CLOSE_TITLE_ID = "plan-close-title";

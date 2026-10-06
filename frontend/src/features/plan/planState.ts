@@ -1,3 +1,4 @@
+import { addMonths } from "@/features/expenses/month";
 import { toUnits } from "@/shared/decimal";
 import type { Plan } from "./api";
 
@@ -28,3 +29,17 @@ export function trimShare(value: string): string {
 }
 
 export const AMOUNT = /^\d+(\.\d{1,2})?$/;
+
+/** The first day of the month after `month`, as "1 November". */
+export function closeFrom(month: string, locale: string) {
+  const next = addMonths(month, 1);
+  return new Intl.DateTimeFormat(locale, {
+    day: "numeric",
+    month: "long",
+    timeZone: "UTC",
+  }).format(
+    new Date(
+      Date.UTC(Number(next.slice(0, 4)), Number(next.slice(5, 7)) - 1, 1),
+    ),
+  );
+}
