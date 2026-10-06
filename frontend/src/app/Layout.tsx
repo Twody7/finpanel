@@ -10,8 +10,8 @@ import {
 import { useTranslation } from "react-i18next";
 import { Link, useRouterState } from "@tanstack/react-router";
 import {
-  ArrowLeftRight,
   Bell,
+  CalendarCheck,
   Eye,
   EyeOff,
   LayoutDashboard,
@@ -42,7 +42,7 @@ import { useDocumentTitle } from "./useDocumentTitle";
 const ICONS: Record<PageKey, LucideIcon> = {
   home: LayoutDashboard,
   expenses: ReceiptText,
-  transfers: ArrowLeftRight,
+  plan: CalendarCheck,
   investments: TrendingUp,
 };
 

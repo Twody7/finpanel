@@ -3,11 +3,13 @@ import {
   createRoute,
   createRouter,
   Outlet,
+  redirect,
 } from "@tanstack/react-router";
 import { lazy, Suspense, type ComponentType } from "react";
 import { LoginPage } from "@/features/auth/LoginPage";
 import { ComingSoon } from "@/features/placeholder/ComingSoon";
 import { validateExpensesSearch } from "@/features/expenses/search";
+import { validatePlanSearch } from "@/features/plan/search";
 import { Delayed } from "@/shared/ui/Delayed";
 import { Skeleton } from "@/shared/ui/Skeleton";
 import { PAGE } from "@/shared/ui/PageHeader";
@@ -27,6 +29,7 @@ const ExpensesPage = named(
   () => import("@/features/expenses/ExpensesPage"),
   "ExpensesPage",
 );
+const PlanPage = named(() => import("@/features/plan/PlanPage"), "PlanPage");
 const AdminPage = named(
   () => import("@/features/admin/AdminPage"),
   "AdminPage",
@@ -106,7 +109,17 @@ const homeRoute = protectedRoute("/", HomePage);
 const expensesRoute = protectedRoute("/expenses/{-$tab}", ExpensesPage, {
   validateSearch: validateExpensesSearch,
 });
-const transfersRoute = protectedRoute("/transfers", ComingSoon);
+const planRoute = protectedRoute("/plan", PlanPage, {
+  validateSearch: validatePlanSearch,
+});
+// The page was "Transfers" before it became the Monthly plan: keep old bookmarks working.
+const transfersRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/transfers",
+  beforeLoad: () => {
+    throw redirect({ to: "/plan" });
+  },
+});
 const investmentsRoute = protectedRoute("/investments", ComingSoon);
 // The bank sends the browser back here after a connection attempt via a full page load,
 // carrying ?connected= or ?banking_error=. useReturnFromBank reads these once and strips
@@ -128,6 +141,7 @@ export const routeTree = rootRoute.addChildren([
   appRoute.addChildren([
     homeRoute,
     expensesRoute,
+    planRoute,
     transfersRoute,
     investmentsRoute,
     adminRoute,

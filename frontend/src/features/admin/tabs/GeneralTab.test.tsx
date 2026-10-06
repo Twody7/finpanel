@@ -27,7 +27,7 @@ test("toggling a page saves navigation.enabled_pages", async () => {
           label_key: "settings.navigation.pages",
           is_set: false,
           hint: null,
-          value: ["home", "expenses", "transfers", "investments"],
+          value: ["home", "expenses", "plan", "investments"],
         },
       ]),
     ),
@@ -46,7 +46,7 @@ test("toggling a page saves navigation.enabled_pages", async () => {
   );
   await userEvent
     .setup()
-    .click(await screen.findByRole("switch", { name: /transfers/i }));
+    .click(await screen.findByRole("switch", { name: /monthly plan/i }));
   await vi.waitFor(() =>
     expect(saved).toEqual(["home", "expenses", "investments"]),
   );
