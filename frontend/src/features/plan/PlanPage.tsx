@@ -173,8 +173,9 @@ function PlanSkeleton() {
 
 /**
  * The plan's cards (UX feedback spec §5). A full-width card first when there is one (Waiting
- * while waiting, Close on a past month), then one 3:2 row: Available on the left, and on the
- * right Split, or Split above the checklist once confirmed. Cards in the row stretch to the
+ * while waiting, Close or "at closing" on a past month), then one 3:2 row: Available on the
+ * left, and on the right Split, Split above the checklist once confirmed, or only the
+ * Transfers once the month is closed. Cards in the row stretch to the
  * same height; in the right-hand stack the last card takes the slack. DOM order is the phone
  * order.
  */
@@ -189,6 +190,7 @@ function PlanCards({
 }) {
   const confirmed = isConfirmed(plan);
   const past = month < currentMonth();
+  const closed = plan.status === "closed";
   const planning =
     plan.plannable && (plan.status === "waiting" || plan.status === "ready");
   const above = past ? (
@@ -208,25 +210,36 @@ function PlanCards({
       {above}
       <CardRow cols="3:2">
         <AvailableCard plan={plan} month={month} className="h-full" />
-        {/* Always a stack, even with Split alone in it: Confirm and Reopen then keep the
-            same Split card mounted, and with it the focus they move. */}
-        <div className="flex min-w-0 flex-col gap-6">
-          <SplitCard
+        {closed ? (
+          // Split would repeat the transfers with nothing left to do: only their outcome.
+          <ChecklistCard
             plan={plan}
             month={month}
             locale={locale}
-            className={confirmed ? "" : "flex-1"}
+            upcoming={false}
+            className="h-full"
           />
-          {confirmed && (
-            <ChecklistCard
+        ) : (
+          // Always a stack, even with Split alone in it: Confirm and Reopen then keep the
+          // same Split card mounted, and with it the focus they move.
+          <div className="flex min-w-0 flex-col gap-6">
+            <SplitCard
               plan={plan}
               month={month}
               locale={locale}
-              upcoming={!past}
-              className="flex-1"
+              className={confirmed ? "" : "flex-1"}
             />
-          )}
-        </div>
+            {confirmed && (
+              <ChecklistCard
+                plan={plan}
+                month={month}
+                locale={locale}
+                upcoming={!past}
+                className="flex-1"
+              />
+            )}
+          </div>
+        )}
       </CardRow>
     </>
   );

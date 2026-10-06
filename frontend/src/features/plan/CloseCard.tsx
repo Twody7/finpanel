@@ -16,10 +16,14 @@ import { useToast } from "@/shared/ui/Toast";
 import { useCloseMonth, useRecloseMonth, type Plan } from "./api";
 import { CHECKLIST_TITLE_ID, CLOSE_TITLE_ID, focusHeading } from "./ids";
 import { useMoney } from "./money";
+import { WhereItWent } from "./WhereItWent";
 
 const LINK = "font-medium text-primary underline underline-offset-2";
 
-/** Card 5: keep a past month's figures, and update them when they drift (UX spec §7). */
+/**
+ * Card 5: keep a past month's figures, and update them when they drift (UX spec §7). Once
+ * closed it is the "at closing" card: the kept figures and where the money went.
+ */
 export function CloseCard({
   plan,
   month,
@@ -129,11 +133,13 @@ export function CloseCard({
         </ul>
       </Alert>
     );
+    // A closed month opens with how it ended: the kept figures beside where the money went
+    // (feedback spec §1.1).
     return (
       <section
         id="close"
         aria-labelledby={CLOSE_TITLE_ID}
-        className={`${CARD} ${CARD_PADDING} flex flex-col gap-4 [container-type:inline-size]`}
+        className={`${CARD} ${CARD_PADDING} flex flex-col gap-5 [container-type:inline-size]`}
       >
         <SectionHeader
           titleId={CLOSE_TITLE_ID}
@@ -141,12 +147,9 @@ export function CloseCard({
           title={t("plan.close.closedTitle", { month: name })}
           description={t("plan.close.asOf", { date })}
         />
-        <div
-          // Written out whole: Tailwind only generates classes it finds as literal text.
-          className={`grid grid-cols-1 gap-4 ${changed ? "[@container(min-width:56rem)]:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] [@container(min-width:56rem)]:gap-8" : ""}`}
-        >
-          <div className="flex flex-col gap-4">
-            <dl className="grid grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 gap-5 [@container(min-width:56rem)]:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] [@container(min-width:56rem)]:gap-8">
+          <div className="flex min-w-0 flex-col gap-4">
+            <dl className="grid grid-cols-3 gap-4 break-words">
               <Stat
                 label={t("plan.close.spent")}
                 value={c.spent != null && money(c.spent)}
@@ -169,13 +172,16 @@ export function CloseCard({
             <AppLink
               to="/expenses/overview"
               search={{ month }}
-              className={`${LINK} w-fit text-sm`}
+              className="link-action w-fit"
             >
               {t("plan.close.seeInExpenses", { month: name })}
             </AppLink>
           </div>
-          {changed}
+          <div className="min-w-0 border-t border-border pt-5 [@container(min-width:56rem)]:border-l [@container(min-width:56rem)]:border-t-0 [@container(min-width:56rem)]:pl-8 [@container(min-width:56rem)]:pt-0">
+            <WhereItWent plan={plan} month={month} confirmed={confirmed} />
+          </div>
         </div>
+        {changed}
         {error && (
           <Alert tone="danger" role="alert">
             {error}

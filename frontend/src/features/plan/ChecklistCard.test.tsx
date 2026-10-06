@@ -144,7 +144,7 @@ test("the balance offer names what the matched entry moved, not the planned amou
   expect(screen.queryByRole("button", { name: /add €400\.00/i })).toBeNull();
 });
 
-test("a closed month has no actions and no balance offer", async () => {
+test("a closed month lists its transfers read-only, with what wasn't done", async () => {
   server.use(
     http.get("/api/v1/plan/:month", () =>
       HttpResponse.json(
@@ -156,8 +156,15 @@ test("a closed month has no actions and no balance offer", async () => {
     ),
   );
   renderPlan("/plan?month=2026-09");
-  const card = await checklist();
+  const card = await screen.findByRole("region", { name: /^transfers$/i });
   expect(within(card).queryByRole("button")).toBeNull();
+  expect(
+    within(card).getByText("What September’s plan moved."),
+  ).toBeInTheDocument();
+  expect(within(card).getByText("1 of 3 done")).toBeInTheDocument();
+  // A line still to do at closing wasn't done: never "To do" on a closed month.
+  expect(within(card).getAllByText("Not done")).toHaveLength(2);
+  expect(within(card).queryByText("To do")).toBeNull();
 });
 
 test("when every transfer is done the card says so at its foot", async () => {

@@ -138,7 +138,12 @@ function Line({
         {money(x.amount)}
       </span>
       <span className="col-span-2 col-start-2 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 [@container(min-width:40rem)]:col-span-1 [@container(min-width:40rem)]:col-start-auto">
-        <Badge tone={tone}>{t(`plan.checklist.state.${x.state}`)}</Badge>
+        <Badge tone={tone}>
+          {/* Still to do when the month closed: it wasn't done, and won't be. */}
+          {readOnly && x.state === "todo"
+            ? t("plan.checklist.state.notDone")
+            : t(`plan.checklist.state.${x.state}`)}
+        </Badge>
         {x.matched && (
           <span className="flex min-w-0 items-center gap-1 text-xs text-text-muted">
             <span className="truncate" title={x.matched.description}>
@@ -205,7 +210,10 @@ function Line({
   );
 }
 
-/** Card 4: the transfers to make, ticked by hand or matched after a sync (UX spec §6). */
+/**
+ * Card 4: the transfers to make, ticked by hand or matched after a sync (UX spec §6). On a
+ * closed month it is "Transfers", read-only: what the plan moved.
+ */
 export function ChecklistCard({
   plan,
   month,
@@ -238,8 +246,16 @@ export function ChecklistCard({
       <SectionHeader
         titleId={CHECKLIST_TITLE_ID}
         headingTabIndex={-1}
-        title={t("plan.checklist.title")}
-        description={t("plan.checklist.description")}
+        title={t(
+          readOnly ? "plan.checklist.titleClosed" : "plan.checklist.title",
+        )}
+        description={
+          readOnly
+            ? t("plan.checklist.descriptionClosed", {
+                month: monthName(month, locale),
+              })
+            : t("plan.checklist.description")
+        }
         actions={
           <span className="text-sm text-text-muted">
             {t("plan.checklist.progress", {

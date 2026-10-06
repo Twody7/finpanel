@@ -1311,13 +1311,16 @@
     },
     "checklist": {
       "title": "Transfer checklist",
+      "titleClosed": "Transfers",
       "description": "Make these transfers in your bank app. Each line ticks itself when the transfer shows up after a sync.",
+      "descriptionClosed": "What {{month}}’s plan moved.",
       "progress": "{{done}} of {{total}} done",
       "state": {
         "todo": "To do",
         "matched": "Matched",
         "manual": "Done by hand",
-        "skipped": "Skipped"
+        "skipped": "Skipped",
+        "notDone": "Not done"
       },
       "entry": "{{date}} · {{account}} · {{description}}",
       "markDone": "Mark as done",
@@ -1360,6 +1363,20 @@
       "deletedCategory": "A deleted category",
       "update": "Update figures",
       "updated": "{{month}}’s figures updated"
+    },
+    "where": {
+      "title": "Where the money went",
+      "ofIncome": "Of the {{amount}} that came in",
+      "over": "Spending and transfers came to {{amount}} more than the month’s income.",
+      "expenses": "Expenses",
+      "savings": "Savings",
+      "investing": "Investing",
+      "other": "Other transfers",
+      "leftOver": "Left over",
+      "noPlan": "No plan was confirmed for {{month}}, so money moved to savings or investing counts as left over.",
+      "notCounted_one": "{{count}} planned transfer wasn’t done, so it isn’t counted.",
+      "notCounted_other": "{{count}} planned transfers weren’t done, so they aren’t counted.",
+      "empty": "Nothing came in or went out in {{month}}."
     }
   }
 }

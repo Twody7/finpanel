@@ -1,6 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { http, HttpResponse, server } from "@/test/server";
 import { addMonths, currentMonth } from "@/features/expenses/month";
+import type { Plan } from "./api";
 import { planFixture } from "./fixtures";
 import { renderPlan } from "./testing";
 
@@ -264,5 +265,172 @@ test("a planned month says how many incomes are still to arrive", async () => {
     await (
       await status()
     ).findByText("1 of 3 transfers done. 1 income still to arrive."),
+  ).toBeInTheDocument();
+});
+
+const closedMonth = (over: Partial<Plan> = {}, close = {}) =>
+  planFixture({
+    month: "2026-09",
+    plannable: false,
+    status: "closed",
+    ...over,
+    close: {
+      ...planFixture().close,
+      closable: true,
+      closed_at: "2026-10-03T09:00:00Z",
+      spent: "2900.00",
+      income: "4200.00",
+      net: "1300.00",
+      ...close,
+    },
+  });
+
+const [saving, broker, crypto] = planFixture().transfers;
+
+const closedWithPlan = () =>
+  closedMonth({
+    transfers: [
+      {
+        ...saving!,
+        id: "t0",
+        amount: "700.00",
+        state: "matched",
+        matched: {
+          id: "x1",
+          account_name: "Joint",
+          description: "To savings",
+          amount: "-702.00",
+          effective_date: "2026-09-02",
+        },
+      },
+      { ...broker!, id: "t1", amount: "400.00", state: "manual" },
+      { ...crypto!, id: "t2", amount: "200.00", state: "skipped" },
+    ],
+  });
+
+test("a closed month with a plan shows how it ended, the plan as confirmed and its transfers", async () => {
+  server.use(
+    http.get("/api/v1/plan/:month", () => HttpResponse.json(closedWithPlan())),
+  );
+  renderPlan("/plan?month=2026-09");
+  const card = await screen.findByRole("region", {
+    name: /september at closing/i,
+  });
+  for (const label of ["Spent", "Income", "Net"]) {
+    expect(within(card).getByText(label)).toBeInTheDocument();
+  }
+  const legend = within(card).getByRole("list", {
+    name: /where the money went/i,
+  });
+  expect(
+    within(legend)
+      .getAllByRole("listitem")
+      .map((li) => li.textContent),
+  ).toEqual([
+    "Expenses€2,900.0069%",
+    "Savings€702.0017%",
+    "Investing€400.0010%",
+    "Left over€198.005%",
+  ]);
+  expect(
+    within(card).getByText(
+      "1 planned transfer wasn’t done, so it isn’t counted.",
+    ),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByRole("region", { name: /available to split/i }),
+  ).toBeInTheDocument();
+  const transfers = screen.getByRole("region", { name: /^transfers$/i });
+  expect(
+    within(transfers).getByText("What September’s plan moved."),
+  ).toBeInTheDocument();
+  expect(screen.queryByRole("region", { name: /^split$/i })).toBeNull();
+  // Peers in one row: Available | Transfers, each the full height of the row.
+  const available = screen.getByRole("region", { name: /available to split/i });
+  expect(transfers.parentElement).toBe(available.parentElement);
+  expect(transfers).toHaveClass("h-full");
+  expect(available).toHaveClass("h-full");
+});
+
+test("a closed month without a plan shows only how it ended", async () => {
+  server.use(
+    http.get("/api/v1/plan/:month", () => HttpResponse.json(closedMonth())),
+  );
+  renderPlan("/plan?month=2026-09");
+  const card = await screen.findByRole("region", {
+    name: /september at closing/i,
+  });
+  const legend = within(card).getByRole("list", {
+    name: /where the money went/i,
+  });
+  expect(
+    within(legend)
+      .getAllByRole("listitem")
+      .map((li) => li.textContent),
+  ).toEqual(["Expenses€2,900.0069%", "Left over€1,300.0031%"]);
+  expect(
+    within(card).getByText(
+      /no plan was confirmed for september, so money moved/i,
+    ),
+  ).toBeInTheDocument();
+  expect(screen.queryByRole("region", { name: /^transfers$/i })).toBeNull();
+  expect(
+    screen.queryByRole("region", { name: /available to split/i }),
+  ).toBeNull();
+});
+
+test("an overspent closed month says by how much it went over", async () => {
+  server.use(
+    http.get("/api/v1/plan/:month", () =>
+      HttpResponse.json(
+        closedMonth(
+          {},
+          { spent: "4500.00", income: "4200.00", net: "-300.00" },
+        ),
+      ),
+    ),
+  );
+  renderPlan("/plan?month=2026-09");
+  const card = await screen.findByRole("region", {
+    name: /september at closing/i,
+  });
+  expect(
+    within(card).getByText(
+      "Spending and transfers came to €300.00 more than the month’s income.",
+    ),
+  ).toBeInTheDocument();
+  expect(
+    within(
+      within(card).getByRole("list", { name: /where the money went/i }),
+    ).queryByText(/left over/i),
+  ).toBeNull();
+});
+
+test("a past month confirmed but not closed keeps its working layout", async () => {
+  server.use(
+    http.get("/api/v1/plan/:month", () =>
+      HttpResponse.json(
+        planFixture({
+          month: "2026-09",
+          plannable: false,
+          status: "planned",
+          transfers: planFixture().transfers.map((t, i) => ({
+            ...t,
+            id: `t${i}`,
+          })),
+          close: { ...planFixture().close, closable: true, open_transfers: 3 },
+        }),
+      ),
+    ),
+  );
+  renderPlan("/plan?month=2026-09");
+  const close = await screen.findByRole("region", { name: /close september/i });
+  expect(
+    within(close).getByText(/and shows where its money went/i),
+  ).toBeInTheDocument();
+  expect(within(close).queryByText(/where the money went/i)).toBeNull();
+  expect(screen.getByRole("region", { name: /^split$/i })).toBeInTheDocument();
+  expect(
+    screen.getByRole("region", { name: /transfer checklist/i }),
   ).toBeInTheDocument();
 });
