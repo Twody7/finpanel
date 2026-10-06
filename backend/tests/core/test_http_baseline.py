@@ -71,6 +71,21 @@ async def test_429_carries_security_headers_and_request_id(
     assert len(r.headers["x-request-id"]) >= 16
 
 
+async def test_api_rate_limit_setting_reaches_the_catch_all_limiter(
+    monkeypatch: pytest.MonkeyPatch, pg_url: str
+) -> None:
+    monkeypatch.setenv("FINPANEL_RATE_LIMIT_API_PER_MINUTE", "1")
+    reset_settings_cache()
+    application = create_app()
+    async with application.router.lifespan_context(application):
+        transport = httpx.ASGITransport(app=application)
+        async with httpx.AsyncClient(transport=transport, base_url="https://testserver") as c:
+            first = await c.get("/api/v1/health")
+            second = await c.get("/api/v1/health")
+    assert first.status_code != 429
+    assert second.status_code == 429
+
+
 async def test_500_carries_security_headers_and_hides_detail(
     app: FastAPI, client: httpx.AsyncClient
 ) -> None:

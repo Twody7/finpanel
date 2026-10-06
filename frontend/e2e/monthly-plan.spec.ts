@@ -86,7 +86,9 @@ test("Admin > Monthly plan: roles, buffer, share and rounding", async ({
   await saveRow(page, SAVINGS);
 
   const rounded = page.waitForResponse(
-    (r) => r.request().method() === "PUT" || r.request().method() === "PATCH",
+    (r) =>
+      ["PUT", "PATCH"].includes(r.request().method()) &&
+      /\/api\/v1\/settings\//.test(r.url()),
   );
   await page.getByLabel(/^rounding$/i).selectOption({ label: "€10" });
   expect((await rounded).ok()).toBe(true);
@@ -126,8 +128,11 @@ test("the plan is ready, confirms, and the checklist closes the loop", async ({
   // A fresh instance has no earlier month open, so the soft gate shouldn't show; if it does,
   // plan anyway rather than fail on an unrelated prompt.
   const gate = page.getByRole("button", { name: /^plan anyway$/i });
-  if (await gate.isVisible({ timeout: 1500 }).catch(() => false)) {
+  try {
+    await gate.waitFor({ state: "visible", timeout: 1500 });
     await gate.click();
+  } catch {
+    // No gate: the plan was confirmed straight away.
   }
   await expect(
     page.getByRole("status", { name: /plan status/i }),
