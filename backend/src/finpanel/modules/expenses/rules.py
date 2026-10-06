@@ -137,6 +137,27 @@ async def load_specs(session: AsyncSession, household_id: uuid.UUID) -> list[Rul
     ]
 
 
+async def recurring_rules(
+    session: AsyncSession, household_id: uuid.UUID
+) -> list[tuple[uuid.UUID, str, uuid.UUID]]:
+    """What a month expects: enabled recurring rules sorting into one live category.
+
+    A shortlist decides nothing, and a transfer or exclude rule moves no income or spending.
+    """
+    rs = [
+        r
+        for r in await _rules(session, household_id)
+        if r.enabled and r.is_recurring and r.action == "categorise"
+    ]
+    opts = await _options(session, [r.id for r in rs])
+    archived = await _archived_ids(session)
+    return [
+        (r.id, r.pattern, opts[r.id][0])
+        for r in rs
+        if len(opts[r.id]) == 1 and opts[r.id][0] not in archived
+    ]
+
+
 def _desired(row: tx.TxRow, specs: Sequence[RuleSpec]) -> tx.RuleState:
     win = best_match(match_text(row.counterparty_name, row.remittance_information), specs)
     if win is None:

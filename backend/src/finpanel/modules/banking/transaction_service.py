@@ -50,6 +50,10 @@ REPORTING_MONTH: ColumnElement[date] = func.coalesce(
     T.counts_in_month,
     cast(func.date_trunc(literal_column("'month'"), cast(T.effective_date, DateTime)), Date),
 )
+# The month an entry was booked in (its effective date's month), whatever it counts in.
+BOOKED_MONTH: ColumnElement[date] = cast(
+    func.date_trunc(literal_column("'month'"), cast(T.effective_date, DateTime)), Date
+)
 
 
 @dataclass(frozen=True)
@@ -944,3 +948,40 @@ async def rule_usage(
         .group_by(T.rule_id)
     )
     return {rid: (int(n), last) for rid, n, last in (await session.execute(stmt)).all() if rid}
+
+
+async def rule_month_totals(
+    session: AsyncSession,
+    household_id: uuid.UUID,
+    rule_ids: Sequence[uuid.UUID],
+    date_from: date,
+    date_to: date,
+    currency: str,
+    *,
+    by: Literal["reporting", "booked"],
+) -> dict[tuple[uuid.UUID, date], Decimal]:
+    """Signed sums of the booked entries each rule sorted, per month (first days, inclusive).
+
+    `reporting` groups by the month an entry counts in, `booked` by the month it was booked.
+    """
+    if not rule_ids:
+        return {}
+    expr = REPORTING_MONTH if by == "reporting" else BOOKED_MONTH
+    month = expr.label("month")
+    stmt = (
+        select(T.rule_id, month, func.sum(T.amount))
+        .where(
+            T.household_id == household_id,
+            T.status == "booked",
+            T.rule_id.in_(list(rule_ids)),
+            T.currency == currency,
+            expr >= date_from,
+            expr <= date_to,
+        )
+        .group_by(T.rule_id, month)
+    )
+    return {
+        (rid, m): Decimal(total)
+        for rid, m, total in (await session.execute(stmt)).all()
+        if rid is not None
+    }
