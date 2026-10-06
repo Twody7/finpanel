@@ -114,6 +114,17 @@ def _amount(node: Any) -> tuple[Decimal, str]:
     return value, str(node.get("currency") or "")
 
 
+def _iban(value: str | None) -> str | None:
+    """The IBAN without spaces, upper case; None for anything that can't be one (it is
+    stored in a 34-character column and matched on as a whole)."""
+    if not value:
+        return None
+    squeezed = "".join(value.split()).upper()
+    if len(squeezed) > 34 or not (squeezed.isascii() and squeezed.isalnum()):
+        return None
+    return squeezed
+
+
 def _remittance(node: Any) -> str | None:
     if isinstance(node, list):
         return "\n".join(str(part) for part in node if part) or None
@@ -360,5 +371,5 @@ class EnableBankingProvider:
             merchant_category_code=_text(entry.get("merchant_category_code")),
             bank_transaction_code=_text(entry.get("bank_transaction_code")),
             raw=entry,
-            counterparty_iban="".join(iban.split()).upper() if iban else None,
+            counterparty_iban=_iban(iban),
         )

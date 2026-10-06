@@ -229,6 +229,37 @@ async def test_transactions_are_signed_dated_and_attributed(private_key_pem: str
     assert incoming.counterparty_iban == "DE89370400440532013000"
 
 
+async def test_a_counterparty_iban_that_cannot_be_one_is_dropped(private_key_pem: str) -> None:
+    def entry(iban: str) -> dict[str, object]:
+        return {
+            "transaction_amount": {"amount": "1.00", "currency": "EUR"},
+            "credit_debit_indicator": "DBIT",
+            "status": "BOOK",
+            "booking_date": "2026-09-01",
+            "creditor_account": {"iban": iban},
+        }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "transactions": [
+                    entry("PT50-0002-0123"),  # not alphanumeric
+                    entry("PT50 " + "1" * 31),  # 35 characters once squeezed
+                    entry("pt50 0002 0123 1234 5678 9015 4"),
+                ]
+            },
+        )
+
+    dashed, too_long, ok = (
+        await _provider(private_key_pem, handler).fetch_transactions(
+            "uid-1", date(2026, 8, 1), date(2026, 9, 14), None
+        )
+    ).transactions
+    assert dashed.counterparty_iban is None and too_long.counterparty_iban is None
+    assert ok.counterparty_iban == "PT50000201231234567890154"
+
+
 async def test_missing_optional_fields_become_none_but_a_bad_amount_raises(
     private_key_pem: str,
 ) -> None:
