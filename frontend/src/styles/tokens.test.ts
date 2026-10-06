@@ -41,3 +41,14 @@ test("no component hard-codes a hex colour", () => {
   );
   expect(hits).toEqual([]);
 });
+
+test("no component builds a variant class by interpolation", () => {
+  // Tailwind finds classes by scanning source text, so `${WIDE}:grid-cols-2` is never
+  // generated and the variant silently does nothing. Write each class out in full.
+  const hits = components.flatMap(({ file, text }) =>
+    [...text.matchAll(/\$\{[\w.]+\}:(?:\[|!?-?[a-z]+-)/g)].map(
+      (m) => `${file}: ${m[0]}`,
+    ),
+  );
+  expect(hits).toEqual([]);
+});

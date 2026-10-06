@@ -48,6 +48,7 @@ test("the sections are links in a named nav, not a tab strip", async () => {
   expect(links.map((l) => l.textContent)).toEqual([
     "General",
     "Accounts",
+    "Monthly plan",
     "Categories",
     "Security",
     "Integrations",
@@ -145,4 +146,17 @@ test("focus is left alone on first render", async () => {
   showAt("/admin/jobs");
   await screen.findByRole("heading", { name: /scheduled jobs/i });
   expect(screen.getByRole("region", { name: "Jobs" })).not.toHaveFocus();
+});
+
+test("Monthly plan is a section of its own at /admin/plan", async () => {
+  showAt("/admin/plan");
+  const nav = await screen.findByRole("navigation", {
+    name: /admin sections/i,
+  });
+  const link = within(nav).getByRole("link", { name: "Monthly plan" });
+  expect(link).toHaveAttribute("aria-current", "page");
+  expect(link).toHaveAttribute("href", "/admin/plan");
+  expect(
+    await screen.findByRole("group", { name: /broker/i }),
+  ).toBeInTheDocument();
 });

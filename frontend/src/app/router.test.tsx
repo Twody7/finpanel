@@ -25,7 +25,7 @@ test("the shell is mounted once: moving between pages keeps the same sidebar", a
   );
   const router = createRouter({
     routeTree,
-    history: createMemoryHistory({ initialEntries: ["/transfers"] }),
+    history: createMemoryHistory({ initialEntries: ["/plan"] }),
   });
   render(
     <TestProviders>
@@ -42,4 +42,33 @@ test("the shell is mounted once: moving between pages keeps the same sidebar", a
   // Each page used to render its own shell, so navigating rebuilt the sidebar (collapsed,
   // under a pointer still hovering it). The same element proves it survived.
   expect(screen.getByRole("navigation", { name: /main/i })).toBe(nav);
+});
+
+test("the old /transfers address lands on the Monthly plan", async () => {
+  server.use(
+    http.get("/api/v1/auth/session", () =>
+      HttpResponse.json({
+        user: {
+          id: "1",
+          username: "dave",
+          totp_enabled: false,
+          setup_completed: true,
+        },
+        csrf_token: "t",
+      }),
+    ),
+  );
+  const router = createRouter({
+    routeTree,
+    history: createMemoryHistory({ initialEntries: ["/transfers"] }),
+  });
+  render(
+    <TestProviders>
+      <RouterProvider router={router} />
+    </TestProviders>,
+  );
+  expect(
+    await screen.findByRole("heading", { name: /monthly plan/i, level: 1 }),
+  ).toBeInTheDocument();
+  expect(router.state.location.pathname).toBe("/plan");
 });

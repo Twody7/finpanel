@@ -411,6 +411,7 @@ def _new_row(
         transaction_date=tx.transaction_date,
         effective_date=effective,
         counterparty_name=tx.counterparty_name,
+        counterparty_iban=tx.counterparty_iban,
         remittance_information=tx.remittance_information,
         merchant_category_code=tx.merchant_category_code,
         bank_transaction_code=tx.bank_transaction_code,
@@ -446,6 +447,7 @@ def _refresh_row(
     row.transaction_date = tx.transaction_date
     row.effective_date = effective
     row.counterparty_name = tx.counterparty_name
+    row.counterparty_iban = tx.counterparty_iban
     row.remittance_information = tx.remittance_information
     row.merchant_category_code = tx.merchant_category_code
     row.bank_transaction_code = tx.bank_transaction_code

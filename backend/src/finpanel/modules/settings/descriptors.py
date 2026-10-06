@@ -5,7 +5,7 @@ from typing import Any
 from finpanel.core.registry import SettingDescriptor, SettingsRegistry
 from finpanel.modules.settings.keypair import validate_private_key_pem
 
-PAGES = ["home", "expenses", "transfers", "investments"]
+PAGES = ["home", "expenses", "plan", "investments"]
 
 
 def _range(lo: int, hi: int):  # type: ignore[no-untyped-def]

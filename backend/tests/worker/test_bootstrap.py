@@ -147,6 +147,6 @@ def test_the_worker_entrypoint_registers_the_expenses_sync_hooks() -> None:
         [sys.executable, "-c", code], capture_output=True, text=True, check=True, cwd=BACKEND_DIR
     )
     hooks, floors = result.stdout.strip().splitlines()
-    assert hooks == "expenses.transfers,expenses.rules"
+    assert hooks == "expenses.transfers,expenses.rules,plan.checklist"
     # Without the floor the worker would fetch months whose totals were imported.
     assert floors == "expenses.imports"

@@ -50,6 +50,10 @@ REPORTING_MONTH: ColumnElement[date] = func.coalesce(
     T.counts_in_month,
     cast(func.date_trunc(literal_column("'month'"), cast(T.effective_date, DateTime)), Date),
 )
+# The month an entry was booked in (its effective date's month), whatever it counts in.
+BOOKED_MONTH: ColumnElement[date] = cast(
+    func.date_trunc(literal_column("'month'"), cast(T.effective_date, DateTime)), Date
+)
 
 
 @dataclass(frozen=True)
@@ -94,6 +98,7 @@ class TxRow:
     transfer_peer_id: uuid.UUID | None
     counts_in_month: date | None
     counts_in_source: str | None
+    counterparty_iban: str | None = None
 
     @property
     def reporting_month(self) -> date:
@@ -134,6 +139,7 @@ def _row(t: BankTransaction, account_name: str) -> TxRow:
         transfer_peer_id=t.transfer_peer_id,
         counts_in_month=t.counts_in_month,
         counts_in_source=t.counts_in_source,
+        counterparty_iban=t.counterparty_iban,
     )
 
 
@@ -312,6 +318,56 @@ async def rule_candidates(
     return await _rows(session, *conds)
 
 
+async def outgoing_rows(
+    session: AsyncSession,
+    household_id: uuid.UUID,
+    account_ids: Sequence[uuid.UUID],
+    date_from: date,
+    date_to: date,
+    currency: str,
+) -> list[TxRow]:
+    """Booked money out of some accounts between two dates (inclusive)."""
+    if not account_ids:
+        return []
+    return await _rows(
+        session,
+        T.household_id == household_id,
+        T.status == "booked",
+        T.amount < 0,
+        T.currency == currency,
+        T.account_id.in_(list(account_ids)),
+        T.effective_date >= date_from,
+        T.effective_date <= date_to,
+    )
+
+
+async def mark_plan_transfer(
+    session: AsyncSession, household_id: uuid.UUID, tx_id: uuid.UUID
+) -> bool:
+    """A plan line matched this entry: sort it as a transfer unless someone sorted it first.
+
+    True when the entry is now (or already was) a transfer with no peer, which is what a
+    line to an account tracked by hand may take. Re-checked under the lock: a categorised
+    or excluded entry, or one paired since, is left alone and the line stays to do.
+    """
+    rows, _ = await _lock(session, household_id, [tx_id])
+    t = rows[0]
+    if t.status != "booked":
+        return False
+    if t.classification is None:
+        t.classification = "transfer"
+        t.category_id = None
+        t.triage_source = "plan"
+        t.rule_id = None
+        t.suggested_rule_id = None
+        t.transfer_peer_id = None
+        t.triaged_at = datetime.now(UTC)
+        _drop_rule_month(t)
+        await session.flush()
+        return True
+    return t.classification == "transfer" and t.transfer_peer_id is None
+
+
 async def transfer_candidates(
     session: AsyncSession, household_id: uuid.UUID, row: TxRow, *, days: int
 ) -> list[TxRow]:
@@ -339,7 +395,7 @@ async def transfer_candidates(
 
 
 Classification = Literal["categorised", "transfer", "excluded"]
-Source = Literal["manual", "rule", "transfer_match"]
+Source = Literal["manual", "rule", "transfer_match", "plan"]
 
 
 class PendingTransaction(Conflict):
@@ -942,3 +998,40 @@ async def rule_usage(
         .group_by(T.rule_id)
     )
     return {rid: (int(n), last) for rid, n, last in (await session.execute(stmt)).all() if rid}
+
+
+async def rule_month_totals(
+    session: AsyncSession,
+    household_id: uuid.UUID,
+    rule_ids: Sequence[uuid.UUID],
+    date_from: date,
+    date_to: date,
+    currency: str,
+    *,
+    by: Literal["reporting", "booked"],
+) -> dict[tuple[uuid.UUID, date], Decimal]:
+    """Signed sums of the booked entries each rule sorted, per month (first days, inclusive).
+
+    `reporting` groups by the month an entry counts in, `booked` by the month it was booked.
+    """
+    if not rule_ids:
+        return {}
+    expr = REPORTING_MONTH if by == "reporting" else BOOKED_MONTH
+    month = expr.label("month")
+    stmt = (
+        select(T.rule_id, month, func.sum(T.amount))
+        .where(
+            T.household_id == household_id,
+            T.status == "booked",
+            T.rule_id.in_(list(rule_ids)),
+            T.currency == currency,
+            expr >= date_from,
+            expr <= date_to,
+        )
+        .group_by(T.rule_id, month)
+    )
+    return {
+        (rid, m): Decimal(total)
+        for rid, m, total in (await session.execute(stmt)).all()
+        if rid is not None
+    }

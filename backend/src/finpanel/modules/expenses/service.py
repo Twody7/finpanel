@@ -5,7 +5,9 @@ from __future__ import annotations
 import base64
 import binascii
 import uuid
+from dataclasses import dataclass
 from datetime import date
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Literal, cast
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -36,6 +38,7 @@ from finpanel.modules.expenses.schemas import (
     TriageOut,
     TriageSnapshot,
 )
+from finpanel.modules.household import service as household_service
 
 Direction = Literal["older", "newer"]
 
@@ -303,3 +306,82 @@ async def set_month(
         },
     )
     return TriageOut(previous=[_snapshot(snap)], rule=None, applied=0)
+
+
+ESTIMATE_MONTHS = 6
+LOOKBACK_MONTHS = 24
+_ZERO = Decimal("0")
+_CENT = Decimal("0.01")
+
+
+@dataclass(frozen=True)
+class Expectation:
+    """A recurring rule's part in one month: an income to wait for, or a bill to expect."""
+
+    rule_id: uuid.UUID
+    label: str
+    kind: Literal["income", "bill"]
+    category_id: uuid.UUID
+    # Positive: the average of the rule's last six months with entries before this one, by
+    # the month they count in; 0 with no history.
+    estimate: Decimal
+    months: int
+    # Positive. An income: what counts in this month so far. A bill: what was booked in it,
+    # whatever month it counts in (the money has left). None while nothing has.
+    settled: Decimal | None
+
+
+def _add_months(d: date, n: int) -> date:
+    index = d.year * 12 + d.month - 1 + n
+    return date(index // 12, index % 12 + 1, 1)
+
+
+def _magnitude(signed: Decimal, sign: Decimal) -> Decimal:
+    return max(_ZERO, (sign * signed).quantize(_CENT, rounding=ROUND_HALF_UP))
+
+
+async def recurring_expectations(
+    session: AsyncSession, household_id: uuid.UUID, month: date
+) -> list[Expectation]:
+    """The incomes and bills `month` (a first day) can expect, from the recurring rules."""
+    found = await rules.recurring_rules(session, household_id)
+    if not found:
+        return []
+    currency = (await household_service.require_household(session)).base_currency
+    kinds = {c.id: c.kind for c in await categories.list_categories(session, include_archived=True)}
+    ids = [rid for rid, _, _ in found]
+    history = await tx.rule_month_totals(
+        session,
+        household_id,
+        ids,
+        _add_months(month, -LOOKBACK_MONTHS),
+        _add_months(month, -1),
+        currency,
+        by="reporting",
+    )
+    counted = await tx.rule_month_totals(
+        session, household_id, ids, month, month, currency, by="reporting"
+    )
+    booked = await tx.rule_month_totals(
+        session, household_id, ids, month, month, currency, by="booked"
+    )
+    newest_first = sorted(history.items(), key=lambda kv: kv[0][1], reverse=True)
+    out: list[Expectation] = []
+    for rid, pattern, category_id in found:
+        income = kinds.get(category_id) == "income"
+        sign = Decimal(1) if income else Decimal(-1)
+        recent = [v for (r, _), v in newest_first if r == rid][:ESTIMATE_MONTHS]
+        average = sum(recent, _ZERO) / len(recent) if recent else _ZERO
+        now = (counted if income else booked).get((rid, month))
+        out.append(
+            Expectation(
+                rule_id=rid,
+                label=pattern,
+                kind="income" if income else "bill",
+                category_id=category_id,
+                estimate=_magnitude(average, sign),
+                months=len(recent),
+                settled=_magnitude(now, sign) if now is not None else None,
+            )
+        )
+    return sorted(out, key=lambda e: (e.kind != "income", e.label))

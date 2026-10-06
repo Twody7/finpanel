@@ -148,7 +148,8 @@ class BankTransaction(UUIDPrimaryKeyMixin, TimestampMixin, Base):
             name="bank_transaction_classification_ck",
         ),
         CheckConstraint(
-            "triage_source IS NULL OR triage_source IN ('manual', 'rule', 'transfer_match')",
+            "triage_source IS NULL OR "
+            "triage_source IN ('manual', 'rule', 'transfer_match', 'plan')",
             name="bank_transaction_triage_source_ck",
         ),
         # coalesce, because `NULL = 'categorised'` is NULL and a NULL check passes.
@@ -195,6 +196,9 @@ class BankTransaction(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     # this is the only date that can safely be sorted, filtered and deduplicated on.
     effective_date: Mapped[date] = mapped_column(Date, nullable=False)
     counterparty_name: Mapped[str | None] = mapped_column(Text)
+    # The other side's IBAN, when the bank sends one (money in: the debtor's, money out: the
+    # creditor's). The monthly plan matches transfers to accounts tracked by hand on it.
+    counterparty_iban: Mapped[str | None] = mapped_column(String(34))
     remittance_information: Mapped[str | None] = mapped_column(Text)
     merchant_category_code: Mapped[str | None] = mapped_column(String(10))
     bank_transaction_code: Mapped[str | None] = mapped_column(String(40))

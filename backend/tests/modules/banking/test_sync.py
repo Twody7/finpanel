@@ -641,3 +641,26 @@ async def test_a_pending_entry_older_than_the_overlap_is_still_swept_once_it_boo
     assert result.removed == 1
     rows = (await db.execute(select(BankTransaction))).scalars().all()
     assert [(r.status, r.amount) for r in rows] == [("booked", Decimal("-180.0000"))]
+
+
+async def test_sync_stores_and_refreshes_the_counterparty_iban(
+    household: Household, db: AsyncSession
+) -> None:
+    account = await _bank_account(household, db)
+    provider = FakeBankProvider()
+    provider.pages = [
+        ProviderTransactionPage(
+            (make_transaction("-20.00", entry_reference="i1", counterparty_iban="PT500001"),),
+            None,
+        )
+    ]
+    await sync.sync_account(db, provider, account, now=NOW)
+    provider.pages = [
+        ProviderTransactionPage(
+            (make_transaction("-20.00", entry_reference="i1", counterparty_iban="PT500002"),),
+            None,
+        )
+    ]
+    await sync.sync_account(db, provider, account, now=NOW.replace(hour=12))
+    row = (await db.execute(select(BankTransaction))).scalar_one()
+    assert row.counterparty_iban == "PT500002"

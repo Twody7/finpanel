@@ -98,6 +98,10 @@ export function setByWords(row: Txn, t: TFunction): SetBy | null {
       cell: auto,
     };
   }
+  if (row.triage_source === "plan") {
+    const words = t("expenses.outcome.matchedByPlan");
+    return { description: words, tooltip: words, cell: words };
+  }
   if (row.triage_source !== "rule") return null;
   // An undone snapshot can bring a rule back without its pattern until the next fetch.
   const pattern = row.rule?.pattern;

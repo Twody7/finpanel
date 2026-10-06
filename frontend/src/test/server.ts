@@ -7,6 +7,11 @@ import {
   summary,
   year,
 } from "@/features/expenses/fixtures";
+import {
+  currentFixture,
+  planFixture,
+  settingsFixture,
+} from "@/features/plan/fixtures";
 
 export const problem = (status: number, type: string, detail = "") =>
   HttpResponse.json(
@@ -95,6 +100,15 @@ export const handlers = [
   http.get("/api/v1/rules", () => HttpResponse.json([])),
   http.get("/api/v1/categories", () => HttpResponse.json(CATEGORIES)),
   http.get("/api/v1/banking/connections", () => HttpResponse.json([])),
+  // Monthly plan defaults, so Home and Admin never hit an unhandled request. `current` and
+  // `settings` come before `:month`, which would otherwise swallow them.
+  http.get("/api/v1/plan/current", () =>
+    HttpResponse.json(currentFixture({ configured: false, status: "ready" })),
+  ),
+  http.get("/api/v1/plan/settings", () => HttpResponse.json(settingsFixture())),
+  http.get("/api/v1/plan/:month", ({ params }) =>
+    HttpResponse.json(planFixture({ month: String(params.month) })),
+  ),
 ];
 export const server = setupServer(...handlers);
 export { http, HttpResponse };

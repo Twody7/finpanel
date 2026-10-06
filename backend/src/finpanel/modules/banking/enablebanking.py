@@ -114,6 +114,17 @@ def _amount(node: Any) -> tuple[Decimal, str]:
     return value, str(node.get("currency") or "")
 
 
+def _iban(value: str | None) -> str | None:
+    """The IBAN without spaces, upper case; None for anything that can't be one (it is
+    stored in a 34-character column and matched on as a whole)."""
+    if not value:
+        return None
+    squeezed = "".join(value.split()).upper()
+    if len(squeezed) > 34 or not (squeezed.isascii() and squeezed.isalnum()):
+        return None
+    return squeezed
+
+
 def _remittance(node: Any) -> str | None:
     if isinstance(node, list):
         return "\n".join(str(part) for part in node if part) or None
@@ -343,6 +354,8 @@ class EnableBankingProvider:
         is_credit = str(entry.get("credit_debit_indicator") or "") == "CRDT"
         # Money in names the debtor who sent it; money out names the creditor who got it.
         party = entry.get("debtor") if is_credit else entry.get("creditor")
+        party_account = entry.get("debtor_account") if is_credit else entry.get("creditor_account")
+        iban = _text(party_account.get("iban")) if isinstance(party_account, dict) else None
         return ProviderTransaction(
             # Stored signed, negative for money out, so every later sum is a plain sum.
             amount=abs(amount) if is_credit else -abs(amount),
@@ -358,4 +371,5 @@ class EnableBankingProvider:
             merchant_category_code=_text(entry.get("merchant_category_code")),
             bank_transaction_code=_text(entry.get("bank_transaction_code")),
             raw=entry,
+            counterparty_iban=_iban(iban),
         )

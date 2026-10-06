@@ -50,6 +50,7 @@ def make_transaction(
     provider_transaction_id: str | None = None,
     counterparty_name: str | None = "Supermercado",
     remittance_information: str | None = "CARD PURCHASE",
+    counterparty_iban: str | None = None,
 ) -> ProviderTransaction:
     return ProviderTransaction(
         amount=Decimal(amount),
@@ -65,6 +66,7 @@ def make_transaction(
         merchant_category_code=None,
         bank_transaction_code=None,
         raw={"stub": True},
+        counterparty_iban=counterparty_iban,
     )
 
 

@@ -29,6 +29,7 @@ from finpanel.modules.banking import jobs as banking_jobs
 from finpanel.modules.banking.descriptors import register_probes as register_banking_probes
 from finpanel.modules.banking.service import CALLBACK_RATE_PER_MINUTE
 from finpanel.modules.expenses import descriptors as expenses_descriptors
+from finpanel.modules.plan import descriptors as plan_descriptors
 from finpanel.modules.settings.descriptors import register_all
 from finpanel.modules.settings.service import DataKeyProvider
 from finpanel.worker import maintenance
@@ -50,6 +51,7 @@ register_banking_probes(settings_registry)
 maintenance.register()
 banking_jobs.register()
 expenses_descriptors.register()
+plan_descriptors.register()
 
 
 @asynccontextmanager
@@ -128,7 +130,11 @@ def create_app() -> FastAPI:
                 lambda r: client_ip(r) or "unknown",
                 RateLimiter(CALLBACK_RATE_PER_MINUTE),
             ),
-            (lambda r: r.url.path.startswith("/api/v1/"), by_client_ip, RateLimiter(300)),
+            (
+                lambda r: r.url.path.startswith("/api/v1/"),
+                by_client_ip,
+                RateLimiter(settings.rate_limit_api_per_minute),
+            ),
         ],
     )
     app.add_middleware(RequestIdMiddleware)
@@ -173,6 +179,7 @@ def _include_module_routers(api: APIRouter) -> None:
     from finpanel.modules.expenses.rules_router import router as rules_router
     from finpanel.modules.household.router import router as household_router
     from finpanel.modules.jobs.router import router as jobs_router
+    from finpanel.modules.plan.router import router as plan_router
     from finpanel.modules.settings.router import router as settings_router
 
     api.include_router(auth_router)
@@ -186,3 +193,4 @@ def _include_module_routers(api: APIRouter) -> None:
     api.include_router(transactions_router)
     api.include_router(rules_router)
     api.include_router(expenses_router)
+    api.include_router(plan_router)

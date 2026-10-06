@@ -5,7 +5,7 @@
   "nav": {
     "home": "Dashboard",
     "expenses": "Expenses",
-    "transfers": "Transfers",
+    "plan": "Monthly plan",
     "investments": "Investments",
     "admin": "Admin",
     "logout": "Log out",
@@ -123,6 +123,16 @@
       "previous": "Previous year",
       "next": "Next year",
       "empty": "Nothing categorised as spending in {{year}}."
+    },
+    "plan": {
+      "label": "{{month}} plan",
+      "waiting": "Waiting for income · estimated",
+      "ready": "Ready to split",
+      "short": "Nothing to split — short by <amount>{{amount}}</amount>",
+      "progress": "{{done}} of {{total}}",
+      "transfersDone": "transfers done",
+      "allDone": "All transfers done",
+      "previousOpen": "{{month}} not closed"
     }
   },
   "setup": {
@@ -560,7 +570,8 @@
       "integrations": "Integrations",
       "categories": "Categories",
       "jobs": "Jobs",
-      "audit": "Audit"
+      "audit": "Audit",
+      "plan": "Monthly plan"
     },
     "general": {
       "household": "Household",
@@ -576,6 +587,69 @@
       "label": "Admin sections",
       "household": "Household",
       "system": "System"
+    },
+    "plan": {
+      "accounts": {
+        "title": "Accounts and roles",
+        "description": "Choose what each account does in the monthly plan. Only {{currency}} accounts can take part for now.",
+        "kind": {
+          "bank": "Bank",
+          "manual": "Tracked by hand"
+        },
+        "role": "Role",
+        "roles": {
+          "none": "Not in the routine",
+          "everyday": "Everyday",
+          "savings": "Savings",
+          "investing": "Investing"
+        },
+        "roleHint": {
+          "none": "Left out of the plan.",
+          "everyday": "Its balance counts toward what’s available, and it pays the bills.",
+          "savings": "Receives a share of what’s available.",
+          "investing": "Receives a share of what’s available."
+        },
+        "buffer": "Buffer",
+        "bufferHint": "Always left in this account, never split.",
+        "share": "Share",
+        "matchText": "Transfers to it look like",
+        "matchHint": "Text from the payee, the reference or the IBAN of the outgoing entry. Lets the checklist tick this line itself.",
+        "otherCurrency": "In {{currency}}: only {{base}} accounts can take part until currency conversion arrives.",
+        "amountInvalid": "Enter an amount like 100 or 100.50.",
+        "shareInvalid": "Enter a share from 0 to 100.",
+        "empty": "No accounts yet.",
+        "goToAccounts": "Go to Accounts"
+      },
+      "shares": {
+        "title": "Shares",
+        "description": "How what’s available is split between savings and investing accounts.",
+        "ok": "Shares add up to 100%.",
+        "under": "Shares must add up to 100%: {{left}}% isn’t given to any account yet.",
+        "over": "Shares must add up to 100%: they are {{over}}% over.",
+        "unsaved": "With your unsaved changes: {{total}}%",
+        "none": "No savings or investing account yet. Give one a role in Accounts and roles."
+      },
+      "rounding": {
+        "title": "Rounding",
+        "label": "Rounding",
+        "none": "None (exact cents)",
+        "hint": "Each transfer is rounded down to this step; what’s left stays in everyday."
+      },
+      "expected": {
+        "title": "Expected incomes and bills",
+        "description": "Rules marked as recurring in Expenses. Each estimate is the average of the last 6 months that had entries.",
+        "manage": "Manage rules",
+        "name": "Name",
+        "kind": "Kind",
+        "estimate": "Estimate",
+        "basedOn": "Based on",
+        "income": "Income",
+        "bill": "Bill",
+        "months_one": "1 month",
+        "months_other": "{{count}} months",
+        "noHistory": "No history yet",
+        "empty": "No recurring rules yet. Mark a rule as recurring in Expenses → Rules to have it counted here."
+      }
     }
   },
   "security": {
@@ -903,7 +977,8 @@
       "matchedAutomatically": "Matched automatically",
       "pendingHelp": "The bank is still processing this. You can categorise it once it’s done — the amount may change, or it may disappear.",
       "refund": "refund",
-      "reversal": "reversal"
+      "reversal": "reversal",
+      "matchedByPlan": "Matched by the monthly plan"
     },
     "overview": {
       "month": "{{month}}",
@@ -1098,5 +1173,211 @@
       "body": "Balances and spending appear once there is an account."
     },
     "critical": "Needs fixing"
+  },
+  "plan": {
+    "title": "Monthly plan",
+    "statusLabel": "Plan status",
+    "status": {
+      "waiting": "Waiting for income",
+      "ready": "Ready to split",
+      "planned": "Planned",
+      "done": "Done",
+      "closed": "Closed",
+      "notPlanned": "Not planned"
+    },
+    "next": {
+      "waiting": "{{arrived}} of {{total}} incomes arrived.",
+      "ready": "Check the figures, then confirm the plan.",
+      "readyEstimated_one": "{{count}} income is still an estimate. Check the figures, then confirm the plan.",
+      "readyEstimated_other": "{{count}} incomes are still estimates. Check the figures, then confirm the plan.",
+      "planned": "{{done}} of {{total}} transfers done.",
+      "plannedIncome_one": "{{done}} of {{total}} transfers done. {{count}} income still to arrive.",
+      "plannedIncome_other": "{{done}} of {{total}} transfers done. {{count}} incomes still to arrive.",
+      "done": "Every transfer is done or skipped. You can close {{month}} from {{date}}.",
+      "notClosed": "{{month}} isn’t closed yet.",
+      "closed": "Figures as of {{date}}."
+    },
+    "loadError": "Couldn’t load the plan",
+    "retry": "Try again",
+    "empty": {
+      "title": "No accounts in the routine yet",
+      "body": "Choose which accounts pay the bills and where the rest goes. finpanel then works out each month what you can move, and ticks the transfers off as they show up.",
+      "action": "Set up the monthly plan"
+    },
+    "estimate_one": "Estimate, based on 1 month",
+    "estimate_other": "Estimate, based on {{count}} months",
+    "noHistory": "No history yet: enter what you expect",
+    "yourAmount": "Your amount · estimate {{amount}}",
+    "amountLabel": "{{label}} amount",
+    "useEstimate": "Use the estimate for {{label}}",
+    "amountInvalid": "Enter an amount like 2000 or 2000.50.",
+    "waiting": {
+      "title": "Waiting for income",
+      "description": "Until they arrive, the plan counts these estimates.",
+      "progress": "{{arrived}} of {{total}} arrived",
+      "startHint": "Plan now with these estimates. They stay on the plan until the money arrives.",
+      "startAnyway": "Start anyway"
+    },
+    "available": {
+      "title": "Available to split",
+      "estimated": "Estimated",
+      "asConfirmed": "As confirmed",
+      "everyday_one": "Everyday balance",
+      "everyday_other": "Everyday balances",
+      "billsToCome": "Bills still to come",
+      "oneOffs": "One-off amounts",
+      "buffer_one": "Buffer",
+      "buffer_other": "Buffers",
+      "keptIn": "kept in {{account}}",
+      "incomes": "Income still to arrive",
+      "estimatedNote": "estimated",
+      "total": "Available to split",
+      "totalNote": "This is what the split shares out.",
+      "short": "Nothing to split — short by {{amount}}",
+      "minus": "minus",
+      "plus": "plus",
+      "equals": "equals",
+      "noBalance": "No balance yet",
+      "noBalanceAlert": "{{account}} has no balance yet, so it counts as zero.",
+      "goToAccounts": "Go to Accounts"
+    },
+    "incomes": {
+      "title": "Income this month",
+      "count": "{{toArrive}} to arrive · {{arrived}} arrived",
+      "notArrived": "Not arrived yet",
+      "arrived": "Arrived · already in the balance",
+      "stillEstimate": "Not arrived yet · counted as an estimate",
+      "arrivedLater": "Arrived after confirming",
+      "countedAs": "counted as {{amount}}"
+    },
+    "bills": {
+      "title": "Bills this month",
+      "count": "{{toCome}} to come · {{paid}} paid",
+      "paid": "Paid · already out of the balance",
+      "notExpected": "Not expected this month",
+      "empty": "No recurring bills yet. Mark a rule as recurring in <link>Expenses → Rules</link> to count it here."
+    },
+    "oneOffs": {
+      "title": "One-off amounts",
+      "add": "Add one-off amount",
+      "empty": "None this month. Add any extra cost you expect, such as a gift or a medical appointment.",
+      "edit": "Edit {{label}}",
+      "remove": "Remove {{label}}",
+      "removed": "Removed {{label}}",
+      "addTitle": "Add one-off amount",
+      "editTitle": "Edit one-off amount",
+      "name": "Name",
+      "nameHint": "What it is for, as you’ll recognise it",
+      "amount": "Amount",
+      "amountHint": "What you expect it to cost this month",
+      "category": "Category (optional)",
+      "noCategory": "No category",
+      "addAction": "Add",
+      "nameRequired": "Give it a name.",
+      "amountInvalid": "Enter an amount above zero, like 150 or 150.50."
+    },
+    "split": {
+      "title": "Split",
+      "descriptionPreview": "What each account gets, by the shares in Admin.",
+      "descriptionPlanned": "What to move this month.",
+      "changeShares": "Change shares",
+      "role": {
+        "savings": "Savings",
+        "investing": "Investing",
+        "none": "No longer in the routine"
+      },
+      "rounding": "Rounding down to {{step}} leaves {{amount}} in everyday.",
+      "estimateNote": "Includes {{amount}} of income that hasn’t arrived yet. Make the transfers once it lands.",
+      "nothing": "Nothing to split this month.",
+      "noDestinations": "No savings or investing account yet.",
+      "setUp": "Set one up in Admin → Monthly plan",
+      "confirm": "Confirm plan",
+      "reason": {
+        "noDestinations": "Add a savings or investing account to split into.",
+        "shares": "Shares add up to {{total}}%. They must add up to 100%.",
+        "waiting": "Confirm once every expected income has arrived, or choose Start anyway.",
+        "saving": "Saving your changes first."
+      },
+      "confirmedOn": "Confirmed on {{date}}",
+      "sharesNextPlan": "New shares apply from the next plan.",
+      "confirmed": "Plan confirmed",
+      "reopen": "Reopen plan",
+      "cantReopen": "A transfer is already done, so this plan can’t be reopened."
+    },
+    "gate": {
+      "title": "{{month}} isn’t closed yet",
+      "body": "Closing {{month}} keeps its figures as they are. You can close it first, or plan {{current}} now and close {{month}} later.",
+      "close": "Close {{month}}",
+      "planAnyway": "Plan anyway"
+    },
+    "checklist": {
+      "title": "Transfer checklist",
+      "titleClosed": "Transfers",
+      "description": "Make these transfers in your bank app. Each line ticks itself when the transfer shows up after a sync.",
+      "descriptionClosed": "What {{month}}’s plan moved.",
+      "progress": "{{done}} of {{total}} done",
+      "state": {
+        "todo": "To do",
+        "matched": "Matched",
+        "manual": "Done by hand",
+        "skipped": "Skipped",
+        "notDone": "Not done"
+      },
+      "entry": "{{date}} · {{account}} · {{description}}",
+      "markDone": "Mark as done",
+      "skip": "Skip",
+      "untick": "Untick",
+      "undo": "Undo",
+      "unticked": "Unticked. That entry won’t be matched to this line again.",
+      "recordHint": "{{account}} is tracked by hand, so finpanel can’t see the money arrive.",
+      "recordBalance": "Add {{amount}} to {{account}}’s balance",
+      "recorded": "{{account}}’s balance updated",
+      "done": "Every transfer is done or skipped.",
+      "closeFrom": "You can close {{month}} from {{date}}.",
+      "incomePending_one": "{{labels}} hasn’t arrived yet. Make the transfers once it lands, so the everyday account doesn’t run short.",
+      "incomePending_other": "{{labels}} haven’t arrived yet. Make the transfers once they land, so the everyday account doesn’t run short."
+    },
+    "close": {
+      "title": "Close {{month}}",
+      "closedTitle": "{{month}} at closing",
+      "description": "Closing keeps {{month}}’s figures as they are now and shows where its money went. If anything changes later, you can update them.",
+      "notPlanned": "No plan was confirmed for {{month}}. You can still close it to keep its figures.",
+      "stillOpen": "Still open",
+      "toCategorise_one": "{{count}} entry to categorise",
+      "toCategorise_other": "{{count}} entries to categorise",
+      "transfers_one": "{{count}} transfer still to do",
+      "transfers_other": "{{count}} transfers still to do",
+      "nothingOpen": "Nothing left open.",
+      "closeAnyway": "Close anyway",
+      "anywayTitle": "Close {{month}} anyway?",
+      "anywayBody": "Still open: {{items}}. Closing keeps {{month}}’s figures as they are now, and you can update them later.",
+      "and": " and ",
+      "closed": "{{month}} closed",
+      "asOf": "Figures as of {{date}}.",
+      "spent": "Spent",
+      "income": "Income",
+      "net": "Net",
+      "seeInExpenses": "See {{month}} in Expenses",
+      "changedTitle": "Changed since closing",
+      "changedBody": "Entries counting in {{month}} changed after it was closed:",
+      "wasNow": "was <before>{{before}}</before>, now <after>{{after}}</after>",
+      "deletedCategory": "A deleted category",
+      "update": "Update figures",
+      "updated": "{{month}}’s figures updated"
+    },
+    "where": {
+      "title": "Where the money went",
+      "ofIncome": "Of the {{amount}} that came in",
+      "over": "Spending and transfers came to {{amount}} more than the month’s income.",
+      "expenses": "Expenses",
+      "savings": "Savings",
+      "investing": "Investing",
+      "other": "Other transfers",
+      "leftOver": "Left over",
+      "noPlan": "No plan was confirmed for {{month}}, so money moved to savings or investing counts as left over.",
+      "notCounted_one": "{{count}} planned transfer wasn’t done, so it isn’t counted.",
+      "notCounted_other": "{{count}} planned transfers weren’t done, so they aren’t counted.",
+      "empty": "Nothing came in or went out in {{month}}."
+    }
   }
 }

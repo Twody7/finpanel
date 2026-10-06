@@ -1,0 +1,78 @@
+from __future__ import annotations
+
+from decimal import Decimal
+
+import httpx
+from fastapi import FastAPI
+from sqlalchemy import select
+
+from finpanel.core.audit import AuditLog
+from finpanel.modules.household.models import Household
+from tests.modules.plan.conftest import bank_account, committed, csrf, manual_account
+
+
+async def test_roles_round_trip_and_shares_add_up(
+    app: FastAPI, household: Household, logged_in: httpx.AsyncClient
+) -> None:
+    async with committed(app) as s:
+        joint = await bank_account(household, s, name="Joint")
+        saving = await bank_account(household, s, name="Saving", uid="u2")
+        crypto = await manual_account(household, s, name="Crypto")
+        usd = await manual_account(household, s, name="Travel", currency="USD")
+    h = await csrf(logged_in)
+    put = lambda a, body: logged_in.put(  # noqa: E731
+        f"/api/v1/plan/settings/accounts/{a.id}", headers=h, json=body
+    )
+    assert (await put(joint, {"role": "everyday", "buffer": "100"})).status_code == 204
+    assert (await put(saving, {"role": "savings", "share": "50"})).status_code == 204
+    assert (
+        await put(crypto, {"role": "investing", "share": "25", "match_text": "  Exchange X  "})
+    ).status_code == 204
+    # Another currency can't take part yet; a bank account never needs match text.
+    assert (await put(usd, {"role": "savings", "share": "25"})).status_code == 409
+    assert (
+        await put(saving, {"role": "savings", "share": "50", "match_text": "x"})
+    ).status_code == 422
+    # A field that belongs to another role is refused before it reaches the database.
+    assert (await put(joint, {"role": "everyday", "share": "10"})).status_code == 422
+
+    body = (await logged_in.get("/api/v1/plan/settings")).json()
+    by_name = {a["display_name"]: a for a in body["accounts"]}
+    assert by_name["Joint"]["role"] == "everyday"
+    assert Decimal(by_name["Joint"]["buffer"]) == Decimal("100")
+    assert by_name["Crypto"]["match_text"] == "Exchange X"
+    assert by_name["Travel"]["eligible"] is False
+    assert Decimal(body["shares_total"]) == Decimal("75")
+    assert body["rounding_step"] == "none" and body["currency"] == "EUR"
+
+    assert (
+        await logged_in.delete(f"/api/v1/plan/settings/accounts/{crypto.id}", headers=h)
+    ).status_code == 204
+    body = (await logged_in.get("/api/v1/plan/settings")).json()
+    assert Decimal(body["shares_total"]) == Decimal("50")
+
+    async with committed(app) as s:
+        logs = (
+            (
+                await s.execute(
+                    select(AuditLog).where(
+                        AuditLog.action.in_(("plan.account_set", "plan.account_removed"))
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+    assert len(logs) == 4
+    assert all("match_text" not in log.metadata_ for log in logs)
+
+
+async def test_the_rounding_step_is_a_validated_setting(
+    app: FastAPI, household: Household, logged_in: httpx.AsyncClient
+) -> None:
+    h = await csrf(logged_in)
+    bad = await logged_in.put("/api/v1/settings/plan.rounding_step", headers=h, json={"value": "7"})
+    assert bad.status_code == 400  # the settings API answers a failed validator with 400
+    ok = await logged_in.put("/api/v1/settings/plan.rounding_step", headers=h, json={"value": "50"})
+    assert ok.status_code == 200
+    assert (await logged_in.get("/api/v1/plan/settings")).json()["rounding_step"] == "50"

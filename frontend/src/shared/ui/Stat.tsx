@@ -9,19 +9,29 @@ export function Stat({
   value,
   note,
   emphasis = false,
+  fit = false,
 }: {
   label: ReactNode;
   value: ReactNode;
   note?: ReactNode;
   /** The band's lead figure: one step larger than its neighbours. */
   emphasis?: boolean;
+  /**
+   * For a band that must hold on a phone: the figure never breaks inside a number and is one
+   * step smaller below `sm`. The band itself wraps (fewer columns) when it still doesn't fit.
+   */
+  fit?: boolean;
 }) {
   return (
     <div className="flex min-w-0 flex-col gap-1">
       <dt className="text-sm text-text-muted">{label}</dt>
       <dd
         className={`font-semibold tabular-nums tracking-tight text-text ${
-          emphasis ? "text-3xl" : "text-2xl"
+          emphasis
+            ? "text-3xl"
+            : fit
+              ? "whitespace-nowrap text-xl sm:text-2xl"
+              : "text-2xl"
         }`}
       >
         {value}
