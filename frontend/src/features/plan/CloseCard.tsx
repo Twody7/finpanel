@@ -149,16 +149,21 @@ export function CloseCard({
         />
         <div className="grid grid-cols-1 gap-5 [@container(min-width:56rem)]:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] [@container(min-width:56rem)]:gap-8">
           <div className="flex min-w-0 flex-col gap-4">
-            <dl className="grid grid-cols-3 gap-4 break-words">
+            {/* Two columns on a phone (Net on its own line): figures wrap as a whole, never
+                inside a number. */}
+            <dl className="grid grid-cols-2 gap-4 sm:grid-cols-3">
               <Stat
+                fit
                 label={t("plan.close.spent")}
                 value={c.spent != null && money(c.spent)}
               />
               <Stat
+                fit
                 label={t("plan.close.income")}
                 value={c.income != null && money(c.income)}
               />
               <Stat
+                fit
                 label={t("plan.close.net")}
                 value={
                   c.net != null && (

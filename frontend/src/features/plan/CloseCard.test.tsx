@@ -236,6 +236,13 @@ test("an unchanged closed month shows its snapshot and no Update figures", async
     name: /september at closing/i,
   });
   expect(within(card).getByText("+€1,800.00")).toBeInTheDocument();
+  // A figure never breaks inside a number: on a phone the row wraps (Net on its own line)
+  // and the figures step down a size instead. jsdom proves the classes, not the geometry.
+  const stats = within(card).getByText("Spent").closest("dl")!;
+  expect(stats).toHaveClass("grid-cols-2", "sm:grid-cols-3");
+  for (const value of stats.querySelectorAll("dd")) {
+    expect(value).toHaveClass("whitespace-nowrap", "text-xl", "sm:text-2xl");
+  }
   expect(screen.queryByRole("button", { name: /update figures/i })).toBeNull();
   expect(screen.queryByText(/re-?close/i)).toBeNull();
 });

@@ -149,13 +149,13 @@ export function WhereItWent({
             <span className="flex items-baseline gap-2">
               <span
                 data-part="amount"
-                className="text-lg font-semibold tabular-nums text-text"
+                className="whitespace-nowrap text-lg font-semibold tabular-nums text-text"
               >
                 {money(fromUnits(s.units))}
               </span>
               <span
                 data-part="percent"
-                className="text-xs tabular-nums text-text-muted"
+                className="whitespace-nowrap text-xs tabular-nums text-text-muted"
               >
                 {percent.format(ratio(fromUnits(s.units), total))}
               </span>

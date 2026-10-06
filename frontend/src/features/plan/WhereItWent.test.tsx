@@ -85,6 +85,11 @@ test("moved transfers count by role: matched at what the entry moved, skipped an
     "Other transfers · €50.00 · 1%",
     "Left over · €148.00 · 4%",
   ]);
+  for (const part of legend.querySelectorAll(
+    '[data-part="amount"], [data-part="percent"]',
+  )) {
+    expect(part).toHaveClass("whitespace-nowrap");
+  }
   expect(screen.getByText("Of the €4,200.00 that came in")).toBeInTheDocument();
   expect(
     screen.getByText(
