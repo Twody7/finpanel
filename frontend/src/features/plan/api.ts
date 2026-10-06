@@ -23,6 +23,8 @@ export const planKeys = {
   settings: ["plan", "settings"] as const,
   current: ["plan", "current"] as const,
   month: (month: string) => ["plan", "month", month] as const,
+  /** Line and one-off edits of a month, so the Confirm button can wait for them. */
+  editing: (month: string) => ["plan", "editing", month] as const,
 };
 
 export const usePlan = (month: string) =>
@@ -49,9 +51,14 @@ export const usePlanCurrent = (enabled = true) =>
  * Every plan mutation answers with the refreshed month: it replaces the cached plan in place,
  * and Home's figure refetches. Callers use `mutateAsync` (one call per click).
  */
-function usePlanMutation<V>(month: string, fn: (v: V) => Promise<Plan>) {
+function usePlanMutation<V>(
+  month: string,
+  fn: (v: V) => Promise<Plan>,
+  mutationKey?: readonly unknown[],
+) {
   const qc = useQueryClient();
   return useMutation({
+    mutationKey,
     mutationFn: fn,
     onSuccess: (plan) => {
       qc.setQueryData(planKeys.month(month), plan);
@@ -83,37 +90,51 @@ export const useReopenPlan = (month: string) =>
   );
 
 export const useSetLine = (month: string) =>
-  usePlanMutation(month, async (v: { ruleId: string; body: LineIn }) =>
-    unwrap(
-      await api.PUT("/plan/{month}/lines/{rule_id}", {
-        params: { path: { month, rule_id: v.ruleId } },
-        body: v.body,
-      }),
-    ),
+  usePlanMutation(
+    month,
+    async (v: { ruleId: string; body: LineIn }) =>
+      unwrap(
+        await api.PUT("/plan/{month}/lines/{rule_id}", {
+          params: { path: { month, rule_id: v.ruleId } },
+          body: v.body,
+        }),
+      ),
+    planKeys.editing(month),
   );
 
 export const useAddOneOff = (month: string) =>
-  usePlanMutation(month, async (body: OneOffIn) =>
-    unwrap(await api.POST("/plan/{month}/one-offs", { ...path(month), body })),
+  usePlanMutation(
+    month,
+    async (body: OneOffIn) =>
+      unwrap(
+        await api.POST("/plan/{month}/one-offs", { ...path(month), body }),
+      ),
+    planKeys.editing(month),
   );
 
 export const useUpdateOneOff = (month: string) =>
-  usePlanMutation(month, async (v: { id: string; body: OneOffPatch }) =>
-    unwrap(
-      await api.PATCH("/plan/{month}/one-offs/{line_id}", {
-        params: { path: { month, line_id: v.id } },
-        body: v.body,
-      }),
-    ),
+  usePlanMutation(
+    month,
+    async (v: { id: string; body: OneOffPatch }) =>
+      unwrap(
+        await api.PATCH("/plan/{month}/one-offs/{line_id}", {
+          params: { path: { month, line_id: v.id } },
+          body: v.body,
+        }),
+      ),
+    planKeys.editing(month),
   );
 
 export const useDeleteOneOff = (month: string) =>
-  usePlanMutation(month, async (id: string) =>
-    unwrap(
-      await api.DELETE("/plan/{month}/one-offs/{line_id}", {
-        params: { path: { month, line_id: id } },
-      }),
-    ),
+  usePlanMutation(
+    month,
+    async (id: string) =>
+      unwrap(
+        await api.DELETE("/plan/{month}/one-offs/{line_id}", {
+          params: { path: { month, line_id: id } },
+        }),
+      ),
+    planKeys.editing(month),
   );
 
 export const useSetTransferState = (month: string) =>

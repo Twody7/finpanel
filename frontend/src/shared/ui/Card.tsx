@@ -69,10 +69,13 @@ export function SectionHeader({
   description,
   actions,
   as: Heading = "h2",
+  headingTabIndex,
   className = "",
 }: {
   title: ReactNode;
   titleId?: string;
+  /** -1 when something moves focus to the heading after an action (it stays out of the tab order). */
+  headingTabIndex?: -1;
   description?: ReactNode;
   actions?: ReactNode;
   as?: "h2" | "h3";
@@ -83,7 +86,11 @@ export function SectionHeader({
       className={`flex flex-wrap items-start justify-between gap-x-4 gap-y-2 ${className}`}
     >
       <div className="flex min-w-0 flex-col gap-0.5">
-        <Heading id={titleId} className="text-base font-semibold text-text">
+        <Heading
+          id={titleId}
+          tabIndex={headingTabIndex}
+          className="text-base font-semibold text-text"
+        >
           {title}
         </Heading>
         {description && (

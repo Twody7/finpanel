@@ -1286,6 +1286,7 @@
         "saving": "Saving your changes first."
       },
       "confirmedOn": "Confirmed on {{date}}",
+      "confirmed": "Plan confirmed",
       "reopen": "Reopen plan",
       "cantReopen": "A transfer is already done, so this plan can’t be reopened."
     },

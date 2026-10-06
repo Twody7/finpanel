@@ -27,6 +27,10 @@ import { EmptyState } from "@/shared/ui/EmptyState";
 import { PAGE, PageHeader } from "@/shared/ui/PageHeader";
 import { Skeleton } from "@/shared/ui/Skeleton";
 import { usePlan, type Plan } from "./api";
+import { AvailableCard } from "./AvailableCard";
+import { isConfirmed } from "./planState";
+import { SplitCard } from "./SplitCard";
+import { WaitingCard } from "./WaitingCard";
 import type { PlanSearch } from "./search";
 
 type Shown = {
@@ -169,6 +173,43 @@ function PlanSkeleton() {
   );
 }
 
+/**
+ * Cards 1-3 of the plan (UX spec §2 and §11). Waiting and Available sit on the left, Split on
+ * the right, which stays in view before confirming so Confirm is reachable while bills are
+ * edited. DOM order is the phone order. Later tasks mount the checklist under Split and the
+ * Close card above this grid on past months.
+ */
+function PlanCards({
+  plan,
+  month,
+  locale,
+}: {
+  plan: Plan;
+  month: string;
+  locale: string;
+}) {
+  const confirmed = isConfirmed(plan);
+  const planning =
+    plan.plannable && (plan.status === "waiting" || plan.status === "ready");
+  // A past month that was never confirmed has no plan to show, only its Close card.
+  if (!confirmed && !planning) return null;
+  return (
+    <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+      <div className="flex min-w-0 flex-col gap-6">
+        {planning && plan.status === "waiting" && (
+          <WaitingCard plan={plan} month={month} />
+        )}
+        <AvailableCard plan={plan} month={month} />
+      </div>
+      <div
+        className={`flex min-w-0 flex-col gap-6 ${confirmed ? "" : "xl:sticky xl:top-6"}`}
+      >
+        <SplitCard plan={plan} month={month} locale={locale} />
+      </div>
+    </div>
+  );
+}
+
 export function PlanPage() {
   const { t, i18n } = useTranslation();
   const household = useLocale();
@@ -253,12 +294,7 @@ export function PlanPage() {
           }
         />
       ) : (
-        // Tasks 12-13 fill these: Waiting and Available on the left, Split and Checklist on
-        // the right. DOM order is the phone order.
-        <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-          <div className="flex min-w-0 flex-col gap-6" />
-          <div className="flex min-w-0 flex-col gap-6" />
-        </div>
+        <PlanCards plan={plan.data} month={month} locale={locale} />
       )}
     </section>
   );
