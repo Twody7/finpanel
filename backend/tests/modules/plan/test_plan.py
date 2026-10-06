@@ -1,0 +1,257 @@
+from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal
+
+import pytest
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from finpanel.core.errors import Conflict
+from finpanel.modules.banking import service as banking
+from finpanel.modules.expenses import rules
+from finpanel.modules.expenses.schemas import RuleIn
+from finpanel.modules.household.models import Household
+from finpanel.modules.plan import service
+from finpanel.modules.plan.errors import PreviousMonthOpen
+from finpanel.modules.plan.schemas import LineIn, OneOffIn
+from tests.modules.plan.conftest import (
+    add_tx,
+    balance,
+    bank_account,
+    category,
+    ctx,
+    manual_account,
+    role,
+)
+
+D = Decimal
+OCT = date(2026, 10, 1)
+TODAY = ctx(date(2026, 10, 3))
+
+
+async def _household_setup(household: Household, db: AsyncSession) -> dict[str, object]:
+    """Joint (everyday, buffer 100, balance 3000); Saving 50%, Broker 25%, Crypto 25%;
+    a salary averaging 2000 (not arrived in October) and a power bill averaging 60."""
+    joint = await bank_account(household, db, name="Joint")
+    saving = await bank_account(household, db, name="Saving", uid="u2")
+    broker = await bank_account(household, db, name="Broker", uid="u3")
+    crypto = await manual_account(household, db, name="Crypto")
+    await balance(db, joint, "3000")
+    await role(db, household, joint, "everyday", buffer="100")
+    await role(db, household, saving, "savings", share="50")
+    await role(db, household, broker, "investing", share="25")
+    await role(db, household, crypto, "investing", share="25", match_text="crypto x")
+    pay = await category(db, household, "Pay", kind="income")
+    power = await category(db, household, "Power")
+    for m in (7, 8, 9):
+        await add_tx(
+            db, joint, "2000", date(2026, m, 1), counterparty="ACME PAYROLL", remittance="W"
+        )
+        await add_tx(db, joint, "-60", date(2026, m, 10), counterparty="VOLT CO", remittance="B")
+    for pattern, cat in (("acme payroll", pay), ("volt co", power)):
+        await rules.create_rule(
+            db,
+            household.id,
+            household.id,
+            RuleIn(pattern=pattern, action="categorise", category_ids=[cat], is_recurring=True),
+        )
+    return {"joint": joint, "saving": saving, "crypto": crypto, "pay": pay, "power": power}
+
+
+async def test_waiting_counts_the_expected_income_and_previews_the_split(
+    household: Household, db: AsyncSession
+) -> None:
+    await _household_setup(household, db)
+    view = await service.get_plan(db, household.id, OCT, TODAY)
+    assert view.status == "waiting" and view.plannable and view.configured
+    b = view.breakdown
+    # 3000 - 60 bill - 100 buffer + 2000 expected
+    assert (b.everyday_total, b.bills_to_come, b.buffers_total, b.incomes_expected) == (
+        D("3000"),
+        D("60.00"),
+        D("100"),
+        D("2000.00"),
+    )
+    assert b.available == D("4840.00")
+    # Savings first, then investing by name: Saving 50%, Broker 25%, Crypto 25%.
+    assert [(t.display_name, t.amount) for t in view.transfers] == [
+        ("Saving", D("2420.00")),
+        ("Broker", D("1210.00")),
+        ("Crypto", D("1210.00")),
+    ]
+    assert all(t.id is None and t.state == "todo" for t in view.transfers)
+
+
+async def test_ready_once_income_arrives_and_paid_or_unticked_bills_drop_out(
+    household: Household, db: AsyncSession
+) -> None:
+    s = await _household_setup(household, db)
+    await add_tx(
+        db, s["joint"], "2000", date(2026, 10, 1), counterparty="ACME PAYROLL", remittance="W"
+    )
+    await rules.apply_rules(db, household.id)
+    await balance(db, s["joint"], "5000")
+    view = await service.get_plan(db, household.id, OCT, TODAY)
+    assert view.status == "ready" and view.breakdown.incomes_expected == D("0")
+    assert view.breakdown.available == D("4840.00")  # 5000 - 60 - 100
+    await service.set_line(
+        db, household.id, household.id, OCT, view.bills[0].rule_id, LineIn(amount=D("75")), TODAY
+    )
+    assert (await service.get_plan(db, household.id, OCT, TODAY)).breakdown.bills_to_come == D("75")
+    await service.set_line(
+        db, household.id, household.id, OCT, view.bills[0].rule_id, LineIn(included=False), TODAY
+    )
+    assert (await service.get_plan(db, household.id, OCT, TODAY)).breakdown.bills_to_come == D("0")
+    await service.set_line(
+        db, household.id, household.id, OCT, view.bills[0].rule_id, LineIn(), TODAY
+    )  # back to the estimate
+    await add_tx(db, s["joint"], "-61", date(2026, 10, 2), counterparty="VOLT CO", remittance="B")
+    await rules.apply_rules(db, household.id)
+    view = await service.get_plan(db, household.id, OCT, TODAY)
+    assert view.bills[0].paid and view.breakdown.bills_to_come == D("0")
+
+
+async def test_short_means_no_transfers(household: Household, db: AsyncSession) -> None:
+    s = await _household_setup(household, db)
+    await service.start_anyway(db, household.id, household.id, OCT, TODAY)
+    await balance(db, s["joint"], "100")
+    await service.add_one_off(
+        db, household.id, household.id, OCT, OneOffIn(label="Gift", amount=D("40")), TODAY
+    )
+    view = await service.get_plan(db, household.id, OCT, TODAY)
+    assert view.status == "ready"
+    assert view.breakdown.available == D("-100.00") and view.breakdown.short == D("100.00")
+    assert view.transfers == []
+
+
+async def test_an_everyday_account_without_a_balance_counts_as_zero(
+    household: Household, db: AsyncSession
+) -> None:
+    joint = await bank_account(household, db, name="Joint")
+    await role(db, household, joint, "everyday")
+    view = await service.get_plan(db, household.id, OCT, TODAY)
+    assert view.status == "ready" and view.breakdown.everyday_total == D("0")
+
+
+async def test_confirm_refuses_until_everything_is_in_place(
+    household: Household, db: AsyncSession
+) -> None:
+    with pytest.raises(Conflict):  # no everyday account
+        await service.confirm(
+            db, household.id, household.id, OCT, TODAY, acknowledge_open_previous=True
+        )
+    s = await _household_setup(household, db)
+    with pytest.raises(Conflict):  # still waiting for the salary
+        await service.confirm(
+            db, household.id, household.id, OCT, TODAY, acknowledge_open_previous=True
+        )
+    await service.start_anyway(db, household.id, household.id, OCT, TODAY)
+    await role_share(db, s["saving"], "40")
+    with pytest.raises(Conflict):  # 40 + 25 + 25 = 90
+        await service.confirm(
+            db, household.id, household.id, OCT, TODAY, acknowledge_open_previous=True
+        )
+    with pytest.raises(Conflict):  # two months ahead is not plannable
+        await service.confirm(
+            db, household.id, household.id, date(2026, 12, 1), TODAY, acknowledge_open_previous=True
+        )
+
+
+async def test_the_soft_gate_names_last_month_until_acknowledged(
+    household: Household, db: AsyncSession
+) -> None:
+    s = await _household_setup(household, db)  # September has entries and isn't closed
+    await service.start_anyway(db, household.id, household.id, OCT, TODAY)
+    with pytest.raises(PreviousMonthOpen):
+        await service.confirm(
+            db, household.id, household.id, OCT, TODAY, acknowledge_open_previous=False
+        )
+    await service.confirm(
+        db, household.id, household.id, OCT, TODAY, acknowledge_open_previous=True
+    )
+    view = await service.get_plan(db, household.id, OCT, TODAY)
+    assert view.status == "planned" and view.previous_open == "2026-09"
+    assert all(t.id is not None for t in view.transfers)
+    assert s  # setup used
+
+
+async def test_confirmed_figures_stay_frozen(household: Household, db: AsyncSession) -> None:
+    s = await _household_setup(household, db)
+    await service.start_anyway(db, household.id, household.id, OCT, TODAY)
+    await service.confirm(
+        db, household.id, household.id, OCT, TODAY, acknowledge_open_previous=True
+    )
+    before = await service.get_plan(db, household.id, OCT, TODAY)
+    await balance(db, s["joint"], "9999")
+    await banking.archive_account(db, household.id, s["joint"].id, household.id)
+    after = await service.get_plan(db, household.id, OCT, TODAY)
+    assert after.breakdown == before.breakdown and after.balances == before.balances
+    with pytest.raises(Conflict):  # a confirmed plan isn't edited in place
+        await service.add_one_off(
+            db, household.id, household.id, OCT, OneOffIn(label="Late", amount=D("1")), TODAY
+        )
+
+
+async def test_reopen_keeps_what_was_typed_and_is_refused_once_a_line_is_done(
+    household: Household, db: AsyncSession
+) -> None:
+    await _household_setup(household, db)
+    await service.start_anyway(db, household.id, household.id, OCT, TODAY)
+    await service.add_one_off(
+        db, household.id, household.id, OCT, OneOffIn(label="Dentist", amount=D("80")), TODAY
+    )
+    await service.confirm(
+        db, household.id, household.id, OCT, TODAY, acknowledge_open_previous=True
+    )
+    plan = await service.plan_row(db, household.id, OCT)
+    assert plan is not None
+    first, *_ = await service.transfers_of(db, plan.id)
+    first.state = "skipped"
+    await db.flush()
+    await service.reopen(db, household.id, household.id, OCT, TODAY)
+    view = await service.get_plan(db, household.id, OCT, TODAY)
+    assert view.status == "ready" and [o.label for o in view.one_offs] == ["Dentist"]
+    await service.confirm(
+        db, household.id, household.id, OCT, TODAY, acknowledge_open_previous=True
+    )
+    first, *_ = await service.transfers_of(db, plan.id)
+    first.state = "manual"
+    await db.flush()
+    with pytest.raises(Conflict):
+        await service.reopen(db, household.id, household.id, OCT, TODAY)
+
+
+async def test_plannable_months_cross_the_year(household: Household, db: AsyncSession) -> None:
+    joint = await bank_account(household, db, name="Joint")
+    await role(db, household, joint, "everyday")
+    eve = ctx(date(2026, 12, 31))
+    assert (await service.get_plan(db, household.id, date(2026, 12, 1), eve)).plannable
+    assert (await service.get_plan(db, household.id, date(2027, 1, 1), eve)).plannable
+    assert not (await service.get_plan(db, household.id, date(2027, 2, 1), eve)).plannable
+    assert not (await service.get_plan(db, household.id, date(2026, 11, 1), eve)).plannable
+    # January's "last month" is December of the year before.
+    await service.start_anyway(db, household.id, household.id, date(2026, 12, 1), eve)
+    assert await service.previous_open(db, household.id, date(2027, 1, 1)) == "2026-12"
+
+
+async def test_an_account_in_another_currency_is_left_out(
+    household: Household, db: AsyncSession
+) -> None:
+    joint = await bank_account(household, db, name="Joint")
+    usd = await manual_account(household, db, name="Travel", currency="USD", amount="500")
+    await role(db, household, joint, "everyday")
+    await role(db, household, usd, "everyday")  # written behind the service's back
+    view = await service.get_plan(db, household.id, OCT, TODAY)
+    assert [b.display_name for b in view.balances] == ["Joint"]
+
+
+async def role_share(db: AsyncSession, account: object, share: str) -> None:
+    from sqlalchemy import select
+
+    from finpanel.modules.plan.models import PlanAccount
+
+    row = (
+        await db.execute(select(PlanAccount).where(PlanAccount.account_id == account.id))
+    ).scalar_one()  # type: ignore[attr-defined]
+    row.share = Decimal(share)
+    await db.flush()

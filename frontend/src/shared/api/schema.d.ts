@@ -1091,6 +1091,143 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/plan/current": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get Current */
+    get: operations["get_current_api_v1_plan_current_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/plan/{month}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get Plan */
+    get: operations["get_plan_api_v1_plan__month__get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/plan/{month}/start-anyway": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Start Anyway */
+    post: operations["start_anyway_api_v1_plan__month__start_anyway_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/plan/{month}/confirm": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Confirm */
+    post: operations["confirm_api_v1_plan__month__confirm_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/plan/{month}/reopen": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Reopen */
+    post: operations["reopen_api_v1_plan__month__reopen_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/plan/{month}/lines/{rule_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** Put Line */
+    put: operations["put_line_api_v1_plan__month__lines__rule_id__put"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/plan/{month}/one-offs": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Add One Off */
+    post: operations["add_one_off_api_v1_plan__month__one_offs_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/plan/{month}/one-offs/{line_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /** Delete One Off */
+    delete: operations["delete_one_off_api_v1_plan__month__one_offs__line_id__delete"];
+    options?: never;
+    head?: never;
+    /** Patch One Off */
+    patch: operations["patch_one_off_api_v1_plan__month__one_offs__line_id__patch"];
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1136,7 +1273,9 @@ export interface components {
       archived_at: string | null;
       /** Transaction Count */
       transaction_count: number;
-      balance: components["schemas"]["BalanceOut"] | null;
+      balance:
+        | components["schemas"]["finpanel__modules__banking__schemas__BalanceOut"]
+        | null;
     };
     /** AccountPatch */
     AccountPatch: {
@@ -1206,24 +1345,6 @@ export interface components {
       /** Amount */
       amount: number | string;
     };
-    /** BalanceOut */
-    BalanceOut: {
-      /** Amount */
-      amount: string;
-      /** Currency */
-      currency: string;
-      /** Balance Type */
-      balance_type: string;
-      /** Reference Date */
-      reference_date: string | null;
-      /** Source */
-      source: string;
-      /**
-       * Captured At
-       * Format: date-time
-       */
-      captured_at: string;
-    };
     /** BankOut */
     BankOut: {
       /** Name */
@@ -1240,6 +1361,35 @@ export interface components {
       beta: boolean;
       /** Max Consent Days */
       max_consent_days: number;
+    };
+    /** BillLineOut */
+    BillLineOut: {
+      /**
+       * Rule Id
+       * Format: uuid
+       */
+      rule_id: string;
+      /** Label */
+      label: string;
+      /**
+       * Category Id
+       * Format: uuid
+       */
+      category_id: string;
+      /** Estimate */
+      estimate: string;
+      /** Months */
+      months: number;
+      /** Amount */
+      amount: string;
+      /** Overridden */
+      overridden: boolean;
+      /** Included */
+      included: boolean;
+      /** Paid */
+      paid: boolean;
+      /** Paid Amount */
+      paid_amount: string | null;
     };
     /** Body_import_preview_api_v1_expenses_import_preview_post */
     Body_import_preview_api_v1_expenses_import_preview_post: {
@@ -1258,6 +1408,25 @@ export interface components {
       password: string;
       /** Bootstrap Token */
       bootstrap_token?: string | null;
+    };
+    /** BreakdownOut */
+    BreakdownOut: {
+      /** Everyday Total */
+      everyday_total: string;
+      /** Bills To Come */
+      bills_to_come: string;
+      /** One Offs Total */
+      one_offs_total: string;
+      /** Buffers Total */
+      buffers_total: string;
+      /** Incomes Expected */
+      incomes_expected: string;
+      /** Available */
+      available: string;
+      /** Short */
+      short: string;
+      /** Remainder */
+      remainder: string;
     };
     /** BulkTriageIn */
     BulkTriageIn: {
@@ -1283,6 +1452,20 @@ export interface components {
       category_id: string;
       /** Total */
       total: string;
+    };
+    /** CategoryChangeOut */
+    CategoryChangeOut: {
+      /**
+       * Category Id
+       * Format: uuid
+       */
+      category_id: string;
+      /** Before */
+      before: string;
+      /** After */
+      after: string;
+      /** Delta */
+      delta: string;
     };
     /** CategoryIn */
     CategoryIn: {
@@ -1344,6 +1527,35 @@ export interface components {
       current_password: string;
       /** New Password */
       new_password: string;
+    };
+    /** CloseOut */
+    CloseOut: {
+      /** Closable */
+      closable: boolean;
+      /** Closed At */
+      closed_at: string | null;
+      /** Open Unsorted */
+      open_unsorted: number;
+      /** Open Transfers */
+      open_transfers: number;
+      /** Spent */
+      spent: string | null;
+      /** Income */
+      income: string | null;
+      /** Net */
+      net: string | null;
+      /** Changes */
+      changes: components["schemas"]["CategoryChangeOut"][];
+      /** Changed */
+      changed: boolean;
+    };
+    /** ConfirmIn */
+    ConfirmIn: {
+      /**
+       * Acknowledge Open Previous
+       * @default false
+       */
+      acknowledge_open_previous: boolean;
     };
     /** ConnectionOut */
     ConnectionOut: {
@@ -1568,6 +1780,33 @@ export interface components {
       /** Warnings */
       warnings: string[];
     };
+    /** IncomeLineOut */
+    IncomeLineOut: {
+      /**
+       * Rule Id
+       * Format: uuid
+       */
+      rule_id: string;
+      /** Label */
+      label: string;
+      /**
+       * Category Id
+       * Format: uuid
+       */
+      category_id: string;
+      /** Estimate */
+      estimate: string;
+      /** Months */
+      months: number;
+      /** Amount */
+      amount: string;
+      /** Overridden */
+      overridden: boolean;
+      /** Arrived */
+      arrived: boolean;
+      /** Arrived Amount */
+      arrived_amount: string | null;
+    };
     /** JobOut */
     JobOut: {
       /** Name */
@@ -1619,6 +1858,16 @@ export interface components {
       /** Fingerprint */
       fingerprint: string;
     };
+    /** LineIn */
+    LineIn: {
+      /** Amount */
+      amount?: number | string | null;
+      /**
+       * Included
+       * @default true
+       */
+      included: boolean;
+    };
     /** LoginRequest */
     LoginRequest: {
       /** Username */
@@ -1647,6 +1896,25 @@ export interface components {
       currency: string;
       /** Amount */
       amount: number | string;
+    };
+    /** MatchedEntryOut */
+    MatchedEntryOut: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Account Name */
+      account_name: string;
+      /** Description */
+      description: string;
+      /** Amount */
+      amount: string;
+      /**
+       * Effective Date
+       * Format: date
+       */
+      effective_date: string;
     };
     /** MonthIn */
     MonthIn: {
@@ -1699,6 +1967,43 @@ export interface components {
       pending_total: string;
       /** Other Currency */
       other_currency: number;
+    };
+    /** OneOffIn */
+    OneOffIn: {
+      /** Label */
+      label: string;
+      /** Amount */
+      amount: number | string;
+      /** Category Id */
+      category_id?: string | null;
+    };
+    /** OneOffOut */
+    OneOffOut: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Label */
+      label: string;
+      /** Amount */
+      amount: string;
+      /** Category Id */
+      category_id: string | null;
+    };
+    /** OneOffPatch */
+    OneOffPatch: {
+      /** Label */
+      label?: string | null;
+      /** Amount */
+      amount?: number | string | null;
+      /** Category Id */
+      category_id?: string | null;
+      /**
+       * Clear Category
+       * @default false
+       */
+      clear_category: boolean;
     };
     /** OrderIn */
     OrderIn: {
@@ -1802,6 +2107,67 @@ export interface components {
       share: string | null;
       /** Match Text */
       match_text: string | null;
+    };
+    /** PlanCurrentOut */
+    PlanCurrentOut: {
+      /** Month */
+      month: string;
+      /** Configured */
+      configured: boolean;
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "waiting" | "ready" | "planned" | "done" | "closed";
+      /** Available */
+      available: string;
+      /** Short */
+      short: string;
+      /** Transfers Done */
+      transfers_done: number;
+      /** Transfers Total */
+      transfers_total: number;
+      /** Previous Open */
+      previous_open: string | null;
+    };
+    /** PlanOut */
+    PlanOut: {
+      /** Month */
+      month: string;
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "waiting" | "ready" | "planned" | "done" | "closed";
+      /** Configured */
+      configured: boolean;
+      /** Plannable */
+      plannable: boolean;
+      /** Currency */
+      currency: string;
+      /**
+       * Rounding Step
+       * @enum {string}
+       */
+      rounding_step: "none" | "1" | "10" | "50" | "100";
+      /** Shares Total */
+      shares_total: string;
+      /** Incomes */
+      incomes: components["schemas"]["IncomeLineOut"][];
+      /** Bills */
+      bills: components["schemas"]["BillLineOut"][];
+      /** One Offs */
+      one_offs: components["schemas"]["OneOffOut"][];
+      /** Balances */
+      balances: components["schemas"]["finpanel__modules__plan__schemas__BalanceOut"][];
+      breakdown: components["schemas"]["BreakdownOut"];
+      /** Transfers */
+      transfers: components["schemas"]["TransferOut"][];
+      /** Can Reopen */
+      can_reopen: boolean;
+      /** Previous Open */
+      previous_open: string | null;
+      close: components["schemas"]["CloseOut"];
     };
     /** PlanSettingsOut */
     PlanSettingsOut: {
@@ -2171,6 +2537,37 @@ export interface components {
       /** Prev Cursor */
       prev_cursor: string | null;
     };
+    /** TransferOut */
+    TransferOut: {
+      /** Id */
+      id: string | null;
+      /**
+       * Account Id
+       * Format: uuid
+       */
+      account_id: string;
+      /** Display Name */
+      display_name: string;
+      /** Role */
+      role: ("savings" | "investing") | null;
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: "bank" | "manual";
+      /** Share */
+      share: string;
+      /** Amount */
+      amount: string;
+      /**
+       * State
+       * @enum {string}
+       */
+      state: "todo" | "matched" | "manual" | "skipped";
+      matched: components["schemas"]["MatchedEntryOut"] | null;
+      /** Can Record Balance */
+      can_record_balance: boolean;
+    };
     /** TriageIn */
     TriageIn: {
       /** Outcome */
@@ -2283,6 +2680,38 @@ export interface components {
       currency: string;
       /** Months */
       months: components["schemas"]["YearMonthOut"][];
+    };
+    /** BalanceOut */
+    finpanel__modules__banking__schemas__BalanceOut: {
+      /** Amount */
+      amount: string;
+      /** Currency */
+      currency: string;
+      /** Balance Type */
+      balance_type: string;
+      /** Reference Date */
+      reference_date: string | null;
+      /** Source */
+      source: string;
+      /**
+       * Captured At
+       * Format: date-time
+       */
+      captured_at: string;
+    };
+    /** BalanceOut */
+    finpanel__modules__plan__schemas__BalanceOut: {
+      /**
+       * Account Id
+       * Format: uuid
+       */
+      account_id: string;
+      /** Display Name */
+      display_name: string;
+      /** Balance */
+      balance: string | null;
+      /** Buffer */
+      buffer: string;
     };
   };
   responses: never;
@@ -3680,7 +4109,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["BalanceOut"];
+          "application/json": components["schemas"]["finpanel__modules__banking__schemas__BalanceOut"];
         };
       };
       /** @description Validation Error */
@@ -4339,6 +4768,293 @@ export interface operations {
           [name: string]: unknown;
         };
         content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  get_current_api_v1_plan_current_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PlanCurrentOut"];
+        };
+      };
+    };
+  };
+  get_plan_api_v1_plan__month__get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        month: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PlanOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  start_anyway_api_v1_plan__month__start_anyway_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        month: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PlanOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  confirm_api_v1_plan__month__confirm_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        month: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        "application/json": components["schemas"]["ConfirmIn"] | null;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PlanOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  reopen_api_v1_plan__month__reopen_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        month: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PlanOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  put_line_api_v1_plan__month__lines__rule_id__put: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        month: string;
+        rule_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["LineIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PlanOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  add_one_off_api_v1_plan__month__one_offs_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        month: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["OneOffIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PlanOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  delete_one_off_api_v1_plan__month__one_offs__line_id__delete: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        month: string;
+        line_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PlanOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  patch_one_off_api_v1_plan__month__one_offs__line_id__patch: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        month: string;
+        line_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["OneOffPatch"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PlanOut"];
+        };
       };
       /** @description Validation Error */
       422: {
