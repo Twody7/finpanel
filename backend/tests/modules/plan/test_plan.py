@@ -116,12 +116,83 @@ async def test_short_means_no_transfers(household: Household, db: AsyncSession) 
     await service.start_anyway(db, household.id, household.id, OCT, TODAY)
     await balance(db, s["joint"], "100")
     await service.add_one_off(
-        db, household.id, household.id, OCT, OneOffIn(label="Gift", amount=D("40")), TODAY
+        db, household.id, household.id, OCT, OneOffIn(label="Car", amount=D("2040")), TODAY
     )
     view = await service.get_plan(db, household.id, OCT, TODAY)
     assert view.status == "ready"
+    # 100 + 2000 still to arrive - 60 bill - 2040 one-off - 100 buffer
     assert view.breakdown.available == D("-100.00") and view.breakdown.short == D("100.00")
     assert view.transfers == []
+
+
+async def test_start_anyway_keeps_counting_the_income_still_to_arrive(
+    household: Household, db: AsyncSession
+) -> None:
+    s = await _household_setup(household, db)
+    await service.start_anyway(db, household.id, household.id, OCT, TODAY)
+    view = await service.get_plan(db, household.id, OCT, TODAY)
+    assert view.status == "ready"
+    # Still counted as an estimate: 3000 - 60 bill - 100 buffer + 2000 expected
+    assert view.breakdown.incomes_expected == D("2000.00")
+    assert view.breakdown.available == D("4840.00")
+    (salary,) = view.incomes
+    assert not salary.arrived and salary.counted_as_estimate
+    # Once it arrives it is in the balance, no longer an estimate.
+    await add_tx(
+        db, s["joint"], "1950", date(2026, 10, 2), counterparty="ACME PAYROLL", remittance="W"
+    )
+    await rules.apply_rules(db, household.id)
+    await balance(db, s["joint"], "4950")
+    view = await service.get_plan(db, household.id, OCT, TODAY)
+    (salary,) = view.incomes
+    assert salary.arrived and not salary.counted_as_estimate
+    assert view.breakdown.incomes_expected == D("0")
+    assert view.breakdown.available == D("4790.00")  # 4950 - 60 - 100
+
+
+async def test_a_confirmed_plan_keeps_its_estimate_and_shows_a_later_arrival(
+    household: Household, db: AsyncSession
+) -> None:
+    s = await _household_setup(household, db)
+    await service.start_anyway(db, household.id, household.id, OCT, TODAY)
+    await service.confirm(
+        db, household.id, household.id, OCT, TODAY, acknowledge_open_previous=True
+    )
+    before = await service.get_plan(db, household.id, OCT, TODAY)
+    (salary,) = before.incomes
+    assert salary.counted_as_estimate and not salary.arrived and salary.arrived_amount is None
+    assert before.breakdown.incomes_expected == D("2000.00")
+    await add_tx(
+        db, s["joint"], "1950", date(2026, 10, 2), counterparty="ACME PAYROLL", remittance="W"
+    )
+    await rules.apply_rules(db, household.id)
+    after = await service.get_plan(db, household.id, OCT, TODAY)
+    (salary,) = after.incomes
+    # The amount and how it was counted stay frozen; the arrival shows live.
+    assert (salary.amount, salary.counted_as_estimate) == (D("2000.00"), True)
+    assert salary.arrived and salary.arrived_amount == D("1950.00")
+    assert after.breakdown == before.breakdown
+
+
+async def test_a_plan_frozen_before_counted_as_estimate_still_reads(
+    household: Household, db: AsyncSession
+) -> None:
+    await _household_setup(household, db)
+    await service.start_anyway(db, household.id, household.id, OCT, TODAY)
+    await service.confirm(
+        db, household.id, household.id, OCT, TODAY, acknowledge_open_previous=True
+    )
+    plan = await service.plan_row(db, household.id, OCT)
+    assert plan is not None and plan.frozen is not None
+    old = dict(plan.frozen)
+    old["incomes"] = [
+        {k: v for k, v in i.items() if k != "counted_as_estimate"} for i in old["incomes"]
+    ]
+    plan.frozen = old
+    await db.flush()
+    (salary,) = (await service.get_plan(db, household.id, OCT, TODAY)).incomes
+    # In the breakdown's incomes_expected, and not arrived: counted as an estimate.
+    assert salary.counted_as_estimate and not salary.arrived
 
 
 async def test_an_everyday_account_without_a_balance_counts_as_zero(

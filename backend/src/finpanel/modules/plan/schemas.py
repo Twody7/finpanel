@@ -5,7 +5,7 @@ from __future__ import annotations
 import uuid
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, Field, model_validator
 
@@ -80,8 +80,11 @@ class IncomeLineOut(BaseModel):
     # The person's amount for this month when they set one, else the estimate.
     amount: Decimal
     overridden: bool
+    # Live on a confirmed plan too: an income can arrive after Confirm.
     arrived: bool
     arrived_amount: Decimal | None
+    # `amount` is inside breakdown.incomes_expected. Frozen with the plan on Confirm.
+    counted_as_estimate: bool
 
 
 class BillLineOut(BaseModel):
@@ -131,6 +134,26 @@ class FrozenPlan(BaseModel):
     one_offs: list[OneOffOut]
     balances: list[BalanceOut]
     breakdown: BreakdownOut
+
+    @model_validator(mode="before")
+    @classmethod
+    def _counted_as_estimate(cls, data: Any) -> Any:
+        """Plans frozen before `counted_as_estimate` existed: an income was counted when it
+        hadn't arrived and the breakdown counted any income at all."""
+        if not isinstance(data, dict) or not isinstance(data.get("incomes"), list):
+            return data
+        breakdown = data.get("breakdown")
+        expected = breakdown.get("incomes_expected") if isinstance(breakdown, dict) else None
+        counting = expected is not None and Decimal(str(expected)) > 0
+        return {
+            **data,
+            "incomes": [
+                {**i, "counted_as_estimate": counting and not i.get("arrived")}
+                if isinstance(i, dict) and "counted_as_estimate" not in i
+                else i
+                for i in data["incomes"]
+            ],
+        }
 
 
 class MatchedEntryOut(BaseModel):

@@ -157,7 +157,7 @@ class PlanTransfer(UUIDPrimaryKeyMixin, TimestampMixin, Base):
 
 
 class MonthClose(UUIDPrimaryKeyMixin, TimestampMixin, Base):
-    """A month's figures as they stood when it was closed. Re-close retakes them."""
+    """A month's figures as they stood when it was closed. Updating the figures retakes them."""
 
     __tablename__ = "month_close"
     __table_args__ = (

@@ -5,7 +5,9 @@ from decimal import Decimal
 
 import httpx
 from fastapi import FastAPI
+from sqlalchemy import select
 
+from finpanel.core.audit import AuditLog
 from finpanel.modules.banking.service import list_accounts
 from finpanel.modules.household.models import Household
 from finpanel.modules.plan import months
@@ -95,3 +97,7 @@ async def test_closing_last_month_over_http(
     assert closed.status_code == 200 and closed.json()["status"] == "closed"
     again = await logged_in.post(f"/api/v1/plan/{LAST}/reclose", headers=h)
     assert again.status_code == 200 and again.json()["close"]["closed_at"] is not None
+    async with committed(app) as s:
+        actions = [a for (a,) in await s.execute(select(AuditLog.action))]
+    # "Update figures" in the UI; the audit key stays, so history isn't split.
+    assert actions.count("plan.month_closed") == 1 and actions.count("plan.month_reclosed") == 1

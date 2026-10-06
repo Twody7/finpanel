@@ -116,6 +116,7 @@ def _income(e: expenses.Expectation, o: PlanLine | None) -> IncomeLineOut:
         overridden=overridden,
         arrived=e.settled is not None,
         arrived_amount=e.settled,
+        counted_as_estimate=e.settled is None,
     )
 
 
@@ -185,9 +186,8 @@ async def _live(
         bills_to_come=sum((b.amount for b in bills if b.included and not b.paid), ZERO),
         one_offs_total=sum((o.amount for o in one_offs), ZERO),
         buffers_total=sum((b.buffer for b in balances), ZERO),
-        incomes_expected=(
-            sum((i.amount for i in incomes if not i.arrived), ZERO) if waiting else ZERO
-        ),
+        # Started anyway or not: an income on its way stays in the sum as an estimate.
+        incomes_expected=sum((i.amount for i in incomes if i.counted_as_estimate), ZERO),
     )
     shares = [(a, taking_part[a].share or ZERO) for a in destinations]
     splits = compute.split(figures.available, shares, ctx.rounding)
@@ -283,6 +283,28 @@ async def _checklist(
     return out
 
 
+async def _with_arrivals(
+    session: AsyncSession, household_id: uuid.UUID, month: date, frozen: FrozenPlan
+) -> FrozenPlan:
+    """A frozen plan's incomes with today's arrivals: the amounts and how they were counted
+    stay as confirmed, but an income that lands after Confirm shows as arrived."""
+    settled = {
+        e.rule_id: e.settled
+        for e in await expenses.recurring_expectations(session, household_id, month)
+        if e.kind == "income"
+    }
+    # A rule no longer recurring has no expectation: its line keeps what was frozen.
+    incomes = [
+        i.model_copy(
+            update={"arrived": settled[i.rule_id] is not None, "arrived_amount": settled[i.rule_id]}
+        )
+        if i.rule_id in settled
+        else i
+        for i in frozen.incomes
+    ]
+    return frozen.model_copy(update={"incomes": incomes})
+
+
 # --- reading ----------------------------------------------------------------------------
 
 
@@ -315,7 +337,9 @@ async def get_plan(
     plan = await plan_row(session, household_id, month)
     closed = await closing.close_row(session, household_id, month)
     if plan is not None and plan.confirmed_at is not None and plan.frozen is not None:
-        frozen = FrozenPlan.model_validate(plan.frozen)
+        frozen = await _with_arrivals(
+            session, household_id, month, FrozenPlan.model_validate(plan.frozen)
+        )
         if closed is None:
             await matching.match_plan(
                 session, household_id, plan, currency=plan.currency or ctx.currency

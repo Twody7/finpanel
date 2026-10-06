@@ -1874,6 +1874,8 @@ export interface components {
       arrived: boolean;
       /** Arrived Amount */
       arrived_amount: string | null;
+      /** Counted As Estimate */
+      counted_as_estimate: boolean;
     };
     /** JobOut */
     JobOut: {

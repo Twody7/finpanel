@@ -34,7 +34,7 @@ class Figures:
     bills_to_come: Decimal
     one_offs_total: Decimal
     buffers_total: Decimal
-    # Estimates of incomes not yet arrived, and only while the plan is waiting for them.
+    # Estimates of the incomes not arrived yet, waiting or started anyway.
     incomes_expected: Decimal
 
     @property

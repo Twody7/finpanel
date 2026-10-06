@@ -22,6 +22,7 @@ export function planFixture(overrides: Partial<Plan> = {}): Plan {
         overridden: false,
         arrived: false,
         arrived_amount: null,
+        counted_as_estimate: true,
       },
     ],
     bills: [
