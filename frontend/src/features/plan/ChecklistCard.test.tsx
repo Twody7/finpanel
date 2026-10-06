@@ -118,6 +118,32 @@ test("a ticked manual destination offers to update its balance", async () => {
   expect(recorded).toBe(true);
 });
 
+test("the balance offer names what the matched entry moved, not the planned amount", async () => {
+  server.use(
+    http.get("/api/v1/plan/:month", () =>
+      HttpResponse.json(
+        planned({
+          state: "matched",
+          amount: "400.00",
+          can_record_balance: true,
+          matched: {
+            id: "x1",
+            account_name: "Joint",
+            description: "Crypto X Ltd",
+            amount: "-402.00",
+            effective_date: "2026-10-05",
+          },
+        }),
+      ),
+    ),
+  );
+  renderPlan();
+  expect(
+    await screen.findByRole("button", { name: /add €402\.00 to crypto/i }),
+  ).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /add €400\.00/i })).toBeNull();
+});
+
 test("a closed month has no actions and no balance offer", async () => {
   server.use(
     http.get("/api/v1/plan/:month", () =>

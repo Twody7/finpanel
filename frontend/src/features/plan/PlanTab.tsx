@@ -28,6 +28,7 @@ import {
   type PlanSettings,
   type RoundingStep,
 } from "./api";
+import { trim2 } from "./planState";
 
 type RoleChoice = "none" | "everyday" | "savings" | "investing";
 const ROLES: RoleChoice[] = ["none", "everyday", "savings", "investing"];
@@ -40,9 +41,10 @@ type Draft = { role: RoleChoice; buffer: string; share: string; match: string };
 
 const isDestination = (r: RoleChoice) => r === "savings" || r === "investing";
 
+// The API sends money at four decimals; the input shows it in cents, as it is typed.
 const savedDraft = (a: PlanAccount): Draft => ({
   role: a.role ?? "none",
-  buffer: a.buffer ?? "",
+  buffer: a.buffer != null ? trim2(a.buffer) : "",
   share: a.share ?? "",
   match: a.match_text ?? "",
 });
@@ -222,7 +224,8 @@ function AccountRow({
               label={t("admin.plan.accounts.buffer")}
               hint={t("admin.plan.accounts.bufferHint")}
               inputMode="decimal"
-              className="pr-10"
+              // Full width, so the unit sits at the input's own right edge, not the row's.
+              className="w-full pr-10"
               value={draft.buffer}
               error={fieldError.buffer}
               onChange={(e) => edit({ buffer: e.target.value })}
@@ -237,7 +240,7 @@ function AccountRow({
             <Input
               label={t("admin.plan.accounts.share")}
               inputMode="decimal"
-              className="pr-8"
+              className="w-full pr-8"
               value={draft.share}
               error={fieldError.share}
               onChange={(e) => edit({ share: e.target.value })}

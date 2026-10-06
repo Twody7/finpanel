@@ -1341,7 +1341,7 @@
       "seeInExpenses": "See {{month}} in Expenses",
       "changedTitle": "Changed since closing",
       "changedBody": "Entries counting in {{month}} changed after it was closed:",
-      "wasNow": "was {{before}}, now {{after}}",
+      "wasNow": "was <before>{{before}}</before>, now <after>{{after}}</after>",
       "deletedCategory": "A deleted category",
       "reclose": "Re-close",
       "reclosed": "{{month}} re-closed with today’s figures"

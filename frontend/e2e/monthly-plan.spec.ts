@@ -100,7 +100,7 @@ test("Admin > Monthly plan: roles, buffer, share and rounding", async ({
   );
   await expect(
     accountGroup(page, EVERYDAY).getByLabel(/^buffer$/i),
-  ).toHaveValue(/^100(\.0+)?$/);
+  ).toHaveValue("100.00");
   await expect(accountGroup(page, SAVINGS).getByLabel(/^role$/i)).toHaveValue(
     "savings",
   );

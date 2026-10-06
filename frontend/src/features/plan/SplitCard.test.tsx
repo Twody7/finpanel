@@ -243,6 +243,31 @@ test("reopen shows only while the plan can be reopened", async () => {
   ).toHaveFocus();
 });
 
+test("a confirmed plan says when it was confirmed", async () => {
+  const transfers = planFixture().transfers.map((t, i) => ({
+    ...t,
+    id: `t${i}`,
+  }));
+  server.use(
+    http.get("/api/v1/plan/:month", () =>
+      HttpResponse.json(
+        planFixture({
+          status: "planned",
+          can_reopen: true,
+          confirmed_at: "2026-10-03T12:00:00Z",
+          transfers,
+        }),
+      ),
+    ),
+  );
+  renderPlan();
+  const card = await screen.findByRole("region", { name: /^split$/i });
+  expect(
+    await within(card).findByText(/^confirmed on 3 oct/i),
+  ).toBeInTheDocument();
+  expect(within(card).queryByText(/plan confirmed/i)).toBeNull();
+});
+
 test("when a transfer is done the plan can't be reopened, and says so", async () => {
   const transfers = planFixture().transfers.map((t, i) => ({
     ...t,

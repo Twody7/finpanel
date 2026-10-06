@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 import { monthName } from "@/features/expenses/month";
 import { errorMessage } from "@/shared/api/errorMessage";
+import { abs } from "@/shared/decimal";
 import { Alert } from "@/shared/ui/Alert";
 import { Badge, type BadgeTone } from "@/shared/ui/Badge";
 import { Button } from "@/shared/ui/Button";
@@ -34,8 +35,6 @@ const SHOWN: Record<
   manual: { Icon: CheckCircle2, tone: "success", icon: "text-success" },
   skipped: { Icon: MinusCircle, tone: "neutral", icon: "text-text-muted" },
 };
-
-const WIDE = "[@container(min-width:40rem)]";
 
 function Line({
   transfer: x,
@@ -120,7 +119,7 @@ function Line({
   return (
     <li
       aria-labelledby={nameId}
-      className={`grid grid-cols-[1.25rem_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 py-3 ${WIDE}:grid-cols-[1.25rem_minmax(0,1.2fr)_auto_minmax(0,1.6fr)_auto]`}
+      className="grid grid-cols-[1.25rem_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 py-3 [@container(min-width:40rem)]:grid-cols-[1.25rem_minmax(0,1.2fr)_auto_minmax(0,1.6fr)_auto]"
     >
       <Icon aria-hidden="true" className={`h-5 w-5 ${icon}`} />
       <span className="flex min-w-0 flex-col">
@@ -138,9 +137,7 @@ function Line({
       >
         {money(x.amount)}
       </span>
-      <span
-        className={`col-span-2 col-start-2 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 ${WIDE}:col-span-1 ${WIDE}:col-start-auto`}
-      >
+      <span className="col-span-2 col-start-2 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 [@container(min-width:40rem)]:col-span-1 [@container(min-width:40rem)]:col-start-auto">
         <Badge tone={tone}>{t(`plan.checklist.state.${x.state}`)}</Badge>
         {x.matched && (
           <span className="flex min-w-0 items-center gap-1 text-xs text-text-muted">
@@ -159,9 +156,7 @@ function Line({
         )}
       </span>
       {!readOnly && (
-        <span
-          className={`col-span-2 col-start-2 flex flex-wrap justify-end gap-2 ${WIDE}:col-span-1 ${WIDE}:col-start-auto`}
-        >
+        <span className="col-span-2 col-start-2 flex flex-wrap justify-end gap-2 [@container(min-width:40rem)]:col-span-1 [@container(min-width:40rem)]:col-start-auto">
           {x.state === "todo" &&
             action("skipped", t("plan.checklist.skip"), "ghost")}
           {x.state === "todo"
@@ -189,9 +184,13 @@ function Line({
             disabled={busy && pending !== "record"}
             onClick={() => void addBalance()}
           >
-            {withAmount(t, "plan.checklist.recordBalance", money(x.amount), {
-              account: x.display_name,
-            })}
+            {withAmount(
+              t,
+              "plan.checklist.recordBalance",
+              // What is added: the matched entry's amount, which may differ from the plan's.
+              money(x.matched ? abs(x.matched.amount) : x.amount),
+              { account: x.display_name },
+            )}
           </Button>
         </div>
       )}

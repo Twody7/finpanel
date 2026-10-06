@@ -202,7 +202,14 @@ export function SplitCard({
             </span>
           ) : confirmed ? (
             <span className="mr-auto text-sm text-text-muted">
-              {t("plan.split.confirmed")}
+              {plan.confirmed_at
+                ? t("plan.split.confirmedOn", {
+                    date: new Intl.DateTimeFormat(locale, {
+                      day: "numeric",
+                      month: "short",
+                    }).format(new Date(plan.confirmed_at)),
+                  })
+                : t("plan.split.confirmed")}
               {plan.status === "planned" && !plan.can_reopen && (
                 <>
                   {" · "}

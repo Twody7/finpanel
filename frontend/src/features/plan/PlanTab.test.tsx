@@ -278,3 +278,24 @@ test("no accounts and no rules show their way forward", async () => {
     screen.getByText(/no savings or investing account yet/i),
   ).toBeInTheDocument();
 });
+
+test("a saved buffer shows in cents, and is not an unsaved change", async () => {
+  // The API sends money at four decimals ("100.0000").
+  renderTab();
+  const joint = await screen.findByRole("group", { name: /joint/i });
+  const buffer = within(joint).getByLabelText(/buffer/i);
+  expect(buffer).toHaveValue("100.00");
+  expect(within(joint).getByRole("button", { name: /save/i })).toBeDisabled();
+});
+
+test("the € and % units sit inside a full-width input, clear of the typed value", async () => {
+  // jsdom has no layout: this only pins the classes that put the unit at the input's edge.
+  renderTab();
+  const joint = await screen.findByRole("group", { name: /joint/i });
+  expect(within(joint).getByLabelText(/buffer/i)).toHaveClass(
+    "w-full",
+    "pr-10",
+  );
+  const broker = screen.getByRole("group", { name: /broker/i });
+  expect(within(broker).getByLabelText(/share/i)).toHaveClass("w-full", "pr-8");
+});

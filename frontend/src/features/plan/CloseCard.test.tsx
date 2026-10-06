@@ -124,8 +124,8 @@ const closedPlan = (over = {}) =>
       changes: [
         {
           category_id: "c-food",
-          before: "0.00",
-          after: "-38.00",
+          before: "-12.00",
+          after: "-50.00",
           delta: "-38.00",
         },
         { category_id: "gone", before: "0.00", after: "5.00", delta: "5.00" },
@@ -155,6 +155,46 @@ test("changes since closing are listed with Re-close", async () => {
   ).toHaveAttribute("href", expect.stringContaining("/expenses/overview"));
   await user.click(screen.getByRole("button", { name: /re-close/i }));
   expect(reclosed).toBe(true);
+});
+
+test("each change says what it was and is now", async () => {
+  server.use(
+    http.get("/api/v1/plan/:month", () => HttpResponse.json(closedPlan())),
+  );
+  renderPlan("/plan?month=2026-09");
+  await screen.findByText(/changed since closing/i);
+  const card = screen.getByRole("region", { name: /september at closing/i });
+  expect(card.textContent).not.toContain("{{");
+  expect(
+    within(card).getByText(/^was −€12\.00, now −€50\.00$/),
+  ).toBeInTheDocument();
+  expect(
+    within(card).getByText(/^was €0\.00, now €5\.00$/),
+  ).toBeInTheDocument();
+});
+
+test("with Hide amounts on, a change's before and after are hidden too", async () => {
+  localStorage.setItem("finpanel.hideAmounts", "true");
+  try {
+    server.use(
+      http.get("/api/v1/plan/:month", () => HttpResponse.json(closedPlan())),
+    );
+    renderPlan("/plan?month=2026-09");
+    await screen.findByText(/changed since closing/i);
+    const card = screen.getByRole("region", { name: /september at closing/i });
+    expect(card.textContent).not.toContain("{{");
+    const wasNow = within(card).getAllByText(/^was/)[0]!;
+    // Both figures sit behind the blur, each read out as "hidden".
+    expect(within(wasNow).getAllByText("hidden")).toHaveLength(2);
+    for (const figure of ["−€12.00", "−€50.00"]) {
+      expect(within(wasNow).getByText(figure)).toHaveAttribute(
+        "aria-hidden",
+        "true",
+      );
+    }
+  } finally {
+    localStorage.removeItem("finpanel.hideAmounts");
+  }
 });
 
 test("an unchanged closed month shows its snapshot and no Re-close", async () => {

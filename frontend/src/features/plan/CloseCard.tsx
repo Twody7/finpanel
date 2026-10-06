@@ -1,5 +1,5 @@
 import { useRef, useState, type ReactNode } from "react";
-import { useTranslation } from "react-i18next";
+import { Trans, useTranslation } from "react-i18next";
 import { CheckCircle2 } from "lucide-react";
 import { AppLink } from "@/app/AppLink";
 import { useCategories } from "@/features/categories/useCategories";
@@ -10,14 +10,14 @@ import { Alert } from "@/shared/ui/Alert";
 import { Button } from "@/shared/ui/Button";
 import { CARD, CARD_PADDING, SectionHeader } from "@/shared/ui/Card";
 import { Dialog } from "@/shared/ui/Dialog";
+import { Sensitive } from "@/shared/ui/Sensitive";
 import { Stat } from "@/shared/ui/Stat";
 import { useToast } from "@/shared/ui/Toast";
 import { useCloseMonth, useRecloseMonth, type Plan } from "./api";
 import { CHECKLIST_TITLE_ID, CLOSE_TITLE_ID, focusHeading } from "./ids";
-import { useMoney, withAmount } from "./money";
+import { useMoney } from "./money";
 
 const LINK = "font-medium text-primary underline underline-offset-2";
-const WIDE = "[@container(min-width:56rem)]";
 
 /** Card 5: keep a past month's figures, and re-close when they drift (UX spec §7). */
 export function CloseCard({
@@ -114,9 +114,14 @@ export function CloseCard({
                 {money(x.delta, { signDisplay: "exceptZero" })}
               </span>
               <span className="text-xs text-text-muted">
-                {withAmount(t, "plan.close.wasNow", money(x.after), {
-                  before: text(x.before),
-                })}
+                <Trans
+                  i18nKey="plan.close.wasNow"
+                  values={{ before: text(x.before), after: text(x.after) }}
+                  components={{
+                    before: <Sensitive>{null}</Sensitive>,
+                    after: <Sensitive>{null}</Sensitive>,
+                  }}
+                />
               </span>
             </li>
           ))}
@@ -136,7 +141,8 @@ export function CloseCard({
           description={t("plan.close.closedOn", { date })}
         />
         <div
-          className={`grid grid-cols-1 gap-4 ${changed ? `${WIDE}:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] ${WIDE}:gap-8` : ""}`}
+          // Written out whole: Tailwind only generates classes it finds as literal text.
+          className={`grid grid-cols-1 gap-4 ${changed ? "[@container(min-width:56rem)]:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] [@container(min-width:56rem)]:gap-8" : ""}`}
         >
           <div className="flex flex-col gap-4">
             <dl className="grid grid-cols-3 gap-4">
