@@ -189,6 +189,16 @@ export function SplitCard({
           )}
         </p>
       )}
+      {plan.status === "ready" && sign(plan.breakdown.incomes_expected) > 0 && (
+        // Started anyway: the sum counts money that isn't in the account yet.
+        <Alert tone="info">
+          {withAmount(
+            t,
+            "plan.split.estimateNote",
+            money(plan.breakdown.incomes_expected),
+          )}
+        </Alert>
+      )}
       <div className="mt-auto flex flex-col gap-3">
         <div className="flex flex-wrap items-center justify-end gap-3">
           {reasonText ? (

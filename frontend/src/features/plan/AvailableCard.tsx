@@ -8,6 +8,7 @@ import { Badge } from "@/shared/ui/Badge";
 import { CARD, CARD_PADDING, SectionHeader } from "@/shared/ui/Card";
 import type { BillLine, Plan } from "./api";
 import { AVAILABLE_TITLE_ID } from "./ids";
+import { byArrival, IncomeRow } from "./IncomeRow";
 import {
   AmountEditor,
   LineFeedback,
@@ -180,6 +181,46 @@ function Bills({
   );
 }
 
+/** Every expected income in one place: the lines behind "Income still to arrive" (feedback spec §3.2). */
+function Incomes({
+  plan,
+  month,
+  frozen,
+}: {
+  plan: Plan;
+  month: string;
+  frozen: boolean;
+}) {
+  const { t } = useTranslation();
+  const arrived = plan.incomes.filter((i) => i.arrived).length;
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+        <h3 className="text-sm font-semibold text-text">
+          {t("plan.incomes.title")}
+        </h3>
+        <span className="text-xs text-text-muted">
+          {t("plan.incomes.count", {
+            toArrive: plan.incomes.length - arrived,
+            arrived,
+          })}
+        </span>
+      </div>
+      <ul className="flex flex-col divide-y divide-border">
+        {byArrival(plan.incomes).map((income) => (
+          <IncomeRow
+            key={income.rule_id}
+            income={income}
+            month={month}
+            currency={plan.currency}
+            frozen={frozen}
+          />
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 type Operator = "minus" | "plus" | "equals";
 const GLYPH: Record<Operator, string> = { minus: "−", plus: "+", equals: "=" };
 
@@ -281,6 +322,15 @@ function Sum({ plan }: { plan: Plan }) {
             }))}
           />
         )}
+        {/* Have + coming − owed = available: the estimate sits right after the balance. */}
+        {sign(b.incomes_expected) > 0 && (
+          <SumRow
+            op="plus"
+            label={t("plan.available.incomes")}
+            note={t("plan.available.estimatedNote")}
+            value={money(b.incomes_expected)}
+          />
+        )}
         <SumRow
           op="minus"
           label={t("plan.available.billsToCome")}
@@ -309,14 +359,6 @@ function Sum({ plan }: { plan: Plan }) {
               name: x.display_name,
               value: money(x.buffer),
             }))}
-          />
-        )}
-        {plan.status === "waiting" && (
-          <SumRow
-            op="plus"
-            label={t("plan.available.incomes")}
-            note={t("plan.available.estimatedNote")}
-            value={money(b.incomes_expected)}
           />
         )}
         <SumRow
@@ -356,7 +398,10 @@ function Sum({ plan }: { plan: Plan }) {
   );
 }
 
-/** Card 2: what there is to split, how it adds up, and the bills and one-offs behind it (UX spec §4). */
+/**
+ * Card 2: what there is to split, how it adds up, and the incomes, bills and one-offs behind
+ * it (UX spec §4; feedback spec §3.2).
+ */
 export function AvailableCard({
   plan,
   month,
@@ -370,6 +415,8 @@ export function AvailableCard({
   const { t } = useTranslation();
   const confirmed = isConfirmed(plan);
   const readOnly = isFrozen(plan);
+  // While waiting the Waiting card lists the incomes: never twice.
+  const incomes = plan.incomes.length > 0 && plan.status !== "waiting";
   return (
     <section
       aria-labelledby={AVAILABLE_TITLE_ID}
@@ -384,7 +431,7 @@ export function AvailableCard({
             <Badge icon={<Lock aria-hidden="true" className="h-3.5 w-3.5" />}>
               {t("plan.available.asConfirmed")}
             </Badge>
-          ) : plan.status === "waiting" ? (
+          ) : sign(plan.breakdown.incomes_expected) > 0 ? (
             <Badge
               icon={<Hourglass aria-hidden="true" className="h-3.5 w-3.5" />}
             >
@@ -396,7 +443,10 @@ export function AvailableCard({
       <div className="grid grid-cols-1 gap-4 [@container(min-width:44rem)]:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] [@container(min-width:44rem)]:gap-8">
         <Sum plan={plan} />
         <div className="flex min-w-0 flex-col gap-4 border-t border-border pt-4 [@container(min-width:44rem)]:border-l [@container(min-width:44rem)]:border-t-0 [@container(min-width:44rem)]:pl-8 [@container(min-width:44rem)]:pt-0">
-          <Bills plan={plan} month={month} readOnly={readOnly} />
+          {incomes && <Incomes plan={plan} month={month} frozen={readOnly} />}
+          <div className={incomes ? "border-t border-border pt-4" : ""}>
+            <Bills plan={plan} month={month} readOnly={readOnly} />
+          </div>
           <div className="border-t border-border pt-4">
             <OneOffs plan={plan} month={month} readOnly={readOnly} />
           </div>

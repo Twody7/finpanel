@@ -32,7 +32,16 @@ test("the breakdown adds up to what is available", async () => {
   expect(within(region).getByText("Estimated")).toBeInTheDocument();
 });
 
-test("income still to arrive is not part of the sum once ready", async () => {
+const income = () => {
+  const first = planFixture().incomes[0];
+  if (!first) throw new Error("fixture has an income");
+  return first;
+};
+
+const confirmedTransfers = () =>
+  planFixture().transfers.map((t, i) => ({ ...t, id: `t${i}` }));
+
+test("income still to arrive is in the sum whenever it counts, right after the balance", async () => {
   server.use(
     http.get("/api/v1/plan/:month", () =>
       HttpResponse.json(planFixture({ status: "ready" })),
@@ -40,7 +49,173 @@ test("income still to arrive is not part of the sum once ready", async () => {
   );
   renderPlan();
   const region = await card();
+  const sum = within(region)
+    .getAllByRole("term")
+    .map((x) => x.textContent);
+  expect(sum[0]).toMatch(/everyday balance/i);
+  expect(sum[1]).toMatch(/income still to arrive/i);
+  expect(sum[2]).toMatch(/bills still to come/i);
+  expect(
+    within(region).getByText("€2,000.00", { selector: "dd" }),
+  ).toBeTruthy();
+});
+
+test("with nothing still to arrive the sum has no income row", async () => {
+  server.use(
+    http.get("/api/v1/plan/:month", () =>
+      HttpResponse.json(
+        planFixture({
+          status: "ready",
+          incomes: [
+            {
+              ...income(),
+              arrived: true,
+              arrived_amount: "2000.00",
+              counted_as_estimate: false,
+            },
+          ],
+          breakdown: { ...planFixture().breakdown, incomes_expected: "0.00" },
+        }),
+      ),
+    ),
+  );
+  renderPlan();
+  const region = await card();
   expect(within(region).queryByText(/income still to arrive/i)).toBeNull();
+  expect(within(region).queryByText("Estimated")).toBeNull();
+});
+
+test("the Estimated badge follows the income still counted, not the status", async () => {
+  server.use(
+    http.get("/api/v1/plan/:month", () =>
+      HttpResponse.json(planFixture({ status: "ready" })),
+    ),
+  );
+  renderPlan();
+  expect(within(await card()).getByText("Estimated")).toBeInTheDocument();
+});
+
+test("while waiting the incomes are listed in the Waiting card, not here", async () => {
+  renderPlan();
+  const region = await card();
+  await screen.findByRole("region", { name: /waiting for income/i });
+  expect(within(region).queryByText(/income this month/i)).toBeNull();
+});
+
+test("once ready, Income this month lists what is still to arrive, editable", async () => {
+  server.use(
+    http.get("/api/v1/plan/:month", () =>
+      HttpResponse.json(planFixture({ status: "ready" })),
+    ),
+  );
+  renderPlan();
+  const region = await card();
+  expect(
+    within(region).getByRole("heading", { name: /income this month/i }),
+  ).toBeInTheDocument();
+  expect(
+    within(region).getByText("1 to arrive · 0 arrived"),
+  ).toBeInTheDocument();
+  expect(
+    within(region).getByText(
+      /^not arrived yet · estimate, based on 3 months$/i,
+    ),
+  ).toBeInTheDocument();
+  expect(
+    within(region).getByRole("textbox", { name: /salary amount/i }),
+  ).toHaveValue("2000.00");
+});
+
+test("an income that arrived says it is already in the balance", async () => {
+  server.use(
+    http.get("/api/v1/plan/:month", () =>
+      HttpResponse.json(
+        planFixture({
+          status: "ready",
+          incomes: [
+            {
+              ...income(),
+              arrived: true,
+              arrived_amount: "2013.40",
+              counted_as_estimate: false,
+            },
+          ],
+          breakdown: { ...planFixture().breakdown, incomes_expected: "0.00" },
+        }),
+      ),
+    ),
+  );
+  renderPlan();
+  const region = await card();
+  expect(
+    within(region).getByText("Arrived · already in the balance"),
+  ).toBeInTheDocument();
+  expect(within(region).getByText("€2,013.40")).toBeInTheDocument();
+  expect(
+    within(region).getByText("0 to arrive · 1 arrived"),
+  ).toBeInTheDocument();
+  expect(within(region).queryByRole("textbox", { name: /salary/i })).toBeNull();
+});
+
+test("a confirmed plan says an income was counted as an estimate", async () => {
+  server.use(
+    http.get("/api/v1/plan/:month", () =>
+      HttpResponse.json(
+        planFixture({ status: "planned", transfers: confirmedTransfers() }),
+      ),
+    ),
+  );
+  renderPlan();
+  const region = await card();
+  expect(
+    within(region).getByText("Not arrived yet · counted as an estimate"),
+  ).toBeInTheDocument();
+  expect(within(region).queryByRole("textbox")).toBeNull();
+  // Confirmed: the badge says so, never Estimated.
+  expect(within(region).queryByText("Estimated")).toBeNull();
+  expect(
+    within(region).getByText(/income still to arrive/i),
+  ).toBeInTheDocument();
+});
+
+test("an income that arrived after confirming says what it was counted as, when that differs", async () => {
+  server.use(
+    http.get("/api/v1/plan/:month", () =>
+      HttpResponse.json(
+        planFixture({
+          status: "planned",
+          transfers: confirmedTransfers(),
+          incomes: [
+            {
+              ...income(),
+              amount: "1800.00",
+              overridden: true,
+              arrived: true,
+              arrived_amount: "1765.20",
+            },
+            {
+              ...income(),
+              rule_id: "r-bonus",
+              label: "Bonus",
+              amount: "300.00",
+              arrived: true,
+              arrived_amount: "300.00",
+            },
+          ],
+        }),
+      ),
+    ),
+  );
+  renderPlan();
+  const region = await card();
+  expect(
+    within(region).getByText("Arrived after confirming · counted as €1,800.00"),
+  ).toBeInTheDocument();
+  expect(within(region).getByText("€1,765.20")).toBeInTheDocument();
+  // The same amount: nothing to add.
+  expect(
+    within(region).getByText("Arrived after confirming"),
+  ).toBeInTheDocument();
 });
 
 test("a bill's amount is edited for this month only, and can be left out", async () => {

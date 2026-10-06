@@ -43,8 +43,19 @@ export function useLineSave(month: string, ruleId: string) {
   return { save, saving: set.isPending, error };
 }
 
-/** "Estimate, based on 3 months", "No history yet: ...", or "Your amount · estimate €60.00". */
-export function LineHint({ line, currency }: { line: Line; currency: string }) {
+/**
+ * "Estimate, based on 3 months", "No history yet: ...", or "Your amount · estimate €60.00",
+ * after an optional state ("Not arrived yet · ...").
+ */
+export function LineHint({
+  line,
+  currency,
+  prefix,
+}: {
+  line: Line;
+  currency: string;
+  prefix?: string;
+}) {
   const { t } = useTranslation();
   const { money } = useMoney(currency);
   let text: ReactNode;
@@ -55,7 +66,12 @@ export function LineHint({ line, currency }: { line: Line; currency: string }) {
   } else {
     text = t("plan.estimate", { count: line.months });
   }
-  return <span className="text-xs text-text-muted">{text}</span>;
+  return (
+    <span className="text-xs text-text-muted">
+      {prefix && `${prefix} · `}
+      {text}
+    </span>
+  );
 }
 
 /**

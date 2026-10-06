@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { http, HttpResponse, server } from "@/test/server";
 import { addMonths, currentMonth } from "@/features/expenses/month";
 import { planFixture } from "./fixtures";
@@ -175,4 +175,94 @@ test("while waiting the Waiting card spans the page above the Available | Split 
   // that holds the checklist once confirmed, so Confirm -> Reopen keeps focus).
   expect(split.parentElement!.parentElement).toBe(row);
   expect(split).toHaveClass("flex-1");
+});
+
+test("after Start anyway the incomes stay on the plan, still counted", async () => {
+  server.use(
+    http.post("/api/v1/plan/:month/start-anyway", () =>
+      HttpResponse.json(planFixture({ status: "ready" })),
+    ),
+  );
+  const { user } = renderPlan("/plan?month=2026-10");
+  const waiting = await screen.findByRole("region", {
+    name: /waiting for income/i,
+  });
+  await user.click(
+    within(waiting).getByRole("button", { name: /start anyway/i }),
+  );
+  const s = await status();
+  expect(await s.findByText(/ready to split/i)).toBeInTheDocument();
+  expect(
+    s.getByText(
+      "1 income is still an estimate. Check the figures, then confirm the plan.",
+    ),
+  ).toBeInTheDocument();
+  expect(
+    screen.queryByRole("region", { name: /waiting for income/i }),
+  ).toBeNull();
+  await waitFor(() =>
+    expect(
+      screen.getByRole("heading", { name: /available to split/i }),
+    ).toHaveFocus(),
+  );
+  const available = screen.getByRole("region", { name: /available to split/i });
+  expect(
+    within(available).getByRole("heading", { name: /income this month/i }),
+  ).toBeInTheDocument();
+  expect(within(available).getByText(/^not arrived yet/i)).toBeInTheDocument();
+  expect(
+    within(available).getByRole("textbox", { name: /salary amount/i }),
+  ).toBeEnabled();
+  expect(
+    within(available).getByText(/income still to arrive/i),
+  ).toBeInTheDocument();
+});
+
+test("a ready plan with every income in keeps the plain sentence", async () => {
+  server.use(
+    http.get("/api/v1/plan/:month", () =>
+      HttpResponse.json(
+        planFixture({
+          status: "ready",
+          incomes: [
+            {
+              ...planFixture().incomes[0]!,
+              arrived: true,
+              arrived_amount: "2000.00",
+              counted_as_estimate: false,
+            },
+          ],
+        }),
+      ),
+    ),
+  );
+  renderPlan("/plan?month=2026-10");
+  expect(
+    await (
+      await status()
+    ).findByText("Check the figures, then confirm the plan."),
+  ).toBeInTheDocument();
+});
+
+test("a planned month says how many incomes are still to arrive", async () => {
+  server.use(
+    http.get("/api/v1/plan/:month", () =>
+      HttpResponse.json(
+        planFixture({
+          status: "planned",
+          transfers: planFixture().transfers.map((t, i) => ({
+            ...t,
+            id: `t${i}`,
+            state: i === 0 ? "manual" : "todo",
+          })),
+        }),
+      ),
+    ),
+  );
+  renderPlan("/plan?month=2026-10");
+  expect(
+    await (
+      await status()
+    ).findByText("1 of 3 transfers done. 1 income still to arrive."),
+  ).toBeInTheDocument();
 });

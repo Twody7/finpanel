@@ -52,6 +52,8 @@ function describe(
   const past = month < currentMonth();
   const name = monthName(month, locale);
   const notClosed = t("plan.next.notClosed", { month: name });
+  // Live, on a confirmed plan too: an income can land after Confirm.
+  const toArrive = plan.incomes.filter((i) => !i.arrived).length;
   if (plan.status === "closed") {
     const date = plan.close.closed_at
       ? new Intl.DateTimeFormat(locale, {
@@ -91,20 +93,26 @@ function describe(
       tone: "info",
       Icon: Calculator,
       label: t("plan.status.ready"),
-      sentence: t("plan.next.ready"),
+      sentence:
+        toArrive > 0
+          ? t("plan.next.readyEstimated", { count: toArrive })
+          : t("plan.next.ready"),
     };
   }
   if (plan.status === "planned") {
+    const progress = {
+      done: plan.transfers.filter((x) => x.state !== "todo").length,
+      total: plan.transfers.length,
+    };
     return {
       tone: "info",
       Icon: ListChecks,
       label: t("plan.status.planned"),
       sentence: past
         ? notClosed
-        : t("plan.next.planned", {
-            done: plan.transfers.filter((x) => x.state !== "todo").length,
-            total: plan.transfers.length,
-          }),
+        : toArrive > 0
+          ? t("plan.next.plannedIncome", { ...progress, count: toArrive })
+          : t("plan.next.planned", progress),
     };
   }
   return {

@@ -318,3 +318,62 @@ test("a plan confirmed while short says there was nothing to split", async () =>
   expect(screen.queryByText(/no savings or investing account yet/i)).toBeNull();
   expect(screen.queryByRole("button", { name: /confirm plan/i })).toBeNull();
 });
+
+test("before Confirm, an estimate in the sum is called out with its amount", async () => {
+  server.use(
+    http.get("/api/v1/plan/:month", () =>
+      HttpResponse.json(planFixture({ status: "ready" })),
+    ),
+  );
+  renderPlan();
+  const card = await screen.findByRole("region", { name: /^split$/i });
+  expect(
+    within(card).getByText(
+      /includes €2,000\.00 of income that hasn.t arrived yet\. make the transfers once it lands\./i,
+    ),
+  ).toBeInTheDocument();
+});
+
+test("no estimate note while waiting or with nothing still to arrive", async () => {
+  renderPlan();
+  const waiting = await screen.findByRole("region", { name: /^split$/i });
+  expect(within(waiting).queryByText(/hasn.t arrived yet/i)).toBeNull();
+});
+
+test("no estimate note once every income is in", async () => {
+  server.use(
+    http.get("/api/v1/plan/:month", () =>
+      HttpResponse.json(
+        planFixture({
+          status: "ready",
+          breakdown: { ...planFixture().breakdown, incomes_expected: "0.00" },
+        }),
+      ),
+    ),
+  );
+  renderPlan();
+  const card = await screen.findByRole("region", { name: /^split$/i });
+  expect(within(card).queryByText(/hasn.t arrived yet/i)).toBeNull();
+});
+
+test("the estimate note's amount is hidden with Hide amounts", async () => {
+  localStorage.setItem("finpanel.hideAmounts", "true");
+  try {
+    server.use(
+      http.get("/api/v1/plan/:month", () =>
+        HttpResponse.json(planFixture({ status: "ready" })),
+      ),
+    );
+    renderPlan();
+    const card = await screen.findByRole("region", { name: /^split$/i });
+    const note = (await within(card).findByText(/hasn.t arrived yet/i)).closest(
+      "div",
+    )!;
+    expect(within(note).getByText("€2,000.00")).toHaveAttribute(
+      "aria-hidden",
+      "true",
+    );
+  } finally {
+    localStorage.removeItem("finpanel.hideAmounts");
+  }
+});

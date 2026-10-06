@@ -28,7 +28,14 @@ test("waiting lists each income with its estimate and starts anyway", async () =
   expect(
     within(card).getByRole("textbox", { name: /salary amount/i }),
   ).toHaveValue("2000.00");
-  expect(within(card).getByText(/based on 3 months/i)).toBeInTheDocument();
+  expect(
+    within(card).getByText(/^not arrived yet · estimate, based on 3 months$/i),
+  ).toBeInTheDocument();
+  expect(
+    within(card).getByText(
+      "Plan now with these estimates. They stay on the plan until the money arrives.",
+    ),
+  ).toBeInTheDocument();
   await user.click(within(card).getByRole("button", { name: /start anyway/i }));
   expect(started).toBe(true);
   expect((await status()).getByText(/ready to split/i)).toBeInTheDocument();
@@ -63,7 +70,9 @@ test("an income that arrived shows its amount and no input", async () => {
     name: /waiting for income/i,
   });
   expect(within(card).getByText("€2,013.40")).toBeInTheDocument();
-  expect(within(card).getByText("Arrived")).toBeInTheDocument();
+  expect(
+    within(card).getByText("Arrived · already in the balance"),
+  ).toBeInTheDocument();
   expect(within(card).queryByRole("textbox")).not.toBeInTheDocument();
 });
 

@@ -175,3 +175,67 @@ test("when every transfer is done the card says so at its foot", async () => {
     within(card).getByText(/you can close october from/i),
   ).toBeInTheDocument();
 });
+
+const salary = () => {
+  const first = planFixture().incomes[0];
+  if (!first) throw new Error("fixture has an income");
+  return first;
+};
+
+test("while an estimated income hasn't arrived, the checklist says to wait for it", async () => {
+  server.use(
+    http.get("/api/v1/plan/:month", () =>
+      HttpResponse.json(
+        planned(
+          {},
+          {
+            incomes: [
+              salary(),
+              { ...salary(), rule_id: "r-bonus", label: "Bonus" },
+            ],
+          },
+        ),
+      ),
+    ),
+  );
+  renderPlan();
+  const card = await checklist();
+  expect(
+    within(card).getByText(
+      "Salary and Bonus haven’t arrived yet. Make the transfers once they land, so the everyday account doesn’t run short.",
+    ),
+  ).toBeInTheDocument();
+});
+
+test("the note goes once the estimated income has arrived", async () => {
+  server.use(
+    http.get("/api/v1/plan/:month", () =>
+      HttpResponse.json(
+        planned(
+          {},
+          {
+            incomes: [
+              { ...salary(), arrived: true, arrived_amount: "1990.00" },
+            ],
+          },
+        ),
+      ),
+    ),
+  );
+  renderPlan();
+  const card = await checklist();
+  expect(within(card).queryByText(/arrived yet/i)).toBeNull();
+});
+
+test("one estimated income still to arrive is named on its own", async () => {
+  server.use(
+    http.get("/api/v1/plan/:month", () => HttpResponse.json(planned())),
+  );
+  renderPlan();
+  const card = await checklist();
+  expect(
+    within(card).getByText(
+      "Salary hasn’t arrived yet. Make the transfers once it lands, so the everyday account doesn’t run short.",
+    ),
+  ).toBeInTheDocument();
+});

@@ -1188,7 +1188,11 @@
     "next": {
       "waiting": "{{arrived}} of {{total}} incomes arrived.",
       "ready": "Check the figures, then confirm the plan.",
+      "readyEstimated_one": "{{count}} income is still an estimate. Check the figures, then confirm the plan.",
+      "readyEstimated_other": "{{count}} incomes are still estimates. Check the figures, then confirm the plan.",
       "planned": "{{done}} of {{total}} transfers done.",
+      "plannedIncome_one": "{{done}} of {{total}} transfers done. {{count}} income still to arrive.",
+      "plannedIncome_other": "{{done}} of {{total}} transfers done. {{count}} incomes still to arrive.",
       "done": "Every transfer is done or skipped. You can close {{month}} from {{date}}.",
       "notClosed": "{{month}} isn’t closed yet.",
       "closed": "Figures as of {{date}}."
@@ -1211,8 +1215,7 @@
       "title": "Waiting for income",
       "description": "Until they arrive, the plan counts these estimates.",
       "progress": "{{arrived}} of {{total}} arrived",
-      "arrived": "Arrived",
-      "startHint": "Plan with these estimates now instead of waiting.",
+      "startHint": "Plan now with these estimates. They stay on the plan until the money arrives.",
       "startAnyway": "Start anyway"
     },
     "available": {
@@ -1237,6 +1240,15 @@
       "noBalance": "No balance yet",
       "noBalanceAlert": "{{account}} has no balance yet, so it counts as zero.",
       "goToAccounts": "Go to Accounts"
+    },
+    "incomes": {
+      "title": "Income this month",
+      "count": "{{toArrive}} to arrive · {{arrived}} arrived",
+      "notArrived": "Not arrived yet",
+      "arrived": "Arrived · already in the balance",
+      "stillEstimate": "Not arrived yet · counted as an estimate",
+      "arrivedLater": "Arrived after confirming",
+      "countedAs": "counted as {{amount}}"
     },
     "bills": {
       "title": "Bills this month",
@@ -1275,6 +1287,7 @@
         "none": "No longer in the routine"
       },
       "rounding": "Rounding down to {{step}} leaves {{amount}} in everyday.",
+      "estimateNote": "Includes {{amount}} of income that hasn’t arrived yet. Make the transfers once it lands.",
       "nothing": "Nothing to split this month.",
       "noDestinations": "No savings or investing account yet.",
       "setUp": "Set one up in Admin → Monthly plan",
@@ -1316,7 +1329,9 @@
       "recordBalance": "Add {{amount}} to {{account}}’s balance",
       "recorded": "{{account}}’s balance updated",
       "done": "Every transfer is done or skipped.",
-      "closeFrom": "You can close {{month}} from {{date}}."
+      "closeFrom": "You can close {{month}} from {{date}}.",
+      "incomePending_one": "{{labels}} hasn’t arrived yet. Make the transfers once it lands, so the everyday account doesn’t run short.",
+      "incomePending_other": "{{labels}} haven’t arrived yet. Make the transfers once they land, so the everyday account doesn’t run short."
     },
     "close": {
       "title": "Close {{month}}",

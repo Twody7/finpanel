@@ -224,6 +224,11 @@ export function ChecklistCard({
   const { t } = useTranslation();
   const done = plan.transfers.filter((x) => x.state !== "todo").length;
   const readOnly = plan.status === "closed";
+  // Counted in the plan as an estimate and still not here: moving the money now could leave
+  // everyday short. Gone by itself once the last one arrives.
+  const pending = readOnly
+    ? []
+    : plan.incomes.filter((i) => i.counted_as_estimate && !i.arrived);
   return (
     <section
       id="checklist"
@@ -244,6 +249,16 @@ export function ChecklistCard({
           </span>
         }
       />
+      {pending.length > 0 && (
+        <Alert tone="info">
+          {t("plan.checklist.incomePending", {
+            count: pending.length,
+            labels: new Intl.ListFormat(locale, { type: "conjunction" }).format(
+              pending.map((i) => i.label),
+            ),
+          })}
+        </Alert>
+      )}
       <ul className="divide-y divide-border">
         {plan.transfers.map((x) => (
           <Line
