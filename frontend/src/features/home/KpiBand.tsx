@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useId, type ReactNode } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { AppLink } from "@/app/AppLink";
 import type { Account } from "@/features/accounts/useAccounts";
@@ -15,7 +15,7 @@ import { totalsByCurrency } from "./balances";
 
 /**
  * Home's headline figures, as one card divided into cells rather than four look-alike cards:
- * cash available now (the lead figure), then this month's spending, income and net. Month
+ * cash available now (the lead figure), then this month's spending, income and net, and the monthly plan's status when it is set up. Month
  * figures that still depend on unsorted entries say so in a badge, with a way to sort them.
  */
 export function KpiBand({
@@ -23,6 +23,7 @@ export function KpiBand({
   month,
   summary,
   previous,
+  plan,
 }: {
   accounts: Account[];
   month: string;
@@ -30,6 +31,8 @@ export function KpiBand({
   summary?: Summary;
   /** Last month's figures, when there is a month to compare with. */
   previous?: { spent: string; income: string; net: string };
+  /** The monthly plan's cell (a `PlanFigure`), when that page is on and the plan is set up. */
+  plan?: ReactNode;
 }) {
   const { t, i18n } = useTranslation();
   const locale = useLocale();
@@ -74,7 +77,13 @@ export function KpiBand({
       </h2>
       {/* gap-px over a border-coloured ground draws the dividers at every breakpoint. */}
       {/* Phone: cash and spent full width, income and net share a row. */}
-      <dl className="grid grid-cols-2 gap-px bg-border xl:grid-cols-[1.4fr_1fr_1fr_1fr]">
+      <dl
+        className={`grid grid-cols-2 gap-px bg-border ${
+          plan
+            ? "xl:grid-cols-[1.4fr_1fr_1fr_1fr_1fr]"
+            : "xl:grid-cols-[1.4fr_1fr_1fr_1fr]"
+        }`}
+      >
         <div
           data-testid="currency-totals"
           className="col-span-2 bg-surface p-4 sm:col-span-1 sm:p-5 xl:col-span-1"
@@ -151,6 +160,7 @@ export function KpiBand({
             />
           </div>
         ))}
+        {plan}
       </dl>
       {(hasUnsorted || (summary && summary.other_currency > 0)) && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-border px-4 py-2.5 text-sm text-text-muted sm:px-5">

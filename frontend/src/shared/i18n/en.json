@@ -128,7 +128,7 @@
       "label": "{{month}} plan",
       "waiting": "Waiting for income · estimated",
       "ready": "Ready to split",
-      "short": "Nothing to split — short by {{amount}}",
+      "short": "Nothing to split — short by <amount>{{amount}}</amount>",
       "progress": "{{done}} of {{total}}",
       "transfersDone": "transfers done",
       "allDone": "All transfers done",

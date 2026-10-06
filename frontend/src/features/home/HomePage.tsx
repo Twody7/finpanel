@@ -11,6 +11,8 @@ import { YearTable } from "@/features/expenses/overview/YearTable";
 import { useHousehold } from "@/features/household/useHousehold";
 import { useLocale } from "@/features/household/useLocale";
 import { useAccounts } from "@/features/accounts/useAccounts";
+import { PlanFigure } from "@/features/plan/PlanFigure";
+import { usePlanCurrent } from "@/features/plan/api";
 import { useSetting } from "@/features/settings/useSettings";
 import { displayLocale } from "@/shared/format";
 import { IconButton } from "@/shared/ui/IconButton";
@@ -41,6 +43,13 @@ export function HomePage() {
   );
   // Spending blocks link into Expenses; a household that hid that page doesn't get them.
   const expenses = enabledPages.includes("expenses");
+  // The plan figure follows its page: hidden with it, and absent until the plan is set up.
+  const planPage = enabledPages.includes("plan");
+  const planCurrent = usePlanCurrent(planPage);
+  const showPlan =
+    planPage &&
+    !planCurrent.isError &&
+    (planCurrent.isPending || planCurrent.data?.configured === true);
   const categories = useCategories(true).data ?? [];
   const twelve = useLastTwelve(categories);
   const month = twelve.month;
@@ -83,6 +92,7 @@ export function HomePage() {
           month={month}
           summary={expenses ? summary.data : undefined}
           previous={previousFigures}
+          plan={showPlan ? <PlanFigure /> : undefined}
         />
       )}
       {/* Cards in a row stretch to the taller one, and each card's footer sits at its

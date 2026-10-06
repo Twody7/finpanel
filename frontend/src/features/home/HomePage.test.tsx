@@ -4,6 +4,7 @@ import { QueryClient } from "@tanstack/react-query";
 import { summary, year } from "@/features/expenses/fixtures";
 import { HomePage } from "./HomePage";
 import { TestProviders } from "@/test/providers";
+import { currentFixture } from "@/features/plan/fixtures";
 import { server, http, HttpResponse } from "@/test/server";
 
 const DAY = 24 * 3600 * 1000;
@@ -587,5 +588,61 @@ describe("spending over the last 12 months", () => {
       "aria-hidden",
       "true",
     );
+  });
+});
+
+describe("the monthly plan's figure", () => {
+  const plan = (over: Parameters<typeof currentFixture>[0]) =>
+    server.use(
+      http.get("/api/v1/plan/current", () =>
+        HttpResponse.json(currentFixture(over)),
+      ),
+    );
+
+  test("is the last cell of the figures band, linking to the plan", async () => {
+    plan({ status: "planned", transfers_done: 3, transfers_total: 5 });
+    show();
+    const band = await screen.findByRole("region", {
+      name: /this month at a glance/i,
+    });
+    const link = await within(band).findByRole("link", {
+      name: /october plan/i,
+    });
+    expect(link).toHaveAttribute("href", "/plan");
+    expect(within(band).getByText("3 of 5")).toBeInTheDocument();
+  });
+
+  test("is absent until the plan is set up", async () => {
+    plan({ configured: false });
+    const { container } = show();
+    await screen.findByText(/current account/i);
+    await waitFor(() =>
+      expect(container.querySelectorAll("dl > div")).toHaveLength(4),
+    );
+    expect(
+      screen.queryByRole("link", { name: /plan$/i }),
+    ).not.toBeInTheDocument();
+  });
+
+  test("is absent when the plan page is turned off", async () => {
+    server.use(
+      http.get("/api/v1/settings/schema", () =>
+        HttpResponse.json([
+          {
+            key: "navigation.enabled_pages",
+            value: ["expenses"],
+          },
+        ]),
+      ),
+    );
+    const { container } = show();
+    await screen.findByText(/current account/i);
+    // The band settles at its four figure cells once the setting has loaded.
+    await waitFor(() =>
+      expect(container.querySelectorAll("dl > div")).toHaveLength(4),
+    );
+    expect(
+      screen.queryByRole("link", { name: /october plan/i }),
+    ).not.toBeInTheDocument();
   });
 });
