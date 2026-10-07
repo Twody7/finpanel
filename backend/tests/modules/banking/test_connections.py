@@ -15,6 +15,7 @@ from finpanel.modules.banking import service
 from finpanel.modules.banking.models import Account, BankConnection, BankTransaction
 from finpanel.modules.banking.provider import (
     ProviderAccount,
+    ProviderRedirectNotAllowed,
     ProviderSession,
     ProviderUnavailable,
 )
@@ -215,6 +216,68 @@ async def test_delete_accounts_without_the_banks_name_changes_nothing(
     async with app.state.session_factory() as s:
         assert (await s.execute(select(BankConnection))).scalar_one().status == "active"
         assert len((await s.execute(select(Account))).scalars().all()) == 1
+
+
+async def test_delete_accounts_includes_archived_ones(
+    app: FastAPI, banking_client: httpx.AsyncClient, csrf_token: str
+) -> None:
+    connection_id = await _connect(app, banking_client, csrf_token)
+    (account,) = (await banking_client.get("/api/v1/accounts")).json()
+    h = {"X-CSRF-Token": csrf_token}
+    assert (
+        await banking_client.post(f"/api/v1/accounts/{account['id']}/archive", headers=h)
+    ).status_code == 204
+    r = await banking_client.delete(
+        f"/api/v1/banking/connections/{connection_id}",
+        params={"delete_accounts": "true", "confirm_name": "Mock ASPSP"},
+        headers=h,
+    )
+    assert r.status_code == 204, r.text
+    async with app.state.session_factory() as s:
+        assert (await s.execute(select(Account))).scalars().all() == []
+
+
+async def test_the_accounts_are_deleted_before_the_bank_session_is_closed(
+    app: FastAPI, banking_client: httpx.AsyncClient, csrf_token: str, provider: FakeBankProvider
+) -> None:
+    """If deleting the accounts failed, the request rolls back with the connection still
+    active locally: the provider session must not already be gone by then."""
+    connection_id = await _connect(app, banking_client, csrf_token)
+    seen: list[int] = []
+    async with app.state.session_factory() as s:
+        household_id = (await s.execute(select(BankConnection))).scalar_one().household_id
+
+        class Spy(FakeBankProvider):
+            async def delete_session(self, session_id: str) -> None:
+                seen.append(len((await s.execute(select(Account))).scalars().all()))
+
+        await service.remove_connection(
+            s,
+            Spy(),
+            connection_id=uuid.UUID(connection_id),
+            actor_id=uuid.uuid4(),
+            keys=app.state.data_keys,
+            household_id=household_id,
+            delete_accounts=True,
+            confirm_name="Mock ASPSP",
+        )
+        await s.rollback()
+    assert seen == [0]
+
+
+async def test_a_refused_callback_on_reconnect_names_the_address_to_allow(
+    app: FastAPI, banking_client: httpx.AsyncClient, csrf_token: str, provider: FakeBankProvider
+) -> None:
+    connection_id = await _connect(app, banking_client, csrf_token)
+    provider.raise_on["start_authorization"] = ProviderRedirectNotAllowed("refused")
+    r = await banking_client.post(
+        f"/api/v1/banking/connections/{connection_id}/reconnect",
+        headers={"X-CSRF-Token": csrf_token},
+    )
+    assert r.status_code == 409, r.text
+    body = r.json()
+    assert body["type"].endswith("/redirect-not-allowed")
+    assert body["callback_url"] == "http://testserver/api/v1/banking/callback"
 
 
 async def test_reconnect_refuses_a_connection_from_another_household(

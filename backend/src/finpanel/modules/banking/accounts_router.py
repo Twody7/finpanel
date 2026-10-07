@@ -220,7 +220,8 @@ async def sync_now(
     the job machinery the Jobs tab already renders. The worker picks queued runs up within
     ten seconds.
     """
-    await service.get_account(db, account_id, user.household_id)
+    account = await service.get_account(db, account_id, user.household_id)
+    await service.ensure_syncable(db, account)
     run = await jobs_service.enqueue(db, JOB_NAME, {"account_id": str(account_id)})
     await db.commit()
     return JobRunOut(

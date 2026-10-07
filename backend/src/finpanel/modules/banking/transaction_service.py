@@ -7,6 +7,7 @@ which reaches this table only through these functions.
 
 from __future__ import annotations
 
+import typing
 import uuid
 from calendar import monthrange
 from collections.abc import Sequence
@@ -17,10 +18,12 @@ from typing import Any, Literal
 
 from sqlalchemy import (
     ColumnElement,
+    CursorResult,
     Date,
     DateTime,
     Select,
     and_,
+    case,
     cast,
     delete,
     extract,
@@ -960,9 +963,7 @@ async def delete_in_months(
         )
         for m in months
     ]
-    return await _delete_releasing_peers(
-        session, select(T).where(T.household_id == household_id, or_(*spans))
-    )
+    return await _delete_releasing_peers(session, and_(T.household_id == household_id, or_(*spans)))
 
 
 async def delete_for_account(
@@ -974,7 +975,7 @@ async def delete_for_account(
     released (unsorted) rather than left a transfer with nothing on the other end.
     """
     return await _delete_releasing_peers(
-        session, select(T).where(T.household_id == household_id, T.account_id == account_id)
+        session, and_(T.household_id == household_id, T.account_id == account_id)
     )
 
 
@@ -1003,28 +1004,34 @@ async def account_counts(
     return int(own), int(paired)
 
 
-async def _delete_releasing_peers(session: AsyncSession, query: Select[tuple[T]]) -> int:
-    """Delete the rows `query` selects, releasing the far side of any pair left outside it."""
-    rows = (await session.execute(query.with_for_update())).scalars().all()
-    ids = {r.id for r in rows}
-    if not ids:
-        return 0
-    outside = [
-        r.transfer_peer_id for r in rows if r.transfer_peer_id and r.transfer_peer_id not in ids
-    ]
-    if outside:
-        for peer in (
-            await session.execute(select(T).where(T.id.in_(outside)).with_for_update())
-        ).scalars():
-            if peer.transfer_peer_id in ids:
-                _clear(peer)
-    await session.flush()
+async def _delete_releasing_peers(session: AsyncSession, doomed: ColumnElement[bool]) -> int:
+    """Delete the rows matching `doomed`, first releasing the far side of any pair it splits.
+
+    Two set statements, never a list of ids: an account or a month can hold more rows than
+    asyncpg's 32,767 bind parameters. Both lock what they touch, as the row-by-row version
+    did. The release is `_clear` in SQL: a rule's month goes with the rule's decision, a
+    person's month stays.
+    """
+    gone = select(T.id).where(doomed).scalar_subquery()
     await session.execute(
-        delete(T).where(T.id.in_(ids)).execution_options(synchronize_session=False)
+        update(T)
+        .where(T.transfer_peer_id.in_(gone), T.id.not_in(gone))
+        .values(
+            classification=None,
+            category_id=None,
+            triage_source=None,
+            rule_id=None,
+            transfer_peer_id=None,
+            triaged_at=None,
+            counts_in_month=case((T.counts_in_source == "rule", None), else_=T.counts_in_month),
+            counts_in_source=case((T.counts_in_source == "rule", None), else_=T.counts_in_source),
+        )
+        .execution_options(synchronize_session="fetch")
     )
-    for r in rows:
-        session.expunge(r)
-    return len(ids)
+    result = await session.execute(
+        delete(T).where(doomed).execution_options(synchronize_session="fetch")
+    )
+    return int(typing.cast(CursorResult[Any], result).rowcount)
 
 
 async def rule_usage(

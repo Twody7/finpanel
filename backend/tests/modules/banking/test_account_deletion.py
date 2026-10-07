@@ -9,7 +9,7 @@ from datetime import date
 import httpx
 import pytest
 from fastapi import FastAPI
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finpanel.core.audit import AuditLog
@@ -81,7 +81,10 @@ async def test_deleting_a_manual_account_removes_it_and_its_balances(
         ).scalar_one()
     assert entry.target_id == account["id"]
     # Ids and counts only: never the account's name.
-    assert entry.metadata_["balances"] == 1 and entry.metadata_["transactions"] == 0
+    assert entry.metadata_["kind"] == "manual"
+    # Module counts sit under one key, so none can overwrite a fixed one.
+    assert entry.metadata_["impact"]["balances"] == 1
+    assert entry.metadata_["impact"]["transactions"] == 0
     assert "Broker cash" not in str(entry.metadata_)
     r = await banking_client.get(f"/api/v1/accounts/{account['id']}/deletion")
     assert r.status_code == 404
@@ -217,3 +220,64 @@ async def test_the_service_checks_the_name_too(household: Household, db: AsyncSe
             db, household.id, account.id, household.id, confirm_name="Savings"
         )
     assert await db.get(Account, account.id) is not None
+
+
+@pytest.mark.parametrize("name", ["", "   ", "\t"])
+async def test_an_account_name_cannot_be_blank(
+    banking_client: httpx.AsyncClient, csrf_token: str, name: str
+) -> None:
+    """Every account must be confirmable by typing its name, so none may be blank."""
+    h = {"X-CSRF-Token": csrf_token}
+    r = await banking_client.post(
+        "/api/v1/accounts",
+        headers=h,
+        json={"display_name": name, "manual_kind": "cash", "currency": "EUR", "amount": "0"},
+    )
+    assert r.status_code == 422, r.text
+    account = await _create_manual(banking_client, csrf_token)
+    r = await banking_client.patch(
+        f"/api/v1/accounts/{account['id']}", headers=h, json={"display_name": name}
+    )
+    assert r.status_code == 422, r.text
+
+
+async def test_account_names_are_stored_trimmed(
+    banking_client: httpx.AsyncClient, csrf_token: str
+) -> None:
+    account = await _create_manual(banking_client, csrf_token)
+    r = await banking_client.patch(
+        f"/api/v1/accounts/{account['id']}",
+        headers={"X-CSRF-Token": csrf_token},
+        json={"display_name": "  Spare cash  "},
+    )
+    assert r.status_code == 200 and r.json()["display_name"] == "Spare cash"
+
+
+async def test_a_large_account_is_deleted_in_set_statements(
+    household: Household, db: AsyncSession
+) -> None:
+    """More rows than asyncpg's 32,767 bind parameters: nothing may list them one by one."""
+    big = await bank_account(household, db, name="Big")
+    other = await bank_account(household, db, name="Other", uid="uid-2")
+    await db.execute(
+        text(
+            "insert into bank_transaction (id, household_id, account_id, dedupe_key, amount,"
+            " currency, status, effective_date, raw, last_seen_at)"
+            " select gen_random_uuid(), :h, :a, 'bulk:' || g, -1, 'EUR', 'booked',"
+            " date '2026-09-01', '{}'::jsonb, now() from generate_series(1, 33000) g"
+        ),
+        {"h": household.id, "a": big.id},
+    )
+    out = await add_tx(db, big, "-300", date(2026, 9, 5), counterparty=None)
+    inn = await add_tx(db, other, "300", date(2026, 9, 5), counterparty=None)
+    await tx.pair_transfer(db, household.id, out.id, inn.id, source="manual")
+    counts = _counts((await service.account_deletion(db, big.id, household.id)).items)
+    assert counts["transactions"] == 33001 and counts["paired_transfers"] == 1
+    await service.delete_account(db, household.id, big.id, household.id, confirm_name="Big")
+    left = (
+        (await db.execute(select(BankTransaction).execution_options(populate_existing=True)))
+        .scalars()
+        .all()
+    )
+    assert [r.id for r in left] == [inn.id]
+    assert left[0].transfer_peer_id is None and left[0].classification is None

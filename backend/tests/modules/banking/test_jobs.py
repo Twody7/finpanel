@@ -204,3 +204,54 @@ async def test_a_successful_sweeps_metadata_never_names_an_account(
     assert result["status"] == "ok"
     assert result["synced"] == 1
     assert "account_id" not in result
+
+
+async def _disconnect(app: FastAPI, account: Account) -> None:
+    async with app.state.session_factory() as s:
+        connection = await s.get(BankConnection, account.connection_id)
+        assert connection is not None
+        connection.status = "revoked"
+        await s.commit()
+
+
+async def test_sync_now_for_a_disconnected_account_is_a_409_and_queues_nothing(
+    app: FastAPI,
+    household: Household,
+    banking_client: httpx.AsyncClient,
+    csrf_token: str,
+) -> None:
+    """Disconnecting must stop every pull of bank data, the one-off ones too: the provider
+    session may still be alive if closing it failed."""
+    account = await _due_bank_account(app, household, "gone")
+    await _disconnect(app, account)
+    r = await banking_client.post(
+        f"/api/v1/accounts/{account.id}/sync", headers={"X-CSRF-Token": csrf_token}
+    )
+    assert r.status_code == 409, r.text
+    assert "disconnected" in r.json()["detail"]
+    async with app.state.session_factory() as s:
+        count = (await s.execute(select(func.count()).select_from(JobRun))).scalar_one()
+    assert count == 0
+
+
+async def test_a_targeted_run_for_a_disconnected_account_does_nothing(
+    app: FastAPI,
+    household: Household,
+    monkeypatch: pytest.MonkeyPatch,
+    provider: FakeBankProvider,
+) -> None:
+    """A run queued before the disconnect (or a tampered payload) must not reach the bank."""
+    account = await _due_bank_account(app, household, "gone")
+    await _disconnect(app, account)
+
+    async def _fake_build_provider(*_args: object, **_kwargs: object) -> FakeBankProvider:
+        return provider
+
+    monkeypatch.setattr("finpanel.modules.banking.jobs.build_provider", _fake_build_provider)
+    result = await jobs.sync_accounts(_ctx(app), {"account_id": str(account.id)})
+    assert result["status"] == "ok" and result["synced"] == 0
+    assert result["account_id"] == str(account.id)
+    assert provider.transaction_calls == []
+    async with app.state.session_factory() as s:
+        refreshed = await s.get(Account, account.id)
+    assert refreshed is not None and refreshed.last_synced_at is None

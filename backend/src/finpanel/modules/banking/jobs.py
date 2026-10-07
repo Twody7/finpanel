@@ -43,7 +43,14 @@ async def sync_accounts(ctx: JobContext, payload: dict[str, Any]) -> dict[str, A
                 account = None
             else:
                 account = await session.get(Account, account_id)
-            if account is None or account.kind != "bank" or account.archived_at is not None:
+            if (
+                account is None
+                or account.kind != "bank"
+                or account.archived_at is not None
+                # Disconnected or expired: the sweep skips it (`due_accounts`), and so does
+                # a run queued before the disconnect.
+                or not await service.is_connected(session, account)
+            ):
                 return {
                     "status": "ok",
                     "expired": expired,

@@ -3,9 +3,9 @@ from __future__ import annotations
 import uuid
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
 
 
 class BankOut(BaseModel):
@@ -77,15 +77,19 @@ class AccountOut(BaseModel):
     balance: BalanceOut | None
 
 
+# Trimmed, then at least one character: every account must be confirmable by typing its name.
+AccountName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
+
+
 class ManualAccountIn(BaseModel):
-    display_name: str = Field(min_length=1, max_length=120)
+    display_name: AccountName
     manual_kind: Literal["broker_cash", "exchange_cash", "cash", "other"]
     currency: str = Field(min_length=3, max_length=3)
     amount: Decimal
 
 
 class AccountPatch(BaseModel):
-    display_name: str | None = Field(default=None, min_length=1, max_length=120)
+    display_name: AccountName | None = None
     include_in_totals: bool | None = None
     sync_interval_hours: int | None = Field(default=None, ge=1, le=168)
     history_days: int | None = Field(default=None, ge=1, le=730)
