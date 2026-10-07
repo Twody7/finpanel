@@ -49,10 +49,11 @@ TOKEN_TTL_SECONDS = 3600
 _REFRESH_MARGIN_SECONDS = 60
 _SECONDS_PER_DAY = 86400
 _REQUEST_TIMEOUT_SECONDS = 30.0
-# Enable Banking's error codes are upper-case identifiers ("REDIRECT_URI_NOT_ALLOWED"). Only
-# something of that shape is ever repeated in a message; anything else in the body may carry
-# an IBAN or a name and stays where it is.
-_ERROR_CODE = re.compile(r"[A-Z][A-Z0-9_]{1,63}")
+# Enable Banking's error codes are upper-case words joined by underscores
+# ("REDIRECT_URI_NOT_ALLOWED"). Only something of that shape is ever repeated in a message;
+# the underscore is required because an IBAN is otherwise upper-case alphanumerics too.
+# Anything else in the body may carry an IBAN or a name and stays where it is.
+_ERROR_CODE = re.compile(r"[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+")
 # The application does not list the callback address this instance sent among its allowed
 # redirect URLs (typically after FINPANEL_PUBLIC_URL changed).
 _REDIRECT_NOT_ALLOWED = "REDIRECT_URI_NOT_ALLOWED"
@@ -152,7 +153,8 @@ def _error_code(response: httpx.Response) -> str | None:
     except ValueError:
         return None
     code = body.get("error") if isinstance(body, dict) else None
-    return code if isinstance(code, str) and _ERROR_CODE.fullmatch(code) else None
+    ok = isinstance(code, str) and len(code) <= 64 and _ERROR_CODE.fullmatch(code)
+    return code if ok else None
 
 
 class EnableBankingProvider:

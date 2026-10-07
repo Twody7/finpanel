@@ -197,7 +197,14 @@ async def test_another_400_names_only_its_error_code(private_key_pem: str) -> No
 
 @pytest.mark.parametrize(
     "body",
-    [b"not json", b'["REDIRECT_URI_NOT_ALLOWED"]', b'{"error": "IBAN PT50 0000 0000"}'],
+    [
+        b"not json",
+        b'["REDIRECT_URI_NOT_ALLOWED"]',
+        b'{"error": "IBAN PT50 0000 0000"}',
+        # Shaped like a code but an IBAN: Enable Banking's codes always carry an underscore.
+        b'{"error": "PT50000201231234567890154"}',
+        b'{"error": "GB33BUKB20201555555555"}',
+    ],
 )
 async def test_an_unreadable_or_odd_error_body_is_never_quoted(
     private_key_pem: str, body: bytes
