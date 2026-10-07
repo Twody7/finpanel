@@ -17,6 +17,7 @@ const bankAccount = {
   kind: "bank",
   connection_id: "c1",
   aspsp_name: "Mock ASPSP",
+  connection_status: "active",
   display_name: "Current account",
   provider_name: "Conta a ordem",
   product: "Current",

@@ -1,13 +1,15 @@
-import { useId, useState, type ReactNode } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { RefreshCw, Trash2 } from "lucide-react";
+import { RefreshCw, Trash2, Unplug } from "lucide-react";
 import { Alert } from "@/shared/ui/Alert";
 import { Badge } from "@/shared/ui/Badge";
 import { Button } from "@/shared/ui/Button";
 import { CARD } from "@/shared/ui/Card";
-import { ConfirmDialog } from "@/shared/ui/ConfirmDialog";
 import { formatDate } from "@/shared/format";
 import { useLocale } from "@/features/household/useLocale";
+import { DisconnectDialog, type DisconnectKind } from "./DisconnectDialog";
+import { focusAccountsHeading } from "./focus";
+import { ProviderErrorAlert, isProviderRefusal } from "./ProviderErrorAlert";
 import { consentState } from "./status";
 import { AccountRows, type AccountRowHandlers } from "./AccountRow";
 import type { SyncTracking } from "./useSyncTracking";
@@ -28,7 +30,7 @@ type Props = {
 };
 
 /**
- * One connection as one card: the bank, its consent state and `Sync all`/`Reconnect`/`Remove`
+ * One connection as one card: the bank, its consent state and `Sync all`/`Reconnect`/`Disconnect`
  * on the header, with its accounts in a divided list (a table to assistive tech) beneath. Consent expiry sits directly
  * above the accounts it will stop, and the bank name is said once instead of on every row.
  */
@@ -42,9 +44,10 @@ export function ConnectionGroup({
   const { t } = useTranslation();
   const locale = useLocale();
   const { update, syncNow } = useAccountMutations();
-  const { reconnect, remove } = useConnectionMutations();
-  const [confirmingRemove, setConfirmingRemove] = useState(false);
+  const { reconnect } = useConnectionMutations();
+  const [disconnecting, setDisconnecting] = useState(false);
   const blockedId = useId();
+  const headingRef = useRef<HTMLHeadingElement>(null);
 
   // mutateAsync, not mutate with an onSuccess: a mutation's per-call callbacks only fire for
   // its latest call, so "Sync all" used to track (and spin for) the last account only.
@@ -78,6 +81,8 @@ export function ConnectionGroup({
   const bank = connection.aspsp_name;
 
   function doReconnect() {
+    // A refusal from the last attempt is stale the moment the person tries again.
+    reconnect.reset();
     reconnect.mutate(connection.id, {
       onSuccess: (result) => window.location.assign(result.url),
     });
@@ -87,11 +92,15 @@ export function ConnectionGroup({
     for (const a of accounts) sync(a);
   }
 
-  function doRemove() {
-    remove.mutate(connection.id, {
-      onSuccess: () => setConfirmingRemove(false),
-    });
+  // Keeping the accounts leaves the card in place, so focus goes to it; deleting them can
+  // remove the card altogether, so focus goes to the section heading instead.
+  function disconnected(kind: DisconnectKind) {
+    setDisconnecting(false);
+    if (kind === "keep") setTimeout(() => headingRef.current?.focus(), 0);
+    else focusAccountsHeading();
   }
+
+  const revoked = connection.status === "revoked";
 
   const reconnectButton = (variant: "primary" | "secondary") => (
     <Button
@@ -203,42 +212,75 @@ export function ConnectionGroup({
               {bank.trim().charAt(0).toUpperCase()}
             </span>
             <div className="flex min-w-0 flex-col gap-1">
-              <h3 className="truncate text-base font-semibold text-text">
+              <h3
+                ref={headingRef}
+                tabIndex={-1}
+                className="truncate text-base font-semibold text-text"
+              >
                 {bank}
               </h3>
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                 {badge}
               </div>
+              {revoked && (
+                <p className="max-w-prose text-xs text-text-muted">
+                  {t("accounts.connection.disconnectedHint")}
+                </p>
+              )}
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <Button
-              variant="secondary"
-              size="sm"
-              icon={<RefreshCw aria-hidden="true" className="h-4 w-4" />}
-              disabled={syncBlocked}
-              aria-describedby={syncBlocked ? blockedId : undefined}
-              onClick={doSyncAll}
-            >
-              {t("accounts.connection.syncAll")}
-            </Button>
+            {/* Nothing to sync on a disconnected connection: a disabled button with nothing
+                to fix is noise. */}
+            {!revoked && (
+              <Button
+                variant="secondary"
+                size="sm"
+                icon={<RefreshCw aria-hidden="true" className="h-4 w-4" />}
+                disabled={syncBlocked}
+                aria-describedby={syncBlocked ? blockedId : undefined}
+                onClick={doSyncAll}
+              >
+                {t("accounts.connection.syncAll")}
+              </Button>
+            )}
             {/* While an alert below holds the Reconnect, the header doesn't repeat it: one
                 button for one fix. */}
             {!alerting && reconnectButton("secondary")}
-            <Button
-              variant="ghost"
-              size="sm"
-              icon={<Trash2 aria-hidden="true" className="h-4 w-4" />}
-              onClick={() => setConfirmingRemove(true)}
-            >
-              {t("accounts.connection.remove")}
-            </Button>
+            {revoked ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                icon={<Trash2 aria-hidden="true" className="h-4 w-4" />}
+                aria-label={t("accounts.connection.deleteAccountsNamed", {
+                  bank,
+                })}
+                onClick={() => setDisconnecting(true)}
+              >
+                {t("accounts.connection.deleteAccounts")}
+              </Button>
+            ) : (
+              <Button
+                variant="ghost"
+                size="sm"
+                icon={<Unplug aria-hidden="true" className="h-4 w-4" />}
+                aria-label={t("accounts.connection.disconnectNamed", { bank })}
+                onClick={() => setDisconnecting(true)}
+              >
+                {t("accounts.connection.disconnect")}
+              </Button>
+            )}
           </div>
         </div>
 
         {/* Consent expiry is the only guaranteed future breakage here, and it breaks
             silently, so it is announced rather than merely coloured. */}
         {alert}
+
+        {/* Below the header and any expiry alert, never above the Reconnect just clicked. */}
+        {isProviderRefusal(reconnect.error) && (
+          <ProviderErrorAlert error={reconnect.error} />
+        )}
       </div>
 
       {/* A connection that shared no accounts gets one plain line rather than a bespoke
@@ -253,15 +295,15 @@ export function ConnectionGroup({
         <AccountRows label={bank} accounts={accounts} handlers={handlers} />
       )}
 
-      <ConfirmDialog
-        open={confirmingRemove}
-        title={t("accounts.connection.removeTitle", { bank })}
-        body={t("accounts.connection.removeWarning")}
-        confirmLabel={t("accounts.connection.remove")}
-        loading={remove.isPending}
-        onConfirm={doRemove}
-        onCancel={() => setConfirmingRemove(false)}
-      />
+      {disconnecting && (
+        <DisconnectDialog
+          connection={connection}
+          accounts={accounts}
+          mode={revoked ? "deleteOnly" : "disconnect"}
+          onClose={() => setDisconnecting(false)}
+          onDone={disconnected}
+        />
+      )}
     </div>
   );
 }

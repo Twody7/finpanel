@@ -8,6 +8,7 @@ import { EmptyState } from "@/shared/ui/EmptyState";
 import { Skeleton } from "@/shared/ui/Skeleton";
 import { useNavigateFn } from "@/app/navigate";
 import { AccountsList } from "./AccountsList";
+import { ACCOUNTS_HEADING_ID } from "./focus";
 import { ArchivedAccounts } from "./ArchivedAccounts";
 import { ConnectDialog } from "./ConnectDialog";
 import { ManageAccountDialog } from "./ManageAccountDialog";
@@ -47,6 +48,8 @@ export function AccountsTab() {
     <div className="flex flex-col gap-6">
       <SectionHeader
         title={t("accounts.title")}
+        titleId={ACCOUNTS_HEADING_ID}
+        headingTabIndex={-1}
         description={t("accounts.description")}
         actions={
           !loading &&

@@ -9,6 +9,7 @@ const manual = {
   kind: "manual",
   connection_id: null,
   aspsp_name: null,
+  connection_status: null,
   display_name: "Cash at a broker",
   provider_name: null,
   product: null,
@@ -39,6 +40,7 @@ const bank = {
   kind: "bank",
   connection_id: "c1",
   aspsp_name: "Mock ASPSP",
+  connection_status: "active",
   display_name: "Current account",
   iban_tail: "4821",
   currency: "EUR",
@@ -146,10 +148,10 @@ test("a manual account offers no sync settings at all", async () => {
 });
 
 test("archiving confirms first and says what survives", async () => {
-  let deleted = false;
+  let archived = false;
   server.use(
-    http.delete("/api/v1/accounts/:id", () => {
-      deleted = true;
+    http.post("/api/v1/accounts/:id/archive", () => {
+      archived = true;
       return new HttpResponse(null, { status: 204 });
     }),
   );
@@ -161,7 +163,7 @@ test("archiving confirms first and says what survives", async () => {
   // The consequence is stated before the irreversible-looking action.
   expect(screen.getByText(/history/i)).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: /^archive account$/i }));
-  expect(deleted).toBe(true);
+  await vi.waitFor(() => expect(archived).toBe(true));
 });
 
 test("Sync now in the dialog hands its run to the same tracking as the row's button", async () => {
@@ -216,4 +218,55 @@ test("with Hide amounts on, the balance being replaced says hidden instead", () 
   } finally {
     localStorage.removeItem("finpanel.hideAmounts");
   }
+});
+
+test("the footer offers Archive, Delete and Close, and Delete opens its own dialog", async () => {
+  server.use(
+    http.get("/api/v1/accounts/:id/deletion", ({ params }) =>
+      HttpResponse.json({
+        account_id: params.id,
+        display_name: "x",
+        items: [{ key: "transactions", count: 2 }],
+      }),
+    ),
+  );
+  const user = userEvent.setup();
+  render(<ManageAccountDialog account={bank} onClose={() => {}} />, {
+    wrapper: TestProviders,
+  });
+  expect(
+    screen.getByRole("button", { name: /^archive$/i }),
+  ).toBeInTheDocument();
+  expect(
+    screen.getAllByRole("button", { name: /^close$/i }).length,
+  ).toBeGreaterThan(0);
+  await user.click(screen.getByRole("button", { name: /^delete$/i }));
+  expect(
+    await screen.findByRole("dialog", { name: "Delete Current account?" }),
+  ).toBeInTheDocument();
+});
+
+test("an account on a disconnected connection hides sync settings and says why", () => {
+  render(
+    <ManageAccountDialog
+      account={{ ...bank, connection_status: "revoked" }}
+      onClose={() => {}}
+    />,
+    { wrapper: TestProviders },
+  );
+  expect(screen.queryByLabelText(/how often/i)).not.toBeInTheDocument();
+  expect(screen.queryByLabelText(/how far back/i)).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: /sync/i }),
+  ).not.toBeInTheDocument();
+  expect(screen.getByText(/1204 transactions synced/i)).toBeInTheDocument();
+  expect(
+    screen.getByText(
+      "Disconnected from Mock ASPSP. Reconnect from its card to sync again.",
+    ),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByRole("button", { name: /^archive$/i }),
+  ).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /^delete$/i })).toBeInTheDocument();
 });

@@ -155,7 +155,7 @@ function AccountRow({
         role="cell"
         className="flex items-center justify-end gap-2 [grid-area:actions]"
       >
-        {a.kind !== "manual" && (
+        {a.kind !== "manual" && a.connection_status !== "revoked" && (
           <Button
             variant="secondary"
             size="sm"
@@ -346,6 +346,29 @@ function StatusCell({
             time: relativeTimeElement(account.balance.captured_at, locale),
           }}
         />
+      </span>
+    );
+  }
+
+  if (account.connection_status === "revoked") {
+    // The connection is gone, so "Synced 3 days ago" with a tick would be a lie: say so, and
+    // when it last was true. (The same neutral badge as the per-row "Paused".)
+    return (
+      <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <Badge>{t("accounts.connection.disconnected")}</Badge>
+        {account.last_synced_at && (
+          <span className="text-xs text-text-muted">
+            <Trans
+              i18nKey="accounts.sync.lastSynced"
+              values={{
+                relative: formatRelative(account.last_synced_at, uiLanguage),
+              }}
+              components={{
+                time: relativeTimeElement(account.last_synced_at, locale),
+              }}
+            />
+          </span>
+        )}
       </span>
     );
   }

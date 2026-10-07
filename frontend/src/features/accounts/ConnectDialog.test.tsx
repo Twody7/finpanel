@@ -175,3 +175,69 @@ test("a search that matches nothing says so instead of leaving a blank list", as
   await user.type(await screen.findByLabelText(/search/i), "zzz");
   expect(screen.getByText(/no banks match/i)).toBeInTheDocument();
 });
+
+async function authorizeWith(response: () => Response) {
+  server.use(
+    http.get("/api/v1/banking/banks", () => HttpResponse.json(banks)),
+    http.post("/api/v1/banking/authorizations", response),
+  );
+  const user = userEvent.setup();
+  render(<ConnectDialog open onClose={() => {}} />, { wrapper: TestProviders });
+  await user.click(await screen.findByRole("button", { name: /Mock ASPSP/ }));
+  await user.click(
+    screen.getByRole("button", { name: /continue to mock aspsp/i }),
+  );
+}
+
+test("a refused callback address names the address to allow, with a copy button and the Integrations guide", async () => {
+  await authorizeWith(() =>
+    HttpResponse.json(
+      {
+        type: "https://finpanel.dev/problems/redirect-not-allowed",
+        title: "Redirect URL not allowed",
+        status: 409,
+        detail: "Enable Banking doesn't allow finpanel's callback address.",
+        callback_url: "https://finpanel.example/api/v1/banking/callback",
+      },
+      { status: 409 },
+    ),
+  );
+  const alert = await screen.findByRole("alert");
+  expect(alert).toHaveTextContent(
+    "Enable Banking refused this server's callback address",
+  );
+  expect(
+    await within(alert).findByText(
+      "https://finpanel.example/api/v1/banking/callback",
+    ),
+  ).toBeInTheDocument();
+  expect(
+    within(alert).getByRole("button", { name: /copy/i }),
+  ).toBeInTheDocument();
+  expect(
+    within(alert).getByRole("link", { name: /open integrations/i }),
+  ).toHaveAttribute("href", "/admin/integrations");
+});
+
+test("another provider configuration refusal shows the server's detail without a callback address", async () => {
+  await authorizeWith(() =>
+    HttpResponse.json(
+      {
+        type: "https://finpanel.dev/problems/provider-misconfigured",
+        title: "Provider not set up",
+        status: 409,
+        detail: "Enable Banking answered WRONG_REQUEST_PARAMETERS.",
+      },
+      { status: 409 },
+    ),
+  );
+  const alert = await screen.findByRole("alert");
+  expect(alert).toHaveTextContent("Enable Banking refused the request");
+  expect(alert).toHaveTextContent("WRONG_REQUEST_PARAMETERS");
+  expect(
+    within(alert).getByRole("link", { name: /open integrations/i }),
+  ).toBeInTheDocument();
+  expect(
+    screen.queryByText("https://finpanel.example/api/v1/banking/callback"),
+  ).not.toBeInTheDocument();
+});

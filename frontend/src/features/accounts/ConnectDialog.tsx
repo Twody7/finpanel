@@ -9,6 +9,7 @@ import { Select } from "@/shared/ui/Select";
 import { displayLocale, formatDate } from "@/shared/format";
 import { errorMessage } from "@/shared/api/errorMessage";
 import { useLocale } from "@/features/household/useLocale";
+import { ProviderErrorAlert } from "./ProviderErrorAlert";
 import { useBanks, useConnectionMutations, type Bank } from "./useAccounts";
 
 type Props = {
@@ -230,9 +231,7 @@ export function ConnectDialog({ open, onClose }: Props) {
               })}
             </Alert>
             {authorize.isError && (
-              <Alert tone="danger" role="alert">
-                {errorMessage(authorize.error, t)}
-              </Alert>
+              <ProviderErrorAlert error={authorize.error} />
             )}
             {leaving && (
               <p role="status" className="text-sm text-text-muted">
