@@ -68,6 +68,25 @@ export const accountDeletionQuery = (id: string) =>
     gcTime: 0,
   });
 
+export type ConnectionDeletion = components["schemas"]["ConnectionDeletionOut"];
+
+/**
+ * What disconnecting a bank and deleting all its accounts would take, counted as one set:
+ * transfers between two of its own accounts are not "paired with other accounts". Archived
+ * accounts are included by the server.
+ */
+export const connectionDeletionQuery = (id: string) =>
+  queryOptions({
+    queryKey: ["banking", "connections", id, "deletion"],
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/banking/connections/{connection_id}/deletion", {
+          params: { path: { connection_id: id } },
+        }),
+      ),
+    gcTime: 0,
+  });
+
 export const useAccountDeletion = (id: string) =>
   useQuery(accountDeletionQuery(id));
 
@@ -105,13 +124,13 @@ export function useEnableBankingConfigured() {
 }
 
 /**
- * Refreshes every query after a delete, except the deletion counts: the dialog that asked for
+ * Refreshes every query after a delete, except the deletion counts (account or connection): the dialog that asked for
  * them is still mounted, and refetching the counts of an account that no longer exists would
  * 404 and flash "Couldn't check" just before the dialog closes.
  */
 function invalidateEverything(qc: QueryClient) {
   return qc.invalidateQueries({
-    predicate: (q) => q.queryKey[2] !== "deletion",
+    predicate: (q) => !q.queryKey.includes("deletion"),
   });
 }
 

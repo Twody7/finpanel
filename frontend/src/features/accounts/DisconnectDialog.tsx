@@ -7,19 +7,16 @@ import {
   type FormEvent,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { useQueries } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { Alert } from "@/shared/ui/Alert";
 import { Button } from "@/shared/ui/Button";
 import { Dialog } from "@/shared/ui/Dialog";
 import { errorMessage } from "@/shared/api/errorMessage";
+import { DialogActions } from "./DialogActions";
 import { ConfirmNameField, nameMatches } from "./ConfirmNameField";
+import { ImpactBlock, type ImpactState } from "./DeletionImpact";
 import {
-  ImpactBlock,
-  type ImpactLine,
-  type ImpactState,
-} from "./DeletionImpact";
-import {
-  accountDeletionQuery,
+  connectionDeletionQuery,
   useArchivedAccounts,
   useConnectionMutations,
   type Account,
@@ -72,44 +69,27 @@ export function DisconnectDialog({
   );
   const deleting = choice === "delete";
 
-  const impacts = useQueries({
-    queries: mine.map((a) => ({
-      ...accountDeletionQuery(a.id),
-      enabled: deleting,
-    })),
+  // One request for the whole set, so a transfer between two of this bank's own accounts is
+  // not counted as paired with "other" accounts. Delete stays disabled until it has loaded.
+  const impact = useQuery({
+    ...connectionDeletionQuery(connection.id),
+    enabled: deleting,
   });
 
   useEffect(() => {
     if (deleting) fieldRef.current?.focus();
   }, [deleting]);
 
-  // The impact must cover archived accounts too, so the list of accounts has to be the full
-  // one before Delete can be confirmed: active accounts alone would under-report it.
-  const failed = impacts.find((q) => q.isError);
-  const state: ImpactState = archivedQuery.isError
+  const state: ImpactState = impact.isError
     ? {
         status: "error",
-        detail: errorMessage(archivedQuery.error, t),
-        onRetry: () => void archivedQuery.refetch(),
+        detail: errorMessage(impact.error, t),
+        onRetry: () => void impact.refetch(),
       }
-    : !archivedQuery.isSuccess
-      ? { status: "loading" }
-      : failed
-        ? {
-            status: "error",
-            detail: errorMessage(failed.error, t),
-            onRetry: () =>
-              impacts.filter((q) => q.isError).forEach((q) => void q.refetch()),
-          }
-        : impacts.every((q) => q.isSuccess)
-          ? {
-              status: "ready",
-              lines: sumImpact(
-                mine,
-                impacts.map((q) => q.data),
-              ),
-            }
-          : { status: "loading" };
+    : impact.isSuccess
+      ? { status: "ready", lines: impact.data.items }
+      : { status: "loading" };
+  const doomed = impact.data?.accounts ?? [];
 
   const kind: DisconnectKind = mode === "deleteOnly" ? "deleteOnly" : choice;
   const busy = disconnect.isPending;
@@ -120,7 +100,7 @@ export function DisconnectDialog({
   const names = new Intl.ListFormat(i18n.language, {
     type: "conjunction",
   }).format(
-    mine.map((a) =>
+    doomed.map((a) =>
       a.archived_at
         ? t("accounts.disconnect.archivedSuffix", { name: a.display_name })
         : a.display_name,
@@ -136,7 +116,7 @@ export function DisconnectDialog({
         id: connection.id,
         bank,
         kind,
-        count: mine.length,
+        count: deleting ? doomed.length : mine.length,
         deleteAccounts: deleting,
         confirmName: deleting ? typed : undefined,
       });
@@ -233,7 +213,7 @@ export function DisconnectDialog({
           </Alert>
         )}
 
-        <div className="flex flex-wrap justify-end gap-2">
+        <DialogActions>
           <Button
             type="button"
             variant="secondary"
@@ -250,38 +230,10 @@ export function DisconnectDialog({
           >
             {confirmLabel}
           </Button>
-        </div>
+        </DialogActions>
       </form>
     </Dialog>
   );
-}
-
-/**
- * Sums the counts per key across accounts. The Monthly plan role is not a count to add up (an
- * account either has it or not), so it is listed once per account that has one, by name.
- */
-function sumImpact(
-  accounts: Account[],
-  results: ({ items: { key: string; count: number }[] } | undefined)[],
-): ImpactLine[] {
-  const totals = new Map<string, number>();
-  const roles: ImpactLine[] = [];
-  results.forEach((r, i) => {
-    for (const item of r?.items ?? []) {
-      if (item.key === "plan_role") {
-        if (item.count > 0) {
-          roles.push({
-            key: item.key,
-            count: item.count,
-            name: accounts[i]?.display_name,
-          });
-        }
-      } else {
-        totals.set(item.key, (totals.get(item.key) ?? 0) + item.count);
-      }
-    }
-  });
-  return [...[...totals].map(([key, count]) => ({ key, count })), ...roles];
 }
 
 /**

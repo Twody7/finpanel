@@ -68,19 +68,34 @@ function show(
     http.get("/api/v1/banking/connections", () =>
       HttpResponse.json(connections),
     ),
-    http.get("/api/v1/accounts/:id/deletion", ({ params }) => {
-      const per: Record<string, { key: string; count: number }[]> = {
-        a1: [
-          { key: "transactions", count: 1000 },
-          { key: "plan_role", count: 1 },
-        ],
-        a2: [{ key: "transactions", count: 234 }],
-        a3: [{ key: "transactions", count: 5 }],
-      };
+    http.get("/api/v1/banking/connections/:id/deletion", ({ params }) => {
+      const per: Record<string, number> = { a1: 1000, a2: 234, a3: 5 };
+      const set = archived as {
+        id: string;
+        display_name: string;
+        archived_at: string | null;
+      }[];
+      const items = [
+        {
+          key: "transactions",
+          count: set.reduce((n, x) => n + (per[x.id] ?? 0), 0),
+        },
+        // The server counts only peers OUTSIDE the set: two of the bank's own accounts that
+        // are paired with each other add nothing here.
+        { key: "paired_transfers", count: 0 },
+        ...(set.some((x) => x.id === "a1")
+          ? [{ key: "plan_role", count: 1 }]
+          : []),
+      ];
       return HttpResponse.json({
-        account_id: params.id,
-        display_name: "x",
-        items: per[String(params.id)] ?? [],
+        connection_id: params.id,
+        aspsp_name: "Example Bank",
+        accounts: set.map((x) => ({
+          id: x.id,
+          display_name: x.display_name,
+          archived_at: x.archived_at,
+        })),
+        items,
       });
     }),
   );
@@ -156,8 +171,10 @@ test("choosing Delete sums what goes across every account, archived included", a
   ).toBeInTheDocument();
   expect(within(dialog).getByText("1,239 transactions")).toBeInTheDocument();
   expect(
-    within(dialog).getByText(/Current account's role in the Monthly plan/i),
+    within(dialog).getByText(/its role in the Monthly plan/i),
   ).toBeInTheDocument();
+  // Both sides of any pair are in the set: no "paired with other accounts" row.
+  expect(within(dialog).queryByText(/paired/i)).not.toBeInTheDocument();
   const confirm = within(dialog).getByRole("button", {
     name: /^disconnect and delete$/i,
   });
@@ -382,19 +399,10 @@ test("any other reconnect failure still raises a toast", async () => {
   ).toBeInTheDocument();
 });
 
-async function openDelete(archivedHandler: Parameters<typeof server.use>[0]) {
-  server.use(
-    http.get("/api/v1/accounts/:id/deletion", ({ params }) =>
-      HttpResponse.json({
-        account_id: params.id,
-        display_name: "x",
-        items: [{ key: "transactions", count: 1 }],
-      }),
-    ),
-  );
+async function openDelete(previewHandler: Parameters<typeof server.use>[0]) {
   show([account], [connection]);
-  // Registered after show() so it wins for the archived request only.
-  server.use(archivedHandler);
+  // Registered after show() so it wins over the default preview.
+  server.use(previewHandler);
   const user = userEvent.setup();
   await user.click(
     await screen.findByRole("button", { name: "Disconnect Example Bank" }),
@@ -406,17 +414,12 @@ async function openDelete(archivedHandler: Parameters<typeof server.use>[0]) {
   return { user, dialog };
 }
 
-const archivedOnly = (respond: () => Promise<Response> | Response) =>
-  http.get("/api/v1/accounts", ({ request }) => {
-    if (new URL(request.url).searchParams.get("include_archived") !== "true") {
-      return HttpResponse.json([account]);
-    }
-    return respond();
-  });
-
-test("Delete stays disabled while the archived accounts are still loading", async () => {
+test("Delete stays disabled while the set's impact is still loading", async () => {
   const { user, dialog } = await openDelete(
-    archivedOnly(() => new Promise<Response>(() => {})),
+    http.get(
+      "/api/v1/banking/connections/:id/deletion",
+      () => new Promise<Response>(() => {}),
+    ),
   );
   await user.type(
     within(dialog).getByRole("textbox", {
@@ -429,22 +432,22 @@ test("Delete stays disabled while the archived accounts are still loading", asyn
   ).toBeDisabled();
 });
 
-test("if the archived accounts fail to load, Delete is disabled and Check again is offered", async () => {
+test("if the impact fails to load, Delete is disabled and Check again is offered", async () => {
   const { user, dialog } = await openDelete(
-    archivedOnly(() =>
+    http.get("/api/v1/banking/connections/:id/deletion", () =>
       HttpResponse.json(
         {
           type: "https://finpanel.dev/problems/x",
           title: "x",
           status: 500,
-          detail: "Archived list unavailable.",
+          detail: "Preview unavailable.",
         },
         { status: 500 },
       ),
     ),
   );
   expect(await within(dialog).findByRole("alert")).toHaveTextContent(
-    /archived list unavailable/i,
+    /preview unavailable/i,
   );
   await user.type(
     within(dialog).getByRole("textbox", {

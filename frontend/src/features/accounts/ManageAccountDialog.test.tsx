@@ -270,3 +270,17 @@ test("an account on a disconnected connection hides sync settings and says why",
   ).toBeInTheDocument();
   expect(screen.getByRole("button", { name: /^delete$/i })).toBeInTheDocument();
 });
+
+test("the manual balance field shows two decimals, and Save waits for a real change", async () => {
+  const user = userEvent.setup();
+  render(<ManageAccountDialog account={manual} onClose={() => {}} />, {
+    wrapper: TestProviders,
+  });
+  const field = screen.getByLabelText(/balance/i);
+  // "5120.0000" from the API, shown as an amount, not as stored.
+  expect(field).toHaveValue("5120.00");
+  const save = screen.getByRole("button", { name: /^save$/i });
+  expect(save).toBeDisabled();
+  await user.type(field, "5");
+  expect(save).toBeEnabled();
+});

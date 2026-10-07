@@ -4,6 +4,7 @@ import { Alert } from "@/shared/ui/Alert";
 import { Button } from "@/shared/ui/Button";
 import { Dialog } from "@/shared/ui/Dialog";
 import { errorMessage } from "@/shared/api/errorMessage";
+import { DialogActions } from "./DialogActions";
 import { ConfirmNameField, nameMatches } from "./ConfirmNameField";
 import { ImpactBlock, type ImpactState } from "./DeletionImpact";
 import {
@@ -146,7 +147,7 @@ export function DeleteAccountDialog({
           </Alert>
         )}
 
-        <div className="flex flex-wrap justify-end gap-2">
+        <DialogActions>
           <Button
             type="button"
             variant="secondary"
@@ -163,7 +164,7 @@ export function DeleteAccountDialog({
           >
             {t("accounts.delete.confirm")}
           </Button>
-        </div>
+        </DialogActions>
       </form>
     </Dialog>
   );
