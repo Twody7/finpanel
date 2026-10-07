@@ -12,12 +12,35 @@ from finpanel.modules.banking.provider import (
     ProviderConsentError,
     ProviderError,
     ProviderRateLimited,
+    ProviderRedirectNotAllowed,
 )
 
 
-def provider_error_to_app_error(exc: ProviderError) -> AppError:
+class RedirectNotAllowed(Conflict):
+    """Enable Banking refuses the callback address; the operator must allow it there.
+
+    Its own problem type so the page can show a dedicated message, and the address as its
+    own `callback_url` member so nobody has to parse it out of the detail.
+    """
+
+    type, title = "redirect-not-allowed", "Redirect URL not allowed"
+
+    def __init__(self, callback_url: str | None) -> None:
+        where = callback_url or "finpanel's callback address (shown on the Integrations tab)"
+        super().__init__(
+            "Enable Banking doesn't allow finpanel's callback address. "
+            f"Add {where} to your application's Allowed redirect URLs "
+            "in the Enable Banking control panel.",
+            extra={"callback_url": callback_url},
+        )
+
+
+def provider_error_to_app_error(exc: ProviderError, *, callback_url: str | None = None) -> AppError:
+    """`callback_url` is the address this instance sent, for the call that sends one."""
     if isinstance(exc, ProviderRateLimited):
         return RateLimited(exc.retry_after)
+    if isinstance(exc, ProviderRedirectNotAllowed):
+        return RedirectNotAllowed(callback_url)
     if isinstance(exc, ProviderAuthError):
         # A precondition on this installation, not an outage: the operator fixes it on the
         # Integrations card, so the UI needs to be able to tell it apart from a 502.

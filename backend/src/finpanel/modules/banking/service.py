@@ -98,6 +98,7 @@ async def start_authorization(
         reconnects_id=reconnects_id,
     )
     session.add(row)
+    redirect_url = callback_url(public_url)
     try:
         start = await provider.start_authorization(
             AuthorizationRequest(
@@ -106,11 +107,11 @@ async def start_authorization(
                 psu_type=psu_type,
                 valid_until=valid_until,
                 state=state,
-                redirect_url=callback_url(public_url),
+                redirect_url=redirect_url,
             )
         )
     except ProviderError as exc:
-        raise provider_error_to_app_error(exc) from exc
+        raise provider_error_to_app_error(exc, callback_url=redirect_url) from exc
     await audit(
         session,
         "banking.authorization_started",

@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import base64
 import json
+import re
 from collections.abc import Mapping
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
@@ -34,6 +35,7 @@ from finpanel.modules.banking.provider import (
     ProviderBank,
     ProviderConsentError,
     ProviderRateLimited,
+    ProviderRedirectNotAllowed,
     ProviderSession,
     ProviderTransaction,
     ProviderTransactionPage,
@@ -47,6 +49,13 @@ TOKEN_TTL_SECONDS = 3600
 _REFRESH_MARGIN_SECONDS = 60
 _SECONDS_PER_DAY = 86400
 _REQUEST_TIMEOUT_SECONDS = 30.0
+# Enable Banking's error codes are upper-case identifiers ("REDIRECT_URI_NOT_ALLOWED"). Only
+# something of that shape is ever repeated in a message; anything else in the body may carry
+# an IBAN or a name and stays where it is.
+_ERROR_CODE = re.compile(r"[A-Z][A-Z0-9_]{1,63}")
+# The application does not list the callback address this instance sent among its allowed
+# redirect URLs (typically after FINPANEL_PUBLIC_URL changed).
+_REDIRECT_NOT_ALLOWED = "REDIRECT_URI_NOT_ALLOWED"
 
 
 def _b64(raw: bytes) -> str:
@@ -136,6 +145,16 @@ def _entries(body: Mapping[str, Any], key: str) -> list[dict[str, Any]]:
     return [entry for entry in raw if isinstance(entry, dict)] if isinstance(raw, list) else []
 
 
+def _error_code(response: httpx.Response) -> str | None:
+    """The `error` code of an error response, if it is one; never any other part of the body."""
+    try:
+        body = response.json()
+    except ValueError:
+        return None
+    code = body.get("error") if isinstance(body, dict) else None
+    return code if isinstance(code, str) and _ERROR_CODE.fullmatch(code) else None
+
+
 class EnableBankingProvider:
     """A `BankProvider` backed by the live Enable Banking API.
 
@@ -187,7 +206,11 @@ class EnableBankingProvider:
 
     @staticmethod
     def _raise_for_status(response: httpx.Response, *, consent_scope: bool) -> None:
-        """Map a status code onto the four provider errors.
+        """Map a status code (and Enable Banking's error code) onto the provider errors.
+
+        A refused redirect URL is told apart by its error code whatever the status: it is the
+        operator's configuration, not an outage. Any other unrecognised failure is reported
+        as unavailable, naming the error code but nothing else from the body.
 
         `consent_scope` is True for calls made against a stored session: there, a rejection
         means that one bank's consent is gone and the user should reconnect. Elsewhere it
@@ -197,6 +220,9 @@ class EnableBankingProvider:
         code = response.status_code
         if code < 400:
             return
+        error_code = _error_code(response)
+        if error_code == _REDIRECT_NOT_ALLOWED:
+            raise ProviderRedirectNotAllowed("Enable Banking does not allow this redirect URL")
         if code == 429:
             retry_after = response.headers.get("Retry-After", "")
             raise ProviderRateLimited(int(retry_after) if retry_after.isdigit() else 60)
@@ -204,7 +230,8 @@ class EnableBankingProvider:
             if consent_scope:
                 raise ProviderConsentError("The bank no longer accepts this consent")
             raise ProviderAuthError("Enable Banking rejected this application's credentials")
-        raise ProviderUnavailable(f"Enable Banking returned {code}")
+        suffix = f" ({error_code})" if error_code else ""
+        raise ProviderUnavailable(f"Enable Banking returned {code}{suffix}")
 
     async def _request(
         self,

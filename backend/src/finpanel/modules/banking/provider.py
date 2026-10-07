@@ -31,6 +31,14 @@ class ProviderConsentError(ProviderError):
     """
 
 
+class ProviderRedirectNotAllowed(ProviderError):  # noqa: N818
+    """The provider refuses the callback address this instance sends.
+
+    The operator fixes this by adding that exact address to the application's allowed
+    redirect URLs at the provider. Nothing is wrong with the bank or the credentials.
+    """
+
+
 class ProviderRateLimited(ProviderError):  # noqa: N818
     def __init__(self, retry_after: int = 60) -> None:
         super().__init__("Rate limited by the provider")
