@@ -447,6 +447,10 @@ NOT_CLOSED_UNCONFIGURED = (
     "Disconnected here; the session at the bank was not closed because Enable Banking "
     "isn't set up. It ends when its consent expires."
 )
+NOT_CLOSED_KEY_UNUSABLE = (
+    "Disconnected here; the session at the bank was not closed because Enable Banking's "
+    "private key could not be used. It ends when its consent expires."
+)
 NOT_CLOSED_UNREADABLE = (
     "Disconnected here; the session at the bank was not closed because its stored id "
     "could not be read. It ends when its consent expires."
@@ -499,6 +503,10 @@ async def remove_connection(
                 await provider.delete_session(session_id)
             except ProviderError as exc:
                 connection.last_error = str(exc)
+            except ValueError:
+                # A stored key that cannot sign (bad PEM, wrong type) fails here, before any
+                # request. Fixed text on purpose: the exception's could echo key material.
+                connection.last_error = NOT_CLOSED_KEY_UNUSABLE
     connection.status = "revoked"
     await audit(
         session,

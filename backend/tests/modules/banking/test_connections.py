@@ -280,6 +280,42 @@ async def test_a_refused_callback_on_reconnect_names_the_address_to_allow(
     assert body["callback_url"] == "http://testserver/api/v1/banking/callback"
 
 
+async def test_a_refused_close_is_recorded_and_the_connection_still_revoked(
+    app: FastAPI, banking_client: httpx.AsyncClient, csrf_token: str, provider: FakeBankProvider
+) -> None:
+    connection_id = await _connect(app, banking_client, csrf_token)
+    provider.raise_on["delete_session"] = ProviderUnavailable("Enable Banking returned 503")
+    r = await banking_client.delete(
+        f"/api/v1/banking/connections/{connection_id}", headers={"X-CSRF-Token": csrf_token}
+    )
+    assert r.status_code == 204
+    async with app.state.session_factory() as s:
+        conn = (await s.execute(select(BankConnection))).scalar_one()
+    assert conn.status == "revoked" and conn.last_error == "Enable Banking returned 503"
+
+
+async def test_a_key_that_cannot_sign_never_blocks_a_disconnect(
+    app: FastAPI, banking_client: httpx.AsyncClient, csrf_token: str, provider: FakeBankProvider
+) -> None:
+    """A stored but broken private key fails while signing (ValueError), not as a provider
+    error. The disconnect still happens, and the recorded message is fixed: the exception's
+    text could echo key material."""
+    connection_id = await _connect(app, banking_client, csrf_token)
+    provider.raise_on["delete_session"] = ValueError("-----BEGIN PRIVATE KEY----- MIIsecret")
+    r = await banking_client.delete(
+        f"/api/v1/banking/connections/{connection_id}",
+        params={"delete_accounts": "true", "confirm_name": "Mock ASPSP"},
+        headers={"X-CSRF-Token": csrf_token},
+    )
+    assert r.status_code == 204, r.text
+    async with app.state.session_factory() as s:
+        conn = (await s.execute(select(BankConnection))).scalar_one()
+        assert (await s.execute(select(Account))).scalars().all() == []
+    assert conn.status == "revoked"
+    assert conn.last_error and "not closed" in conn.last_error
+    assert "PRIVATE KEY" not in conn.last_error and "MIIsecret" not in conn.last_error
+
+
 async def test_reconnect_refuses_a_connection_from_another_household(
     app: FastAPI, banking_client: httpx.AsyncClient, csrf_token: str, provider: FakeBankProvider
 ) -> None:

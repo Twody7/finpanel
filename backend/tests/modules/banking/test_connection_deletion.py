@@ -14,7 +14,12 @@ from sqlalchemy import select
 from finpanel.core.errors import NotFound
 from finpanel.modules.banking import service
 from finpanel.modules.banking import transaction_service as tx
-from finpanel.modules.banking.models import Account, AccountBalance, BankConnection
+from finpanel.modules.banking.models import (
+    Account,
+    AccountBalance,
+    BankConnection,
+    BankTransaction,
+)
 from finpanel.modules.household.models import Household
 from tests.modules.expenses.conftest import NOW, add_tx, committed, csrf
 
@@ -76,11 +81,12 @@ async def test_disconnecting_works_with_enable_banking_unconfigured(
     assert (account is None) is delete_accounts
 
 
-async def test_the_connection_preview_counts_its_accounts_as_one_set(
-    app: FastAPI, household: Household, banking_client: httpx.AsyncClient
-) -> None:
-    """A transfer between two of the connection's own accounts goes entirely: nothing is
-    left to sort. Only a pair reaching outside the connection is counted."""
+async def _with_pairs(app: FastAPI, household: Household) -> dict[str, uuid.UUID]:
+    """Current, Savings and an archived Old on one connection, plus a manual Cash account.
+
+    Current <-> Savings is a transfer inside the connection, Current <-> Cash one reaching
+    outside it; Old has one entry and Savings one balance.
+    """
     connection_id, (current, savings, old) = await _bank(
         app, household, ("Current", "Savings", "Old")
     )
@@ -113,6 +119,29 @@ async def test_the_connection_preview_counts_its_accounts_as_one_set(
                 captured_at=NOW,
             )
         )
+        cash_id = cash.id
+    return {
+        "connection": connection_id,
+        "current": current,
+        "savings": savings,
+        "old": old,
+        "cash": cash_id,
+        "outside_half": d.id,
+    }
+
+
+async def test_the_connection_preview_counts_its_accounts_as_one_set(
+    app: FastAPI, household: Household, banking_client: httpx.AsyncClient
+) -> None:
+    """A transfer between two of the connection's own accounts goes entirely: nothing is
+    left to sort. Only a pair reaching outside the connection is counted."""
+    ids = await _with_pairs(app, household)
+    connection_id, current, savings, old = (
+        ids["connection"],
+        ids["current"],
+        ids["savings"],
+        ids["old"],
+    )
 
     r = await banking_client.get(f"/api/v1/banking/connections/{connection_id}/deletion")
     assert r.status_code == 200, r.text
@@ -139,9 +168,32 @@ async def test_the_connection_preview_counts_its_accounts_as_one_set(
     assert counts["paired_transfers"] == 1
 
 
+async def test_deleting_the_connections_accounts_releases_only_the_outside_half(
+    app: FastAPI, household: Household, banking_client: httpx.AsyncClient
+) -> None:
+    ids = await _with_pairs(app, household)
+    r = await banking_client.delete(
+        f"/api/v1/banking/connections/{ids['connection']}",
+        params={"delete_accounts": "true", "confirm_name": "Mock ASPSP"},
+        headers=await csrf(banking_client),
+    )
+    assert r.status_code == 204, r.text
+    async with app.state.session_factory() as s:
+        left = {a.id for a in (await s.execute(select(Account))).scalars()}
+        rows = (await s.execute(select(BankTransaction))).scalars().all()
+    assert left == {ids["cash"]}
+    # The inside pair went whole; Cash's half is back to be sorted, with no peer.
+    (outside,) = rows
+    assert outside.id == ids["outside_half"]
+    assert outside.transfer_peer_id is None and outside.classification is None
+
+
 async def test_another_households_or_unknown_connection_is_a_404(
     banking_client: httpx.AsyncClient,
 ) -> None:
+    # The household is a singleton (`household_singleton_key`), so another household's
+    # connection cannot exist over HTTP; `test_the_service_refuses_another_household` covers
+    # the scoping itself.
     r = await banking_client.get(f"/api/v1/banking/connections/{uuid.uuid4()}/deletion")
     assert r.status_code == 404
 
