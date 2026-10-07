@@ -10,6 +10,8 @@ import logging
 import uuid
 from typing import Any
 
+from sqlalchemy.orm.exc import ObjectDeletedError, StaleDataError
+
 from finpanel.core.errors import AppError
 from finpanel.core.registry import JobDescriptor, job_registry
 from finpanel.modules.banking import service, sync
@@ -96,9 +98,20 @@ async def sync_accounts(ctx: JobContext, payload: dict[str, Any]) -> dict[str, A
                 current = await session.get(Account, account_id, populate_existing=True)
                 if current is None:
                     continue
-                result = await sync.sync_account(session, provider, current)
-                # Commit per account: one bank's failure must never roll back another's rows.
-                await session.commit()
+                try:
+                    result = await sync.sync_account(session, provider, current)
+                    # Commit per account: one bank's failure must never roll back another's
+                    # rows.
+                    await session.commit()
+                except (StaleDataError, ObjectDeletedError):
+                    # Deleted while its own sync ran (the delete waits on no lock this run
+                    # holds): whatever flushed onto the vanished row is dropped, and the
+                    # accounts behind it still sync.
+                    await session.rollback()
+                    log.info(
+                        "account deleted during its sync", extra={"account_id": str(account_id)}
+                    )
+                    continue
                 results.append(result)
         finally:
             await provider.aclose()

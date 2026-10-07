@@ -307,3 +307,38 @@ async def test_recording_a_failure_on_a_vanished_account_is_not_an_error(
         result = sync.SyncResult(account_id=str(gone.id), status="ok")
         out = await sync._record_failure(s, account, result, "error", RuntimeError("boom"))
     assert out.status == "error"
+
+
+async def test_an_account_deleted_during_its_own_successful_sync_never_aborts_the_sweep(
+    app: FastAPI,
+    household: Household,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The delete takes no lock the sync holds, so it lands mid-run; a run that then writes
+    nothing reaches its success path and flushes onto a row that is gone."""
+    gone = await _due_bank_account(app, household, "gone")
+    kept = await _due_bank_account(app, household, "kept")
+
+    class DeletesFirstAccount(FakeBankProvider):
+        async def fetch_balances(self, account_uid: str) -> list:  # type: ignore[type-arg]
+            if account_uid == "uid-gone":
+                async with app.state.session_factory() as other:
+                    await service.delete_account(
+                        other, household.id, gone.id, household.id, confirm_name="gone"
+                    )
+                    await other.commit()
+            return []
+
+    provider = DeletesFirstAccount()
+
+    async def _fake_build_provider(*_args: object, **_kwargs: object) -> FakeBankProvider:
+        return provider
+
+    monkeypatch.setattr("finpanel.modules.banking.jobs.build_provider", _fake_build_provider)
+    result = await jobs.sync_accounts(_ctx(app), {})
+    assert result["status"] == "ok"
+    assert result["synced"] == 1 and result["failures"] == []
+    async with app.state.session_factory() as s:
+        assert await s.get(Account, gone.id) is None
+        refreshed = await s.get(Account, kept.id)
+    assert refreshed is not None and refreshed.last_sync_status == "ok"
