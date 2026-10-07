@@ -83,23 +83,33 @@ export function DisconnectDialog({
     if (deleting) fieldRef.current?.focus();
   }, [deleting]);
 
+  // The impact must cover archived accounts too, so the list of accounts has to be the full
+  // one before Delete can be confirmed: active accounts alone would under-report it.
   const failed = impacts.find((q) => q.isError);
-  const state: ImpactState = failed
+  const state: ImpactState = archivedQuery.isError
     ? {
         status: "error",
-        detail: errorMessage(failed.error, t),
-        onRetry: () =>
-          impacts.filter((q) => q.isError).forEach((q) => void q.refetch()),
+        detail: errorMessage(archivedQuery.error, t),
+        onRetry: () => void archivedQuery.refetch(),
       }
-    : impacts.every((q) => q.isSuccess)
-      ? {
-          status: "ready",
-          lines: sumImpact(
-            mine,
-            impacts.map((q) => q.data),
-          ),
-        }
-      : { status: "loading" };
+    : !archivedQuery.isSuccess
+      ? { status: "loading" }
+      : failed
+        ? {
+            status: "error",
+            detail: errorMessage(failed.error, t),
+            onRetry: () =>
+              impacts.filter((q) => q.isError).forEach((q) => void q.refetch()),
+          }
+        : impacts.every((q) => q.isSuccess)
+          ? {
+              status: "ready",
+              lines: sumImpact(
+                mine,
+                impacts.map((q) => q.data),
+              ),
+            }
+          : { status: "loading" };
 
   const kind: DisconnectKind = mode === "deleteOnly" ? "deleteOnly" : choice;
   const busy = disconnect.isPending;

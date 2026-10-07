@@ -323,3 +323,37 @@ test("a bank account on a disconnected connection does not", async () => {
   await screen.findByText("1,284 transactions");
   expect(screen.queryByText(/still connected/i)).not.toBeInTheDocument();
 });
+
+test("after a successful delete the dialog never flashes a count-load error", async () => {
+  let deleted = false;
+  server.use(
+    http.get("/api/v1/accounts/:id/deletion", ({ params }) =>
+      deleted
+        ? HttpResponse.json(
+            {
+              type: "https://finpanel.dev/problems/not-found",
+              title: "Not found",
+              status: 404,
+              detail: "No such account.",
+            },
+            { status: 404 },
+          )
+        : HttpResponse.json({
+            account_id: params.id,
+            display_name: "x",
+            items: FULL,
+          }),
+    ),
+    http.delete("/api/v1/accounts/:id", () => {
+      deleted = true;
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
+  const user = userEvent.setup();
+  const { onDeleted } = setup();
+  await screen.findByText("1,284 transactions");
+  await user.type(confirmField(), "Everyday account");
+  await user.click(deleteButton());
+  await waitFor(() => expect(onDeleted).toHaveBeenCalled());
+  expect(screen.queryByText(/couldn't check/i)).not.toBeInTheDocument();
+});

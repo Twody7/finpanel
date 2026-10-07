@@ -96,8 +96,13 @@ export function ConnectionGroup({
   // remove the card altogether, so focus goes to the section heading instead.
   function disconnected(kind: DisconnectKind) {
     setDisconnecting(false);
-    if (kind === "keep") setTimeout(() => headingRef.current?.focus(), 0);
-    else focusAccountsHeading();
+    // If keeping left no active account the card is gone too: fall back to the heading.
+    if (kind === "keep") {
+      setTimeout(() => {
+        if (headingRef.current?.isConnected) headingRef.current.focus();
+        else focusAccountsHeading();
+      }, 0);
+    } else focusAccountsHeading();
   }
 
   const revoked = connection.status === "revoked";

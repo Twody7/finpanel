@@ -381,3 +381,81 @@ test("any other reconnect failure still raises a toast", async () => {
     await screen.findByText("The bank could not be reached."),
   ).toBeInTheDocument();
 });
+
+async function openDelete(archivedHandler: Parameters<typeof server.use>[0]) {
+  server.use(
+    http.get("/api/v1/accounts/:id/deletion", ({ params }) =>
+      HttpResponse.json({
+        account_id: params.id,
+        display_name: "x",
+        items: [{ key: "transactions", count: 1 }],
+      }),
+    ),
+  );
+  show([account], [connection]);
+  // Registered after show() so it wins for the archived request only.
+  server.use(archivedHandler);
+  const user = userEvent.setup();
+  await user.click(
+    await screen.findByRole("button", { name: "Disconnect Example Bank" }),
+  );
+  const dialog = await screen.findByRole("dialog");
+  await user.click(
+    within(dialog).getByRole("radio", { name: /delete the accounts/i }),
+  );
+  return { user, dialog };
+}
+
+const archivedOnly = (respond: () => Promise<Response> | Response) =>
+  http.get("/api/v1/accounts", ({ request }) => {
+    if (new URL(request.url).searchParams.get("include_archived") !== "true") {
+      return HttpResponse.json([account]);
+    }
+    return respond();
+  });
+
+test("Delete stays disabled while the archived accounts are still loading", async () => {
+  const { user, dialog } = await openDelete(
+    archivedOnly(() => new Promise<Response>(() => {})),
+  );
+  await user.type(
+    within(dialog).getByRole("textbox", {
+      name: /type example bank to confirm/i,
+    }),
+    "Example Bank",
+  );
+  expect(
+    within(dialog).getByRole("button", { name: /^disconnect and delete$/i }),
+  ).toBeDisabled();
+});
+
+test("if the archived accounts fail to load, Delete is disabled and Check again is offered", async () => {
+  const { user, dialog } = await openDelete(
+    archivedOnly(() =>
+      HttpResponse.json(
+        {
+          type: "https://finpanel.dev/problems/x",
+          title: "x",
+          status: 500,
+          detail: "Archived list unavailable.",
+        },
+        { status: 500 },
+      ),
+    ),
+  );
+  expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+    /archived list unavailable/i,
+  );
+  await user.type(
+    within(dialog).getByRole("textbox", {
+      name: /type example bank to confirm/i,
+    }),
+    "Example Bank",
+  );
+  expect(
+    within(dialog).getByRole("button", { name: /^disconnect and delete$/i }),
+  ).toBeDisabled();
+  expect(
+    within(dialog).getByRole("button", { name: /check again/i }),
+  ).toBeInTheDocument();
+});

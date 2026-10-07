@@ -1,5 +1,6 @@
 import {
   queryOptions,
+  type QueryClient,
   useMutation,
   useQuery,
   useQueryClient,
@@ -103,8 +104,20 @@ export function useEnableBankingConfigured() {
   return { configured, isPending: query.isPending };
 }
 
+/**
+ * Refreshes every query after a delete, except the deletion counts: the dialog that asked for
+ * them is still mounted, and refetching the counts of an account that no longer exists would
+ * 404 and flash "Couldn't check" just before the dialog closes.
+ */
+function invalidateEverything(qc: QueryClient) {
+  return qc.invalidateQueries({
+    predicate: (q) => q.queryKey[2] !== "deletion",
+  });
+}
+
 export function useAccountMutations() {
   const qc = useQueryClient();
+  const invalidateAll = () => invalidateEverything(qc);
   const { t } = useTranslation();
   const toast = useToast();
   const refresh = () => void qc.invalidateQueries({ queryKey: ["accounts"] });
@@ -189,7 +202,7 @@ export function useAccountMutations() {
           kind: "success",
           message: t("accounts.delete.done", { name }),
         });
-        return qc.invalidateQueries();
+        return invalidateAll();
       },
     }),
     restore: useMutation({
@@ -224,6 +237,7 @@ export function useAccountMutations() {
 
 export function useConnectionMutations() {
   const qc = useQueryClient();
+  const invalidateAll = () => invalidateEverything(qc);
   const { t } = useTranslation();
   const toast = useToast();
   const refresh = () => {
@@ -297,7 +311,7 @@ export function useConnectionMutations() {
             { bank, count },
           ),
         });
-        return qc.invalidateQueries();
+        return invalidateAll();
       },
     }),
   };
