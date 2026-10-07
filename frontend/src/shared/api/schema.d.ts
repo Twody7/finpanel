@@ -704,6 +704,27 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/banking/connections/{connection_id}/deletion": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Connection Deletion
+     * @description What `delete_accounts=true` would remove, counted over the connection's accounts as
+     *     one set: a transfer between two of them is not counted as left to sort.
+     */
+    get: operations["connection_deletion_api_v1_banking_connections__connection_id__deletion_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/banking/connections/{connection_id}/reconnect": {
     parameters: {
       query?: never;
@@ -1687,6 +1708,32 @@ export interface components {
        * @default false
        */
       acknowledge_open_previous: boolean;
+    };
+    /** ConnectionDeletionAccountOut */
+    ConnectionDeletionAccountOut: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Display Name */
+      display_name: string;
+      /** Archived At */
+      archived_at: string | null;
+    };
+    /** ConnectionDeletionOut */
+    ConnectionDeletionOut: {
+      /**
+       * Connection Id
+       * Format: uuid
+       */
+      connection_id: string;
+      /** Aspsp Name */
+      aspsp_name: string;
+      /** Accounts */
+      accounts: components["schemas"]["ConnectionDeletionAccountOut"][];
+      /** Items */
+      items: components["schemas"]["DeletionItemOut"][];
     };
     /** ConnectionOut */
     ConnectionOut: {
@@ -4046,6 +4093,37 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["ConnectionOut"][];
+        };
+      };
+    };
+  };
+  connection_deletion_api_v1_banking_connections__connection_id__deletion_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        connection_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ConnectionDeletionOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
         };
       };
     };
