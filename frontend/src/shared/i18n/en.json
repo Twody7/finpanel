@@ -480,7 +480,11 @@
         "planChecklistLines_other": "{{formatted}} lines in Monthly plan checklists",
         "closedMonthBalances_one": "Its balance in {{formatted}} closed month",
         "closedMonthBalances_other": "Its balance in {{formatted}} closed months",
-        "other": "{{formatted}} other records ({{key}})"
+        "other": "{{formatted}} other records ({{key}})",
+        "groupPlanRole_one": "One of these accounts has a role in the Monthly plan. Choose another account for it in Admin, and make sure the shares add up to 100% again.",
+        "groupPlanRole_other": "{{formatted}} of these accounts have a role in the Monthly plan. Choose other accounts for them in Admin, and make sure the shares add up to 100% again.",
+        "groupClosedMonthBalances_one": "{{formatted}} balance in closed months",
+        "groupClosedMonthBalances_other": "{{formatted}} balances in closed months"
       },
       "consequence": "Its transactions leave Expenses, so totals for past months change. Closed months keep their figures: the Monthly plan shows them under Changed since closing, where Update figures brings them up to date.",
       "consequencePlural": "Their transactions leave Expenses, so totals for past months change. Closed months keep their figures: the Monthly plan shows them under Changed since closing, where Update figures brings them up to date.",

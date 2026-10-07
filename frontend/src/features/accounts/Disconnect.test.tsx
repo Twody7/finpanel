@@ -171,7 +171,9 @@ test("choosing Delete sums what goes across every account, archived included", a
   ).toBeInTheDocument();
   expect(within(dialog).getByText("1,239 transactions")).toBeInTheDocument();
   expect(
-    within(dialog).getByText(/its role in the Monthly plan/i),
+    within(dialog).getByText(
+      /one of these accounts has a role in the Monthly plan/i,
+    ),
   ).toBeInTheDocument();
   // Both sides of any pair are in the set: no "paired with other accounts" row.
   expect(within(dialog).queryByText(/paired/i)).not.toBeInTheDocument();
@@ -460,5 +462,54 @@ test("if the impact fails to load, Delete is disabled and Check again is offered
   ).toBeDisabled();
   expect(
     within(dialog).getByRole("button", { name: /check again/i }),
+  ).toBeInTheDocument();
+});
+
+function previewWith(items: { key: string; count: number }[]) {
+  return http.get("/api/v1/banking/connections/:id/deletion", ({ params }) =>
+    HttpResponse.json({
+      connection_id: params.id,
+      aspsp_name: "Example Bank",
+      accounts: [
+        { id: "a1", display_name: "Current account", archived_at: null },
+        { id: "a2", display_name: "Savings", archived_at: null },
+      ],
+      items,
+    }),
+  );
+}
+
+test("the group dialog says how many of the accounts hold a Monthly plan role", async () => {
+  const { dialog } = await openDelete(
+    previewWith([
+      { key: "plan_role", count: 2 },
+      { key: "closed_month_rows", count: 3 },
+    ]),
+  );
+  expect(
+    await within(dialog).findByText(
+      /^2 of these accounts have a role in the Monthly plan\. Choose other accounts for them in Admin/,
+    ),
+  ).toBeInTheDocument();
+  expect(
+    within(dialog).getByText("3 balances in closed months"),
+  ).toBeInTheDocument();
+  expect(within(dialog).queryByText(/^Its /)).not.toBeInTheDocument();
+});
+
+test("the group dialog words a single role holder and a single closed-month balance", async () => {
+  const { dialog } = await openDelete(
+    previewWith([
+      { key: "plan_role", count: 1 },
+      { key: "closed_month_rows", count: 1 },
+    ]),
+  );
+  expect(
+    await within(dialog).findByText(
+      /^One of these accounts has a role in the Monthly plan\./,
+    ),
+  ).toBeInTheDocument();
+  expect(
+    within(dialog).getByText("1 balance in closed months"),
   ).toBeInTheDocument();
 });

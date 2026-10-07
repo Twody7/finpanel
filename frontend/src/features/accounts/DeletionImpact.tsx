@@ -41,7 +41,7 @@ export function visibleLines(lines: ImpactLine[]): ImpactLine[] {
     .map(({ l }) => l);
 }
 
-function Line({ line }: { line: ImpactLine }) {
+function Line({ line, group }: { line: ImpactLine; group: boolean }) {
   const { t } = useTranslation();
   const locale = useLocale();
   const formatted = new Intl.NumberFormat(locale).format(line.count);
@@ -51,6 +51,17 @@ function Line({ line }: { line: ImpactLine }) {
     text = t("accounts.delete.impact.other", {
       formatted,
       key: line.key,
+    });
+  } else if (group && known === "planRole") {
+    // Summed over several accounts: "its role" would have no referent and lose the count.
+    text = t("accounts.delete.impact.groupPlanRole", {
+      count: line.count,
+      formatted,
+    });
+  } else if (group && known === "closedMonthBalances") {
+    text = t("accounts.delete.impact.groupClosedMonthBalances", {
+      count: line.count,
+      formatted,
     });
   } else if (known === "planRole") {
     text = line.name
@@ -76,12 +87,15 @@ export function ImpactBlock({
   nothingElse,
   loadingLabel,
   loadErrorKey = "accounts.delete.loadError",
+  group = false,
 }: {
   state: ImpactState;
   intro: string;
   nothingElse: string;
   loadingLabel: string;
   loadErrorKey?: string;
+  /** Counts cover several accounts, so "its ..." wording is replaced by group wording. */
+  group?: boolean;
 }) {
   const { t } = useTranslation();
   const introId = useId();
@@ -129,7 +143,7 @@ export function ImpactBlock({
         className="list-disc space-y-1 pl-5 text-sm text-text"
       >
         {lines.map((l, i) => (
-          <Line key={`${l.key}-${l.name ?? ""}-${i}`} line={l} />
+          <Line key={`${l.key}-${l.name ?? ""}-${i}`} line={l} group={group} />
         ))}
       </ul>
     </div>

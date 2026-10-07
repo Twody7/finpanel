@@ -188,6 +188,7 @@ export function DisconnectDialog({
           >
             <ImpactBlock
               state={state}
+              group
               intro={t("accounts.disconnect.deleteIntro", { names })}
               nothingElse={t("accounts.delete.nothingElsePlural")}
               loadingLabel={t("accounts.delete.loadingPlural")}
