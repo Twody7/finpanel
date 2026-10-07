@@ -110,3 +110,18 @@ class AccountDeletionOut(BaseModel):
     account_id: uuid.UUID
     display_name: str
     items: list[DeletionItemOut]
+
+
+class ConnectionDeletionAccountOut(BaseModel):
+    id: uuid.UUID
+    display_name: str
+    archived_at: datetime | None
+
+
+class ConnectionDeletionOut(BaseModel):
+    connection_id: uuid.UUID
+    aspsp_name: str
+    # Every account `delete_accounts=true` would delete, archived ones included.
+    accounts: list[ConnectionDeletionAccountOut]
+    # Same keys as AccountDeletionOut, counted over the accounts as one set.
+    items: list[DeletionItemOut]

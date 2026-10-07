@@ -408,9 +408,54 @@ async def reconnect(
     )
 
 
+async def _connection_accounts(
+    session: AsyncSession, household_id: uuid.UUID, connection_id: uuid.UUID
+) -> list[Account]:
+    """Every account of a connection, archived ones included, oldest first."""
+    return list(
+        (
+            await session.execute(
+                select(Account)
+                .where(Account.household_id == household_id, Account.connection_id == connection_id)
+                .order_by(Account.created_at, Account.id)
+            )
+        ).scalars()
+    )
+
+
+@dataclass(frozen=True)
+class ConnectionDeletion:
+    connection: BankConnection
+    accounts: list[Account]
+    items: list[tuple[str, int]]
+
+
+async def connection_deletion(
+    session: AsyncSession, connection_id: uuid.UUID, household_id: uuid.UUID
+) -> ConnectionDeletion:
+    """What removing a connection with `delete_accounts` would delete, its accounts counted as
+    one set: a transfer between two of them goes whole, so it is not "left to sort"."""
+    connection = await _get_connection(session, connection_id, household_id)
+    accounts = await _connection_accounts(session, household_id, connection.id)
+    return ConnectionDeletion(
+        connection, accounts, await _deletion_items(session, household_id, accounts)
+    )
+
+
+# Recorded on the connection when the session at the bank could not even be asked to close.
+NOT_CLOSED_UNCONFIGURED = (
+    "Disconnected here; the session at the bank was not closed because Enable Banking "
+    "isn't set up. It ends when its consent expires."
+)
+NOT_CLOSED_UNREADABLE = (
+    "Disconnected here; the session at the bank was not closed because its stored id "
+    "could not be read. It ends when its consent expires."
+)
+
+
 async def remove_connection(
     session: AsyncSession,
-    provider: BankProvider,
+    provider: BankProvider | None,
     *,
     connection_id: uuid.UUID,
     actor_id: uuid.UUID,
@@ -425,37 +470,35 @@ async def remove_connection(
     later). With `delete_accounts`, every account of this connection is deleted as
     `delete_account` would; `confirm_name` must then be the bank's name as shown.
 
-    A provider failure here is deliberately swallowed. The user asked to disconnect; leaving
-    them unable to because the bank is down would be the worse outcome, and it is the local
-    `revoked` status that stops the syncing either way. The failure is recorded on the row.
+    Closing the session at the bank is best effort, never a precondition. `provider` is None
+    when Enable Banking isn't set up (say, the operator moved to another application); the
+    bank being down, refusing, or the stored id being unreadable are swallowed the same way.
+    The user asked to disconnect, and it is the local `revoked` status that stops the
+    syncing either way. Why the session wasn't closed is recorded on the row (a message
+    only, never a response body).
     """
     connection = await _get_connection(session, connection_id, household_id)
     deleted = 0
     if delete_accounts:
         check_confirm_name(confirm_name, connection.aspsp_name)
-        accounts = list(
-            (
-                await session.execute(
-                    select(Account)
-                    .where(
-                        Account.household_id == household_id,
-                        Account.connection_id == connection.id,
-                    )
-                    .order_by(Account.created_at)
-                )
-            ).scalars()
-        )
-        for account in accounts:
+        for account in await _connection_accounts(session, household_id, connection.id):
             await _delete_account(session, actor_id, account)
             deleted += 1
     # Local work first: if a deletion fails, the request rolls back with the bank session
     # still open, rather than with the session gone and the connection still active here.
     await session.flush()
-    try:
-        session_id = await decrypt_session_id(session, connection, keys)
-        await provider.delete_session(session_id)
-    except ProviderError as exc:
-        connection.last_error = str(exc)
+    if provider is None:
+        connection.last_error = NOT_CLOSED_UNCONFIGURED
+    else:
+        try:
+            session_id = await decrypt_session_id(session, connection, keys)
+        except crypto.DecryptionError:
+            connection.last_error = NOT_CLOSED_UNREADABLE
+        else:
+            try:
+                await provider.delete_session(session_id)
+            except ProviderError as exc:
+                connection.last_error = str(exc)
     connection.status = "revoked"
     await audit(
         session,
@@ -848,17 +891,34 @@ class AccountDeletion:
     items: list[tuple[str, int]]
 
 
-async def _deletion_items(session: AsyncSession, account: Account) -> list[tuple[str, int]]:
-    transactions, paired = await tx.account_counts(session, account.household_id, account.id)
+async def _deletion_items(
+    session: AsyncSession, household_id: uuid.UUID, accounts: list[Account]
+) -> list[tuple[str, int]]:
+    """What deleting `accounts` together removes. Banking's counts treat them as one set;
+    the modules' counts (per account, never shared) are summed key by key."""
+    ids = [a.id for a in accounts]
+    transactions, paired = await tx.account_counts(session, household_id, ids)
     balances = (
-        await session.execute(select(func.count()).where(AccountBalance.account_id == account.id))
-    ).scalar_one()
+        (
+            await session.execute(select(func.count()).where(AccountBalance.account_id.in_(ids)))
+        ).scalar_one()
+        if ids
+        else 0
+    )
+    modules: dict[str, int] = {}
+    for account in accounts:
+        for key, n in await account_dependents.counts(session, household_id, account.id):
+            modules[key] = modules.get(key, 0) + n
+    if not accounts:
+        # Still every key, so the page never has to guess which ones exist: counted for an
+        # id no account has, every module answers its keys with zero.
+        modules = dict(await account_dependents.counts(session, household_id, uuid.UUID(int=0)))
     return [
         ("transactions", transactions),
         ("balances", int(balances)),
-        # Entries in OTHER accounts paired with one of this account's: they become unsorted.
+        # Entries in OTHER accounts paired with one of these: they become unsorted.
         ("paired_transfers", paired),
-        *await account_dependents.counts(session, account.household_id, account.id),
+        *modules.items(),
     ]
 
 
@@ -867,14 +927,14 @@ async def account_deletion(
 ) -> AccountDeletion:
     """What deleting this account would remove, for the confirmation dialog."""
     account = await get_account(session, account_id, household_id)
-    return AccountDeletion(account, await _deletion_items(session, account))
+    return AccountDeletion(account, await _deletion_items(session, household_id, [account]))
 
 
 async def _delete_account(session: AsyncSession, actor_id: uuid.UUID, account: Account) -> None:
     # Locked first: a sync storing rows for this account now would otherwise slip entries
     # (and pairs) in between the release below and the cascade.
     await session.execute(select(Account.id).where(Account.id == account.id).with_for_update())
-    items = await _deletion_items(session, account)
+    items = await _deletion_items(session, account.household_id, [account])
     # Peers first, so the far side of a transfer is released rather than left pointing at
     # nothing; the rest (balances, plan role, checklist lines, closed-month rows) cascades.
     await tx.delete_for_account(session, account.household_id, account.id)

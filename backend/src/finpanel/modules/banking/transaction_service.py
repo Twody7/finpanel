@@ -980,12 +980,16 @@ async def delete_for_account(
 
 
 async def account_counts(
-    session: AsyncSession, household_id: uuid.UUID, account_id: uuid.UUID
+    session: AsyncSession, household_id: uuid.UUID, account_ids: Sequence[uuid.UUID]
 ) -> tuple[int, int]:
-    """(the account's transactions, entries in other accounts paired with one of them)."""
+    """For a set of accounts deleted together: (their transactions, entries in OTHER accounts
+    paired with one of them). A pair inside the set goes whole and is not counted."""
+    ids = list(account_ids)
+    if not ids:
+        return 0, 0
     own = (
         await session.execute(
-            select(func.count()).where(T.household_id == household_id, T.account_id == account_id)
+            select(func.count()).where(T.household_id == household_id, T.account_id.in_(ids))
         )
     ).scalar_one()
     mine = aliased(T)
@@ -996,8 +1000,8 @@ async def account_counts(
             .join(mine, mine.id == T.transfer_peer_id)
             .where(
                 T.household_id == household_id,
-                T.account_id != account_id,
-                mine.account_id == account_id,
+                T.account_id.not_in(ids),
+                mine.account_id.in_(ids),
             )
         )
     ).scalar_one()
