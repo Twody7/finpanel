@@ -6,8 +6,9 @@ import uuid
 from collections.abc import Iterable
 from datetime import date
 from decimal import Decimal
+from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finpanel.core.audit import record as audit
@@ -17,7 +18,13 @@ from finpanel.modules.expenses import service as expenses
 from finpanel.modules.plan import months
 from finpanel.modules.plan.compute import ZERO, RoundingStep
 from finpanel.modules.plan.errors import Unprocessable
-from finpanel.modules.plan.models import PlanAccount
+from finpanel.modules.plan.models import (
+    MonthClose,
+    MonthCloseBalance,
+    MonthlyPlan,
+    PlanAccount,
+    PlanTransfer,
+)
 from finpanel.modules.plan.schemas import (
     ExpectationOut,
     PlanAccountIn,
@@ -145,3 +152,35 @@ async def remove_role(
         target_id=str(account_id),
         metadata={},
     )
+
+
+async def deletion_counts(
+    session: AsyncSession, household_id: uuid.UUID, account_id: uuid.UUID
+) -> list[tuple[str, int]]:
+    """What the plan loses when an account is deleted (the rows cascade with the account).
+
+    Its role (0 or 1), its lines in plans' checklists, and its balance rows in closed months'
+    snapshots. The closed months keep their totals.
+    """
+
+    async def count(stmt: Any) -> int:
+        return int((await session.execute(stmt)).scalar_one())
+
+    role = await count(
+        select(func.count()).where(
+            PlanAccount.household_id == household_id, PlanAccount.account_id == account_id
+        )
+    )
+    lines = await count(
+        select(func.count())
+        .select_from(PlanTransfer)
+        .join(MonthlyPlan, MonthlyPlan.id == PlanTransfer.plan_id)
+        .where(MonthlyPlan.household_id == household_id, PlanTransfer.account_id == account_id)
+    )
+    closed = await count(
+        select(func.count())
+        .select_from(MonthCloseBalance)
+        .join(MonthClose, MonthClose.id == MonthCloseBalance.close_id)
+        .where(MonthClose.household_id == household_id, MonthCloseBalance.account_id == account_id)
+    )
+    return [("plan_role", role), ("plan_checklist_lines", lines), ("closed_month_rows", closed)]

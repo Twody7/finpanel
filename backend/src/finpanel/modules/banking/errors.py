@@ -16,6 +16,29 @@ from finpanel.modules.banking.provider import (
 )
 
 
+class ConfirmNameMismatch(AppError):  # noqa: N818
+    """A deletion whose typed name doesn't match what it deletes.
+
+    Checked by the server, not only by the dialog: a page cached from before deletion existed
+    still sends a bare DELETE meaning "archive", and must be refused rather than obeyed.
+    """
+
+    status, type, title = 422, "confirm-name-mismatch", "Name does not match"
+
+    def __init__(self) -> None:
+        super().__init__("Type the name exactly as shown to confirm the deletion.")
+
+
+def check_confirm_name(typed: str | None, expected: str) -> None:
+    """Trimmed and case-insensitive; anything else (including nothing) is refused."""
+    if (
+        typed is None
+        or not typed.strip()
+        or typed.strip().casefold() != expected.strip().casefold()
+    ):
+        raise ConfirmNameMismatch()
+
+
 class RedirectNotAllowed(Conflict):
     """Enable Banking refuses the callback address; the operator must allow it there.
 

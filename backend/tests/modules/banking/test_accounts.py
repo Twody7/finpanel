@@ -95,8 +95,8 @@ async def test_archiving_hides_an_account_and_restoring_brings_it_back(
     banking_client: httpx.AsyncClient, csrf_token: str
 ) -> None:
     account = await _create_manual(banking_client, csrf_token)
-    r = await banking_client.delete(
-        f"/api/v1/accounts/{account['id']}", headers={"X-CSRF-Token": csrf_token}
+    r = await banking_client.post(
+        f"/api/v1/accounts/{account['id']}/archive", headers={"X-CSRF-Token": csrf_token}
     )
     assert r.status_code == 204
     assert (await banking_client.get("/api/v1/accounts")).json() == []

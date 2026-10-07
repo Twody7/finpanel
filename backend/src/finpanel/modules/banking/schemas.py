@@ -57,6 +57,9 @@ class AccountOut(BaseModel):
     kind: str
     connection_id: uuid.UUID | None
     aspsp_name: str | None
+    # The bank connection's status ("active", "expired", "revoked"); None for manual accounts.
+    # "revoked" means disconnected: kept with its history, no longer synced.
+    connection_status: str | None
     display_name: str
     provider_name: str | None
     product: str | None
@@ -90,3 +93,16 @@ class AccountPatch(BaseModel):
 
 class BalanceIn(BaseModel):
     amount: Decimal
+
+
+class DeletionItemOut(BaseModel):
+    # transactions | balances | paired_transfers | plan_role | plan_checklist_lines |
+    # closed_month_rows (open-ended: modules add their own through `account_dependents`).
+    key: str
+    count: int
+
+
+class AccountDeletionOut(BaseModel):
+    account_id: uuid.UUID
+    display_name: str
+    items: list[DeletionItemOut]

@@ -150,3 +150,23 @@ def test_the_worker_entrypoint_registers_the_expenses_sync_hooks() -> None:
     assert hooks == "expenses.transfers,expenses.rules,plan.checklist"
     # Without the floor the worker would fetch months whose totals were imported.
     assert floors == "expenses.imports"
+
+
+def test_the_worker_entrypoint_registers_the_account_dependents() -> None:
+    """Deleting an account counts the plan's rows through `account_dependents`; the worker
+    registers the same counters as the API so nothing differs between the two processes."""
+    code = (
+        "from finpanel.worker.__main__ import register_registries; "
+        "from finpanel.core.registry import account_dependents; "
+        "register_registries(); "
+        "print(','.join(account_dependents.names()))"
+    )
+    # S603: the command is a literal defined just above and this interpreter's own path.
+    result = subprocess.run(  # noqa: S603
+        [sys.executable, "-c", code],
+        capture_output=True,
+        text=True,
+        check=True,
+        cwd=BACKEND_DIR,
+    )
+    assert "plan" in result.stdout.strip().split(",")

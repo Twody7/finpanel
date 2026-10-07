@@ -9,6 +9,7 @@ import pytest
 from fastapi import FastAPI
 from sqlalchemy import select
 
+from finpanel.core.audit import AuditLog
 from finpanel.core.errors import NotFound
 from finpanel.modules.banking import service
 from finpanel.modules.banking.models import Account, BankConnection, BankTransaction
@@ -137,6 +138,83 @@ async def test_removal_succeeds_even_when_the_provider_refuses(
     assert r.status_code == 204
     async with app.state.session_factory() as s:
         assert (await s.execute(select(BankConnection))).scalar_one().status == "revoked"
+
+
+async def test_disconnecting_keeps_the_accounts_and_shows_them_disconnected(
+    app: FastAPI, banking_client: httpx.AsyncClient, csrf_token: str
+) -> None:
+    connection_id = await _connect(app, banking_client, csrf_token)
+    r = await banking_client.delete(
+        f"/api/v1/banking/connections/{connection_id}",
+        params={"delete_accounts": "false"},
+        headers={"X-CSRF-Token": csrf_token},
+    )
+    assert r.status_code == 204
+    (account,) = (await banking_client.get("/api/v1/accounts")).json()
+    assert account["connection_status"] == "revoked"
+
+
+async def test_disconnecting_with_delete_accounts_deletes_them_and_their_history(
+    app: FastAPI, banking_client: httpx.AsyncClient, csrf_token: str, provider: FakeBankProvider
+) -> None:
+    connection_id = await _connect(app, banking_client, csrf_token)
+    async with app.state.session_factory() as s:
+        account = (await s.execute(select(Account))).scalar_one()
+        s.add(
+            BankTransaction(
+                household_id=account.household_id,
+                account_id=account.id,
+                dedupe_key="k1",
+                amount=Decimal("-1.00"),
+                currency="EUR",
+                status="booked",
+                effective_date=datetime(2026, 9, 1, tzinfo=UTC).date(),
+                raw={},
+                last_seen_at=datetime.now(UTC),
+            )
+        )
+        await s.commit()
+    r = await banking_client.delete(
+        f"/api/v1/banking/connections/{connection_id}",
+        params={"delete_accounts": "true", "confirm_name": " mock aspsp "},
+        headers={"X-CSRF-Token": csrf_token},
+    )
+    assert r.status_code == 204, r.text
+    assert provider.deleted == ["sess-1"]
+    async with app.state.session_factory() as s:
+        assert (await s.execute(select(BankConnection))).scalar_one().status == "revoked"
+        assert (await s.execute(select(Account))).scalars().all() == []
+        assert (await s.execute(select(BankTransaction))).scalars().all() == []
+        actions = [
+            (a.action, a.metadata_)
+            for a in (await s.execute(select(AuditLog).order_by(AuditLog.created_at))).scalars()
+        ]
+    assert ("banking.disconnected", {"aspsp": "Mock ASPSP", "accounts_deleted": 1}) in actions
+    assert any(a == "account.deleted" for a, _ in actions)
+
+
+@pytest.mark.parametrize(
+    "params",
+    [{"delete_accounts": "true"}, {"delete_accounts": "true", "confirm_name": "Other bank"}],
+)
+async def test_delete_accounts_without_the_banks_name_changes_nothing(
+    app: FastAPI,
+    banking_client: httpx.AsyncClient,
+    csrf_token: str,
+    provider: FakeBankProvider,
+    params: dict[str, str],
+) -> None:
+    connection_id = await _connect(app, banking_client, csrf_token)
+    r = await banking_client.delete(
+        f"/api/v1/banking/connections/{connection_id}",
+        params=params,
+        headers={"X-CSRF-Token": csrf_token},
+    )
+    assert r.status_code == 422, r.text
+    assert provider.deleted == []
+    async with app.state.session_factory() as s:
+        assert (await s.execute(select(BankConnection))).scalar_one().status == "active"
+        assert len((await s.execute(select(Account))).scalars().all()) == 1
 
 
 async def test_reconnect_refuses_a_connection_from_another_household(

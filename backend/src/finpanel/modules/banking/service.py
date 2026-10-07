@@ -16,7 +16,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from finpanel.core import crypto
 from finpanel.core.audit import record as audit
 from finpanel.core.errors import BadRequest, Conflict, NotFound
-from finpanel.modules.banking.errors import provider_error_to_app_error
+from finpanel.core.registry import account_dependents
+from finpanel.modules.banking import transaction_service as tx
+from finpanel.modules.banking.errors import check_confirm_name, provider_error_to_app_error
 from finpanel.modules.banking.models import (
     Account,
     AccountBalance,
@@ -414,27 +416,52 @@ async def remove_connection(
     actor_id: uuid.UUID,
     keys: DataKeyProvider,
     household_id: uuid.UUID,
+    delete_accounts: bool = False,
+    confirm_name: str | None = None,
 ) -> None:
-    """Close the provider session and mark the connection revoked, keeping the accounts.
+    """Close the provider session and mark the connection revoked.
+
+    By default the accounts and their history stay (they stop syncing and can be deleted
+    later). With `delete_accounts`, every account of this connection is deleted as
+    `delete_account` would; `confirm_name` must then be the bank's name as shown.
 
     A provider failure here is deliberately swallowed. The user asked to disconnect; leaving
     them unable to because the bank is down would be the worse outcome, and it is the local
     `revoked` status that stops the syncing either way. The failure is recorded on the row.
     """
     connection = await _get_connection(session, connection_id, household_id)
+    if delete_accounts:
+        check_confirm_name(confirm_name, connection.aspsp_name)
     try:
         session_id = await decrypt_session_id(session, connection, keys)
         await provider.delete_session(session_id)
     except ProviderError as exc:
         connection.last_error = str(exc)
     connection.status = "revoked"
+    deleted = 0
+    if delete_accounts:
+        accounts = list(
+            (
+                await session.execute(
+                    select(Account)
+                    .where(
+                        Account.household_id == household_id,
+                        Account.connection_id == connection.id,
+                    )
+                    .order_by(Account.created_at)
+                )
+            ).scalars()
+        )
+        for account in accounts:
+            await _delete_account(session, actor_id, account)
+            deleted += 1
     await audit(
         session,
         "banking.disconnected",
         actor_user_id=actor_id,
         target_type="bank_connection",
         target_id=str(connection.id),
-        metadata={"aspsp": connection.aspsp_name},
+        metadata={"aspsp": connection.aspsp_name, "accounts_deleted": deleted},
     )
     await session.flush()
 
@@ -810,3 +837,72 @@ async def restore_account(
     )
     await session.flush()
     return account
+
+
+@dataclass(frozen=True)
+class AccountDeletion:
+    account: Account
+    # (key, count) for everything that goes with the account, zero counts included.
+    items: list[tuple[str, int]]
+
+
+async def _deletion_items(session: AsyncSession, account: Account) -> list[tuple[str, int]]:
+    transactions, paired = await tx.account_counts(session, account.household_id, account.id)
+    balances = (
+        await session.execute(select(func.count()).where(AccountBalance.account_id == account.id))
+    ).scalar_one()
+    return [
+        ("transactions", transactions),
+        ("balances", int(balances)),
+        # Entries in OTHER accounts paired with one of this account's: they become unsorted.
+        ("paired_transfers", paired),
+        *await account_dependents.counts(session, account.household_id, account.id),
+    ]
+
+
+async def account_deletion(
+    session: AsyncSession, account_id: uuid.UUID, household_id: uuid.UUID
+) -> AccountDeletion:
+    """What deleting this account would remove, for the confirmation dialog."""
+    account = await get_account(session, account_id, household_id)
+    return AccountDeletion(account, await _deletion_items(session, account))
+
+
+async def _delete_account(session: AsyncSession, actor_id: uuid.UUID, account: Account) -> None:
+    items = await _deletion_items(session, account)
+    # Peers first, so the far side of a transfer is released rather than left pointing at
+    # nothing; the rest (balances, plan role, checklist lines, closed-month rows) cascades.
+    await tx.delete_for_account(session, account.household_id, account.id)
+    await session.delete(account)
+    await audit(
+        session,
+        "account.deleted",
+        actor_user_id=actor_id,
+        target_type="account",
+        target_id=str(account.id),
+        # Ids and counts only: the account's name stays out of the log.
+        metadata={
+            "kind": account.kind,
+            "connection_id": str(account.connection_id) if account.connection_id else None,
+            **dict(items),
+        },
+    )
+    await session.flush()
+
+
+async def delete_account(
+    session: AsyncSession,
+    actor_id: uuid.UUID,
+    account_id: uuid.UUID,
+    household_id: uuid.UUID,
+    *,
+    confirm_name: str | None,
+) -> None:
+    """Delete an account (manual or bank, active or archived) and everything tied to it.
+
+    `confirm_name` must be the account's display name (trimmed, any case): the server checks
+    it, so a request that never showed the person what it deletes cannot delete anything.
+    """
+    account = await get_account(session, account_id, household_id)
+    check_confirm_name(confirm_name, account.display_name)
+    await _delete_account(session, actor_id, account)

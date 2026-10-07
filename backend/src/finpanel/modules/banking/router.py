@@ -203,7 +203,14 @@ async def remove_connection(
     db: AsyncSession = Depends(get_session),
     provider: BankProvider = Depends(get_provider),
     keys: DataKeyProvider = Depends(data_keys),
+    delete_accounts: bool = False,
+    confirm_name: str | None = Query(default=None, max_length=200),
 ) -> Response:
+    """Disconnect the bank. Its accounts and history stay unless `delete_accounts` is true.
+
+    With `delete_accounts=true`, `confirm_name` must be the bank's name as shown (trimmed,
+    any case), else 422 and nothing changes.
+    """
     await service.remove_connection(
         db,
         provider,
@@ -211,6 +218,8 @@ async def remove_connection(
         actor_id=user.id,
         keys=keys,
         household_id=user.household_id,
+        delete_accounts=delete_accounts,
+        confirm_name=confirm_name,
     )
     await db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)

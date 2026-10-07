@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import uuid
 
-from fastapi import APIRouter, Depends, Response, status
+from fastapi import APIRouter, Depends, Query, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finpanel.core.db import get_session
@@ -13,10 +13,12 @@ from finpanel.modules.banking import service
 from finpanel.modules.banking.jobs import JOB_NAME
 from finpanel.modules.banking.models import AccountBalance
 from finpanel.modules.banking.schemas import (
+    AccountDeletionOut,
     AccountOut,
     AccountPatch,
     BalanceIn,
     BalanceOut,
+    DeletionItemOut,
     ManualAccountIn,
 )
 from finpanel.modules.jobs import service as jobs_service
@@ -45,6 +47,7 @@ def _account_out(row: service.AccountRow) -> AccountOut:
         kind=a.kind,
         connection_id=a.connection_id,
         aspsp_name=row.connection.aspsp_name if row.connection else None,
+        connection_status=row.connection.status if row.connection else None,
         display_name=a.display_name,
         provider_name=a.provider_name,
         product=a.product,
@@ -136,8 +139,10 @@ async def set_balance(
     return out
 
 
-@router.delete(
-    "/{account_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(require_csrf)]
+@router.post(
+    "/{account_id}/archive",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(require_csrf)],
 )
 async def archive(
     account_id: uuid.UUID,
@@ -145,6 +150,42 @@ async def archive(
     db: AsyncSession = Depends(get_session),
 ) -> Response:
     await service.archive_account(db, user.id, account_id, user.household_id)
+    await db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get("/{account_id}/deletion", response_model=AccountDeletionOut)
+async def deletion(
+    account_id: uuid.UUID,
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_session),
+) -> AccountDeletionOut:
+    """What deleting the account would remove, counted, for the confirmation dialog."""
+    found = await service.account_deletion(db, account_id, user.household_id)
+    return AccountDeletionOut(
+        account_id=found.account.id,
+        display_name=found.account.display_name,
+        items=[DeletionItemOut(key=k, count=n) for k, n in found.items],
+    )
+
+
+@router.delete(
+    "/{account_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(require_csrf)]
+)
+async def delete(
+    account_id: uuid.UUID,
+    confirm_name: str = Query(max_length=200),
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_session),
+) -> Response:
+    """Delete the account and everything tied to it. Cannot be undone.
+
+    `confirm_name` is the account's display name as the person typed it (trimmed, any case);
+    anything else is a 422. Archiving is `POST /{account_id}/archive`.
+    """
+    await service.delete_account(
+        db, user.id, account_id, user.household_id, confirm_name=confirm_name
+    )
     await db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 

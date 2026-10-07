@@ -33,6 +33,7 @@ from sqlalchemy import (
     update,
 )
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from finpanel.core.errors import Conflict, NotFound
 from finpanel.modules.banking.models import Account, BankTransaction
@@ -959,15 +960,52 @@ async def delete_in_months(
         )
         for m in months
     ]
-    rows = (
-        (
-            await session.execute(
-                select(T).where(T.household_id == household_id, or_(*spans)).with_for_update()
+    return await _delete_releasing_peers(
+        session, select(T).where(T.household_id == household_id, or_(*spans))
+    )
+
+
+async def delete_for_account(
+    session: AsyncSession, household_id: uuid.UUID, account_id: uuid.UUID
+) -> int:
+    """Delete every transaction of one account; returns how many went.
+
+    As with `delete_in_months`, an entry in another account paired with one of these is
+    released (unsorted) rather than left a transfer with nothing on the other end.
+    """
+    return await _delete_releasing_peers(
+        session, select(T).where(T.household_id == household_id, T.account_id == account_id)
+    )
+
+
+async def account_counts(
+    session: AsyncSession, household_id: uuid.UUID, account_id: uuid.UUID
+) -> tuple[int, int]:
+    """(the account's transactions, entries in other accounts paired with one of them)."""
+    own = (
+        await session.execute(
+            select(func.count()).where(T.household_id == household_id, T.account_id == account_id)
+        )
+    ).scalar_one()
+    mine = aliased(T)
+    paired = (
+        await session.execute(
+            select(func.count())
+            .select_from(T)
+            .join(mine, mine.id == T.transfer_peer_id)
+            .where(
+                T.household_id == household_id,
+                T.account_id != account_id,
+                mine.account_id == account_id,
             )
         )
-        .scalars()
-        .all()
-    )
+    ).scalar_one()
+    return int(own), int(paired)
+
+
+async def _delete_releasing_peers(session: AsyncSession, query: Select[tuple[T]]) -> int:
+    """Delete the rows `query` selects, releasing the far side of any pair left outside it."""
+    rows = (await session.execute(query.with_for_update())).scalars().all()
     ids = {r.id for r in rows}
     if not ids:
         return 0

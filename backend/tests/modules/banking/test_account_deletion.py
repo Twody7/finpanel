@@ -1,0 +1,219 @@
+# `household` must be declared BEFORE `db` in every test signature here: fixtures tear down
+# in reverse order and the household fixture's TRUNCATE needs the lock the db fixture's open
+# transaction holds.
+from __future__ import annotations
+
+import uuid
+from datetime import date
+
+import httpx
+import pytest
+from fastapi import FastAPI
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from finpanel.core.audit import AuditLog
+from finpanel.core.errors import NotFound
+from finpanel.modules.banking import service
+from finpanel.modules.banking import transaction_service as tx
+from finpanel.modules.banking.errors import ConfirmNameMismatch
+from finpanel.modules.banking.models import Account, AccountBalance, BankTransaction
+from finpanel.modules.household.models import Household
+from tests.modules.expenses.conftest import add_tx, bank_account
+
+BANKING_KEYS = {"transactions", "balances", "paired_transfers"}
+ALL_KEYS = BANKING_KEYS | {"plan_role", "plan_checklist_lines", "closed_month_rows"}
+
+
+async def _create_manual(client: httpx.AsyncClient, csrf: str) -> dict:
+    r = await client.post(
+        "/api/v1/accounts",
+        headers={"X-CSRF-Token": csrf},
+        json={
+            "display_name": "Broker cash",
+            "manual_kind": "broker_cash",
+            "currency": "EUR",
+            "amount": "250.00",
+        },
+    )
+    assert r.status_code == 201, r.text
+    return dict(r.json())
+
+
+def _counts(items: list[tuple[str, int]]) -> dict[str, int]:
+    return dict(items)
+
+
+async def test_the_deletion_preview_lists_what_goes_with_a_manual_account(
+    banking_client: httpx.AsyncClient, csrf_token: str
+) -> None:
+    account = await _create_manual(banking_client, csrf_token)
+    r = await banking_client.get(f"/api/v1/accounts/{account['id']}/deletion")
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["account_id"] == account["id"] and body["display_name"] == "Broker cash"
+    counts = {i["key"]: i["count"] for i in body["items"]}
+    # Every key is there, zero or not: the page decides what to hide.
+    assert set(counts) == ALL_KEYS
+    assert counts["balances"] == 1  # the opening balance
+    assert counts["transactions"] == 0 and counts["paired_transfers"] == 0
+    assert counts["plan_role"] == 0
+
+
+async def test_deleting_a_manual_account_removes_it_and_its_balances(
+    app: FastAPI, banking_client: httpx.AsyncClient, csrf_token: str
+) -> None:
+    account = await _create_manual(banking_client, csrf_token)
+    r = await banking_client.delete(
+        f"/api/v1/accounts/{account['id']}",
+        params={"confirm_name": "  broker CASH "},
+        headers={"X-CSRF-Token": csrf_token},
+    )
+    assert r.status_code == 204, r.text
+    listed = (
+        await banking_client.get("/api/v1/accounts", params={"include_archived": True})
+    ).json()
+    assert listed == []
+    async with app.state.session_factory() as s:
+        assert (await s.execute(select(func.count()).select_from(AccountBalance))).scalar() == 0
+        entry = (
+            await s.execute(select(AuditLog).where(AuditLog.action == "account.deleted"))
+        ).scalar_one()
+    assert entry.target_id == account["id"]
+    # Ids and counts only: never the account's name.
+    assert entry.metadata_["balances"] == 1 and entry.metadata_["transactions"] == 0
+    assert "Broker cash" not in str(entry.metadata_)
+    r = await banking_client.get(f"/api/v1/accounts/{account['id']}/deletion")
+    assert r.status_code == 404
+
+
+async def test_archiving_moved_to_its_own_route_and_an_archived_account_can_be_deleted(
+    banking_client: httpx.AsyncClient, csrf_token: str
+) -> None:
+    account = await _create_manual(banking_client, csrf_token)
+    h = {"X-CSRF-Token": csrf_token}
+    r = await banking_client.post(f"/api/v1/accounts/{account['id']}/archive", headers=h)
+    assert r.status_code == 204
+    archived = (
+        await banking_client.get("/api/v1/accounts", params={"include_archived": True})
+    ).json()
+    assert archived[0]["archived_at"] is not None
+    r = await banking_client.delete(
+        f"/api/v1/accounts/{account['id']}", params={"confirm_name": "Broker cash"}, headers=h
+    )
+    assert r.status_code == 204
+    listed = (
+        await banking_client.get("/api/v1/accounts", params={"include_archived": True})
+    ).json()
+    assert listed == []
+
+
+async def test_deleting_a_bank_account_releases_the_far_side_of_its_transfers(
+    household: Household, db: AsyncSession
+) -> None:
+    current = await bank_account(household, db, name="Current")
+    savings = await bank_account(household, db, name="Savings", uid="uid-2")
+    out = await add_tx(db, current, "-300", date(2026, 9, 5), counterparty=None)
+    inn = await add_tx(db, savings, "300", date(2026, 9, 5), counterparty=None)
+    await add_tx(db, current, "-12.50", date(2026, 9, 6))
+    kept = await add_tx(db, savings, "-1", date(2026, 9, 7))
+    await tx.pair_transfer(db, household.id, out.id, inn.id, source="manual")
+    await service.record_balance(
+        db,
+        current,
+        amount=out.amount,
+        currency="EUR",
+        balance_type="CLBD",
+        reference_date=None,
+        source="provider",
+    )
+
+    preview = await service.account_deletion(db, current.id, household.id)
+    counts = _counts(preview.items)
+    assert BANKING_KEYS <= set(counts)
+    assert counts["transactions"] == 2 and counts["balances"] == 1
+    assert counts["paired_transfers"] == 1
+
+    await service.delete_account(db, household.id, current.id, household.id, confirm_name="Current")
+    assert await db.get(Account, current.id) is None
+    left = {
+        r.id: r
+        for r in (
+            await db.execute(select(BankTransaction).execution_options(populate_existing=True))
+        ).scalars()
+    }
+    assert set(left) == {inn.id, kept.id}
+    # The other side is unsorted again, not "a transfer with no peer".
+    assert left[inn.id].transfer_peer_id is None
+    assert left[inn.id].classification is None and left[inn.id].triage_source is None
+    assert await db.get(Account, savings.id) is not None
+
+
+async def test_a_transfer_inside_the_deleted_account_goes_without_trouble(
+    household: Household, db: AsyncSession
+) -> None:
+    current = await bank_account(household, db)
+    a = await add_tx(db, current, "-5", date(2026, 9, 5))
+    b = await add_tx(db, current, "5", date(2026, 9, 5))
+    await tx.pair_transfer(db, household.id, a.id, b.id, source="manual")
+    counts = _counts((await service.account_deletion(db, current.id, household.id)).items)
+    # Both halves go with the account: nobody else is left unpaired.
+    assert counts["paired_transfers"] == 0
+    await service.delete_account(db, household.id, current.id, household.id, confirm_name="Current")
+    assert (await db.execute(select(func.count()).select_from(BankTransaction))).scalar() == 0
+
+
+async def test_deletion_refuses_an_account_from_another_household(
+    household: Household, db: AsyncSession
+) -> None:
+    # Service level: the household is a singleton, so a second one cannot exist over HTTP.
+    account = await bank_account(household, db)
+    await add_tx(db, account, "-1", date(2026, 9, 1))
+    with pytest.raises(NotFound):
+        await service.account_deletion(db, account.id, uuid.uuid4())
+    with pytest.raises(NotFound):
+        await service.delete_account(
+            db, uuid.uuid4(), account.id, uuid.uuid4(), confirm_name="Current"
+        )
+    assert await db.get(Account, account.id) is not None
+    assert (await db.execute(select(func.count()).select_from(BankTransaction))).scalar() == 1
+
+
+async def test_an_unknown_account_is_a_404_on_both_routes(
+    banking_client: httpx.AsyncClient, csrf_token: str
+) -> None:
+    missing = uuid.uuid4()
+    assert (await banking_client.get(f"/api/v1/accounts/{missing}/deletion")).status_code == 404
+    r = await banking_client.delete(
+        f"/api/v1/accounts/{missing}",
+        params={"confirm_name": "x"},
+        headers={"X-CSRF-Token": csrf_token},
+    )
+    assert r.status_code == 404
+
+
+@pytest.mark.parametrize("params", [{}, {"confirm_name": ""}, {"confirm_name": "Broker"}])
+async def test_a_delete_without_the_right_name_is_refused_and_deletes_nothing(
+    app: FastAPI, banking_client: httpx.AsyncClient, csrf_token: str, params: dict[str, str]
+) -> None:
+    """An SPA bundle from before this change still sends a bare DELETE to archive.
+
+    It must get a 422, not silently delete the account it meant to hide.
+    """
+    account = await _create_manual(banking_client, csrf_token)
+    r = await banking_client.delete(
+        f"/api/v1/accounts/{account['id']}", params=params, headers={"X-CSRF-Token": csrf_token}
+    )
+    assert r.status_code == 422, r.text
+    async with app.state.session_factory() as s:
+        found = await s.get(Account, uuid.UUID(account["id"]))
+    assert found is not None and found.archived_at is None
+
+
+async def test_the_service_checks_the_name_too(household: Household, db: AsyncSession) -> None:
+    account = await bank_account(household, db, name="Current")
+    with pytest.raises(ConfirmNameMismatch):
+        await service.delete_account(
+            db, household.id, account.id, household.id, confirm_name="Savings"
+        )
+    assert await db.get(Account, account.id) is not None
