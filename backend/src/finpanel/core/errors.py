@@ -94,7 +94,8 @@ def problem(
         "request_id": getattr(request.state, "request_id", None),
     }
     if extra:
-        body.update(extra)
+        # Extension members add to the problem; they never replace a standard member.
+        body.update({k: v for k, v in extra.items() if k not in body})
     return JSONResponse(
         body, status_code=status, media_type="application/problem+json", headers=headers
     )
