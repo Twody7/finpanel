@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 from finpanel.modules.auth.models import User
 from finpanel.modules.banking.models import BankAuthorization
 from finpanel.modules.banking.provider import (
+    ProviderMisconfigured,
     ProviderRateLimited,
     ProviderRedirectNotAllowed,
     ProviderUnavailable,
@@ -114,6 +115,21 @@ async def test_a_refused_callback_names_the_address_to_allow(
     callback = "http://testserver/api/v1/banking/callback"
     assert body["callback_url"] == callback
     assert callback in body["detail"] and "Allowed redirect URLs" in body["detail"]
+
+
+async def test_another_configuration_refusal_is_a_409_naming_the_code(
+    banking_client: httpx.AsyncClient, csrf_token: str, provider: FakeBankProvider
+) -> None:
+    provider.raise_on["start_authorization"] = ProviderMisconfigured("WRONG_REQUEST_PARAMETERS")
+    r = await banking_client.post(
+        "/api/v1/banking/authorizations",
+        headers={"X-CSRF-Token": csrf_token},
+        json={"aspsp_name": "Mock ASPSP", "aspsp_country": "PT", "psu_type": "personal"},
+    )
+    assert r.status_code == 409, r.text
+    body = r.json()
+    assert body["type"].endswith("/provider-misconfigured")
+    assert body["detail"] == "Enable Banking answered WRONG_REQUEST_PARAMETERS."
 
 
 async def test_every_banking_route_needs_a_session_and_mutations_need_csrf(

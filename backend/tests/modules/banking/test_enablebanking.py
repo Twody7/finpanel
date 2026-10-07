@@ -20,6 +20,7 @@ from finpanel.modules.banking.provider import (
     AuthorizationRequest,
     ProviderAuthError,
     ProviderConsentError,
+    ProviderMisconfigured,
     ProviderRateLimited,
     ProviderRedirectNotAllowed,
     ProviderUnavailable,
@@ -182,17 +183,32 @@ async def test_a_refused_redirect_url_is_told_apart_from_an_outage(private_key_p
     assert "secret-detail" not in str(exc.value) and "old.example" not in str(exc.value)
 
 
-async def test_another_400_names_only_its_error_code(private_key_pem: str) -> None:
+@pytest.mark.parametrize("status", [400, 422])
+async def test_another_coded_4xx_is_a_configuration_refusal_naming_only_its_code(
+    private_key_pem: str, status: int
+) -> None:
+    """Not an outage: Enable Banking understood and refused the request, and says why."""
+
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(
-            400,
+            status,
             json={"error": "WRONG_REQUEST_PARAMETERS", "error_description": "PT500000 secret"},
         )
 
-    with pytest.raises(ProviderUnavailable) as exc:
+    with pytest.raises(ProviderMisconfigured) as exc:
         await _provider(private_key_pem, handler).start_authorization(_auth_request())
+    assert exc.value.code == "WRONG_REQUEST_PARAMETERS"
     assert "WRONG_REQUEST_PARAMETERS" in str(exc.value)
     assert "secret" not in str(exc.value) and "PT500000" not in str(exc.value)
+
+
+async def test_a_coded_5xx_is_still_an_outage(private_key_pem: str) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(503, json={"error": "ASPSP_ERROR"})
+
+    with pytest.raises(ProviderUnavailable) as exc:
+        await _provider(private_key_pem, handler).start_authorization(_auth_request())
+    assert str(exc.value) == "Enable Banking returned 503 (ASPSP_ERROR)"
 
 
 @pytest.mark.parametrize(

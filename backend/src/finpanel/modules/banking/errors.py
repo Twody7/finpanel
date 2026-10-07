@@ -11,6 +11,7 @@ from finpanel.modules.banking.provider import (
     ProviderAuthError,
     ProviderConsentError,
     ProviderError,
+    ProviderMisconfigured,
     ProviderRateLimited,
     ProviderRedirectNotAllowed,
 )
@@ -58,12 +59,26 @@ class RedirectNotAllowed(Conflict):
         )
 
 
+class ProviderMisconfiguredError(Conflict):
+    """Enable Banking refused the request for a reason it named: configuration, not an outage.
+
+    The detail names the provider's error code and nothing else from its answer.
+    """
+
+    type, title = "provider-misconfigured", "Provider not set up"
+
+    def __init__(self, code: str) -> None:
+        super().__init__(f"Enable Banking answered {code}.")
+
+
 def provider_error_to_app_error(exc: ProviderError, *, callback_url: str | None = None) -> AppError:
     """`callback_url` is the address this instance sent, for the call that sends one."""
     if isinstance(exc, ProviderRateLimited):
         return RateLimited(exc.retry_after)
     if isinstance(exc, ProviderRedirectNotAllowed):
         return RedirectNotAllowed(callback_url)
+    if isinstance(exc, ProviderMisconfigured):
+        return ProviderMisconfiguredError(exc.code)
     if isinstance(exc, ProviderAuthError):
         # A precondition on this installation, not an outage: the operator fixes it on the
         # Integrations card, so the UI needs to be able to tell it apart from a 502.

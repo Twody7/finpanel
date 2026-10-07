@@ -39,6 +39,18 @@ class ProviderRedirectNotAllowed(ProviderError):  # noqa: N818
     """
 
 
+class ProviderMisconfigured(ProviderError):  # noqa: N818
+    """The provider understood the request and refused it, giving an error code.
+
+    A configuration or request problem the operator can act on, not an outage. `code` is
+    the provider's error code only; nothing else from its answer is kept.
+    """
+
+    def __init__(self, code: str) -> None:
+        super().__init__(f"Enable Banking answered {code}")
+        self.code = code
+
+
 class ProviderRateLimited(ProviderError):  # noqa: N818
     def __init__(self, retry_after: int = 60) -> None:
         super().__init__("Rate limited by the provider")

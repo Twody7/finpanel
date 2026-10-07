@@ -34,6 +34,7 @@ from finpanel.modules.banking.provider import (
     ProviderBalance,
     ProviderBank,
     ProviderConsentError,
+    ProviderMisconfigured,
     ProviderRateLimited,
     ProviderRedirectNotAllowed,
     ProviderSession,
@@ -211,8 +212,9 @@ class EnableBankingProvider:
         """Map a status code (and Enable Banking's error code) onto the provider errors.
 
         A refused redirect URL is told apart by its error code whatever the status: it is the
-        operator's configuration, not an outage. Any other unrecognised failure is reported
-        as unavailable, naming the error code but nothing else from the body.
+        operator's configuration, not an outage. Any other 4xx carrying an error code is a
+        refusal with a reason (`ProviderMisconfigured`). Everything else is reported as
+        unavailable, naming the error code but nothing else from the body.
 
         `consent_scope` is True for calls made against a stored session: there, a rejection
         means that one bank's consent is gone and the user should reconnect. Elsewhere it
@@ -232,6 +234,9 @@ class EnableBankingProvider:
             if consent_scope:
                 raise ProviderConsentError("The bank no longer accepts this consent")
             raise ProviderAuthError("Enable Banking rejected this application's credentials")
+        if 400 <= code < 500 and code != 404 and error_code:
+            # Understood and refused, with a reason: something to fix, not an outage.
+            raise ProviderMisconfigured(error_code)
         suffix = f" ({error_code})" if error_code else ""
         raise ProviderUnavailable(f"Enable Banking returned {code}{suffix}")
 
