@@ -284,3 +284,15 @@ test("the manual balance field shows two decimals, and Save waits for a real cha
   await user.type(field, "5");
   expect(save).toBeEnabled();
 });
+
+test("a balance with more than two decimals is shown whole, so an edit never shortens it", () => {
+  render(
+    <ManageAccountDialog
+      account={{ ...manual, balance: { ...manual.balance, amount: "0.1234" } }}
+      onClose={() => {}}
+    />,
+    { wrapper: TestProviders },
+  );
+  expect(screen.getByLabelText(/balance/i)).toHaveValue("0.1234");
+  expect(screen.getByRole("button", { name: /^save$/i })).toBeDisabled();
+});

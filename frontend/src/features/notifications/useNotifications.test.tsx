@@ -98,3 +98,21 @@ test("a step skipped during setup becomes a dismissable reminder", async () => {
     to: "/admin/integrations",
   });
 });
+
+test("a disconnected account raises no sync notification, whatever its last sync said", async () => {
+  const { result } = setup([connection({ status: "revoked" })], {}, [
+    {
+      ...account,
+      connection_status: "revoked",
+      last_sync_status: "consent_expired",
+    },
+    // A genuinely failing account on a live connection still does, and marks that the
+    // queries have settled before the count is checked.
+    { ...account, id: "a2", display_name: "Other", last_sync_status: "error" },
+  ]);
+  await waitFor(() =>
+    expect(result.current.critical.length).toBeGreaterThan(0),
+  );
+  expect(result.current.critical).toHaveLength(1);
+  expect(result.current.critical[0]?.title).toMatch(/Other/);
+});

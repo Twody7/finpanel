@@ -4,6 +4,7 @@ import { Wallet } from "lucide-react";
 import { CARD } from "@/shared/ui/Card";
 import { ConnectionGroup } from "./ConnectionGroup";
 import { AccountRows, type AccountRowHandlers } from "./AccountRow";
+import { visibleConnections } from "./status";
 import { useSyncTracking, type SyncTracking } from "./useSyncTracking";
 import {
   useAccountMutations,
@@ -61,14 +62,10 @@ export function AccountsList({
 
   return (
     <div className="flex flex-col gap-4">
-      {allConnections.map((connection) => {
+      {visibleConnections(allConnections, allAccounts).map((connection) => {
         const own = allAccounts.filter(
           (a) => a.connection_id === connection.id,
         );
-        // A disconnected bank whose accounts were all deleted has nothing left to show; the
-        // "didn't share any accounts" line would be wrong here. (Its archived accounts stay
-        // reachable in the archived list.)
-        if (connection.status === "revoked" && own.length === 0) return null;
         const isHighlighted = connection.id === highlightConnectionId;
         return (
           <div

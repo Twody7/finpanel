@@ -8,6 +8,7 @@ import { EmptyState } from "@/shared/ui/EmptyState";
 import { Skeleton } from "@/shared/ui/Skeleton";
 import { useNavigateFn } from "@/app/navigate";
 import { AccountsList } from "./AccountsList";
+import { visibleConnections } from "./status";
 import { ACCOUNTS_HEADING_ID } from "./focus";
 import { ArchivedAccounts } from "./ArchivedAccounts";
 import { ConnectDialog } from "./ConnectDialog";
@@ -39,7 +40,8 @@ export function AccountsTab() {
 
   const loading = configPending || accounts.isPending || connections.isPending;
   const hasAnything =
-    (accounts.data?.length ?? 0) > 0 || (connections.data?.length ?? 0) > 0;
+    (accounts.data?.length ?? 0) > 0 ||
+    visibleConnections(connections.data ?? [], accounts.data ?? []).length > 0;
   const connectedConnection = connections.data?.find(
     (c) => c.id === connectedId,
   );

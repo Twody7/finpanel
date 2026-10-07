@@ -9,7 +9,7 @@ import { Select } from "@/shared/ui/Select";
 import { formatMoney } from "@/shared/format";
 import { useHideAmounts } from "@/shared/privacy";
 import { useLocale } from "@/features/household/useLocale";
-import { trim2 } from "@/features/plan/planState";
+import { amountForInput } from "./amount";
 import { DeleteAccountDialog } from "./DeleteAccountDialog";
 import { focusAccountsHeading } from "./focus";
 import { useAccountMutations, type Account } from "./useAccounts";
@@ -52,7 +52,7 @@ export function ManageAccountDialog({
   // Kept as the raw decimal string the API gave us: this never goes through a float, and the
   // value being replaced stays visible (below the field) while it's edited.
   const [balanceInput, setBalanceInput] = useState(
-    account.balance ? trim2(account.balance.amount) : "",
+    account.balance ? amountForInput(account.balance.amount) : "",
   );
   const [confirmingArchive, setConfirmingArchive] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
@@ -75,7 +75,8 @@ export function ManageAccountDialog({
 
   // Compared as trimmed strings (never Number): the API's "2300.0000" shows as "2300.00".
   const balanceDirty =
-    !!account.balance && balanceInput.trim() !== trim2(account.balance.amount);
+    !!account.balance &&
+    balanceInput.trim() !== amountForInput(account.balance.amount);
 
   function saveBalance() {
     // Explicit Save only — never on blur. A mistyped category name is an annoyance; a

@@ -224,3 +224,28 @@ test("deleting from Manage closes both dialogs, announces it and moves focus to 
     expect(screen.getByRole("heading", { name: "Accounts" })).toHaveFocus(),
   );
 });
+
+test("a disconnected bank with no accounts left and nothing else shows the empty state", async () => {
+  server.use(
+    http.get("/api/v1/settings/schema", () => HttpResponse.json(configured)),
+    http.get("/api/v1/accounts", () => HttpResponse.json([])),
+    http.get("/api/v1/banking/connections", () =>
+      HttpResponse.json([
+        {
+          id: "c1",
+          aspsp_name: "Example Bank",
+          aspsp_country: "PT",
+          status: "revoked",
+          valid_until: null,
+          authorized_at: "2026-09-14T10:00:00Z",
+          account_count: 0,
+          last_error: null,
+        },
+      ]),
+    ),
+  );
+  show();
+  expect(
+    await screen.findByRole("heading", { name: /no active accounts/i }),
+  ).toBeInTheDocument();
+});
