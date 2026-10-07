@@ -457,6 +457,31 @@ NOT_CLOSED_UNREADABLE = (
 )
 
 
+async def _close_remote_session(
+    connection: BankConnection,
+    provider: BankProvider | None,
+    keys: DataKeyProvider,
+    session: AsyncSession,
+) -> None:
+    """Best effort: why the session at the bank wasn't closed goes on `last_error`."""
+    if provider is None:
+        connection.last_error = NOT_CLOSED_UNCONFIGURED
+        return
+    try:
+        session_id = await decrypt_session_id(session, connection, keys)
+    except crypto.DecryptionError:
+        connection.last_error = NOT_CLOSED_UNREADABLE
+        return
+    try:
+        await provider.delete_session(session_id)
+    except ProviderError as exc:
+        connection.last_error = str(exc)
+    except ValueError:
+        # A stored key that cannot sign (bad PEM, wrong type) fails here, before any
+        # request. Fixed text on purpose: the exception's text could echo key material.
+        connection.last_error = NOT_CLOSED_KEY_UNUSABLE
+
+
 async def remove_connection(
     session: AsyncSession,
     provider: BankProvider | None,
@@ -491,22 +516,10 @@ async def remove_connection(
     # Local work first: if a deletion fails, the request rolls back with the bank session
     # still open, rather than with the session gone and the connection still active here.
     await session.flush()
-    if provider is None:
-        connection.last_error = NOT_CLOSED_UNCONFIGURED
-    else:
-        try:
-            session_id = await decrypt_session_id(session, connection, keys)
-        except crypto.DecryptionError:
-            connection.last_error = NOT_CLOSED_UNREADABLE
-        else:
-            try:
-                await provider.delete_session(session_id)
-            except ProviderError as exc:
-                connection.last_error = str(exc)
-            except ValueError:
-                # A stored key that cannot sign (bad PEM, wrong type) fails here, before any
-                # request. Fixed text on purpose: the exception's could echo key material.
-                connection.last_error = NOT_CLOSED_KEY_UNUSABLE
+    # Already revoked (disconnected earlier with its accounts kept, deleted now): the session
+    # at the bank was dealt with then. No network call, and that attempt's `last_error` stays.
+    if connection.status != "revoked":
+        await _close_remote_session(connection, provider, keys, session)
     connection.status = "revoked"
     await audit(
         session,

@@ -89,8 +89,14 @@ async def sync_accounts(ctx: JobContext, payload: dict[str, Any]) -> dict[str, A
                 accounts = await sync.due_accounts(session)
 
             results = []
-            for account in accounts:
-                result = await sync.sync_account(session, provider, account)
+            for account_id in [a.id for a in accounts]:
+                # Re-read at its turn: the list was loaded up front, and an account deleted
+                # since (Admin -> Accounts, or a connection removed with its accounts) is
+                # skipped rather than failing on rows that can no longer reference it.
+                current = await session.get(Account, account_id, populate_existing=True)
+                if current is None:
+                    continue
+                result = await sync.sync_account(session, provider, current)
                 # Commit per account: one bank's failure must never roll back another's rows.
                 await session.commit()
                 results.append(result)

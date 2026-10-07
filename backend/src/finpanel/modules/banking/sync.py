@@ -18,6 +18,7 @@ from typing import Any, cast
 
 from sqlalchemy import CursorResult, delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm.exc import ObjectDeletedError, StaleDataError
 
 from finpanel.core.registry import SyncHookContext, sync_floors, sync_hooks
 from finpanel.modules.banking import service
@@ -212,15 +213,20 @@ async def _record_failure(
     `result.account_id` rather than `account.id` for exactly that reason - `account.id` could
     be expired too, and reading it outside of an awaited call would raise, not reload.
     """
-    account.last_sync_status = status
-    account.last_sync_error = str(exc)
     result.status, result.error = status, str(exc)
     # Identifiers only. No provider payload, no account number, no session id.
     log.warning(
         "account sync failed",
         extra={"account_id": result.account_id, "sync_status": status},
     )
-    await session.flush()
+    try:
+        account.last_sync_status = status
+        account.last_sync_error = str(exc)
+        await session.flush()
+    except (StaleDataError, ObjectDeletedError):
+        # The account was deleted while it synced: there is no row left to record this on,
+        # and that must not abort the accounts still waiting behind it.
+        await session.rollback()
     return result
 
 

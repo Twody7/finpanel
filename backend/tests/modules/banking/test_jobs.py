@@ -8,7 +8,7 @@ import pytest
 from fastapi import FastAPI
 from sqlalchemy import func, select
 
-from finpanel.modules.banking import jobs
+from finpanel.modules.banking import jobs, service, sync
 from finpanel.modules.banking.models import Account, BankConnection, BankTransaction
 from finpanel.modules.household.models import Household
 from finpanel.modules.jobs.models import JobRun
@@ -255,3 +255,55 @@ async def test_a_targeted_run_for_a_disconnected_account_does_nothing(
     async with app.state.session_factory() as s:
         refreshed = await s.get(Account, account.id)
     assert refreshed is not None and refreshed.last_synced_at is None
+
+
+async def test_an_account_deleted_mid_sweep_is_skipped_and_the_others_still_sync(
+    app: FastAPI,
+    household: Household,
+    monkeypatch: pytest.MonkeyPatch,
+    provider: FakeBankProvider,
+) -> None:
+    """The sweep loads its accounts up front; one deleted before its turn must not abort it."""
+    gone = await _due_bank_account(app, household, "gone")
+    kept = await _due_bank_account(app, household, "kept")
+
+    async def _fake_build_provider(*_args: object, **_kwargs: object) -> FakeBankProvider:
+        return provider
+
+    monkeypatch.setattr("finpanel.modules.banking.jobs.build_provider", _fake_build_provider)
+    loaded = sync.due_accounts
+
+    async def _due_then_delete(session: object, **kw: object) -> list[Account]:
+        accounts = await loaded(session, **kw)  # type: ignore[arg-type]
+        async with app.state.session_factory() as other:
+            await service.delete_account(
+                other, household.id, gone.id, household.id, confirm_name="gone"
+            )
+            await other.commit()
+        return accounts
+
+    monkeypatch.setattr("finpanel.modules.banking.sync.due_accounts", _due_then_delete)
+    result = await jobs.sync_accounts(_ctx(app), {})
+    assert result["status"] == "ok"
+    assert result["synced"] == 1 and result["failures"] == []
+    async with app.state.session_factory() as s:
+        refreshed = await s.get(Account, kept.id)
+        assert await s.get(Account, gone.id) is None
+    assert refreshed is not None and refreshed.last_sync_status == "ok"
+
+
+async def test_recording_a_failure_on_a_vanished_account_is_not_an_error(
+    app: FastAPI, household: Household
+) -> None:
+    gone = await _due_bank_account(app, household, "gone")
+    async with app.state.session_factory() as s:
+        account = await s.get(Account, gone.id)
+        assert account is not None
+        async with app.state.session_factory() as other:
+            await service.delete_account(
+                other, household.id, gone.id, household.id, confirm_name="gone"
+            )
+            await other.commit()
+        result = sync.SyncResult(account_id=str(gone.id), status="ok")
+        out = await sync._record_failure(s, account, result, "error", RuntimeError("boom"))
+    assert out.status == "error"

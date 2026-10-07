@@ -1016,6 +1016,10 @@ async def _delete_releasing_peers(session: AsyncSession, doomed: ColumnElement[b
     did. The release is `_clear` in SQL: a rule's month goes with the rule's decision, a
     person's month stays.
     """
+    # Lock the doomed rows first. A concurrent `pair_transfer` (the sync's pairing hook) then
+    # waits for this transaction and finds them gone, instead of pairing an outside entry
+    # with one of them between the release below and the delete.
+    await session.execute(select(T.id).where(doomed).with_for_update())
     gone = select(T.id).where(doomed).scalar_subquery()
     await session.execute(
         update(T)

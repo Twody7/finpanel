@@ -316,6 +316,31 @@ async def test_a_key_that_cannot_sign_never_blocks_a_disconnect(
     assert "PRIVATE KEY" not in conn.last_error and "MIIsecret" not in conn.last_error
 
 
+async def test_removing_an_already_revoked_connection_never_calls_the_bank(
+    app: FastAPI, banking_client: httpx.AsyncClient, csrf_token: str, provider: FakeBankProvider
+) -> None:
+    """Disconnected already (kept accounts), then "delete its accounts" later: the session
+    at the bank was dealt with the first time, so nothing goes over the network now."""
+    connection_id = await _connect(app, banking_client, csrf_token)
+    async with app.state.session_factory() as s:
+        conn = (await s.execute(select(BankConnection))).scalar_one()
+        conn.status, conn.last_error = "revoked", "first close failed"
+        await s.commit()
+    # Neither a ProviderError nor a ValueError: if this is raised, the request fails.
+    provider.raise_on["delete_session"] = AssertionError("the bank must not be called")
+    r = await banking_client.delete(
+        f"/api/v1/banking/connections/{connection_id}",
+        params={"delete_accounts": "true", "confirm_name": "Mock ASPSP"},
+        headers={"X-CSRF-Token": csrf_token},
+    )
+    assert r.status_code == 204, r.text
+    assert provider.deleted == []
+    async with app.state.session_factory() as s:
+        conn = (await s.execute(select(BankConnection))).scalar_one()
+        assert (await s.execute(select(Account))).scalars().all() == []
+    assert conn.status == "revoked" and conn.last_error == "first close failed"
+
+
 async def test_reconnect_refuses_a_connection_from_another_household(
     app: FastAPI, banking_client: httpx.AsyncClient, csrf_token: str, provider: FakeBankProvider
 ) -> None:
