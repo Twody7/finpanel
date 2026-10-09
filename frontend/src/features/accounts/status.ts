@@ -3,7 +3,8 @@ import type { Account, Connection } from "./useAccounts";
 /** A consent this close to running out is warned about before it breaks, not after. */
 export const EXPIRY_WARNING_DAYS = 14;
 
-export type SyncTone = "ok" | "warning" | "negative" | "paused" | "waiting";
+export type SyncTone =
+  "ok" | "warning" | "negative" | "paused" | "waiting" | "disconnected";
 
 /**
  * Five raw sync statuses collapse to what a household actually asks: are these numbers
@@ -15,6 +16,9 @@ export type SyncTone = "ok" | "warning" | "negative" | "paused" | "waiting";
  */
 export function syncTone(account: Account): SyncTone {
   if (account.kind === "manual") return "ok";
+  // Its last sync result is history, not a problem to act on: the connection is gone on
+  // purpose, and the row already says Disconnected.
+  if (account.connection_status === "revoked") return "disconnected";
   if (!account.last_synced_at && !account.last_sync_status) return "waiting";
   switch (account.last_sync_status) {
     case "rate_limited":
@@ -74,4 +78,22 @@ export function consentState(
     tone: daysLeft <= EXPIRY_WARNING_DAYS ? "warning" : "ok",
     daysLeft,
   };
+}
+
+/**
+ * The connections worth a card: a disconnected one whose accounts have all been deleted has
+ * nothing left to show (its archived accounts live in the archived list). `accounts` are the
+ * active ones.
+ */
+export function visibleConnections(
+  connections: Connection[],
+  accounts: Account[],
+): Connection[] {
+  return connections.filter(
+    (c) =>
+      !(
+        c.status === "revoked" &&
+        !accounts.some((a) => a.connection_id === c.id)
+      ),
+  );
 }

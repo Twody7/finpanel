@@ -157,3 +157,44 @@ class SyncFloorRegistry:
 
 
 sync_floors = SyncFloorRegistry()
+
+
+AccountDependents = Callable[
+    ["AsyncSession", uuid.UUID, uuid.UUID], Awaitable[list[tuple[str, int]]]
+]
+
+
+class AccountDependentsRegistry:
+    """What else goes when an account is deleted, as each module counts it.
+
+    Each function gets (session, household_id, account_id) and returns (key, count) pairs, the
+    key being stable enough for the page to translate ("plan_role"). Banking asks this
+    registry for the deletion preview instead of importing the modules that hang rows off an
+    account. Re-registering a name replaces it, so the API and the worker can both register.
+
+    It only COUNTS. The rows themselves go through `ON DELETE CASCADE` on their `account.id`
+    foreign key when banking deletes the account, so a module that adds a table pointing at
+    `account.id` must cascade it (or the delete fails with an integrity error) and register a
+    counter here. A counter that raises fails the preview and the deletion: closed, never a
+    delete with an incomplete list. The counts also go to the audit entry, under `impact`.
+    """
+
+    def __init__(self) -> None:
+        self._items: dict[str, AccountDependents] = {}
+
+    def register(self, name: str, counter: AccountDependents) -> None:
+        self._items[name] = counter
+
+    def names(self) -> list[str]:
+        return list(self._items)
+
+    async def counts(
+        self, session: AsyncSession, household_id: uuid.UUID, account_id: uuid.UUID
+    ) -> list[tuple[str, int]]:
+        out: list[tuple[str, int]] = []
+        for counter in self._items.values():
+            out.extend(await counter(session, household_id, account_id))
+        return out
+
+
+account_dependents = AccountDependentsRegistry()

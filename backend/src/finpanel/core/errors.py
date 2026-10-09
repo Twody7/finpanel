@@ -16,10 +16,18 @@ class AppError(Exception):
     type = "bad-request"
     title = "Bad request"
 
-    def __init__(self, detail: str = "", *, headers: dict[str, str] | None = None) -> None:
+    def __init__(
+        self,
+        detail: str = "",
+        *,
+        headers: dict[str, str] | None = None,
+        extra: Mapping[str, Any] | None = None,
+    ) -> None:
         super().__init__(detail)
         self.detail = detail
         self.headers = headers or {}
+        # RFC 9457 extension members, for when the client needs a value apart from the prose.
+        self.extra: Mapping[str, Any] = extra or {}
 
 
 class BadRequest(AppError):
@@ -86,7 +94,8 @@ def problem(
         "request_id": getattr(request.state, "request_id", None),
     }
     if extra:
-        body.update(extra)
+        # Extension members add to the problem; they never replace a standard member.
+        body.update({k: v for k, v in extra.items() if k not in body})
     return JSONResponse(
         body, status_code=status, media_type="application/problem+json", headers=headers
     )
@@ -95,7 +104,9 @@ def problem(
 def install_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(AppError)
     async def _app_error(request: Request, exc: AppError) -> JSONResponse:
-        return problem(exc.status, exc.type, exc.title, exc.detail, request, exc.headers)
+        return problem(
+            exc.status, exc.type, exc.title, exc.detail, request, exc.headers, extra=exc.extra
+        )
 
     @app.exception_handler(HTTPException)
     async def _http(request: Request, exc: HTTPException) -> JSONResponse:

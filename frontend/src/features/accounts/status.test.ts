@@ -34,3 +34,26 @@ test("a bank account with no last_synced_at falls back to when the balance was c
     ),
   ).toBe(capturedAt);
 });
+
+import { syncTone, visibleConnections } from "./status";
+import type { Account, Connection } from "./useAccounts";
+
+test("a disconnected account is neither paused nor failed, whatever its last sync said", () => {
+  const a = {
+    kind: "bank",
+    connection_status: "revoked",
+    last_synced_at: "2026-09-01T00:00:00Z",
+    last_sync_status: "consent_expired",
+  } as Account;
+  expect(syncTone(a)).toBe("disconnected");
+});
+
+test("a revoked connection with no active accounts is not shown, others always are", () => {
+  const conn = (id: string, status: string) => ({ id, status }) as Connection;
+  const acct = (connection_id: string) => ({ connection_id }) as Account;
+  const shown = visibleConnections(
+    [conn("c1", "revoked"), conn("c2", "revoked"), conn("c3", "active")],
+    [acct("c2")],
+  );
+  expect(shown.map((c) => c.id)).toEqual(["c2", "c3"]);
+});

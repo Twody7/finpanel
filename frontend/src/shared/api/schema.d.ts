@@ -704,6 +704,27 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/banking/connections/{connection_id}/deletion": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Connection Deletion
+     * @description What `delete_accounts=true` would remove, counted over the connection's accounts as
+     *     one set: a transfer between two of them is not counted as left to sort.
+     */
+    get: operations["connection_deletion_api_v1_banking_connections__connection_id__deletion_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/banking/connections/{connection_id}/reconnect": {
     parameters: {
       query?: never;
@@ -731,7 +752,13 @@ export interface paths {
     get?: never;
     put?: never;
     post?: never;
-    /** Remove Connection */
+    /**
+     * Remove Connection
+     * @description Disconnect the bank. Its accounts and history stay unless `delete_accounts` is true.
+     *
+     *     With `delete_accounts=true`, `confirm_name` must be the bank's name as shown (trimmed,
+     *     any case), else 422 and nothing changes.
+     */
     delete: operations["remove_connection_api_v1_banking_connections__connection_id__delete"];
     options?: never;
     head?: never;
@@ -766,8 +793,14 @@ export interface paths {
     get?: never;
     put?: never;
     post?: never;
-    /** Archive */
-    delete: operations["archive_api_v1_accounts__account_id__delete"];
+    /**
+     * Delete
+     * @description Delete the account and everything tied to it. Cannot be undone.
+     *
+     *     `confirm_name` is the account's display name as the person typed it (trimmed, any case);
+     *     anything else is a 422. Archiving is `POST /{account_id}/archive`.
+     */
+    delete: operations["delete_api_v1_accounts__account_id__delete"];
     options?: never;
     head?: never;
     /** Patch */
@@ -784,6 +817,43 @@ export interface paths {
     get?: never;
     /** Set Balance */
     put: operations["set_balance_api_v1_accounts__account_id__balance_put"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/accounts/{account_id}/archive": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Archive */
+    post: operations["archive_api_v1_accounts__account_id__archive_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/accounts/{account_id}/deletion": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Deletion
+     * @description What deleting the account would remove, counted, for the confirmation dialog.
+     */
+    get: operations["deletion_api_v1_accounts__account_id__deletion_get"];
+    put?: never;
     post?: never;
     delete?: never;
     options?: never;
@@ -1300,6 +1370,18 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
   schemas: {
+    /** AccountDeletionOut */
+    AccountDeletionOut: {
+      /**
+       * Account Id
+       * Format: uuid
+       */
+      account_id: string;
+      /** Display Name */
+      display_name: string;
+      /** Items */
+      items: components["schemas"]["DeletionItemOut"][];
+    };
     /** AccountOut */
     AccountOut: {
       /**
@@ -1313,6 +1395,8 @@ export interface components {
       connection_id: string | null;
       /** Aspsp Name */
       aspsp_name: string | null;
+      /** Connection Status */
+      connection_status: string | null;
       /** Display Name */
       display_name: string;
       /** Provider Name */
@@ -1625,6 +1709,32 @@ export interface components {
        */
       acknowledge_open_previous: boolean;
     };
+    /** ConnectionDeletionAccountOut */
+    ConnectionDeletionAccountOut: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Display Name */
+      display_name: string;
+      /** Archived At */
+      archived_at: string | null;
+    };
+    /** ConnectionDeletionOut */
+    ConnectionDeletionOut: {
+      /**
+       * Connection Id
+       * Format: uuid
+       */
+      connection_id: string;
+      /** Aspsp Name */
+      aspsp_name: string;
+      /** Accounts */
+      accounts: components["schemas"]["ConnectionDeletionAccountOut"][];
+      /** Items */
+      items: components["schemas"]["DeletionItemOut"][];
+    };
     /** ConnectionOut */
     ConnectionOut: {
       /**
@@ -1660,6 +1770,13 @@ export interface components {
       all: number;
       /** Latest Unsorted Month */
       latest_unsorted_month: string | null;
+    };
+    /** DeletionItemOut */
+    DeletionItemOut: {
+      /** Key */
+      key: string;
+      /** Count */
+      count: number;
     };
     /**
      * EncryptionKeyOut
@@ -3980,6 +4097,37 @@ export interface operations {
       };
     };
   };
+  connection_deletion_api_v1_banking_connections__connection_id__deletion_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        connection_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ConnectionDeletionOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
   reconnect_api_v1_banking_connections__connection_id__reconnect_post: {
     parameters: {
       query?: never;
@@ -4013,7 +4161,10 @@ export interface operations {
   };
   remove_connection_api_v1_banking_connections__connection_id__delete: {
     parameters: {
-      query?: never;
+      query?: {
+        delete_accounts?: boolean;
+        confirm_name?: string | null;
+      };
       header?: never;
       path: {
         connection_id: string;
@@ -4104,9 +4255,11 @@ export interface operations {
       };
     };
   };
-  archive_api_v1_accounts__account_id__delete: {
+  delete_api_v1_accounts__account_id__delete: {
     parameters: {
-      query?: never;
+      query: {
+        confirm_name: string;
+      };
       header?: never;
       path: {
         account_id: string;
@@ -4190,6 +4343,66 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["finpanel__modules__banking__schemas__BalanceOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  archive_api_v1_accounts__account_id__archive_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        account_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  deletion_api_v1_accounts__account_id__deletion_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        account_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AccountDeletionOut"];
         };
       };
       /** @description Validation Error */

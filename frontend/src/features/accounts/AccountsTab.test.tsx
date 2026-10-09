@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {
   createRootRoute,
@@ -18,6 +18,7 @@ const archivedAccount = {
   kind: "manual",
   connection_id: null,
   aspsp_name: null,
+  connection_status: null,
   display_name: "Old savings",
   provider_name: null,
   product: null,
@@ -156,4 +157,95 @@ test("the archived disclosure still appears when active accounts exist", async (
 
   expect(await screen.findByDisplayValue("Everyday cash")).toBeInTheDocument();
   expect(await screen.findByText(/1 archived account/i)).toBeInTheDocument();
+});
+
+const emptyImpact = http.get("/api/v1/accounts/:id/deletion", ({ params }) =>
+  HttpResponse.json({
+    account_id: params.id,
+    display_name: "x",
+    items: [{ key: "transactions", count: 4 }],
+  }),
+);
+
+test("each archived row offers Delete before Restore, and its dialog has no Archive instead", async () => {
+  server.use(
+    http.get("/api/v1/settings/schema", () => HttpResponse.json(configured)),
+    accountsHandler([activeManualAccount], [archivedAccount]),
+    http.get("/api/v1/banking/connections", () => HttpResponse.json([])),
+    emptyImpact,
+  );
+  show();
+  const user = userEvent.setup();
+  await user.click(await screen.findByText(/1 archived account/i));
+  const row = screen.getByText("Old savings").closest("li")!;
+  const buttons = within(row).getAllByRole("button");
+  expect(
+    buttons.map((b) => b.getAttribute("aria-label") ?? b.textContent),
+  ).toEqual(["Delete Old savings", "Restore Old savings"]);
+  await user.click(buttons[0]!);
+  expect(
+    await screen.findByRole("dialog", { name: "Delete Old savings?" }),
+  ).toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: /archive instead/i }),
+  ).not.toBeInTheDocument();
+});
+
+test("deleting from Manage closes both dialogs, announces it and moves focus to the heading", async () => {
+  let accounts = [activeManualAccount];
+  server.use(
+    http.get("/api/v1/settings/schema", () => HttpResponse.json(configured)),
+    http.get("/api/v1/accounts", () => HttpResponse.json(accounts)),
+    http.get("/api/v1/banking/connections", () => HttpResponse.json([])),
+    emptyImpact,
+    http.delete("/api/v1/accounts/:id", () => {
+      accounts = [];
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
+  show();
+  const user = userEvent.setup();
+  await user.click(
+    await screen.findByRole("button", { name: "Settings for Everyday cash" }),
+  );
+  await user.click(screen.getByRole("button", { name: /^delete$/i }));
+  await screen.findByText("4 transactions");
+  await user.type(
+    screen.getByRole("textbox", { name: /type .* to confirm/i }),
+    "everyday cash",
+  );
+  await user.click(screen.getByRole("button", { name: /^delete account$/i }));
+
+  expect(await screen.findByText("Everyday cash deleted")).toBeInTheDocument();
+  await waitFor(() =>
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+  );
+  await waitFor(() =>
+    expect(screen.getByRole("heading", { name: "Accounts" })).toHaveFocus(),
+  );
+});
+
+test("a disconnected bank with no accounts left and nothing else shows the empty state", async () => {
+  server.use(
+    http.get("/api/v1/settings/schema", () => HttpResponse.json(configured)),
+    http.get("/api/v1/accounts", () => HttpResponse.json([])),
+    http.get("/api/v1/banking/connections", () =>
+      HttpResponse.json([
+        {
+          id: "c1",
+          aspsp_name: "Example Bank",
+          aspsp_country: "PT",
+          status: "revoked",
+          valid_until: null,
+          authorized_at: "2026-09-14T10:00:00Z",
+          account_count: 0,
+          last_error: null,
+        },
+      ]),
+    ),
+  );
+  show();
+  expect(
+    await screen.findByRole("heading", { name: /no active accounts/i }),
+  ).toBeInTheDocument();
 });

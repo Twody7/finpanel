@@ -4,6 +4,7 @@ import { Wallet } from "lucide-react";
 import { CARD } from "@/shared/ui/Card";
 import { ConnectionGroup } from "./ConnectionGroup";
 import { AccountRows, type AccountRowHandlers } from "./AccountRow";
+import { visibleConnections } from "./status";
 import { useSyncTracking, type SyncTracking } from "./useSyncTracking";
 import {
   useAccountMutations,
@@ -38,8 +39,8 @@ export function AccountsList({
   // Shared by every group below (bank connections and the manual group) so a "Sync now"
   // click tracked here shows up wherever that account's row happens to live, and its boost
   // speeds up this same list's own poll rather than one only some of the groups see.
-  const own = useSyncTracking();
-  const tracking = hosted ?? own;
+  const ownTracking = useSyncTracking();
+  const tracking = hosted ?? ownTracking;
   const accounts = useAccounts(tracking.boostUntil);
   const connections = useConnections();
   const highlightRef = useRef<HTMLDivElement | null>(null);
@@ -61,7 +62,10 @@ export function AccountsList({
 
   return (
     <div className="flex flex-col gap-4">
-      {allConnections.map((connection) => {
+      {visibleConnections(allConnections, allAccounts).map((connection) => {
+        const own = allAccounts.filter(
+          (a) => a.connection_id === connection.id,
+        );
         const isHighlighted = connection.id === highlightConnectionId;
         return (
           <div
@@ -70,9 +74,7 @@ export function AccountsList({
           >
             <ConnectionGroup
               connection={connection}
-              accounts={allAccounts.filter(
-                (a) => a.connection_id === connection.id,
-              )}
+              accounts={own}
               onManage={onManage}
               highlighted={isHighlighted}
               tracking={tracking}

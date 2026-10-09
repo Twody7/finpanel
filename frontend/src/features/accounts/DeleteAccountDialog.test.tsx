@@ -1,0 +1,359 @@
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { TestProviders } from "@/test/providers";
+import { server, http, HttpResponse } from "@/test/server";
+import { DeleteAccountDialog } from "./DeleteAccountDialog";
+import type { Account } from "./useAccounts";
+
+const manual = {
+  id: "m1",
+  kind: "manual",
+  connection_id: null,
+  aspsp_name: null,
+  connection_status: null,
+  display_name: "Everyday account",
+  provider_name: null,
+  product: null,
+  iban_tail: null,
+  currency: "EUR",
+  manual_kind: "other",
+  include_in_totals: true,
+  sync_interval_hours: 6,
+  history_days: 90,
+  last_synced_at: null,
+  last_sync_status: null,
+  last_sync_error: null,
+  archived_at: null,
+  transaction_count: 0,
+  balance: null,
+} satisfies Account;
+
+const bank = {
+  ...manual,
+  id: "a1",
+  kind: "bank",
+  connection_id: "c1",
+  aspsp_name: "Example Bank",
+  connection_status: "active",
+  display_name: "Current account",
+} satisfies Account;
+
+function impact(items: { key: string; count: number }[]) {
+  return http.get("/api/v1/accounts/:id/deletion", ({ params }) =>
+    HttpResponse.json({
+      account_id: params.id,
+      display_name: "x",
+      items,
+    }),
+  );
+}
+
+const FULL = [
+  { key: "transactions", count: 1284 },
+  { key: "balances", count: 37 },
+  { key: "paired_transfers", count: 0 },
+  { key: "plan_role", count: 1 },
+  { key: "plan_checklist_lines", count: 6 },
+  { key: "closed_month_rows", count: 5 },
+];
+
+function setup(
+  account: Account = manual,
+  handlers: { onDeleted?: () => void; onArchived?: () => void } = {},
+) {
+  const onClose = vi.fn();
+  const onDeleted = handlers.onDeleted ?? vi.fn();
+  const onArchived = handlers.onArchived ?? vi.fn();
+  render(
+    <DeleteAccountDialog
+      account={account}
+      onClose={onClose}
+      onDeleted={onDeleted}
+      onArchived={onArchived}
+    />,
+    { wrapper: TestProviders },
+  );
+  return { onClose, onDeleted, onArchived };
+}
+
+const confirmField = () =>
+  screen.getByRole("textbox", { name: /type .* to confirm/i });
+const deleteButton = () =>
+  screen.getByRole("button", { name: /^delete account$/i });
+
+test("lists what goes with the account, hiding zero counts", async () => {
+  server.use(impact(FULL));
+  setup();
+  expect(
+    screen.getByRole("dialog", { name: "Delete Everyday account?" }),
+  ).toBeInTheDocument();
+  const list = await screen.findByRole("list", {
+    name: /deleting it also removes/i,
+  });
+  expect(within(list).getByText("1,284 transactions")).toBeInTheDocument();
+  expect(within(list).getByText("37 balance records")).toBeInTheDocument();
+  expect(
+    within(list).getByText(/role in the monthly plan/i),
+  ).toBeInTheDocument();
+  expect(
+    within(list).getByText("6 lines in Monthly plan checklists"),
+  ).toBeInTheDocument();
+  expect(
+    within(list).getByText("Its balance in 5 closed months"),
+  ).toBeInTheDocument();
+  expect(within(list).queryByText(/paired/i)).not.toBeInTheDocument();
+});
+
+test("a count of one reads as singular", async () => {
+  server.use(
+    impact([
+      { key: "transactions", count: 1 },
+      { key: "paired_transfers", count: 1 },
+    ]),
+  );
+  setup();
+  expect(await screen.findByText("1 transaction")).toBeInTheDocument();
+  expect(
+    screen.getByText(/1 transfer paired with another account/i),
+  ).toBeInTheDocument();
+});
+
+test("with nothing else recorded it says so instead of an empty list", async () => {
+  server.use(impact(FULL.map((i) => ({ ...i, count: 0 }))));
+  setup();
+  expect(
+    await screen.findByText("Nothing else is recorded for this account."),
+  ).toBeInTheDocument();
+  expect(screen.queryByRole("list")).not.toBeInTheDocument();
+});
+
+test("a key the UI does not know is still listed", async () => {
+  server.use(impact([{ key: "future_thing", count: 3 }]));
+  setup();
+  expect(
+    await screen.findByText("3 other records (future_thing)"),
+  ).toBeInTheDocument();
+});
+
+test("while counts load Delete stays disabled even with the right name typed", async () => {
+  server.use(
+    http.get("/api/v1/accounts/:id/deletion", async () => {
+      await new Promise(() => {});
+    }),
+  );
+  const user = userEvent.setup();
+  setup();
+  expect(
+    screen.getByText("Checking what this account holds"),
+  ).toBeInTheDocument();
+  expect(document.querySelector('[aria-busy="true"]')).not.toBeNull();
+  await user.type(confirmField(), "Everyday account");
+  expect(deleteButton()).toBeDisabled();
+});
+
+test("a failed count load says so, offers Check again and keeps Delete disabled", async () => {
+  let calls = 0;
+  server.use(
+    http.get("/api/v1/accounts/:id/deletion", ({ params }) => {
+      calls += 1;
+      if (calls === 1) {
+        return HttpResponse.json(
+          {
+            type: "https://finpanel.dev/problems/x",
+            title: "x",
+            status: 500,
+            detail: "The server is busy.",
+          },
+          { status: 500 },
+        );
+      }
+      return HttpResponse.json({
+        account_id: params.id,
+        display_name: "x",
+        items: [{ key: "transactions", count: 2 }],
+      });
+    }),
+  );
+  const user = userEvent.setup();
+  setup();
+  const alert = await screen.findByRole("alert");
+  expect(alert).toHaveTextContent(/couldn't check what this account holds/i);
+  expect(alert).toHaveTextContent("The server is busy.");
+  await user.type(confirmField(), "Everyday account");
+  expect(deleteButton()).toBeDisabled();
+  await user.click(screen.getByRole("button", { name: /check again/i }));
+  expect(await screen.findByText("2 transactions")).toBeInTheDocument();
+  expect(deleteButton()).toBeEnabled();
+});
+
+test("the name is matched ignoring case and outer spaces, and sent as typed", async () => {
+  let sent: string | null = null;
+  server.use(
+    impact(FULL),
+    http.delete("/api/v1/accounts/:id", ({ request }) => {
+      sent = new URL(request.url).searchParams.get("confirm_name");
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
+  const user = userEvent.setup();
+  setup();
+  await screen.findByText("1,284 transactions");
+  await user.type(confirmField(), "everyday x");
+  expect(deleteButton()).toBeDisabled();
+  await user.clear(confirmField());
+  await user.type(confirmField(), "  everyday ACCOUNT  ");
+  expect(deleteButton()).toBeEnabled();
+  await user.click(deleteButton());
+  await waitFor(() => expect(sent).toBe("  everyday ACCOUNT  "));
+});
+
+test("focus starts on the confirm field and Enter deletes only on a match", async () => {
+  let deletes = 0;
+  server.use(
+    impact(FULL),
+    http.delete("/api/v1/accounts/:id", () => {
+      deletes += 1;
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
+  const user = userEvent.setup();
+  setup();
+  await screen.findByText("1,284 transactions");
+  await waitFor(() => expect(confirmField()).toHaveFocus());
+  await user.keyboard("{Enter}");
+  expect(deletes).toBe(0);
+  await user.type(confirmField(), "Everyday account{Enter}");
+  await waitFor(() => expect(deletes).toBe(1));
+});
+
+test("a delete announces itself once and hands over to the host", async () => {
+  server.use(
+    impact(FULL),
+    http.delete(
+      "/api/v1/accounts/:id",
+      () => new HttpResponse(null, { status: 204 }),
+    ),
+  );
+  const user = userEvent.setup();
+  const { onDeleted } = setup();
+  await screen.findByText("1,284 transactions");
+  await user.type(confirmField(), "Everyday account");
+  await user.click(deleteButton());
+  await waitFor(() => expect(onDeleted).toHaveBeenCalledTimes(1));
+  expect(
+    await screen.findByText("Everyday account deleted"),
+  ).toBeInTheDocument();
+});
+
+test("a server error stays inside the dialog, keeps the typed name and raises no toast", async () => {
+  server.use(
+    impact(FULL),
+    http.delete("/api/v1/accounts/:id", () =>
+      HttpResponse.json(
+        {
+          type: "https://finpanel.dev/problems/confirm-name-mismatch",
+          title: "Name does not match",
+          status: 422,
+          detail: "Type the name exactly as shown to confirm the deletion.",
+        },
+        { status: 422 },
+      ),
+    ),
+  );
+  const user = userEvent.setup();
+  const { onDeleted } = setup();
+  await screen.findByText("1,284 transactions");
+  await user.type(confirmField(), "Everyday account");
+  await user.click(deleteButton());
+  const alerts = await screen.findAllByRole("alert");
+  expect(
+    alerts.some((a) => /exactly as shown/i.test(a.textContent ?? "")),
+  ).toBe(true);
+  expect(onDeleted).not.toHaveBeenCalled();
+  expect(confirmField()).toHaveValue("Everyday account");
+  // One announcement: the alert in the dialog. A toast would be a second.
+  expect(screen.getAllByText(/exactly as shown/i)).toHaveLength(1);
+});
+
+test("Archive instead archives (not deletes) and says so", async () => {
+  let archived = 0;
+  let deleted = 0;
+  server.use(
+    impact(FULL),
+    http.post("/api/v1/accounts/:id/archive", () => {
+      archived += 1;
+      return new HttpResponse(null, { status: 204 });
+    }),
+    http.delete("/api/v1/accounts/:id", () => {
+      deleted += 1;
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
+  const user = userEvent.setup();
+  const { onArchived } = setup();
+  await user.click(screen.getByRole("button", { name: /archive instead/i }));
+  await waitFor(() => expect(onArchived).toHaveBeenCalledTimes(1));
+  expect(archived).toBe(1);
+  expect(deleted).toBe(0);
+  expect(
+    await screen.findByText("Everyday account archived"),
+  ).toBeInTheDocument();
+});
+
+test("an archived account is not offered Archive instead", async () => {
+  server.use(impact(FULL));
+  setup({ ...manual, archived_at: "2026-09-01T00:00:00Z" });
+  await screen.findByText("1,284 transactions");
+  expect(
+    screen.queryByRole("button", { name: /archive instead/i }),
+  ).not.toBeInTheDocument();
+});
+
+test("a bank account on a live connection warns that reconnecting may bring it back", async () => {
+  server.use(impact(FULL));
+  setup(bank);
+  expect(
+    await screen.findByText(/Example Bank is still connected/i),
+  ).toBeInTheDocument();
+});
+
+test("a bank account on a disconnected connection does not", async () => {
+  server.use(impact(FULL));
+  setup({ ...bank, connection_status: "revoked" });
+  await screen.findByText("1,284 transactions");
+  expect(screen.queryByText(/still connected/i)).not.toBeInTheDocument();
+});
+
+test("after a successful delete the dialog never flashes a count-load error", async () => {
+  let deleted = false;
+  server.use(
+    http.get("/api/v1/accounts/:id/deletion", ({ params }) =>
+      deleted
+        ? HttpResponse.json(
+            {
+              type: "https://finpanel.dev/problems/not-found",
+              title: "Not found",
+              status: 404,
+              detail: "No such account.",
+            },
+            { status: 404 },
+          )
+        : HttpResponse.json({
+            account_id: params.id,
+            display_name: "x",
+            items: FULL,
+          }),
+    ),
+    http.delete("/api/v1/accounts/:id", () => {
+      deleted = true;
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
+  const user = userEvent.setup();
+  const { onDeleted } = setup();
+  await screen.findByText("1,284 transactions");
+  await user.type(confirmField(), "Everyday account");
+  await user.click(deleteButton());
+  await waitFor(() => expect(onDeleted).toHaveBeenCalled());
+  expect(screen.queryByText(/couldn't check/i)).not.toBeInTheDocument();
+});

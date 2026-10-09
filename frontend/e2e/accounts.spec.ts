@@ -307,3 +307,42 @@ test("Home, two currencies: a total per currency, no combined figure, note appea
     USD_ACCOUNT_NAME,
   );
 });
+
+test("deleting an account: Manage, Delete, type its name, and it is gone from both lists", async ({
+  page,
+}) => {
+  const name = "E2E Disposable";
+  await page.goto("/admin/accounts");
+  await createManualAccount(page, {
+    name,
+    kindLabel: "Physical cash",
+    currency: "EUR",
+    amount: "10.00",
+  });
+  await expect(page.getByRole("row", { name: new RegExp(name) })).toBeVisible();
+
+  await page.getByRole("button", { name: `Settings for ${name}` }).click();
+  await page
+    .getByRole("dialog", { name })
+    .getByRole("button", { name: /^delete$/i })
+    .click();
+
+  const confirm = page.getByRole("dialog", { name: `Delete ${name}?` });
+  const deleteButton = confirm.getByRole("button", {
+    name: /^delete account$/i,
+  });
+  // Nothing happens until the name is typed (and the counts have loaded).
+  await expect(deleteButton).toBeDisabled();
+  await confirm
+    .getByRole("textbox", { name: /type .* to confirm/i })
+    .fill(name);
+  await expect(deleteButton).toBeEnabled();
+  await deleteButton.click();
+
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByRole("row", { name: new RegExp(name) })).toHaveCount(
+    0,
+  );
+  // Deleted, not archived: there is no archived disclosure to find it in either.
+  await expect(page.getByText(/archived account/i)).toHaveCount(0);
+});

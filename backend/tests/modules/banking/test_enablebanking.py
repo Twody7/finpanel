@@ -20,7 +20,9 @@ from finpanel.modules.banking.provider import (
     AuthorizationRequest,
     ProviderAuthError,
     ProviderConsentError,
+    ProviderMisconfigured,
     ProviderRateLimited,
+    ProviderRedirectNotAllowed,
     ProviderUnavailable,
 )
 
@@ -147,6 +149,88 @@ async def test_start_authorization_sends_the_documented_body(private_key_pem: st
         "redirect_url": "http://localhost:8080/api/v1/banking/callback",
         "psu_type": "personal",
     }
+
+
+def _auth_request() -> AuthorizationRequest:
+    return AuthorizationRequest(
+        aspsp_name="Mock ASPSP",
+        aspsp_country="PT",
+        psu_type="personal",
+        valid_until=datetime(2026, 12, 12, tzinfo=UTC),
+        state="state-token",
+        redirect_url="https://finpanel.example/api/v1/banking/callback",
+    )
+
+
+async def test_a_refused_redirect_url_is_told_apart_from_an_outage(private_key_pem: str) -> None:
+    """Enable Banking answers an unregistered callback with a 400 and a fixed error code.
+
+    That is the operator's configuration to fix, not the bank being down. Only the code is
+    read: the description travels nowhere.
+    """
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            400,
+            json={
+                "error": "REDIRECT_URI_NOT_ALLOWED",
+                "error_description": "secret-detail https://old.example/cb",
+            },
+        )
+
+    with pytest.raises(ProviderRedirectNotAllowed) as exc:
+        await _provider(private_key_pem, handler).start_authorization(_auth_request())
+    assert "secret-detail" not in str(exc.value) and "old.example" not in str(exc.value)
+
+
+@pytest.mark.parametrize("status", [400, 422])
+async def test_another_coded_4xx_is_a_configuration_refusal_naming_only_its_code(
+    private_key_pem: str, status: int
+) -> None:
+    """Not an outage: Enable Banking understood and refused the request, and says why."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            status,
+            json={"error": "WRONG_REQUEST_PARAMETERS", "error_description": "PT500000 secret"},
+        )
+
+    with pytest.raises(ProviderMisconfigured) as exc:
+        await _provider(private_key_pem, handler).start_authorization(_auth_request())
+    assert exc.value.code == "WRONG_REQUEST_PARAMETERS"
+    assert "WRONG_REQUEST_PARAMETERS" in str(exc.value)
+    assert "secret" not in str(exc.value) and "PT500000" not in str(exc.value)
+
+
+async def test_a_coded_5xx_is_still_an_outage(private_key_pem: str) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(503, json={"error": "ASPSP_ERROR"})
+
+    with pytest.raises(ProviderUnavailable) as exc:
+        await _provider(private_key_pem, handler).start_authorization(_auth_request())
+    assert str(exc.value) == "Enable Banking returned 503 (ASPSP_ERROR)"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        b"not json",
+        b'["REDIRECT_URI_NOT_ALLOWED"]',
+        b'{"error": "IBAN PT50 0000 0000"}',
+        # Shaped like a code but an IBAN: Enable Banking's codes always carry an underscore.
+        b'{"error": "PT50000201231234567890154"}',
+        b'{"error": "GB33BUKB20201555555555"}',
+    ],
+)
+async def test_an_unreadable_or_odd_error_body_is_never_quoted(
+    private_key_pem: str, body: bytes
+) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(400, content=body)
+
+    with pytest.raises(ProviderUnavailable) as exc:
+        await _provider(private_key_pem, handler).start_authorization(_auth_request())
+    assert str(exc.value) == "Enable Banking returned 400"
 
 
 async def test_create_session_maps_accounts(private_key_pem: str) -> None:

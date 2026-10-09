@@ -71,3 +71,23 @@ async def get_provider(
         # Yield dependencies are torn down by FastAPI at the end of every request, which is
         # what makes this deterministic instead of leaving the connection for GC to close.
         await provider.aclose()
+
+
+async def get_optional_provider(
+    request: Request, svc: SettingsService = Depends(settings_service)
+) -> AsyncIterator[BankProvider | None]:
+    """A provider when Enable Banking is set up, else None.
+
+    For routes where the provider is a courtesy, not a precondition: removing a connection
+    must work after the operator switched to another application or cleared the settings,
+    and closing the session at the bank is best effort there anyway.
+    """
+    try:
+        provider = await build_provider(svc, psu_headers=psu_headers_from(request))
+    except Conflict:
+        yield None
+        return
+    try:
+        yield provider
+    finally:
+        await provider.aclose()

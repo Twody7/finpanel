@@ -13,7 +13,12 @@ from finpanel.core.errors import AppError
 from finpanel.core.security import client_ip
 from finpanel.modules.auth.models import User
 from finpanel.modules.banking import service
-from finpanel.modules.banking.deps import build_provider, get_provider, psu_headers_from
+from finpanel.modules.banking.deps import (
+    build_provider,
+    get_optional_provider,
+    get_provider,
+    psu_headers_from,
+)
 from finpanel.modules.banking.errors import provider_error_to_app_error
 from finpanel.modules.banking.jobs import JOB_NAME
 from finpanel.modules.banking.provider import BankProvider, ProviderError
@@ -22,7 +27,10 @@ from finpanel.modules.banking.schemas import (
     AuthorizationStartOut,
     BankOut,
     CallbackUrlOut,
+    ConnectionDeletionAccountOut,
+    ConnectionDeletionOut,
     ConnectionOut,
+    DeletionItemOut,
 )
 from finpanel.modules.jobs import service as jobs_service
 from finpanel.modules.settings.service import DataKeyProvider, SettingsService
@@ -167,6 +175,28 @@ async def connections(
     return [_connection_out(r) for r in await service.list_connections(db, user.household_id)]
 
 
+@router.get("/connections/{connection_id}/deletion", response_model=ConnectionDeletionOut)
+async def connection_deletion(
+    connection_id: uuid.UUID,
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_session),
+) -> ConnectionDeletionOut:
+    """What `delete_accounts=true` would remove, counted over the connection's accounts as
+    one set: a transfer between two of them is not counted as left to sort."""
+    found = await service.connection_deletion(db, connection_id, user.household_id)
+    return ConnectionDeletionOut(
+        connection_id=found.connection.id,
+        aspsp_name=found.connection.aspsp_name,
+        accounts=[
+            ConnectionDeletionAccountOut(
+                id=a.id, display_name=a.display_name, archived_at=a.archived_at
+            )
+            for a in found.accounts
+        ],
+        items=[DeletionItemOut(key=k, count=n) for k, n in found.items],
+    )
+
+
 @router.post(
     "/connections/{connection_id}/reconnect",
     response_model=AuthorizationStartOut,
@@ -201,9 +231,17 @@ async def remove_connection(
     connection_id: uuid.UUID,
     user: User = Depends(current_user),
     db: AsyncSession = Depends(get_session),
-    provider: BankProvider = Depends(get_provider),
+    # Optional: disconnecting never depends on Enable Banking being set up or reachable.
+    provider: BankProvider | None = Depends(get_optional_provider),
     keys: DataKeyProvider = Depends(data_keys),
+    delete_accounts: bool = False,
+    confirm_name: str | None = Query(default=None, max_length=200),
 ) -> Response:
+    """Disconnect the bank. Its accounts and history stay unless `delete_accounts` is true.
+
+    With `delete_accounts=true`, `confirm_name` must be the bank's name as shown (trimmed,
+    any case), else 422 and nothing changes.
+    """
     await service.remove_connection(
         db,
         provider,
@@ -211,6 +249,8 @@ async def remove_connection(
         actor_id=user.id,
         keys=keys,
         household_id=user.household_id,
+        delete_accounts=delete_accounts,
+        confirm_name=confirm_name,
     )
     await db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)

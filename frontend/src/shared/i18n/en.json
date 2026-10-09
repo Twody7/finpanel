@@ -310,7 +310,7 @@
     "restoreNamed": "Restore {{name}}",
     "archivedCount_one": "{{count}} archived account",
     "archivedCount_other": "{{count}} archived accounts",
-    "archivedHint": "Archived accounts keep their history and their name. Restore one instead of connecting or adding it again.",
+    "archivedHint": "Archived accounts keep their history and their name. Restore one instead of connecting or adding it again, or delete it to remove it and its history for good.",
     "columns": {
       "totals": "In totals",
       "account": "Account",
@@ -337,7 +337,8 @@
       "waiting": "Waiting for first sync",
       "waitingStatus": "No sync yet",
       "manual": "Manual · updated <time>{{relative}}</time>",
-      "manualNoBalance": "Manual"
+      "manualNoBalance": "Manual",
+      "lastSynced": "Last synced <time>{{relative}}</time>"
     },
     "connectDialog": {
       "country": "Country",
@@ -355,9 +356,6 @@
       "disconnected": "Disconnected",
       "reconnect": "Reconnect",
       "syncAll": "Sync all",
-      "remove": "Remove",
-      "removeTitle": "Remove {{bank}}?",
-      "removeWarning": "Your accounts and their history stay, but they stop updating. You can connect again later.",
       "badge": {
         "active": "Active",
         "expiresIn_one": "Expires in {{count}} day",
@@ -370,7 +368,12 @@
       "ended": "Access to {{bank}} has ended. Balances stop updating until you reconnect.",
       "failed": "{{bank}} stopped accepting this connection. Balances stop updating until you reconnect.",
       "lastError": "The bank said:",
-      "lastErrorTitle": "The bank reported a problem"
+      "lastErrorTitle": "The bank reported a problem",
+      "disconnect": "Disconnect",
+      "disconnectNamed": "Disconnect {{bank}}",
+      "disconnectedHint": "These accounts no longer update. Reconnect to sync them again, or delete the ones you don't need.",
+      "deleteAccounts": "Delete accounts",
+      "deleteAccountsNamed": "Delete the accounts from {{bank}}"
     },
     "manual": {
       "title": "Manual accounts",
@@ -408,7 +411,9 @@
       "archive": "Archive",
       "archiveTitle": "Archive {{name}}?",
       "archiveWarning": "Its history is kept, and you can restore it later.",
-      "archiveConfirm": "Archive account"
+      "archiveConfirm": "Archive account",
+      "delete": "Delete",
+      "disconnectedHint": "Disconnected from {{bank}}. Reconnect from its card to sync again."
     },
     "empty": {
       "notConfigured": {
@@ -430,14 +435,17 @@
     },
     "error": {
       "cancelled": "You cancelled at the bank. Nothing was connected.",
-      "redirectUrl": "The bank rejected the sign-in because this server's callback URL isn't registered with Enable Banking.",
+      "redirectUrl": "Enable Banking refused this server's callback address",
       "timedOut": "Your session with the bank timed out before you finished signing in. Try again.",
       "linkUsed": "That sign-in link has already been used. Try again.",
       "providerUnavailable": "The bank couldn't be reached. Try again in a few minutes.",
       "generic": "Couldn't finish connecting to your bank.",
       "tryAgain": "Try again",
       "goToIntegrations": "Go to Integrations",
-      "codeLabel": "Error code: {{code}}"
+      "codeLabel": "Error code: {{code}}",
+      "redirectRefusedTitle": "Enable Banking refused this server's callback address",
+      "redirectRefusedBody": "Add this address to your application's Allowed redirect URLs in the Enable Banking control panel, then try again.",
+      "providerConfigTitle": "Enable Banking refused the request"
     },
     "description": "Bank connections and the accounts you update by hand.",
     "notInTotals": "Not in totals",
@@ -445,6 +453,68 @@
       "booked": "Booked balance",
       "available": "Available balance",
       "expected": "Expected balance"
+    },
+    "deleteNamed": "Delete {{name}}",
+    "archived": "{{name}} archived",
+    "delete": {
+      "title": "Delete {{name}}?",
+      "archiveInstead": "Only want it out of the way? Archive it instead: it keeps its history and you can restore it.",
+      "archiveInsteadButton": "Archive instead",
+      "intro": "Deleting it also removes:",
+      "nothingElse": "Nothing else is recorded for this account.",
+      "nothingElsePlural": "Nothing else is recorded for these accounts.",
+      "loading": "Checking what this account holds",
+      "loadingPlural": "Checking what these accounts hold",
+      "loadError": "Couldn't check what this account holds. {{detail}}",
+      "retry": "Check again",
+      "impact": {
+        "transactions_one": "{{formatted}} transaction",
+        "transactions_other": "{{formatted}} transactions",
+        "balances_one": "{{formatted}} balance record",
+        "balances_other": "{{formatted}} balance records",
+        "pairedTransfers_one": "{{formatted}} transfer paired with another account. The entry on the other side goes back to To categorise.",
+        "pairedTransfers_other": "{{formatted}} transfers paired with other accounts. The entries on the other side go back to To categorise.",
+        "planRole": "Its role in the Monthly plan. Choose another account for it in Admin, and make sure the shares add up to 100% again.",
+        "planRole_named": "{{name}}'s role in the Monthly plan. Choose another account for it in Admin, and make sure the shares add up to 100% again.",
+        "planChecklistLines_one": "{{formatted}} line in Monthly plan checklists",
+        "planChecklistLines_other": "{{formatted}} lines in Monthly plan checklists",
+        "closedMonthBalances_one": "Its balance in {{formatted}} closed month",
+        "closedMonthBalances_other": "Its balance in {{formatted}} closed months",
+        "other": "{{formatted}} other records ({{key}})",
+        "groupPlanRole_one": "One of these accounts has a role in the Monthly plan. Choose another account for it in Admin, and make sure the shares add up to 100% again.",
+        "groupPlanRole_other": "{{formatted}} of these accounts have a role in the Monthly plan. Choose other accounts for them in Admin, and make sure the shares add up to 100% again.",
+        "groupClosedMonthBalances_one": "{{formatted}} balance in closed months",
+        "groupClosedMonthBalances_other": "{{formatted}} balances in closed months"
+      },
+      "consequence": "Its transactions leave Expenses, so totals for past months change. Closed months keep their figures: the Monthly plan shows them under Changed since closing, where Update figures brings them up to date.",
+      "consequencePlural": "Their transactions leave Expenses, so totals for past months change. Closed months keep their figures: the Monthly plan shows them under Changed since closing, where Update figures brings them up to date.",
+      "irreversible": "This can't be undone.",
+      "stillConnected": "{{bank}} is still connected, so reconnecting later may add this account again.",
+      "typeLabel": "Type <b>{{name}}</b> to confirm",
+      "typeLabelPlain": "Type {{name}} to confirm",
+      "confirm": "Delete account",
+      "done": "{{name}} deleted"
+    },
+    "disconnect": {
+      "title": "Disconnect {{bank}}?",
+      "deleteTitle": "Delete the accounts from {{bank}}?",
+      "body": "finpanel stops syncing and ends its access to {{bank}}.",
+      "legend_one": "What happens to its account?",
+      "legend_other": "What happens to its {{count}} accounts?",
+      "keep": "Keep the accounts and their history",
+      "keepHint": "They stop updating and show as Disconnected. You can reconnect later, or delete them one by one.",
+      "delete": "Delete the accounts and all their data",
+      "deleteHint": "Their transactions, balances and Monthly plan settings are deleted too.",
+      "deleteIntro": "Deleting {{names}} also removes:",
+      "archivedSuffix": "{{name}} (archived)",
+      "confirmKeep": "Disconnect",
+      "confirmDelete": "Disconnect and delete",
+      "confirmDeleteOnly": "Delete accounts",
+      "doneKeep": "Disconnected from {{bank}}. Its accounts keep their history.",
+      "doneDelete_one": "Disconnected from {{bank}} and deleted {{count}} account.",
+      "doneDelete_other": "Disconnected from {{bank}} and deleted {{count}} accounts.",
+      "doneDeleteOnly_one": "Deleted {{count}} account from {{bank}}.",
+      "doneDeleteOnly_other": "Deleted {{count}} accounts from {{bank}}."
     }
   },
   "settings": {

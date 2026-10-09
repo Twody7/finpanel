@@ -1,4 +1,5 @@
-"""What the plan module registers with core: its rounding setting and the checklist's sync hook."""
+"""What the plan module registers with core: its rounding setting, the checklist's sync hook
+and what an account's deletion takes from the plan."""
 
 from __future__ import annotations
 
@@ -11,10 +12,11 @@ from finpanel.core.registry import (
     SettingDescriptor,
     SettingsRegistry,
     SyncHookContext,
+    account_dependents,
     settings_registry,
     sync_hooks,
 )
-from finpanel.modules.plan import matching
+from finpanel.modules.plan import accounts, matching
 from finpanel.modules.plan.compute import ROUNDING_STEPS
 
 ROUNDING_KEY = "plan.rounding_step"
@@ -43,3 +45,4 @@ def register(reg: SettingsRegistry = settings_registry) -> None:
             )
         )
     sync_hooks.register("plan.checklist", _checklist)
+    account_dependents.register("plan", accounts.deletion_counts)

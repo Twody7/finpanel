@@ -8,7 +8,7 @@ import pytest
 from fastapi import FastAPI
 from sqlalchemy import func, select
 
-from finpanel.modules.banking import jobs
+from finpanel.modules.banking import jobs, service, sync
 from finpanel.modules.banking.models import Account, BankConnection, BankTransaction
 from finpanel.modules.household.models import Household
 from finpanel.modules.jobs.models import JobRun
@@ -204,3 +204,141 @@ async def test_a_successful_sweeps_metadata_never_names_an_account(
     assert result["status"] == "ok"
     assert result["synced"] == 1
     assert "account_id" not in result
+
+
+async def _disconnect(app: FastAPI, account: Account) -> None:
+    async with app.state.session_factory() as s:
+        connection = await s.get(BankConnection, account.connection_id)
+        assert connection is not None
+        connection.status = "revoked"
+        await s.commit()
+
+
+async def test_sync_now_for_a_disconnected_account_is_a_409_and_queues_nothing(
+    app: FastAPI,
+    household: Household,
+    banking_client: httpx.AsyncClient,
+    csrf_token: str,
+) -> None:
+    """Disconnecting must stop every pull of bank data, the one-off ones too: the provider
+    session may still be alive if closing it failed."""
+    account = await _due_bank_account(app, household, "gone")
+    await _disconnect(app, account)
+    r = await banking_client.post(
+        f"/api/v1/accounts/{account.id}/sync", headers={"X-CSRF-Token": csrf_token}
+    )
+    assert r.status_code == 409, r.text
+    assert "disconnected" in r.json()["detail"]
+    async with app.state.session_factory() as s:
+        count = (await s.execute(select(func.count()).select_from(JobRun))).scalar_one()
+    assert count == 0
+
+
+async def test_a_targeted_run_for_a_disconnected_account_does_nothing(
+    app: FastAPI,
+    household: Household,
+    monkeypatch: pytest.MonkeyPatch,
+    provider: FakeBankProvider,
+) -> None:
+    """A run queued before the disconnect (or a tampered payload) must not reach the bank."""
+    account = await _due_bank_account(app, household, "gone")
+    await _disconnect(app, account)
+
+    async def _fake_build_provider(*_args: object, **_kwargs: object) -> FakeBankProvider:
+        return provider
+
+    monkeypatch.setattr("finpanel.modules.banking.jobs.build_provider", _fake_build_provider)
+    result = await jobs.sync_accounts(_ctx(app), {"account_id": str(account.id)})
+    assert result["status"] == "ok" and result["synced"] == 0
+    assert result["account_id"] == str(account.id)
+    assert provider.transaction_calls == []
+    async with app.state.session_factory() as s:
+        refreshed = await s.get(Account, account.id)
+    assert refreshed is not None and refreshed.last_synced_at is None
+
+
+async def test_an_account_deleted_mid_sweep_is_skipped_and_the_others_still_sync(
+    app: FastAPI,
+    household: Household,
+    monkeypatch: pytest.MonkeyPatch,
+    provider: FakeBankProvider,
+) -> None:
+    """The sweep loads its accounts up front; one deleted before its turn must not abort it."""
+    gone = await _due_bank_account(app, household, "gone")
+    kept = await _due_bank_account(app, household, "kept")
+
+    async def _fake_build_provider(*_args: object, **_kwargs: object) -> FakeBankProvider:
+        return provider
+
+    monkeypatch.setattr("finpanel.modules.banking.jobs.build_provider", _fake_build_provider)
+    loaded = sync.due_accounts
+
+    async def _due_then_delete(session: object, **kw: object) -> list[Account]:
+        accounts = await loaded(session, **kw)  # type: ignore[arg-type]
+        async with app.state.session_factory() as other:
+            await service.delete_account(
+                other, household.id, gone.id, household.id, confirm_name="gone"
+            )
+            await other.commit()
+        return accounts
+
+    monkeypatch.setattr("finpanel.modules.banking.sync.due_accounts", _due_then_delete)
+    result = await jobs.sync_accounts(_ctx(app), {})
+    assert result["status"] == "ok"
+    assert result["synced"] == 1 and result["failures"] == []
+    async with app.state.session_factory() as s:
+        refreshed = await s.get(Account, kept.id)
+        assert await s.get(Account, gone.id) is None
+    assert refreshed is not None and refreshed.last_sync_status == "ok"
+
+
+async def test_recording_a_failure_on_a_vanished_account_is_not_an_error(
+    app: FastAPI, household: Household
+) -> None:
+    gone = await _due_bank_account(app, household, "gone")
+    async with app.state.session_factory() as s:
+        account = await s.get(Account, gone.id)
+        assert account is not None
+        async with app.state.session_factory() as other:
+            await service.delete_account(
+                other, household.id, gone.id, household.id, confirm_name="gone"
+            )
+            await other.commit()
+        result = sync.SyncResult(account_id=str(gone.id), status="ok")
+        out = await sync._record_failure(s, account, result, "error", RuntimeError("boom"))
+    assert out.status == "error"
+
+
+async def test_an_account_deleted_during_its_own_successful_sync_never_aborts_the_sweep(
+    app: FastAPI,
+    household: Household,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The delete takes no lock the sync holds, so it lands mid-run; a run that then writes
+    nothing reaches its success path and flushes onto a row that is gone."""
+    gone = await _due_bank_account(app, household, "gone")
+    kept = await _due_bank_account(app, household, "kept")
+
+    class DeletesFirstAccount(FakeBankProvider):
+        async def fetch_balances(self, account_uid: str) -> list:  # type: ignore[type-arg]
+            if account_uid == "uid-gone":
+                async with app.state.session_factory() as other:
+                    await service.delete_account(
+                        other, household.id, gone.id, household.id, confirm_name="gone"
+                    )
+                    await other.commit()
+            return []
+
+    provider = DeletesFirstAccount()
+
+    async def _fake_build_provider(*_args: object, **_kwargs: object) -> FakeBankProvider:
+        return provider
+
+    monkeypatch.setattr("finpanel.modules.banking.jobs.build_provider", _fake_build_provider)
+    result = await jobs.sync_accounts(_ctx(app), {})
+    assert result["status"] == "ok"
+    assert result["synced"] == 1 and result["failures"] == []
+    async with app.state.session_factory() as s:
+        assert await s.get(Account, gone.id) is None
+        refreshed = await s.get(Account, kept.id)
+    assert refreshed is not None and refreshed.last_sync_status == "ok"

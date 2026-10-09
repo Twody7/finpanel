@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Archive, RefreshCw } from "lucide-react";
+import { Archive, RefreshCw, Trash2 } from "lucide-react";
 import { Dialog } from "@/shared/ui/Dialog";
 import { ConfirmDialog } from "@/shared/ui/ConfirmDialog";
 import { Button } from "@/shared/ui/Button";
@@ -9,6 +9,9 @@ import { Select } from "@/shared/ui/Select";
 import { formatMoney } from "@/shared/format";
 import { useHideAmounts } from "@/shared/privacy";
 import { useLocale } from "@/features/household/useLocale";
+import { amountForInput } from "./amount";
+import { DeleteAccountDialog } from "./DeleteAccountDialog";
+import { focusAccountsHeading } from "./focus";
 import { useAccountMutations, type Account } from "./useAccounts";
 import type { SyncRowState } from "./useSyncTracking";
 
@@ -49,11 +52,14 @@ export function ManageAccountDialog({
   // Kept as the raw decimal string the API gave us: this never goes through a float, and the
   // value being replaced stays visible (below the field) while it's edited.
   const [balanceInput, setBalanceInput] = useState(
-    account.balance?.amount ?? "",
+    account.balance ? amountForInput(account.balance.amount) : "",
   );
   const [confirmingArchive, setConfirmingArchive] = useState(false);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
 
   const isManual = account.kind === "manual";
+  // Nothing syncs on a disconnected connection, so its sync controls would only mislead.
+  const disconnected = account.connection_status === "revoked";
   const identity = [
     account.aspsp_name,
     account.product,
@@ -67,6 +73,11 @@ export function ManageAccountDialog({
     }
   }
 
+  // Compared as trimmed strings (never Number): the API's "2300.0000" shows as "2300.00".
+  const balanceDirty =
+    !!account.balance &&
+    balanceInput.trim() !== amountForInput(account.balance.amount);
+
   function saveBalance() {
     // Explicit Save only — never on blur. A mistyped category name is an annoyance; a
     // mistyped balance silently becomes the household's net worth.
@@ -74,12 +85,15 @@ export function ManageAccountDialog({
   }
 
   function confirmArchive() {
-    archive.mutate(account.id, {
-      onSuccess: () => {
-        setConfirmingArchive(false);
-        onClose();
+    archive.mutate(
+      { id: account.id, name: account.display_name },
+      {
+        onSuccess: () => {
+          setConfirmingArchive(false);
+          onClose();
+        },
       },
-    });
+    );
   }
 
   return (
@@ -92,7 +106,22 @@ export function ManageAccountDialog({
             </p>
           )}
 
-          {!isManual && (
+          {!isManual && disconnected && (
+            <div className="flex flex-col gap-2">
+              <p className="text-sm text-text-muted">
+                {t("accounts.manage.transactionCount", {
+                  count: account.transaction_count,
+                })}
+              </p>
+              <p className="text-xs text-text-muted">
+                {t("accounts.manage.disconnectedHint", {
+                  bank: account.aspsp_name,
+                })}
+              </p>
+            </div>
+          )}
+
+          {!isManual && !disconnected && (
             <div className="flex flex-col gap-4">
               <Select
                 className="w-full"
@@ -176,23 +205,38 @@ export function ManageAccountDialog({
                 onChange={(e) => setBalanceInput(e.target.value)}
               />
               <div>
-                <Button loading={setBalance.isPending} onClick={saveBalance}>
+                <Button
+                  loading={setBalance.isPending}
+                  disabled={!balanceDirty}
+                  onClick={saveBalance}
+                >
                   {t("common.save")}
                 </Button>
               </div>
             </div>
           )}
 
-          <div className="flex items-center justify-between gap-2 border-t border-border pt-4">
-            {/* Not a danger button: archiving is undone from the archived list. The confirm
-                step still says so before anything happens. */}
-            <Button
-              variant="ghost"
-              icon={<Archive aria-hidden="true" className="h-4 w-4" />}
-              onClick={() => setConfirmingArchive(true)}
-            >
-              {t("accounts.manage.archive")}
-            </Button>
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-4">
+            <div className="flex flex-wrap items-center gap-2">
+              {/* Not a danger button: archiving is undone from the archived list. The confirm
+                  step still says so before anything happens. Archive keeps the left slot: it
+                  is the recommended way to get an account out of the way. */}
+              <Button
+                variant="ghost"
+                icon={<Archive aria-hidden="true" className="h-4 w-4" />}
+                onClick={() => setConfirmingArchive(true)}
+              >
+                {t("accounts.manage.archive")}
+              </Button>
+              {/* Not red either: the red button is the one inside the confirm dialog. */}
+              <Button
+                variant="ghost"
+                icon={<Trash2 aria-hidden="true" className="h-4 w-4" />}
+                onClick={() => setConfirmingDelete(true)}
+              >
+                {t("accounts.manage.delete")}
+              </Button>
+            </div>
             <Button variant="secondary" onClick={onClose}>
               {t("common.close")}
             </Button>
@@ -211,6 +255,18 @@ export function ManageAccountDialog({
         onConfirm={confirmArchive}
         onCancel={() => setConfirmingArchive(false)}
       />
+
+      {confirmingDelete && (
+        <DeleteAccountDialog
+          account={account}
+          onClose={() => setConfirmingDelete(false)}
+          onArchived={onClose}
+          onDeleted={() => {
+            onClose();
+            focusAccountsHeading();
+          }}
+        />
+      )}
     </>
   );
 }

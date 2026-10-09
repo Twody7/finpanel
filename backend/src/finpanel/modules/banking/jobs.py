@@ -10,6 +10,8 @@ import logging
 import uuid
 from typing import Any
 
+from sqlalchemy.orm.exc import ObjectDeletedError, StaleDataError
+
 from finpanel.core.errors import AppError
 from finpanel.core.registry import JobDescriptor, job_registry
 from finpanel.modules.banking import service, sync
@@ -43,7 +45,14 @@ async def sync_accounts(ctx: JobContext, payload: dict[str, Any]) -> dict[str, A
                 account = None
             else:
                 account = await session.get(Account, account_id)
-            if account is None or account.kind != "bank" or account.archived_at is not None:
+            if (
+                account is None
+                or account.kind != "bank"
+                or account.archived_at is not None
+                # Disconnected or expired: the sweep skips it (`due_accounts`), and so does
+                # a run queued before the disconnect.
+                or not await service.is_connected(session, account)
+            ):
                 return {
                     "status": "ok",
                     "expired": expired,
@@ -82,10 +91,27 @@ async def sync_accounts(ctx: JobContext, payload: dict[str, Any]) -> dict[str, A
                 accounts = await sync.due_accounts(session)
 
             results = []
-            for account in accounts:
-                result = await sync.sync_account(session, provider, account)
-                # Commit per account: one bank's failure must never roll back another's rows.
-                await session.commit()
+            for account_id in [a.id for a in accounts]:
+                # Re-read at its turn: the list was loaded up front, and an account deleted
+                # since (Admin -> Accounts, or a connection removed with its accounts) is
+                # skipped rather than failing on rows that can no longer reference it.
+                current = await session.get(Account, account_id, populate_existing=True)
+                if current is None:
+                    continue
+                try:
+                    result = await sync.sync_account(session, provider, current)
+                    # Commit per account: one bank's failure must never roll back another's
+                    # rows.
+                    await session.commit()
+                except (StaleDataError, ObjectDeletedError):
+                    # Deleted while its own sync ran (the delete waits on no lock this run
+                    # holds): whatever flushed onto the vanished row is dropped, and the
+                    # accounts behind it still sync.
+                    await session.rollback()
+                    log.info(
+                        "account deleted during its sync", extra={"account_id": str(account_id)}
+                    )
+                    continue
                 results.append(result)
         finally:
             await provider.aclose()

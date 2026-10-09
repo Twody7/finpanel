@@ -117,7 +117,7 @@ test("a redirect-url mismatch shows the callback URL to copy, rather than linkin
     { wrapper: TestProviders },
   );
   expect(await screen.findByRole("alert")).toHaveTextContent(
-    /callback url isn't registered/i,
+    /refused this server's callback address/i,
   );
   // Registering that URL happens outside finpanel and is the likeliest first-run failure,
   // so the URL and its copy button are inlined here.
