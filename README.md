@@ -151,7 +151,8 @@ derived from that key, plus a `.hmac` sidecar that restore verifies before any S
 database — keep the two files together. Backup and restore use `FINPANEL_MASTER_KEY` from
 `.env` when it is set, else the generated key on the `key-data` volume; they don't read
 `FINPANEL_MASTER_KEY_FILE`, so if you use that, also set the same key as `FINPANEL_MASTER_KEY`.
-To restore on a new machine, put your saved key in `.env` as `FINPANEL_MASTER_KEY` before the
+To restore on a new machine, put your saved key in `.env` as `FINPANEL_MASTER_KEY` and keep
+the old machine's `POSTGRES_USER` (the backup assigns its tables to that user) before the
 first `docker compose up`, then follow the restore steps above with `--replace`.
 Losing the key keeps your transactions, categories and settings, but every stored secret
 (two-factor secrets and recovery codes, the bank private key, provider API keys) becomes
