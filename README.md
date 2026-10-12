@@ -17,7 +17,8 @@ cp .env.example .env   # set the Postgres password, then:
 docker compose up -d
 ```
 
-Open `http://localhost:8080` and complete the first-run setup wizard. Creating the login
+Open `http://localhost:8080` (or your proxy's `https://` address, see "Reverse proxy and
+TLS") and complete the first-run setup wizard. Creating the login
 needs a **setup token**, so nobody else can claim a fresh instance: the api generates one on
 first start and prints it in its log —
 
@@ -34,10 +35,11 @@ way to reach finpanel (see below). Set `FINPANEL_HTTP_BIND=0.0.0.0` in `.env` on
 TLS proxy runs on another machine, and never expose plain HTTP beyond that proxy.
 
 `FINPANEL_ENV` must stay `production` (the default) for any deployment reachable over the
-network; it relaxes only the HTTPS requirement, and only for local/dev use.
+network; `development` relaxes only the HTTPS requirement, and only for local/dev use.
 
-Set `FINPANEL_PUBLIC_URL` to the address you open finpanel at; Enable Banking's callback URL
-is built from it.
+Set `FINPANEL_PUBLIC_URL` to the `https://` address you open finpanel at (see "Reverse proxy
+and TLS"); Enable Banking's callback URL is built from it. A plain `http://localhost:8080`
+needs `FINPANEL_ENV=development` and works only with a Sandbox Enable Banking application.
 
 ## Reverse proxy and TLS
 
@@ -103,8 +105,9 @@ http-to-https redirect listener on port 80. The port is 8443 rather than 443 bec
 lets an ordinary user listen below port 1024 only on all interfaces, so it refuses a
 loopback-only listener on 443. Port 8443 needs no admin rights anywhere.
 
-Run `caddy trust` once so your browser trusts Caddy's certificates (it asks for your
-password). Then, in `.env`:
+While Caddy is running (in another terminal if you started it with `caddy run`), run
+`caddy trust` once so your browser trusts Caddy's certificates (it asks for your password).
+Then, in `.env`:
 
 ```
 FINPANEL_PUBLIC_URL=https://finpanel.localhost:8443
