@@ -15,7 +15,9 @@ services:
 
   api:
     build: { context: ./backend }
-    image: finpanel-api
+    # Tags finpanel-api, -web and -backup by default. The test scripts set their own prefix so
+    # their builds never retag the images a real stack on the same Docker runs.
+    image: ${FINPANEL_IMAGE_PREFIX:-finpanel}-api
     env_file: ${FINPANEL_ENV_FILE:-.env}
     environment:
       # Derived here so the database password lives in exactly one place (.env).
@@ -30,7 +32,7 @@ services:
     restart: unless-stopped
 
   worker:
-    image: finpanel-api
+    image: ${FINPANEL_IMAGE_PREFIX:-finpanel}-api
     command: ["worker"]
     env_file: ${FINPANEL_ENV_FILE:-.env}
     environment:
@@ -45,7 +47,7 @@ services:
 
   web:
     build: { context: ., dockerfile: frontend/Dockerfile }
-    image: finpanel-web
+    image: ${FINPANEL_IMAGE_PREFIX:-finpanel}-web
     depends_on: [api]
     environment:
       # See deploy/nginx/default.conf.template. Loopback only by default = trust no proxy.
@@ -74,7 +76,7 @@ services:
   backup: &backup-tool
     profiles: [tools]
     build: { context: ./deploy/backup }
-    image: finpanel-backup
+    image: ${FINPANEL_IMAGE_PREFIX:-finpanel}-backup
     entrypoint: ["/usr/local/bin/finpanel-backup", "backup"]
     depends_on: { db: { condition: service_healthy } }
     environment:
