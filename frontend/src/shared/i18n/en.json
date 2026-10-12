@@ -608,7 +608,7 @@
         },
         "https": {
           "title": "Production needs an https address",
-          "body": "This finpanel's address starts with http://, and Enable Banking refuses that for Production. Put finpanel behind an HTTPS proxy, set FINPANEL_PUBLIC_URL to its https:// address and restart finpanel. \"Reverse proxy and TLS\" in finpanel's README shows how, including on a single computer. Or choose Sandbox for now."
+          "body": "This finpanel's address starts with http://, and Enable Banking refuses that for Production. Put finpanel behind an HTTPS proxy, set FINPANEL_PUBLIC_URL to its https:// address and run \"docker compose up -d\" again. \"Reverse proxy and TLS\" in finpanel's README shows how, including on a single computer. Or choose Sandbox for now."
         },
         "start": "In the control panel, open \"API applications\" and click \"Add a new application\". Its form has five numbered steps. The steps below use the same numbers.",
         "listLabel": "Steps in the Enable Banking control panel",
@@ -620,7 +620,7 @@
           "keySource": "Under step 2, choose \"Generate outside the browser and import public certificate\". finpanel makes its own key (see step 5).",
           "appInfo": {
             "text": "Under step 3, give the application a name. In \"Allowed redirect URLs\", paste this callback URL (where Enable Banking sends you back). It must match exactly.",
-            "addressChange": "If finpanel's address changes later (for example from http to https), add the new callback URL here too, or reconnecting a bank will fail.",
+            "addressChange": "If finpanel's address changes later (for example from http to https), add the new callback URL to the application's \"Allowed redirect URLs\" too, or reconnecting a bank will fail.",
             "production": "Production also asks for a privacy policy link, a terms link and your contact details. finpanel has no public pages, so publish the two texts below somewhere public, such as a public GitHub gist or your own website. Then paste each link into the form."
           },
           "skipCommands": {

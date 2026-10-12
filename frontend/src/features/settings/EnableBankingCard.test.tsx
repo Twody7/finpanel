@@ -77,6 +77,10 @@ test("step 3 shows this install's concrete callback URL", async () => {
   const items = guideSteps();
   expect(await within(items[2]!).findByText(expected)).toBeInTheDocument();
   expect(within(items[3]!).queryByText(expected)).not.toBeInTheDocument();
+  // Names where the new address goes, not "here" (which reads as finpanel).
+  expect(items[2]).toHaveTextContent(
+    /add the new callback URL to the application's "Allowed redirect URLs" too/,
+  );
 });
 
 test("the private key field is absent from the card face and only appears inside the advanced section", async () => {
@@ -245,6 +249,9 @@ test("Production with an http:// callback URL warns that it needs https", async 
   expect(alert).not.toBeNull();
   expect(alert).toHaveTextContent(/FINPANEL_PUBLIC_URL/);
   expect(alert).toHaveTextContent(/"Reverse proxy and TLS"/);
+  // "restart" invited `docker compose restart`, which doesn't re-read .env.
+  expect(alert).toHaveTextContent(/run "docker compose up -d" again/);
+  expect(alert).not.toHaveTextContent(/restart/i);
 
   await user.click(screen.getByRole("radio", { name: "Sandbox" }));
   expect(
