@@ -130,14 +130,15 @@ application" form:
    `https://` address. In [Enable Banking's control panel](https://enablebanking.com/cp/applications),
    click "Add a new application" and, under step 1, pick that environment.
 2. Under step 2, choose "Generate outside the browser and import public certificate".
+   finpanel makes its own key (see step 5).
 3. Under step 3, paste the callback URL finpanel shows into "Allowed redirect URLs".
    Production also asks for a privacy policy link and a terms link: finpanel shows two short
    texts to publish somewhere public (a public gist works), then paste the links.
-4. **Skip step 4** (the openssl commands): finpanel already made the key pair, and a new one
-   wouldn't match.
-5. Under step 5, paste finpanel's public certificate (click **Generate key pair** first if
-   there is none, then **Copy**; it's not your browser's HTTPS certificate) and click
-   "Register".
+4. **Skip step 4** (the openssl commands): they would make a different key, which finpanel
+   can't use. finpanel makes its own key pair in the next step.
+5. Paste finpanel's public certificate into the box under step 5 ("Put your newly generated
+   public certificate here") and click "Register". Click **Generate key pair** first if
+   there is none, then **Copy**. It's not your browser's HTTPS certificate.
 6. Paste the Application ID into finpanel, click Save, then Test connection.
 7. Production only: activate the application. Enable Banking's restricted production mode
    is free for personal, non-commercial use; you activate it by linking your own accounts.
