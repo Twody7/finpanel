@@ -17,6 +17,10 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
 
 project="finpanel-backuptest-$(openssl rand -hex 4)"
+# Own image tags, removed on exit: a build here must never retag the finpanel-* images a real
+# stack on the same Docker runs.
+export FINPANEL_IMAGE_PREFIX="$project"
+backup_image="$project-backup"
 sandbox=$(mktemp -d "${TMPDIR:-/tmp}/finpanel-backuptest.XXXXXX")
 sandbox=$(cd "$sandbox" && pwd -P)
 backups="$sandbox/backups"
@@ -34,6 +38,7 @@ cleanup() {
   docker rm -f "$project-leakcheck" >/dev/null 2>&1 || true
   compose down -v --remove-orphans >/dev/null 2>&1 || true
   docker volume rm "$project-owner" >/dev/null 2>&1 || true
+  docker image rm "$project-api" "$project-backup" >/dev/null 2>&1 || true
   rm -rf "$sandbox"
   exit "$status"
 }
@@ -98,8 +103,8 @@ refused() {
   shift 2
   before=$(fingerprint)
   if out=$(compose run --rm -T restore "$@" 2>&1); then fail "$label: restore went ahead"; fi
-  printf '%s' "$out" | grep -q "$why" || fail "$label: unexpected message: $out"
   [ "$(fingerprint)" = "$before" ] || fail "$label: the database changed"
+  printf '%s' "$out" | grep -q "$why" || fail "$label: unexpected message: $out"
   ok "$label"
 }
 
@@ -149,6 +154,43 @@ refused "restore refuses a tampered backup before psql" "HMAC mismatch" --replac
 cp "$backups/legacy-generated.sql.enc" "$backups/unsigned.sql.enc"
 refused "restore refuses a backup without its .hmac" "missing" --replace unsigned.sql.enc
 
+# A file whose decryption fails only at the very end, under a matching HMAC (as from someone
+# holding the key, or a file swapped after the check). Plain truncation tends to cut a line
+# and psql stops on the syntax error, so build the worst case on purpose: every statement of
+# a genuine backup up to its closing \unrestrict, then an open comment that swallows the rest,
+# encrypted properly, plus one block that never decrypts. psql sees nothing wrong; only
+# openssl fails, and none of it - not even --replace's DROP SCHEMA - may be committed.
+gen_pass=$(derive "$generated_key")
+openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -salt -pass "pass:$gen_pass" \
+  -in "$backups/legacy-generated.sql.enc" -out "$sandbox/plain.sql"
+{
+  sed '/^\\unrestrict /,$d' "$sandbox/plain.sql"
+  printf -- '-- '
+} >"$sandbox/cut.sql"
+openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -salt -pass "pass:$gen_pass" \
+  -in "$sandbox/cut.sql" -out "$sandbox/cut.enc"
+while :; do
+  cat "$sandbox/cut.enc" >"$backups/truncated.sql.enc"
+  openssl rand 16 >>"$backups/truncated.sql.enc"
+  openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -salt -pass "pass:$gen_pass" \
+    -in "$backups/truncated.sql.enc" -out /dev/null 2>/dev/null || break
+done
+openssl dgst -sha256 -hmac "$gen_pass" -r "$backups/truncated.sql.enc" |
+  cut -d' ' -f1 >"$backups/truncated.sql.enc.hmac"
+mutate # the extra row shows whether the old contents survived
+refused "restore commits nothing when decryption fails at the end" "nothing was restored" \
+  --replace truncated.sql.enc
+
+# A backup taken under another POSTGRES_USER: its OWNER TO names a role this server lacks.
+sed 's/OWNER TO finpanel;/OWNER TO someone_else;/' "$sandbox/plain.sql" >"$sandbox/other-user.sql"
+openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -salt -pass "pass:$gen_pass" \
+  -in "$sandbox/other-user.sql" -out "$backups/other-user.sql.enc"
+openssl dgst -sha256 -hmac "$gen_pass" -r "$backups/other-user.sql.enc" |
+  cut -d' ' -f1 >"$backups/other-user.sql.enc.hmac"
+refused "restore names POSTGRES_USER when the backup's role is missing" "POSTGRES_USER" \
+  --replace other-user.sql.enc
+psql_db -c "DELETE FROM backup_probe WHERE id = 99" >/dev/null
+
 mutate
 compose run --rm -T restore --replace 'backups\legacy-generated.sql.enc' >/dev/null
 [ "$(fingerprint)" = "$expected" ] || fail "legacy backup -> new restore (generated key)"
@@ -192,9 +234,9 @@ refused "restore refuses a backup made under another key" "HMAC mismatch" --repl
 # hands new files to the owner of the backups folder. A named volume owned by another uid
 # shows that on any host.
 docker volume create "$project-owner" >/dev/null
-docker run --rm --entrypoint sh -v "$project-owner:/b" finpanel-backup -c 'chown 4321:4321 /b'
+docker run --rm --entrypoint sh -v "$project-owner:/b" "$backup_image" -c 'chown 4321:4321 /b'
 compose run --rm -T -v "$project-owner:/backups" backup >/dev/null
-owned=$(docker run --rm --entrypoint sh -v "$project-owner:/b" finpanel-backup \
+owned=$(docker run --rm --entrypoint sh -v "$project-owner:/b" "$backup_image" \
   -c 'stat -c "%u:%g %a" /b/finpanel-*')
 docker volume rm "$project-owner" >/dev/null
 [ "$owned" = "$(printf '4321:4321 600\n4321:4321 600')" ] || fail "ownership on Linux: $owned"
@@ -206,8 +248,8 @@ take leakcheck
 leaks=$(
   docker inspect "$project-leakcheck"
   docker logs "$project-leakcheck" 2>&1
-  docker history --no-trunc finpanel-backup
-  docker image inspect finpanel-backup
+  docker history --no-trunc "$backup_image"
+  docker image inspect "$backup_image"
 )
 for secret in "$env_key" "$(derive "$env_key")" "$generated_key" "$(derive "$generated_key")"; do
   if printf '%s' "$leaks" | grep -qF -- "$secret"; then fail "a key shows in inspect/logs/history"; fi
