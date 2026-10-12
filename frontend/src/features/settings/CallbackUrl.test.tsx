@@ -16,7 +16,7 @@ test("shows the callback URL for this install and copies it", async () => {
 
   const user = userEvent.setup();
   const writeText = vi.spyOn(navigator.clipboard, "writeText");
-  await user.click(screen.getByRole("button", { name: /^copy$/i }));
+  await user.click(screen.getByRole("button", { name: "Copy callback URL" }));
   expect(writeText).toHaveBeenCalledWith(expected);
 });
 
@@ -34,7 +34,9 @@ test("shows no copyable URL and disables copy while the request is pending", asy
       <CallbackUrl />
     </TestProviders>,
   );
-  expect(screen.getByRole("button", { name: /^copy$/i })).toBeDisabled();
+  expect(
+    screen.getByRole("button", { name: "Copy callback URL" }),
+  ).toBeDisabled();
   expect(
     screen.queryByText("https://finpanel.example/api/v1/banking/callback"),
   ).not.toBeInTheDocument();
@@ -52,5 +54,7 @@ test("shows an alert and disables copy when the callback URL request fails", asy
     </TestProviders>,
   );
   expect(await screen.findByRole("alert")).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: /^copy$/i })).toBeDisabled();
+  expect(
+    screen.getByRole("button", { name: "Copy callback URL" }),
+  ).toBeDisabled();
 });

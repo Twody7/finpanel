@@ -49,7 +49,9 @@ test("the copy button writes the public key PEM to the clipboard", async () => {
   // (replacing anything already there), so spy on it only after setup() runs.
   const user = userEvent.setup();
   const writeText = vi.spyOn(navigator.clipboard, "writeText");
-  await user.click(await screen.findByRole("button", { name: /^copy$/i }));
+  await user.click(
+    await screen.findByRole("button", { name: "Copy public certificate" }),
+  );
   expect(writeText).toHaveBeenCalledWith(certificate.certificate_pem);
 });
 

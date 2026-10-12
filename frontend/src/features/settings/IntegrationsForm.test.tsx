@@ -44,7 +44,9 @@ test("secret shows badge and hint, saving sends only the changed key", async () 
   // The private key row now lives inside the guide's advanced, "bring your own key"
   // section rather than on the card face - open both disclosures to reach it.
   await user.click(screen.getByText(/set up step by step/i));
-  await user.click(screen.getByText(/bring your own private key/i));
+  await user.click(
+    screen.getByText(/bring your own private key/i, { selector: "summary" }),
+  );
   expect(screen.getByText(/configured/i)).toBeInTheDocument();
   expect(screen.getByText(/•••• ----/)).toBeInTheDocument();
   await user.type(screen.getByLabelText(/application id/i), "app-123");
@@ -95,7 +97,9 @@ test("clearing a secret is confirmed first and reports a failure", async () => {
   );
   const user = userEvent.setup();
   await user.click(screen.getByText(/set up step by step/i));
-  await user.click(screen.getByText(/bring your own private key/i));
+  await user.click(
+    screen.getByText(/bring your own private key/i, { selector: "summary" }),
+  );
   await user.click(screen.getByRole("button", { name: /^clear$/i }));
   expect(onClear).not.toHaveBeenCalled();
   await user.click(

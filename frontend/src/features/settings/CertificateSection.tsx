@@ -15,7 +15,8 @@ import { useEnableBankingCertificate, useGenerateKeypair } from "./useSettings";
  * plus copy/regenerate actions once one exists. The private key itself is never sent
  * to, or held by, this component - only the derived self-signed certificate and its fingerprint.
  *
- * Rendered inline inside the "Set up step by step" guide, right after step 1.
+ * Rendered inline inside the "Set up step by step" guide, at step 5: the control panel's
+ * "Put your newly generated public certificate here.".
  */
 export function CertificateSection() {
   const { t } = useTranslation();
@@ -85,6 +86,7 @@ export function CertificateSection() {
               type="button"
               variant="secondary"
               icon={<Copy aria-hidden="true" className="h-4 w-4" />}
+              aria-label={t("settings.eb.copyCertificateLabel")}
               onClick={() => void copy()}
             >
               {t("settings.eb.copy")}
