@@ -7,7 +7,7 @@ Self-hosted household finance control panel. Backend: FastAPI (`backend/src/finp
 - `make lint`, `make typecheck` — ruff check/format and mypy strict on the backend; eslint, prettier and tsc on the frontend.
 - `make gen-client` — regenerate `frontend/openapi.json` and `frontend/src/shared/api/schema.d.ts` from the backend's OpenAPI schema after changing any route or schema. CI's `contract` job fails if either file is stale.
 - `make dev` — `docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build` (hot-reloading API + worker + db); run `pnpm dev` in `frontend/` alongside it for the SPA (Vite proxies `/api` to `:8000`).
-- `make backup` / `make restore FILE=backups/<name>.sql.enc` — see `scripts/backup.sh` / `scripts/restore.sh`.
+- `make backup` / `make restore FILE=backups/<name>.sql.enc [REPLACE=1]` — shortcuts for `docker compose run --rm --build backup` / `restore [--replace] <file>`: one-shot services (profile `tools`) built from `deploy/backup/`, so a host needs only Docker. The file format is frozen (old backups must restore, new ones must restore with the old host scripts); `make test-backup` (`scripts/tests/backup-roundtrip.sh`, CI's `backup` job) proves both directions against `scripts/tests/legacy/`.
 - `cd backend && uv run alembic revision --autogenerate -m "<msg>"` — after model changes; review the generated file by hand. One migration per PR.
 
 ## Architecture rules

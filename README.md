@@ -111,10 +111,31 @@ ahead of expiry, on the Accounts tab and on Home.
 
 ## Backups and the master key
 
+Backup and restore run in a small container beside the database, so the host needs only
+Docker (Docker Desktop on macOS and Windows; Compose 2.23 or later) and this folder: no bash,
+make or openssl. Run them from the finpanel folder in any terminal, PowerShell included:
+
 ```bash
-make backup                    # writes backups/finpanel-<timestamp>.sql.enc
-make restore FILE=backups/finpanel-20260101-120000.sql.enc
+docker compose run --rm --build backup
 ```
+
+That writes `backups/finpanel-<timestamp>.sql.enc` (the timestamp is UTC) and a `.hmac`
+sidecar, readable only by you where the file system has permissions. To restore one, stop the
+api and worker, restore, then start everything again:
+
+```bash
+docker compose stop api worker
+docker compose run --rm --build restore backups/finpanel-20260101-120000.sql.enc
+docker compose up -d
+```
+
+Restore reads files from the `backups` folder only (`backups\finpanel-….sql.enc` works too).
+It refuses a database that already holds data: add `--replace`
+(`… restore --replace backups/finpanel-….sql.enc`) to swap the current contents for the
+backup's in a single transaction, so that on any error nothing changes. `--build` keeps the
+backup image in step with your checkout and takes a second once built. `make backup` and
+`make restore FILE=backups/<file>.sql.enc` (plus `REPLACE=1`) are shortcuts for the same
+commands.
 
 finpanel encrypts every secret it stores (bank private key, provider API keys, two-factor
 secrets and recovery codes) with an **encryption key**, also called the master key. On first
@@ -126,8 +147,12 @@ recorded in the audit log. If you would rather manage it yourself, set `FINPANEL
 the first start; it then takes precedence and is never displayed.
 
 A backup is a `pg_dump` encrypted with `openssl enc` (AES-256-CBC, PBKDF2) using a password
-derived from that key, plus a `.hmac` sidecar that `make restore` verifies before any SQL
-reaches the database — keep the two files together.
+derived from that key, plus a `.hmac` sidecar that restore verifies before any SQL reaches the
+database — keep the two files together. Backup and restore use `FINPANEL_MASTER_KEY` from
+`.env` when it is set, else the generated key on the `key-data` volume; they don't read
+`FINPANEL_MASTER_KEY_FILE`, so if you use that, also set the same key as `FINPANEL_MASTER_KEY`.
+To restore on a new machine, put your saved key in `.env` as `FINPANEL_MASTER_KEY` before the
+first `docker compose up`, then follow the restore steps above with `--replace`.
 Losing the key keeps your transactions, categories and settings, but every stored secret
 (two-factor secrets and recovery codes, the bank private key, provider API keys) becomes
 permanently unreadable, and existing backups can no longer be decrypted. Keep the key backed
