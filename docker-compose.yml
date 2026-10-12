@@ -65,6 +65,54 @@ services:
     security_opt: [no-new-privileges:true]
     restart: unless-stopped
 
+  # One-shot backup and restore (deploy/backup), never started by `docker compose up`: the
+  # "tools" profile keeps them out, and `docker compose run` starts a named service anyway.
+  #   docker compose run --rm backup
+  #   docker compose run --rm restore [--replace] backups/<file>.sql.enc
+  # They reach the db over the compose network, read the generated key from the key-data
+  # volume (read-only) and use the host's ./backups folder (FINPANEL_BACKUP_DIR to move it).
+  backup: &backup-tool
+    profiles: [tools]
+    build: { context: ./deploy/backup }
+    image: finpanel-backup
+    entrypoint: ["/usr/local/bin/finpanel-backup", "backup"]
+    depends_on: { db: { condition: service_healthy } }
+    environment:
+      PGHOST: db
+      PGUSER: ${POSTGRES_USER}
+      PGDATABASE: ${POSTGRES_DB}
+    # The master key and the database password arrive as a root-only file rather than as
+    # environment variables, so `docker inspect` never shows them. (Docker copies such a file
+    # in before start, which a read-only root filesystem would refuse.)
+    configs:
+      - { source: backup-secrets, target: /run/finpanel/backup.env, mode: 0400 }
+    volumes:
+      - key-data:/data:ro
+      - ${FINPANEL_BACKUP_DIR:-./backups}:/backups
+    # Root, for two things only: reading the generated key (owned by the api's user) and
+    # handing new files to the owner of the backups folder.
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE]
+    security_opt: [no-new-privileges:true]
+    tmpfs: [/tmp]
+
+  restore:
+    <<: *backup-tool
+    entrypoint: ["/usr/local/bin/finpanel-backup", "restore"]
+    volumes:
+      - key-data:/data:ro
+      - ${FINPANEL_BACKUP_DIR:-./backups}:/backups:ro
+    # Reads the generated key and the backup file; writes nothing on the host.
+    cap_add: [DAC_READ_SEARCH]
+
 volumes:
   db-data:
   key-data:
+
+configs:
+  # Read by the backup and restore services only. FINPANEL_MASTER_KEY may be empty: the
+  # generated key on the key-data volume is used then.
+  backup-secrets:
+    content: |
+      FINPANEL_MASTER_KEY=${FINPANEL_MASTER_KEY:-}
+      POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
