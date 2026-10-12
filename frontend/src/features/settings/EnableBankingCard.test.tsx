@@ -362,3 +362,26 @@ test("the step list is named for the control panel it mirrors", async () => {
     }),
   ).toBeInTheDocument();
 });
+
+test("on a fresh install, nothing claims the key pair is already made", async () => {
+  await openGuide();
+  // No certificate yet: step 5's "Generate key pair" is what makes the key.
+  const step5 = guideSteps()[4]!;
+  expect(
+    await within(step5).findByRole("button", { name: /generate key pair/i }),
+  ).toBeInTheDocument();
+  const guide = screen.getByText(/set up step by step/i).closest("details")!;
+  expect(guide.textContent).not.toMatch(/already made/i);
+  expect(guideSteps()[1]).toHaveTextContent(
+    /makes its own key \(see step 5\)/i,
+  );
+});
+
+test("step 5 quotes the panel's label without a doubled full stop", async () => {
+  await openGuide();
+  const step5 = guideSteps()[4]!;
+  expect(step5).toHaveTextContent(
+    'under step 5 ("Put your newly generated public certificate here")',
+  );
+  expect(step5.textContent).not.toMatch(/here\.["”]\./);
+});

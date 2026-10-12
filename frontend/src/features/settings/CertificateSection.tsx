@@ -92,10 +92,11 @@ export function CertificateSection() {
               {t("settings.eb.copy")}
             </Button>
             {/* Regenerating invalidates the registered application: destructive, so
-                danger, behind the confirm below. */}
+                danger, behind the confirm below - but outlined, since Copy is what this
+                step needs and a filled red button would outshout it. */}
             <Button
               type="button"
-              variant="danger"
+              variant="danger-outline"
               icon={<RefreshCw aria-hidden="true" className="h-4 w-4" />}
               onClick={() => setConfirmOpen(true)}
             >

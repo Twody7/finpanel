@@ -1,3 +1,4 @@
+import { Fragment } from "react";
 import { useTranslation } from "react-i18next";
 import { Copy } from "lucide-react";
 import { Alert } from "@/shared/ui/Alert";
@@ -18,6 +19,19 @@ import { useCallbackUrl } from "./useSettings";
  * Copy button disabled, and only once the server has actually answered does the real URL
  * appear as copyable text with an enabled Copy button.
  */
+/**
+ * The URL with a break opportunity after each path "/" (never inside "//"), so a narrow
+ * screen wraps it between segments instead of mid-word. Display only: Copy uses the string.
+ */
+function withSlashBreaks(url: string) {
+  return url.split(/(?<=\/)(?!\/)/).map((part, i) => (
+    <Fragment key={i}>
+      {i > 0 && <wbr />}
+      {part}
+    </Fragment>
+  ));
+}
+
 export function CallbackUrl() {
   const { t } = useTranslation();
   const toast = useToast();
@@ -74,8 +88,8 @@ export function CallbackUrl() {
   return (
     // The exact string to paste: a calm panel, monospaced, with the copy action beside it.
     <div className="flex w-full max-w-xl flex-wrap items-center gap-2 rounded-md bg-surface-subtle py-1.5 pl-3 pr-1.5">
-      <code className="min-w-0 flex-1 break-all font-mono text-xs text-text">
-        {url}
+      <code className="min-w-0 flex-1 break-words font-mono text-xs text-text">
+        {withSlashBreaks(url)}
       </code>
       {copyButton(url)}
     </div>

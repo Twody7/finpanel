@@ -58,3 +58,22 @@ test("shows an alert and disables copy when the callback URL request fails", asy
     screen.getByRole("button", { name: "Copy callback URL" }),
   ).toBeDisabled();
 });
+
+test("the shown URL may break after each slash, and Copy still copies it exactly", async () => {
+  render(
+    <TestProviders>
+      <CallbackUrl />
+    </TestProviders>,
+  );
+  const expected = "https://finpanel.example/api/v1/banking/callback";
+  const shown = await screen.findByText(expected);
+  // A break opportunity after each path "/" (not inside "//"), so a phone breaks between
+  // segments rather than mid-word; none of it reaches the copied value.
+  expect(shown.querySelectorAll("wbr")).toHaveLength(5);
+  expect(shown.textContent).toBe(expected);
+
+  const user = userEvent.setup();
+  const writeText = vi.spyOn(navigator.clipboard, "writeText");
+  await user.click(screen.getByRole("button", { name: "Copy callback URL" }));
+  expect(writeText).toHaveBeenCalledWith(expected);
+});
