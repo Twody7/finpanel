@@ -36,7 +36,7 @@ backup:
 	docker compose run --rm --build backup
 
 restore:
-	docker compose run --rm --build restore $(if $(REPLACE),--replace) $(FILE)
+	docker compose run --rm --build restore $(if $(filter 1 yes true,$(REPLACE)),--replace) $(FILE)
 
 # Old and new backup/restore against each other in a throwaway compose project.
 test-backup:
