@@ -17,6 +17,7 @@ from finpanel.modules.plan.context import Ctx
 from finpanel.modules.plan.descriptors import ROUNDING_KEY
 from finpanel.modules.plan.schemas import (
     ConfirmIn,
+    EverydayCashOut,
     LineIn,
     OneOffIn,
     OneOffPatch,
@@ -104,6 +105,16 @@ async def get_current(
     out = await service.current(db, user.household_id, ctx)
     await db.commit()
     return out
+
+
+# Before "/{month}": that route would otherwise take "everyday" as a month and answer 422.
+@router.get("/everyday", response_model=EverydayCashOut)
+async def get_everyday(
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_session),
+    ctx: Ctx = Depends(context),
+) -> EverydayCashOut:
+    return await accounts.everyday_cash(db, user.household_id, currency=ctx.currency)
 
 
 @router.get("/{month}", response_model=PlanOut)

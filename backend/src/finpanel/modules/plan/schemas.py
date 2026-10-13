@@ -270,3 +270,16 @@ class PlanCurrentOut(BaseModel):
     transfers_done: int
     transfers_total: int
     previous_open: str | None
+
+
+class EverydayCashOut(BaseModel):
+    """What sits in the everyday accounts now, for Home's Cash available."""
+
+    currency: str
+    # Everyday accounts in the household's currency, archived ones aside. 0: Home shows nothing.
+    accounts: int
+    # Their latest balances; an account with none yet counts as 0.
+    total: Decimal
+    buffers: Decimal
+    # total - buffers; negative when the buffers are more than what is there.
+    after_buffers: Decimal

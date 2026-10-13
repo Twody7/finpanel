@@ -1178,6 +1178,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/plan/everyday": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get Everyday */
+    get: operations["get_everyday_api_v1_plan_everyday_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/plan/{month}": {
     parameters: {
       query?: never;
@@ -1805,6 +1822,22 @@ export interface components {
     EnrolResponse: {
       /** Otpauth Uri */
       otpauth_uri: string;
+    };
+    /**
+     * EverydayCashOut
+     * @description What sits in the everyday accounts now, for Home's Cash available.
+     */
+    EverydayCashOut: {
+      /** Currency */
+      currency: string;
+      /** Accounts */
+      accounts: number;
+      /** Total */
+      total: string;
+      /** Buffers */
+      buffers: string;
+      /** After Buffers */
+      after_buffers: string;
     };
     /** ExpectationOut */
     ExpectationOut: {
@@ -5093,6 +5126,26 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["PlanCurrentOut"];
+        };
+      };
+    };
+  };
+  get_everyday_api_v1_plan_everyday_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["EverydayCashOut"];
         };
       };
     };

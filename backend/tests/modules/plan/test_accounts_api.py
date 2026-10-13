@@ -9,7 +9,15 @@ from sqlalchemy import select
 from finpanel.core.audit import AuditLog
 from finpanel.modules.banking.models import Account
 from finpanel.modules.household.models import Household
-from tests.modules.plan.conftest import bank_account, committed, csrf, manual_account
+from tests.modules.plan.conftest import (
+    NOW,
+    balance,
+    bank_account,
+    committed,
+    csrf,
+    manual_account,
+    role,
+)
 
 
 async def test_roles_round_trip_and_shares_add_up(
@@ -155,3 +163,44 @@ async def test_a_new_role_decides_whether_the_account_shows_in_expenses(
         False,
         False,
     ]
+
+
+async def test_everyday_cash_sums_the_everyday_accounts_in_the_household_currency(
+    app: FastAPI, household: Household, logged_in: httpx.AsyncClient
+) -> None:
+    async with committed(app) as s:
+        joint = await bank_account(household, s, name="Joint")
+        fresh = await bank_account(household, s, name="Fresh", uid="u2")  # no balance yet
+        saving = await bank_account(household, s, name="Saving", uid="u3")
+        closed = await bank_account(household, s, name="Closed", uid="u4")
+        travel = await manual_account(household, s, name="Travel", amount="50", currency="USD")
+        await balance(s, joint, "1200.50")
+        await balance(s, saving, "9000")
+        await balance(s, closed, "300")
+        closed.archived_at = NOW
+        await role(s, household, joint, "everyday", buffer="200")
+        await role(s, household, fresh, "everyday", buffer="50.25")
+        await role(s, household, saving, "savings", share="100")
+        await role(s, household, closed, "everyday", buffer="10")
+        # Written directly: the API refuses another currency, the read must not count it.
+        await role(s, household, travel, "everyday", buffer="10")
+    r = await logged_in.get("/api/v1/plan/everyday")
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["currency"] == "EUR" and body["accounts"] == 2
+    assert Decimal(body["total"]) == Decimal("1200.50")
+    assert Decimal(body["buffers"]) == Decimal("250.25")
+    assert Decimal(body["after_buffers"]) == Decimal("950.25")
+
+
+async def test_everyday_cash_with_no_everyday_account_is_empty_and_can_go_negative(
+    app: FastAPI, household: Household, logged_in: httpx.AsyncClient
+) -> None:
+    body = (await logged_in.get("/api/v1/plan/everyday")).json()
+    assert body["accounts"] == 0 and Decimal(body["total"]) == 0
+    async with committed(app) as s:
+        joint = await bank_account(household, s, name="Joint")
+        await balance(s, joint, "80")
+        await role(s, household, joint, "everyday", buffer="100")
+    body = (await logged_in.get("/api/v1/plan/everyday")).json()
+    assert Decimal(body["after_buffers"]) == Decimal("-20")

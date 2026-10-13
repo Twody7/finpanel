@@ -26,6 +26,7 @@ from finpanel.modules.plan.models import (
     PlanTransfer,
 )
 from finpanel.modules.plan.schemas import (
+    EverydayCashOut,
     ExpectationOut,
     PlanAccountIn,
     PlanAccountOut,
@@ -88,6 +89,33 @@ async def settings(
             )
             for e in expected
         ],
+    )
+
+
+async def everyday_cash(
+    session: AsyncSession, household_id: uuid.UUID, *, currency: str
+) -> EverydayCashOut:
+    """The everyday accounts' balances and buffers, live (never a confirmed plan's snapshot).
+
+    Same accounts as the plan counts: the everyday role, the household's currency, not
+    archived. "In totals" is not consulted, as the plan doesn't.
+    """
+    rs = await roles(session, household_id)
+    everyday = [
+        row
+        for row in await banking.list_accounts(session, household_id)
+        if (r := rs.get(row.account.id)) is not None
+        and r.role == "everyday"
+        and row.account.currency == currency
+    ]
+    total = sum((row.balance.amount for row in everyday if row.balance is not None), ZERO)
+    buffers = sum((rs[row.account.id].buffer or ZERO for row in everyday), ZERO)
+    return EverydayCashOut(
+        currency=currency,
+        accounts=len(everyday),
+        total=total,
+        buffers=buffers,
+        after_buffers=total - buffers,
     )
 
 
