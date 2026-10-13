@@ -64,6 +64,16 @@ export function useProbe() {
   });
 }
 
+/**
+ * This install's Enable Banking callback URL, built by the server from FINPANEL_PUBLIC_URL.
+ * Shared by the callback step and the guide's https warning, so both read one request.
+ */
+export const useCallbackUrl = () =>
+  useQuery({
+    queryKey: ["banking", "callback-url"],
+    queryFn: async () => unwrap(await api.GET("/banking/callback-url")),
+  });
+
 /** The stored Enable Banking public key, or null if none has been generated yet. */
 export const useEnableBankingCertificate = () =>
   useQuery({

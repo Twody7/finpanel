@@ -1,6 +1,6 @@
 import { forwardRef, type ButtonHTMLAttributes, type ReactNode } from "react";
 
-type Variant = "primary" | "secondary" | "danger" | "ghost";
+type Variant = "primary" | "secondary" | "danger" | "danger-outline" | "ghost";
 type Size = "sm" | "md";
 
 type Props = ButtonHTMLAttributes<HTMLButtonElement> & {
@@ -19,6 +19,10 @@ const variants: Record<Variant, string> = {
   secondary:
     "border border-border-strong bg-surface text-text hover:border-input hover:bg-surface-subtle",
   danger: "bg-danger text-on-danger hover:bg-danger/90",
+  // A destructive action that is available but not the point of the moment (Regenerate next
+  // to Copy): the secondary shape with danger text, so the filled red doesn't compete.
+  "danger-outline":
+    "border border-border-strong bg-surface text-danger hover:border-danger/60 hover:bg-danger/[0.06]",
   ghost: "text-text hover:bg-surface-subtle",
 };
 
