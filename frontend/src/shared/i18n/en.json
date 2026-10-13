@@ -619,9 +619,9 @@
           },
           "keySource": "Under step 2, choose \"Generate outside the browser and import public certificate\". finpanel makes its own key (see step 5).",
           "appInfo": {
-            "text": "Under step 3, give the application a name. In \"Allowed redirect URLs\", paste this callback URL (where Enable Banking sends you back). It must match exactly.",
-            "addressChange": "If finpanel's address changes later (for example from http to https), add the new callback URL to the application's \"Allowed redirect URLs\" too, or reconnecting a bank will fail.",
-            "production": "Production also asks for a privacy policy link, a terms link and your contact details. finpanel has no public pages, so publish the two texts below somewhere public, such as a public GitHub gist or your own website. Then paste each link into the form."
+            "text": "Under step 3, fill in \"Application name\". In \"Allowed redirect URLs (one per line)\", paste this callback URL (where Enable Banking sends you back). It must match exactly.",
+            "addressChange": "If finpanel's address changes later (for example from http to https), add the new callback URL to the application's \"Allowed redirect URLs\" too, or reconnecting a bank will fail. On the application's card, open the ⋮ menu and choose \"Edit\".",
+            "production": "Production also asks for \"Application description\", \"Email for data protection matters\" (where Enable Banking sends data-protection notices), \"Privacy URL of the application\" and \"Terms URL of the application\". finpanel has no public pages, so publish the two texts below somewhere public, such as a public GitHub gist or your own website. Then paste each link into its field."
           },
           "skipCommands": {
             "text": "Skip step 4. Don't run the openssl commands it shows.",
@@ -632,8 +632,8 @@
             "copy": "Copy the public certificate below. Paste it into the box under step 5 (\"Put your newly generated public certificate here\") and click \"Register\".",
             "notBrowser": "This certificate is a block of text that proves requests come from this finpanel. It isn't the HTTPS certificate your browser checks."
           },
-          "applicationId": "Enable Banking now shows your new application's ID. Copy it, paste it into \"Application ID\" above and click \"Save\". Then click \"Test connection\".",
-          "activate": "Open your new application in the control panel and activate it. Restricted production is free for personal use. You activate it by linking your own bank accounts."
+          "applicationId": "Your new application now appears as a card at the top of \"API applications\". Copy its ID, paste it into \"Application ID\" above and click \"Save\". Then click \"Test connection\".",
+          "activate": "On the new application's card, click \"Link accounts\" and link your own bank accounts (you sign in at your bank). Restricted production only reaches the accounts you link here, which is all a household needs; you don't need \"Request unrestriction\"."
         },
         "policies": {
           "privacy": {

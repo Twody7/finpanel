@@ -215,7 +215,6 @@ function EnableBankingGuide({
       slot: <CertificateSection />,
     },
     { key: "applicationId", body: text("applicationId") },
-    // TODO(eb-activation): confirm wording with the control panel
     { key: "activate", only: "production", body: text("activate") },
   ];
   const shown = steps.filter((s) => !s.only || s.only === env);

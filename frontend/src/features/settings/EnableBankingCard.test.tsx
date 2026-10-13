@@ -81,6 +81,12 @@ test("step 3 shows this install's concrete callback URL", async () => {
   expect(items[2]).toHaveTextContent(
     /add the new callback URL to the application's "Allowed redirect URLs" too/,
   );
+  expect(items[2]).toHaveTextContent(/open the ⋮ menu and choose "Edit"/);
+  // The panel's own field placeholders, quoted verbatim.
+  expect(items[2]).toHaveTextContent(/"Application name"/);
+  expect(items[2]).toHaveTextContent(
+    /"Allowed redirect URLs \(one per line\)"/,
+  );
 });
 
 test("the private key field is absent from the card face and only appears inside the advanced section", async () => {
@@ -200,7 +206,22 @@ test("the guide opens with Production chosen and lists seven steps, ending with 
   expect(screen.getByRole("radio", { name: "Production" })).toBeChecked();
   const items = guideSteps();
   expect(items).toHaveLength(7);
-  expect(items[6]).toHaveTextContent(/activate it/i);
+  expect(items[6]).toHaveTextContent(/click "Link accounts"/);
+  expect(items[6]).toHaveTextContent(/you don't need "Request unrestriction"/);
+});
+
+test("Production quotes the four extra fields the control panel asks for", async () => {
+  await openGuide();
+  const step3 = guideSteps()[2]!;
+  for (const field of [
+    '"Application description"',
+    '"Email for data protection matters"',
+    '"Privacy URL of the application"',
+    '"Terms URL of the application"',
+  ]) {
+    expect(step3).toHaveTextContent(field);
+  }
+  expect(step3).toHaveTextContent(/sends data-protection notices/);
 });
 
 test("choosing Sandbox drops the activation step and the policy texts; Production brings them back", async () => {
@@ -208,7 +229,10 @@ test("choosing Sandbox drops the activation step and the policy texts; Productio
   await user.click(screen.getByRole("radio", { name: "Sandbox" }));
   const items = guideSteps();
   expect(items).toHaveLength(6);
-  expect(screen.queryByText(/activate it/i)).not.toBeInTheDocument();
+  expect(screen.queryByText(/link accounts/i)).not.toBeInTheDocument();
+  expect(
+    screen.queryByText(/email for data protection matters/i),
+  ).not.toBeInTheDocument();
   expect(
     screen.queryByRole("button", { name: "Copy privacy policy text" }),
   ).not.toBeInTheDocument();
