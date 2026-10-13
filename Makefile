@@ -1,4 +1,4 @@
-.PHONY: dev test test-backend test-frontend e2e lint typecheck build migrate backup restore rotate-master-key check-secrets gen-client
+.PHONY: dev test test-backend test-frontend test-backup e2e lint typecheck build migrate backup restore rotate-master-key check-secrets gen-client
 
 BACKEND=cd backend && uv run
 FRONTEND=cd frontend && pnpm
@@ -31,11 +31,16 @@ build:
 migrate:
 	$(BACKEND) alembic upgrade head
 
+# Shortcuts for the Docker-only commands in README ("Backups and the master key").
 backup:
-	./scripts/backup.sh
+	docker compose run --rm --build backup
 
 restore:
-	./scripts/restore.sh $(FILE)
+	docker compose run --rm --build restore $(if $(filter 1 yes true,$(REPLACE)),--replace) $(FILE)
+
+# Old and new backup/restore against each other in a throwaway compose project.
+test-backup:
+	./scripts/tests/backup-roundtrip.sh
 
 rotate-master-key:
 	$(BACKEND) python -m finpanel.core.rotate_key --old "$(OLD)" --new "$(NEW)"

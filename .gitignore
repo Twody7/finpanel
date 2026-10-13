@@ -1,7 +1,10 @@
 .env
 .env.smoke
 .env.e2e
-backups/
+# The folder itself is kept (backups/.gitkeep) so it exists, owned by whoever cloned the repo,
+# before the backup container first writes to it; otherwise Docker on Linux creates it as root.
+backups/*
+!backups/.gitkeep
 __pycache__/
 *.pyc
 .venv/

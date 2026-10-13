@@ -1,0 +1,38 @@
+# Store text with LF in the repository and let Git pick each checkout's native line ending...
+* text=auto
+
+# ...except for whatever runs in, or is copied into, a Linux container, and the files Docker,
+# make and the shell read on any host: those keep LF everywhere. A CRLF shebang or entrypoint
+# fails to start a container ("bad interpreter"), and CRLF leaks into nginx, compose, alembic
+# and env values. backend/, frontend/ and deploy/ are copied into images whole (and prettier
+# checks for LF), so they stay LF throughout; binaries in them are still detected as binary.
+backend/**      text=auto eol=lf
+frontend/**     text=auto eol=lf
+deploy/**       text=auto eol=lf
+scripts/**      text=auto eol=lf
+*.sh            text eol=lf
+Dockerfile      text eol=lf
+Makefile        text eol=lf
+*.yml           text eol=lf
+*.yaml          text eol=lf
+*.example       text eol=lf
+.gitattributes  text eol=lf
+.gitignore      text eol=lf
+
+# Binary assets: never converted, never diffed or merged as text.
+*.png    binary
+*.jpg    binary
+*.jpeg   binary
+*.gif    binary
+*.webp   binary
+*.ico    binary
+*.woff   binary
+*.woff2  binary
+*.ttf    binary
+*.otf    binary
+*.pdf    binary
+*.xlsx   binary
+*.zip    binary
+*.gz     binary
+# Encrypted backups, should one ever be added as a fixture.
+*.enc    binary

@@ -58,6 +58,15 @@ jobs:
       # re-deriving a second set of dummy values here.
       - run: make gen-client && git diff --exit-code -- frontend/openapi.json frontend/src/shared/api/schema.d.ts
 
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      # Old and new backup/restore against each other, both directions, in a throwaway compose
+      # project; on Linux this also checks the files land owned by the runner's user.
+      - run: ./scripts/tests/backup-roundtrip.sh
+
   security:
     runs-on: ubuntu-latest
     timeout-minutes: 20

@@ -7,5 +7,13 @@
     "docker:pinDigests"
   ],
   "lockFileMaintenance": { "enabled": true },
-  "vulnerabilityAlerts": { "labels": ["security"] }
+  "vulnerabilityAlerts": { "labels": ["security"] },
+  "packageRules": [
+    {
+      "description": "The backup image (deploy/backup/Dockerfile) runs the same Postgres as the db service: move their digests together.",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["postgres"],
+      "groupName": "postgres image"
+    }
+  ]
 }

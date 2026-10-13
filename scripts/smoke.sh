@@ -10,9 +10,12 @@ export FINPANEL_ENV_FILE=.env.smoke
 # (which shares the default project name and port 8080).
 export FINPANEL_HTTP_PORT="${FINPANEL_HTTP_PORT:-8082}"
 compose() { docker compose -p finpanel-smoke --env-file .env.smoke "$@"; }
+# Own image tags too: a build here must never retag the finpanel-* images a real stack runs.
+export FINPANEL_IMAGE_PREFIX=finpanel-smoke
 
 cleanup() {
   compose down -v --remove-orphans >/dev/null 2>&1 || true
+  docker image rm "$FINPANEL_IMAGE_PREFIX-api" "$FINPANEL_IMAGE_PREFIX-web" >/dev/null 2>&1 || true
   rm -f .env.smoke
 }
 trap cleanup EXIT
