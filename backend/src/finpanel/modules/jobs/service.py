@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 import uuid
+from datetime import datetime
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finpanel.core.errors import NotFound
@@ -72,4 +73,31 @@ async def active_run(session: AsyncSession, job_name: str) -> JobRun | None:
         .order_by((JobRun.status == "running").desc(), JobRun.created_at, JobRun.id)
         .limit(1)
     )
+    return (await session.execute(q)).scalar_one_or_none()
+
+
+async def latest_run(session: AsyncSession, job_name: str) -> JobRun | None:
+    """The job's newest run in any state: queued, running or finished."""
+    q = (
+        select(JobRun)
+        .where(JobRun.job_name == job_name)
+        .order_by(JobRun.created_at.desc(), JobRun.id.desc())
+        .limit(1)
+    )
+    return (await session.execute(q)).scalar_one_or_none()
+
+
+async def last_success(session: AsyncSession, job_name: str) -> JobRun | None:
+    q = (
+        select(JobRun)
+        .where(JobRun.job_name == job_name, JobRun.status == "success")
+        .order_by(JobRun.finished_at.desc())
+        .limit(1)
+    )
+    return (await session.execute(q)).scalar_one_or_none()
+
+
+async def first_run_at(session: AsyncSession, job_name: str) -> datetime | None:
+    """When the job's oldest kept run was queued (runs older than 90 days are pruned)."""
+    q = select(func.min(JobRun.created_at)).where(JobRun.job_name == job_name)
     return (await session.execute(q)).scalar_one_or_none()
