@@ -17,7 +17,8 @@ cp .env.example .env   # set the Postgres password, then:
 docker compose up -d
 ```
 
-Open `http://localhost:8080` and complete the first-run setup wizard. Creating the login
+Open `http://localhost:8080` (or your proxy's `https://` address, see "Reverse proxy and
+TLS") and complete the first-run setup wizard. Creating the login
 needs a **setup token**, so nobody else can claim a fresh instance: the api generates one on
 first start and prints it in its log —
 
@@ -34,7 +35,11 @@ way to reach finpanel (see below). Set `FINPANEL_HTTP_BIND=0.0.0.0` in `.env` on
 TLS proxy runs on another machine, and never expose plain HTTP beyond that proxy.
 
 `FINPANEL_ENV` must stay `production` (the default) for any deployment reachable over the
-network; it relaxes only the HTTPS requirement, and only for local/dev use.
+network; `development` relaxes only the HTTPS requirement, and only for local/dev use.
+
+Set `FINPANEL_PUBLIC_URL` to the `https://` address you open finpanel at (see "Reverse proxy
+and TLS"); Enable Banking's callback URL is built from it. A plain `http://localhost:8080`
+needs `FINPANEL_ENV=development` and works only with a Sandbox Enable Banking application.
 
 ## Reverse proxy and TLS
 
@@ -51,18 +56,67 @@ finpanel.example.com {
 Caddy obtains and renews the certificate automatically. Any proxy that forwards
 `X-Forwarded-For` works equally well.
 
+Enable Banking needs this too: a Production application only accepts an `https://` callback
+URL.
+
 Tell finpanel which address the proxy connects from, so that per-IP rate limits, the
-sessions list and the audit log see real client addresses rather than the proxy's. From
-inside the `web` container a proxy on the Docker host appears as the bridge gateway, usually
-`172.17.0.1`; a proxy in another container appears with its network address:
+sessions list and the audit log see real client addresses rather than the proxy's. For a
+proxy running on the Docker host, that's the gateway of finpanel's Compose network, and it
+depends on your Docker setup. Find it with:
 
 ```
-FINPANEL_TRUSTED_PROXIES=172.17.0.1/32
+docker network inspect <compose-project>_default --format '{{(index .IPAM.Config 0).Gateway}}'
 ```
+
+By default the Compose project is named after the directory finpanel runs from, so a
+checkout in `finpanel/` uses `finpanel_default`. Then set that gateway in `.env`:
+
+```
+FINPANEL_TRUSTED_PROXIES=<that gateway>/32
+```
+
+A proxy in another container connects from its own address on the network instead.
 
 With the default (`127.0.0.1/32`, i.e. no proxy trusted) every request behind a proxy counts
 against one shared login rate-limit bucket, which is safe but means one client can slow down
 sign-in for everyone.
+
+### On a single computer
+
+To use a Production Enable Banking application on the computer finpanel runs on, give
+finpanel a local `https://` address with Caddy's own certificate authority. Nothing is
+exposed to the network. Save this as `Caddyfile` and run `caddy run` in the same folder
+(`caddy start` runs it in the background):
+
+```
+{
+	default_bind 127.0.0.1 [::1]
+	auto_https disable_redirects
+}
+
+https://finpanel.localhost:8443 {
+	tls internal
+	reverse_proxy 127.0.0.1:8080
+}
+```
+
+`default_bind` keeps Caddy on loopback, and `disable_redirects` stops it from opening an
+http-to-https redirect listener on port 80. The port is 8443 rather than 443 because macOS
+lets an ordinary user listen below port 1024 only on all interfaces, so it refuses a
+loopback-only listener on 443. Port 8443 needs no admin rights anywhere.
+
+While Caddy is running (in another terminal if you started it with `caddy run`), run
+`caddy trust` once so your browser trusts Caddy's certificates (it asks for your password).
+Then, in `.env`:
+
+```
+FINPANEL_PUBLIC_URL=https://finpanel.localhost:8443
+FINPANEL_TRUSTED_PROXIES=<the gateway found above>/32
+```
+
+Restart finpanel (`docker compose up -d`) and open `https://finpanel.localhost:8443`. Names
+ending in `.localhost` point at your own computer; if your browser can't find the name, add
+`127.0.0.1 finpanel.localhost` to your hosts file. `FINPANEL_ENV` can stay `production`.
 
 ## Enable Banking setup
 
@@ -71,38 +125,58 @@ open-banking aggregator. **Every self-hoster registers their own Enable Banking
 application** — finpanel ships none, so there is nothing to share between instances and
 nothing to leak if one is compromised.
 
-Admin → Integrations walks through it:
+Admin → Integrations (and the first-run wizard) walks through it under "Set up step by
+step". The numbers from 1 to 5 match the steps of the control panel's "Add a new
+application" form:
 
-1. Click **Generate key pair** and copy the public certificate it shows.
-2. In [Enable Banking's control panel](https://enablebanking.com/cp/applications), add a
-   new application and choose "Generate outside the browser and import public
-   certificate", then paste that certificate in.
-3. Paste the callback URL the Integrations card shows into "Allowed redirect URLs".
-4. Copy the application ID Enable Banking assigns and paste it back into finpanel's
-   Application ID field.
+1. Decide: Sandbox (test banks only) or Production (your real banks). Production needs an
+   `https://` address. In [Enable Banking's control panel](https://enablebanking.com/cp/applications),
+   click "Add a new application" and, under step 1, pick that environment.
+2. Under step 2, choose "Generate outside the browser and import public certificate".
+   finpanel makes its own key (see step 5).
+3. Under step 3, fill in "Application name" and paste the callback URL finpanel shows into
+   "Allowed redirect URLs (one per line)". Production also asks for "Application
+   description", "Email for data protection matters" (where Enable Banking sends
+   data-protection notices), "Privacy URL of the application" and "Terms URL of the
+   application". finpanel shows two short texts to publish somewhere public (a public gist
+   works); paste their links into the last two.
+4. **Skip step 4** (the openssl commands): they would make a different key, which finpanel
+   can't use. finpanel makes its own key pair in the next step.
+5. Paste finpanel's public certificate into the box under step 5 ("Put your newly generated
+   public certificate here") and click "Register". Click **Generate key pair** first if
+   there is none, then **Copy**. It's not your browser's HTTPS certificate.
+6. The new application appears as a card at the top of "API applications". Paste its
+   Application ID into finpanel, click Save, then Test connection.
+7. Production only: on the new application's card, click "Link accounts" and link your own
+   bank accounts (you sign in at your bank). The card shows "Account Information" with a
+   "Restricted" badge: restricted production only reaches the accounts you link there,
+   which is all a household needs. You don't need "Request unrestriction".
 
 finpanel signs every request to Enable Banking with an RS256 JWT whose `kid` is that
 application id; the private key never leaves the server and is encrypted at rest with the
 master key (see below).
 
-**The callback URL is built from `FINPANEL_PUBLIC_URL`, never guessed from the browser.**
-For a local instance that's `http://localhost:8080/api/v1/banking/callback`; behind a
-reverse proxy it's whatever `https://` address `FINPANEL_PUBLIC_URL` is set to. Get this
-wrong — say, leave it at `http://localhost:8080` while actually running behind a proxy —
-and Enable Banking rejects every sign-in with a redirect mismatch, an error that gives no
-hint what's wrong. The Integrations card always shows the exact string the server will
+**The callback URL is built from `FINPANEL_PUBLIC_URL`, never guessed from the browser:**
+it's that address followed by `/api/v1/banking/callback`. A plain `http://` address only
+works with `FINPANEL_ENV=development`, and only for a Sandbox application: Enable Banking
+refuses `http://` callback URLs for Production. To use real banks on one computer, see
+"On a single computer" above. Get the address wrong — say, leave `FINPANEL_PUBLIC_URL` at an
+old address while actually running behind a proxy — and Enable Banking rejects every
+sign-in with a redirect mismatch. The guide always shows the exact string the server will
 send; register that value, verbatim, and nothing else.
 
-**Read this before spending a weekend on it: sandbox and production see different banks,
-and an application can't move between them.** A sandbox application sees mostly German and
-Nordic banks plus mock institutions — under Portugal, that's `BBVA` and `Mock ASPSP`,
-nothing else. The real Portuguese banks (Caixa Geral, Millennium BCP, Santander Totta,
-Novo Banco, BPI, Montepio) reach open banking through SIBS and are visible only to a
-**production** application, which Enable Banking grants after contractual formalities are
-cleared, or via a whitelisted account. There is no upgrade path: going to production means
-registering a second application from scratch. Anyone who skips this and builds their whole
-setup against the sandbox will discover, only at the end, that their own bank was never
-reachable.
+If finpanel's address changes later (http to https, or a move to another machine), add the
+new callback URL to the application's "Allowed redirect URLs" (the card's ⋮ menu, "Edit").
+Until then, reconnecting a bank fails, and finpanel says which address to add.
+
+**Read this before spending a weekend on it: Sandbox and Production see different banks,
+and an application can't move between them.** A Sandbox application sees only test banks
+(mock institutions and a few demo banks). Your real bank is reachable only from a
+Production application. There is no upgrade path: Production is a second application,
+registered from scratch. Enable Banking's restricted production mode is free for personal,
+non-commercial use and reaches the accounts you link to the application (step 7). Anyone
+who builds their whole setup against Sandbox will discover, only at the end, that their own
+bank was never reachable.
 
 Consents are requested at each bank's maximum validity — Enable Banking reports that figure
 in seconds, and finpanel converts it to days — and must be renewed by signing in at the

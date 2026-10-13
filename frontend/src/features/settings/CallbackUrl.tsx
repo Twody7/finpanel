@@ -1,13 +1,13 @@
-import { useQuery } from "@tanstack/react-query";
+import { Fragment } from "react";
 import { useTranslation } from "react-i18next";
 import { Copy } from "lucide-react";
 import { Alert } from "@/shared/ui/Alert";
 import { Button } from "@/shared/ui/Button";
 import { useToast } from "@/shared/ui/Toast";
-import { api, unwrap } from "@/shared/api/client";
+import { useCallbackUrl } from "./useSettings";
 
 /**
- * The concrete callback URL for this finpanel install, shown inline in step 4 of the
+ * The concrete callback URL for this finpanel install, shown inline in step 3 of the
  * Enable Banking guide so it can be pasted straight into "Allowed redirect URLs".
  *
  * The value comes from the server, which builds it from FINPANEL_PUBLIC_URL — the same
@@ -19,13 +19,23 @@ import { api, unwrap } from "@/shared/api/client";
  * Copy button disabled, and only once the server has actually answered does the real URL
  * appear as copyable text with an enabled Copy button.
  */
+/**
+ * The URL with a break opportunity after each path "/" (never inside "//"), so a narrow
+ * screen wraps it between segments instead of mid-word. Display only: Copy uses the string.
+ */
+function withSlashBreaks(url: string) {
+  return url.split(/(?<=\/)(?!\/)/).map((part, i) => (
+    <Fragment key={i}>
+      {i > 0 && <wbr />}
+      {part}
+    </Fragment>
+  ));
+}
+
 export function CallbackUrl() {
   const { t } = useTranslation();
   const toast = useToast();
-  const { data, isPending, isError } = useQuery({
-    queryKey: ["banking", "callback-url"],
-    queryFn: async () => unwrap(await api.GET("/banking/callback-url")),
-  });
+  const { data, isPending, isError } = useCallbackUrl();
 
   async function copy(url: string) {
     try {
@@ -43,6 +53,7 @@ export function CallbackUrl() {
       variant="secondary"
       size="sm"
       icon={<Copy aria-hidden="true" className="h-4 w-4" />}
+      aria-label={t("settings.eb.copyCallbackLabel")}
       disabled={!url}
       onClick={url ? () => void copy(url) : undefined}
     >
@@ -77,8 +88,8 @@ export function CallbackUrl() {
   return (
     // The exact string to paste: a calm panel, monospaced, with the copy action beside it.
     <div className="flex w-full max-w-xl flex-wrap items-center gap-2 rounded-md bg-surface-subtle py-1.5 pl-3 pr-1.5">
-      <code className="min-w-0 flex-1 break-all font-mono text-xs text-text">
-        {url}
+      <code className="min-w-0 flex-1 break-words font-mono text-xs text-text">
+        {withSlashBreaks(url)}
       </code>
       {copyButton(url)}
     </div>

@@ -533,15 +533,20 @@
       "regenerateTitle": "Regenerate key pair?",
       "regenerateWarning": "Regenerating invalidates the application registered with the old key. You will need to register a new application in the Enable Banking control panel with the new certificate.",
       "certificate": "Public certificate",
-      "alternative": "Prefer to let Enable Banking create the key? Choose \"Generate in the browser and export private key\" in the control panel, download the private key, and upload it under \"I already have a private key\".",
+      "alternative": "Prefer to let Enable Banking make the key? Choose \"Generate in the browser (using SubtleCrypto) and export private key\" in step 2 instead. Download the private key, then add it under \"Advanced: bring your own private key\" below.",
       "keyStatus": "Signing key: configured (fingerprint {{fingerprint}})",
       "connected": "Connected to application {{id}}",
       "nextStep": "Next: connect your bank accounts",
       "advancedTitle": "Advanced: bring your own private key",
-      "advancedIntro": "finpanel signs Enable Banking requests with this RSA private key. Generate key pair above creates it for you. Use this section only if Enable Banking generated the key for you (\"Generate in the browser and export private key\") or you manage keys yourself.",
+      "advancedIntro": "finpanel signs Enable Banking requests with this private key. \"Generate key pair\" makes one for you. Use this section only if Enable Banking made the key (\"Generate in the browser (using SubtleCrypto) and export private key\") or you manage keys yourself.",
       "advancedReplaceHelp": "Store a different private key; the certificate above changes with it.",
       "advancedClearHelp": "Remove the stored key; Enable Banking calls stop working until a new one is set.",
-      "step1Existing": "A key pair already exists for this instance. Copy the public certificate below."
+      "copyCallbackLabel": "Copy callback URL",
+      "copyCertificateLabel": "Copy public certificate",
+      "copyPrivacyLabel": "Copy privacy policy text",
+      "copyTermsLabel": "Copy terms text",
+      "privacyCopied": "Privacy policy text copied to clipboard.",
+      "termsCopied": "Terms text copied to clipboard."
     },
     "pricing": {
       "coingecko": "CoinGecko API key (optional)",
@@ -584,19 +589,63 @@
     "guide": {
       "title": "Set up step by step",
       "enable_banking": {
-        "intro": "Enable Banking connects finpanel to your bank accounts through the PSD2 open-banking APIs, so transactions and balances sync automatically. finpanel signs every request with a private key that never leaves this server; Enable Banking only needs a certificate containing the matching public key.",
+        "intro": "Enable Banking connects finpanel to your banks, so balances and transactions update on their own. You register your own application with Enable Banking, then paste its Application ID here. finpanel signs every request with a private key that never leaves this server.",
         "link": {
-          "text": "Open the Enable Banking control panel (API applications)",
+          "text": "Open the Enable Banking control panel",
           "href": "https://enablebanking.com/cp/applications"
         },
-        "steps": [
-          "Click Generate key pair below and copy the public certificate.",
-          "In the control panel, open API applications and use \"Add a new application\". Choose Sandbox to test or Production for real accounts.",
-          "Under step 2 choose \"Generate outside the browser and import public certificate\".",
-          "Fill in an application name and, in \"Allowed redirect URLs\", enter the callback URL below.",
-          "In step 5 paste the certificate into \"Public certificate in PEM format\" and click Register.",
-          "Copy the application ID shown for the new application, paste it into Application ID here, and Save."
-        ]
+        "environment": {
+          "legend": "Which kind of application are you creating?",
+          "production": {
+            "label": "Production",
+            "hint": "Your real banks. Free for personal, non-commercial use. It needs an https address."
+          },
+          "sandbox": {
+            "label": "Sandbox",
+            "hint": "Test banks only, for trying finpanel out. Your own bank isn't there."
+          },
+          "note": "You can't move an application between the two. Production is a separate application."
+        },
+        "https": {
+          "title": "Production needs an https address",
+          "body": "This finpanel's address starts with http://, and Enable Banking refuses that for Production. Put finpanel behind an HTTPS proxy, set FINPANEL_PUBLIC_URL to its https:// address and run \"docker compose up -d\" again. \"Reverse proxy and TLS\" in finpanel's README shows how, including on a single computer. Or choose Sandbox for now."
+        },
+        "start": "In the control panel, open \"API applications\" and click \"Add a new application\". Its form has five numbered steps. The steps below use the same numbers.",
+        "listLabel": "Steps in the Enable Banking control panel",
+        "steps": {
+          "environment": {
+            "production": "Under \"1. Choose your application's environment.\", click \"Production\".",
+            "sandbox": "Under \"1. Choose your application's environment.\", click \"Sandbox\"."
+          },
+          "keySource": "Under step 2, choose \"Generate outside the browser and import public certificate\". finpanel makes its own key (see step 5).",
+          "appInfo": {
+            "text": "Under step 3, fill in \"Application name\". In \"Allowed redirect URLs (one per line)\", paste this callback URL (where Enable Banking sends you back). It must match exactly.",
+            "addressChange": "If finpanel's address changes later (for example from http to https), add the new callback URL to the application's \"Allowed redirect URLs\" too, or reconnecting a bank will fail. On the application's card, open the ⋮ menu and choose \"Edit\".",
+            "production": "Production also asks for \"Application description\", \"Email for data protection matters\" (where Enable Banking sends data-protection notices), \"Privacy URL of the application\" and \"Terms URL of the application\". finpanel has no public pages, so publish the two texts below somewhere public, such as a public GitHub gist or your own website. Then paste each link into its field."
+          },
+          "skipCommands": {
+            "text": "Skip step 4. Don't run the openssl commands it shows.",
+            "why": "They would make a different key, which finpanel can't use."
+          },
+          "certificate": {
+            "generate": "Click \"Generate key pair\" below, copy the public certificate, then paste it into the box under step 5 (\"Put your newly generated public certificate here\") and click \"Register\".",
+            "copy": "Copy the public certificate below. Paste it into the box under step 5 (\"Put your newly generated public certificate here\") and click \"Register\".",
+            "notBrowser": "This certificate is a block of text that proves requests come from this finpanel. It isn't the HTTPS certificate your browser checks."
+          },
+          "applicationId": "Your new application now appears as a card at the top of \"API applications\". Copy its ID, paste it into \"Application ID\" above and click \"Save\". Then click \"Test connection\".",
+          "activate": "On the new application's card, click \"Link accounts\" and link your own bank accounts (you sign in at your bank). Restricted production only reaches the accounts you link here, which is all a household needs; you don't need \"Request unrestriction\"."
+        },
+        "policies": {
+          "privacy": {
+            "label": "Privacy policy",
+            "text": "finpanel is a personal, self-hosted finance panel used only by its owner's household. Bank data fetched through Enable Banking (accounts, balances and transactions) is stored only on the owner's own server. It is never shared with or sold to anyone else, and it isn't used for advertising or profiling. The owner can disconnect a bank and delete its data at any time."
+          },
+          "terms": {
+            "label": "Terms",
+            "text": "finpanel is a private, non-commercial tool for its owner's household. It isn't offered to the public, and no one else may use it. Bank access through Enable Banking is used only to show the owner their own accounts, balances and transactions."
+          },
+          "edit": "Edit them if your setup differs."
+        }
       },
       "pricing": {
         "alpha_vantage": {

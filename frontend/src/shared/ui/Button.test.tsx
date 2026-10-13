@@ -48,3 +48,11 @@ test("the secondary variant carries a strong border on its surface ground", () =
   const button = screen.getByRole("button", { name: "Test connection" });
   expect(button).toHaveClass("border", "border-border-strong", "bg-surface");
 });
+
+test("the danger-outline variant is an outlined button with danger text and no fill", () => {
+  render(<Button variant="danger-outline">Regenerate</Button>);
+  const button = screen.getByRole("button", { name: "Regenerate" });
+  expect(button).toHaveClass("border", "bg-surface", "text-danger");
+  expect(button).not.toHaveClass("bg-danger");
+  expect(button).not.toHaveClass("text-text");
+});

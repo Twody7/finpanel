@@ -49,7 +49,9 @@ test("the copy button writes the public key PEM to the clipboard", async () => {
   // (replacing anything already there), so spy on it only after setup() runs.
   const user = userEvent.setup();
   const writeText = vi.spyOn(navigator.clipboard, "writeText");
-  await user.click(await screen.findByRole("button", { name: /^copy$/i }));
+  await user.click(
+    await screen.findByRole("button", { name: "Copy public certificate" }),
+  );
   expect(writeText).toHaveBeenCalledWith(certificate.certificate_pem);
 });
 
@@ -112,4 +114,24 @@ test("a failed regenerate says so inside the still-open confirm dialog", async (
   // It used to render behind the modal, invisible until the dialog was dismissed.
   expect(await within(dialog).findByRole("alert")).toBeInTheDocument();
   expect(dialog).toHaveAttribute("open");
+});
+
+// Copy is what the person needs at this step; Regenerate is destructive but rare, so it is
+// the quiet danger style, not a filled red button competing with Copy.
+test("Regenerate is the quiet danger style, not a filled button", async () => {
+  server.use(
+    http.get("/api/v1/settings/enable-banking/certificate", () =>
+      HttpResponse.json(certificate),
+    ),
+  );
+  render(
+    <TestProviders>
+      <CertificateSection />
+    </TestProviders>,
+  );
+  const regenerate = await screen.findByRole("button", {
+    name: /^regenerate$/i,
+  });
+  expect(regenerate).toHaveClass("text-danger");
+  expect(regenerate).not.toHaveClass("bg-danger");
 });
