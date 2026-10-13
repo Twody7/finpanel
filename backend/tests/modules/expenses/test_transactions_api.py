@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import date
+from decimal import Decimal
 
 import httpx
 from fastapi import FastAPI
@@ -457,3 +458,51 @@ async def test_sorting_then_undoing_keeps_a_hand_set_month(
     row = next(i for i in aug if i["id"] == str(ids["a"]))
     assert (row["counts_in_month"], row["counts_in_source"]) == ("2026-08", "manual")
     assert row["classification"] is None
+
+
+async def test_an_account_left_out_of_expenses_leaves_lists_counts_and_totals(
+    app: FastAPI, household: Household, logged_in: httpx.AsyncClient
+) -> None:
+    async with committed(app) as s:
+        current = await bank_account(household, s, name="Current", uid="u1")
+        saving = await bank_account(household, s, name="Saving", uid="u2")
+        saving.in_expenses = False
+        food = await category(s, household, "Food")
+        cat = dict(classification="categorised", category_id=food, triage_source="manual")
+        await add_tx(s, current, "-10.00", date(2026, 9, 3), **cat)
+        out = await add_tx(
+            s, current, "-500.00", date(2026, 9, 5), counterparty=None, remittance="TRF 1"
+        )
+        into = await add_tx(
+            s, saving, "500.00", date(2026, 9, 5), counterparty=None, remittance="TRF 2"
+        )
+        await add_tx(s, saving, "-7.00", date(2026, 9, 6), **cat)
+        await add_tx(s, saving, "-3.00", date(2026, 10, 2))
+    month = {"month": "2026-09"}
+    body = (await logged_in.get(BASE, params=month)).json()
+    assert body["total"] == 2 and {i["account_name"] for i in body["items"]} == {"Current"}
+    # The everyday side still finds its other half in the hidden account.
+    row = next(i for i in body["items"] if i["id"] == str(out.id))
+    assert row["possible_transfer"]["id"] == str(into.id)
+    counts = (await logged_in.get(f"{BASE}/counts", params=month)).json()
+    assert counts == {"triage": 1, "rule": 0, "all": 2, "latest_unsorted_month": "2026-09"}
+    summary = (await logged_in.get("/api/v1/expenses/summary", params=month)).json()
+    assert Decimal(summary["spent"]) == Decimal("10")
+    assert (summary["booked"], summary["sorted"], summary["unsorted"]) == (2, 1, 1)
+    year = (await logged_in.get("/api/v1/expenses/year", params={"year": 2026})).json()
+    september = year["months"][8]
+    assert Decimal(september["spent"]) == Decimal("10") and september["sorted_count"] == 1
+    # What importing September would replace still counts every stored entry.
+    assert september["transaction_count"] == 4
+    # Pairing across the two still works, and shows on the everyday side.
+    h = await csrf(logged_in)
+    r = await logged_in.put(
+        f"{BASE}/{out.id}/triage",
+        headers=h,
+        json={"outcome": {"kind": "transfer", "peer_id": str(into.id)}},
+    )
+    assert r.status_code == 200
+    items = (await logged_in.get(BASE, params=month)).json()["items"]
+    paired = next(i for i in items if i["id"] == str(out.id))
+    assert paired["classification"] == "transfer"
+    assert paired["transfer_peer"]["account_name"] == "Saving"
