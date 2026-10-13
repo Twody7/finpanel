@@ -134,18 +134,23 @@ application" form:
    click "Add a new application" and, under step 1, pick that environment.
 2. Under step 2, choose "Generate outside the browser and import public certificate".
    finpanel makes its own key (see step 5).
-3. Under step 3, paste the callback URL finpanel shows into "Allowed redirect URLs".
-   Production also asks for a privacy policy link and a terms link: finpanel shows two short
-   texts to publish somewhere public (a public gist works), then paste the links.
+3. Under step 3, fill in "Application name" and paste the callback URL finpanel shows into
+   "Allowed redirect URLs (one per line)". Production also asks for "Application
+   description", "Email for data protection matters" (where Enable Banking sends
+   data-protection notices), "Privacy URL of the application" and "Terms URL of the
+   application". finpanel shows two short texts to publish somewhere public (a public gist
+   works); paste their links into the last two.
 4. **Skip step 4** (the openssl commands): they would make a different key, which finpanel
    can't use. finpanel makes its own key pair in the next step.
 5. Paste finpanel's public certificate into the box under step 5 ("Put your newly generated
    public certificate here") and click "Register". Click **Generate key pair** first if
    there is none, then **Copy**. It's not your browser's HTTPS certificate.
-6. Paste the Application ID into finpanel, click Save, then Test connection.
-7. Production only: activate the application. Enable Banking's restricted production mode
-   is free for personal, non-commercial use; you activate it by linking your own accounts.
-   <!-- TODO(eb-activation): confirm the exact control-panel steps. -->
+6. The new application appears as a card at the top of "API applications". Paste its
+   Application ID into finpanel, click Save, then Test connection.
+7. Production only: on the new application's card, click "Link accounts" and link your own
+   bank accounts (you sign in at your bank). The card shows "Account Information" with a
+   "Restricted" badge: restricted production only reaches the accounts you link there,
+   which is all a household needs. You don't need "Request unrestriction".
 
 finpanel signs every request to Enable Banking with an RS256 JWT whose `kid` is that
 application id; the private key never leaves the server and is encrypted at rest with the
@@ -161,17 +166,17 @@ sign-in with a redirect mismatch. The guide always shows the exact string the se
 send; register that value, verbatim, and nothing else.
 
 If finpanel's address changes later (http to https, or a move to another machine), add the
-new callback URL to the application's "Allowed redirect URLs". Until then, reconnecting a
-bank fails, and finpanel says which address to add.
+new callback URL to the application's "Allowed redirect URLs" (the card's ⋮ menu, "Edit").
+Until then, reconnecting a bank fails, and finpanel says which address to add.
 
 **Read this before spending a weekend on it: Sandbox and Production see different banks,
 and an application can't move between them.** A Sandbox application sees only test banks
 (mock institutions and a few demo banks). Your real bank is reachable only from a
 Production application. There is no upgrade path: Production is a second application,
 registered from scratch. Enable Banking's restricted production mode is free for personal,
-non-commercial use; you activate it by linking your own accounts. Anyone who builds their
-whole setup against Sandbox will discover, only at the end, that their own bank was never
-reachable.
+non-commercial use and reaches the accounts you link to the application (step 7). Anyone
+who builds their whole setup against Sandbox will discover, only at the end, that their own
+bank was never reachable.
 
 Consents are requested at each bank's maximum validity — Enable Banking reports that figure
 in seconds, and finpanel converts it to days — and must be renewed by signing in at the
