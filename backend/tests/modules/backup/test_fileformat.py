@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from finpanel.modules.backup import fileformat
-from tests.modules.backup.conftest import decrypt
+from tests.modules.backup.conftest import PASSWORD, decrypt
 
 # An invented key, and what OpenSSL 3.6 makes of it (2026-10-13):
 #   PASS=$(printf '%s' "$KEY_TEXT" | openssl dgst -sha256 -r | cut -c1-64)
@@ -16,7 +16,6 @@ from tests.modules.backup.conftest import decrypt
 #   (-S drops the "Salted__" header; it is prepended here, as a run without -S writes it)
 #   openssl dgst -sha256 -hmac "$PASS" -r
 KEY_TEXT = "AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI="
-PASSWORD = b"9d7032a81a4759803fd46d974e594bcd4f7a3b8a5c07270e58e9e12c14fd4cf0"
 SALT = bytes(range(8))
 PLAINTEXT = b"-- finpanel backup format vector\nSELECT 1;\n"
 CIPHERTEXT = bytes.fromhex(
@@ -72,6 +71,13 @@ def test_an_empty_dump_is_still_a_valid_file() -> None:
     blob, _ = _encrypt(b"", 1)
     assert len(blob) == 32
     assert decrypt(PASSWORD, blob) == b""
+
+
+def test_the_sidecar_is_refused_before_the_last_block() -> None:
+    enc = fileformat.Encryptor(PASSWORD, salt=SALT)
+    enc.update(PLAINTEXT)
+    with pytest.raises(RuntimeError, match="after finish"):
+        enc.sidecar()
 
 
 def test_the_salt_must_be_eight_bytes() -> None:

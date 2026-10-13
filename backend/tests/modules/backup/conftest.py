@@ -1,12 +1,19 @@
 """Helpers for the backup tests: an independent decryption, so the tests never trust the
-code under test to check itself."""
+code under test to check itself, and the values the backup tests share."""
 
 from __future__ import annotations
 
 import hashlib
+from collections.abc import AsyncIterator
+from pathlib import Path
 
 from cryptography.hazmat.primitives import padding
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+
+from tests.modules.expenses.conftest import csrf  # noqa: F401 (re-exported for this package)
+
+# The backup password of an invented key (test_fileformat's KEY_TEXT): sha256 hex of its text.
+PASSWORD = b"9d7032a81a4759803fd46d974e594bcd4f7a3b8a5c07270e58e9e12c14fd4cf0"
 
 
 def decrypt(password: bytes, blob: bytes) -> bytes:
@@ -19,3 +26,17 @@ def decrypt(password: bytes, blob: bytes) -> bytes:
     unpadder = padding.PKCS7(128).unpadder()
     padded = decryptor.update(blob[16:]) + decryptor.finalize()
     return unpadder.update(padded) + unpadder.finalize()
+
+
+async def chunks(*parts: bytes) -> AsyncIterator[bytes]:
+    for part in parts:
+        yield part
+
+
+def fake_pg_dump(folder: Path, body: str) -> Path:
+    """A shell script standing in for pg_dump: real process, no network, invented output."""
+    folder.mkdir(parents=True, exist_ok=True)
+    script = folder / "pg_dump"
+    script.write_text(f"#!/bin/sh\n{body}\n")
+    script.chmod(0o700)
+    return script

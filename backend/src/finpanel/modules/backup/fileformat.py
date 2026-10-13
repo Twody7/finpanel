@@ -57,6 +57,7 @@ class Encryptor:
         self._padder = padding.PKCS7(_BLOCK_BITS).padder()
         self._mac = hmac.new(password, digestmod=hashlib.sha256)
         self._header_sent = False
+        self._finished = False
 
     def _emit(self, data: bytes) -> bytes:
         if not self._header_sent:
@@ -69,8 +70,12 @@ class Encryptor:
         return self._emit(self._cipher.update(self._padder.update(plaintext)))
 
     def finish(self) -> bytes:
-        return self._emit(self._cipher.update(self._padder.finalize()) + self._cipher.finalize())
+        last = self._emit(self._cipher.update(self._padder.finalize()) + self._cipher.finalize())
+        self._finished = True
+        return last
 
     def sidecar(self) -> bytes:
-        """The .hmac file's contents. Call after finish()."""
+        """The .hmac file's contents. Before finish() it would cover a truncated file."""
+        if not self._finished:
+            raise RuntimeError("the sidecar is only known after finish()")
         return f"{self._mac.hexdigest()}\n".encode("ascii")
