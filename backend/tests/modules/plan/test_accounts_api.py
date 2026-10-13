@@ -7,6 +7,7 @@ from fastapi import FastAPI
 from sqlalchemy import select
 
 from finpanel.core.audit import AuditLog
+from finpanel.modules.banking.models import Account
 from finpanel.modules.household.models import Household
 from tests.modules.plan.conftest import bank_account, committed, csrf, manual_account
 
@@ -76,3 +77,81 @@ async def test_the_rounding_step_is_a_validated_setting(
     ok = await logged_in.put("/api/v1/settings/plan.rounding_step", headers=h, json={"value": "50"})
     assert ok.status_code == 200
     assert (await logged_in.get("/api/v1/plan/settings")).json()["rounding_step"] == "50"
+
+
+async def test_a_new_role_decides_whether_the_account_shows_in_expenses(
+    app: FastAPI, household: Household, logged_in: httpx.AsyncClient
+) -> None:
+    async with committed(app) as s:
+        joint = await bank_account(household, s, name="Joint")
+        saving = await bank_account(household, s, name="Saving", uid="u2")
+    h = await csrf(logged_in)
+
+    async def put(account: Account, body: dict[str, str]) -> None:
+        r = await logged_in.put(
+            f"/api/v1/plan/settings/accounts/{account.id}", headers=h, json=body
+        )
+        assert r.status_code == 204, r.text
+
+    async def shown() -> dict[str, bool]:
+        listed = (await logged_in.get("/api/v1/accounts")).json()
+        return {a["display_name"]: a["in_expenses"] for a in listed}
+
+    assert await shown() == {"Joint": True, "Saving": True}
+    await put(joint, {"role": "everyday", "buffer": "100"})
+    await put(saving, {"role": "savings", "share": "50"})
+    assert await shown() == {"Joint": True, "Saving": False}
+
+    # The person shows it again; editing the same role's share keeps their choice.
+    r = await logged_in.patch(
+        f"/api/v1/accounts/{saving.id}", headers=h, json={"in_expenses": True}
+    )
+    assert r.status_code == 200
+    await put(saving, {"role": "savings", "share": "60"})
+    assert (await shown())["Saving"] is True
+
+    # Another role decides again; leaving the routine keeps whatever it was.
+    await put(saving, {"role": "investing", "share": "60"})
+    assert (await shown())["Saving"] is False
+    await put(saving, {"role": "everyday"})
+    assert (await shown())["Saving"] is True
+    await put(saving, {"role": "savings", "share": "60"})
+    assert (await shown())["Saving"] is False
+
+    # Removing the role leaves the switch alone, whether it is on or off.
+    r = await logged_in.patch(
+        f"/api/v1/accounts/{saving.id}", headers=h, json={"in_expenses": True}
+    )
+    assert r.status_code == 200
+    assert (
+        await logged_in.delete(f"/api/v1/plan/settings/accounts/{saving.id}", headers=h)
+    ).status_code == 204
+    assert (await shown())["Saving"] is True
+    await put(saving, {"role": "savings", "share": "60"})
+    assert (await shown())["Saving"] is False
+    assert (
+        await logged_in.delete(f"/api/v1/plan/settings/accounts/{saving.id}", headers=h)
+    ).status_code == 204
+    assert (await shown())["Saving"] is False
+
+    async with committed(app) as s:
+        logs = (
+            (
+                await s.execute(
+                    select(AuditLog)
+                    .where(AuditLog.action == "plan.account_set")
+                    .order_by(AuditLog.id)
+                )
+            )
+            .scalars()
+            .all()
+        )
+    assert [log.metadata_["in_expenses"] for log in logs] == [
+        True,
+        False,
+        None,
+        False,
+        True,
+        False,
+        False,
+    ]

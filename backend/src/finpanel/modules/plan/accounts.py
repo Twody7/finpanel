@@ -111,9 +111,12 @@ async def set_role(
         raise Unprocessable(
             "Only an account tracked by hand needs to say what transfers to it look like"
         )
-    row = (await roles(session, household_id)).get(account_id) or PlanAccount(
-        household_id=household_id, account_id=account_id
-    )
+    existing = (await roles(session, household_id)).get(account_id)
+    row = existing or PlanAccount(household_id=household_id, account_id=account_id)
+    # A new role decides whether the account shows in Expenses: everyday in, savings and
+    # investing out. Saving the same role with another buffer or share leaves the person's own
+    # choice from the Accounts tab alone.
+    shown = body.role == "everyday" if existing is None or existing.role != body.role else None
     row.role, row.buffer, row.share, row.match_text = (
         body.role,
         body.buffer,
@@ -122,6 +125,8 @@ async def set_role(
     )
     session.add(row)
     await session.flush()
+    if shown is not None:
+        await banking.set_in_expenses(session, account, shown)
     await audit(
         session,
         "plan.account_set",
@@ -132,6 +137,7 @@ async def set_role(
             "role": body.role,
             "buffer": str(body.buffer) if body.buffer is not None else None,
             "share": str(body.share) if body.share is not None else None,
+            "in_expenses": shown,
         },
     )
 
