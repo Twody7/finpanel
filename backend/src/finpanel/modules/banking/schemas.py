@@ -67,6 +67,7 @@ class AccountOut(BaseModel):
     currency: str
     manual_kind: str | None
     include_in_totals: bool
+    in_expenses: bool
     sync_interval_hours: int
     history_days: int
     last_synced_at: datetime | None
@@ -91,6 +92,7 @@ class ManualAccountIn(BaseModel):
 class AccountPatch(BaseModel):
     display_name: AccountName | None = None
     include_in_totals: bool | None = None
+    in_expenses: bool | None = None
     sync_interval_hours: int | None = Field(default=None, ge=1, le=168)
     history_days: int | None = Field(default=None, ge=1, le=730)
 

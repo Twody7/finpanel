@@ -17,6 +17,7 @@ const manual = {
   currency: "USD",
   manual_kind: "broker_cash",
   include_in_totals: true,
+  in_expenses: true,
   sync_interval_hours: 6,
   history_days: 90,
   last_synced_at: null,

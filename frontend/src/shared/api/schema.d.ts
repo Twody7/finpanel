@@ -1411,6 +1411,8 @@ export interface components {
       manual_kind: string | null;
       /** Include In Totals */
       include_in_totals: boolean;
+      /** In Expenses */
+      in_expenses: boolean;
       /** Sync Interval Hours */
       sync_interval_hours: number;
       /** History Days */
@@ -1435,6 +1437,8 @@ export interface components {
       display_name?: string | null;
       /** Include In Totals */
       include_in_totals?: boolean | null;
+      /** In Expenses */
+      in_expenses?: boolean | null;
       /** Sync Interval Hours */
       sync_interval_hours?: number | null;
       /** History Days */

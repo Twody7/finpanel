@@ -97,3 +97,58 @@ def test_the_monthly_plan_migration_round_trips_and_renames_the_page(pg_url: str
     finally:
         _sql(pg_url, "DELETE FROM setting WHERE key = 'navigation.enabled_pages'")
         command.upgrade(cfg, "head")
+
+
+def test_the_everyday_migration_hides_existing_destinations_and_round_trips(pg_url: str) -> None:
+    """0006 adds account.in_expenses, false for accounts already in a savings or investing role."""
+    cfg = _config(pg_url)
+    command.downgrade(cfg, "0005")
+    try:
+        _sql(
+            pg_url,
+            "INSERT INTO household (id, name, base_currency, locale, number_format, "
+            "setup_completed, singleton) VALUES ('00000000-0000-7000-8000-0000000000e0', "
+            "'Migration test', 'EUR', 'en-GB', 'auto', false, true)",
+        )
+        _sql(
+            pg_url,
+            "INSERT INTO account (id, household_id, kind, display_name, currency, "
+            "include_in_totals, sync_interval_hours, history_days) VALUES "
+            "('00000000-0000-7000-8000-0000000000e1', '00000000-0000-7000-8000-0000000000e0', "
+            "'manual', 'Mig everyday', 'EUR', true, 6, 90), "
+            "('00000000-0000-7000-8000-0000000000e2', '00000000-0000-7000-8000-0000000000e0', "
+            "'manual', 'Mig savings', 'EUR', true, 6, 90), "
+            "('00000000-0000-7000-8000-0000000000e3', '00000000-0000-7000-8000-0000000000e0', "
+            "'manual', 'Mig loose', 'EUR', true, 6, 90)",
+        )
+        _sql(
+            pg_url,
+            "INSERT INTO plan_account (id, household_id, account_id, role, buffer, share) VALUES "
+            "(gen_random_uuid(), '00000000-0000-7000-8000-0000000000e0', "
+            "'00000000-0000-7000-8000-0000000000e1', 'everyday', 0, NULL), "
+            "(gen_random_uuid(), '00000000-0000-7000-8000-0000000000e0', "
+            "'00000000-0000-7000-8000-0000000000e2', 'savings', NULL, 100)",
+        )
+        command.upgrade(cfg, "head")
+        assert _sql(
+            pg_url,
+            "SELECT display_name, in_expenses FROM account "
+            "WHERE household_id = '00000000-0000-7000-8000-0000000000e0' ORDER BY display_name",
+        ) == [("Mig everyday", True), ("Mig loose", True), ("Mig savings", False)]
+        command.downgrade(cfg, "0005")
+        assert _sql(
+            pg_url,
+            "SELECT count(*) FROM information_schema.columns "
+            "WHERE table_name = 'account' AND column_name = 'in_expenses'",
+        ) == [(0,)]
+    finally:
+        _sql(
+            pg_url,
+            "DELETE FROM plan_account WHERE household_id = '00000000-0000-7000-8000-0000000000e0'",
+        )
+        _sql(
+            pg_url,
+            "DELETE FROM account WHERE household_id = '00000000-0000-7000-8000-0000000000e0'",
+        )
+        _sql(pg_url, "DELETE FROM household WHERE id = '00000000-0000-7000-8000-0000000000e0'")
+        command.upgrade(cfg, "head")

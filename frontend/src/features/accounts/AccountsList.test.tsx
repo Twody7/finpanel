@@ -25,6 +25,7 @@ const bankAccount = {
   currency: "EUR",
   manual_kind: null,
   include_in_totals: true,
+  in_expenses: true,
   sync_interval_hours: 6,
   history_days: 90,
   // Deliberately different from the balance's own `captured_at`: the account synced a few

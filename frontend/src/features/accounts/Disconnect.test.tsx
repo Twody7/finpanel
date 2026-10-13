@@ -17,6 +17,7 @@ const account = {
   currency: "EUR",
   manual_kind: null,
   include_in_totals: true,
+  in_expenses: true,
   sync_interval_hours: 6,
   history_days: 90,
   last_synced_at: new Date(Date.now() - 3 * 24 * 3600 * 1000).toISOString(),
