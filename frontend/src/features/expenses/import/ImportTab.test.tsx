@@ -243,6 +243,12 @@ test("the Import tab is one card: what it does, and a button to start", async ()
     await screen.findByRole("heading", { name: "Import a spreadsheet" }),
   ).toBeInTheDocument();
   expect(screen.queryByText("No imports yet")).not.toBeInTheDocument();
+  // An import deletes every entry in its months, the ones added by hand too: say both.
+  expect(
+    screen.getByText(
+      "Load a year of monthly totals per category from a spreadsheet. Any month you import replaces the bank transactions and the entries added by hand stored for it.",
+    ),
+  ).toBeInTheDocument();
   const start = screen.getByRole("button", { name: "Start import" });
   await user.click(start);
   await user.click(screen.getByRole("button", { name: "Cancel" }));

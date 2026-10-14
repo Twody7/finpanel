@@ -1302,7 +1302,7 @@
     },
     "import": {
       "title": "Import a spreadsheet",
-      "intro": "Load a year of monthly totals per category from a spreadsheet. Any month you import replaces the bank transactions stored for it.",
+      "intro": "Load a year of monthly totals per category from a spreadsheet. Any month you import replaces the bank transactions and the entries added by hand stored for it.",
       "start": "Start import",
       "steps": {
         "upload": "Upload",
