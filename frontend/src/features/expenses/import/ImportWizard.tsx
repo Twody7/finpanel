@@ -13,6 +13,11 @@ import { GridStep } from "./GridStep";
 import { MatchStep } from "./MatchStep";
 import { MonthsStep } from "./MonthsStep";
 import { UploadStep } from "./UploadStep";
+import {
+  MAX_IMPORT_BYTES,
+  importErrorMessage,
+  tooLargeMessage,
+} from "./uploadErrors";
 import { useImportMutations } from "./useImportMutations";
 import {
   duplicateMonths,
@@ -48,6 +53,9 @@ export function ImportWizard({ onClose }: { onClose: () => void }) {
   >({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Bumped after a failed or refused file: a fresh input, so the same file can be chosen again
+  // (the browser fires no change for an unchanged file input).
+  const [inputKey, setInputKey] = useState(0);
   const [year, setYear] = useState(thisYear);
   const [touched, setTouched] = useState<Record<number, boolean>>({});
   const [conflictChoice, setConflictChoice] = useState<Record<string, string>>(
@@ -108,14 +116,28 @@ export function ImportWizard({ onClose }: { onClose: () => void }) {
       });
       return next;
     } catch (e) {
-      setError(errorMessage(e, t));
-      if (!keep) setPreview(null);
+      setError(importErrorMessage(e, t, vocab));
+      if (!keep) {
+        // The whole file failed (also a decimal re-read on Check the grid, which would otherwise
+        // be left blank): back to the upload step, where the message and a fresh input appear.
+        setFile(null);
+        setPreview(null);
+        setStep(0);
+        setInputKey((k) => k + 1);
+      }
     } finally {
       setBusy(false);
     }
   }
 
   async function onFile(f: File) {
+    if (f.size > MAX_IMPORT_BYTES) {
+      setFile(null);
+      setPreview(null);
+      setError(tooLargeMessage(t, vocab, f.size));
+      setInputKey((k) => k + 1);
+      return;
+    }
     setFile(f);
     setOrientations({});
     setConflictChoice({});
@@ -212,6 +234,7 @@ export function ImportWizard({ onClose }: { onClose: () => void }) {
       />
       {step === 0 && (
         <UploadStep
+          inputKey={inputKey}
           preview={preview}
           choices={choices}
           busy={busy}

@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api, unwrap } from "@/shared/api/client";
 import type { ImportIn, ImportPreview } from "../api";
+import { UploadInterrupted } from "./uploadErrors";
 
 export function useImportMutations() {
   const qc = useQueryClient();
@@ -19,12 +20,18 @@ export function useImportMutations() {
       if (opts.orientations)
         form.append("orientations", JSON.stringify(opts.orientations));
       // openapi-fetch sends FormData as-is, so the browser sets the multipart boundary.
-      return unwrap(
-        await api.POST("/expenses/import/preview", {
+      const res = await api
+        .POST("/expenses/import/preview", {
           body: form as unknown as never,
           bodySerializer: (b) => b as unknown as FormData,
-        }),
-      );
+        })
+        .catch((e: unknown) => {
+          // fetch itself rejected: no HTTP answer came back, so the browser couldn't send the
+          // file (still downloading, changed or locked while being read). An ApiError is an
+          // answer and passes through.
+          throw e instanceof TypeError ? new UploadInterrupted() : e;
+        });
+      return unwrap(res);
     },
     commit: useMutation({
       mutationFn: async (body: ImportIn) =>
