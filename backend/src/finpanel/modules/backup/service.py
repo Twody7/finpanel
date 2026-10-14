@@ -12,10 +12,13 @@ import re
 from collections.abc import Callable
 from contextlib import aclosing
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Final, Literal
+
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from finpanel.core import master_key
 from finpanel.core.config import Settings
+from finpanel.core.schedule import next_slot, period
 from finpanel.modules.backup import dump, writer
 from finpanel.modules.backup.errors import (
     KEY_NOT_CANONICAL,
@@ -25,6 +28,8 @@ from finpanel.modules.backup.errors import (
     BackupError,
 )
 from finpanel.modules.backup.fileformat import password_for
+from finpanel.modules.backup.schemas import BackupRunOut, BackupSettingKey, BackupStatusOut
+from finpanel.modules.jobs import service as jobs_service
 from finpanel.modules.settings.service import SettingsService
 
 if TYPE_CHECKING:
@@ -33,9 +38,9 @@ if TYPE_CHECKING:
 log = logging.getLogger("finpanel.backup")
 
 JOB_NAME = "backup.run"
-SCHEDULE_KEY = "backup.schedule"
-TIME_KEY = "backup.time"
-KEEP_KEY = "backup.keep"
+SCHEDULE_KEY: Final = "backup.schedule"
+TIME_KEY: Final = "backup.time"
+KEEP_KEY: Final = "backup.keep"
 SCHEDULES = ("off", "daily", "weekly")
 WEEKLY_ON = "sun"
 DEFAULT_SCHEDULE = "daily"
@@ -76,25 +81,34 @@ def trigger_for(schedule: str, time: str) -> dict[str, Any] | None:
     return trigger
 
 
+# The keys whose invalid stored value has been logged. The worker reads the schedule every
+# minute, so each is logged once per process until it reads valid again, not every minute;
+# GET /backup/status lists them for as long as they stay invalid.
+_warned: set[str] = set()
+
+
 async def _valid(
     svc: SettingsService, key: str, validate: Callable[[Any], None], default: Any
-) -> Any:
-    """The stored value, or the default when what is stored no longer passes the validator
-    (an older release's value, a hand edit): a warning in the log, never an exception."""
+) -> tuple[Any, bool]:
+    """The stored value and True, or the default and False when what is stored no longer
+    passes the validator (an older release's value, a hand edit): never an exception."""
     value = await svc.get(key)
     try:
         validate(value)
     except ValueError:
-        log.warning("invalid stored setting, using its default", extra={"setting": key})
-        return default
-    return value
+        if key not in _warned:
+            _warned.add(key)
+            log.warning("invalid stored setting, using its default", extra={"setting": key})
+        return default, False
+    _warned.discard(key)
+    return value, True
 
 
 async def current_trigger(svc: SettingsService) -> dict[str, Any] | None:
     """The job's `schedule`: GET /jobs and `enqueue_due` call it, so it never raises over a
     stored value; one out of range reads as its default (daily at 03:00)."""
-    schedule = await _valid(svc, SCHEDULE_KEY, validate_schedule, DEFAULT_SCHEDULE)
-    time = await _valid(svc, TIME_KEY, validate_time, DEFAULT_TIME)
+    schedule, _ = await _valid(svc, SCHEDULE_KEY, validate_schedule, DEFAULT_SCHEDULE)
+    time, _ = await _valid(svc, TIME_KEY, validate_time, DEFAULT_TIME)
     return trigger_for(schedule, time)
 
 
@@ -174,3 +188,88 @@ async def run_backup(ctx: JobContext, _payload: dict[str, Any]) -> dict[str, Any
         extra={"file": written.name, "size": written.size, "pruned": len(result["pruned"])},
     )
     return result
+
+
+# "finpanel.modules.backup.errors.BackupError: The worker can't…" -> "The worker can't…"
+_EXCEPTION_PREFIX = re.compile(r"^(?:[A-Za-z_][\w.]*\.)?[A-Z]\w*(?:Error|Exception): ")
+
+
+def _text(value: Any) -> str | None:
+    return value if isinstance(value, str) else None
+
+
+def _run_out(
+    status: str, finished_at: datetime | None, error: str | None, meta: dict[str, Any]
+) -> BackupRunOut:
+    size = meta.get("size")
+    return BackupRunOut(
+        status=status,
+        finished_at=finished_at,
+        error=None if error is None else _EXCEPTION_PREFIX.sub("", error),
+        file=_text(meta.get("file")),
+        size=size if isinstance(size, int) and not isinstance(size, bool) else None,
+        warning=_text(meta.get("warning")),
+    )
+
+
+async def status(session: AsyncSession, svc: SettingsService, now: datetime) -> BackupStatusOut:
+    """What the Backups tab and the bell show, derived from the settings and the job's runs
+    (the API never sees the backups folder).
+
+    No alert while the schedule is off. Otherwise "failed" when the newest finished run
+    failed, else "stale" when no backup succeeded within twice the interval, counted from the
+    later of the last success and the moment the schedule was turned on. That moment is when
+    `backup.schedule` was last saved; while it was never saved (the default, daily, has been
+    in force since the release), the earliest sign of the job running stands in for it: its
+    oldest kept run, which the worker queues at the first slot after it starts. So a saved
+    schedule that never ran alerts after two intervals, whereas a default one alerts only
+    once something has been queued.
+    """
+    if now.tzinfo is None:
+        raise ValueError("now must be timezone-aware")
+    now = now.astimezone(UTC)
+    invalid: list[BackupSettingKey] = []
+    schedule, ok = await _valid(svc, SCHEDULE_KEY, validate_schedule, DEFAULT_SCHEDULE)
+    if not ok:
+        invalid.append(SCHEDULE_KEY)
+    time, ok = await _valid(svc, TIME_KEY, validate_time, DEFAULT_TIME)
+    if not ok:
+        invalid.append(TIME_KEY)
+    keep = await svc.get(KEEP_KEY)
+    try:
+        validate_keep(keep)
+    except ValueError:
+        # The worker prunes nothing then (see `_keep`), so neither is 14 shown.
+        keep = None
+        invalid.append(KEEP_KEY)
+    trigger = trigger_for(schedule, time)
+    last = await jobs_service.last_run(session, JOB_NAME)
+    success = await jobs_service.last_success(session, JOB_NAME)
+    active = await jobs_service.active_run(session, JOB_NAME)
+    alert: Literal["failed", "stale"] | None = None
+    if trigger is not None:
+        if last is not None and last.status == "failed":
+            alert = "failed"
+        else:
+            turned_on = await svc.stored_at(SCHEDULE_KEY) or await jobs_service.first_run_at(
+                session, JOB_NAME
+            )
+            succeeded = None if success is None else success.finished_at
+            marks = [t for t in (turned_on, succeeded) if t is not None]
+            if marks and now - max(marks) > 2 * period(trigger):
+                alert = "stale"
+    return BackupStatusOut(
+        schedule=schedule,
+        time=time,
+        keep=keep,
+        next_run_at=None if trigger is None else next_slot(trigger, now),
+        running=active is not None,
+        last_run=None
+        if last is None
+        else _run_out(last.status, last.finished_at, last.error, last.metadata_),
+        last_success=None
+        if success is None
+        else _run_out(success.status, success.finished_at, success.error, success.metadata_),
+        alert=alert,
+        invalid_settings=invalid,
+    )

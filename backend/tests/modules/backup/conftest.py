@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import hashlib
 from collections.abc import AsyncIterator
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -12,6 +13,8 @@ from cryptography.hazmat.primitives import padding
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from fastapi import FastAPI
 
+from finpanel.modules.jobs.models import JobRun
+from finpanel.modules.settings.models import Setting
 from finpanel.worker.runner import JobContext
 from tests.modules.expenses.conftest import csrf  # noqa: F401 (re-exported for this package)
 
@@ -51,3 +54,39 @@ def job_ctx(app: FastAPI, folder: Path, pg_dump: Path, **overrides: Any) -> JobC
         update={"backups_path": folder, "pg_dump": str(pg_dump), **overrides}
     )
     return JobContext(app.state.session_factory, settings, app.state.data_keys)
+
+
+async def add_run(
+    app: FastAPI,
+    status: str,
+    *,
+    created_ago: timedelta,
+    finished_ago: timedelta | None = None,
+    error: str | None = None,
+    meta: dict[str, Any] | None = None,
+) -> None:
+    now = datetime.now(UTC)
+    async with app.state.session_factory() as s:
+        s.add(
+            JobRun(
+                job_name="backup.run",
+                status=status,
+                created_at=now - created_ago,
+                started_at=None if status == "queued" else now - created_ago,
+                finished_at=None if finished_ago is None else now - finished_ago,
+                error=error,
+                metadata_=meta or {},
+            )
+        )
+        await s.commit()
+
+
+async def store_raw(app: FastAPI, key: str, value: object, *, ago: timedelta | None = None) -> None:
+    """Writes a setting as an older release or a hand edit might have, past its validator,
+    stored `ago` before now (default: now)."""
+    async with app.state.session_factory() as s:
+        row = Setting(key=key, value_plain=value, is_secret=False)
+        if ago is not None:
+            row.created_at = row.updated_at = datetime.now(UTC) - ago
+        s.add(row)
+        await s.commit()

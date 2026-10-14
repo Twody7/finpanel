@@ -136,6 +136,12 @@ class SettingsService:
         self._reg.get(key)
         return await self._row(key) is not None
 
+    async def stored_at(self, key: str) -> datetime | None:
+        """When the key's stored value was last written; None while it reads as its default."""
+        self._reg.get(key)
+        row = await self._row(key)
+        return None if row is None else row.updated_at
+
     async def set(self, key: str, value: Any, actor_user_id: uuid.UUID | None) -> None:
         desc = self._reg.get(key)
         value = _coerce(desc, value)
