@@ -21,6 +21,7 @@ cleanup() {
   docker image rm "$FINPANEL_IMAGE_PREFIX-api" "$FINPANEL_IMAGE_PREFIX-web" >/dev/null 2>&1 || true
   rm -f .env.smoke
   rm -rf "$FINPANEL_BACKUP_DIR"
+  if [ -n "${body_dir:-}" ]; then rm -rf "$body_dir"; fi
 }
 trap cleanup EXIT
 
@@ -69,5 +70,30 @@ curl -fsS "http://localhost:${FINPANEL_HTTP_PORT:-8080}/api/v1/setup/status" \
 curl -fsS "http://localhost:${FINPANEL_HTTP_PORT:-8080}/" \
   | grep -q '<div id="root">' \
   || { echo "smoke failed: unexpected index.html body" >&2; exit 1; }
+
+# Request body limits (deploy/nginx/default.conf.template): 1m on every route but the import
+# preview, which takes up to 6m. Sent unauthenticated on purpose: nginx decides before the API,
+# so a 401 means "nginx let it through" and a 413 means nginx refused it. The 5.5 MB file is over
+# the importer's 5 MiB limit but under nginx's 6m, so the API still answers it in plain words.
+body_dir="$(mktemp -d)"
+head -c 5500000 /dev/zero > "$body_dir/5m5.xlsx"
+head -c 7000000 /dev/zero > "$body_dir/7m.xlsx"
+head -c 2000000 /dev/zero > "$body_dir/2m.xlsx"
+api="http://localhost:${FINPANEL_HTTP_PORT:-8080}/api/v1"
+# A curl error (nginx closing on an oversized body) still prints the smoke message, with 000.
+status() { curl -sS -o /dev/null -w '%{http_code}' "$@" || true; }
+expect_status() {
+  local want="$1" what="$2"; shift 2
+  local got; got="$(status "$@")"
+  [ "$got" = "$want" ] || { echo "smoke failed: $what got HTTP $got, want $want" >&2; exit 1; }
+}
+expect_status 401 "a 5.5 MB import preview" -F "file=@$body_dir/5m5.xlsx" "$api/expenses/import/preview"
+expect_status 413 "a 7 MB import preview" -F "file=@$body_dir/7m.xlsx" "$api/expenses/import/preview"
+expect_status 413 "a 2 MB body on another route" \
+  -H 'Content-Type: application/json' --data-binary "@$body_dir/2m.xlsx" "$api/accounts"
+expect_status 413 "a 2 MB body under the preview path" -F "file=@$body_dir/2m.xlsx" "$api/expenses/import/preview/x"
+weblog="$(compose logs --no-color web)"
+grep -q 'declared_len=7000' <<<"$weblog" \
+  || { echo "smoke failed: nginx access log has no declared_len for the 7 MB upload" >&2; exit 1; }
 
 echo "smoke ok"
