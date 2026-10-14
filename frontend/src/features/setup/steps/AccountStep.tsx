@@ -9,6 +9,7 @@ import { Input } from "@/shared/ui/Input";
 import { PasswordInput } from "@/shared/ui/PasswordInput";
 import { Button } from "@/shared/ui/Button";
 import { isApiError, splitFieldErrors } from "@/shared/api/errors";
+import { errorMessage } from "@/shared/api/errorMessage";
 import { useBootstrap } from "@/features/household/useHousehold";
 import { useSetupStatus } from "@/features/auth/useSession";
 import { TotpEnrolment } from "@/features/auth/TotpEnrolment";
@@ -131,8 +132,7 @@ export function AccountStep({ onDone }: Props) {
       const { fields, rest } = splitFieldErrors(err, FIELDS);
       setServerErrors(fields);
       if (rest.length > 0) setError(rest.map((r) => r.message).join(" "));
-      else if (Object.keys(fields).length === 0)
-        setError(isApiError(err) ? err.detail || err.title : t("common.error"));
+      else if (Object.keys(fields).length === 0) setError(errorMessage(err, t));
     }
   }
 
