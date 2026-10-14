@@ -45,18 +45,24 @@ export function tooLargeMessage(
   });
 }
 
+/**
+ * The upload didn't get through (interrupted, or a server's own 413): the message asks the person
+ * to choose the file again, so it belongs under a fresh input on the upload step.
+ */
+export const asksToChooseAgain = (e: unknown) =>
+  e instanceof UploadInterrupted || (isApiError(e) && e.status === 413);
+
 /** The upload step's message for a failed preview. */
 export function importErrorMessage(
   e: unknown,
   t: TFunction,
   locale: string,
 ): string {
+  if (!asksToChooseAgain(e)) return errorMessage(e, t);
   if (e instanceof UploadInterrupted) return t("expenses.import.interrupted");
   // A server's own refusal (a proxy in front, or an older nginx): the browser already refuses
   // anything over the limit, so this file is within it and the server's limit is lower.
-  if (isApiError(e) && e.status === 413)
-    return t("expenses.import.serverTooLarge", {
-      max: formatMegabytes(MAX_IMPORT_BYTES, locale),
-    });
-  return errorMessage(e, t);
+  return t("expenses.import.serverTooLarge", {
+    max: formatMegabytes(MAX_IMPORT_BYTES, locale),
+  });
 }

@@ -15,6 +15,7 @@ import { MonthsStep } from "./MonthsStep";
 import { UploadStep } from "./UploadStep";
 import {
   MAX_IMPORT_BYTES,
+  asksToChooseAgain,
   importErrorMessage,
   tooLargeMessage,
 } from "./uploadErrors";
@@ -117,9 +118,10 @@ export function ImportWizard({ onClose }: { onClose: () => void }) {
       return next;
     } catch (e) {
       setError(importErrorMessage(e, t, vocab));
-      if (!keep) {
+      if (!keep || asksToChooseAgain(e)) {
         // The whole file failed (also a decimal re-read on Check the grid, which would otherwise
-        // be left blank): back to the upload step, where the message and a fresh input appear.
+        // be left blank), or the message asks to choose the file again: back to the upload step,
+        // where the message and a fresh input appear. Other orientation errors stay on the grid.
         setFile(null);
         setPreview(null);
         setStep(0);

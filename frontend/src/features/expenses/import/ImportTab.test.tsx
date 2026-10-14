@@ -606,6 +606,7 @@ test("a server's own 413 says its limit is lower than the import's", async () =>
     "The server refused the file as too large, although the import takes files up to 5 MB",
   );
   expect(fileInput().files).toHaveLength(0);
+  await waitFor(() => expect(fileInput()).toHaveFocus());
 });
 
 test("an upload the browser could not finish says so, and the same file can be chosen again", async () => {
@@ -712,4 +713,47 @@ test("a re-read that fails on Check the grid goes back to the upload step with t
   expect(fileInput().files).toHaveLength(0);
   await waitFor(() => expect(fileInput()).toHaveFocus());
   expect(screen.getByRole("button", { name: "Next" })).toBeDisabled();
+});
+
+test("an orientation re-read the browser could not finish goes back to the upload step", async () => {
+  const { user } = await reachStep(preview, 1);
+  server.use(
+    http.post("/api/v1/expenses/import/preview", () => HttpResponse.error()),
+  );
+  await user.click(
+    screen.getByRole("radio", { name: "Months go down (one per row)" }),
+  );
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "The file didn't finish uploading",
+  );
+  expect(fileInput().files).toHaveLength(0);
+  await waitFor(() => expect(fileInput()).toHaveFocus());
+  expect(screen.getByRole("button", { name: "Next" })).toBeDisabled();
+});
+
+test("an orientation re-read the server could not read stays on Check the grid", async () => {
+  const { user } = await reachStep(preview, 1);
+  server.use(
+    http.post("/api/v1/expenses/import/preview", () =>
+      HttpResponse.json(
+        {
+          type: "https://finpanel.dev/problems/unprocessable",
+          title: "Unprocessable",
+          status: 422,
+          detail: "Couldn't read this sheet that way",
+        },
+        { status: 422 },
+      ),
+    ),
+  );
+  await user.click(
+    screen.getByRole("radio", { name: "Months go down (one per row)" }),
+  );
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "Couldn't read this sheet that way",
+  );
+  expect(
+    screen.getByRole("radio", { name: "Months go across (one per column)" }),
+  ).toBeInTheDocument();
+  expect(screen.queryByLabelText(FILE_LABEL)).not.toBeInTheDocument();
 });
