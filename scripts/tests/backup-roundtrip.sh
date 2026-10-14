@@ -17,7 +17,11 @@
 # Everything runs in its own throwaway compose project (own env file, volumes and backups
 # folder, invented data only) and is torn down on exit. Needs Docker, bash and OpenSSL on the
 # host - only because the legacy scripts it compares against ran on the host.
-set -euo pipefail
+set -Eeuo pipefail
+# set -e alone exits without a word when a command that prints nothing fails (a test, a
+# grep -q). Remember the last command that failed, so cleanup can name it.
+failed_at=
+trap 'failed_at="exit $? at line $LINENO: $BASH_COMMAND"' ERR
 root=$(cd "$(dirname "$0")/../.." && pwd)
 
 project="finpanel-backuptest-$(openssl rand -hex 4)"
@@ -39,6 +43,7 @@ compose() {
 
 cleanup() {
   status=$?
+  if [ "$status" != 0 ] && [ -n "$failed_at" ]; then printf 'FAIL  %s\n' "$failed_at" >&2; fi
   docker rm -f "$project-leakcheck" >/dev/null 2>&1 || true
   compose down -v --remove-orphans >/dev/null 2>&1 || true
   docker volume rm "$project-owner" >/dev/null 2>&1 || true
@@ -50,6 +55,7 @@ trap cleanup EXIT
 
 ok() { printf 'ok    %s\n' "$1"; }
 fail() {
+  failed_at=
   printf 'FAIL  %s\n' "$1" >&2
   exit 1
 }
