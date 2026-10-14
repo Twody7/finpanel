@@ -48,6 +48,11 @@ cleanup() {
     # What the containers said: on a CI runner, nobody can look afterwards.
     compose ps -a >&2 2>/dev/null || true
     compose logs --no-color --tail 40 >&2 2>/dev/null || true
+    for c in $(compose ps -a -q 2>/dev/null); do
+      docker inspect --format '{{.Name}}: exit {{.State.ExitCode}} {{.State.Error}} oom={{.State.OOMKilled}} restarts={{.RestartCount}}' "$c" >&2 || true
+    done
+    echo "DIAG id: $(id)" >&2; ls -lan "$backups" >&2 || true
+    w=$(compose ps -a -q worker 2>/dev/null) && [ -n "$w" ] && { echo "DIAG worker logs:" >&2; docker logs -t "$w" >&2 2>&1 | tail -60 >&2; docker inspect --format '{{json .HostConfig.GroupAdd}} {{json .Config.User}}' "$w" >&2; } || true
   fi
   docker rm -f "$project-leakcheck" >/dev/null 2>&1 || true
   compose down -v --remove-orphans >/dev/null 2>&1 || true
