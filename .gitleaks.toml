@@ -13,6 +13,8 @@ paths = [
 regexTarget = "match"
 regexes = [
   '''JBSWY3DPEHPK3PXP''', # RFC 6238 example TOTP secret used in frontend tests
+  # The made-up Brave Search key the web-search tests send to a mocked Brave.
+  '''KEY = "BSA-invented-test-key-[0-9]+"''',
   # backend/Dockerfile pins the PostgreSQL apt repository's signing key by its sha256: a
   # public checksum (https://www.postgresql.org/media/keys/ACCC4CF8.asc), not a secret.
   '''PGDG_KEY_SHA256=[0-9a-f]{64}''',
