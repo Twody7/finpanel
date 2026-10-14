@@ -12,7 +12,9 @@ const junk = (bytes: number) => Buffer.alloc(bytes, 0x61);
 
 async function openUpload(page: Page) {
   await page.goto("/expenses/import");
-  await page.getByRole("button", { name: "Start import" }).click();
+  // The pointer starts at the page's corner, over the nav rail, which opens on hover and then
+  // covers this button: press it from the keyboard so the rail can't take the click.
+  await page.getByRole("button", { name: "Start import" }).press("Enter");
   return page.getByLabel("Spreadsheet (.xlsx or .csv)");
 }
 
