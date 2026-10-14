@@ -81,6 +81,30 @@ async def test_preview_rejects_oversized_uploads_with_a_plain_message(
     assert r.json()["detail"] == "The file is larger than 5 MB"
 
 
+async def test_preview_of_a_workbook_with_only_chart_sheets_is_422_with_a_plain_message(
+    logged_in: httpx.AsyncClient,
+) -> None:
+    from openpyxl.chart import BarChart, Reference
+
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.append(["Category", "Jan"])
+    ws.append(["Groceries", 10])
+    chart = BarChart()
+    chart.add_data(Reference(ws, min_col=2, min_row=1, max_row=2), titles_from_data=True)
+    wb.create_chartsheet("Chart").add_chart(chart)
+    wb.remove(ws)
+    buf = io.BytesIO()
+    wb.save(buf)
+    r = await logged_in.post(
+        "/api/v1/expenses/import/preview",
+        headers=await csrf(logged_in),
+        files={"file": ("2025.xlsx", buf.getvalue(), "application/octet-stream")},
+    )
+    assert r.status_code == 422
+    assert r.json()["detail"] == "The file has no worksheets to import (only chart sheets)"
+
+
 async def test_preview_takes_a_workbook_over_1_mb(logged_in: httpx.AsyncClient) -> None:
     # Pictures make a yearly workbook big without adding rows. Stand-in: 2 MB of incompressible
     # bytes stored in the package as a part nothing references (openpyxl ignores it).
