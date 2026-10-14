@@ -8,6 +8,20 @@ from pathlib import Path
 from finpanel.modules.expenses import importer
 
 TEMPLATE = Path(__file__).resolve().parents[3] / "deploy/nginx/default.conf.template"
+LOGGED_VARIABLES = {
+    "$remote_addr",
+    "$remote_user",
+    "$time_local",
+    "$request",
+    "$status",
+    "$body_bytes_sent",
+    "$http_referer",
+    "$http_user_agent",
+    "$http_x_forwarded_for",
+    "$http_content_length",
+    "$request_length",
+    "$request_time",
+}
 
 
 def test_access_log_records_declared_and_received_request_sizes() -> None:
@@ -18,9 +32,9 @@ def test_access_log_records_declared_and_received_request_sizes() -> None:
     assert fmt, "log_format finpanel missing"
     for field in ("$status", "$http_content_length", "$request_length", "$request_time"):
         assert field in fmt.group(1), field
-    # Never bodies or credentials in a log line.
-    for secret in ("$request_body", "$http_cookie", "$http_x_csrf_token", "$http_authorization"):
-        assert secret not in fmt.group(1), secret
+    # Never bodies or credentials in a log line: only these variables may appear, so a new one
+    # (a cookie, a header, the body) has to be added here on purpose.
+    assert set(re.findall(r"\$\w+", fmt.group(1))) - LOGGED_VARIABLES == set()
     assert re.search(r"^    access_log /var/log/nginx/access.log finpanel;$", conf, flags=re.M)
 
 
@@ -50,6 +64,10 @@ def _limits() -> tuple[int, int]:
 def test_every_other_route_keeps_the_1m_body_limit() -> None:
     server, _ = _limits()
     assert server == 1024 * 1024
+    # Exactly two limits: the server's and the preview route's. A raise anywhere else (say in
+    # location /api/) would lift every route nested under it.
+    conf = TEMPLATE.read_text()
+    assert re.findall(r"client_max_body_size (\S+);", conf) == ["1m", "6m"]
 
 
 def test_the_preview_route_takes_any_file_the_importer_accepts_and_no_more_than_8m() -> None:
