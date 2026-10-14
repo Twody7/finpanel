@@ -1,9 +1,21 @@
+# The image's default "main" format, plus what a failed upload needs to be told apart: the
+# Content-Length the client declared, the bytes nginx actually read (request line, headers and
+# body), and how long the request took. A body that never finished arriving logs 400 with
+# req_len far below declared_len; an oversized one logs 413 with declared_len above the limit.
+# This file is included inside nginx.conf's http block, where log_format belongs.
+log_format finpanel '$remote_addr - $remote_user [$time_local] "$request" '
+                    '$status $body_bytes_sent "$http_referer" '
+                    '"$http_user_agent" "$http_x_forwarded_for" '
+                    'declared_len=$http_content_length req_len=$request_length rt=$request_time';
+
 server {
     listen 8080;
     server_name _;
     root /usr/share/nginx/html;
     index index.html;
     server_tokens off;
+    # One line per request: a server-level access_log replaces the http-level "main" one.
+    access_log /var/log/nginx/access.log finpanel;
 
     # Who may tell us the real client address. When finpanel sits behind another reverse
     # proxy (Caddy, Traefik, a load balancer), every connection reaches this nginx from that
