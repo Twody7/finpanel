@@ -1,0 +1,133 @@
+import { test, expect, type Page } from "@playwright/test";
+
+// Drives the Expenses additions against the real stack:
+// - an entry added by hand, and its web search;
+// - an edit, and a named rule with an exact amount;
+// - a delete with undo, and the household's search engine.
+// It runs last (project "expenses" in playwright.config.ts) and in serial, on its own
+// invented cash account: each step builds on the one before.
+test.describe.configure({ mode: "serial" });
+
+const WALLET = "E2E Wallet";
+const SHOP = "E2E Corner Bakery";
+// "E2E" carries a digit, so the web search leaves it out.
+const SEARCHED = "Corner Bakery";
+
+const thisMonth = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+};
+const expenses = (page: Page) =>
+  page.goto(`/expenses?month=${thisMonth()}&view=all`);
+const row = (page: Page) => page.getByRole("row", { name: new RegExp(SHOP) });
+
+async function rowAction(page: Page, item: string) {
+  await row(page)
+    .getByRole("button", { name: `More actions for ${SHOP}` })
+    .click();
+  await page.getByRole("menuitem", { name: item, exact: true }).click();
+}
+
+test("adds a cash account to add entries to", async ({ page }) => {
+  await page.goto("/admin/accounts");
+  await page.getByRole("button", { name: /add manually/i }).click();
+  const dialog = page.getByRole("dialog", { name: /add a manual account/i });
+  await dialog.getByLabel(/^name$/i).fill(WALLET);
+  await dialog.getByLabel(/^type$/i).selectOption({ label: "Physical cash" });
+  await dialog.getByLabel(/^currency$/i).selectOption({ value: "EUR" });
+  await dialog.getByLabel(/^opening balance$/i).fill("50.00");
+  await dialog.getByRole("button", { name: /^add account$/i }).click();
+  await expect(dialog).not.toBeVisible();
+});
+
+test("adds a transaction by hand, categorised", async ({ page }) => {
+  await expenses(page);
+  await page
+    .getByRole("button", { name: "Add transaction", exact: true })
+    .click();
+  const dialog = page.getByRole("dialog", { name: "Add a transaction" });
+  // The account is offered only while more than one is shown in Expenses.
+  const account = dialog.getByLabel("Account", { exact: true });
+  if (await account.count())
+    await account.selectOption({ label: `${WALLET} · EUR` });
+  await dialog.getByLabel("Description", { exact: true }).fill(SHOP);
+  await expect(
+    dialog.getByRole("button", { name: "Money out", exact: true }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await dialog.getByLabel("Amount (EUR)", { exact: true }).fill("3.50");
+  await dialog
+    .getByLabel("Category", { exact: true })
+    .selectOption({ label: "🍽️ Food" });
+  await dialog
+    .getByRole("button", { name: "Add transaction", exact: true })
+    .click();
+  await expect(dialog).not.toBeVisible();
+  await expect(row(page)).toContainText("3.50");
+  await expect(row(page)).toContainText("Added by hand");
+});
+
+test("searches it on the web with only its cleaned text", async ({ page }) => {
+  await expenses(page);
+  // No Brave key is set, so the control is a link to the engine, never opened here.
+  const link = row(page).getByRole("link", {
+    name: `Search Google for “${SEARCHED}”`,
+  });
+  await expect(link).toHaveAttribute(
+    "href",
+    "https://www.google.com/search?q=Corner%20Bakery",
+  );
+  await expect(link).toHaveAttribute("target", "_blank");
+  await expect(link).toHaveAttribute("rel", "noopener noreferrer");
+});
+
+test("edits it", async ({ page }) => {
+  await expenses(page);
+  await rowAction(page, "Edit transaction");
+  const dialog = page.getByRole("dialog", { name: "Edit transaction" });
+  await dialog.getByLabel("Amount (EUR)", { exact: true }).fill("4.20");
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(dialog).not.toBeVisible();
+  await expect(row(page)).toContainText("4.20");
+});
+
+test("names a rule and limits it to the entry's amount", async ({ page }) => {
+  await expenses(page);
+  await rowAction(page, "Create rule");
+  const dialog = page.getByRole("dialog", { name: "New rule" });
+  await expect(
+    dialog.getByLabel("Matches when the description contains"),
+  ).toHaveValue(/corner bakery/);
+  await dialog.getByLabel("Name (optional)").fill("E2E Bakery");
+  await dialog.getByRole("button", { name: /Use this entry’s amount/ }).click();
+  await expect(dialog.getByLabel("Amount", { exact: true })).toHaveValue("out");
+  await expect(dialog.getByLabel(/^Exact amount/)).toHaveValue("4.20");
+  await dialog.getByRole("button", { name: "Save rule" }).click();
+  await expect(dialog).not.toBeVisible();
+  await page.goto(`/expenses/rules?month=${thisMonth()}`);
+  const rule = page.getByRole("row", { name: /E2E Bakery/ });
+  await expect(rule).toContainText("corner bakery");
+  await expect(rule).toContainText("4.20");
+});
+
+test("deletes it, then undoes the delete", async ({ page }) => {
+  await expenses(page);
+  await rowAction(page, "Delete transaction");
+  await expect(page.getByText(`Deleted “${SHOP}”`)).toBeVisible();
+  await expect(row(page)).toHaveCount(0);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(row(page)).toContainText("4.20");
+});
+
+test("uses the household's search engine", async ({ page }) => {
+  await page.goto("/admin/integrations");
+  const card = page.getByRole("region", { name: "Web search" });
+  await card.getByLabel("Search engine").selectOption("duckduckgo");
+  await card.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(card.getByLabel("Search engine")).toHaveValue("duckduckgo");
+  await expenses(page);
+  await expect(
+    row(page).getByRole("link", {
+      name: `Search DuckDuckGo for “${SEARCHED}”`,
+    }),
+  ).toHaveAttribute("href", "https://duckduckgo.com/?q=Corner%20Bakery");
+});

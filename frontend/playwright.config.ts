@@ -29,7 +29,11 @@ export default defineConfig({
     },
     {
       name: "chromium",
-      testIgnore: ["setup-and-login.spec.ts", "monthly-plan.spec.ts"],
+      testIgnore: [
+        "setup-and-login.spec.ts",
+        "monthly-plan.spec.ts",
+        "expenses.spec.ts",
+      ],
       dependencies: ["setup"],
       use: { ...devices["Desktop Chrome"], storageState: STORAGE_STATE },
     },
@@ -39,6 +43,14 @@ export default defineConfig({
       name: "plan",
       testMatch: "monthly-plan.spec.ts",
       dependencies: ["chromium"],
+      use: { ...devices["Desktop Chrome"], storageState: STORAGE_STATE },
+    },
+    // Adds an EUR cash account and entries to the shared instance, so it runs after the
+    // specs that assert on accounts and on the monthly plan's figures.
+    {
+      name: "expenses",
+      testMatch: "expenses.spec.ts",
+      dependencies: ["plan"],
       use: { ...devices["Desktop Chrome"], storageState: STORAGE_STATE },
     },
   ],
