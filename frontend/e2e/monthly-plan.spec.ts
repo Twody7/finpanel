@@ -1,6 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 
-// Drives the monthly plan against the real stack: roles in Admin, then the plan itself.
+// Drives the monthly plan against the real stack: roles in Admin (E2E Savings is first given its
+// role from the Accounts tab), then the plan itself.
 //
 // Like `accounts.spec.ts` this depends on `setup-and-login.spec.ts` (via the `setup` project)
 // for a session, and the `plan` project (playwright.config.ts) runs it after `accounts.spec.ts`
@@ -53,7 +54,9 @@ async function saveRow(page: Page, name: string) {
   expect((await saved).ok()).toBe(true);
 }
 
-test("creates the two accounts the plan will use", async ({ page }) => {
+test("creates the two accounts the plan will use, and offers each a role", async ({
+  page,
+}) => {
   await page.goto("/admin/accounts");
   await createManualAccount(page, {
     name: EVERYDAY,
@@ -67,6 +70,60 @@ test("creates the two accounts the plan will use", async ({ page }) => {
   await expect(
     page.getByRole("row", { name: accountRow(SAVINGS) }),
   ).toContainText("0.00");
+
+  // Each new account is offered a role at once; Savings takes it here and leaves Expenses.
+  const offer = page.getByRole("region", {
+    name: /give your new accounts? a role/i,
+  });
+  const savings = offer.getByRole("group", { name: SAVINGS, exact: true });
+  await savings.getByLabel(/^role$/i).selectOption({ label: "Savings" });
+  await savings.getByLabel(/^share$/i).fill("100");
+  const saved = page.waitForResponse(
+    (r) =>
+      r.request().method() === "PUT" &&
+      /\/api\/v1\/plan\/settings\/accounts\//.test(r.url()),
+  );
+  await savings.getByRole("button", { name: /^save role$/i }).click();
+  expect((await saved).ok()).toBe(true);
+  await expect(
+    page.getByRole("row", { name: accountRow(SAVINGS) }),
+  ).toContainText("Not in Expenses");
+  await offer.getByRole("button", { name: /^done$/i }).click();
+  await expect(offer).toHaveCount(0);
+});
+
+test("Accounts: Show in Expenses can be turned back on, and stays as set", async ({
+  page,
+}) => {
+  await page.goto("/admin/accounts");
+  const open = async () => {
+    await page.getByRole("button", { name: `Settings for ${SAVINGS}` }).click();
+    return page.getByRole("dialog", { name: SAVINGS });
+  };
+  const toggle = async (to: "true" | "false") => {
+    const dialog = await open();
+    const shown = dialog.getByRole("switch", { name: /show in expenses/i });
+    const patched = page.waitForResponse(
+      (r) =>
+        r.request().method() === "PATCH" &&
+        /\/api\/v1\/accounts\//.test(r.url()),
+    );
+    await shown.click();
+    expect((await patched).ok()).toBe(true);
+    await expect(shown).toHaveAttribute("aria-checked", to);
+    await dialog.getByRole("button", { name: "Close" }).last().click();
+  };
+  await toggle("true");
+  await page.reload();
+  await expect(
+    page.getByRole("row", { name: accountRow(SAVINGS) }),
+  ).not.toContainText("Not in Expenses");
+  // Back off, so the rest of the run has a savings account kept out of Expenses.
+  await toggle("false");
+  await page.reload();
+  await expect(
+    page.getByRole("row", { name: accountRow(SAVINGS) }),
+  ).toContainText("Not in Expenses");
 });
 
 test("Admin > Monthly plan: roles, buffer, share and rounding", async ({
@@ -82,7 +139,14 @@ test("Admin > Monthly plan: roles, buffer, share and rounding", async ({
 
   const savings = accountGroup(page, SAVINGS);
   await savings.getByLabel(/^role$/i).selectOption({ label: "Savings" });
-  await savings.getByLabel(/^share$/i).fill("100");
+  const share = savings.getByLabel(/^share$/i);
+  await share.fill("100");
+  // The slider moves the share in 5% steps, from the keyboard too.
+  await savings.getByRole("slider", { name: /share in 5% steps/i }).focus();
+  await page.keyboard.press("ArrowLeft");
+  await expect(share).toHaveValue("95");
+  await page.keyboard.press("ArrowRight");
+  await expect(share).toHaveValue("100");
   await saveRow(page, SAVINGS);
 
   const rounded = page.waitForResponse(
@@ -108,6 +172,18 @@ test("Admin > Monthly plan: roles, buffer, share and rounding", async ({
     /^100(\.0+)?$/,
   );
   await expect(page.getByLabel(/^rounding$/i)).toHaveValue("10");
+});
+
+test("Home: Cash available details the everyday account, after its buffer", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const cash = page.getByTestId("currency-totals");
+  const line = cash.getByRole("link", { name: /everyday/i });
+  await expect(line).toHaveText(
+    /Everyday: .*1,000\.00 · .*900\.00 after buffers/,
+  );
+  await expect(line).toHaveAttribute("href", "/plan");
 });
 
 test("the plan is ready, confirms, and the checklist closes the loop", async ({
