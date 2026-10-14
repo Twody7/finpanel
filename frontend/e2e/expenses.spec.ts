@@ -99,6 +99,8 @@ test("names a rule and limits it to the entry's amount", async ({ page }) => {
   ).toHaveValue(/corner bakery/);
   await dialog.getByLabel("Name (optional)").fill("E2E Bakery");
   await dialog.getByRole("button", { name: /Use this entry’s amount/ }).click();
+  // The entry's sign is proven here, not on the row (whose checks match "4.20" whatever its
+  // sign): the rule dialog reads the stored amount back as money out.
   await expect(dialog.getByLabel("Amount", { exact: true })).toHaveValue("out");
   await expect(dialog.getByLabel(/^Exact amount/)).toHaveValue("4.20");
   await dialog.getByRole("button", { name: "Save rule" }).click();
@@ -116,6 +118,8 @@ test("deletes it, then undoes the delete", async ({ page }) => {
   await expect(row(page)).toHaveCount(0);
   await page.getByRole("button", { name: "Undo" }).click();
   await expect(row(page)).toContainText("4.20");
+  // Back with its outcome, not only its fields.
+  await expect(row(page)).toContainText("Food");
 });
 
 test("uses the household's search engine", async ({ page }) => {
