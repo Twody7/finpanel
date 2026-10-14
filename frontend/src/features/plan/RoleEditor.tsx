@@ -48,9 +48,13 @@ export function RoleEditor({
   );
 
   // A refetch after a save (here, or in Admin → Monthly plan) starts again from what is saved.
+  // It depends on the saved values, not the object: a refetch that only moves the balance
+  // must not wipe a half-edited draft.
+  const { role, buffer, share, match_text } = account;
   useEffect(() => {
-    setDraft(savedDraft(account));
-  }, [account]);
+    setDraft(savedDraft({ ...account, role, buffer, share, match_text }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [role, buffer, share, match_text]);
 
   // An unreadable share counts as nothing until it is fixed (Save says what is wrong).
   let shareHint: string | undefined;
