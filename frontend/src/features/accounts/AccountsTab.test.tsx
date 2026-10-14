@@ -5,6 +5,8 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
+import { planAccountFixture, settingsFixture } from "@/features/plan/fixtures";
+import type { PlanAccount } from "@/features/plan/api";
 import { TestProviders } from "@/test/providers";
 import { server, http, HttpResponse } from "@/test/server";
 import { AccountsTab } from "./AccountsTab";
@@ -26,6 +28,7 @@ const archivedAccount = {
   currency: "EUR",
   manual_kind: "cash",
   include_in_totals: true,
+  in_expenses: true,
   sync_interval_hours: 6,
   history_days: 90,
   last_synced_at: null,
@@ -248,4 +251,370 @@ test("a disconnected bank with no accounts left and nothing else shows the empty
   expect(
     await screen.findByRole("heading", { name: /no active accounts/i }),
   ).toBeInTheDocument();
+});
+
+// --- The new-accounts offer -------------------------------------------------------------
+
+const OFFER = /give your new accounts? a role/i;
+
+const bankAccount = (
+  id: string,
+  display_name: string,
+  connection_id = "c1",
+) => ({
+  ...activeManualAccount,
+  id,
+  kind: "bank",
+  connection_id,
+  aspsp_name: "Example Bank",
+  connection_status: "active",
+  manual_kind: null,
+  iban_tail: "1111",
+  display_name,
+});
+
+const connection = (id: string, account_count: number) => ({
+  id,
+  aspsp_name: "Example Bank",
+  aspsp_country: "PT",
+  status: "active",
+  valid_until: "2027-01-01T00:00:00Z",
+  authorized_at: "2026-10-13T10:00:00Z",
+  account_count,
+  last_error: null,
+});
+
+/**
+ * A household with one manual account where "Add manually" creates each name typed, in turn,
+ * and the plan's settings list every account that exists, with the roles saved so far.
+ */
+function manualAdds() {
+  const accounts = [activeManualAccount];
+  const roles = new Map<string, PlanAccount>([
+    [
+      "m1",
+      planAccountFixture({ account_id: "m1", display_name: "Everyday cash" }),
+    ],
+  ]);
+  const puts: { id: string; body: unknown }[] = [];
+  server.use(
+    http.get("/api/v1/settings/schema", () => HttpResponse.json(configured)),
+    http.get("/api/v1/accounts", ({ request }) =>
+      HttpResponse.json(
+        new URL(request.url).searchParams.get("include_archived") === "true"
+          ? []
+          : accounts,
+      ),
+    ),
+    http.get("/api/v1/banking/connections", () => HttpResponse.json([])),
+    http.post("/api/v1/accounts", async ({ request }) => {
+      const body = (await request.json()) as { display_name: string };
+      const id = `m-new-${accounts.length}`;
+      const fresh = {
+        ...activeManualAccount,
+        id,
+        display_name: body.display_name,
+      };
+      accounts.push(fresh);
+      roles.set(
+        id,
+        planAccountFixture({ account_id: id, display_name: body.display_name }),
+      );
+      return HttpResponse.json(fresh, { status: 201 });
+    }),
+    // Lists a new account only once it exists: proves the plan's settings are refetched.
+    http.get("/api/v1/plan/settings", () =>
+      HttpResponse.json(settingsFixture({ accounts: [...roles.values()] })),
+    ),
+    http.put(
+      "/api/v1/plan/settings/accounts/:id",
+      async ({ params, request }) => {
+        const body = (await request.json()) as {
+          role: "everyday";
+          buffer: string;
+        };
+        const id = String(params.id);
+        puts.push({ id, body });
+        roles.set(id, {
+          ...roles.get(id)!,
+          role: body.role,
+          buffer: body.buffer,
+        });
+        return new HttpResponse(null, { status: 204 });
+      },
+    ),
+  );
+  return { puts };
+}
+
+async function addManually(
+  user: ReturnType<typeof userEvent.setup>,
+  name: string,
+) {
+  await user.click(
+    await screen.findByRole("button", { name: /add manually/i }),
+  );
+  const dialog = screen.getByRole("dialog", { name: /add a manual account/i });
+  await user.type(within(dialog).getByLabelText(/^name$/i), name);
+  await user.type(within(dialog).getByLabelText(/opening balance/i), "10");
+  await user.click(
+    within(dialog).getByRole("button", { name: /^add account$/i }),
+  );
+}
+
+test("a new manual account is offered a role at once, above the list, and Done puts the offer away", async () => {
+  manualAdds();
+  show();
+  const user = userEvent.setup();
+  await addManually(user, "Rainy day");
+
+  const offer = await screen.findByRole("region", {
+    name: "Give your new account a role",
+  });
+  // Between the header and the list; never a modal.
+  const header = screen.getByRole("heading", { name: "Accounts" });
+  const listed = screen.getByRole("button", {
+    name: "Settings for Everyday cash",
+  });
+  expect(
+    header.compareDocumentPosition(offer) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  expect(
+    offer.compareDocumentPosition(listed) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  await waitFor(() =>
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+  );
+
+  const row = within(offer).getByRole("group", { name: "Rainy day" });
+  // No guessing: it starts outside the routine, and Expenses stays in the account's settings.
+  expect(
+    await within(row).findByRole("combobox", { name: /^role$/i }),
+  ).toHaveValue("none");
+  expect(within(offer).queryByRole("switch")).not.toBeInTheDocument();
+  expect(within(row).getByText("EUR")).toBeInTheDocument();
+  // Only the account just added, not the one that was already there.
+  expect(within(offer).getAllByRole("group")).toHaveLength(1);
+
+  // Focus follows the offer once the Add dialog has closed.
+  await waitFor(() =>
+    expect(
+      within(offer).getByRole("heading", {
+        name: "Give your new account a role",
+      }),
+    ).toHaveFocus(),
+  );
+
+  await user.click(within(offer).getByRole("button", { name: /^done$/i }));
+  expect(screen.queryByRole("region", { name: OFFER })).not.toBeInTheDocument();
+  await waitFor(() =>
+    expect(screen.getByRole("heading", { name: "Accounts" })).toHaveFocus(),
+  );
+});
+
+test("a role saved in the offer keeps its row in place, saved", async () => {
+  const { puts } = manualAdds();
+  show();
+  const user = userEvent.setup();
+  await addManually(user, "Rainy day");
+  const offer = await screen.findByRole("region", { name: OFFER });
+  const row = within(offer).getByRole("group", { name: "Rainy day" });
+  await user.selectOptions(
+    await within(row).findByRole("combobox", { name: /^role$/i }),
+    "everyday",
+  );
+  await user.type(within(row).getByLabelText(/^buffer$/i), "50");
+  await user.click(within(row).getByRole("button", { name: /^save role$/i }));
+
+  await waitFor(() =>
+    expect(puts).toEqual([
+      { id: "m-new-1", body: { role: "everyday", buffer: "50" } },
+    ]),
+  );
+  expect(await screen.findByText("Saved")).toBeInTheDocument();
+  // The row stays (nothing moves under the pointer), showing the saved role, not dirty.
+  await waitFor(() =>
+    expect(
+      within(row).getByRole("button", { name: /^save role$/i }),
+    ).toBeDisabled(),
+  );
+  expect(within(row).getByRole("combobox", { name: /^role$/i })).toHaveValue(
+    "everyday",
+  );
+  expect(screen.getByRole("region", { name: OFFER })).toBeInTheDocument();
+});
+
+test("a second manual add joins the offer after the first", async () => {
+  manualAdds();
+  show();
+  const user = userEvent.setup();
+  await addManually(user, "Rainy day");
+  await screen.findByRole("region", { name: "Give your new account a role" });
+  await addManually(user, "Holiday pot");
+
+  const offer = await screen.findByRole("region", {
+    name: "Give your new accounts a role",
+  });
+  await within(offer).findByRole("group", { name: "Holiday pot" });
+  expect(
+    within(offer)
+      .getAllByRole("group")
+      .map((g) => g.querySelector("span")?.textContent),
+  ).toEqual(["Rainy day", "Holiday pot"]);
+});
+
+test("returning from the bank offers that connection's accounts without a role, and leaves focus on the return message", async () => {
+  window.history.replaceState(null, "", "/?connected=c1");
+  try {
+    server.use(
+      http.get("/api/v1/settings/schema", () => HttpResponse.json(configured)),
+      accountsHandler(
+        [
+          bankAccount("b1", "Joint current"),
+          bankAccount("b2", "Second current"),
+          bankAccount("b3", "Rainy day"), // a reconnect's account with a role already
+          bankAccount("x1", "Other bank's", "c2"),
+          activeManualAccount,
+        ],
+        [],
+      ),
+      http.get("/api/v1/banking/connections", () =>
+        HttpResponse.json([connection("c1", 3), connection("c2", 1)]),
+      ),
+      http.get("/api/v1/plan/settings", () =>
+        HttpResponse.json(
+          settingsFixture({
+            accounts: [
+              planAccountFixture({
+                account_id: "b1",
+                display_name: "Joint current",
+                kind: "bank",
+              }),
+              // b2: not listed by the plan yet
+              planAccountFixture({
+                account_id: "b3",
+                display_name: "Rainy day",
+                kind: "bank",
+                role: "savings",
+                share: "50.00",
+              }),
+              planAccountFixture({
+                account_id: "x1",
+                display_name: "Other bank's",
+                kind: "bank",
+              }),
+            ],
+          }),
+        ),
+      ),
+    );
+    show();
+    const offer = await screen.findByRole("region", {
+      name: "Give your new accounts a role",
+    });
+    expect(
+      within(offer)
+        .getAllByRole("group")
+        .map((g) => g.querySelector("span")?.textContent),
+    ).toEqual(["Joint current", "Second current"]);
+    expect(
+      within(
+        within(offer).getByRole("group", { name: "Joint current" }),
+      ).getByText("••••1111 · EUR"),
+    ).toBeInTheDocument();
+
+    // After the "Connected to …" message, which keeps focus.
+    const returned = screen.getByRole("heading", { name: /connected to/i });
+    expect(
+      returned.compareDocumentPosition(offer) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(returned).toHaveFocus();
+  } finally {
+    window.history.replaceState(null, "", "/");
+  }
+});
+
+test("an account in another currency is offered with the reason it can't take part, and no Save role", async () => {
+  window.history.replaceState(null, "", "/?connected=c1");
+  try {
+    server.use(
+      http.get("/api/v1/settings/schema", () => HttpResponse.json(configured)),
+      accountsHandler(
+        [{ ...bankAccount("b1", "Dollar current"), currency: "USD" }],
+        [],
+      ),
+      http.get("/api/v1/banking/connections", () =>
+        HttpResponse.json([connection("c1", 1)]),
+      ),
+      http.get("/api/v1/plan/settings", () =>
+        HttpResponse.json(
+          settingsFixture({
+            accounts: [
+              planAccountFixture({
+                account_id: "b1",
+                display_name: "Dollar current",
+                kind: "bank",
+                currency: "USD",
+                eligible: false,
+              }),
+            ],
+          }),
+        ),
+      ),
+    );
+    show();
+    const offer = await screen.findByRole("region", { name: OFFER });
+    const row = within(offer).getByRole("group", { name: "Dollar current" });
+    expect(
+      await within(row).findByRole("combobox", { name: /^role$/i }),
+    ).toBeDisabled();
+    expect(within(row).getByText(/in usd/i)).toBeInTheDocument();
+    expect(
+      within(row).queryByRole("button", { name: /save role/i }),
+    ).not.toBeInTheDocument();
+  } finally {
+    window.history.replaceState(null, "", "/");
+  }
+});
+
+test("when the plan's settings can't be read, the offer says so once, can try again, and can still be put away", async () => {
+  manualAdds();
+  let failing = true;
+  server.use(
+    http.get("/api/v1/plan/settings", () =>
+      failing
+        ? HttpResponse.json({ detail: "Plan unavailable" }, { status: 500 })
+        : HttpResponse.json(
+            settingsFixture({
+              accounts: [
+                planAccountFixture({
+                  account_id: "m-new-1",
+                  display_name: "Rainy day",
+                }),
+              ],
+            }),
+          ),
+    ),
+  );
+  show();
+  const user = userEvent.setup();
+  await addManually(user, "Rainy day");
+  const offer = await screen.findByRole("region", { name: OFFER });
+  const alert = await within(offer).findByRole("alert");
+  expect(within(offer).getAllByRole("alert")).toHaveLength(1);
+  expect(
+    within(offer).getByRole("group", { name: "Rainy day" }),
+  ).toBeInTheDocument();
+
+  failing = false;
+  await user.click(within(alert).getByRole("button", { name: /try again/i }));
+  const row = within(offer).getByRole("group", { name: "Rainy day" });
+  expect(
+    await within(row).findByRole("combobox", { name: /^role$/i }),
+  ).toHaveValue("none");
+  expect(within(offer).queryByRole("alert")).not.toBeInTheDocument();
+
+  await user.click(within(offer).getByRole("button", { name: /^done$/i }));
+  expect(screen.queryByRole("region", { name: OFFER })).not.toBeInTheDocument();
 });

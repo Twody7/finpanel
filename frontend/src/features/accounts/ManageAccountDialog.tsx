@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Archive, RefreshCw, Trash2 } from "lucide-react";
 import { Dialog } from "@/shared/ui/Dialog";
@@ -6,9 +6,11 @@ import { ConfirmDialog } from "@/shared/ui/ConfirmDialog";
 import { Button } from "@/shared/ui/Button";
 import { Input } from "@/shared/ui/Input";
 import { Select } from "@/shared/ui/Select";
+import { SectionHeader } from "@/shared/ui/Card";
 import { formatMoney } from "@/shared/format";
 import { useHideAmounts } from "@/shared/privacy";
 import { useLocale } from "@/features/household/useLocale";
+import { AccountPlanSection } from "./AccountPlanSection";
 import { amountForInput } from "./amount";
 import { DeleteAccountDialog } from "./DeleteAccountDialog";
 import { focusAccountsHeading } from "./focus";
@@ -34,8 +36,8 @@ export const SYNC_INTERVAL_OPTIONS = [6, 12, 24] as const;
 
 /**
  * Everything the accounts table doesn't carry for one account: sync settings and history
- * depth for a bank account, the manual balance for a manual one, and (for both) Sync now and
- * Archive.
+ * depth for a bank account, the manual balance for a manual one, then (for both) the
+ * account's monthly-plan role and whether it shows in Expenses, and Archive and Delete.
  */
 export function ManageAccountDialog({
   account,
@@ -56,6 +58,7 @@ export function ManageAccountDialog({
   );
   const [confirmingArchive, setConfirmingArchive] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const planTitleId = useId();
 
   const isManual = account.kind === "manual";
   // Nothing syncs on a disconnected connection, so its sync controls would only mislead.
@@ -204,7 +207,7 @@ export function ManageAccountDialog({
                 value={balanceInput}
                 onChange={(e) => setBalanceInput(e.target.value)}
               />
-              <div>
+              <div className="flex justify-end">
                 <Button
                   loading={setBalance.isPending}
                   disabled={!balanceDirty}
@@ -215,6 +218,18 @@ export function ManageAccountDialog({
               </div>
             </div>
           )}
+
+          <section
+            aria-labelledby={planTitleId}
+            className="flex flex-col gap-4 border-t border-border pt-4"
+          >
+            <SectionHeader
+              as="h3"
+              titleId={planTitleId}
+              title={t("accounts.plan.title")}
+            />
+            <AccountPlanSection account={account} />
+          </section>
 
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-4">
             <div className="flex flex-wrap items-center gap-2">

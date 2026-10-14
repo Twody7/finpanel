@@ -7,6 +7,8 @@ type Props = {
   disabled?: boolean;
   /** For a switch in a table cell, where the column header already names it. */
   hideLabel?: boolean;
+  /** A line under the label saying what the switch does, announced with it. */
+  description?: string;
 };
 
 export function Switch({
@@ -15,8 +17,11 @@ export function Switch({
   label,
   disabled,
   hideLabel,
+  description,
 }: Props) {
   const labelId = useId();
+  const descId = `${labelId}-desc`;
+  const described = !!description && !hideLabel;
   const control = (
     <button
       type="button"
@@ -26,13 +31,14 @@ export function Switch({
       {...(hideLabel
         ? { "aria-label": label }
         : { "aria-labelledby": labelId })}
+      aria-describedby={described ? descId : undefined}
       disabled={disabled}
       onClick={() => onChange(!checked)}
       className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-55 ${
         // The off track is the 3:1 control outline colour: it has to read as a control on a
         // white card and on the page, which a tint of the card colour never did.
         checked ? "bg-primary" : "bg-input"
-      }`}
+      }${described ? " mt-0.5" : ""}`}
     >
       <span
         className={`inline-block h-4 w-4 transform rounded-full bg-surface shadow-sm transition-transform ${
@@ -42,6 +48,22 @@ export function Switch({
     </button>
   );
   if (hideLabel) return control;
+  if (described) {
+    // Spans, not paragraphs: a label holds only phrasing content.
+    return (
+      <label className="flex cursor-pointer items-start gap-3 text-sm">
+        {control}
+        <span className="flex min-w-0 flex-col gap-0.5">
+          <span id={labelId} className="font-medium text-text">
+            {label}
+          </span>
+          <span id={descId} className="text-xs text-text-muted">
+            {description}
+          </span>
+        </span>
+      </label>
+    );
+  }
   return (
     <label className="flex cursor-pointer items-center gap-3 text-sm">
       {control}

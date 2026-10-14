@@ -153,7 +153,11 @@ export function useAccountMutations() {
     createManual: useMutation({
       mutationFn: async (body: ManualAccountIn) =>
         unwrap(await api.POST("/accounts", { body })),
-      onSuccess: saved,
+      // The plan's settings list accounts too: the new one can take a role straight away.
+      onSuccess: () => {
+        saved();
+        void qc.invalidateQueries({ queryKey: ["plan"] });
+      },
       onError,
     }),
     update: useMutation({
@@ -164,7 +168,15 @@ export function useAccountMutations() {
             body: patch,
           }),
         ),
-      onSuccess: saved,
+      onSuccess: (_data, { patch }) => {
+        saved();
+        // Showing or hiding an account changes every Expenses list and total, and the
+        // plan's close card, which counts what is left to categorise.
+        if (patch.in_expenses != null) {
+          void qc.invalidateQueries({ queryKey: ["expenses"] });
+          void qc.invalidateQueries({ queryKey: ["plan"] });
+        }
+      },
       onError,
     }),
     setBalance: useMutation({

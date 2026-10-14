@@ -573,7 +573,9 @@ async def expire_due_connections(session: AsyncSession) -> int:
 # `AccountPatch`: the function is safe today only because that schema happens not to expose
 # `kind`, `currency`, `connection_id` or `provider_uid` — this makes that a property of the
 # function itself, not an accident of its one call site.
-_PATCHABLE = frozenset({"display_name", "include_in_totals", "sync_interval_hours", "history_days"})
+_PATCHABLE = frozenset(
+    {"display_name", "include_in_totals", "in_expenses", "sync_interval_hours", "history_days"}
+)
 
 
 @dataclass(frozen=True)
@@ -819,6 +821,16 @@ async def update_account(
     )
     await session.flush()
     return account
+
+
+async def set_in_expenses(session: AsyncSession, account: Account, shown: bool) -> None:
+    """Show the account's entries in Expenses, or leave them out.
+
+    The monthly plan calls this when an account's role changes. Balances, sync, dedupe,
+    transfer pairing, rules and the plan's matching never look at the flag.
+    """
+    account.in_expenses = shown
+    await session.flush()
 
 
 async def set_manual_balance(

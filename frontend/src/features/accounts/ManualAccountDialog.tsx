@@ -8,13 +8,19 @@ import { Select } from "@/shared/ui/Select";
 import { errorMessage } from "@/shared/api/errorMessage";
 import { CURRENCIES, currencyLabel } from "@/shared/currencies";
 import { useHousehold } from "@/features/household/useHousehold";
-import { useAccountMutations, type ManualAccountIn } from "./useAccounts";
+import {
+  useAccountMutations,
+  type Account,
+  type ManualAccountIn,
+} from "./useAccounts";
 
 const FALLBACK_CURRENCY = "EUR";
 
 type Props = {
   open: boolean;
   onClose: () => void;
+  /** The account just created, so the tab can offer it a role. */
+  onCreated?: (account: Account) => void;
 };
 
 const MANUAL_KINDS: ManualAccountIn["manual_kind"][] = [
@@ -25,7 +31,7 @@ const MANUAL_KINDS: ManualAccountIn["manual_kind"][] = [
 ];
 
 /** Create a manual account: name, kind, currency and its opening balance. */
-export function ManualAccountDialog({ open, onClose }: Props) {
+export function ManualAccountDialog({ open, onClose, onCreated }: Props) {
   const { t, i18n } = useTranslation();
   const { createManual } = useAccountMutations();
   const household = useHousehold();
@@ -88,7 +94,12 @@ export function ManualAccountDialog({ open, onClose }: Props) {
         currency: currency.trim().toUpperCase(),
         amount: amount.trim(),
       },
-      { onSuccess: handleClose },
+      {
+        onSuccess: (account) => {
+          onCreated?.(account);
+          handleClose();
+        },
+      },
     );
   }
 

@@ -9,6 +9,7 @@ import {
 } from "@/features/expenses/fixtures";
 import {
   currentFixture,
+  everydayFixture,
   planFixture,
   settingsFixture,
 } from "@/features/plan/fixtures";
@@ -104,6 +105,16 @@ export const handlers = [
   // `settings` come before `:month`, which would otherwise swallow them.
   http.get("/api/v1/plan/current", () =>
     HttpResponse.json(currentFixture({ configured: false, status: "ready" })),
+  ),
+  http.get("/api/v1/plan/everyday", () =>
+    HttpResponse.json(
+      everydayFixture({
+        accounts: 0,
+        total: "0",
+        buffers: "0",
+        after_buffers: "0",
+      }),
+    ),
   ),
   http.get("/api/v1/plan/settings", () => HttpResponse.json(settingsFixture())),
   http.get("/api/v1/plan/:month", ({ params }) =>

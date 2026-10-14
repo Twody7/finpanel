@@ -115,4 +115,5 @@ export const SYNCED_ACCOUNT = {
   display_name: "CGD",
   last_synced_at: "2026-09-30T07:00:00Z",
   archived_at: null,
+  in_expenses: true,
 };

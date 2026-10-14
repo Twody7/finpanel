@@ -24,6 +24,7 @@ const account = {
   display_name: "Current",
   currency: "EUR",
   include_in_totals: true,
+  in_expenses: true,
   last_synced_at: new Date().toISOString(),
   last_sync_status: "ok",
   archived_at: null,

@@ -26,6 +26,7 @@ from finpanel.modules.plan.models import (
     PlanTransfer,
 )
 from finpanel.modules.plan.schemas import (
+    EverydayCashOut,
     ExpectationOut,
     PlanAccountIn,
     PlanAccountOut,
@@ -91,6 +92,33 @@ async def settings(
     )
 
 
+async def everyday_cash(
+    session: AsyncSession, household_id: uuid.UUID, *, currency: str
+) -> EverydayCashOut:
+    """The everyday accounts' balances and buffers, live (never a confirmed plan's snapshot).
+
+    Same accounts as the plan counts: the everyday role, the household's currency, not
+    archived. "In totals" is not consulted, as the plan doesn't.
+    """
+    rs = await roles(session, household_id)
+    everyday = [
+        row
+        for row in await banking.list_accounts(session, household_id)
+        if (r := rs.get(row.account.id)) is not None
+        and r.role == "everyday"
+        and row.account.currency == currency
+    ]
+    total = sum((row.balance.amount for row in everyday if row.balance is not None), ZERO)
+    buffers = sum((rs[row.account.id].buffer or ZERO for row in everyday), ZERO)
+    return EverydayCashOut(
+        currency=currency,
+        accounts=len(everyday),
+        total=total,
+        buffers=buffers,
+        after_buffers=total - buffers,
+    )
+
+
 async def set_role(
     session: AsyncSession,
     actor_id: uuid.UUID,
@@ -111,9 +139,12 @@ async def set_role(
         raise Unprocessable(
             "Only an account tracked by hand needs to say what transfers to it look like"
         )
-    row = (await roles(session, household_id)).get(account_id) or PlanAccount(
-        household_id=household_id, account_id=account_id
-    )
+    existing = (await roles(session, household_id)).get(account_id)
+    row = existing or PlanAccount(household_id=household_id, account_id=account_id)
+    # A new role decides whether the account shows in Expenses: everyday in, savings and
+    # investing out. Saving the same role with another buffer or share leaves the person's own
+    # choice from the Accounts tab alone.
+    shown = body.role == "everyday" if existing is None or existing.role != body.role else None
     row.role, row.buffer, row.share, row.match_text = (
         body.role,
         body.buffer,
@@ -122,6 +153,8 @@ async def set_role(
     )
     session.add(row)
     await session.flush()
+    if shown is not None:
+        await banking.set_in_expenses(session, account, shown)
     await audit(
         session,
         "plan.account_set",
@@ -132,6 +165,7 @@ async def set_role(
             "role": body.role,
             "buffer": str(body.buffer) if body.buffer is not None else None,
             "share": str(body.share) if body.share is not None else None,
+            "in_expenses": shown,
         },
     )
 

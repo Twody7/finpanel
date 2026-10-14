@@ -1,4 +1,10 @@
-import type { Plan, PlanCurrent, PlanSettings } from "./api";
+import type {
+  EverydayCash,
+  Plan,
+  PlanAccount,
+  PlanCurrent,
+  PlanSettings,
+} from "./api";
 
 // Money stays a decimal string, as the API sends it. Invented names only.
 
@@ -217,6 +223,37 @@ export function currentFixture(
     transfers_done: 0,
     transfers_total: 0,
     previous_open: null,
+    ...overrides,
+  };
+}
+
+export function planAccountFixture(
+  overrides: Partial<PlanAccount> = {},
+): PlanAccount {
+  return {
+    account_id: "a-new",
+    display_name: "New account",
+    kind: "manual",
+    currency: "EUR",
+    eligible: true,
+    balance: "0.00",
+    role: null,
+    buffer: null,
+    share: null,
+    match_text: null,
+    ...overrides,
+  };
+}
+
+export function everydayFixture(
+  overrides: Partial<EverydayCash> = {},
+): EverydayCash {
+  return {
+    currency: "EUR",
+    accounts: 1,
+    total: "1000.0000",
+    buffers: "100.0000",
+    after_buffers: "900.0000",
     ...overrides,
   };
 }

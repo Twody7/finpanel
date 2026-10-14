@@ -308,3 +308,25 @@ async def test_keyset_pages_do_not_repeat_or_skip_moved_rows(
             break
         page = await tx.list_transactions(db, f, older_than=page.rows[-1].position, limit=3)
     assert sorted(seen) == sorted(ids) and len(seen) == len(set(seen))
+
+
+async def test_an_account_left_out_of_expenses_leaves_its_lists_and_counts(
+    household: Household, db: AsyncSession
+) -> None:
+    shown = await bank_account(household, db, name="Everyday")
+    hidden = await bank_account(household, db, name="Savings", uid="u2")
+    hidden.in_expenses = False
+    mine = await add_tx(db, shown, "-1.00", date(2026, 9, 3))
+    theirs = await add_tx(db, hidden, "-2.00", date(2026, 10, 4))
+    page = await tx.list_transactions(db, tx.TxFilter(household.id))
+    assert [r.id for r in page.rows] == [mine.id] and page.total == 1
+    assert await tx.count_views(db, household.id, None) == {"triage": 1, "rule": 0, "all": 1}
+    # October holds only the hidden account's entry: September is the latest to categorise.
+    assert await tx.latest_unsorted_date(db, household.id) == date(2026, 9, 1)
+    # Everything outside Expenses still sees it.
+    both = {mine.id, theirs.id}
+    assert {r.id for r in await tx.rows_by_ids(db, household.id, [mine.id, theirs.id])} == both
+    assert {
+        r.id for r in await tx.booked_rows(db, household.id, date(2026, 9, 1), date(2026, 10, 31))
+    } == both
+    assert await tx.transaction_counts_by_month(db, household.id, 2026) == {9: 1, 10: 1}

@@ -4,6 +4,7 @@ import { AppLink } from "@/app/AppLink";
 import type { Account } from "@/features/accounts/useAccounts";
 import type { Summary } from "@/features/expenses/api";
 import { addMonths, monthName } from "@/features/expenses/month";
+import type { EverydayCash } from "@/features/plan/api";
 import { useLocale } from "@/features/household/useLocale";
 import { sign } from "@/shared/decimal";
 import { displayLocale, formatMoney } from "@/shared/format";
@@ -24,6 +25,8 @@ export function KpiBand({
   summary,
   previous,
   plan,
+  everyday,
+  planLink = false,
 }: {
   accounts: Account[];
   month: string;
@@ -33,6 +36,10 @@ export function KpiBand({
   previous?: { spent: string; income: string; net: string };
   /** The monthly plan's cell (a `PlanFigure`), when that page is on and the plan is set up. */
   plan?: ReactNode;
+  /** The everyday accounts' cash; the line shows when at least one account is everyday. */
+  everyday?: EverydayCash;
+  /** The Monthly plan page is on: the everyday line links to it. */
+  planLink?: boolean;
 }) {
   const { t, i18n } = useTranslation();
   const locale = useLocale();
@@ -116,11 +123,18 @@ export function KpiBand({
               </span>
             }
             note={
-              // A permanent note about a problem the household does not have is noise, so it
-              // only appears once there is more than one currency to not add up.
-              totals.length > 1
-                ? t("home.balances.noConversion")
-                : t("home.kpi.accounts", { count: counted.length })
+              <span className="flex flex-col gap-1">
+                <span>
+                  {/* A permanent note about a problem the household does not have is noise,
+                      so it only appears once there is more than one currency to not add up. */}
+                  {totals.length > 1
+                    ? t("home.balances.noConversion")
+                    : t("home.kpi.accounts", { count: counted.length })}
+                </span>
+                {everyday && everyday.accounts > 0 && (
+                  <EverydayLine everyday={everyday} link={planLink} />
+                )}
+              </span>
             }
           />
         </div>
@@ -185,5 +199,67 @@ export function KpiBand({
         </div>
       )}
     </section>
+  );
+}
+
+/** An amount of the everyday line: signed, with the danger colour as the second cue when it
+ *  is negative, and blurred (neutral) under Hide amounts. */
+function EverydayAmount({
+  value,
+  children,
+}: {
+  value: string;
+  children?: ReactNode;
+}) {
+  return (
+    <span className={sign(value) < 0 ? "text-danger" : undefined}>
+      <Sensitive>{children}</Sensitive>
+    </span>
+  );
+}
+
+/** The everyday accounts' part of Cash available, and what is left once their buffers stay
+ *  put (only when there are buffers). In the household's currency, like the plan. Each
+ *  segment keeps together, so a narrow cell wraps at the separator, never inside an amount. */
+function EverydayLine({
+  everyday,
+  link,
+}: {
+  everyday: EverydayCash;
+  link: boolean;
+}) {
+  const locale = useLocale();
+  const money = (v: string) => formatMoney(v, everyday.currency, locale);
+  const text = (
+    <>
+      <span className="whitespace-nowrap">
+        <Trans
+          i18nKey="home.kpi.everyday"
+          values={{ amount: money(everyday.total) }}
+          components={{ amount: <EverydayAmount value={everyday.total} /> }}
+        />
+      </span>
+      {sign(everyday.buffers) > 0 && (
+        <>
+          {" · "}
+          <span className="whitespace-nowrap">
+            <Trans
+              i18nKey="home.kpi.afterBuffers"
+              values={{ amount: money(everyday.after_buffers) }}
+              components={{
+                amount: <EverydayAmount value={everyday.after_buffers} />,
+              }}
+            />
+          </span>
+        </>
+      )}
+    </>
+  );
+  return link ? (
+    <AppLink to="/plan" className="link">
+      {text}
+    </AppLink>
+  ) : (
+    <span>{text}</span>
   );
 }

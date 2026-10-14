@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { TestProviders } from "@/test/providers";
 import { http, HttpResponse, server } from "@/test/server";
@@ -28,8 +28,8 @@ test("a role change is saved for that account", async () => {
   const row = await screen.findByRole("group", { name: /broker/i });
   const save = within(row).getByRole("button", { name: /save/i });
   expect(save).toBeDisabled();
-  await user.clear(within(row).getByLabelText(/share/i));
-  await user.type(within(row).getByLabelText(/share/i), "20");
+  await user.clear(within(row).getByLabelText(/^share$/i));
+  await user.type(within(row).getByLabelText(/^share$/i), "20");
   await user.click(save);
   expect(body).toEqual({ id: "a-broker", role: "investing", share: "20" });
   expect(await screen.findByText("Saved")).toBeInTheDocument();
@@ -94,8 +94,8 @@ test("a bad amount or share is named under its field and nothing is sent", async
   renderTab();
   const user = userEvent.setup();
   const broker = await screen.findByRole("group", { name: /broker/i });
-  await user.clear(within(broker).getByLabelText(/share/i));
-  await user.type(within(broker).getByLabelText(/share/i), "120");
+  await user.clear(within(broker).getByLabelText(/^share$/i));
+  await user.type(within(broker).getByLabelText(/^share$/i), "120");
   await user.click(within(broker).getByRole("button", { name: /save/i }));
   expect(
     within(broker).getByText("Enter a share from 0 to 100."),
@@ -130,8 +130,8 @@ test("a server refusal shows in the row that failed", async () => {
   renderTab();
   const user = userEvent.setup();
   const row = await screen.findByRole("group", { name: /broker/i });
-  await user.clear(within(row).getByLabelText(/share/i));
-  await user.type(within(row).getByLabelText(/share/i), "5");
+  await user.clear(within(row).getByLabelText(/^share$/i));
+  await user.type(within(row).getByLabelText(/^share$/i), "5");
   await user.click(within(row).getByRole("button", { name: /save/i }));
   expect(await within(row).findByRole("alert")).toHaveTextContent(
     /can't be negative/i,
@@ -159,8 +159,8 @@ test("shares that add up say so, and unsaved edits show their effect", async () 
   expect(await screen.findByText(/shares add up to 100%/i)).toBeInTheDocument();
   expect(screen.queryByText(/unsaved changes/i)).not.toBeInTheDocument();
   const row = screen.getByRole("group", { name: /broker/i });
-  await user.clear(within(row).getByLabelText(/share/i));
-  await user.type(within(row).getByLabelText(/share/i), "10");
+  await user.clear(within(row).getByLabelText(/^share$/i));
+  await user.type(within(row).getByLabelText(/^share$/i), "10");
   expect(
     screen.getByText(/with your unsaved changes: 85%/i),
   ).toBeInTheDocument();
@@ -291,7 +291,7 @@ test("a saved buffer shows in cents, and is not an unsaved change", async () => 
   expect(within(joint).getByRole("button", { name: /save/i })).toBeDisabled();
 });
 
-test("the € and % units sit inside a full-width input, clear of the typed value", async () => {
+test("the € and % units sit inside their input, clear of the typed value", async () => {
   // jsdom has no layout: this only pins the classes that put the unit at the input's edge.
   renderTab();
   const joint = await screen.findByRole("group", { name: /joint/i });
@@ -299,6 +299,150 @@ test("the € and % units sit inside a full-width input, clear of the typed valu
     "w-full",
     "pr-10",
   );
+  // The share's number has a fixed width beside its slider.
   const broker = screen.getByRole("group", { name: /broker/i });
-  expect(within(broker).getByLabelText(/share/i)).toHaveClass("w-full", "pr-8");
+  expect(within(broker).getByLabelText(/^share$/i)).toHaveClass("w-24", "pr-8");
+});
+
+const withBrokerShare = (share: string) =>
+  server.use(
+    http.get("/api/v1/plan/settings", () =>
+      HttpResponse.json(
+        settingsFixture({
+          accounts: settingsFixture().accounts.map((a) =>
+            a.account_id === "a-broker" ? { ...a, share } : a,
+          ),
+        }),
+      ),
+    ),
+  );
+
+const sliderIn = (row: HTMLElement) =>
+  within(row).getByRole("slider", { name: /share in 5% steps/i });
+
+test("a share has a slider in 5% steps that drives the number", async () => {
+  renderTab();
+  const row = await screen.findByRole("group", { name: /broker/i });
+  const slider = sliderIn(row);
+  expect(slider).toHaveAttribute("min", "0");
+  expect(slider).toHaveAttribute("max", "100");
+  expect(slider).toHaveAttribute("step", "5");
+  expect(slider).toHaveValue("25");
+  expect(slider).toHaveAttribute("aria-valuetext", "25%");
+  // The slider comes first, then the number: tab order follows reading order.
+  const number = within(row).getByLabelText(/^share$/i);
+  expect(
+    slider.compareDocumentPosition(number) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  fireEvent.change(slider, { target: { value: "40" } });
+  expect(within(row).getByLabelText(/^share$/i)).toHaveValue("40");
+  expect(slider).toHaveAttribute("aria-valuetext", "40%");
+  expect(within(row).getByRole("button", { name: /save/i })).toBeEnabled();
+  // Saving 50 + Broker 40 + Crypto 25.
+  expect(
+    screen.getByText(/with your unsaved changes: 115%/i),
+  ).toBeInTheDocument();
+});
+
+test("a stored share off the 5% grid shows as it is until the slider moves", async () => {
+  withBrokerShare("33.33");
+  renderTab();
+  const row = await screen.findByRole("group", { name: /broker/i });
+  expect(within(row).getByLabelText(/^share$/i)).toHaveValue("33.33");
+  const slider = sliderIn(row);
+  expect(slider).toHaveValue("35");
+  expect(slider).toHaveAttribute("aria-valuetext", "33.33%");
+  expect(within(row).getByRole("button", { name: /save/i })).toBeDisabled();
+});
+
+test("typing a share moves the slider to the nearest 5%, and names the typed value", async () => {
+  renderTab();
+  const user = userEvent.setup();
+  const row = await screen.findByRole("group", { name: /broker/i });
+  const number = within(row).getByLabelText(/^share$/i);
+  const slider = sliderIn(row);
+  await user.clear(number);
+  await user.type(number, "12");
+  expect(slider).toHaveValue("10");
+  expect(slider).toHaveAttribute("aria-valuetext", "12%");
+  await user.type(number, ".5");
+  expect(slider).toHaveValue("15");
+  expect(slider).toHaveAttribute("aria-valuetext", "12.5%");
+});
+
+test("an empty or unreadable share leaves the slider at 0, Not set, with no error until Save", async () => {
+  renderTab();
+  const user = userEvent.setup();
+  const row = await screen.findByRole("group", { name: /broker/i });
+  const number = within(row).getByLabelText(/^share$/i);
+  const slider = sliderIn(row);
+  await user.clear(number);
+  expect(slider).toHaveValue("0");
+  expect(slider).toHaveAttribute("aria-valuetext", "Not set");
+  await user.type(number, "abc");
+  expect(slider).toHaveValue("0");
+  expect(slider).toHaveAttribute("aria-valuetext", "Not set");
+  expect(within(row).queryByRole("alert")).not.toBeInTheDocument();
+  expect(number).toHaveAttribute("aria-invalid", "false");
+});
+
+test("after a failed Save the number points at its error; the slider is never invalid", async () => {
+  renderTab();
+  const user = userEvent.setup();
+  const row = await screen.findByRole("group", { name: /broker/i });
+  const number = within(row).getByLabelText(/^share$/i);
+  expect(number).not.toHaveAttribute("aria-describedby");
+  await user.clear(number);
+  await user.type(number, "120");
+  await user.click(within(row).getByRole("button", { name: /save/i }));
+  const error = within(row).getByText("Enter a share from 0 to 100.");
+  expect(number).toHaveAttribute("aria-invalid", "true");
+  expect(number.getAttribute("aria-describedby")).toBe(error.closest("p")!.id);
+  const slider = sliderIn(row);
+  expect(slider).not.toHaveAttribute("aria-invalid");
+  expect(slider).not.toHaveAttribute("aria-describedby");
+});
+
+test("a new role says what Save will do to Expenses", async () => {
+  renderTab();
+  const user = userEvent.setup();
+  const joint = await screen.findByRole("group", { name: /joint/i });
+  const role = within(joint).getByRole("combobox", { name: /role/i });
+  expect(
+    within(joint).queryByText(/in expenses|from expenses/i),
+  ).not.toBeInTheDocument();
+  await user.selectOptions(role, "savings");
+  expect(role).toHaveAccessibleDescription(
+    /saving it hides its entries from expenses\./i,
+  );
+  await user.selectOptions(role, "everyday");
+  expect(role).not.toHaveAccessibleDescription(/expenses/i);
+  const saving = screen.getByRole("group", { name: /saving/i });
+  const savingRole = within(saving).getByRole("combobox", { name: /role/i });
+  await user.selectOptions(savingRole, "none");
+  expect(savingRole).toHaveAccessibleDescription(
+    /whether it shows in expenses stays as it is\./i,
+  );
+  await user.selectOptions(savingRole, "everyday");
+  expect(savingRole).toHaveAccessibleDescription(
+    /saving it shows its entries in expenses\./i,
+  );
+});
+
+test("an account in another currency shows only the currency hint", async () => {
+  renderTab();
+  const row = await screen.findByRole("group", { name: /travel/i });
+  const role = within(row).getByRole("combobox", { name: /role/i });
+  expect(role).toHaveAccessibleDescription(
+    "In USD: only EUR accounts can take part until currency conversion arrives.",
+  );
+});
+
+test("the accounts card says a new role also decides Expenses", async () => {
+  renderTab();
+  expect(
+    await screen.findByText(
+      /a new role also decides whether its entries show in expenses\./i,
+    ),
+  ).toBeInTheDocument();
 });
