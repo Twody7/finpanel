@@ -27,7 +27,13 @@ async def test_pg_dump_gets_libpq_variables_and_nothing_of_finpanels(
     script = fake_pg_dump(tmp_path, "printf 'ARG %s\\n' \"$@\"\nenv | sed 's/^/ENV /'")
     out = (await _all(URL, str(script))).decode()
     args = [line[4:] for line in out.splitlines() if line.startswith("ARG ")]
-    assert args == ["--no-password", "--exclude-table-data=public.job_run"]
+    # A table lock pg_dump can't get within 5 minutes fails the run instead of leaving it
+    # "running" (and the worker's queue behind it) for as long as the lock is held.
+    assert args == [
+        "--no-password",
+        "--lock-wait-timeout=5min",
+        "--exclude-table-data=public.job_run",
+    ]
     assert "ENV PGHOST=db" in out and "ENV PGPORT=5432" in out
     assert "ENV PGUSER=invented_user" in out and "ENV PGDATABASE=invented_db" in out
     assert "ENV PGPASSWORD=invented-db-pass" in out  # the environment, never an argument

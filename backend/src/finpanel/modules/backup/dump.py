@@ -17,6 +17,9 @@ CHUNK = 64 * 1024
 # instance's worker then fails it as interrupted and the bell reports a failed backup right
 # after a good restore. The table itself (and its schema) stays in the dump.
 EXCLUDE_JOB_HISTORY = "--exclude-table-data=public.job_run"
+# A table lock it can't get in 5 minutes (a migration, a stuck transaction) fails the run with
+# pg_dump's own message, rather than leaving it "running", and the queue behind it, for ever.
+LOCK_WAIT_TIMEOUT = "--lock-wait-timeout=5min"
 
 
 def dump_env(database_url: str) -> dict[str, str]:
@@ -52,6 +55,7 @@ async def pg_dump(database_url: str, binary: str) -> AsyncGenerator[bytes, None]
         proc = await asyncio.create_subprocess_exec(
             binary,
             "--no-password",
+            LOCK_WAIT_TIMEOUT,
             EXCLUDE_JOB_HISTORY,
             stdin=asyncio.subprocess.DEVNULL,
             stdout=asyncio.subprocess.PIPE,

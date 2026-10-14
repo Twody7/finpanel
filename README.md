@@ -211,6 +211,41 @@ backup image in step with your checkout and takes a second once built. `make bac
 `make restore FILE=backups/<file>.sql.enc` (plus `REPLACE=1`) are shortcuts for the same
 commands.
 
+### Automatic backups
+
+The worker also backs up on its own, into the same `backups` folder and in the same format,
+so the restore steps above work unchanged. By default it runs every day at 03:00 UTC (the
+containers' clock) and keeps the 14 newest automatic backups. Change it in **Admin →
+Backups**:
+
+- **Schedule:** Off, every day, or every week on Sunday.
+- **Time:** in UTC. The page also shows it in your own time.
+- **Keep:** 1 to 365 automatic backups.
+
+Automatic backups are named `finpanel-auto-<timestamp>.sql.enc`, the timestamp in UTC down to
+the microsecond (`finpanel-auto-20260101-030000-123456.sql.enc`). Only those are ever deleted,
+oldest first, and only after a new one has been written. The ones you make with
+`docker compose run --rm backup` are never deleted. Admin → Backups also shows the latest and
+next backup and has **Back up now**; Admin → Jobs lists the same job. If a backup fails, or
+none has succeeded for twice the interval, the notification bell says so. Automatic backups
+leave out the job history shown in Admin → Jobs.
+
+On Linux (including a folder inside WSL), the worker writes as its own user. Give it your
+group and group write on the folder, then restart:
+
+```bash
+echo "FINPANEL_BACKUP_GID=$(id -g)" >> .env
+chmod g+w backups
+docker compose up -d
+```
+
+Its files are then yours to read (mode 640, your group). Docker Desktop on macOS and Windows
+needs none of this.
+
+Automatic backups protect you from mistakes and a broken database, not from losing this
+machine. Copy the `backups` folder somewhere else as well, and keep your encryption key
+apart from it.
+
 finpanel encrypts every secret it stores (bank private key, provider API keys, two-factor
 secrets and recovery codes) with an **encryption key**, also called the master key. On first
 start it generates one and keeps it in `/data/master.key` on the `key-data` volume — separate

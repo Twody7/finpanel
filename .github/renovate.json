@@ -14,6 +14,23 @@
       "matchDatasources": ["docker"],
       "matchPackageNames": ["postgres"],
       "groupName": "postgres image"
+    },
+    {
+      "description": "The worker's pg_dump (backend/Dockerfile) is pinned to the db image's PostgreSQL release: propose both in one PR. make test-backup fails while they differ.",
+      "matchDatasources": ["deb"],
+      "matchPackageNames": ["postgresql-client-16"],
+      "groupName": "postgres image"
+    }
+  ],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Dockerfile ARGs pinned under a `# renovate: datasource=... depName=... registryUrl=...` comment.",
+      "fileMatch": ["(^|/)Dockerfile$"],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+) registryUrl=(?<registryUrl>\\S+)\\nARG [A-Z0-9_]+=(?<currentValue>\\S+)"
+      ],
+      "versioningTemplate": "deb"
     }
   ]
 }
