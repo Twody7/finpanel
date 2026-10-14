@@ -8,6 +8,7 @@ import { AnimatedLogo } from "@/shared/ui/AnimatedLogo";
 import { PasswordInput } from "@/shared/ui/PasswordInput";
 import { ThemeToggle } from "@/shared/ui/ThemeToggle";
 import { isApiError } from "@/shared/api/errors";
+import { errorMessage } from "@/shared/api/errorMessage";
 import { useLogin, useSetupStatus, useTotpLogin } from "./useSession";
 import { useNavigateFn } from "@/app/navigate";
 
@@ -71,12 +72,12 @@ export function LoginPage() {
           return;
         }
         setError(
-          isApiError(err) ? err.detail || err.title : t("login.totpInvalid"),
+          isApiError(err) ? errorMessage(err, t) : t("login.totpInvalid"),
         );
         codeRef.current?.focus();
         return;
       }
-      setError(isApiError(err) ? err.detail || err.title : t("common.error"));
+      setError(errorMessage(err, t));
     }
   }
 

@@ -77,3 +77,25 @@ test("field-level errors from a 422 are exposed on ApiError", async () => {
     errors: [{ field: "username", message: "too short" }],
   });
 });
+
+test("a non-JSON error carries no title, whatever reason phrase HTTP/1.1 sent", async () => {
+  // nginx's own HTML page. Over HTTP/2 there is no reason phrase; over HTTP/1.1 there is, in
+  // English. Leaving it out makes both read the same: errorMessage's "HTTP <status>" copy.
+  server.use(
+    http.get(
+      "/api/v1/household",
+      () =>
+        new Response("<html>Bad Gateway</html>", {
+          status: 502,
+          statusText: "Bad Gateway",
+          headers: { "Content-Type": "text/html" },
+        }),
+    ),
+  );
+  await expect(api.GET("/household")).rejects.toMatchObject<Partial<ApiError>>({
+    status: 502,
+    type: "error",
+    title: "",
+    detail: "",
+  });
+});

@@ -133,3 +133,32 @@ test("rules are checked as soon as a field is left, before any submit", async ()
   await user.type(screen.getByLabelText(/^username/i), "ave");
   expect(fieldError(/^username/i)).toBeNull();
 });
+
+test("a server error with no message still says which HTTP status came back", async () => {
+  server.use(
+    http.post(
+      "/api/v1/setup/bootstrap",
+      () => new Response(null, { status: 500 }),
+    ),
+  );
+  render(
+    <TestProviders>
+      <AccountStep onDone={() => {}} />
+    </TestProviders>,
+  );
+  const user = userEvent.setup();
+  await user.type(screen.getByLabelText(/^username/i), "valid.name");
+  await user.type(
+    screen.getByLabelText(/^password/i),
+    "Correct-horse-battery-2026",
+  );
+  await user.type(
+    screen.getByLabelText(/confirm password/i),
+    "Correct-horse-battery-2026",
+  );
+  await user.type(screen.getByLabelText(/setup token/i), "test-setup-token");
+  await user.click(screen.getByRole("button", { name: /set password/i }));
+  expect(
+    await screen.findByText(/^Something went wrong \(HTTP 500\)\. Try again\./),
+  ).toBeInTheDocument();
+});

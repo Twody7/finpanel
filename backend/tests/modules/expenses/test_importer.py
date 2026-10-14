@@ -117,7 +117,8 @@ def test_unreadable_numbers_are_reported_and_words_are_text() -> None:
 
 
 def test_rejects_oversized_files() -> None:
-    with pytest.raises(ImportFileError, match="1 MB"):
+    assert importer.MAX_FILE_BYTES == 5 * 1_048_576
+    with pytest.raises(ImportFileError, match="larger than 5 MB"):
         parse_upload("a.csv", b"x" * (importer.MAX_FILE_BYTES + 1), decimal_separator=".")
 
 
@@ -125,8 +126,13 @@ def test_rejects_zip_bombs_before_parsing() -> None:
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr("xl/bomb.xml", b"a" * (importer.MAX_UNCOMPRESSED + 1))
-    with pytest.raises(ImportFileError, match="20 MB"):
+    with pytest.raises(ImportFileError) as err:
         parse_upload("bomb.xlsx", buf.getvalue(), decimal_separator=".")
+    # The problem, then the next step, as the upload step's own messages do.
+    assert str(err.value) == (
+        "The file unpacks to more than 20 MB. Save just the sheet you want to import as .csv, "
+        "then choose that file."
+    )
 
 
 def test_rejects_too_many_rows() -> None:
@@ -210,3 +216,55 @@ def test_real_values_beyond_the_limits_are_still_rejected() -> None:
 
     with pytest.raises(ImportFileError, match="more than"):
         parse_upload("2026.xlsx", _xlsx(build), decimal_separator=",")
+
+
+def test_a_chart_sheet_is_left_out_not_a_crash() -> None:
+    from openpyxl.chart import BarChart, Reference
+
+    def build(wb: openpyxl.Workbook) -> None:
+        ws = wb.active
+        ws.title = "Resumo"
+        ws.append(["Categoria", "Jan", "Fev"])
+        ws.append(["Casa", 10, 20])
+        chart = BarChart()
+        chart.add_data(
+            Reference(ws, min_col=2, min_row=1, max_col=3, max_row=2), titles_from_data=True
+        )
+        wb.create_chartsheet("Gráfico").add_chart(chart)
+        wb.create_sheet("Notas").append(["nota", 1])
+
+    parsed = parse_upload("2025.xlsx", _xlsx(build), decimal_separator=",")
+    assert [s.name for s in parsed.sheets] == ["Resumo", "Notas"]
+    assert _row(parsed.sheets[0], "Casa").values == {1: Decimal("10.00"), 2: Decimal("20.00")}
+
+
+def test_a_workbook_of_only_chart_sheets_says_there_is_nothing_to_import() -> None:
+    from openpyxl.chart import BarChart, Reference
+
+    def build(wb: openpyxl.Workbook) -> None:
+        ws = wb.active
+        ws.append(["Categoria", "Jan"])
+        ws.append(["Casa", 10])
+        chart = BarChart()
+        chart.add_data(Reference(ws, min_col=2, min_row=1, max_row=2), titles_from_data=True)
+        wb.create_chartsheet("Gráfico").add_chart(chart)
+        wb.remove(ws)
+
+    with pytest.raises(ImportFileError, match="no worksheets"):
+        parse_upload("2025.xlsx", _xlsx(build), decimal_separator=",")
+
+
+def test_chart_sheets_do_not_count_toward_the_sheet_limit() -> None:
+    from openpyxl.chart import BarChart, Reference
+
+    def build(wb: openpyxl.Workbook) -> None:
+        wb.active.append(["Categoria", "Jan"])
+        for i in range(importer.MAX_SHEETS - 1):
+            wb.create_sheet(f"S{i}").append(["Categoria", "Jan"])
+        ws = wb.active
+        chart = BarChart()
+        chart.add_data(Reference(ws, min_col=2, min_row=1, max_row=1))
+        wb.create_chartsheet("Gráfico").add_chart(chart)
+
+    parsed = parse_upload("2025.xlsx", _xlsx(build), decimal_separator=",")
+    assert len(parsed.sheets) == importer.MAX_SHEETS

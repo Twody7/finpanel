@@ -22,7 +22,7 @@ from typing import Literal
 import openpyxl
 from openpyxl.utils import get_column_letter
 
-MAX_FILE_BYTES = 1_048_576
+MAX_FILE_BYTES = 5 * 1_048_576
 MAX_UNCOMPRESSED = 20 * 1_048_576
 MAX_ROWS = 60
 MAX_COLS = 40
@@ -110,7 +110,7 @@ def parse_upload(
     orientations: Mapping[str, str] | None = None,
 ) -> ParsedFile:
     if len(data) > MAX_FILE_BYTES:
-        raise ImportFileError("The file is larger than 1 MB")
+        raise ImportFileError("The file is larger than 5 MB")
     lower = file_name.lower()
     delimiter: str | None = None
     if lower.endswith(".xlsx"):
@@ -149,18 +149,28 @@ def _read_xlsx(data: bytes) -> list[_Grid]:
     except zipfile.BadZipFile as exc:
         raise ImportFileError(UNREADABLE) from exc
     if expanded > MAX_UNCOMPRESSED:
-        raise ImportFileError("The file unpacks to more than 20 MB")
+        raise ImportFileError(
+            "The file unpacks to more than 20 MB. Save just the sheet you want to import as "
+            ".csv, then choose that file."
+        )
     try:
         values = openpyxl.load_workbook(io.BytesIO(data), read_only=True, data_only=True)
         formulas = openpyxl.load_workbook(io.BytesIO(data), read_only=True, data_only=False)
     except Exception as exc:  # openpyxl raises a zoo of types for malformed packages
         raise ImportFileError(UNREADABLE) from exc
     try:
-        if len(values.sheetnames) > MAX_SHEETS:
+        # Worksheets only: a chart sheet holds a chart and no cells, so there is nothing in it
+        # to import (and it has no iter_rows). It does not count toward MAX_SHEETS either.
+        sheets = values.worksheets
+        if not sheets:
+            raise ImportFileError("The file has no worksheets to import (only chart sheets)")
+        if len(sheets) > MAX_SHEETS:
             raise ImportFileError(f"The file has more than {MAX_SHEETS} sheets")
+        formula_sheets = {ws.title: ws for ws in formulas.worksheets}
         grids = []
-        for name in values.sheetnames:
-            ws_v, ws_f = values[name], formulas[name]
+        for ws_v in sheets:
+            name = ws_v.title
+            ws_f = formula_sheets[name]
             # The declared dimension (max_row/max_column) counts styled cells and chart anchors,
             # so a workbook with a coloured column or an embedded chart looks enormous. Read
             # the bounded window and reject only real values found outside it.

@@ -237,3 +237,49 @@ test("shows the animated logo large, and the code step does not remount it", asy
   await screen.findByLabelText(/authentication code/i);
   expect(screen.getByRole("img", { name: "finpanel" })).toBe(logo);
 });
+
+test("an error with no message still says which HTTP status came back", async () => {
+  // A proxy's own page: no problem body, so neither detail nor title to show.
+  server.use(
+    http.post("/api/v1/auth/login", () => new Response(null, { status: 502 })),
+  );
+  render(
+    <TestProviders>
+      <LoginPage />
+    </TestProviders>,
+  );
+  const user = userEvent.setup();
+  await user.type(screen.getByLabelText(/^username/i), "dave");
+  await user.type(screen.getByLabelText(/^password/i), "good");
+  await user.click(screen.getByRole("button", { name: /sign in/i }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    /^Something went wrong \(HTTP 502\)\. Try again\./,
+  );
+});
+
+test("a code rejected with no message still says which HTTP status came back", async () => {
+  server.use(
+    http.post("/api/v1/auth/login", () =>
+      HttpResponse.json({ status: "totp_required" }),
+    ),
+    http.post("/api/v1/auth/totp", () => new Response(null, { status: 400 })),
+  );
+  render(
+    <TestProviders>
+      <LoginPage />
+    </TestProviders>,
+  );
+  const user = userEvent.setup();
+  await user.type(screen.getByLabelText(/^username/i), "dave");
+  await user.type(screen.getByLabelText(/^password/i), "good");
+  await user.click(screen.getByRole("button", { name: /sign in/i }));
+  await user.type(
+    await screen.findByLabelText(/authentication code/i),
+    "000000",
+  );
+  await user.click(screen.getByRole("button", { name: /verify/i }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    /^Something went wrong \(HTTP 400\)\. Try again\./,
+  );
+  expect(screen.getByLabelText(/authentication code/i)).toHaveFocus();
+});

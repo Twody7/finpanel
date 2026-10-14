@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { server } from "@/test/server";
 import { year } from "../fixtures";
@@ -215,13 +215,13 @@ test("a month with bank transactions warns, and importing it says what it delete
   // A month with transactions starts unticked, and says what importing it would do.
   expect(feb).not.toBeChecked();
   expect(feb).toHaveAccessibleDescription(
-    "42 bank transactions — deleted if you import this month",
+    "42 transactions — deleted if you import this month",
   );
   expect(screen.getByRole("button", { name: "Import" })).toBeInTheDocument();
   await user.click(feb);
   expect(
     screen.getByText(
-      "Importing deletes 42 bank transactions from February. The imported totals replace them, and bank sync skips these months from now on. This can't be undone.",
+      "Importing deletes 42 transactions from February. The imported totals replace them, and bank sync skips these months from now on. This can't be undone.",
     ),
   ).toBeInTheDocument();
   const go = screen.getByRole("button", {
@@ -232,7 +232,7 @@ test("a month with bank transactions warns, and importing it says what it delete
   await waitFor(() => expect(committed?.months).toEqual([1, 2]));
   expect(
     await screen.findByText(
-      "Imported 2 months from 2026.csv. Deleted 42 bank transactions.",
+      "Imported 2 months from 2026.csv. Deleted 42 transactions.",
     ),
   ).toBeInTheDocument();
 });
@@ -243,6 +243,12 @@ test("the Import tab is one card: what it does, and a button to start", async ()
     await screen.findByRole("heading", { name: "Import a spreadsheet" }),
   ).toBeInTheDocument();
   expect(screen.queryByText("No imports yet")).not.toBeInTheDocument();
+  // An import deletes every entry in its months, the ones added by hand too: say both.
+  expect(
+    screen.getByText(
+      "Load a year of monthly totals per category from a spreadsheet. Any month you import replaces the bank transactions and the entries added by hand stored for it.",
+    ),
+  ).toBeInTheDocument();
   const start = screen.getByRole("button", { name: "Start import" });
   await user.click(start);
   await user.click(screen.getByRole("button", { name: "Cancel" }));
@@ -548,4 +554,266 @@ test("with no row ticked, step 2 warns and holds Next", async () => {
   expect(screen.getByRole("button", { name: "Next" })).toBeDisabled();
   await user.click(screen.getByRole("checkbox", { name: "Import Food" }));
   expect(screen.getByRole("button", { name: "Next" })).toBeEnabled();
+});
+
+const FILE_LABEL = "Spreadsheet (.xlsx or .csv)";
+const fileInput = () => screen.getByLabelText(FILE_LABEL) as HTMLInputElement;
+
+async function openUpload() {
+  const NodeFile = await installNodeMultipart();
+  const { user } = renderExpenses("/expenses/import?month=2026-09");
+  await user.click(await screen.findByRole("button", { name: "Start import" }));
+  return { user, NodeFile };
+}
+
+test("a file over 5 MB is refused before uploading, with its size and what to do", async () => {
+  let called = false;
+  server.use(
+    http.post("/api/v1/expenses/import/preview", () => {
+      called = true;
+      return HttpResponse.json(preview);
+    }),
+  );
+  const { user, NodeFile } = await openUpload();
+  const big = new NodeFile([new Uint8Array(6 * 1024 * 1024)], "2025.xlsx");
+  await user.upload(fileInput(), big);
+  const first = await screen.findByRole("alert");
+  expect(first).toHaveTextContent(
+    "The file is 6 MB, and the import takes files up to 5 MB",
+  );
+  expect(called).toBe(false);
+  // A fresh input: choosing the (fixed) file again fires a change.
+  expect(fileInput().files).toHaveLength(0);
+  expect(fileInput()).toHaveFocus();
+  // The same file again: the refusal is a new live region, so it is announced again.
+  await user.upload(fileInput(), big);
+  const second = await screen.findByRole("alert");
+  expect(second).not.toBe(first);
+  expect(second).toHaveTextContent("The file is 6 MB");
+  expect(called).toBe(false);
+});
+
+test("a server's own 413 says its limit is lower than the import's", async () => {
+  server.use(
+    http.post(
+      "/api/v1/expenses/import/preview",
+      () =>
+        // As over HTTP/2 behind a proxy: an HTML page and no reason phrase. A plain Response,
+        // since MSW's HttpResponse fills an empty statusText with "Payload Too Large".
+        new Response("<html><body>413 Request Entity Too Large</body></html>", {
+          status: 413,
+          headers: { "Content-Type": "text/html" },
+        }),
+    ),
+  );
+  const { user, NodeFile } = await openUpload();
+  await user.upload(fileInput(), new NodeFile(["x"], "2025.xlsx"));
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "The server refused the file as too large, although the import takes files up to 5 MB",
+  );
+  expect(fileInput().files).toHaveLength(0);
+  await waitFor(() => expect(fileInput()).toHaveFocus());
+});
+
+test("an upload the browser could not finish says so, and the same file can be chosen again", async () => {
+  let calls = 0;
+  server.use(
+    http.post("/api/v1/expenses/import/preview", () => {
+      calls += 1;
+      return calls === 1 ? HttpResponse.error() : HttpResponse.json(preview);
+    }),
+  );
+  const { user, NodeFile } = await openUpload();
+  const file = new NodeFile(["x"], "2025.csv", { type: "text/csv" });
+  await user.upload(fileInput(), file);
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "The file didn't finish uploading",
+  );
+  expect(fileInput().files).toHaveLength(0);
+  // Focus is back on the fresh input, which carries the reason with it.
+  await waitFor(() => expect(fileInput()).toHaveFocus());
+  expect(fileInput()).toHaveAccessibleDescription(/didn't finish uploading/);
+  await user.upload(fileInput(), file);
+  await waitFor(() => expect(calls).toBe(2));
+  await waitFor(() =>
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument(),
+  );
+  expect(fileInput()).not.toHaveAccessibleDescription();
+  expect(screen.getByRole("button", { name: "Next" })).toBeEnabled();
+  // Coming back to the upload step later leaves focus where the person put it.
+  await user.click(screen.getByRole("button", { name: "Next" }));
+  await user.click(await screen.findByRole("button", { name: "Back" }));
+  expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus();
+});
+
+test("after a failure is put right, a mouse Back to the upload step leaves focus alone", async () => {
+  let calls = 0;
+  server.use(
+    http.post("/api/v1/expenses/import/preview", () => {
+      calls += 1;
+      return calls === 1 ? HttpResponse.error() : HttpResponse.json(preview);
+    }),
+  );
+  const { user, NodeFile } = await openUpload();
+  const file = new NodeFile(["x"], "2025.csv", { type: "text/csv" });
+  await user.upload(fileInput(), file);
+  await waitFor(() => expect(fileInput()).toHaveFocus());
+  await user.upload(fileInput(), file);
+  await waitFor(() => expect(calls).toBe(2));
+  await user.click(screen.getByRole("button", { name: "Next" }));
+  await screen.findByRole("combobox", { name: "Decimal separator" });
+  // Safari and Firefox don't focus a button on click: focus is on the page. (jsdom's blur()
+  // leaves it on Next, so park it on an element that then goes away.)
+  const spot = document.createElement("div");
+  spot.tabIndex = -1;
+  document.body.append(spot);
+  spot.focus();
+  spot.remove();
+  expect(document.activeElement).toBe(document.body);
+  fireEvent.click(screen.getByRole("button", { name: "Back" }));
+  await screen.findByLabelText(FILE_LABEL);
+  expect(fileInput()).not.toHaveFocus();
+  expect(document.activeElement).toBe(document.body);
+});
+
+test("an error with no body still shows a message with its HTTP status", async () => {
+  server.use(
+    http.post(
+      "/api/v1/expenses/import/preview",
+      // A plain Response keeps the empty reason phrase (MSW's HttpResponse would say "Bad Request").
+      () => new Response(null, { status: 400 }),
+    ),
+  );
+  const { user, NodeFile } = await openUpload();
+  await user.upload(fileInput(), new NodeFile(["x"], "2025.xlsx"));
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "Something went wrong (HTTP 400)",
+  );
+});
+
+test("a file that fails after a good one clears the good one's sheets and holds Next", async () => {
+  const sheet = preview.sheets[0];
+  const workbook = {
+    ...preview,
+    kind: "xlsx",
+    sheets: [
+      { ...sheet, name: "One" },
+      { ...sheet, name: "Two" },
+    ],
+  };
+  let calls = 0;
+  server.use(
+    http.post("/api/v1/expenses/import/preview", () => {
+      calls += 1;
+      return calls === 1
+        ? HttpResponse.json(workbook)
+        : HttpResponse.json(
+            {
+              type: "https://finpanel.dev/problems/unprocessable",
+              title: "Unprocessable",
+              status: 422,
+              detail: "Couldn't read this file",
+            },
+            { status: 422 },
+          );
+    }),
+  );
+  const { user, NodeFile } = await openUpload();
+  await user.upload(fileInput(), new NodeFile(["x"], "good.xlsx"));
+  expect(
+    await screen.findByRole("group", { name: "Sheets to include" }),
+  ).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Next" })).toBeEnabled();
+  await user.upload(fileInput(), new NodeFile(["y"], "bad.xlsx"));
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "Couldn't read this file",
+  );
+  expect(
+    screen.queryByRole("group", { name: "Sheets to include" }),
+  ).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Next" })).toBeDisabled();
+});
+
+test("a re-read that fails on Check the grid goes back to the upload step with the reason", async () => {
+  const { user } = await reachStep(preview, 1);
+  server.use(
+    http.post("/api/v1/expenses/import/preview", () => HttpResponse.error()),
+  );
+  await user.selectOptions(
+    screen.getByRole("combobox", { name: "Decimal separator" }),
+    ".",
+  );
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "The file didn't finish uploading",
+  );
+  expect(fileInput().files).toHaveLength(0);
+  await waitFor(() => expect(fileInput()).toHaveFocus());
+  expect(screen.getByRole("button", { name: "Next" })).toBeDisabled();
+});
+
+test("an orientation re-read the browser could not finish goes back to the upload step", async () => {
+  const { user } = await reachStep(preview, 1);
+  server.use(
+    http.post("/api/v1/expenses/import/preview", () => HttpResponse.error()),
+  );
+  await user.click(
+    screen.getByRole("radio", { name: "Months go down (one per row)" }),
+  );
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "The file didn't finish uploading",
+  );
+  expect(fileInput().files).toHaveLength(0);
+  await waitFor(() => expect(fileInput()).toHaveFocus());
+  expect(screen.getByRole("button", { name: "Next" })).toBeDisabled();
+});
+
+test("an upload nginx stopped waiting for (408) reads as unfinished and goes back to the upload step", async () => {
+  const { user } = await reachStep(preview, 1);
+  server.use(
+    http.post(
+      "/api/v1/expenses/import/preview",
+      () =>
+        // nginx's client_body_timeout: its own HTML page, no problem body.
+        new Response("<html><body>408 Request Time-out</body></html>", {
+          status: 408,
+          headers: { "Content-Type": "text/html" },
+        }),
+    ),
+  );
+  await user.click(
+    screen.getByRole("radio", { name: "Months go down (one per row)" }),
+  );
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "The file didn't finish uploading",
+  );
+  expect(fileInput().files).toHaveLength(0);
+  await waitFor(() => expect(fileInput()).toHaveFocus());
+  expect(screen.getByRole("button", { name: "Next" })).toBeDisabled();
+});
+
+test("an orientation re-read the server could not read stays on Check the grid", async () => {
+  const { user } = await reachStep(preview, 1);
+  server.use(
+    http.post("/api/v1/expenses/import/preview", () =>
+      HttpResponse.json(
+        {
+          type: "https://finpanel.dev/problems/unprocessable",
+          title: "Unprocessable",
+          status: 422,
+          detail: "Couldn't read this sheet that way",
+        },
+        { status: 422 },
+      ),
+    ),
+  );
+  await user.click(
+    screen.getByRole("radio", { name: "Months go down (one per row)" }),
+  );
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "Couldn't read this sheet that way",
+  );
+  expect(
+    screen.getByRole("radio", { name: "Months go across (one per column)" }),
+  ).toBeInTheDocument();
+  expect(screen.queryByLabelText(FILE_LABEL)).not.toBeInTheDocument();
 });

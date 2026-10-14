@@ -13,6 +13,12 @@ import { GridStep } from "./GridStep";
 import { MatchStep } from "./MatchStep";
 import { MonthsStep } from "./MonthsStep";
 import { UploadStep } from "./UploadStep";
+import {
+  MAX_IMPORT_BYTES,
+  asksToChooseAgain,
+  importErrorMessage,
+  tooLargeMessage,
+} from "./uploadErrors";
 import { useImportMutations } from "./useImportMutations";
 import {
   duplicateMonths,
@@ -48,6 +54,16 @@ export function ImportWizard({ onClose }: { onClose: () => void }) {
   >({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Bumped after a failed or refused file: a fresh input, so the same file can be chosen again
+  // (the browser fires no change for an unchanged file input).
+  const [inputKey, setInputKey] = useState(0);
+  // Set with each fresh input; the upload step focuses it once and clears this, so a later
+  // Back to the upload step leaves focus where the person put it.
+  const [refocus, setRefocus] = useState(false);
+  const freshInput = () => {
+    setInputKey((k) => k + 1);
+    setRefocus(true);
+  };
   const [year, setYear] = useState(thisYear);
   const [touched, setTouched] = useState<Record<number, boolean>>({});
   const [conflictChoice, setConflictChoice] = useState<Record<string, string>>(
@@ -108,14 +124,29 @@ export function ImportWizard({ onClose }: { onClose: () => void }) {
       });
       return next;
     } catch (e) {
-      setError(errorMessage(e, t));
-      if (!keep) setPreview(null);
+      setError(importErrorMessage(e, t, vocab));
+      if (!keep || asksToChooseAgain(e)) {
+        // The whole file failed (also a decimal re-read on Check the grid, which would otherwise
+        // be left blank), or the message asks to choose the file again: back to the upload step,
+        // where the message and a fresh input appear. Other orientation errors stay on the grid.
+        setFile(null);
+        setPreview(null);
+        setStep(0);
+        freshInput();
+      }
     } finally {
       setBusy(false);
     }
   }
 
   async function onFile(f: File) {
+    if (f.size > MAX_IMPORT_BYTES) {
+      setFile(null);
+      setPreview(null);
+      setError(tooLargeMessage(t, vocab, f.size));
+      freshInput();
+      return;
+    }
     setFile(f);
     setOrientations({});
     setConflictChoice({});
@@ -212,6 +243,9 @@ export function ImportWizard({ onClose }: { onClose: () => void }) {
       />
       {step === 0 && (
         <UploadStep
+          inputKey={inputKey}
+          refocus={refocus}
+          onRefocused={() => setRefocus(false)}
           preview={preview}
           choices={choices}
           busy={busy}

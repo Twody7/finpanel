@@ -37,6 +37,7 @@ export function Alert({
   children,
   action,
   role,
+  id,
   className = "",
 }: {
   tone?: AlertTone;
@@ -46,11 +47,14 @@ export function Alert({
   action?: ReactNode;
   /** "alert" for an error that just happened; "status" for one that appeared on its own. */
   role?: "alert" | "status";
+  /** For a control's aria-describedby, so it carries the message with it. */
+  id?: string;
   className?: string;
 }) {
   const { box, icon, Icon } = tones[tone];
   return (
     <div
+      id={id}
       role={role}
       className={`flex items-start gap-3 rounded-md border p-3 text-sm text-text ${box} ${className}`}
     >
