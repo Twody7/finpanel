@@ -1,8 +1,11 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
+import { QueryClient } from "@tanstack/react-query";
+import { backupRun, backupStatus } from "@/features/backup/fixtures";
+import { backupKeys, type BackupStatus } from "@/features/backup/useBackup";
 import { TestProviders } from "@/test/providers";
 import { server, http, HttpResponse } from "@/test/server";
-import { useNotifications } from "./useNotifications";
+import { useNotifications, type Notification } from "./useNotifications";
 
 const DAY = 24 * 3600 * 1000;
 const connection = (over: Record<string, unknown>) => ({
@@ -53,10 +56,13 @@ function setup(
       }),
     ),
   );
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
   const wrapper = ({ children }: { children: ReactNode }) => (
-    <TestProviders>{children}</TestProviders>
+    <TestProviders queryClient={queryClient}>{children}</TestProviders>
   );
-  return renderHook(() => useNotifications(), { wrapper });
+  return { ...renderHook(() => useNotifications(), { wrapper }), queryClient };
 }
 
 afterEach(() => localStorage.removeItem("finpanel.notifications.dismissed.v1"));
@@ -116,4 +122,110 @@ test("a disconnected account raises no sync notification, whatever its last sync
   );
   expect(result.current.critical).toHaveLength(1);
   expect(result.current.critical[0]?.title).toMatch(/Other/);
+});
+
+/* ---- backups ---- */
+
+const serveBackup = (status: BackupStatus) =>
+  server.use(
+    http.get("/api/v1/backup/status", () => HttpResponse.json(status)),
+  );
+
+const backupNote = (list: Notification[]) =>
+  list.find((n) => n.key.startsWith("backup:"));
+
+test("a failed backup is critical, links to Backups and cannot be dismissed", async () => {
+  serveBackup(
+    backupStatus({
+      alert: "failed",
+      last_run: backupRun({ status: "failed", error: "Invented reason." }),
+    }),
+  );
+  const { result } = setup([connection({})]);
+  await waitFor(() => expect(result.current.critical).toHaveLength(1));
+  expect(result.current.critical[0]).toMatchObject({
+    tone: "critical",
+    to: "/admin/backups",
+    dismissable: false,
+    title: "Automatic backup failed",
+    body: "The reason and how to fix it are in Admin → Backups.",
+  });
+  act(() => result.current.dismissAll());
+  expect(result.current.critical).toHaveLength(1);
+});
+
+test("a stale backup is a warning that stays dismissed until the next success", async () => {
+  serveBackup(
+    backupStatus({
+      alert: "stale",
+      last_success: backupRun({
+        finished_at: new Date(Date.now() - 3 * DAY).toISOString(),
+      }),
+    }),
+  );
+  const { result, queryClient } = setup([connection({})]);
+  await waitFor(() =>
+    expect(backupNote(result.current.notifications)).toBeDefined(),
+  );
+  const note = backupNote(result.current.notifications)!;
+  expect(note).toMatchObject({
+    tone: "warning",
+    dismissable: true,
+    to: "/admin/backups",
+    title: "Last automatic backup was 3 days ago",
+    body: "Backups aren't running on schedule. Check that the worker is running (docker compose ps).",
+  });
+  act(() => result.current.dismiss(note.key));
+  expect(backupNote(result.current.notifications)).toBeUndefined();
+
+  // A newer success that is itself already stale: a new key, so the warning is back.
+  serveBackup(
+    backupStatus({
+      alert: "stale",
+      last_success: backupRun({
+        finished_at: new Date(Date.now() - 2 * DAY).toISOString(),
+      }),
+    }),
+  );
+  await act(() =>
+    queryClient.invalidateQueries({ queryKey: backupKeys.status }),
+  );
+  await waitFor(() =>
+    expect(backupNote(result.current.notifications)).toBeDefined(),
+  );
+  const again = backupNote(result.current.notifications)!;
+  expect(again.key).not.toBe(note.key);
+  expect(again.title).toBe("Last automatic backup was 2 days ago");
+});
+
+test("a stale backup that never succeeded says so", async () => {
+  serveBackup(backupStatus({ alert: "stale", last_success: null }));
+  const { result } = setup([connection({})]);
+  await waitFor(() =>
+    expect(backupNote(result.current.notifications)).toBeDefined(),
+  );
+  expect(backupNote(result.current.notifications)).toMatchObject({
+    tone: "warning",
+    title: "No automatic backup has succeeded yet",
+  });
+});
+
+test.each([
+  ["all is well", backupStatus({ last_success: backupRun() })],
+  ["the schedule is off", backupStatus({ schedule: "off", next_run_at: null })],
+])("nothing about backups when %s", async (_, status) => {
+  let served = false;
+  server.use(
+    http.get("/api/v1/backup/status", () => {
+      served = true;
+      return HttpResponse.json(status);
+    }),
+  );
+  const { result, queryClient } = setup([connection({})]);
+  await waitFor(() => expect(served).toBe(true));
+  // The response has reached the cache the hook reads, not just the handler.
+  await waitFor(() =>
+    expect(queryClient.getQueryData(backupKeys.status)).toEqual(status),
+  );
+  expect(backupNote(result.current.notifications)).toBeUndefined();
 });

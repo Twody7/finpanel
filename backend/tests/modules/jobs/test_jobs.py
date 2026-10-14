@@ -1,6 +1,16 @@
 import uuid
+from datetime import UTC, datetime, timedelta
+from typing import Any
 
 import httpx
+import pytest
+from fastapi import FastAPI
+
+from finpanel.core.registry import JobDescriptor, job_registry
+from finpanel.modules.household.models import Household
+from finpanel.modules.jobs import service as jobs_service
+from finpanel.modules.jobs.models import JobRun
+from finpanel.modules.settings.service import SettingsService
 
 
 async def test_jobs_api_lists_and_enqueues(logged_in: httpx.AsyncClient) -> None:
@@ -75,3 +85,54 @@ async def test_a_queued_run_is_the_jobs_active_run_not_its_last(
     assert active["id"] == queued.json()["id"] and active["status"] == "queued"
     # "Last run" stays the last one that finished.
     assert after["last_run"] == before["last_run"]
+
+
+async def _noop(_ctx: Any, _payload: dict[str, Any]) -> dict[str, Any]:
+    return {}
+
+
+async def test_a_settings_driven_job_lists_its_live_schedule(
+    logged_in: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    current: dict[str, Any] = {"trigger": {"trigger": "cron", "hour": 4, "minute": 30}}
+
+    async def schedule(_: SettingsService) -> dict[str, Any] | None:
+        return current["trigger"]
+
+    monkeypatch.setitem(
+        job_registry._items, "t.live", JobDescriptor("t.live", _noop, schedule=schedule)
+    )
+
+    async def trigger() -> Any:
+        jobs = (await logged_in.get("/api/v1/jobs")).json()
+        return next(j["trigger"] for j in jobs if j["name"] == "t.live")
+
+    assert await trigger() == {"trigger": "cron", "hour": 4, "minute": 30}
+    current["trigger"] = None
+    assert await trigger() == {"trigger": "off"}
+
+
+async def test_latest_last_success_and_first_run(household: Household, app: FastAPI) -> None:
+    now = datetime.now(UTC)
+    async with app.state.session_factory() as s:
+        for status, ago in (("success", 3), ("failed", 2), ("queued", 1)):
+            s.add(
+                JobRun(
+                    job_name="t.reads",
+                    status=status,
+                    created_at=now - timedelta(days=ago),
+                    finished_at=None if status == "queued" else now - timedelta(days=ago),
+                    metadata_={},
+                )
+            )
+        await s.commit()
+        latest = await jobs_service.latest_run(s, "t.reads")
+        success = await jobs_service.last_success(s, "t.reads")
+        first = await jobs_service.first_run_at(s, "t.reads")
+    assert latest is not None and latest.status == "queued"
+    assert success is not None and success.status == "success"
+    assert first is not None and abs(first - (now - timedelta(days=3))) < timedelta(seconds=1)
+    async with app.state.session_factory() as s:
+        assert await jobs_service.latest_run(s, "t.none") is None
+        assert await jobs_service.last_success(s, "t.none") is None
+        assert await jobs_service.first_run_at(s, "t.none") is None

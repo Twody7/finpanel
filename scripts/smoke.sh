@@ -12,11 +12,15 @@ export FINPANEL_HTTP_PORT="${FINPANEL_HTTP_PORT:-8082}"
 compose() { docker compose -p finpanel-smoke --env-file .env.smoke "$@"; }
 # Own image tags too: a build here must never retag the finpanel-* images a real stack runs.
 export FINPANEL_IMAGE_PREFIX=finpanel-smoke
+# The worker mounts a backups folder: a throwaway one, never the checkout's own.
+FINPANEL_BACKUP_DIR=$(mktemp -d "${TMPDIR:-/tmp}/finpanel-smoke-backups.XXXXXX")
+export FINPANEL_BACKUP_DIR
 
 cleanup() {
   compose down -v --remove-orphans >/dev/null 2>&1 || true
   docker image rm "$FINPANEL_IMAGE_PREFIX-api" "$FINPANEL_IMAGE_PREFIX-web" >/dev/null 2>&1 || true
   rm -f .env.smoke
+  rm -rf "$FINPANEL_BACKUP_DIR"
 }
 trap cleanup EXIT
 

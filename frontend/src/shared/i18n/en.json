@@ -576,12 +576,18 @@
       "enable_banking": "Enable Banking",
       "pricing": "Price providers",
       "security": "Security",
-      "general": "General"
+      "general": "General",
+      "backup": "Backups"
     },
     "security": {
       "idle": "Idle session timeout (minutes)",
       "max": "Maximum session duration (hours)",
       "audit_retention": "Audit log retention (days)"
+    },
+    "backup": {
+      "schedule": "Schedule",
+      "time": "Time (UTC)",
+      "keep": "Automatic backups to keep"
     },
     "navigation": {
       "pages": "Visible pages"
@@ -706,6 +712,7 @@
       "general": "General",
       "accounts": "Accounts",
       "security": "Security",
+      "backups": "Backups",
       "integrations": "Integrations",
       "categories": "Categories",
       "jobs": "Jobs",
@@ -802,6 +809,59 @@
       }
     }
   },
+  "backup": {
+    "loadError": "Couldn't load the backup status",
+    "retry": "Try again",
+    "latest": {
+      "title": "Latest backup",
+      "description": "Encrypted copies of the whole database, in the backups folder next to docker-compose.yml.",
+      "last": "Last successful backup",
+      "next": "Next backup",
+      "none": "None yet",
+      "noneNote": "No automatic backup yet. The first one is due {{relative}}.",
+      "noneNoteOff": "No automatic backup yet. Back up now makes one.",
+      "nextOff": "Off",
+      "nextOffNote": "Choose a schedule under Automatic backups to back up on its own.",
+      "when": "{{utc}} UTC · {{local}} on this device",
+      "failedTitle": "The last backup failed {{relative}}",
+      "failedNoReason": "No reason was recorded. Admin → Jobs → History has the run's details.",
+      "failedNext": "Once it's fixed, press Back up now to check.",
+      "warningTitle": "The last backup worked, with a problem",
+      "offsite": "These backups are on this machine. Copy the backups folder somewhere else too, and keep your encryption key apart from it: no backup can be restored without it.",
+      "now": "Back up now",
+      "busy": "Backing up",
+      "saveKeepFirst": "Save the new Keep first: Back up now deletes old backups by the saved one.",
+      "done": "Backup finished",
+      "announceStart": "Backing up.",
+      "announceDone": "Backup finished.",
+      "announceFailed": "Backup failed: {{reason}}",
+      "noReason": "no reason was recorded"
+    },
+    "schedule": {
+      "title": "Automatic backups",
+      "description": "When the worker backs up on its own, and how many automatic backups it keeps.",
+      "label": "Schedule",
+      "off": "Off",
+      "daily": "Every day",
+      "weekly": "Every week, on Sunday",
+      "time": "Time (UTC)",
+      "timeHint": "{{local}} on this device.",
+      "timeHintWeekly": "Every {{day}} at {{local}} on this device.",
+      "timeHintOff": "Used when a schedule is on.",
+      "timeRequired": "Enter a time, such as 03:00.",
+      "keep": "Automatic backups to keep",
+      "keepHint": "1 to 365. Older automatic backups are deleted.",
+      "keepRange": "Enter a whole number from 1 to 365.",
+      "offNote": "While the schedule is Off, nothing is backed up on its own. Back up now still works, and Keep still applies to it.",
+      "rules": "Backups made on schedule or with Back up now count as automatic. Backups you make with <code>docker compose run --rm backup</code> are never deleted.",
+      "invalidTitle": "Saved settings need fixing",
+      "invalid": {
+        "schedule": "The saved schedule isn't valid, so the worker uses the default ({{value}}). Save to keep it, or choose another.",
+        "time": "The saved time isn't valid, so the worker uses {{value}} UTC. Save to keep it, or choose another.",
+        "keep": "The saved Keep isn't a whole number from 1 to 365, so no old automatic backups are deleted. Enter one and save."
+      }
+    }
+  },
   "security": {
     "password": {
       "title": "Change password",
@@ -866,7 +926,18 @@
     "history": "History",
     "empty": "No scheduled jobs are registered.",
     "details": "Details",
-    "dailyAt": "Daily at {{time}}",
+    "off": "Off",
+    "dailyAt": "Daily at {{time}} UTC",
+    "weeklyAt": "Every {{day}} at {{time}} UTC",
+    "weekdays": {
+      "mon": "Monday",
+      "tue": "Tuesday",
+      "wed": "Wednesday",
+      "thu": "Thursday",
+      "fri": "Friday",
+      "sat": "Saturday",
+      "sun": "Sunday"
+    },
     "every": {
       "days_one": "Every day",
       "days_other": "Every {{count}} days",
@@ -1299,7 +1370,7 @@
     "dismissAll": "Dismiss all",
     "fixToClear": "Fix this to clear it.",
     "emptyTitle": "You're all caught up",
-    "emptyBody": "Bank and sync problems will show up here.",
+    "emptyBody": "Bank, sync and backup problems will show up here.",
     "consentExpired": {
       "title": "Access to {{bank}} has expired",
       "body": "Balances and transactions from this bank stop updating until you reconnect."
@@ -1323,6 +1394,17 @@
     "noAccounts": {
       "title": "Connect a bank or add an account",
       "body": "Balances and spending appear once there is an account."
+    },
+    "backupFailed": {
+      "title": "Automatic backup failed",
+      "body": "The reason and how to fix it are in Admin → Backups."
+    },
+    "backupStale": {
+      "title": "Last automatic backup was {{relative}}",
+      "body": "Backups aren't running on schedule. Check that the worker is running (docker compose ps)."
+    },
+    "backupNever": {
+      "title": "No automatic backup has succeeded yet"
     },
     "critical": "Needs fixing"
   },

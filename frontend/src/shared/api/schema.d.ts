@@ -629,6 +629,27 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/backup/status": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get Status
+     * @description Read-only. The schedule is written through PUT /settings/{key}; a backup is started
+     *     through POST /jobs/backup.run/run.
+     */
+    get: operations["get_status_api_v1_backup_status_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/banking/banks": {
     parameters: {
       query?: never;
@@ -1512,6 +1533,43 @@ export interface components {
     AuthorizationStartOut: {
       /** Url */
       url: string;
+    };
+    /** BackupRunOut */
+    BackupRunOut: {
+      /** Status */
+      status: string;
+      /** Finished At */
+      finished_at: string | null;
+      /** Error */
+      error: string | null;
+      /** File */
+      file: string | null;
+      /** Size */
+      size: number | null;
+      /** Warning */
+      warning: string | null;
+    };
+    /** BackupStatusOut */
+    BackupStatusOut: {
+      /**
+       * Schedule
+       * @enum {string}
+       */
+      schedule: "off" | "daily" | "weekly";
+      /** Time */
+      time: string;
+      /** Keep */
+      keep: number | null;
+      /** Next Run At */
+      next_run_at: string | null;
+      /** Running */
+      running: boolean;
+      last_run: components["schemas"]["BackupRunOut"] | null;
+      last_success: components["schemas"]["BackupRunOut"] | null;
+      /** Alert */
+      alert: ("failed" | "stale") | null;
+      /** Invalid Settings */
+      invalid_settings: ("backup.schedule" | "backup.time" | "backup.keep")[];
     };
     /** BalanceIn */
     BalanceIn: {
@@ -4026,6 +4084,26 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  get_status_api_v1_backup_status_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BackupStatusOut"];
         };
       };
     };

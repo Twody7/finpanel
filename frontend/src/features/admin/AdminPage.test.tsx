@@ -51,6 +51,7 @@ test("the sections are links in a named nav, not a tab strip", async () => {
     "Monthly plan",
     "Categories",
     "Security",
+    "Backups",
     "Integrations",
     "Jobs",
     "Audit",
@@ -98,6 +99,23 @@ test("the section in the URL is current and its panel is shown and named", async
     await screen.findByRole("heading", { name: /scheduled jobs/i }),
   );
   await waitFor(() => expect(document.title).toMatch(/^Admin · Jobs/));
+});
+
+test("Backups has its own section, which the bell links to", async () => {
+  showAt("/admin/backups");
+  const nav = await screen.findByRole("navigation", {
+    name: /admin sections/i,
+  });
+  const link = within(nav).getByRole("link", { name: "Backups" });
+  expect(link).toHaveAttribute("aria-current", "page");
+  expect(link).toHaveAttribute("href", "/admin/backups");
+  expect(within(nav).getByRole("list", { name: "System" })).toContainElement(
+    link,
+  );
+  expect(screen.getByRole("region", { name: "Backups" })).toContainElement(
+    await screen.findByRole("heading", { name: "Latest backup" }),
+  );
+  await waitFor(() => expect(document.title).toMatch(/^Admin · Backups/));
 });
 
 // The bank's redirect lands on an admin URL carrying ?connected= / ?banking_error=;

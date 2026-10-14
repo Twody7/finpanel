@@ -4,11 +4,21 @@ from typing import Any
 from fastapi import FastAPI
 from sqlalchemy import select
 
-from finpanel.core.registry import JobDescriptor, JobRegistry
+from finpanel.core.registry import JobDescriptor, JobRegistry, ScheduleFunc
 from finpanel.modules.auth.models import Session, User
+from finpanel.modules.household.models import Household
+from finpanel.modules.jobs import service as jobs_service
 from finpanel.modules.jobs.models import JobRun
 from finpanel.modules.jobs.service import enqueue
-from finpanel.worker.runner import JobContext, fail_interrupted, poll_queued, run_job
+from finpanel.modules.settings.service import SettingsService
+from finpanel.worker.runner import (
+    JobContext,
+    build_scheduler,
+    enqueue_due,
+    fail_interrupted,
+    poll_queued,
+    run_job,
+)
 
 
 def _ctx(app: FastAPI) -> JobContext:
@@ -144,3 +154,83 @@ async def test_a_run_the_worker_never_finished_is_failed_on_start(app: FastAPI) 
         # A queued run never started: the poll will still pick it up.
         still = await s.get(JobRun, waiting_id)
         assert still is not None and still.status == "queued"
+
+
+async def _noop(_: JobContext, _payload: dict[str, Any]) -> dict[str, Any]:
+    return {}
+
+
+def _daily_at(moment: datetime) -> ScheduleFunc:
+    async def schedule(_: SettingsService) -> dict[str, Any] | None:
+        return {"trigger": "cron", "hour": moment.hour, "minute": moment.minute}
+
+    return schedule
+
+
+async def test_a_settings_driven_job_waits_for_its_first_slot_after_the_worker_started(
+    household: Household, app: FastAPI
+) -> None:
+    reg = JobRegistry()
+    reg.register(
+        JobDescriptor("t.slot", _noop, schedule=_daily_at(datetime.now(UTC) - timedelta(hours=1)))
+    )
+    ctx = _ctx(app)  # started just now: the slot an hour ago came before it
+    assert await enqueue_due(ctx, registry=reg) == []
+    ctx.started_at = datetime.now(UTC) - timedelta(hours=2)
+    assert await enqueue_due(ctx, registry=reg) == ["t.slot"]
+
+
+async def test_one_run_per_slot_and_one_catch_up_after_downtime(
+    household: Household, app: FastAPI
+) -> None:
+    real = datetime.now(UTC)
+    reg = JobRegistry()
+    reg.register(JobDescriptor("t.slot", _noop, schedule=_daily_at(real - timedelta(hours=1))))
+    ctx = _ctx(app)
+    ctx.started_at = real - timedelta(days=3)
+    assert await enqueue_due(ctx, real, reg) == ["t.slot"]
+    assert await enqueue_due(ctx, real, reg) == []  # still queued: that covers the slot
+    # Run exactly that row (poll_queued would also pick up other tests' leftovers).
+    async with ctx.session_factory() as s:
+        queued = await jobs_service.latest_run(s, "t.slot")
+    assert queued is not None
+    assert (await run_job(ctx, "t.slot", queued, registry=reg)).status == "success"
+    assert await enqueue_due(ctx, real, reg) == []  # it ran after the slot
+    later = real + timedelta(days=3)  # the worker was down for three slots
+    assert await enqueue_due(ctx, later, reg) == ["t.slot"]  # one catch-up, not three
+    assert await enqueue_due(ctx, later, reg) == []
+
+
+async def test_a_job_switched_off_is_never_queued(household: Household, app: FastAPI) -> None:
+    async def off(_: SettingsService) -> dict[str, Any] | None:
+        return None
+
+    reg = JobRegistry()
+    reg.register(JobDescriptor("t.off", _noop, schedule=off))
+    ctx = _ctx(app)
+    ctx.started_at = datetime.now(UTC) - timedelta(days=30)
+    assert await enqueue_due(ctx, registry=reg) == []
+
+
+async def test_a_broken_schedule_does_not_stop_the_others(
+    household: Household, app: FastAPI
+) -> None:
+    async def broken(_: SettingsService) -> dict[str, Any] | None:
+        raise RuntimeError("bad setting")
+
+    reg = JobRegistry()
+    reg.register(JobDescriptor("t.a", _noop, schedule=broken))
+    reg.register(
+        JobDescriptor("t.b", _noop, schedule=_daily_at(datetime.now(UTC) - timedelta(hours=1)))
+    )
+    ctx = _ctx(app)
+    ctx.started_at = datetime.now(UTC) - timedelta(days=2)
+    assert await enqueue_due(ctx, registry=reg) == ["t.b"]
+
+
+async def test_the_scheduler_leaves_settings_driven_jobs_to_enqueue_due(app: FastAPI) -> None:
+    reg = JobRegistry()
+    reg.register(JobDescriptor("t.fixed", _noop, {"trigger": "interval", "hours": 1}))
+    reg.register(JobDescriptor("t.settings", _noop, schedule=_daily_at(datetime.now(UTC))))
+    sched = build_scheduler(_ctx(app), registry=reg)
+    assert {j.id for j in sched.get_jobs()} == {"t.fixed", "_poll_queued", "_enqueue_due"}

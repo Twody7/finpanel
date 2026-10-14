@@ -4,9 +4,10 @@ import { useNotifications } from "@/features/notifications/useNotifications";
 import { Alert } from "@/shared/ui/Alert";
 
 /**
- * The Dashboard's only notice: problems that make its figures wrong (bank access lost, an
- * account that stopped syncing), one line each with the way to fix it. It cannot be
- * dismissed; it goes when the problem does. Warnings and setup reminders stay in the bell.
+ * The Dashboard's only notice: problems that make its figures wrong or put the data at risk
+ * (bank access lost, an account that stopped syncing, an automatic backup that failed), one
+ * line each with the way to fix it. It cannot be dismissed; it goes when the problem does.
+ * Warnings and setup reminders stay in the bell.
  */
 export function CriticalBanner() {
   const { t } = useTranslation();

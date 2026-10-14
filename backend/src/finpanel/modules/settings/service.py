@@ -136,6 +136,12 @@ class SettingsService:
         self._reg.get(key)
         return await self._row(key) is not None
 
+    async def stored_at(self, key: str) -> datetime | None:
+        """When the key's stored value was last written; None while it reads as its default."""
+        self._reg.get(key)
+        row = await self._row(key)
+        return None if row is None else row.updated_at
+
     async def set(self, key: str, value: Any, actor_user_id: uuid.UUID | None) -> None:
         desc = self._reg.get(key)
         value = _coerce(desc, value)
@@ -159,6 +165,35 @@ class SettingsService:
             metadata={},
         )
         await self._s.flush()
+
+    async def store_default(self, key: str, *, source: str) -> bool:
+        """Stores the key's default when nothing is stored yet, as a system write (no actor,
+        audited with `source`); True when this call stored it.
+
+        Insert-if-absent: a second process doing the same at the same moment hits the primary
+        key inside the savepoint and leaves the first one's row - and its time - alone.
+        """
+        desc = self._reg.get(key)
+        if desc.is_secret:
+            raise ValueError(f"{key} is secret: it has no default to store")
+        if await self._row(key) is not None:
+            return False
+        value = _coerce(desc, desc.default)
+        try:
+            async with self._s.begin_nested():
+                self._s.add(Setting(key=key, value_plain=value, is_secret=False))
+                await audit(
+                    self._s,
+                    "setting.changed",
+                    actor_user_id=None,
+                    target_type="setting",
+                    target_id=key,
+                    metadata={"source": source},
+                )
+                await self._s.flush()
+        except IntegrityError:
+            return False
+        return True
 
     async def unset(self, key: str, actor_user_id: uuid.UUID | None) -> None:
         self._reg.get(key)

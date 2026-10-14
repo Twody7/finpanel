@@ -10,11 +10,42 @@ RUN uv sync --frozen --no-dev
 FROM python:3.12-slim@sha256:78387bc3881b8273120a12ebe6c1ab22b018ccc2c9adf565ae1ac9b536e184ea
 RUN groupadd -r finpanel && useradd -r -g finpanel -d /app finpanel
 WORKDIR /app
+# pg_dump for the worker's automatic backups (modules/backup), from PostgreSQL's own apt
+# repository (Debian ships another major). Pinned to the exact release of the db service's
+# image (docker-compose.yml, deploy/backup/Dockerfile): a newer pg_dump can write SQL that the
+# restore image's psql can't run. Renovate proposes new versions in its postgres group
+# (.github/renovate.json); when the db image moves to another 16.x without one, set this by
+# hand to that release's pgdg version (Packages index of trixie-pgdg). make test-backup (CI's
+# backup job) fails while the two differ. The archive repository keeps a pin installable after
+# the main one drops it; its low priority keeps everything else (libpq5) on the main
+# repository's releases, as the archive also holds betas.
+# renovate: datasource=deb depName=postgresql-client-16 registryUrl=https://apt.postgresql.org/pub/repos/apt?suite=trixie-pgdg&components=main&binaryArch=amd64
+ARG PG_CLIENT_VERSION=16.15-1.pgdg13+2
+# The repository's signing key is pinned by checksum; when it changes, check the new one
+# against https://www.postgresql.org/download/linux/debian/ before updating the sum. curl
+# fetches it and leaves again.
+ARG PGDG_KEY_SHA256=0144068502a1eddd2a0280ede10ef607d1ec592ce819940991203941564e8e76
 # The base image lags Debian's security feed; pull the fixed packages in at build time so the
 # published image carries no known-fixed CVEs (trivy gates the build on HIGH/CRITICAL).
 RUN apt-get update \
     && apt-get upgrade -y --no-install-recommends \
-    && rm -rf /var/lib/apt/lists/*
+    && apt-get install -y --no-install-recommends curl \
+    && install -d -m 755 /usr/share/postgresql-common/pgdg \
+    && curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc \
+        https://www.postgresql.org/media/keys/ACCC4CF8.asc \
+    && echo "${PGDG_KEY_SHA256}  /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc" | sha256sum -c - \
+    && chmod 644 /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc \
+    && apt-get purge -y --auto-remove curl \
+    && . /etc/os-release \
+    && { echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt ${VERSION_CODENAME}-pgdg main"; \
+         echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt-archive.postgresql.org/pub/repos/apt ${VERSION_CODENAME}-pgdg-archive main"; } \
+        > /etc/apt/sources.list.d/pgdg.list \
+    && printf 'Package: *\nPin: origin apt-archive.postgresql.org\nPin-Priority: 100\n' \
+        > /etc/apt/preferences.d/pgdg-archive \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends "postgresql-client-16=${PG_CLIENT_VERSION}" \
+    && rm -rf /var/lib/apt/lists/* \
+    && /usr/lib/postgresql/16/bin/pg_dump --version | grep -q "(PostgreSQL) ${PG_CLIENT_VERSION%%-*} "
 COPY --from=builder --chown=finpanel:finpanel /app /app
 # Home of the generated encryption key (mounted as the key-data volume). Created here, owned
 # by the runtime user, so Docker seeds a fresh volume with ownership the process can write to.

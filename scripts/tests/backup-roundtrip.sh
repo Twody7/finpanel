@@ -8,12 +8,20 @@
 # key finpanel generates on the key-data volume and FINPANEL_MASTER_KEY from the env file.
 # Also checks that a tampered, unauthenticated or wrong-key file never reaches psql, that the
 # key shows up in neither `docker inspect`, the logs nor the image history, and that backups
-# land owned by the host user and not readable by anyone else.
+# land owned by the host user and not readable by anyone else. It does the same for the
+# automatic backups the worker writes (`backup.run`): both restores read them, for both key
+# sources, the api never sees the backups folder, and on Linux the worker's files land
+# readable by the host user through the folder's group. The worker's pg_dump must also be the
+# db server's PostgreSQL minor version, which the restore image's psql shares.
 #
 # Everything runs in its own throwaway compose project (own env file, volumes and backups
 # folder, invented data only) and is torn down on exit. Needs Docker, bash and OpenSSL on the
 # host - only because the legacy scripts it compares against ran on the host.
-set -euo pipefail
+set -Eeuo pipefail
+# set -e alone exits without a word when a command that prints nothing fails (a test, a
+# grep -q). Remember the last command that failed, so cleanup can name it.
+failed_at=
+trap 'failed_at="exit $? at line $LINENO: $BASH_COMMAND"' ERR
 root=$(cd "$(dirname "$0")/../.." && pwd)
 
 project="finpanel-backuptest-$(openssl rand -hex 4)"
@@ -35,6 +43,12 @@ compose() {
 
 cleanup() {
   status=$?
+  if [ "$status" != 0 ]; then
+    if [ -n "$failed_at" ]; then printf 'FAIL  %s\n' "$failed_at" >&2; fi
+    # What the containers said: on a CI runner, nobody can look afterwards.
+    compose ps -a >&2 2>/dev/null || true
+    compose logs --no-color --tail 40 >&2 2>/dev/null || true
+  fi
   docker rm -f "$project-leakcheck" >/dev/null 2>&1 || true
   compose down -v --remove-orphans >/dev/null 2>&1 || true
   docker volume rm "$project-owner" >/dev/null 2>&1 || true
@@ -46,6 +60,7 @@ trap cleanup EXIT
 
 ok() { printf 'ok    %s\n' "$1"; }
 fail() {
+  failed_at=
   printf 'FAIL  %s\n' "$1" >&2
   exit 1
 }
@@ -64,6 +79,12 @@ fail() {
 mkdir "$backups"
 # The api/worker env_file and the backups bind mount both point into the sandbox.
 export FINPANEL_ENV_FILE="$env_file" FINPANEL_BACKUP_DIR="$backups"
+# The worker writes automatic backups as its own user. Docker Desktop maps that to the host
+# user; a Linux host hands the worker the folder's group and group write on it, as README
+# ("Automatic backups") tells people to.
+export FINPANEL_BACKUP_GID
+FINPANEL_BACKUP_GID=$(id -g)
+chmod g+w "$backups"
 
 # The legacy scripts `cd` to their parent folder, `source .env` there and run plain
 # `docker compose exec`; give them a copy of the repo layout inside the sandbox, aimed at the
@@ -88,10 +109,61 @@ empty_db() {
 # Rename the one fresh finpanel-*.sql.enc pair so later backups never collide on the second.
 take() {
   local made
-  made=$(cd "$backups" && ls finpanel-*.sql.enc)
+  made=$(cd "$backups" && ls finpanel-[0-9]*.sql.enc)
   [ "$(printf '%s\n' "$made" | wc -l | tr -d ' ')" = 1 ] || fail "expected one new backup, got: $made"
   mv "$backups/$made" "$backups/$1.sql.enc"
   mv "$backups/$made.hmac" "$backups/$1.sql.enc.hmac"
+}
+# Rename the one fresh automatic pair the worker wrote.
+take_auto() {
+  local made
+  made=$(cd "$backups" && ls finpanel-auto-*.sql.enc)
+  [ "$(printf '%s\n' "$made" | wc -l | tr -d ' ')" = 1 ] || fail "expected one new worker backup, got: $made"
+  mv "$backups/$made" "$backups/$1.sql.enc"
+  mv "$backups/$made.hmac" "$backups/$1.sql.enc.hmac"
+}
+group_of() { stat -c '%g' "$1" 2>/dev/null || stat -f '%g' "$1"; }
+# Queues the worker's backup job the way Run now does (a queued job_run row; the worker
+# polls every 10s) and prints "<status>|<error>" once it has finished.
+worker_run() {
+  local id state
+  id=$(psql_db -c "INSERT INTO job_run (id, job_name, status, payload, metadata)
+    VALUES (gen_random_uuid(), 'backup.run', 'queued', '{}', '{}') RETURNING id")
+  for _ in $(seq 1 60); do
+    state=$(psql_db -c "SELECT status || '|' || coalesce(error, '') FROM job_run WHERE id = '$id'")
+    case ${state%%|*} in
+      success | failed)
+        printf '%s\n' "$state"
+        return 0
+        ;;
+    esac
+    sleep 2
+  done
+  printf 'timeout|the worker never finished backup run %s\n' "$id"
+}
+worker_backup() {
+  local state
+  state=$(worker_run)
+  [ "${state%%|*}" = success ] || fail "worker backup: ${state#*|}"
+}
+no_partials() {
+  local f
+  for f in "$backups"/.finpanel-auto-*; do
+    if [ -e "$f" ]; then fail "$1: a .partial file was left behind (${f##*/})"; fi
+  done
+}
+# Fails if any of the given secrets shows in a container's `docker inspect` or logs.
+no_leaks() {
+  local container=$1 leaks secret
+  shift
+  [ -n "$container" ] || fail "no container to check for leaks"
+  leaks=$(
+    docker inspect "$container"
+    docker logs "$container" 2>&1
+  )
+  for secret in "$@"; do
+    if printf '%s' "$leaks" | grep -qF -- "$secret"; then return 1; fi
+  done
 }
 mode_of() { stat -c '%a' "$1" 2>/dev/null || stat -f '%Lp' "$1"; }
 owner_of() { stat -c '%u' "$1" 2>/dev/null || stat -f '%u' "$1"; }
@@ -111,8 +183,20 @@ refused() {
 compose config --services | grep -qx backup && fail "backup must not start with docker compose up"
 compose config --services | grep -qx restore && fail "restore must not start with docker compose up"
 ok "backup and restore stay out of a plain docker compose up"
+compose config | grep -q 'docker.sock' && fail "no container may mount the docker socket"
+ok "no container mounts the docker socket"
 
 compose up -d --build --wait db api >/dev/null
+compose run --rm -T --no-deps api test ! -e /backups || fail "the api must not see the backups folder"
+ok "the api has no backups folder: only the worker mounts it"
+# backend/Dockerfile pins the worker's pg_dump to the db image's PostgreSQL release: a newer
+# pg_dump can write SQL that the restore image's psql (the db image's own) can't run.
+dump_version=$(compose run --rm -T --no-deps worker /usr/lib/postgresql/16/bin/pg_dump --version 2>&1 |
+  sed -nE 's/^pg_dump \(PostgreSQL\) ([0-9]+\.[0-9]+).*/\1/p' || true)
+server_version=$(psql_db -c 'SHOW server_version' | sed -nE 's/^([0-9]+\.[0-9]+).*/\1/p')
+[ -n "$dump_version" ] && [ "$dump_version" = "$server_version" ] ||
+  fail "the worker's pg_dump is ${dump_version:-missing}, the db server ${server_version:-unknown}"
+ok "the worker's pg_dump is the db server's PostgreSQL release ($server_version)"
 psql_db >/dev/null <<'SQL'
 CREATE TABLE backup_probe (id int PRIMARY KEY, label text NOT NULL, amount numeric(18, 4) NOT NULL);
 INSERT INTO backup_probe VALUES
@@ -120,6 +204,9 @@ INSERT INTO backup_probe VALUES
   (2, 'Invented salary ç/ã', 1500.0000),
   (3, 'quote '' tab	end', 0.0001);
 SQL
+# The worker's schedule off, so no automatic backup appears on its own mid-test (a run at
+# 03:00 UTC); worker_run still queues one. Every backup below carries this row.
+psql_db -c "INSERT INTO setting (key, value_plain, is_secret) VALUES ('backup.schedule', '\"off\"', false)" >/dev/null
 expected=$(fingerprint)
 generated_key=$(compose exec -T api cat /data/master.key | tr -d '\n')
 [ -n "$generated_key" ] || fail "the api did not generate a key"
@@ -138,6 +225,32 @@ for f in new-generated.sql.enc new-generated.sql.enc.hmac; do
   [ "$(mode_of "$backups/$f")" = 600 ] || fail "$f has mode $(mode_of "$backups/$f"), want 600"
 done
 ok "new backup files belong to the host user, mode 600"
+
+# No --wait for the worker: its healthcheck is disabled, which Compose v2's --wait reports as
+# an error ("has no healthcheck configured"). Up still waits for the api to be healthy, and
+# worker_run waits for the job itself.
+compose up -d worker >/dev/null
+worker_backup
+take_auto worker-generated
+compose stop worker >/dev/null
+no_partials "worker backup (generated key)"
+sidecar_ok "$backups/worker-generated.sql.enc.hmac" || fail "worker sidecar format"
+for f in worker-generated.sql.enc worker-generated.sql.enc.hmac; do
+  [ -r "$backups/$f" ] || fail "$f is not readable by the host user"
+  case $(mode_of "$backups/$f") in
+    600 | 640) ;;
+    *) fail "$f has mode $(mode_of "$backups/$f"), want 600 or 640" ;;
+  esac
+done
+if [ "$(uname -s)" = Linux ]; then
+  [ "$(group_of "$backups/worker-generated.sql.enc")" = "$(id -g)" ] || fail "worker backup is not in the folder's group"
+  [ "$(mode_of "$backups/worker-generated.sql.enc")" = 640 ] || fail "worker backup is not group-readable"
+fi
+ok "worker backup: final names only, readable by the host user and by no one else"
+# Section 2's --force-recreate replaces this container, so check its record now.
+no_leaks "$(compose ps -a -q worker)" "$generated_key" "$(derive "$generated_key")" ||
+  fail "the generated key or its backup password shows in the worker's inspect/logs"
+ok "neither the generated key nor its backup password shows in the worker's inspect or logs"
 
 # /ready queries the database, which leaves a connection in the api's pool (as the worker's
 # polling does in a real deployment).
@@ -203,6 +316,18 @@ legacy restore "$backups/new-generated.sql.enc" >/dev/null
 ok "new backup restores with the legacy restore.sh (generated key)"
 compose stop api >/dev/null
 
+mutate
+compose run --rm -T restore --replace worker-generated.sql.enc >/dev/null
+[ "$(fingerprint)" = "$expected" ] || fail "worker backup -> new restore (generated key)"
+ok "worker backup restores with the new restore (generated key)"
+
+compose start api >/dev/null
+empty_db
+legacy restore "$backups/worker-generated.sql.enc" >/dev/null
+[ "$(fingerprint)" = "$expected" ] || fail "worker backup -> legacy restore (generated key)"
+ok "worker backup restores with the legacy restore.sh (generated key)"
+compose stop api >/dev/null
+
 # --- 2. FINPANEL_MASTER_KEY from the env file ----------------------------------------------
 env_key=$(openssl rand -base64 32)
 echo "FINPANEL_MASTER_KEY=$env_key" >>"$env_file"
@@ -210,6 +335,12 @@ legacy backup >/dev/null
 take legacy-env
 compose run --rm -T backup >/dev/null
 take new-env
+# Recreated so it reads the env file's new FINPANEL_MASTER_KEY (it starts the api too).
+compose up -d --force-recreate worker >/dev/null
+worker_backup
+take_auto worker-env
+compose stop api worker >/dev/null
+no_partials "worker backup (env key)"
 
 mutate
 compose run --rm -T restore --replace backups/legacy-env.sql.enc >/dev/null
@@ -220,6 +351,15 @@ empty_db
 legacy restore "$backups/new-env.sql.enc" >/dev/null
 [ "$(fingerprint)" = "$expected" ] || fail "new backup -> legacy restore (env key)"
 ok "new backup restores with the legacy restore.sh (env key)"
+
+mutate
+compose run --rm -T restore --replace worker-env.sql.enc >/dev/null
+[ "$(fingerprint)" = "$expected" ] || fail "worker backup -> new restore (env key)"
+ok "worker backup restores with the new restore (env key)"
+empty_db
+legacy restore "$backups/worker-env.sql.enc" >/dev/null
+[ "$(fingerprint)" = "$expected" ] || fail "worker backup -> legacy restore (env key)"
+ok "worker backup restores with the legacy restore.sh (env key)"
 
 # A brand-new database volume, as on a new machine: no --replace needed.
 compose rm -sf db >/dev/null 2>&1
@@ -242,6 +382,19 @@ docker volume rm "$project-owner" >/dev/null
 [ "$owned" = "$(printf '4321:4321 600\n4321:4321 600')" ] || fail "ownership on Linux: $owned"
 ok "on a Linux filesystem, new backups go to the backups folder's owner, mode 600"
 
+# Without group write the worker can't write there, and says how to fix it.
+if [ "$(uname -s)" = Linux ]; then
+  chmod g-w "$backups"
+  compose up -d worker >/dev/null
+  state=$(worker_run)
+  compose stop api worker >/dev/null
+  chmod g+w "$backups"
+  [ "${state%%|*}" = failed ] || fail "an unwritable folder: the worker backup did not fail ($state)"
+  printf '%s' "$state" | grep -q FINPANEL_BACKUP_GID || fail "an unwritable folder: unexpected message: $state"
+  no_partials "unwritable folder"
+  ok "an unwritable backups folder fails the worker's backup with the fix"
+fi
+
 # --- 4. the key leaks nowhere ---------------------------------------------------------------
 compose run -T --name "$project-leakcheck" backup >/dev/null
 take leakcheck
@@ -255,5 +408,11 @@ for secret in "$env_key" "$(derive "$env_key")" "$generated_key" "$(derive "$gen
   if printf '%s' "$leaks" | grep -qF -- "$secret"; then fail "a key shows in inspect/logs/history"; fi
 done
 ok "neither key nor backup password shows in docker inspect, logs or image history"
+
+# The worker's own record: its env_file holds FINPANEL_MASTER_KEY when .env sets it, as the
+# api's always has, so only the generated key and the derived passwords are checked here.
+no_leaks "$(compose ps -a -q worker)" "$(derive "$env_key")" "$generated_key" "$(derive "$generated_key")" ||
+  fail "a key shows in the worker's inspect/logs"
+ok "neither the generated key nor a backup password shows in the worker's inspect or logs"
 
 echo "backup round-trip ok"

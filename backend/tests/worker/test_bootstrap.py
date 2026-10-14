@@ -170,3 +170,22 @@ def test_the_worker_entrypoint_registers_the_account_dependents() -> None:
         cwd=BACKEND_DIR,
     )
     assert "plan" in result.stdout.strip().split(",")
+
+
+def test_the_worker_entrypoint_registers_the_backup_job_and_its_settings() -> None:
+    code = (
+        "from finpanel.worker.__main__ import register_registries; "
+        "from finpanel.core.registry import job_registry, settings_registry; "
+        "register_registries(); "
+        "d = job_registry.get('backup.run'); "
+        "print(d.schedule is not None, settings_registry.get('backup.keep').default)"
+    )
+    # S603: the command is a literal defined just above and this interpreter's own path.
+    result = subprocess.run(  # noqa: S603
+        [sys.executable, "-c", code],
+        capture_output=True,
+        text=True,
+        check=True,
+        cwd=BACKEND_DIR,
+    )
+    assert result.stdout.strip() == "True 14"

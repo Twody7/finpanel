@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import {
   CalendarCheck,
   CalendarClock,
+  DatabaseBackup,
   Landmark,
   Plug,
   ScrollText,
@@ -21,6 +22,7 @@ import { JobsTab } from "./tabs/JobsTab";
 import { AuditTab } from "./tabs/AuditTab";
 import { AccountsTab } from "@/features/accounts/AccountsTab";
 import { PlanTab } from "@/features/plan/PlanTab";
+import { BackupsTab } from "@/features/backup/BackupsTab";
 import { TableSkeleton } from "@/shared/ui/TableSkeleton";
 
 // Security carries the password-strength dictionaries (most of the app's code by weight),
@@ -34,6 +36,7 @@ const TAB_KEYS = [
   "accounts",
   "plan",
   "security",
+  "backups",
   "integrations",
   "categories",
   "jobs",
@@ -48,7 +51,10 @@ function isTabKey(v: string | undefined): v is TabKey {
 // What the household itself owns, then the machinery that keeps finpanel running.
 const GROUPS: { key: "household" | "system"; tabs: TabKey[] }[] = [
   { key: "household", tabs: ["general", "accounts", "plan", "categories"] },
-  { key: "system", tabs: ["security", "integrations", "jobs", "audit"] },
+  {
+    key: "system",
+    tabs: ["security", "backups", "integrations", "jobs", "audit"],
+  },
 ];
 
 const ICONS: Record<TabKey, LucideIcon> = {
@@ -57,6 +63,7 @@ const ICONS: Record<TabKey, LucideIcon> = {
   plan: CalendarCheck,
   categories: Tags,
   security: ShieldCheck,
+  backups: DatabaseBackup,
   integrations: Plug,
   jobs: CalendarClock,
   audit: ScrollText,
@@ -174,6 +181,7 @@ export function AdminPage() {
               <SecurityTab />
             </Suspense>
           )}
+          {active === "backups" && <BackupsTab />}
           {active === "integrations" && <IntegrationsTab />}
           {active === "categories" && <CategoriesTab />}
           {active === "jobs" && <JobsTab />}

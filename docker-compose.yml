@@ -38,7 +38,15 @@ services:
     environment:
       DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/${POSTGRES_DB}
     depends_on: { api: { condition: service_healthy } }
-    volumes: [key-data:/data]
+    volumes:
+      - key-data:/data
+      # Automatic backups (Admin -> Backups) go to the backup service's host folder, in the
+      # same format. The worker alone mounts it, read-write; the api never sees it.
+      - ${FINPANEL_BACKUP_DIR:-./backups}:/backups
+    # Linux only: the backups folder's group, so the worker's own user can write there and
+    # hand its files to you (README, "Automatic backups"). The default, the worker's own
+    # group, changes nothing; Docker Desktop needs none of it.
+    group_add: ["${FINPANEL_BACKUP_GID:-finpanel}"]
     read_only: true
     tmpfs: [/tmp]
     security_opt: [no-new-privileges:true]

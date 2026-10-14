@@ -6,12 +6,13 @@ from fastapi import APIRouter, Depends, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finpanel.core.db import get_session
-from finpanel.core.deps import current_user, require_csrf
+from finpanel.core.deps import current_user, require_csrf, settings_service
 from finpanel.core.registry import job_registry
 from finpanel.modules.auth.models import User
 from finpanel.modules.jobs import service
 from finpanel.modules.jobs.models import JobRun
 from finpanel.modules.jobs.schemas import JobOut, JobRunOut
+from finpanel.modules.settings.service import SettingsService
 
 router = APIRouter(prefix="/jobs", tags=["jobs"])
 
@@ -32,17 +33,23 @@ def _run(r: JobRun) -> JobRunOut:
 
 @router.get("", response_model=list[JobOut])
 async def list_jobs(
-    _: User = Depends(current_user), db: AsyncSession = Depends(get_session)
+    _: User = Depends(current_user),
+    db: AsyncSession = Depends(get_session),
+    svc: SettingsService = Depends(settings_service),
 ) -> list[JobOut]:
     out = []
     for d in job_registry.all():
         last = await service.last_run(db, d.name)
         active = await service.active_run(db, d.name)
+        trigger = d.trigger
+        if d.schedule is not None:
+            # A settings-driven job: what its settings make it now.
+            trigger = await d.schedule(svc) or {"trigger": "off"}
         out.append(
             JobOut(
                 name=d.name,
                 description=d.description,
-                trigger=d.trigger,
+                trigger=trigger,
                 last_run=_run(last) if last else None,
                 active_run=_run(active) if active else None,
             )

@@ -67,6 +67,9 @@ class SettingsRegistry:
 settings_registry = SettingsRegistry()
 
 JobFunc = Callable[["JobContext", dict[str, Any]], Awaitable[dict[str, Any]]]
+# A job's trigger as its settings make it now, in `core/schedule.py`'s shape, or None while the
+# household has switched it off.
+ScheduleFunc = Callable[["SettingsService"], Awaitable[dict[str, Any] | None]]
 
 
 @dataclass(frozen=True)
@@ -75,6 +78,11 @@ class JobDescriptor:
     func: JobFunc
     trigger: dict[str, Any] = field(default_factory=dict)  # APScheduler add_job kwargs
     description: str = ""
+    # For a job whose timing is a setting rather than code (automatic backups): the worker
+    # leaves it out of APScheduler, and `worker.runner.enqueue_due` queues a run at each slot
+    # this returns, so a change applies without a restart. The Jobs tab shows it as the
+    # job's trigger. `trigger` stays empty for such a job.
+    schedule: ScheduleFunc | None = None
 
 
 class JobRegistry:

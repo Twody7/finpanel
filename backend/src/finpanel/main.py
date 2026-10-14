@@ -25,6 +25,7 @@ from finpanel.core.security import (
     by_client_ip,
     client_ip,
 )
+from finpanel.modules.backup import descriptors as backup_descriptors
 from finpanel.modules.banking import jobs as banking_jobs
 from finpanel.modules.banking.descriptors import register_probes as register_banking_probes
 from finpanel.modules.banking.service import CALLBACK_RATE_PER_MINUTE
@@ -52,6 +53,7 @@ maintenance.register()
 banking_jobs.register()
 expenses_descriptors.register()
 plan_descriptors.register()
+backup_descriptors.register()
 
 
 @asynccontextmanager
@@ -171,6 +173,7 @@ def _include_module_routers(api: APIRouter) -> None:
     """Each module appends itself here as it is implemented (Tasks 5-10)."""
     from finpanel.core.audit_router import router as audit_router
     from finpanel.modules.auth.router import router as auth_router
+    from finpanel.modules.backup.router import router as backup_router
     from finpanel.modules.banking.accounts_router import router as accounts_router
     from finpanel.modules.banking.router import router as banking_router
     from finpanel.modules.categories.router import router as categories_router
@@ -188,6 +191,7 @@ def _include_module_routers(api: APIRouter) -> None:
     api.include_router(settings_router)
     api.include_router(audit_router)
     api.include_router(jobs_router)
+    api.include_router(backup_router)
     api.include_router(banking_router)
     api.include_router(accounts_router)
     api.include_router(transactions_router)

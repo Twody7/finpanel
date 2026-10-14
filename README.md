@@ -14,6 +14,7 @@ whole stack — database, API, background worker and web — runs from one `dock
 
 ```bash
 cp .env.example .env   # set the Postgres password, then:
+mkdir -p backups       # before the first start: on Linux, Docker would create it as root
 docker compose up -d
 ```
 
@@ -209,7 +210,51 @@ It refuses a database that already holds data: add `--replace`
 backup's in a single transaction, so that on any error nothing changes. `--build` keeps the
 backup image in step with your checkout and takes a second once built. `make backup` and
 `make restore FILE=backups/<file>.sql.enc` (plus `REPLACE=1`) are shortcuts for the same
-commands.
+commands. A restored instance's bell can show "Last automatic backup was … ago" or "No
+automatic backup has succeeded yet" until its next automatic backup or Back up now.
+
+### Automatic backups
+
+The worker also backs up on its own, into the same `backups` folder and in the same format,
+so the restore steps above work unchanged. By default it runs every day at 03:00 UTC (the
+containers' clock) and keeps the 14 newest automatic backups. Change it in **Admin →
+Backups**:
+
+- **Schedule:** Off, Every day, or Every week, on Sunday.
+- **Time (UTC):** when it runs, in UTC. The page shows the same time on your device beside it.
+- **Automatic backups to keep:** 1 to 365.
+
+Automatic backups are named `finpanel-auto-<timestamp>.sql.enc`, the timestamp in UTC down to
+the microsecond (`finpanel-auto-20260101-030000-123456.sql.enc`). Only those are ever deleted,
+oldest first, and only after a new one has been written. The ones you make with
+`docker compose run --rm backup` are never deleted. Admin → Backups also shows the last
+successful and the next backup, in UTC and in your device's time, and has **Back up now**.
+A backup made with Back up now counts as automatic: it is named and deleted like the scheduled
+ones. Admin → Jobs lists the same job. While a schedule is on, the notification bell says so
+if a backup fails or none has succeeded for twice the interval. Automatic backups leave out
+the job history shown in Admin → Jobs.
+
+On Linux (including a folder inside WSL), the worker writes as its own user. Create the
+folder yourself before the first `docker compose up`, give the worker your group and group
+write on it, then start:
+
+```bash
+mkdir -p backups
+echo "FINPANEL_BACKUP_GID=$(id -g)" >> .env
+chmod g+w backups
+docker compose up -d
+```
+
+If Docker already created `backups` (it does so as root on the first `up` when the folder is
+missing, and `chmod` then fails), make it yours first with
+`sudo chown "$(id -u):$(id -g)" backups`, then run the last three lines.
+
+Its files are then yours to read (mode 640, your group). Docker Desktop on macOS and Windows
+needs none of this.
+
+Automatic backups protect you from mistakes and a broken database, not from losing this
+machine. Copy the `backups` folder somewhere else as well, and keep your encryption key
+apart from it.
 
 finpanel encrypts every secret it stores (bank private key, provider API keys, two-factor
 secrets and recovery codes) with an **encryption key**, also called the master key. On first

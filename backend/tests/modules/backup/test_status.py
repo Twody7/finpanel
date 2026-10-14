@@ -1,0 +1,254 @@
+from __future__ import annotations
+
+import logging
+from datetime import UTC, datetime, timedelta, timezone
+
+import httpx
+import pytest
+from fastapi import FastAPI
+from sqlalchemy import update
+
+from finpanel.core.schedule import next_slot
+from finpanel.modules.backup import service
+from finpanel.modules.household.models import Household
+from finpanel.modules.jobs.models import JobRun
+from finpanel.modules.settings.models import Setting
+from finpanel.modules.settings.service import SettingsService
+from finpanel.worker.__main__ import start
+from finpanel.worker.runner import INTERRUPTED, JobContext
+from tests.modules.backup.conftest import add_run, csrf, store_raw
+
+DAY = timedelta(days=1)
+FILE = {"file": "finpanel-auto-20261012-030000.sql.enc", "size": 48213}
+
+
+async def _status(client: httpx.AsyncClient) -> dict[str, object]:
+    r = await client.get("/api/v1/backup/status")
+    assert r.status_code == 200
+    return dict(r.json())
+
+
+async def test_needs_a_login(client: httpx.AsyncClient) -> None:
+    assert (await client.get("/api/v1/backup/status")).status_code == 401
+
+
+async def test_a_fresh_install(logged_in: httpx.AsyncClient) -> None:
+    body = await _status(logged_in)
+    expected_next = next_slot({"trigger": "cron", "hour": 3, "minute": 0}, datetime.now(UTC))
+    assert body["schedule"] == "daily" and body["time"] == "03:00" and body["keep"] == 14
+    assert datetime.fromisoformat(str(body["next_run_at"])) == expected_next
+    assert body["running"] is False and body["alert"] is None
+    assert body["last_run"] is None and body["last_success"] is None
+    assert body["invalid_settings"] == []
+
+
+async def test_a_recent_success(logged_in: httpx.AsyncClient, app: FastAPI) -> None:
+    await add_run(app, "success", created_ago=DAY / 2, finished_ago=DAY / 2, meta=FILE)
+    body = await _status(logged_in)
+    assert body["alert"] is None
+    success = body["last_success"]
+    assert isinstance(success, dict)
+    assert success["file"] == FILE["file"] and success["size"] == FILE["size"]
+    assert success["warning"] is None
+    assert body["last_run"] == success
+
+
+async def test_the_latest_failure_is_an_alert_with_a_readable_reason(
+    logged_in: httpx.AsyncClient, app: FastAPI
+) -> None:
+    await add_run(app, "success", created_ago=DAY, finished_ago=DAY, meta=FILE)
+    await add_run(
+        app,
+        "failed",
+        created_ago=DAY / 4,
+        finished_ago=DAY / 4,
+        error="finpanel.modules.backup.errors.BackupError: The worker can't write to the "
+        "backups folder.",
+    )
+    body = await _status(logged_in)
+    assert body["alert"] == "failed"
+    last = body["last_run"]
+    assert isinstance(last, dict)
+    assert last["error"] == "The worker can't write to the backups folder."
+    success = body["last_success"]
+    assert isinstance(success, dict) and success["file"] == FILE["file"]
+
+
+async def test_an_interrupted_run_keeps_its_whole_reason(
+    logged_in: httpx.AsyncClient, app: FastAPI
+) -> None:
+    await add_run(app, "failed", created_ago=DAY / 4, finished_ago=DAY / 4, error=INTERRUPTED)
+    last = (await _status(logged_in))["last_run"]
+    assert isinstance(last, dict) and last["error"] == INTERRUPTED
+
+
+async def test_stale_after_twice_the_interval(logged_in: httpx.AsyncClient, app: FastAPI) -> None:
+    await add_run(app, "success", created_ago=3 * DAY, finished_ago=3 * DAY, meta=FILE)
+    assert (await _status(logged_in))["alert"] == "stale"
+    headers = await csrf(logged_in)
+    await logged_in.put(
+        "/api/v1/settings/backup.schedule", json={"value": "weekly"}, headers=headers
+    )
+    assert (await _status(logged_in))["alert"] is None
+    await logged_in.put("/api/v1/settings/backup.schedule", json={"value": "off"}, headers=headers)
+    body = await _status(logged_in)
+    assert body["alert"] is None and body["next_run_at"] is None
+
+
+async def test_no_alert_while_off_even_after_a_failure(
+    logged_in: httpx.AsyncClient, app: FastAPI
+) -> None:
+    await add_run(app, "failed", created_ago=DAY, finished_ago=DAY, error="Interrupted")
+    headers = await csrf(logged_in)
+    await logged_in.put("/api/v1/settings/backup.schedule", json={"value": "off"}, headers=headers)
+    assert (await _status(logged_in))["alert"] is None
+
+
+async def test_a_worker_that_never_picks_the_run_up_goes_stale(
+    logged_in: httpx.AsyncClient, app: FastAPI
+) -> None:
+    # The worker started (and stored the default) 3 days ago, then a run was queued.
+    await store_raw(app, service.SCHEDULE_KEY, "daily", ago=3 * DAY)
+    await add_run(app, "queued", created_ago=3 * DAY)
+    body = await _status(logged_in)
+    assert body["running"] is True
+    assert body["alert"] == "stale"
+    assert body["last_run"] is None
+
+
+async def _started_worker(app: FastAPI, ago: timedelta) -> None:
+    """A worker that started `ago` before now: its start stored the default schedule."""
+    await start(JobContext(app.state.session_factory, app.state.settings, app.state.data_keys))
+    async with app.state.session_factory() as s:
+        await s.execute(
+            update(Setting)
+            .where(Setting.key == service.SCHEDULE_KEY)
+            .values(updated_at=datetime.now(UTC) - ago)
+        )
+        await s.commit()
+
+
+async def test_a_worker_started_3_days_ago_that_never_backed_up_goes_stale(
+    logged_in: httpx.AsyncClient, app: FastAPI
+) -> None:
+    await _started_worker(app, 3 * DAY)
+    body = await _status(logged_in)
+    assert body["alert"] == "stale" and body["last_run"] is None
+
+
+async def test_a_worker_started_a_day_ago_is_not_stale_yet(
+    logged_in: httpx.AsyncClient, app: FastAPI
+) -> None:
+    await _started_worker(app, DAY)
+    assert (await _status(logged_in))["alert"] is None
+
+
+async def test_nothing_stored_and_no_run_means_no_worker_ever_started_and_no_alert(
+    logged_in: httpx.AsyncClient, app: FastAPI
+) -> None:
+    # Even with runs of other jobs weeks old (an upgrade): the backup's clock hasn't started.
+    async with app.state.session_factory() as s:
+        s.add(
+            JobRun(
+                job_name="maintenance.prune_sessions",
+                status="success",
+                created_at=datetime.now(UTC) - 30 * DAY,
+                finished_at=datetime.now(UTC) - 30 * DAY,
+            )
+        )
+        await s.commit()
+    assert (await _status(logged_in))["alert"] is None
+
+
+async def test_a_schedule_turned_on_long_ago_that_never_ran_goes_stale(
+    logged_in: httpx.AsyncClient, app: FastAPI
+) -> None:
+    # No run at all - the worker never started - yet the schedule has been on for 3 days.
+    await store_raw(app, service.SCHEDULE_KEY, "daily", ago=3 * DAY)
+    assert (await _status(logged_in))["alert"] == "stale"
+
+
+async def test_a_schedule_turned_on_recently_is_not_stale_yet(
+    logged_in: httpx.AsyncClient, app: FastAPI
+) -> None:
+    await store_raw(app, service.SCHEDULE_KEY, "daily", ago=DAY)
+    assert (await _status(logged_in))["alert"] is None
+
+
+async def test_turning_the_schedule_back_on_restarts_the_stale_clock(
+    logged_in: httpx.AsyncClient, app: FastAPI
+) -> None:
+    await add_run(app, "success", created_ago=10 * DAY, finished_ago=10 * DAY, meta=FILE)
+    await store_raw(app, service.SCHEDULE_KEY, "off", ago=10 * DAY)
+    assert (await _status(logged_in))["alert"] is None
+    headers = await csrf(logged_in)
+    r = await logged_in.put(
+        "/api/v1/settings/backup.schedule", json={"value": "daily"}, headers=headers
+    )
+    assert r.status_code == 200
+    assert (await _status(logged_in))["alert"] is None
+
+
+async def test_stale_is_the_same_whatever_the_timezone_of_now(
+    household: Household, app: FastAPI
+) -> None:
+    await add_run(app, "success", created_ago=3 * DAY, finished_ago=3 * DAY, meta=FILE)
+    now = datetime.now(UTC)
+    elsewhere = now.astimezone(timezone(timedelta(hours=-11)))
+    async with app.state.session_factory() as s:
+        svc = SettingsService(s, app.state.data_keys)
+        utc = await service.status(s, svc, now)
+        local = await service.status(s, svc, elsewhere)
+    assert utc.alert == local.alert == "stale"
+    assert utc.next_run_at == local.next_run_at
+
+
+async def test_a_warning_on_the_latest_run_is_shown(
+    logged_in: httpx.AsyncClient, app: FastAPI
+) -> None:
+    warning = "The backup was written, but removing old backups failed: Permission denied."
+    await add_run(
+        app,
+        "success",
+        created_ago=DAY / 2,
+        finished_ago=DAY / 2,
+        meta={**FILE, "keep": None, "pruned": [], "warning": warning},
+    )
+    body = await _status(logged_in)
+    last = body["last_run"]
+    assert isinstance(last, dict) and last["warning"] == warning
+    assert body["alert"] is None
+
+
+async def test_stored_settings_out_of_range_read_as_what_the_worker_does(
+    logged_in: httpx.AsyncClient, app: FastAPI
+) -> None:
+    await store_raw(app, service.SCHEDULE_KEY, "hourly")
+    await store_raw(app, service.TIME_KEY, "25:99")
+    await store_raw(app, service.KEEP_KEY, 0)
+    body = await _status(logged_in)
+    # The worker runs daily at 03:00 and prunes nothing; the status says so, and why.
+    assert body["schedule"] == "daily" and body["time"] == "03:00" and body["keep"] is None
+    assert body["next_run_at"] is not None
+    assert body["invalid_settings"] == ["backup.schedule", "backup.time", "backup.keep"]
+
+
+async def test_an_invalid_stored_setting_is_logged_once_not_every_minute(
+    household: Household, app: FastAPI, caplog: pytest.LogCaptureFixture
+) -> None:
+    async with app.state.session_factory() as s:
+        # A valid read re-arms the warning, whatever an earlier test left behind.
+        await service.current_trigger(SettingsService(s, app.state.data_keys))
+    await store_raw(app, service.SCHEDULE_KEY, "hourly")
+    caplog.set_level(logging.WARNING, logger="finpanel.backup")
+    async with app.state.session_factory() as s:
+        svc = SettingsService(s, app.state.data_keys)
+        for _ in range(3):
+            assert await service.current_trigger(svc) == {
+                "trigger": "cron",
+                "hour": 3,
+                "minute": 0,
+            }
+        await service.status(s, svc, datetime.now(UTC))
+    warned = [r for r in caplog.records if getattr(r, "setting", None) == service.SCHEDULE_KEY]
+    assert len(warned) == 1
