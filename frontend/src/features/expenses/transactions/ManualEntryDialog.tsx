@@ -75,7 +75,13 @@ function EntryForm({
     start?.direction ?? "out",
   );
   const [amount, setAmount] = useState(start?.amount ?? "");
-  const [description, setDescription] = useState(entry?.description ?? "");
+  // What the person typed (stored as the counterparty), not the list's cleaned-up text: a
+  // save sends the field back whole, so starting from "Shop" would lose "CRDT Shop".
+  const [description, setDescription] = useState(
+    (entry?.source === "manual" ? entry.counterparty_name : null) ??
+      entry?.description ??
+      "",
+  );
   // Unset until the person picks a date, so the start follows the month's summary as it loads.
   const [typedDay, setTypedDay] = useState<string>();
   const day = typedDay ?? entry?.effective_date ?? startDay(month, imported);

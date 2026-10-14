@@ -253,6 +253,26 @@ test("a refusal from the server shows in the dialog, which keeps what was typed"
   expect(screen.getByLabelText("Amount (EUR)")).toHaveValue("3.50");
 });
 
+test.each([
+  // What the list shows is cleaned up; the person edits what they typed.
+  { typed: "1234", shown: "" },
+  { typed: "CRDT Shop", shown: "Shop" },
+])(
+  "editing starts from the description as typed ($typed)",
+  async ({ typed, shown }) => {
+    renderDialog({
+      entry: txn({
+        id: "m1",
+        source: "manual",
+        description: shown,
+        counterparty_name: typed,
+        remittance_information: null,
+      }),
+    });
+    expect(await screen.findByLabelText("Description")).toHaveValue(typed);
+  },
+);
+
 test("edits an entry, with an Undo that puts back its fields and its outcome", async () => {
   const calls: { method: string; body: unknown }[] = [];
   const before = {
@@ -296,6 +316,7 @@ test("edits an entry, with an Undo that puts back its fields and its outcome", a
       id: "m1",
       source: "manual",
       description: "Corner Bakery",
+      counterparty_name: "Corner Bakery",
       amount: "-3.5000",
       effective_date: "2026-09-12",
       account_name: "Wallet",
