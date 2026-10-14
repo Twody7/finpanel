@@ -731,6 +731,30 @@ test("an orientation re-read the browser could not finish goes back to the uploa
   expect(screen.getByRole("button", { name: "Next" })).toBeDisabled();
 });
 
+test("an upload nginx stopped waiting for (408) reads as unfinished and goes back to the upload step", async () => {
+  const { user } = await reachStep(preview, 1);
+  server.use(
+    http.post(
+      "/api/v1/expenses/import/preview",
+      () =>
+        // nginx's client_body_timeout: its own HTML page, no problem body.
+        new Response("<html><body>408 Request Time-out</body></html>", {
+          status: 408,
+          headers: { "Content-Type": "text/html" },
+        }),
+    ),
+  );
+  await user.click(
+    screen.getByRole("radio", { name: "Months go down (one per row)" }),
+  );
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "The file didn't finish uploading",
+  );
+  expect(fileInput().files).toHaveLength(0);
+  await waitFor(() => expect(fileInput()).toHaveFocus());
+  expect(screen.getByRole("button", { name: "Next" })).toBeDisabled();
+});
+
 test("an orientation re-read the server could not read stays on Check the grid", async () => {
   const { user } = await reachStep(preview, 1);
   server.use(

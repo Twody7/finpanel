@@ -46,11 +46,18 @@ export function tooLargeMessage(
 }
 
 /**
- * The upload didn't get through (interrupted, or a server's own 413): the message asks the person
+ * The whole file never arrived: the browser gave up (no HTTP answer), or nginx stopped waiting for
+ * the rest of the body and answered 408 itself (client_body_timeout).
+ */
+const unfinished = (e: unknown) =>
+  e instanceof UploadInterrupted || (isApiError(e) && e.status === 408);
+
+/**
+ * The upload didn't get through (unfinished, or a server's own 413): the message asks the person
  * to choose the file again, so it belongs under a fresh input on the upload step.
  */
 export const asksToChooseAgain = (e: unknown) =>
-  e instanceof UploadInterrupted || (isApiError(e) && e.status === 413);
+  unfinished(e) || (isApiError(e) && e.status === 413);
 
 /** The upload step's message for a failed preview. */
 export function importErrorMessage(
@@ -59,7 +66,7 @@ export function importErrorMessage(
   locale: string,
 ): string {
   if (!asksToChooseAgain(e)) return errorMessage(e, t);
-  if (e instanceof UploadInterrupted) return t("expenses.import.interrupted");
+  if (unfinished(e)) return t("expenses.import.interrupted");
   // A server's own refusal (a proxy in front, or an older nginx): the browser already refuses
   // anything over the limit, so this file is within it and the server's limit is lower.
   return t("expenses.import.serverTooLarge", {

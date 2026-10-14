@@ -3,6 +3,7 @@ import { ApiError } from "@/shared/api/errors";
 import {
   MAX_IMPORT_BYTES,
   UploadInterrupted,
+  asksToChooseAgain,
   formatMegabytes,
   importErrorMessage,
   tooLargeMessage,
@@ -51,4 +52,15 @@ test("a server's 413, an interrupted upload and anything else map to their messa
   expect(
     importErrorMessage(new ApiError(400, "error", "", ""), t, "en-GB"),
   ).toMatch(/^Something went wrong \(HTTP 400\)\./);
+});
+
+test("a 408 is an upload that didn't finish: nginx gave up waiting for the rest of the body", () => {
+  const timeout = new ApiError(408, "error", "", "");
+  expect(asksToChooseAgain(timeout)).toBe(true);
+  expect(importErrorMessage(timeout, t, "en-GB")).toBe(
+    importErrorMessage(new UploadInterrupted(), t, "en-GB"),
+  );
+  expect(importErrorMessage(timeout, t, "en-GB")).toMatch(
+    /^The file didn't finish uploading\./,
+  );
 });
