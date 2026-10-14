@@ -90,6 +90,26 @@ test("with one shown account, it is named, not chosen, and Description takes foc
   expect(screen.getByText("Everyday")).toBeInTheDocument();
 });
 
+test("with no account left to add to, the Account field says so and nothing is sent", async () => {
+  let posts = 0;
+  server.use(
+    http.post("/api/v1/transactions", () => {
+      posts += 1;
+      return HttpResponse.json({}, { status: 201 });
+    }),
+  );
+  // The dialog opened with an account; it was hidden from Expenses since.
+  const { onClose, user } = renderDialog({ accounts: [SAVINGS] });
+  await user.type(await screen.findByLabelText("Description"), "Corner Bakery");
+  await user.type(screen.getByLabelText(/^Amount/), "3.50");
+  await user.click(screen.getByRole("button", { name: "Add transaction" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "No account shows in Expenses any more: turn on “Show in Expenses” in an account’s settings, then add the entry.",
+  );
+  expect(onClose).not.toHaveBeenCalled();
+  expect(posts).toBe(0);
+});
+
 test("adds a signed entry with its category on the chosen account", async () => {
   let body: unknown;
   server.use(

@@ -103,8 +103,9 @@ export function useManualEntries(month?: string) {
           ? {
               label: t("expenses.manual.show"),
               onClick: () =>
+                // By name: the toast can outlive the tab it was raised on.
                 navigate({
-                  to: ".",
+                  to: "/expenses",
                   search: (prev) => ({
                     ...prev,
                     month: elsewhere,

@@ -1066,6 +1066,7 @@
       "addTitle": "Add a transaction",
       "editTitle": "Edit transaction",
       "account": "Account",
+      "accountError": "No account shows in Expenses any more: turn on “Show in Expenses” in an account’s settings, then add the entry.",
       "accountFixed": "To move it to another account, delete it and add it there.",
       "bankNote": "{{account}} is synced from your bank. When the bank’s own copy of this entry arrives, delete the one you add here, or it counts twice.",
       "description": "Description",

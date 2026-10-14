@@ -130,6 +130,44 @@ test("deleting asks nothing, offers Undo that puts the entry back, and the next 
   expect(await within(grid).findByText("Corner Bakery")).toBeInTheDocument();
 });
 
+test("deleting the only entry a filtered view shows gives the keys to the table", async () => {
+  const rows = { current: [BAKERY] };
+  serve(rows);
+  server.use(
+    // The month holds more than this view shows: the table stays, empty.
+    http.get("/api/v1/transactions/counts", () =>
+      HttpResponse.json(counts({ triage: 1, all: 3 })),
+    ),
+    http.delete("/api/v1/transactions/m1", () => {
+      rows.current = [];
+      return HttpResponse.json({
+        entry: {
+          id: "m1",
+          account_id: "a-cgd",
+          effective_date: "2026-09-27",
+          amount: "-3.5000",
+          description: "Corner Bakery",
+        },
+        previous: [],
+      });
+    }),
+  );
+  const { user } = renderExpenses("/expenses?month=2026-09&view=all");
+  const grid = await screen.findByRole("grid", { name: "Transactions" });
+  await user.click(
+    within(grid).getByRole("button", {
+      name: "More actions for Corner Bakery",
+    }),
+  );
+  await user.click(
+    screen.getByRole("menuitem", { name: "Delete transaction" }),
+  );
+  await waitFor(() =>
+    expect(within(grid).queryByText("Corner Bakery")).not.toBeInTheDocument(),
+  );
+  await waitFor(() => expect(grid).toHaveFocus());
+});
+
 test("a second Delete on an entry whose delete is still on its way sends nothing", async () => {
   const rows = { current: [BAKERY, BUTCHER] };
   serve(rows);

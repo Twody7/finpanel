@@ -215,9 +215,14 @@ export function TriageTable({
   const removeEntry = (row: Txn) => {
     const at = rows.findIndex((r) => r.id === row.id);
     const left = rows.length - 1;
+    // Set before the delete: the list that no longer holds the row arrives before `remove`
+    // resolves, and the effect below must already know which row is leaving.
+    leaving.current = row.id;
     void manual.remove(row).then((gone) => {
-      if (!gone) return;
-      leaving.current = row.id;
+      if (!gone) {
+        if (leaving.current === row.id) leaving.current = undefined;
+        return;
+      }
       setGrid((g) => ({
         ...g,
         // The same index, or the one before when it was the last row.

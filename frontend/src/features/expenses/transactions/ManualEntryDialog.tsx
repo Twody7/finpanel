@@ -6,6 +6,7 @@ import { errorMessage } from "@/shared/api/errorMessage";
 import { Alert } from "@/shared/ui/Alert";
 import { Button } from "@/shared/ui/Button";
 import { Dialog } from "@/shared/ui/Dialog";
+import { FieldError } from "@/shared/ui/field";
 import { Input } from "@/shared/ui/Input";
 import { Select } from "@/shared/ui/Select";
 import { useSummary, type Txn } from "../api";
@@ -80,6 +81,7 @@ function EntryForm({
   const day = typedDay ?? entry?.effective_date ?? startDay(month, imported);
   const [categoryId, setCategoryId] = useState("");
   const [errors, setErrors] = useState<{
+    account?: string;
     description?: string;
     amount?: string;
     day?: string;
@@ -107,6 +109,9 @@ function EntryForm({
     e.preventDefault();
     const magnitude = parseUnsigned(amount);
     const next = {
+      // Only when every account was hidden or archived while the dialog was open.
+      account:
+        !entry && !account ? t("expenses.manual.accountError") : undefined,
       description: description.trim()
         ? undefined
         : t("expenses.manual.descriptionError"),
@@ -125,7 +130,7 @@ function EntryForm({
         : next.day
           ? dateRef
           : null;
-    if (first || !magnitude) {
+    if (first || !magnitude || next.account) {
       first?.current?.focus();
       return;
     }
@@ -184,6 +189,7 @@ function EntryForm({
               {t("expenses.manual.account")}
             </span>
             <span className="text-sm text-text">{accountName}</span>
+            {errors.account && <FieldError>{errors.account}</FieldError>}
             {entry && (
               <p className="text-xs text-text-muted">
                 {t("expenses.manual.accountFixed")}

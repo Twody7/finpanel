@@ -378,8 +378,9 @@ export function RememberDialog({ open, onClose, month, mode }: Props) {
         action: {
           label: t("expenses.remember.view"),
           onClick: () =>
+            // The Transactions tab by name: a rule is also saved from the Rules tab.
             navigate({
-              to: ".",
+              to: "/expenses",
               search: (prev) => ({
                 ...prev,
                 view: "rule",

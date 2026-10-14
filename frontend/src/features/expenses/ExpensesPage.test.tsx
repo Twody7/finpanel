@@ -149,7 +149,8 @@ test("an entry that counts in another month says where it went, and Show goes th
     to: string;
     search: (prev: Record<string, unknown>) => Record<string, unknown>;
   };
-  expect(call.to).toBe(".");
+  // The Expenses list by name: a toast can outlive the tab it was raised on.
+  expect(call.to).toBe("/expenses");
   expect(call.search({ month: "2026-09", view: "all" })).toEqual({
     month: "2026-10",
     view: "all",

@@ -254,8 +254,11 @@ test("the toast's View action goes to the rule's entries", async () => {
   await user.click(await screen.findByRole("button", { name: "Save rule" }));
   await user.click(await screen.findByRole("button", { name: "View" }));
   const call = navigate.mock.calls[0]?.[0] as {
+    to: string;
     search: (p: Record<string, unknown>) => unknown;
   };
+  // The rule's entries are on the Transactions tab, wherever the rule was saved from.
+  expect(call.to).toBe("/expenses");
   expect(call.search({ month: "2026-09" })).toEqual({
     month: "2026-09",
     view: "rule",
