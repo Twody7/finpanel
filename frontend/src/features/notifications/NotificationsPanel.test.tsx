@@ -58,3 +58,12 @@ test("critical cards say they clear when fixed and have no dismiss button", asyn
     .click(within(drawer).getByRole("button", { name: /dismiss: bank x/i }));
   expect(onDismiss).toHaveBeenCalledWith("consent:c2:14d");
 });
+
+test("the empty drawer names backups among what it reports", () => {
+  const drawer = show([]);
+  expect(
+    within(drawer).getByText(
+      "Bank, sync and backup problems will show up here.",
+    ),
+  ).toBeInTheDocument();
+});

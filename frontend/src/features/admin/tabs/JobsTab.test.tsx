@@ -249,3 +249,53 @@ test("a running job shows a spinner and its start; the live region says what cha
   ).toHaveAttribute("role", "status");
   expect(screen.getByRole("button", { name: /run now/i })).toBeEnabled();
 });
+
+test("schedules read in words, in UTC, including a weekly and a switched-off one", async () => {
+  const job = (name: string, trigger: Record<string, unknown>) => ({
+    name,
+    description: name,
+    trigger,
+    last_run: null,
+    active_run: null,
+  });
+  server.use(
+    http.get("/api/v1/jobs", () =>
+      HttpResponse.json([
+        job("a.daily", { trigger: "cron", hour: 3, minute: 30 }),
+        job("b.weekly", {
+          trigger: "cron",
+          hour: 22,
+          minute: 15,
+          day_of_week: "sun",
+        }),
+        job("c.off", { trigger: "off" }),
+        // A range is not one weekday: shown as it is rather than guessed at.
+        job("d.range", {
+          trigger: "cron",
+          hour: 6,
+          minute: 0,
+          day_of_week: "mon-fri",
+        }),
+      ]),
+    ),
+  );
+  render(
+    <TestProviders>
+      <JobsTab />
+    </TestProviders>,
+  );
+  expect(await screen.findByText("Daily at 03:30 UTC")).toBeInTheDocument();
+  expect(screen.getByText("Every Sunday at 22:15 UTC")).toBeInTheDocument();
+  expect(screen.getByText("Off")).toBeInTheDocument();
+  expect(
+    screen.getByText(
+      JSON.stringify({
+        trigger: "cron",
+        hour: 6,
+        minute: 0,
+        day_of_week: "mon-fri",
+      }),
+    ),
+  ).toBeInTheDocument();
+  expect(screen.queryByText(/Monday/)).toBeNull();
+});

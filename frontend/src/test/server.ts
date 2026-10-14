@@ -7,6 +7,7 @@ import {
   summary,
   year,
 } from "@/features/expenses/fixtures";
+import { backupStatus } from "@/features/backup/fixtures";
 import {
   currentFixture,
   planFixture,
@@ -109,6 +110,8 @@ export const handlers = [
   http.get("/api/v1/plan/:month", ({ params }) =>
     HttpResponse.json(planFixture({ month: String(params.month) })),
   ),
+  // The bell reads the backup status on every page: nothing to report by default.
+  http.get("/api/v1/backup/status", () => HttpResponse.json(backupStatus())),
 ];
 export const server = setupServer(...handlers);
 export { http, HttpResponse };

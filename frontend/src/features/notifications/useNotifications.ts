@@ -2,6 +2,7 @@ import { useCallback, useMemo, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import { consentState, syncTone } from "@/features/accounts/status";
 import { useAccounts, useConnections } from "@/features/accounts/useAccounts";
+import { backupStaleTitle, useBackupStatus } from "@/features/backup/useBackup";
 import { useHousehold } from "@/features/household/useHousehold";
 import { formatRelative } from "@/shared/format";
 
@@ -20,6 +21,7 @@ export type Notification = {
 };
 
 const ACCOUNTS = "/admin/accounts";
+const BACKUPS = "/admin/backups";
 // Wizard steps that can be finished later, and where in Admin that happens.
 const RESUMABLE = [
   { step: "household", to: "/admin" },
@@ -69,8 +71,9 @@ function subscribe(onChange: () => void) {
 
 /**
  * Everything the household should know about but is not looking at: bank access lapsing or
- * lapsed, accounts that stopped syncing, setup steps left for later. Derived from live state
- * on every render, one entry per bank, account or step.
+ * lapsed, accounts that stopped syncing, automatic backups failing or overdue, setup steps
+ * left for later. Derived from live state on every render, one entry per bank, account,
+ * backup problem or step.
  */
 export function useNotifications() {
   const { t, i18n } = useTranslation();
@@ -78,6 +81,8 @@ export function useNotifications() {
   const connectionsData = useConnections().data;
   const household = useHousehold();
   const progressData = household.data?.setup_progress;
+  // A failed load raises nothing here: the Backups tab reports its own fetch errors.
+  const backupData = useBackupStatus().data;
   const dismissed = useSyncExternalStore(
     subscribe,
     readDismissed,
@@ -160,6 +165,28 @@ export function useNotifications() {
         });
       }
     }
+    // The server sends an alert only while a schedule is on, and at most one of the two.
+    if (backupData?.alert === "failed") {
+      out.push({
+        // Not dismissable: it clears when a backup succeeds or the schedule is set to Off.
+        key: `backup:failed:${backupData.last_run?.finished_at ?? ""}`,
+        tone: "critical",
+        title: t("notifications.backupFailed.title"),
+        body: t("notifications.backupFailed.body"),
+        to: BACKUPS,
+        dismissable: false,
+      });
+    } else if (backupData?.alert === "stale") {
+      out.push({
+        // Dismissed until the next success changes the key.
+        key: `backup:stale:${backupData.last_success?.finished_at ?? "never"}`,
+        tone: "warning",
+        title: backupStaleTitle(t, backupData, i18n.language),
+        body: t("notifications.backupStale.body"),
+        to: BACKUPS,
+        dismissable: true,
+      });
+    }
     // Most urgent first.
     const rank = { critical: 0, warning: 1, setup: 2 };
     return out.sort((a, b) => rank[a.tone] - rank[b.tone]);
@@ -168,6 +195,7 @@ export function useNotifications() {
     accountsData,
     household.isPending,
     progressData,
+    backupData,
     t,
     i18n.language,
   ]);

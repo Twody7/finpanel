@@ -556,12 +556,18 @@
       "enable_banking": "Enable Banking",
       "pricing": "Price providers",
       "security": "Security",
-      "general": "General"
+      "general": "General",
+      "backup": "Backups"
     },
     "security": {
       "idle": "Idle session timeout (minutes)",
       "max": "Maximum session duration (hours)",
       "audit_retention": "Audit log retention (days)"
+    },
+    "backup": {
+      "schedule": "Schedule",
+      "time": "Time (UTC)",
+      "keep": "Automatic backups to keep"
     },
     "navigation": {
       "pages": "Visible pages"
@@ -835,7 +841,18 @@
     "history": "History",
     "empty": "No scheduled jobs are registered.",
     "details": "Details",
-    "dailyAt": "Daily at {{time}}",
+    "off": "Off",
+    "dailyAt": "Daily at {{time}} UTC",
+    "weeklyAt": "Every {{day}} at {{time}} UTC",
+    "weekdays": {
+      "mon": "Monday",
+      "tue": "Tuesday",
+      "wed": "Wednesday",
+      "thu": "Thursday",
+      "fri": "Friday",
+      "sat": "Saturday",
+      "sun": "Sunday"
+    },
     "every": {
       "days_one": "Every day",
       "days_other": "Every {{count}} days",
@@ -1266,7 +1283,7 @@
     "dismissAll": "Dismiss all",
     "fixToClear": "Fix this to clear it.",
     "emptyTitle": "You're all caught up",
-    "emptyBody": "Bank and sync problems will show up here.",
+    "emptyBody": "Bank, sync and backup problems will show up here.",
     "consentExpired": {
       "title": "Access to {{bank}} has expired",
       "body": "Balances and transactions from this bank stop updating until you reconnect."
@@ -1290,6 +1307,17 @@
     "noAccounts": {
       "title": "Connect a bank or add an account",
       "body": "Balances and spending appear once there is an account."
+    },
+    "backupFailed": {
+      "title": "Automatic backup failed",
+      "body": "The reason and how to fix it are in Admin → Backups."
+    },
+    "backupStale": {
+      "title": "Last automatic backup was {{relative}}",
+      "body": "Backups aren't running on schedule. Check that the worker is running (docker compose ps)."
+    },
+    "backupNever": {
+      "title": "No automatic backup has succeeded yet"
     },
     "critical": "Needs fixing"
   },
