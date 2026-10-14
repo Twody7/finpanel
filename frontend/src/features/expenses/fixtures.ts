@@ -53,6 +53,9 @@ export const txn = (o: Partial<Txn> = {}): Txn => ({
   counts_in_month: "2026-09",
   counts_in_source: null,
   counted_elsewhere: false,
+  source: "bank",
+  // Empty: no search control on a row unless a test gives it something to search for.
+  search_text: "",
   ...o,
 });
 
