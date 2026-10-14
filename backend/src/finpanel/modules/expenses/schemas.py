@@ -5,7 +5,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated, Literal
 
-from pydantic import AfterValidator, BaseModel, Field, model_validator
+from pydantic import AfterValidator, BaseModel, Field, StringConstraints, model_validator
 
 MONTH_PATTERN = r"^\d{4}-(0[1-9]|1[0-2])$"
 RuleAction = Literal["categorise", "transfer", "exclude"]
@@ -46,8 +46,12 @@ def blank_to_none(value: str | None) -> str | None:
 
 # A signed, non-zero amount in cents: what an entry or a rule's amount may be.
 EntryAmount = Annotated[Decimal, AfterValidator(check_entry_amount)]
-# What people call a rule (the Monthly plan, the Rules table): trimmed, and blank is none.
-RuleLabel = Annotated[str | None, Field(max_length=80), AfterValidator(blank_to_none)]
+# What people call a rule (the Monthly plan, the Rules table): trimmed before its length is
+# checked, and blank is none.
+RuleLabel = Annotated[
+    Annotated[str, StringConstraints(strip_whitespace=True, max_length=80)] | None,
+    AfterValidator(blank_to_none),
+]
 
 
 class RuleAmount(BaseModel):

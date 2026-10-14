@@ -1297,3 +1297,111 @@ async def test_preview_counts_a_taken_entry_its_shift_would_move(
         db, household.id, body.model_copy(update={"apply": False}), today=TODAY
     )
     assert kept.moves_month == 0
+
+
+async def test_a_priced_save_leaves_a_persons_pick_among_another_rules_options(
+    household: Household, db: AsyncSession
+) -> None:
+    a = await bank_account(household, db)
+    films, subs, other = [await category(db, household, n) for n in ("Films", "Subs", "Other")]
+    row = await add_tx(db, a, "-9.99", date(2026, 9, 3), counterparty="Streamly", remittance=None)
+    shortlist, _ = await rules.create_rule(
+        db, household.id, household.id, _cat("streamly", subs, other)
+    )
+    await service.triage_one(
+        db,
+        household.id,
+        household.id,
+        row.id,
+        TriageIn(outcome=OutcomeCategory(kind="category", category_id=other)),
+    )
+    await db.refresh(row)
+    assert (row.triage_source, row.rule_id, row.suggested_rule_id) == (
+        "rule",
+        shortlist.id,
+        shortlist.id,
+    )
+    await rules.create_rule(
+        db, household.id, household.id, _cat("streamly", films, amount=_eur("-9.99"))
+    )
+    await db.refresh(row)
+    assert (row.category_id, row.rule_id) == (other, shortlist.id)
+
+
+async def test_a_priced_save_leaves_a_pick_of_a_suggestion_brought_back_by_a_clear(
+    household: Household, db: AsyncSession
+) -> None:
+    a = await bank_account(household, db)
+    films = await category(db, household, "Films")
+    subs = await category(db, household, "Subscriptions")
+    row = await add_tx(db, a, "-9.99", date(2026, 9, 3), counterparty="Streamly", remittance=None)
+    plain, _ = await rules.create_rule(db, household.id, household.id, _cat("streamly", subs))
+    await service.clear(db, household.id, row.id)
+    await service.triage_one(
+        db,
+        household.id,
+        household.id,
+        row.id,
+        TriageIn(outcome=OutcomeCategory(kind="category", category_id=subs)),
+    )
+    await db.refresh(row)
+    assert (row.triage_source, row.rule_id, row.suggested_rule_id) == ("rule", plain.id, plain.id)
+    priced_body = _cat("streamly", films, amount=_eur("-9.99"))
+    preview = await rules.preview(
+        db,
+        household.id,
+        RulePreviewIn(
+            pattern="streamly",
+            action="categorise",
+            category_ids=[films],
+            amount=_eur("-9.99"),
+        ),
+        today=date(2026, 9, 30),
+    )
+    assert preview.already_sorted == 1  # the person's pick won't change
+    await rules.create_rule(db, household.id, household.id, priced_body)
+    await db.refresh(row)
+    assert (row.category_id, row.rule_id) == (subs, plain.id)
+
+
+async def test_a_priced_shortlist_rule_takes_nothing_and_its_preview_says_so(
+    household: Household, db: AsyncSession
+) -> None:
+    a = await bank_account(household, db)
+    films, music, subs = [await category(db, household, n) for n in ("Films", "Music", "Subs")]
+    row = await add_tx(
+        db, a, "-9.99", TODAY - timedelta(days=3), counterparty="Streamly", remittance=None
+    )
+    plain, _ = await rules.create_rule(db, household.id, household.id, _cat("streamly", subs))
+    body = RulePreviewIn(
+        pattern="streamly",
+        action="categorise",
+        category_ids=[films, music],
+        amount=_eur("-9.99"),
+        month_shift=MonthShift(months_earlier=1),
+    )
+    out = await rules.preview(db, household.id, body, today=TODAY)
+    assert (out.already_sorted, out.moves_month) == (1, 0)
+    await rules.create_rule(
+        db,
+        household.id,
+        household.id,
+        _cat(
+            "streamly",
+            films,
+            music,
+            amount=_eur("-9.99"),
+            month_shift=MonthShift(months_earlier=1),
+        ),
+    )
+    await db.refresh(row)
+    assert (row.category_id, row.rule_id) == (subs, plain.id)
+
+
+def test_a_label_is_trimmed_before_its_length_is_checked() -> None:
+    padded = RuleIn(pattern="acme gym", action="exclude", label=f"  {'x' * 80}  ")
+    assert padded.label == "x" * 80
+    assert RuleIn(pattern="acme gym", action="exclude", label="   ").label is None
+    assert RulePatch(label=f" {'y' * 80} ").label == "y" * 80
+    with pytest.raises(ValueError):
+        RuleIn(pattern="acme gym", action="exclude", label="x" * 81)

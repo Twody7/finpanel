@@ -326,10 +326,12 @@ async def rule_candidates(
     take_amount: tuple[Decimal, str] | None = None,
 ) -> list[TxRow]:
     """Booked rows a rule may (re)decide: unsorted ones, plus those `include_rule_id` sorted,
-    plus (`take_amount`) rows any rule sorted that have exactly that amount and currency.
+    plus (`take_amount`) rows another rule sorted alone that have exactly that amount and
+    currency.
 
     Manual choices and transfer pairings are never candidates, which is how "rules never
-    overwrite a manual choice" is enforced in one place.
+    overwrite a manual choice" is enforced in one place. A person's pick among a rule's
+    suggested categories (`suggested_rule_id` set) is a choice too, so it is never taken.
     """
     owned: ColumnElement[bool] = (
         and_(T.rule_id == include_rule_id, T.triage_source == "rule")
@@ -337,7 +339,12 @@ async def rule_candidates(
         else false()
     )
     taken: ColumnElement[bool] = (
-        and_(T.triage_source == "rule", T.amount == take_amount[0], T.currency == take_amount[1])
+        and_(
+            T.triage_source == "rule",
+            T.suggested_rule_id.is_(None),
+            T.amount == take_amount[0],
+            T.currency == take_amount[1],
+        )
         if take_amount is not None
         else false()
     )

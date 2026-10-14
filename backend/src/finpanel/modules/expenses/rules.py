@@ -644,14 +644,17 @@ def _moves_month(
 def _taken(
     row: tx.TxRow, body: RulePreviewIn, previewed: tuple[RuleSpec, list[RuleSpec]] | None
 ) -> bool:
-    """Another rule's entry that saving this rule, with its amount, would take."""
+    """Another rule's entry that saving this rule, with its amount, would take.
+
+    Mirrors the save: only an entry a rule sorted alone (a pick among its suggestions is a
+    person's choice), and only when the saved rule would itself sort it (a shortlist doesn't).
+    """
     if previewed is None or body.amount is None or not body.apply:
         return False
-    if row.triage_source != "rule":
+    if row.triage_source != "rule" or row.suggested_rule_id is not None:
         return False
     spec, specs = previewed
-    win = _win(row, specs)
-    return row.rule_id != spec.id and win is not None and win.id == spec.id
+    return row.rule_id != spec.id and _desired(row, specs).rule_id == spec.id
 
 
 async def preview(
