@@ -1032,7 +1032,8 @@
     "continueOnly": "Continue",
     "skipStep": "Skip this step",
     "skipRest": "Skip the rest and review",
-    "amountHidden": "hidden"
+    "amountHidden": "hidden",
+    "newTab": "(opens in a new tab)"
   },
   "expenses": {
     "empty": {
@@ -1405,6 +1406,24 @@
       "savedTook_other": "Rule saved · took over {{count}} entries you categorised by hand",
       "tookOver_one": "took over {{count}} entry you categorised by hand",
       "tookOver_other": "took over {{count}} entries you categorised by hand"
+    },
+    "search": {
+      "open": "Search {{engine}} for “{{text}}” (opens in a new tab)",
+      "inApp": "Search the web for “{{text}}”",
+      "menu": "Search {{engine}}",
+      "menuInApp": "Search the web",
+      "title": "Web results for “{{text}}”",
+      "resultsLabel": "Results",
+      "loading": "Searching Brave",
+      "found_one": "{{count}} result",
+      "found_other": "{{count}} results",
+      "none": "Brave Search found nothing for this description.",
+      "noKey": "In-app results are off: no Brave Search API key is set any more.",
+      "tooMany": "That’s more searches in a minute than finpanel allows. Wait a minute, then try again, or open {{engine}}.",
+      "retry": "Try again",
+      "toIntegrations": "Go to Integrations",
+      "openIn": "Open in {{engine}}",
+      "privacy": "Found by Brave Search from this entry’s cleaned-up description."
     }
   },
   "notifications": {

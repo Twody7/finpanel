@@ -2,7 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { server } from "@/test/server";
 import { counts, page, txn } from "../fixtures";
-import { renderExpenses } from "../testing";
+import { renderExpenses, searchSchema } from "../testing";
 
 beforeEach(() => {
   window.matchMedia = ((q: string) => ({
@@ -436,4 +436,91 @@ test("a moved-in row has its note on its own line; a counted-elsewhere row is mu
     "text-success",
   );
   expect(within(salary).getByText("Salary")).not.toHaveClass("font-medium");
+});
+
+describe("searching an entry on the web", () => {
+  const bakery = (o: Partial<Parameters<typeof txn>[0]> = {}) =>
+    txn({
+      id: "t1",
+      description: "Corner Bakery",
+      search_text: "Corner Bakery",
+      ...o,
+    });
+  const serve = (row: ReturnType<typeof txn>) =>
+    server.use(
+      http.get("/api/v1/transactions", () => HttpResponse.json(page([row]))),
+    );
+
+  test("the sheet's first action searches the entry's cleaned text", async () => {
+    serve(
+      bakery({
+        classification: "categorised",
+        category_id: "c-food",
+        triage_source: "manual",
+      }),
+    );
+    const { user } = renderExpenses("/expenses?month=2026-09&view=all");
+    await user.click(
+      await screen.findByRole("button", { name: /Corner Bakery/ }),
+    );
+    const sheet = await screen.findByRole("dialog", { name: "Corner Bakery" });
+    const link = await within(sheet).findByRole("link", {
+      name: "Search Google (opens in a new tab)",
+    });
+    expect(link).toHaveAttribute(
+      "href",
+      "https://www.google.com/search?q=Corner%20Bakery",
+    );
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(link).toHaveAttribute("rel", "noopener noreferrer");
+    // Search first: it only looks something up. Then Count in another month, then Clear.
+    const count = within(sheet).getByRole("button", {
+      name: "Count in another month",
+    });
+    const clear = within(sheet).getByRole("button", { name: "Clear" });
+    expect(
+      link.compareDocumentPosition(count) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      count.compareDocumentPosition(clear) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  test("a pending row's sheet offers it too", async () => {
+    serve(bakery({ status: "pending" }));
+    const { user } = renderExpenses("/expenses?month=2026-09&view=all");
+    await user.click(
+      await screen.findByRole("button", { name: /Corner Bakery/ }),
+    );
+    const sheet = await screen.findByRole("dialog", { name: "Corner Bakery" });
+    expect(
+      await within(sheet).findByRole("link", {
+        name: "Search Google (opens in a new tab)",
+      }),
+    ).toBeInTheDocument();
+  });
+
+  test("with a Brave key the results open over the sheet, which stays open", async () => {
+    serve(bakery());
+    server.use(
+      searchSchema({ brave: true }),
+      http.get("/api/v1/transactions/t1/web-search", () =>
+        HttpResponse.json({ query: "Corner Bakery", results: [] }),
+      ),
+    );
+    const { user } = renderExpenses("/expenses?month=2026-09&view=all");
+    await user.click(
+      await screen.findByRole("button", { name: /Corner Bakery/ }),
+    );
+    const sheet = await screen.findByRole("dialog", { name: "Corner Bakery" });
+    await user.click(
+      await within(sheet).findByRole("button", { name: "Search the web" }),
+    );
+    expect(
+      await screen.findByRole("dialog", {
+        name: "Web results for “Corner Bakery”",
+      }),
+    ).toBeInTheDocument();
+    expect((sheet as HTMLDialogElement).open).toBe(true);
+  });
 });

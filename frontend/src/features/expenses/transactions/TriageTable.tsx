@@ -50,6 +50,7 @@ import { MobileList } from "./MobileList";
 import { RuleFilterChip } from "./RuleFilterChip";
 import { ruleAmount, ruleName } from "../rules/ruleName";
 import { TriageRow } from "./TriageRow";
+import { WebSearchDialog } from "./WebSearchDialog";
 import { amountTone } from "./OutcomeTag";
 import {
   monthChangeDrops,
@@ -120,6 +121,8 @@ export function TriageTable({
     n: number;
   } | null>(null);
   const [monthRow, setMonthRow] = useState<Txn>();
+  // The row whose in-app web results are open (only when a Brave key is set).
+  const [searchRow, setSearchRow] = useState<Txn>();
   const rules = useRules().data;
   const filterRule = rules?.find((r) => r.id === ruleId);
   // The chip names the rule; an unnamed one with an amount carries it, as the Rules tab does.
@@ -739,6 +742,13 @@ export function TriageTable({
           mode={remember.mode}
         />
       )}
+      {searchRow && (
+        <WebSearchDialog
+          key={searchRow.id}
+          row={searchRow}
+          onClose={() => setSearchRow(undefined)}
+        />
+      )}
     </>
   );
 
@@ -802,6 +812,7 @@ export function TriageTable({
             onRemember={(row, o) => void pick(o, true, row)}
             onClear={(row) => void actions.clear(row).catch(fail)}
             onCountMonth={setMonthRow}
+            onSearch={setSearchRow}
             selectMode={selectMode}
             selected={grid.selected}
             onToggleSelect={(row) =>
@@ -1016,6 +1027,7 @@ export function TriageTable({
                 onEditRule={() => editRuleOf(r)}
                 onRemember={() => rememberFromMenu(r)}
                 onCountIn={() => setMonthRow(r)}
+                onSearch={setSearchRow}
                 onHoverOption={(n) => setGrid((g) => ({ ...g, option: n }))}
               />
             ))}

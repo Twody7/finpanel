@@ -883,13 +883,15 @@ describe("a still table", () => {
     const date = within(row).getAllByRole("gridcell")[1]!;
     expect(date).toHaveTextContent(/^27 Sept$/);
     expect(date).toHaveAttribute("title", "27 Sept");
-    // Description and its meta share one line; the whole text stays on hover.
+    // Description and its meta share one line; the whole text stays on hover. The line sits
+    // in a size container, so the web search at its end can hide in a narrow cell.
     const description = within(row).getAllByRole("gridcell")[2]!;
-    expect(description.firstElementChild).toHaveClass("flex", "min-w-0");
-    expect(description.firstElementChild).toHaveAttribute(
-      "title",
-      "EDP · COMPRA 4421 CORNER GROCER",
+    expect(description.firstElementChild).toHaveClass(
+      "[container-type:inline-size]",
     );
+    const line = description.firstElementChild!.firstElementChild;
+    expect(line).toHaveClass("flex", "min-w-0", "items-center");
+    expect(line).toHaveAttribute("title", "EDP · COMPRA 4421 CORNER GROCER");
   });
 
   test("a sorted row's trigger is the chip itself; an unsorted one is a field", async () => {

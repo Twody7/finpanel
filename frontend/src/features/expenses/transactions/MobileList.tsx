@@ -18,6 +18,7 @@ import {
   optionsForRow,
   type PickerOption,
 } from "./pickerOptions";
+import { WebSearchSheetAction } from "./WebSearchControl";
 
 type Props = {
   rows: Txn[];
@@ -29,6 +30,8 @@ type Props = {
   onRemember: (row: Txn, option: PickerOption) => void;
   onClear: (row: Txn) => void;
   onCountMonth: (row: Txn) => void;
+  /** Search this row on the web: the in-app results, when a Brave key is set. */
+  onSearch?: (row: Txn) => void;
   selectMode: boolean;
   selected: ReadonlySet<string>;
   onToggleSelect: (row: Txn) => void;
@@ -47,6 +50,7 @@ export function MobileList({
   onRemember,
   onClear,
   onCountMonth,
+  onSearch,
   selectMode,
   selected,
   onToggleSelect,
@@ -331,7 +335,18 @@ export function MobileList({
                 </li>
               ))}
             </ul>
-            {sheetRow.status === "booked" && (
+          </>
+        )}
+        {/* The sheet's actions, in one group. Search comes first: it only looks something up,
+            and it is the one thing a pending entry offers. Nothing to offer, no gap. */}
+        {sheetRow && (
+          <div className="flex flex-col gap-3 empty:hidden">
+            {onSearch && (
+              // The results open over the sheet, which stays: closing them comes back here
+              // to pick the category just looked up.
+              <WebSearchSheetAction row={sheetRow} onOpenResults={onSearch} />
+            )}
+            {!sheetPending && sheetRow.status === "booked" && (
               <Button
                 variant="secondary"
                 onClick={() => {
@@ -343,7 +358,7 @@ export function MobileList({
                 {t("expenses.menu.countInMonth")}
               </Button>
             )}
-            {sheetRow.classification !== null && (
+            {!sheetPending && sheetRow.classification !== null && (
               <Button
                 variant="secondary"
                 onClick={() => {
@@ -355,7 +370,7 @@ export function MobileList({
                 {t("expenses.menu.clear")}
               </Button>
             )}
-          </>
+          </div>
         )}
       </BottomSheet>
     </>

@@ -18,6 +18,8 @@ import {
 import type { PickerOption } from "./pickerOptions";
 import { useCountsIn } from "./countsIn";
 import { RowMenu, type MenuItem } from "./RowMenu";
+import { useSearchMenuItem } from "./webSearch";
+import { WebSearchControl } from "./WebSearchControl";
 
 type Props = {
   /** Called for a click on the row's own surface: puts keyboard focus on the row. */
@@ -46,6 +48,8 @@ type Props = {
   onEditRule?: () => void;
   onRemember?: () => void;
   onCountIn?: () => void;
+  /** Search this row on the web: the in-app results, when a Brave key is set. */
+  onSearch?: (row: Txn) => void;
   /** The open picker's key strip: what ⇧↵ does on this row decides its wording. */
   keysHint?: string;
 };
@@ -71,7 +75,9 @@ export const TriageRow = forwardRef<HTMLElement, Props>(
       amount,
       date,
     });
-    const menuItems: MenuItem[] = [];
+    // Search comes first: it only looks something up and changes nothing.
+    const searchItem = useSearchMenuItem(r, p.onSearch);
+    const menuItems: MenuItem[] = searchItem ? [searchItem] : [];
     if (r.rule && p.onEditRule)
       menuItems.push({
         // The rule's name in the item: keyboard users reach it here, not by hovering.
@@ -198,21 +204,34 @@ export const TriageRow = forwardRef<HTMLElement, Props>(
         )}
         <td role="gridcell" className="px-3 align-middle">
           {/* The meta shares the line and gives way first: the description keeps up to
-              ~65% of the cell before it truncates too. */}
-          <div
-            className="flex min-w-0 items-baseline gap-2 leading-5"
-            title={meta ? `${r.description} · ${meta}` : r.description}
-          >
-            <span
-              className={`truncate ${meta ? "max-w-[65%] shrink-0" : ""} ${sorted || pending || r.counted_elsewhere ? "" : "font-medium"} ${p.done ? "text-text" : ""}`}
+              ~65% of the cell before it truncates too. The search sits at the end, capped
+              at 48rem so it lines up on every row; below a 15rem cell it hides (the row
+              menu still offers it) and the text keeps all the room. */}
+          <div className="[container-type:inline-size]">
+            <div
+              className="flex min-w-0 max-w-[48rem] items-center gap-2 leading-5"
+              title={meta ? `${r.description} · ${meta}` : r.description}
             >
-              {r.description}
-            </span>
-            {meta && (
-              <span className={`min-w-0 truncate text-xs ${muted}`}>
-                {meta}
+              <span
+                className={`truncate ${meta ? "max-w-[65%] shrink-0" : ""} ${sorted || pending || r.counted_elsewhere ? "" : "font-medium"} ${p.done ? "text-text" : ""}`}
+              >
+                {r.description}
               </span>
-            )}
+              {meta && (
+                <span className={`min-w-0 truncate text-xs ${muted}`}>
+                  {meta}
+                </span>
+              )}
+              {r.search_text && p.onSearch && (
+                <span className="ml-auto hidden shrink-0 [@container(min-width:15rem)]:flex">
+                  <WebSearchControl
+                    row={r}
+                    tabbable={p.active}
+                    onOpenResults={p.onSearch}
+                  />
+                </span>
+              )}
+            </div>
           </div>
         </td>
         <td

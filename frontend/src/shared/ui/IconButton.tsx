@@ -7,6 +7,13 @@ type Props = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "children"> & {
   size?: "sm" | "md";
 };
 
+/** The icon button's look, for an icon-only link (a web search that opens in a new tab). */
+export function iconButtonClass(size: "sm" | "md" = "md") {
+  return `inline-flex shrink-0 items-center justify-center rounded-md text-text-muted transition-colors hover:bg-surface-subtle hover:text-text disabled:cursor-not-allowed disabled:opacity-55 ${
+    size === "md" ? "h-10 w-10" : "h-8 w-8"
+  }`;
+}
+
 /** A square, low-emphasis button holding only an icon (close, menu, row actions). */
 export const IconButton = forwardRef<HTMLButtonElement, Props>(
   function IconButton(
@@ -19,9 +26,7 @@ export const IconButton = forwardRef<HTMLButtonElement, Props>(
         type={type}
         aria-label={label}
         title={label}
-        className={`inline-flex shrink-0 items-center justify-center rounded-md text-text-muted transition-colors hover:bg-surface-subtle hover:text-text disabled:cursor-not-allowed disabled:opacity-55 ${
-          size === "md" ? "h-10 w-10" : "h-8 w-8"
-        } ${className}`}
+        className={`${iconButtonClass(size)} ${className}`}
         {...rest}
       >
         {icon}
