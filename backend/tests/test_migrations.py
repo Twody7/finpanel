@@ -152,3 +152,18 @@ def test_the_everyday_migration_hides_existing_destinations_and_round_trips(pg_u
         )
         _sql(pg_url, "DELETE FROM household WHERE id = '00000000-0000-7000-8000-0000000000e0'")
         command.upgrade(cfg, "head")
+
+
+def test_the_expenses_and_rules_migration_round_trips(pg_url: str) -> None:
+    """Round-trips 0007 (rule amounts and labels, entry sources) and leaves the database at head."""
+    cfg = _config(pg_url)
+    source = (
+        "SELECT column_default FROM information_schema.columns "
+        "WHERE table_name = 'bank_transaction' AND column_name = 'source'"
+    )
+    command.downgrade(cfg, "0006")
+    try:
+        assert _sql(pg_url, source) == []
+    finally:
+        command.upgrade(cfg, "head")
+    assert _sql(pg_url, source) == [("'bank'::character varying",)]

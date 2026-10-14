@@ -24,7 +24,16 @@ class CategorisationRule(UUIDPrimaryKeyMixin, TimestampMixin, Base):
 
     __tablename__ = "categorisation_rule"
     __table_args__ = (
-        UniqueConstraint("household_id", "pattern", name="categorisation_rule_pattern_uq"),
+        # One rule per pattern AND amount: "streamly" for any amount beside "streamly" at -9.99.
+        # NULLS NOT DISTINCT keeps two text-only rules with one pattern a duplicate.
+        UniqueConstraint(
+            "household_id",
+            "pattern",
+            "amount",
+            "amount_currency",
+            name="categorisation_rule_pattern_uq",
+            postgresql_nulls_not_distinct=True,
+        ),
         CheckConstraint(
             "action IN ('categorise', 'transfer', 'exclude')",
             name="categorisation_rule_action_ck",
@@ -40,6 +49,15 @@ class CategorisationRule(UUIDPrimaryKeyMixin, TimestampMixin, Base):
             "months_earlier = 0 OR next_month_from_day IS NULL",
             name="categorisation_rule_one_shift_ck",
         ),
+        CheckConstraint(
+            "(amount IS NULL) = (amount_currency IS NULL)", name="categorisation_rule_amount_ck"
+        ),
+        CheckConstraint(
+            "amount IS NULL OR amount <> 0", name="categorisation_rule_amount_nonzero_ck"
+        ),
+        CheckConstraint(
+            "label IS NULL OR length(btrim(label)) > 0", name="categorisation_rule_label_ck"
+        ),
     )
     household_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("household.id"), nullable=False)
     pattern: Mapped[str] = mapped_column(String(200), nullable=False)
@@ -51,6 +69,13 @@ class CategorisationRule(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     # counts in the next month when booked on or after day D. Never both (a check says so).
     months_earlier: Mapped[int] = mapped_column(SmallInteger, nullable=False, default=0)
     next_month_from_day: Mapped[int | None] = mapped_column(SmallInteger)
+    # Optional: the exact signed amount (in its currency) an entry must have for this rule to
+    # match. A matching rule with an amount beats any rule without one (matching.best_match).
+    amount: Mapped[Decimal | None] = mapped_column(Money)
+    amount_currency: Mapped[str | None] = mapped_column(String(3))
+    # What people call the rule. Shown instead of the pattern (the Monthly plan, the Rules
+    # table); the pattern is still what matches.
+    label: Mapped[str | None] = mapped_column(String(80))
 
 
 class CategorisationRuleOption(UUIDPrimaryKeyMixin, TimestampMixin, Base):

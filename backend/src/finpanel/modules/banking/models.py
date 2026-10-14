@@ -184,6 +184,7 @@ class BankTransaction(UUIDPrimaryKeyMixin, TimestampMixin, Base):
             "(counts_in_month IS NULL) = (counts_in_source IS NULL)",
             name="bank_transaction_counts_in_set_ck",
         ),
+        CheckConstraint("source IN ('bank', 'manual')", name="bank_transaction_source_ck"),
     )
     household_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("household.id"), nullable=False)
     account_id: Mapped[uuid.UUID] = mapped_column(
@@ -215,6 +216,12 @@ class BankTransaction(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     # Stamped by every sync run that returns this row; the pending sweep deletes rows a run
     # did not return, which is what stops pending entries with no booking date piling up.
     last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    # Where the entry came from: the bank's feed, or a person who added it by hand. A sync
+    # never refreshes, matches or sweeps a manual row (sync._find_by_key, sync._sweep_pending),
+    # and only manual rows can be edited or deleted (transaction_service.update_manual).
+    source: Mapped[str] = mapped_column(
+        String(6), nullable=False, default="bank", server_default="bank"
+    )
 
     # Triage (sub-project 3). These columns live here so the transaction list, its filters and
     # the keyset indexes stay single-table; what an outcome *means* lives in modules/expenses.
