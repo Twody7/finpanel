@@ -9,6 +9,7 @@ import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { server } from "@/test/server";
 import { TestProviders } from "@/test/providers";
+import type { Rule } from "./api";
 import { txn } from "./fixtures";
 import { RememberDialog } from "./RememberDialog";
 
@@ -225,6 +226,8 @@ test("editing a rule patches it and previews without counting the rule itself", 
       is_recurring: false,
       apply: true,
       month_shift: { months_earlier: 0, next_month_from_day: null },
+      label: null,
+      amount: null,
     }),
   );
 });
@@ -251,8 +254,11 @@ test("the toast's View action goes to the rule's entries", async () => {
   await user.click(await screen.findByRole("button", { name: "Save rule" }));
   await user.click(await screen.findByRole("button", { name: "View" }));
   const call = navigate.mock.calls[0]?.[0] as {
+    to: string;
     search: (p: Record<string, unknown>) => unknown;
   };
+  // The rule's entries are on the Transactions tab, wherever the rule was saved from.
+  expect(call.to).toBe("/expenses");
   expect(call.search({ month: "2026-09" })).toEqual({
     month: "2026-09",
     view: "rule",
@@ -1169,5 +1175,293 @@ test("step 2 keeps its entries when the preview later fails", async () => {
   ).toBeInTheDocument();
   expect(
     screen.getByRole("button", { name: "Let the rule take them" }),
+  ).toBeInTheDocument();
+});
+
+const namedRule = {
+  id: "r1",
+  pattern: "streamly",
+  action: "categorise" as const,
+  category_ids: ["c-food"],
+  is_recurring: false,
+  enabled: true,
+  paused: false,
+  matched_this_year: 1,
+  last_match: "2026-09-27",
+  created_at: "2026-09-30T00:00:00Z",
+  month_shift: { months_earlier: 0, next_month_from_day: null },
+  label: "Films subscription",
+  amount: { value: "-9.9900", currency: "EUR" },
+};
+const streamly = txn({
+  id: "t9",
+  counterparty_name: "Streamly",
+  remittance_information: null,
+  description: "Streamly",
+  amount: "-9.9900",
+  currency: "EUR",
+});
+const streamlyMode = {
+  kind: "create",
+  row: streamly,
+  outcome: { kind: "category", category_id: "c-food" },
+} as const;
+
+function captureRules() {
+  const cap: {
+    previews: { amount?: unknown }[];
+    created?: Record<string, unknown>;
+    patched?: Record<string, unknown>;
+  } = { previews: [] };
+  server.use(
+    http.post("/api/v1/rules/preview", async ({ request }) => {
+      cap.previews.push((await request.json()) as { amount?: unknown });
+      return HttpResponse.json(preview);
+    }),
+    http.post("/api/v1/rules", async ({ request }) => {
+      cap.created = (await request.json()) as Record<string, unknown>;
+      return HttpResponse.json(
+        { rule: namedRule, applied: 0, adopted: 0, applied_ids: [] },
+        { status: 201 },
+      );
+    }),
+    http.patch("/api/v1/rules/r1", async ({ request }) => {
+      cap.patched = (await request.json()) as Record<string, unknown>;
+      return HttpResponse.json({
+        rule: { ...namedRule, label: null, amount: null },
+        applied: 0,
+        adopted: 0,
+        applied_ids: [],
+      });
+    }),
+  );
+  return cap;
+}
+
+function renderDialog(mode: Parameters<typeof RememberDialog>[0]["mode"]) {
+  const user = userEvent.setup();
+  render(
+    <TestProviders>
+      <RememberDialog open onClose={() => {}} month="2026-09" mode={mode} />
+    </TestProviders>,
+  );
+  return user;
+}
+
+test("a name and an exact amount go with the rule, and the preview counts only that amount", async () => {
+  const cap = captureRules();
+  const user = renderDialog(streamlyMode);
+  await user.type(
+    await screen.findByLabelText("Name (optional)"),
+    "Films subscription",
+  );
+  await user.click(
+    screen.getByRole("button", { name: /Use this entry’s amount \(.*9\.99\)/ }),
+  );
+  expect(screen.getByLabelText("Amount")).toHaveValue("out");
+  const exact = screen.getByLabelText("Exact amount (EUR)");
+  expect(exact).toHaveValue("9.99");
+  expect(exact).toHaveFocus();
+  await waitFor(() =>
+    expect(cap.previews.at(-1)?.amount).toEqual({
+      value: "-9.99",
+      currency: "EUR",
+    }),
+  );
+  // Clicking again changes nothing, and the button stays where it was.
+  await user.click(
+    screen.getByRole("button", { name: /Use this entry’s amount/ }),
+  );
+  expect(screen.getByLabelText("Exact amount (EUR)")).toHaveValue("9.99");
+  await user.click(screen.getByRole("button", { name: "Save rule" }));
+  await waitFor(() =>
+    expect(cap.created).toMatchObject({
+      label: "Films subscription",
+      amount: { value: "-9.99", currency: "EUR" },
+    }),
+  );
+});
+
+test("only the final amount is previewed after quick typing", async () => {
+  const cap = captureRules();
+  const user = renderDialog(streamlyMode);
+  await user.click(
+    await screen.findByRole("button", { name: /Use this entry’s amount/ }),
+  );
+  await waitFor(() =>
+    expect(cap.previews.at(-1)?.amount).toEqual({
+      value: "-9.99",
+      currency: "EUR",
+    }),
+  );
+  cap.previews.length = 0;
+  const exact = screen.getByLabelText("Exact amount (EUR)");
+  await user.clear(exact);
+  await user.type(exact, "12.50");
+  await waitFor(() =>
+    expect(cap.previews.at(-1)?.amount).toEqual({
+      value: "-12.50",
+      currency: "EUR",
+    }),
+  );
+  expect(cap.previews.map((p) => p.amount)).toEqual([
+    { value: "-12.50", currency: "EUR" },
+  ]);
+});
+
+test("any amount is the default: no exact field, and the rule goes without one", async () => {
+  const cap = captureRules();
+  const user = renderDialog(streamlyMode);
+  const mode = await screen.findByLabelText("Amount");
+  expect(mode).toHaveValue("any");
+  expect(screen.queryByLabelText(/Exact amount/)).not.toBeInTheDocument();
+  expect(
+    screen.getByText(/Choose an exact amount to tell apart entries/),
+  ).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Save rule" }));
+  await waitFor(() =>
+    expect(cap.created).toMatchObject({ label: null, amount: null }),
+  );
+  expect(cap.previews.at(-1)?.amount).toBeNull();
+});
+
+test("money in is sent positive, and choosing an exact mode focuses the amount", async () => {
+  const cap = captureRules();
+  const user = renderDialog(streamlyMode);
+  await user.selectOptions(await screen.findByLabelText("Amount"), "in");
+  const exact = screen.getByLabelText("Exact amount (EUR)");
+  expect(exact).toHaveFocus();
+  expect(
+    screen.queryByText(/Choose an exact amount to tell apart entries/),
+  ).not.toBeInTheDocument();
+  await user.type(exact, "50");
+  await user.click(screen.getByRole("button", { name: "Save rule" }));
+  await waitFor(() =>
+    expect(cap.created).toMatchObject({
+      amount: { value: "50.00", currency: "EUR" },
+    }),
+  );
+});
+
+test("the amount's currency is the entry's", async () => {
+  captureRules();
+  const user = renderDialog({
+    ...streamlyMode,
+    row: { ...streamly, amount: "-12.0000", currency: "USD" },
+  });
+  await user.selectOptions(await screen.findByLabelText("Amount"), "out");
+  expect(screen.getByLabelText("Exact amount (USD)")).toBeInTheDocument();
+});
+
+test("an amount that isn't one, or carries a sign, stops the save and says why", async () => {
+  const cap = captureRules();
+  const user = renderDialog(streamlyMode);
+  await user.selectOptions(await screen.findByLabelText("Amount"), "out");
+  const exact = screen.getByLabelText("Exact amount (EUR)");
+  await user.type(exact, "9.999");
+  expect(
+    screen.getByText("Enter an amount like 9.99, without a sign."),
+  ).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Save rule" })).toBeDisabled();
+  await user.clear(exact);
+  await user.type(exact, "-9.99");
+  expect(
+    screen.getByText("Enter an amount like 9.99, without a sign."),
+  ).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Save rule" })).toBeDisabled();
+  await user.clear(exact);
+  await user.type(exact, "−9.99");
+  expect(screen.getByRole("button", { name: "Save rule" })).toBeDisabled();
+  expect(cap.created).toBeUndefined();
+});
+
+test("an exact mode with no amount says so on Save, sends nothing and focuses the amount", async () => {
+  const cap = captureRules();
+  const user = renderDialog(streamlyMode);
+  await user.selectOptions(await screen.findByLabelText("Amount"), "out");
+  const save = screen.getByRole("button", { name: "Save rule" });
+  expect(save).toBeEnabled();
+  await user.click(save);
+  expect(
+    screen.getByText("Enter the amount, or choose Any amount."),
+  ).toBeInTheDocument();
+  expect(screen.getByLabelText("Exact amount (EUR)")).toHaveFocus();
+  await new Promise((r) => setTimeout(r, 50));
+  expect(cap.created).toBeUndefined();
+  await user.type(screen.getByLabelText("Exact amount (EUR)"), "9");
+  expect(
+    screen.queryByText("Enter the amount, or choose Any amount."),
+  ).not.toBeInTheDocument();
+});
+
+test("editing a rule can drop its name and its amount", async () => {
+  const cap = captureRules();
+  const user = renderDialog({ kind: "edit", rule: namedRule as Rule });
+  const name = await screen.findByLabelText("Name (optional)");
+  expect(name).toHaveValue("Films subscription");
+  expect(screen.getByLabelText("Amount")).toHaveValue("out");
+  expect(screen.getByLabelText("Exact amount (EUR)")).toHaveValue("9.99");
+  expect(
+    screen.queryByRole("button", { name: /Use this entry’s amount/ }),
+  ).not.toBeInTheDocument();
+  await user.clear(name);
+  await user.selectOptions(screen.getByLabelText("Amount"), "any");
+  expect(screen.queryByLabelText(/Exact amount/)).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Save rule" }));
+  await waitFor(() =>
+    expect(cap.patched).toMatchObject({ label: null, amount: null }),
+  );
+});
+
+test("editing a rule without an amount takes the household's currency", async () => {
+  const cap = captureRules();
+  const user = renderDialog({
+    kind: "edit",
+    rule: { ...namedRule, label: null, amount: null } as Rule,
+  });
+  // The exact options wait for the household's currency.
+  await waitFor(() =>
+    expect(
+      screen.getByRole("option", { name: "Exactly, money in" }),
+    ).toBeEnabled(),
+  );
+  await user.selectOptions(screen.getByLabelText("Amount"), "in");
+  await user.type(await screen.findByLabelText("Exact amount (EUR)"), "12,5");
+  await user.click(screen.getByRole("button", { name: "Save rule" }));
+  await waitFor(() =>
+    expect(cap.patched).toMatchObject({
+      amount: { value: "12.50", currency: "EUR" },
+    }),
+  );
+});
+
+test("an overlapping rule is named by its name, or by its text and amount", async () => {
+  server.use(
+    http.post("/api/v1/rules/preview", () =>
+      HttpResponse.json({
+        ...preview,
+        overlaps: [
+          {
+            id: "r7",
+            pattern: "streamly",
+            label: null,
+            amount: { value: "-9.9900", currency: "EUR" },
+          },
+          {
+            id: "r8",
+            pattern: "streamly",
+            label: "Music plan",
+            amount: { value: "-4.9900", currency: "EUR" },
+          },
+        ],
+      }),
+    ),
+  );
+  renderDialog(streamlyMode);
+  expect(
+    await screen.findByText(/Overlaps the rule “streamly” at .*9\.99/),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByText("Overlaps the rule “Music plan”"),
   ).toBeInTheDocument();
 });

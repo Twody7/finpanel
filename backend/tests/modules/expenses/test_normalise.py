@@ -1,4 +1,9 @@
-from finpanel.modules.expenses.normalise import display_description, match_text, normalise
+from finpanel.modules.expenses.normalise import (
+    display_description,
+    match_text,
+    normalise,
+    search_text,
+)
 
 
 def test_normalise_strips_accents_case_punctuation_and_digit_tokens() -> None:
@@ -34,3 +39,30 @@ def test_iso_credit_and_debit_codes_are_dropped_as_whole_tokens() -> None:
     assert display_description(None, "DBIT/Corner Grocer") == "Corner Grocer"
     assert display_description(None, "CRDT 1234") == "CRDT 1234"
     assert display_description("Onni Nieminen CRDT", None) == "Onni Nieminen"
+
+
+def test_search_text_keeps_the_merchant_and_drops_what_identifies_the_payment() -> None:
+    assert search_text("CORNER BAKERY LDA", "COMPRA 4421 CORNER BAKERY 12/09") == (
+        "CORNER BAKERY LDA"
+    )
+    assert search_text(None, "CARD XXXX1234 STREAMLY.COM 14-09-2026 Ref: 88213") == (
+        "CARD STREAMLY.COM"
+    )
+    assert search_text(None, "TRF PT50 0002 0123 1234 5678 9015 4 BLUEBIRD LETTINGS") == (
+        "TRF BLUEBIRD LETTINGS"
+    )
+    assert search_text("**** Acme Gym", None) == "Acme Gym"
+    assert search_text("Northwind Energy CRDT", None) == "Northwind Energy"
+    assert search_text(None, "id=93AF2 (Village Butcher)") == "Village Butcher"
+
+
+def test_search_text_falls_back_to_the_remittance_and_may_be_empty() -> None:
+    assert search_text("12345", "Corner Bakery") == "Corner Bakery"
+    assert search_text("2026-09-01", "#4471") == ""
+    assert search_text(None, None) == ""
+
+
+def test_search_text_is_short() -> None:
+    words = " ".join(f"word{c}" for c in "abcdefghijkl")
+    assert search_text(words, None) == "worda wordb wordc wordd worde wordf wordg wordh"
+    assert len(search_text("q" * 300, None)) == 100

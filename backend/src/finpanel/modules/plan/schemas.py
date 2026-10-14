@@ -9,6 +9,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, Field, model_validator
 
+from finpanel.modules.expenses.schemas import RuleAmount
 from finpanel.modules.plan.compute import RoundingStep
 
 Role = Literal["everyday", "savings", "investing"]
@@ -57,6 +58,10 @@ class PlanAccountOut(BaseModel):
 class ExpectationOut(BaseModel):
     rule_id: uuid.UUID
     label: str
+    # `label` is the rule's own name; else it is the rule's pattern, and `rule_amount` (when
+    # the rule has one) tells it from another rule on that pattern.
+    named: bool
+    rule_amount: RuleAmount | None
     kind: Literal["income", "bill"]
     category_id: uuid.UUID
     estimate: Decimal
@@ -74,6 +79,9 @@ class PlanSettingsOut(BaseModel):
 class IncomeLineOut(BaseModel):
     rule_id: uuid.UUID
     label: str
+    # As on ExpectationOut. Defaults: a plan frozen before these fields reads without them.
+    named: bool = False
+    rule_amount: RuleAmount | None = None
     category_id: uuid.UUID
     estimate: Decimal
     months: int
@@ -90,6 +98,9 @@ class IncomeLineOut(BaseModel):
 class BillLineOut(BaseModel):
     rule_id: uuid.UUID
     label: str
+    # As on ExpectationOut. Defaults: a plan frozen before these fields reads without them.
+    named: bool = False
+    rule_amount: RuleAmount | None = None
     category_id: uuid.UUID
     estimate: Decimal
     months: int

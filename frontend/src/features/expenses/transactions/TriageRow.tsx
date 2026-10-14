@@ -7,6 +7,7 @@ import { displayLocale, formatMoney } from "@/shared/format";
 import { Badge } from "@/shared/ui/Badge";
 import { Tooltip } from "@/shared/ui/Tooltip";
 import type { Txn } from "../api";
+import { ruleName } from "../rules/ruleName";
 import { CategoryPicker } from "./CategoryPicker";
 import {
   amountTone,
@@ -17,6 +18,8 @@ import {
 import type { PickerOption } from "./pickerOptions";
 import { useCountsIn } from "./countsIn";
 import { RowMenu, type MenuItem } from "./RowMenu";
+import { useSearchMenuItem } from "./webSearch";
+import { WebSearchControl } from "./WebSearchControl";
 
 type Props = {
   /** Called for a click on the row's own surface: puts keyboard focus on the row. */
@@ -45,6 +48,11 @@ type Props = {
   onEditRule?: () => void;
   onRemember?: () => void;
   onCountIn?: () => void;
+  /** Search this row on the web: the in-app results, when a Brave key is set. */
+  onSearch?: (row: Txn) => void;
+  /** Entries added by hand only: they are the household's to edit or delete. */
+  onEditEntry?: () => void;
+  onDeleteEntry?: () => void;
   /** The open picker's key strip: what ⇧↵ does on this row decides its wording. */
   keysHint?: string;
 };
@@ -70,11 +78,13 @@ export const TriageRow = forwardRef<HTMLElement, Props>(
       amount,
       date,
     });
-    const menuItems: MenuItem[] = [];
+    // Search comes first: it only looks something up and changes nothing.
+    const searchItem = useSearchMenuItem(r, p.onSearch);
+    const menuItems: MenuItem[] = searchItem ? [searchItem] : [];
     if (r.rule && p.onEditRule)
       menuItems.push({
-        // The pattern in the item's name: keyboard users reach it here, not by hovering.
-        label: t("expenses.menu.editRule", { pattern: r.rule.pattern }),
+        // The rule's name in the item: keyboard users reach it here, not by hovering.
+        label: t("expenses.menu.editRule", { pattern: ruleName(r.rule) }),
         onSelect: p.onEditRule,
       });
     // Never a second rule beside the one (or the transfer matcher) that already decides it.
@@ -98,6 +108,17 @@ export const TriageRow = forwardRef<HTMLElement, Props>(
       });
     if (sorted)
       menuItems.push({ label: t("expenses.menu.clear"), onSelect: p.onClear });
+    // Last, and in plain text: a delete can be undone. Synced rows never offer either.
+    if (r.source === "manual" && p.onEditEntry)
+      menuItems.push({
+        label: t("expenses.manual.edit"),
+        onSelect: p.onEditEntry,
+      });
+    if (r.source === "manual" && p.onDeleteEntry)
+      menuItems.push({
+        label: t("expenses.manual.delete"),
+        onSelect: p.onDeleteEntry,
+      });
     const outcome = useOutcomeParts(r, p.categories);
     // A rule or the transfer matcher set it: the lightning in the By rule column says so,
     // and the picker's description names the rule, so the reason is heard with the outcome.
@@ -113,7 +134,12 @@ export const TriageRow = forwardRef<HTMLElement, Props>(
     const barShown = p.active && p.focused;
     // Date, meta and the pending note are muted, except on a selected row (see above).
     const muted = p.selected ? "" : "text-text-muted";
-    const meta = [r.remittance_information, p.showAccount && r.account_name]
+    // Where a hand-added entry came from, before the account: the last thing to truncate.
+    const meta = [
+      r.remittance_information,
+      r.source === "manual" && t("expenses.manual.byHand"),
+      p.showAccount && r.account_name,
+    ]
       .filter(Boolean)
       .join(" · ");
     const tone = amountTone(r, p.categories);
@@ -197,21 +223,34 @@ export const TriageRow = forwardRef<HTMLElement, Props>(
         )}
         <td role="gridcell" className="px-3 align-middle">
           {/* The meta shares the line and gives way first: the description keeps up to
-              ~65% of the cell before it truncates too. */}
-          <div
-            className="flex min-w-0 items-baseline gap-2 leading-5"
-            title={meta ? `${r.description} · ${meta}` : r.description}
-          >
-            <span
-              className={`truncate ${meta ? "max-w-[65%] shrink-0" : ""} ${sorted || pending || r.counted_elsewhere ? "" : "font-medium"} ${p.done ? "text-text" : ""}`}
+              ~65% of the cell before it truncates too. The search sits at the end, capped
+              at 48rem so it lines up on every row; below a 15rem cell it hides (the row
+              menu still offers it) and the text keeps all the room. */}
+          <div className="[container-type:inline-size]">
+            <div
+              className="flex min-w-0 max-w-[48rem] items-center gap-2 leading-5"
+              title={meta ? `${r.description} · ${meta}` : r.description}
             >
-              {r.description}
-            </span>
-            {meta && (
-              <span className={`min-w-0 truncate text-xs ${muted}`}>
-                {meta}
+              <span
+                className={`truncate ${meta ? "max-w-[65%] shrink-0" : ""} ${sorted || pending || r.counted_elsewhere ? "" : "font-medium"} ${p.done ? "text-text" : ""}`}
+              >
+                {r.description}
               </span>
-            )}
+              {meta && (
+                <span className={`min-w-0 truncate text-xs ${muted}`}>
+                  {meta}
+                </span>
+              )}
+              {r.search_text && p.onSearch && (
+                <span className="ml-auto hidden shrink-0 [@container(min-width:15rem)]:flex">
+                  <WebSearchControl
+                    row={r}
+                    tabbable={p.active}
+                    onOpenResults={p.onSearch}
+                  />
+                </span>
+              )}
+            </div>
           </div>
         </td>
         <td

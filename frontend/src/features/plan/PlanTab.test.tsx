@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { TestProviders } from "@/test/providers";
+import { formatMoney } from "@/shared/format";
 import { http, HttpResponse, server } from "@/test/server";
 import { settingsFixture } from "./fixtures";
 import { PlanTab } from "./PlanTab";
@@ -445,4 +446,32 @@ test("the accounts card says a new role also decides Expenses", async () => {
       /a new role also decides whether its entries show in expenses\./i,
     ),
   ).toBeInTheDocument();
+});
+
+test("an unnamed rule with an amount is listed with it", async () => {
+  server.use(
+    http.get("/api/v1/plan/settings", () =>
+      HttpResponse.json(
+        settingsFixture({
+          expectations: [
+            {
+              rule_id: "r-films",
+              label: "streamly",
+              named: false,
+              rule_amount: { value: "-9.99", currency: "EUR" },
+              kind: "bill",
+              category_id: "c-films",
+              estimate: "9.99",
+              months: 2,
+            },
+          ],
+        }),
+      ),
+    ),
+  );
+  renderTab();
+  const money = formatMoney("-9.99", "EUR", "en-GB", {
+    signDisplay: "exceptZero",
+  });
+  expect(await screen.findByText(`streamly at ${money}`)).toBeInTheDocument();
 });

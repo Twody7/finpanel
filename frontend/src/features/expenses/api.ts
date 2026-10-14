@@ -21,6 +21,14 @@ export type Year = S["YearOut"];
 export type ImportPreview = S["ImportPreviewOut"];
 export type ImportIn = S["ImportIn"];
 export type ImportOut = S["ImportOut"];
+export type ManualEntryIn = S["ManualEntryIn"];
+export type ManualEntryPatch = S["ManualEntryPatch"];
+export type ManualEdit = S["ManualEditOut"];
+export type ManualDeleted = S["ManualDeletedOut"];
+export type WebSearch = S["WebSearchOut"];
+// RuleAmount is both read and sent, so the generator may split it into -Input/-Output
+// schemas (its Decimal reads as number | string, and is written as string): take the output.
+export type RuleAmount = NonNullable<Rule["amount"]>;
 
 export type TxnParams = {
   month: string;

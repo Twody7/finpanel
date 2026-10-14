@@ -50,6 +50,20 @@ test("an empty month says so and when the bank last synced", async () => {
   expect(screen.getByText("Last synced 2 hours ago")).toBeInTheDocument();
 });
 
+test("an empty month with only accounts kept by hand says where hand entries go", async () => {
+  renderExpenses("/expenses?month=2026-09", {
+    accounts: [
+      account({ id: "a-wallet", kind: "manual", display_name: "Wallet" }),
+    ],
+  });
+  expect(
+    await screen.findByRole("heading", { name: "No entries in September" }),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByText("Entries you add by hand appear here."),
+  ).toBeInTheDocument();
+});
+
 test("no categories points at Categories", async () => {
   server.use(http.get("/api/v1/categories", () => HttpResponse.json([])));
   renderExpenses("/expenses?month=2026-09");

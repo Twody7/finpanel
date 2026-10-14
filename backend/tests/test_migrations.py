@@ -152,3 +152,65 @@ def test_the_everyday_migration_hides_existing_destinations_and_round_trips(pg_u
         )
         _sql(pg_url, "DELETE FROM household WHERE id = '00000000-0000-7000-8000-0000000000e0'")
         command.upgrade(cfg, "head")
+
+
+def test_the_expenses_and_rules_migration_round_trips(pg_url: str) -> None:
+    """Round-trips 0007 (rule amounts and labels, entry sources) and leaves the database at head."""
+    cfg = _config(pg_url)
+    source = (
+        "SELECT column_default FROM information_schema.columns "
+        "WHERE table_name = 'bank_transaction' AND column_name = 'source'"
+    )
+    command.downgrade(cfg, "0006")
+    try:
+        assert _sql(pg_url, source) == []
+        # Rows a person added by hand before a downgrade, and a bank row whose own id happens
+        # to start like a hand-added row's key.
+        _sql(
+            pg_url,
+            "INSERT INTO household (id, name, base_currency, locale, number_format, "
+            "setup_completed, singleton) VALUES ('00000000-0000-7000-8000-0000000000f0', "
+            "'Migration test', 'EUR', 'en-GB', 'auto', false, true)",
+        )
+        _sql(
+            pg_url,
+            "INSERT INTO account (id, household_id, kind, display_name, currency, "
+            "include_in_totals, sync_interval_hours, history_days, in_expenses) VALUES "
+            "('00000000-0000-7000-8000-0000000000f1', '00000000-0000-7000-8000-0000000000f0', "
+            "'manual', 'Mig cash', 'EUR', true, 6, 90, true)",
+        )
+        _sql(
+            pg_url,
+            "INSERT INTO bank_transaction (id, household_id, account_id, dedupe_key, "
+            "provider_transaction_id, amount, currency, status, effective_date, raw, "
+            "last_seen_at) VALUES "
+            "('00000000-0000-7000-8000-0000000000f2', '00000000-0000-7000-8000-0000000000f0', "
+            "'00000000-0000-7000-8000-0000000000f1', "
+            "'manual:0b9f3c1e-0000-4000-8000-000000000001', NULL, -3.5, 'EUR', 'booked', "
+            "'2026-09-02', '{}', now()), "
+            "('00000000-0000-7000-8000-0000000000f3', '00000000-0000-7000-8000-0000000000f0', "
+            "'00000000-0000-7000-8000-0000000000f1', 'manual:odd-bank-id', "
+            "'manual:odd-bank-id', -4.5, 'EUR', 'booked', '2026-09-02', '{}', now())",
+        )
+        command.upgrade(cfg, "head")
+        assert _sql(pg_url, source) == [("'bank'::character varying",)]
+        assert _sql(
+            pg_url,
+            "SELECT dedupe_key, source FROM bank_transaction "
+            "WHERE household_id = '00000000-0000-7000-8000-0000000000f0' ORDER BY amount",
+        ) == [
+            ("manual:odd-bank-id", "bank"),
+            ("manual:0b9f3c1e-0000-4000-8000-000000000001", "manual"),
+        ]
+    finally:
+        command.upgrade(cfg, "head")
+        _sql(
+            pg_url,
+            "DELETE FROM bank_transaction "
+            "WHERE household_id = '00000000-0000-7000-8000-0000000000f0'",
+        )
+        _sql(
+            pg_url,
+            "DELETE FROM account WHERE household_id = '00000000-0000-7000-8000-0000000000f0'",
+        )
+        _sql(pg_url, "DELETE FROM household WHERE id = '00000000-0000-7000-8000-0000000000f0'")

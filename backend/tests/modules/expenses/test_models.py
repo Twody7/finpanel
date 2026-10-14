@@ -204,3 +204,58 @@ async def test_rule_month_shift_checks(
             async with db.begin_nested():
                 db.add(rule)
                 await db.flush()
+
+
+async def _refused(db: AsyncSession, row: object) -> None:
+    with pytest.raises(IntegrityError):
+        async with db.begin_nested():
+            db.add(row)
+            await db.flush()
+
+
+def _streamly(household: Household, **fields: object) -> CategorisationRule:
+    return CategorisationRule(
+        household_id=household.id, pattern="streamly", action="exclude", **fields
+    )
+
+
+async def test_a_rule_amount_needs_its_currency_and_is_never_zero(
+    household: Household, db: AsyncSession
+) -> None:
+    await _refused(db, _streamly(household, amount=Decimal("-9.99")))
+    await _refused(db, _streamly(household, amount_currency="EUR"))
+    await _refused(db, _streamly(household, amount=Decimal("0"), amount_currency="EUR"))
+
+
+async def test_one_pattern_takes_one_rule_per_amount(
+    household: Household, db: AsyncSession
+) -> None:
+    db.add_all(
+        [
+            _streamly(household),
+            _streamly(household, amount=Decimal("-9.99"), amount_currency="EUR"),
+            _streamly(household, amount=Decimal("-15.99"), amount_currency="EUR"),
+        ]
+    )
+    await db.flush()
+    # NULLS NOT DISTINCT: a second text-only rule is as much a duplicate as a second -9.99 one.
+    await _refused(db, _streamly(household))
+    await _refused(db, _streamly(household, amount=Decimal("-9.9900"), amount_currency="EUR"))
+
+
+async def test_a_rule_label_is_never_blank(household: Household, db: AsyncSession) -> None:
+    await _refused(db, _streamly(household, label="   "))
+    db.add(_streamly(household, label="Films subscription"))
+    await db.flush()
+
+
+async def test_an_entry_comes_from_the_bank_unless_added_by_hand(
+    household: Household, db: AsyncSession
+) -> None:
+    account = await bank_account(household, db)
+    assert (await add_tx(db, account, "-1.00", date(2026, 9, 1))).source == "bank"
+    manual = await add_tx(db, account, "-1.00", date(2026, 9, 1), source="manual")
+    assert manual.source == "manual"
+    with pytest.raises(IntegrityError):
+        async with db.begin_nested():
+            await add_tx(db, account, "-1.00", date(2026, 9, 1), source="cash")

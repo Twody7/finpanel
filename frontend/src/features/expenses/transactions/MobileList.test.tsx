@@ -2,7 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { server } from "@/test/server";
 import { counts, page, txn } from "../fixtures";
-import { renderExpenses } from "../testing";
+import { renderExpenses, searchSchema } from "../testing";
 
 beforeEach(() => {
   window.matchMedia = ((q: string) => ({
@@ -292,6 +292,48 @@ describe("rows set automatically", () => {
     expect(calls).toBe(0);
     expect(screen.queryByText("Food assigned")).not.toBeInTheDocument();
   });
+
+  test("a row set by a named rule offers to update it by that name", async () => {
+    server.use(
+      http.get("/api/v1/rules", () =>
+        HttpResponse.json([
+          { ...rule, pattern: "bluebird lettings", label: "Flat rent" },
+        ]),
+      ),
+      http.get("/api/v1/transactions", () =>
+        HttpResponse.json(
+          page([
+            txn({
+              id: "t11",
+              description: "Bluebird Lettings",
+              classification: "categorised",
+              category_id: "c-food",
+              triage_source: "rule",
+              rule: {
+                id: "r1",
+                pattern: "bluebird lettings",
+                label: "Flat rent",
+              },
+            }),
+          ]),
+        ),
+      ),
+    );
+    const { user } = renderExpenses("/expenses?month=2026-09&view=all");
+    const row = await screen.findByRole("button", {
+      name: /Bluebird Lettings/,
+    });
+    expect(row).toHaveAccessibleName(/Set by rule “Flat rent”/);
+    await user.click(row);
+    const sheet = await screen.findByRole("dialog", {
+      name: "Bluebird Lettings",
+    });
+    expect(
+      within(sheet).getByRole("switch", {
+        name: "Also update rule “Flat rent”",
+      }),
+    ).toBeInTheDocument();
+  });
 });
 
 test("money in under an expense reads as a refund, not as income", async () => {
@@ -394,4 +436,177 @@ test("a moved-in row has its note on its own line; a counted-elsewhere row is mu
     "text-success",
   );
   expect(within(salary).getByText("Salary")).not.toHaveClass("font-medium");
+});
+
+test("an entry added by hand says so on its own line, and its sheet ends with Edit and Delete", async () => {
+  server.use(
+    http.get("/api/v1/transactions", () =>
+      HttpResponse.json(
+        page([
+          txn({
+            id: "m1",
+            description: "Corner Bakery",
+            remittance_information: null,
+            source: "manual",
+          }),
+          txn({ id: "t2", description: "Village Butcher" }),
+        ]),
+      ),
+    ),
+  );
+  const { user } = renderExpenses("/expenses?month=2026-09&view=triage");
+  const bakery = await screen.findByRole("button", { name: /Corner Bakery/ });
+  expect(within(bakery).getByText("Added by hand")).toHaveClass("text-xs");
+  const butcher = screen.getByRole("button", { name: /Village Butcher/ });
+  expect(within(butcher).queryByText(/Added by hand/)).not.toBeInTheDocument();
+
+  await user.click(bakery);
+  const sheet = await screen.findByRole("dialog", { name: "Corner Bakery" });
+  const names = within(sheet)
+    .getAllByRole("button")
+    .map((b) => b.textContent);
+  expect(names.slice(-2)).toEqual(["Edit transaction", "Delete transaction"]);
+  await user.click(
+    within(sheet).getByRole("button", { name: "Edit transaction" }),
+  );
+  expect(
+    await screen.findByRole("dialog", { name: "Edit transaction" }),
+  ).toBeInTheDocument();
+  expect(
+    screen.queryByRole("dialog", { name: "Corner Bakery" }),
+  ).not.toBeInTheDocument();
+});
+
+test("a synced entry's sheet offers neither Edit nor Delete", async () => {
+  const { user } = renderExpenses("/expenses?month=2026-09&view=triage");
+  await user.click(await screen.findByRole("button", { name: /Corner Grocer/ }));
+  const sheet = await screen.findByRole("dialog", { name: "Corner Grocer" });
+  expect(
+    within(sheet).queryByRole("button", { name: "Edit transaction" }),
+  ).not.toBeInTheDocument();
+  expect(
+    within(sheet).queryByRole("button", { name: "Delete transaction" }),
+  ).not.toBeInTheDocument();
+});
+
+describe("searching an entry on the web", () => {
+  const bakery = (o: Partial<Parameters<typeof txn>[0]> = {}) =>
+    txn({
+      id: "t1",
+      description: "Corner Bakery",
+      search_text: "Corner Bakery",
+      ...o,
+    });
+  const serve = (row: ReturnType<typeof txn>) =>
+    server.use(
+      http.get("/api/v1/transactions", () => HttpResponse.json(page([row]))),
+    );
+
+  test("the sheet's first action searches the entry's cleaned text", async () => {
+    serve(
+      bakery({
+        classification: "categorised",
+        category_id: "c-food",
+        triage_source: "manual",
+      }),
+    );
+    const { user } = renderExpenses("/expenses?month=2026-09&view=all");
+    await user.click(
+      await screen.findByRole("button", { name: /Corner Bakery/ }),
+    );
+    const sheet = await screen.findByRole("dialog", { name: "Corner Bakery" });
+    const link = await within(sheet).findByRole("link", {
+      name: "Search Google (opens in a new tab)",
+    });
+    expect(link).toHaveAttribute(
+      "href",
+      "https://www.google.com/search?q=Corner%20Bakery",
+    );
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(link).toHaveAttribute("rel", "noopener noreferrer");
+    // Search first: it only looks something up. Then Count in another month, then Clear.
+    const count = within(sheet).getByRole("button", {
+      name: "Count in another month",
+    });
+    const clear = within(sheet).getByRole("button", { name: "Clear" });
+    expect(
+      link.compareDocumentPosition(count) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      count.compareDocumentPosition(clear) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  test("the sheet's actions sit in a compact two-column grid, search across both", async () => {
+    serve(
+      bakery({
+        classification: "categorised",
+        category_id: "c-food",
+        triage_source: "manual",
+        source: "manual",
+      }),
+    );
+    const { user } = renderExpenses("/expenses?month=2026-09&view=all");
+    await user.click(
+      await screen.findByRole("button", { name: /Corner Bakery/ }),
+    );
+    const sheet = await screen.findByRole("dialog", { name: "Corner Bakery" });
+    const search = await within(sheet).findByRole("link", {
+      name: "Search Google (opens in a new tab)",
+    });
+    const grid = search.parentElement;
+    expect(grid).toHaveClass("grid", "grid-cols-2");
+    const actions = Array.from(grid?.children ?? []);
+    expect(actions.map((a) => a.textContent?.trim())).toEqual([
+      "Search Google (opens in a new tab)",
+      "Count in another month",
+      "Clear",
+      "Edit transaction",
+      "Delete transaction",
+    ]);
+    expect(search).toHaveClass("col-span-2", "min-h-10");
+    // The rest pair up; the odd last one keeps its own column, not stretched across.
+    for (const a of actions.slice(1)) {
+      expect(a).not.toHaveClass("col-span-2");
+      expect(a).toHaveClass("min-h-10", "w-full");
+    }
+  });
+
+  test("a pending row's sheet offers it too", async () => {
+    serve(bakery({ status: "pending" }));
+    const { user } = renderExpenses("/expenses?month=2026-09&view=all");
+    await user.click(
+      await screen.findByRole("button", { name: /Corner Bakery/ }),
+    );
+    const sheet = await screen.findByRole("dialog", { name: "Corner Bakery" });
+    expect(
+      await within(sheet).findByRole("link", {
+        name: "Search Google (opens in a new tab)",
+      }),
+    ).toBeInTheDocument();
+  });
+
+  test("with a Brave key the results open over the sheet, which stays open", async () => {
+    serve(bakery());
+    server.use(
+      searchSchema({ brave: true }),
+      http.get("/api/v1/transactions/t1/web-search", () =>
+        HttpResponse.json({ query: "Corner Bakery", results: [] }),
+      ),
+    );
+    const { user } = renderExpenses("/expenses?month=2026-09&view=all");
+    await user.click(
+      await screen.findByRole("button", { name: /Corner Bakery/ }),
+    );
+    const sheet = await screen.findByRole("dialog", { name: "Corner Bakery" });
+    await user.click(
+      await within(sheet).findByRole("button", { name: "Search the web" }),
+    );
+    expect(
+      await screen.findByRole("dialog", {
+        name: "Web results for “Corner Bakery”",
+      }),
+    ).toBeInTheDocument();
+    expect((sheet as HTMLDialogElement).open).toBe(true);
+  });
 });

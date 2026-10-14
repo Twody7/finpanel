@@ -46,3 +46,42 @@ def display_description(counterparty: str | None, remittance: str | None) -> str
         return ""
     words = [w for w in _DISPLAY_SEPARATORS.split(remittance.strip()) if w and not _noise(w)]
     return " ".join(words) or remittance.strip()
+
+
+# "Ref: 88213", "id=93AF2": a label stuck to a value with digits says nothing about who was
+# paid. Matched as a pair, so the label goes with its value.
+_LABELLED_VALUE = re.compile(r"[^\s:#=]+\s*[:#=]\s*\S*\d\S*")
+_SEARCH_SEPARATORS = re.compile(r"[\s\-_/|*;,]+")
+_EDGE_PUNCTUATION = "()[]{}<>\"'.,:;!?"
+# A masked card number: "XXXX", "****".
+_MASK = re.compile(r"^[xX*\u2022]{3,}$")
+SEARCH_WORDS = 8
+SEARCH_CHARS = 100
+
+
+def _search_words(text: str) -> list[str]:
+    words: list[str] = []
+    for raw in _SEARCH_SEPARATORS.split(_LABELLED_VALUE.sub(" ", text)):
+        word = raw.strip(_EDGE_PUNCTUATION)
+        if not word or _DIGIT.search(word) or _MASK.match(word):
+            continue
+        if word.casefold() in _BANK_CODES:
+            continue
+        words.append(word)
+    return words
+
+
+def search_text(counterparty: str | None, remittance: str | None) -> str:
+    """The merchant part of an entry, to look it up on the web.
+
+    Card numbers, IBANs, dates, amounts and references all carry digits, so any word with one
+    goes, as do masked card numbers and "label: value" references. Only this text ever leaves
+    finpanel (in a link, or to a search API the household configured), so it is kept to the
+    first few words of the counterparty, else of the remittance. Structural rules only: no
+    word lists, in any language.
+    """
+    for source in (counterparty, remittance):
+        words = _search_words(source or "")
+        if words:
+            return " ".join(words[:SEARCH_WORDS])[:SEARCH_CHARS].rstrip()
+    return ""

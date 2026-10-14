@@ -9,9 +9,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from finpanel.core.errors import Conflict
 from finpanel.modules.banking import service as banking
 from finpanel.modules.expenses import rules
-from finpanel.modules.expenses.schemas import RuleIn
+from finpanel.modules.expenses.schemas import RuleAmount, RuleIn
 from finpanel.modules.household.models import Household
-from finpanel.modules.plan import service
+from finpanel.modules.plan import accounts, service
 from finpanel.modules.plan.errors import PreviousMonthOpen
 from finpanel.modules.plan.schemas import LineIn, OneOffIn
 from tests.modules.plan.conftest import (
@@ -389,3 +389,43 @@ async def test_a_destination_at_zero_percent_gets_no_checklist_line(
     lines[0].state = "skipped"
     await db.flush()
     assert (await service.get_plan(db, household.id, OCT, TODAY)).status == "done"
+
+
+async def test_plan_lines_carry_their_rules_amount_and_whether_it_is_named(
+    household: Household, db: AsyncSession
+) -> None:
+    s = await _household_setup(household, db)
+    films = await category(db, household, "Films")
+    for amount, label in (("-9.99", None), ("-4.99", None), ("-12.99", "Family plan")):
+        await add_tx(db, s["joint"], amount, date(2026, 9, 5), counterparty="STREAMLY")  # type: ignore[arg-type]
+        await rules.create_rule(
+            db,
+            household.id,
+            household.id,
+            RuleIn(
+                pattern="streamly",
+                action="categorise",
+                category_ids=[films],
+                is_recurring=True,
+                amount=RuleAmount(value=D(amount), currency="EUR"),
+                label=label,
+            ),
+        )
+    view = await service.get_plan(db, household.id, OCT, TODAY)
+    got = {(b.label, b.named, b.rule_amount.value if b.rule_amount else None) for b in view.bills}
+    assert got == {
+        ("volt co", False, None),
+        ("streamly", False, D("-9.99")),
+        ("streamly", False, D("-4.99")),
+        ("Family plan", True, D("-12.99")),
+    }
+    (income,) = view.incomes
+    assert (income.named, income.rule_amount) == (False, None)
+    listed = await accounts.settings(
+        db, household.id, currency="EUR", rounding="none", today=date(2026, 10, 3)
+    )
+    assert {
+        (e.label, e.named, e.rule_amount.value if e.rule_amount else None)
+        for e in listed.expectations
+        if e.kind == "bill"
+    } == got

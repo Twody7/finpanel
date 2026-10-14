@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
@@ -160,7 +161,7 @@ async def sync_account(
             result.removed = await _sweep_pending(
                 session, account, date_from, date_to, run_at=moment
             )
-            await _run_hooks(session, account, touched)
+            await run_hooks(session, account.household_id, account.id, touched)
     except ProviderRateLimited as exc:
         # No state change at all: the next cycle simply tries again.
         return await _record_failure(session, account, result, "rate_limited", exc)
@@ -288,22 +289,28 @@ async def _sync_balances(session: AsyncSession, provider: BankProvider, account:
     return written
 
 
-async def _run_hooks(session: AsyncSession, account: Account, touched: list[uuid.UUID]) -> None:
-    """Hand the rows this run created or changed to the registered hooks, each in a savepoint.
+async def run_hooks(
+    session: AsyncSession,
+    household_id: uuid.UUID,
+    account_id: uuid.UUID,
+    ids: Sequence[uuid.UUID],
+) -> None:
+    """Hand rows to the registered hooks, each in a savepoint.
 
-    "Changed" means status, amount, currency or effective date (`_booking_content`), not a
-    `last_seen_at` bump: a row re-read unchanged from the overlap keeps whatever the household
-    decided about it, including a deliberate Unpair or Clear.
+    A sync passes the rows it created or whose booking content changed (`_booking_content`),
+    never a row merely re-read from the overlap: that keeps whatever the household decided
+    about it, including a deliberate Unpair or Clear. Expenses passes an entry a person just
+    added or edited by hand, so it is decided exactly as a synced one would be.
 
     A hook is downstream bookkeeping (expenses sorts the new entries). Its failure must not
-    cost the household the transactions this run just stored, nor mark the account as failing
-    to sync, so the savepoint is rolled back alone and the entries simply stay unsorted. Only
-    identifiers and the exception type are logged: an IntegrityError's message carries the
-    statement parameters, which can include amounts and descriptions.
+    cost the household the rows just stored, nor mark the account as failing to sync, so the
+    savepoint is rolled back alone and the entries simply stay unsorted. Only identifiers and
+    the exception type are logged: an IntegrityError's message carries the statement
+    parameters, which can include amounts and descriptions.
     """
-    if not touched:
+    if not ids:
         return
-    ctx = SyncHookContext(account.household_id, account.id, tuple(dict.fromkeys(touched)))
+    ctx = SyncHookContext(household_id, account_id, tuple(dict.fromkeys(ids)))
     for name, hook in sync_hooks.all():
         try:
             async with session.begin_nested():
@@ -387,6 +394,7 @@ async def _find_by_key(
             await session.execute(
                 select(BankTransaction).where(
                     BankTransaction.account_id == account_id,
+                    BankTransaction.source == "bank",
                     BankTransaction.dedupe_key == key,
                 )
             )
@@ -466,6 +474,7 @@ async def _oldest_pending(session: AsyncSession, account: Account) -> date | Non
         await session.execute(
             select(func.min(BankTransaction.effective_date)).where(
                 BankTransaction.account_id == account.id,
+                BankTransaction.source == "bank",
                 BankTransaction.status == "pending",
             )
         )
@@ -487,10 +496,12 @@ async def _sweep_pending(
     reliable signal that one is gone is that the run stopped returning it. Keying on
     `last_seen_at` rather than on a date predicate alone is what stops pending rows that have
     no booking date from accumulating for ever. Booked rows are never deleted by a sync.
+    Entries a person added by hand are never swept, whatever their status.
     """
     result = await session.execute(
         delete(BankTransaction).where(
             BankTransaction.account_id == account.id,
+            BankTransaction.source == "bank",
             BankTransaction.status == "pending",
             BankTransaction.effective_date >= date_from,
             BankTransaction.effective_date <= date_to,

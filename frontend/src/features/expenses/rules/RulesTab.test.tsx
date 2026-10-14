@@ -1,6 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { server } from "@/test/server";
+import { formatMoney } from "@/shared/format";
 import { counts } from "../fixtures";
 import { renderExpenses } from "../testing";
 
@@ -180,4 +181,103 @@ test("the Counts in column shows the month shift of each rule", async () => {
   expect(within(rowOf("ddd")).queryByText(/earlier|Next month/)).toBeNull();
   const badge = within(rowOf("eee")).getByText("3 months earlier");
   expect(badge.parentElement).toHaveClass("text-text-muted");
+});
+
+test("a named rule shows its name over its match text, and its amount", async () => {
+  server.use(
+    http.get("/api/v1/rules", () =>
+      HttpResponse.json([
+        rule({
+          id: "r1",
+          pattern: "bluebird lettings",
+          label: "Flat rent",
+          amount: { value: "-700.0000", currency: "EUR" },
+        }),
+        rule({ id: "r2", pattern: "northwind energy" }),
+      ]),
+    ),
+  );
+  const { user } = renderExpenses("/expenses/rules?month=2026-09");
+  const table = await screen.findByRole("table", { name: "Rules" });
+  await within(table).findByText("northwind energy");
+  const headers = within(table)
+    .getAllByRole("columnheader")
+    .map((h) => h.textContent);
+  expect(headers).toEqual(expect.arrayContaining(["Rule", "Amount"]));
+  expect(headers).not.toContain("Match");
+  const [, rent, energy] = within(table).getAllByRole("row");
+  expect(within(rent!).getByText("Flat rent")).toBeInTheDocument();
+  expect(within(rent!).getByText("bluebird lettings")).toBeInTheDocument();
+  // Enabled, Rule, Amount: the amount is signed like the entries it matches.
+  const amountCell = (row: HTMLElement) => within(row).getAllByRole("cell")[2]!;
+  expect(amountCell(rent!)).toHaveTextContent(
+    formatMoney("-700.0000", "EUR", "en-GB", { signDisplay: "exceptZero" }),
+  );
+  expect(amountCell(energy!).textContent).toBe("");
+  expect(
+    within(rent!).getByRole("switch", { name: "Enable rule Flat rent" }),
+  ).toBeInTheDocument();
+  expect(
+    within(rent!).getByRole("button", { name: "More actions for Flat rent" }),
+  ).toBeInTheDocument();
+  await user.type(
+    screen.getByRole("searchbox", { name: "Search rules" }),
+    "flat",
+  );
+  await waitFor(() =>
+    expect(within(table).getAllByRole("row")).toHaveLength(2),
+  );
+  expect(within(table).getByText("Flat rent")).toBeInTheDocument();
+});
+
+test("two rules on one text sit together, the one for any amount first, told apart by amount", async () => {
+  const minus999 = formatMoney("-9.9900", "EUR", "en-GB", {
+    signDisplay: "exceptZero",
+  });
+  server.use(
+    http.get("/api/v1/rules", () =>
+      HttpResponse.json([
+        rule({
+          id: "s2",
+          pattern: "streamly",
+          amount: { value: "-9.9900", currency: "EUR" },
+        }),
+        rule({ id: "z", pattern: "zeta" }),
+        rule({
+          id: "s3",
+          pattern: "streamly",
+          amount: { value: "-19.9900", currency: "EUR" },
+        }),
+        rule({ id: "s1", pattern: "streamly" }),
+        rule({ id: "a", pattern: "acme gym" }),
+      ]),
+    ),
+  );
+  renderExpenses("/expenses/rules?month=2026-09");
+  const table = await screen.findByRole("table", { name: "Rules" });
+  await within(table).findByText("zeta");
+  const switches = within(table).getAllByRole("switch");
+  // Ordered by name, then for any amount first, then by amount (the most money out first).
+  const patterns = switches.map(
+    (s) => s.closest("tr")!.querySelector("code")!.textContent,
+  );
+  expect(patterns).toEqual([
+    "acme gym",
+    "streamly",
+    "streamly",
+    "streamly",
+    "zeta",
+  ]);
+  expect(switches[1]).toHaveAccessibleName("Enable rule streamly");
+  expect(switches[2]).toHaveAccessibleName(
+    `Enable rule streamly at ${formatMoney("-19.9900", "EUR", "en-GB", { signDisplay: "exceptZero" })}`,
+  );
+  expect(switches[3]).toHaveAccessibleName(
+    `Enable rule streamly at ${minus999}`,
+  );
+  expect(
+    within(table).getByRole("button", {
+      name: `More actions for streamly at ${minus999}`,
+    }),
+  ).toBeInTheDocument();
 });

@@ -1,4 +1,5 @@
 import { screen, within } from "@testing-library/react";
+import { formatMoney } from "@/shared/format";
 import { http, HttpResponse, server } from "@/test/server";
 import { planFixture } from "./fixtures";
 import { renderPlan } from "./testing";
@@ -478,4 +479,39 @@ test("an account without a balance is called out", async () => {
   expect(
     within(region).getByRole("link", { name: /go to accounts/i }),
   ).toHaveAttribute("href", "/admin/accounts");
+});
+
+test("two unnamed bills on one text are told apart by their amounts", async () => {
+  const money = (v: string) =>
+    formatMoney(v, "EUR", "en-GB", { signDisplay: "exceptZero" });
+  const priced = (rule_id: string, value: string, label = "streamly") => ({
+    ...bill(),
+    rule_id,
+    label,
+    named: label !== "streamly",
+    rule_amount: { value, currency: "EUR" },
+  });
+  server.use(
+    http.get("/api/v1/plan/:month", () =>
+      HttpResponse.json(
+        planFixture({
+          bills: [
+            priced("r-films", "-9.99"),
+            priced("r-music", "-4.99"),
+            priced("r-family", "-12.99", "Family plan"),
+          ],
+        }),
+      ),
+    ),
+  );
+  renderPlan();
+  const region = await card();
+  for (const name of [
+    `streamly at ${money("-9.99")}`,
+    `streamly at ${money("-4.99")}`,
+    "Family plan",
+  ]) {
+    expect(within(region).getByRole("checkbox", { name })).toBeInTheDocument();
+    expect(within(region).getByText(name)).toBeInTheDocument();
+  }
 });

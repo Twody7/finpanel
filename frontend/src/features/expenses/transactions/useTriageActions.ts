@@ -133,7 +133,7 @@ export function applyRule(row: Txn, rule: Rule, listMonth?: string): Txn {
     {
       ...decide(row, outcome),
       triage_source: "rule",
-      rule: { id: rule.id, pattern: rule.pattern },
+      rule: { id: rule.id, pattern: rule.pattern, label: rule.label ?? null },
     },
     rule.month_shift,
     listMonth,
@@ -164,7 +164,7 @@ export function applySnapshot(
     if (was?.rule?.id === id) return was.rule;
     if (was?.suggested_rule?.id === id) return was.suggested_rule;
     const known = rules.find((r) => r.id === id);
-    return { id, pattern: known?.pattern ?? "" };
+    return { id, pattern: known?.pattern ?? "", label: known?.label ?? null };
   };
   // As the server lists it: a rule's options lead while the row waits for a choice among
   // them, and after one made from them.

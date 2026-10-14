@@ -933,11 +933,47 @@ export interface paths {
     /** List */
     get: operations["list__api_v1_transactions_get"];
     put?: never;
-    post?: never;
+    /** Add */
+    post: operations["add_api_v1_transactions_post"];
     delete?: never;
     options?: never;
     head?: never;
     patch?: never;
+    trace?: never;
+  };
+  "/transactions/undelete": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Undelete */
+    post: operations["undelete_api_v1_transactions_undelete_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/transactions/{transaction_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /** Remove */
+    delete: operations["remove_api_v1_transactions__transaction_id__delete"];
+    options?: never;
+    head?: never;
+    /** Edit */
+    patch: operations["edit_api_v1_transactions__transaction_id__patch"];
     trace?: never;
   };
   "/transactions/counts": {
@@ -949,6 +985,23 @@ export interface paths {
     };
     /** Counts */
     get: operations["counts_api_v1_transactions_counts_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/transactions/{transaction_id}/web-search": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Web Search */
+    get: operations["web_search_api_v1_transactions__transaction_id__web_search_get"];
     put?: never;
     post?: never;
     delete?: never;
@@ -1603,6 +1656,12 @@ export interface components {
       /** Label */
       label: string;
       /**
+       * Named
+       * @default false
+       */
+      named: boolean;
+      rule_amount?: components["schemas"]["RuleAmount-Output"] | null;
+      /**
        * Category Id
        * Format: uuid
        */
@@ -1850,6 +1909,56 @@ export interface components {
       /** Latest Unsorted Month */
       latest_unsorted_month: string | null;
     };
+    /**
+     * DeletedEntry
+     * @description A deleted manual entry, sent back whole to undo the delete.
+     */
+    "DeletedEntry-Input": {
+      /**
+       * Effective Date
+       * Format: date
+       */
+      effective_date: string;
+      /** Amount */
+      amount: number | string;
+      /** Description */
+      description: string;
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /**
+       * Account Id
+       * Format: uuid
+       */
+      account_id: string;
+    };
+    /**
+     * DeletedEntry
+     * @description A deleted manual entry, sent back whole to undo the delete.
+     */
+    "DeletedEntry-Output": {
+      /**
+       * Effective Date
+       * Format: date
+       */
+      effective_date: string;
+      /** Amount */
+      amount: string;
+      /** Description */
+      description: string;
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /**
+       * Account Id
+       * Format: uuid
+       */
+      account_id: string;
+    };
     /** DeletionItemOut */
     DeletionItemOut: {
       /** Key */
@@ -1906,6 +2015,9 @@ export interface components {
       rule_id: string;
       /** Label */
       label: string;
+      /** Named */
+      named: boolean;
+      rule_amount: components["schemas"]["RuleAmount-Output"] | null;
       /**
        * Kind
        * @enum {string}
@@ -2070,6 +2182,12 @@ export interface components {
       /** Label */
       label: string;
       /**
+       * Named
+       * @default false
+       */
+      named: boolean;
+      rule_amount?: components["schemas"]["RuleAmount-Output"] | null;
+      /**
        * Category Id
        * Format: uuid
        */
@@ -2178,6 +2296,74 @@ export interface components {
       currency: string;
       /** Amount */
       amount: number | string;
+    };
+    /** ManualDeletedOut */
+    ManualDeletedOut: {
+      entry: components["schemas"]["DeletedEntry-Output"];
+      /** Previous */
+      previous: components["schemas"]["TriageSnapshot"][];
+    };
+    /** ManualEditOut */
+    ManualEditOut: {
+      entry: components["schemas"]["TransactionOut"];
+      before: components["schemas"]["ManualFieldsOut"];
+      /** Previous */
+      previous: components["schemas"]["TriageSnapshot"][];
+    };
+    /**
+     * ManualEntryIn
+     * @description An entry added by hand: on any account, booked on its date, signed like the bank's.
+     */
+    ManualEntryIn: {
+      /**
+       * Account Id
+       * Format: uuid
+       */
+      account_id: string;
+      /**
+       * Effective Date
+       * Format: date
+       */
+      effective_date: string;
+      /** Amount */
+      amount: number | string;
+      /** Description */
+      description: string;
+      /** Category Id */
+      category_id?: string | null;
+    };
+    /**
+     * ManualEntryPatch
+     * @description What changes on an entry added by hand. The account never does.
+     */
+    ManualEntryPatch: {
+      /** Effective Date */
+      effective_date?: string | null;
+      /** Amount */
+      amount?: number | string | null;
+      /** Description */
+      description?: string | null;
+    };
+    /** ManualFieldsOut */
+    ManualFieldsOut: {
+      /**
+       * Effective Date
+       * Format: date
+       */
+      effective_date: string;
+      /** Amount */
+      amount: string;
+      /** Description */
+      description: string;
+    };
+    /**
+     * ManualRestoreIn
+     * @description Undo a delete: what DELETE /transactions/{id} returned.
+     */
+    ManualRestoreIn: {
+      entry: components["schemas"]["DeletedEntry-Input"];
+      /** Previous */
+      previous?: components["schemas"]["TriageSnapshot"][];
     };
     /** MatchedEntryOut */
     MatchedEntryOut: {
@@ -2514,6 +2700,26 @@ export interface components {
       /** Previous */
       previous: components["schemas"]["TriageSnapshot"][];
     };
+    /**
+     * RuleAmount
+     * @description The exact signed amount, in its currency, an entry must have for the rule to match.
+     */
+    "RuleAmount-Input": {
+      /** Value */
+      value: number | string;
+      /** Currency */
+      currency: string;
+    };
+    /**
+     * RuleAmount
+     * @description The exact signed amount, in its currency, an entry must have for the rule to match.
+     */
+    "RuleAmount-Output": {
+      /** Value */
+      value: string;
+      /** Currency */
+      currency: string;
+    };
     /** RuleIn */
     RuleIn: {
       /** Pattern */
@@ -2543,6 +2749,9 @@ export interface components {
       month_shift?: components["schemas"]["MonthShift"];
       /** Adopt Ids */
       adopt_ids?: string[];
+      amount?: components["schemas"]["RuleAmount-Input"] | null;
+      /** Label */
+      label?: string | null;
     };
     /** RuleOut */
     RuleOut: {
@@ -2576,6 +2785,9 @@ export interface components {
        */
       created_at: string;
       month_shift: components["schemas"]["MonthShift"];
+      amount?: components["schemas"]["RuleAmount-Output"] | null;
+      /** Label */
+      label?: string | null;
     };
     /** RuleOverlapOut */
     RuleOverlapOut: {
@@ -2586,6 +2798,9 @@ export interface components {
       id: string;
       /** Pattern */
       pattern: string;
+      amount?: components["schemas"]["RuleAmount-Output"] | null;
+      /** Label */
+      label?: string | null;
     };
     /** RulePatch */
     RulePatch: {
@@ -2607,6 +2822,9 @@ export interface components {
       month_shift?: components["schemas"]["MonthShift"] | null;
       /** Adopt Ids */
       adopt_ids?: string[];
+      amount?: components["schemas"]["RuleAmount-Input"] | null;
+      /** Label */
+      label?: string | null;
     };
     /** RulePreviewIn */
     RulePreviewIn: {
@@ -2626,6 +2844,7 @@ export interface components {
        * @default true
        */
       apply: boolean;
+      amount?: components["schemas"]["RuleAmount-Input"] | null;
     };
     /** RulePreviewOut */
     RulePreviewOut: {
@@ -2661,6 +2880,8 @@ export interface components {
       id: string;
       /** Pattern */
       pattern: string;
+      /** Label */
+      label?: string | null;
     };
     /** RuleSavedOut */
     RuleSavedOut: {
@@ -2728,6 +2949,8 @@ export interface components {
       hint: string | null;
       /** Value */
       value: unknown | null;
+      /** Choices */
+      choices?: string[] | null;
     };
     /**
      * SetupProgressIn
@@ -2807,6 +3030,13 @@ export interface components {
       counts_in_source: ("manual" | "rule") | null;
       /** Counted Elsewhere */
       counted_elsewhere: boolean;
+      /**
+       * Source
+       * @enum {string}
+       */
+      source: "bank" | "manual";
+      /** Search Text */
+      search_text: string;
     };
     /** TransactionPageOut */
     TransactionPageOut: {
@@ -2936,6 +3166,22 @@ export interface components {
       input?: unknown;
       /** Context */
       ctx?: Record<string, never>;
+    };
+    /** WebResultOut */
+    WebResultOut: {
+      /** Title */
+      title: string;
+      /** Url */
+      url: string;
+      /** Snippet */
+      snippet: string;
+    };
+    /** WebSearchOut */
+    WebSearchOut: {
+      /** Query */
+      query: string;
+      /** Results */
+      results: components["schemas"]["WebResultOut"][];
     };
     /** YearMonthOut */
     YearMonthOut: {
@@ -4632,6 +4878,138 @@ export interface operations {
       };
     };
   };
+  add_api_v1_transactions_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ManualEntryIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TransactionOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  undelete_api_v1_transactions_undelete_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ManualRestoreIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TransactionOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  remove_api_v1_transactions__transaction_id__delete: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        transaction_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ManualDeletedOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  edit_api_v1_transactions__transaction_id__patch: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        transaction_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ManualEntryPatch"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ManualEditOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
   counts_api_v1_transactions_counts_get: {
     parameters: {
       query?: {
@@ -4650,6 +5028,37 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["CountsOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  web_search_api_v1_transactions__transaction_id__web_search_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        transaction_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["WebSearchOut"];
         };
       };
       /** @description Validation Error */

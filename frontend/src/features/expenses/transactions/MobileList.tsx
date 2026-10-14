@@ -9,6 +9,7 @@ import { Button } from "@/shared/ui/Button";
 import { Input } from "@/shared/ui/Input";
 import { Switch } from "@/shared/ui/Switch";
 import type { Txn } from "../api";
+import { ruleName } from "../rules/ruleName";
 import { countsInNote } from "./countsIn";
 import { BottomSheet } from "./BottomSheet";
 import { amountTone, OutcomeLabel, RuleBadge, setByWords } from "./OutcomeTag";
@@ -17,6 +18,7 @@ import {
   optionsForRow,
   type PickerOption,
 } from "./pickerOptions";
+import { WebSearchSheetAction } from "./WebSearchControl";
 
 type Props = {
   rows: Txn[];
@@ -28,6 +30,11 @@ type Props = {
   onRemember: (row: Txn, option: PickerOption) => void;
   onClear: (row: Txn) => void;
   onCountMonth: (row: Txn) => void;
+  /** Search this row on the web: the in-app results, when a Brave key is set. */
+  onSearch?: (row: Txn) => void;
+  /** Entries added by hand only: they are the household's to edit or delete. */
+  onEditEntry?: (row: Txn) => void;
+  onDeleteEntry?: (row: Txn) => void;
   selectMode: boolean;
   selected: ReadonlySet<string>;
   onToggleSelect: (row: Txn) => void;
@@ -35,6 +42,9 @@ type Props = {
 
 const optionText = (o: PickerOption) =>
   o.kind === "category" ? `${o.emoji} ${o.label}` : o.label;
+
+// One cell of the sheet's action grid: a long label wraps rather than widening its column.
+const SHEET_ACTION = "w-full text-center";
 
 /** The phone's transaction list: tap a row for the full picker, or a chip for a suggestion. */
 export function MobileList({
@@ -46,6 +56,9 @@ export function MobileList({
   onRemember,
   onClear,
   onCountMonth,
+  onSearch,
+  onEditEntry,
+  onDeleteEntry,
   selectMode,
   selected,
   onToggleSelect,
@@ -101,7 +114,13 @@ export function MobileList({
           const done = markDone && sorted;
           const tone = amountTone(r, categories);
           const elsewhere = r.counted_elsewhere;
-          const note = countsInNote(r, date, words, t)?.note;
+          // The third line: where the entry counts, and whether it was added by hand.
+          const note = [
+            countsInNote(r, date, words, t)?.note,
+            r.source === "manual" && t("expenses.manual.byHand"),
+          ]
+            .filter(Boolean)
+            .join(" · ");
           const body = (
             <>
               <span className="flex items-baseline justify-between gap-3">
@@ -275,7 +294,7 @@ export function MobileList({
                 label={
                   sheetRow.triage_source === "rule" && sheetRow.rule?.pattern
                     ? t("expenses.mobile.editRule", {
-                        pattern: sheetRow.rule.pattern,
+                        pattern: ruleName(sheetRow.rule),
                       })
                     : t("expenses.mobile.remember")
                 }
@@ -330,31 +349,72 @@ export function MobileList({
                 </li>
               ))}
             </ul>
-            {sheetRow.status === "booked" && (
+          </>
+        )}
+        {/* The sheet's actions, in one compact group that leaves the category list the room:
+            two columns, search first across both (it only looks something up, and it is the
+            one thing a pending entry offers), then the rest in pairs, in order. An odd last
+            one keeps its column. Nothing to offer, no gap. */}
+        {sheetRow && (
+          <div className="grid grid-cols-2 gap-2 empty:hidden">
+            {onSearch && (
+              // The results open over the sheet, which stays: closing them comes back here
+              // to pick the category just looked up.
+              <WebSearchSheetAction
+                row={sheetRow}
+                onOpenResults={onSearch}
+                className="col-span-2"
+              />
+            )}
+            {!sheetPending && sheetRow.status === "booked" && (
               <Button
                 variant="secondary"
                 onClick={() => {
                   close();
                   onCountMonth(sheetRow);
                 }}
-                className="min-h-11 w-full"
+                className={SHEET_ACTION}
               >
                 {t("expenses.menu.countInMonth")}
               </Button>
             )}
-            {sheetRow.classification !== null && (
+            {!sheetPending && sheetRow.classification !== null && (
               <Button
                 variant="secondary"
                 onClick={() => {
                   close();
                   onClear(sheetRow);
                 }}
-                className="min-h-11 w-full"
+                className={SHEET_ACTION}
               >
                 {t("expenses.menu.clear")}
               </Button>
             )}
-          </>
+            {!sheetPending && sheetRow.source === "manual" && onEditEntry && (
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  close();
+                  onEditEntry(sheetRow);
+                }}
+                className={SHEET_ACTION}
+              >
+                {t("expenses.manual.edit")}
+              </Button>
+            )}
+            {!sheetPending && sheetRow.source === "manual" && onDeleteEntry && (
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  close();
+                  onDeleteEntry(sheetRow);
+                }}
+                className={SHEET_ACTION}
+              >
+                {t("expenses.manual.delete")}
+              </Button>
+            )}
+          </div>
         )}
       </BottomSheet>
     </>

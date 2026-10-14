@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import date, timedelta
+from decimal import Decimal
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -173,6 +174,27 @@ async def test_rule_candidates_are_unsorted_or_owned_by_the_rule(
     assert {r.id for r in with_rule} == {unsorted.id, owned.id}
     only = await tx.rule_candidates(db, household.id, ids=[owned.id], include_rule_id=rule.id)
     assert [r.id for r in only] == [owned.id]
+
+
+async def test_rule_candidates_take_only_rows_a_rule_sorted_alone_at_that_amount(
+    household: Household, db: AsyncSession
+) -> None:
+    from finpanel.modules.expenses.models import CategorisationRule
+
+    a = await bank_account(household, db)
+    rule = CategorisationRule(household_id=household.id, pattern="x", action="exclude")
+    db.add(rule)
+    await db.flush()
+    by_rule = {"classification": "excluded", "triage_source": "rule", "rule_id": rule.id}
+    alone = await add_tx(db, a, "-9.99", date(2026, 9, 1), **by_rule)
+    await add_tx(db, a, "-9.99", date(2026, 9, 2), suggested_rule_id=rule.id, **by_rule)
+    await add_tx(db, a, "-4.99", date(2026, 9, 3), **by_rule)
+    await add_tx(db, a, "-9.99", date(2026, 9, 4), currency="USD", **by_rule)
+    await add_tx(
+        db, a, "-9.99", date(2026, 9, 5), classification="excluded", triage_source="manual"
+    )
+    taken = await tx.rule_candidates(db, household.id, take_amount=(Decimal("-9.99"), "EUR"))
+    assert [r.id for r in taken] == [alone.id]
 
 
 async def test_transfer_candidates_match_opposite_amounts_on_other_accounts(

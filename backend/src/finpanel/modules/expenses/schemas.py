@@ -5,7 +5,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import AfterValidator, BaseModel, Field, StringConstraints, model_validator
 
 MONTH_PATTERN = r"^\d{4}-(0[1-9]|1[0-2])$"
 RuleAction = Literal["categorise", "transfer", "exclude"]
@@ -22,6 +22,43 @@ def _check_options(action: str | None, category_ids: list[uuid.UUID] | None) -> 
         raise ValueError("Choose at least one category")
     if action != "categorise" and category_ids:
         raise ValueError("Only a categorise rule offers categories")
+
+
+# An entry's amount, or one a rule matches: in cents, under a trillion.
+MAX_ENTRY_AMOUNT = Decimal("1e12")
+
+
+def check_entry_amount(value: Decimal) -> Decimal:
+    if not value.is_finite() or value == 0:
+        raise ValueError("Enter an amount other than zero")
+    if abs(value) >= MAX_ENTRY_AMOUNT:
+        raise ValueError("Amount out of range")
+    if value != value.quantize(Decimal("0.01")):
+        raise ValueError("Amounts have at most two decimal places")
+    return value
+
+
+def blank_to_none(value: str | None) -> str | None:
+    if value is None:
+        return None
+    return value.strip() or None
+
+
+# A signed, non-zero amount in cents: what an entry or a rule's amount may be.
+EntryAmount = Annotated[Decimal, AfterValidator(check_entry_amount)]
+# What people call a rule (the Monthly plan, the Rules table): trimmed before its length is
+# checked, and blank is none.
+RuleLabel = Annotated[
+    Annotated[str, StringConstraints(strip_whitespace=True, max_length=80)] | None,
+    AfterValidator(blank_to_none),
+]
+
+
+class RuleAmount(BaseModel):
+    """The exact signed amount, in its currency, an entry must have for the rule to match."""
+
+    value: EntryAmount
+    currency: str = Field(pattern=r"^[A-Z]{3}$")
 
 
 class MonthShift(BaseModel):
@@ -47,6 +84,9 @@ class RuleIn(BaseModel):
     month_shift: MonthShift = Field(default_factory=MonthShift)
     # Hand-sorted entries the person confirmed this rule may take; each is re-checked on save.
     adopt_ids: list[uuid.UUID] = Field(default_factory=list, max_length=500)
+    # Optional: only entries of exactly this signed amount, in its currency.
+    amount: RuleAmount | None = None
+    label: RuleLabel = None
 
     @model_validator(mode="after")
     def _options(self) -> RuleIn:
@@ -63,6 +103,9 @@ class RulePatch(BaseModel):
     apply: bool = True
     month_shift: MonthShift | None = None
     adopt_ids: list[uuid.UUID] = Field(default_factory=list, max_length=500)
+    # Changed only when sent; sent as null, cleared (`model_fields_set` tells the two apart).
+    amount: RuleAmount | None = None
+    label: RuleLabel = None
 
 
 class RuleOut(BaseModel):
@@ -77,6 +120,8 @@ class RuleOut(BaseModel):
     last_match: date | None
     created_at: datetime
     month_shift: MonthShift
+    amount: RuleAmount | None = None
+    label: str | None = None
 
 
 class RuleSavedOut(BaseModel):
@@ -99,6 +144,9 @@ class RulePreviewIn(BaseModel):
     # The rule's "apply to matching entries" switch: off, a save sorts no unsorted entry, so
     # none of them moves month.
     apply: bool = True
+    # The rule's amount as being edited: hits must have it, and other rules' entries of it
+    # would be taken.
+    amount: RuleAmount | None = None
 
 
 class PreviewRowOut(BaseModel):
@@ -114,6 +162,9 @@ class PreviewRowOut(BaseModel):
 class RuleOverlapOut(BaseModel):
     id: uuid.UUID
     pattern: str
+    # Two rules on one pattern differ by amount; the label is how people know each.
+    amount: RuleAmount | None = None
+    label: str | None = None
 
 
 class RulePreviewOut(BaseModel):
@@ -220,6 +271,7 @@ class RestoreIn(BaseModel):
 class RuleRefOut(BaseModel):
     id: uuid.UUID
     pattern: str
+    label: str | None = None
 
 
 class PeerOut(BaseModel):
@@ -254,6 +306,11 @@ class TransactionOut(BaseModel):
     counts_in_month: str
     counts_in_source: Literal["manual", "rule"] | None
     counted_elsewhere: bool
+    # "manual": added by hand, so it can be edited and deleted; "bank": as the bank sent it.
+    source: Literal["bank", "manual"]
+    # The merchant part of the description (normalise.search_text): the only text a web search
+    # sends anywhere. Empty when there is nothing to search for.
+    search_text: str
 
 
 class TransactionPageOut(BaseModel):
@@ -262,6 +319,86 @@ class TransactionPageOut(BaseModel):
     start_index: int
     next_cursor: str | None
     prev_cursor: str | None
+
+
+def _description(value: str) -> str:
+    value = value.strip()
+    if not value:
+        raise ValueError("Describe the entry")
+    return value
+
+
+# What a person calls an entry they add by hand: trimmed, then 1 to 140 characters.
+EntryText = Annotated[str, AfterValidator(_description), Field(min_length=1, max_length=140)]
+
+
+class ManualEntryIn(BaseModel):
+    """An entry added by hand: on any account, booked on its date, signed like the bank's."""
+
+    account_id: uuid.UUID
+    effective_date: date
+    amount: EntryAmount
+    description: EntryText
+    # A person's choice, as when they categorise any entry; without one, rules decide.
+    category_id: uuid.UUID | None = None
+
+
+class ManualEntryPatch(BaseModel):
+    """What changes on an entry added by hand. The account never does."""
+
+    effective_date: date | None = None
+    amount: EntryAmount | None = None
+    description: EntryText | None = None
+
+    @model_validator(mode="after")
+    def _something(self) -> ManualEntryPatch:
+        if self.effective_date is None and self.amount is None and self.description is None:
+            raise ValueError("Nothing to change")
+        return self
+
+
+class ManualFieldsOut(BaseModel):
+    effective_date: date
+    amount: Decimal
+    description: str
+
+
+class DeletedEntry(ManualFieldsOut):
+    """A deleted manual entry, sent back whole to undo the delete."""
+
+    id: uuid.UUID
+    account_id: uuid.UUID
+    amount: EntryAmount
+    description: EntryText
+
+
+class ManualEditOut(BaseModel):
+    entry: TransactionOut
+    # The fields as they were: a PATCH with them undoes the edit.
+    before: ManualFieldsOut
+    # Outcomes the edit cleared (a rule's, a pair's), for /transactions/triage/restore.
+    previous: list[TriageSnapshot]
+
+
+class ManualDeletedOut(BaseModel):
+    entry: DeletedEntry
+    # The entry's own outcome first, then its released peer's.
+    previous: list[TriageSnapshot]
+
+
+class ManualRestoreIn(BaseModel):
+    """Undo a delete: what DELETE /transactions/{id} returned."""
+
+    entry: DeletedEntry
+    previous: list[TriageSnapshot] = Field(default_factory=list, max_length=2)
+
+    @model_validator(mode="after")
+    def _own_outcomes(self) -> ManualRestoreIn:
+        # Only the entry's own outcome and the far side of its own pair come back with it.
+        peer = next((p.transfer_peer_id for p in self.previous if p.id == self.entry.id), None)
+        if any(p.id not in (self.entry.id, peer) for p in self.previous):
+            raise ValueError("Only the entry and its own pair can be put back")
+        return self
 
 
 class CountsOut(BaseModel):
@@ -344,9 +481,6 @@ class ImportPreviewOut(BaseModel):
     sheets: list[ImportSheetOut]
 
 
-_MAX_AMOUNT = Decimal("1e12")
-
-
 class ImportLineIn(BaseModel):
     sheet: str = Field(min_length=1, max_length=100)
     label: str = Field(min_length=1, max_length=200)
@@ -358,7 +492,7 @@ class ImportLineIn(BaseModel):
         for month, value in self.values.items():
             if not 1 <= month <= 12:
                 raise ValueError("Months are 1 to 12")
-            if not value.is_finite() or abs(value) >= _MAX_AMOUNT:
+            if not value.is_finite() or abs(value) >= MAX_ENTRY_AMOUNT:
                 raise ValueError("Amount out of range")
             if value != value.quantize(Decimal("0.01")):
                 raise ValueError("Amounts have at most two decimal places")
@@ -384,3 +518,16 @@ class ImportOut(BaseModel):
     year: int
     months: list[int]
     deleted: int
+
+
+class WebResultOut(BaseModel):
+    title: str
+    # Always http(s): anything else is dropped before it can become a link.
+    url: str
+    snippet: str
+
+
+class WebSearchOut(BaseModel):
+    # The cleaned text that was sent (normalise.search_text).
+    query: str
+    results: list[WebResultOut]

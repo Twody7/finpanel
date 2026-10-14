@@ -16,6 +16,7 @@ from finpanel.modules.expenses.models import CategorisationRule
 from finpanel.modules.expenses.schemas import (
     MonthShift,
     OutcomeCategory,
+    RuleAmount,
     RuleIn,
     RulePatch,
     RulePreviewIn,
@@ -1043,3 +1044,364 @@ async def test_adopted_counts_only_what_was_adopted(household: Household, db: As
         _cat("edp comercial", power, adopt_ids=[unsorted.id]),
     )
     assert (list(applied), applied.adopted, applied.newly_sorted) == ([unsorted.id], [], 1)
+
+
+def _eur(value: str) -> RuleAmount:
+    return RuleAmount(value=Decimal(value), currency="EUR")
+
+
+async def test_a_rule_with_an_amount_takes_its_amount_from_a_text_only_rule(
+    household: Household, db: AsyncSession
+) -> None:
+    a = await bank_account(household, db)
+    films = await category(db, household, "Films")
+    subs = await category(db, household, "Subscriptions")
+    day = date(2026, 9, 3)
+    basic = await add_tx(db, a, "-9.99", day, counterparty="Streamly", remittance=None)
+    family = await add_tx(db, a, "-15.99", day, counterparty="Streamly", remittance=None)
+    refund = await add_tx(db, a, "9.99", day, counterparty="Streamly", remittance=None)
+    plain, _ = await rules.create_rule(db, household.id, household.id, _cat("streamly", subs))
+    assert {basic.rule_id, family.rule_id, refund.rule_id} == {plain.id}
+    priced, applied = await rules.create_rule(
+        db, household.id, household.id, _cat("streamly", films, amount=_eur("-9.99"))
+    )
+    assert priced.amount == _eur("-9.99")
+    # The -9.99 charge moves to the more specific rule; its +9.99 refund and the other price stay.
+    assert (basic.category_id, basic.rule_id) == (films, priced.id)
+    assert (family.rule_id, refund.rule_id) == (plain.id, plain.id)
+    assert applied == []  # nothing was still to categorise
+
+
+async def test_new_entries_go_to_the_rule_with_their_amount(
+    household: Household, db: AsyncSession
+) -> None:
+    a = await bank_account(household, db)
+    films = await category(db, household, "Films")
+    subs = await category(db, household, "Subscriptions")
+    plain, _ = await rules.create_rule(db, household.id, household.id, _cat("streamly", subs))
+    priced, _ = await rules.create_rule(
+        db, household.id, household.id, _cat("streamly", films, amount=_eur("-9.99"))
+    )
+    day = date(2026, 9, 3)
+    hit = await add_tx(db, a, "-9.99", day, counterparty="Streamly", remittance=None)
+    miss = await add_tx(db, a, "-4.99", day, counterparty="Streamly", remittance=None)
+    await rules.apply_rules(db, household.id, ids=[hit.id, miss.id])
+    assert (hit.rule_id, miss.rule_id) == (priced.id, plain.id)
+
+
+async def test_saving_a_text_only_rule_still_takes_no_other_rules_entries(
+    household: Household, db: AsyncSession
+) -> None:
+    a = await bank_account(household, db)
+    films = await category(db, household, "Films")
+    subs = await category(db, household, "Subscriptions")
+    row = await add_tx(
+        db, a, "-9.99", date(2026, 9, 3), counterparty="Streamly Premium", remittance=None
+    )
+    first, _ = await rules.create_rule(db, household.id, household.id, _cat("streamly", subs))
+    await rules.create_rule(db, household.id, household.id, _cat("streamly premium", films))
+    assert row.rule_id == first.id
+
+
+async def test_one_pattern_takes_one_rule_per_amount(
+    household: Household, db: AsyncSession
+) -> None:
+    await rules.create_rule(
+        db, household.id, household.id, RuleIn(pattern="streamly", action="exclude")
+    )
+    await rules.create_rule(
+        db,
+        household.id,
+        household.id,
+        RuleIn(pattern="streamly", action="exclude", amount=_eur("-9.99")),
+    )
+    with pytest.raises(Conflict, match="pattern and amount"):
+        await rules.create_rule(
+            db,
+            household.id,
+            household.id,
+            RuleIn(pattern="Streamly", action="exclude", amount=_eur("-9.990")),
+        )
+
+
+async def test_a_patch_sets_or_clears_an_amount_and_a_label_only_when_sent(
+    household: Household, db: AsyncSession
+) -> None:
+    out, _ = await rules.create_rule(
+        db,
+        household.id,
+        household.id,
+        RuleIn(pattern="northwind energy", action="exclude", label="  Electricity bill  "),
+    )
+    assert out.label == "Electricity bill"
+    priced, _ = await rules.update_rule(
+        db, household.id, household.id, out.id, RulePatch(amount=_eur("-61.02"))
+    )
+    assert (priced.amount, priced.label) == (_eur("-61.02"), "Electricity bill")
+    kept, _ = await rules.update_rule(
+        db, household.id, household.id, out.id, RulePatch(enabled=False)
+    )
+    assert (kept.amount, kept.label) == (_eur("-61.02"), "Electricity bill")
+    cleared, _ = await rules.update_rule(
+        db, household.id, household.id, out.id, RulePatch(amount=None, label="   ")
+    )
+    assert (cleared.amount, cleared.label) == (None, None)
+
+
+async def test_preview_with_an_amount_counts_and_takes_only_that_amount(
+    household: Household, db: AsyncSession
+) -> None:
+    a = await bank_account(household, db)
+    subs = await category(db, household, "Subscriptions")
+    await add_tx(
+        db, a, "-9.99", TODAY - timedelta(days=3), counterparty="Streamly", remittance=None
+    )
+    await add_tx(
+        db, a, "-15.99", TODAY - timedelta(days=2), counterparty="Streamly", remittance=None
+    )
+    await rules.create_rule(db, household.id, household.id, _cat("streamly", subs))
+    out = await rules.preview(
+        db,
+        household.id,
+        RulePreviewIn(pattern="streamly", action="exclude", amount=_eur("-9.99")),
+        today=TODAY,
+    )
+    # One hit, which the text-only rule sorted. Saving would take it, so it isn't "won't change".
+    assert (out.matches, out.already_sorted) == (1, 0)
+
+
+async def test_a_priced_save_leaves_same_amount_entries_it_does_not_win(
+    household: Household, db: AsyncSession
+) -> None:
+    a = await bank_account(household, db)
+    gym, _ = await rules.create_rule(
+        db, household.id, household.id, RuleIn(pattern="acme gym", action="exclude", enabled=False)
+    )
+    # Sorted by a rule that is now disabled: that rule still owns it.
+    row = await add_tx(
+        db,
+        a,
+        "-30.00",
+        date(2026, 9, 3),
+        counterparty="Acme Gym",
+        remittance=None,
+        classification="excluded",
+        triage_source="rule",
+        rule_id=gym.id,
+    )
+    await rules.create_rule(
+        db,
+        household.id,
+        household.id,
+        RuleIn(pattern="village butcher", action="exclude", amount=_eur("-30.00")),
+    )
+    assert (row.classification, row.rule_id) == ("excluded", gym.id)
+
+
+async def test_a_suggestion_after_a_clear_comes_from_the_rule_with_the_amount(
+    household: Household, db: AsyncSession
+) -> None:
+    a = await bank_account(household, db)
+    films, music, subs, other = [
+        await category(db, household, n) for n in ("Films", "Music", "Subscriptions", "Other")
+    ]
+    row = await add_tx(db, a, "-9.99", date(2026, 9, 3), counterparty="Streamly", remittance=None)
+    await rules.create_rule(
+        db, household.id, household.id, _cat("streamly", subs, other, apply=False)
+    )
+    priced, _ = await rules.create_rule(
+        db,
+        household.id,
+        household.id,
+        _cat("streamly", films, music, amount=_eur("-9.99"), apply=False),
+    )
+    suggesting = await rules.suggest_after_clear(db, household.id, [row.id])
+    assert suggesting[row.id].id == priced.id
+    assert row.suggested_rule_id == priced.id
+
+
+async def test_a_priced_rule_can_adopt_a_hand_sorted_entry_a_longer_pattern_would_win(
+    household: Household, db: AsyncSession
+) -> None:
+    a = await bank_account(household, db)
+    films = await category(db, household, "Films")
+    subs = await category(db, household, "Subscriptions")
+    await rules.create_rule(
+        db, household.id, household.id, _cat("streamly films", subs, apply=False)
+    )
+    row = await add_tx(
+        db,
+        a,
+        "-9.99",
+        TODAY - timedelta(days=3),
+        counterparty="Streamly Films",
+        remittance=None,
+        classification="categorised",
+        category_id=films,
+        triage_source="manual",
+    )
+    out = await rules.preview(
+        db,
+        household.id,
+        RulePreviewIn(
+            pattern="streamly",
+            action="categorise",
+            category_ids=[films],
+            amount=_eur("-9.99"),
+            month_shift=MonthShift(months_earlier=1),
+        ),
+        today=TODAY,
+    )
+    assert out.adoptable_ids == [row.id]
+
+
+async def test_preview_overlaps_carry_each_rules_label_and_amount(
+    household: Household, db: AsyncSession
+) -> None:
+    await rules.create_rule(
+        db, household.id, household.id, RuleIn(pattern="streamly", action="exclude")
+    )
+    await rules.create_rule(
+        db,
+        household.id,
+        household.id,
+        RuleIn(pattern="streamly", action="exclude", amount=_eur("-9.99"), label="Streamly films"),
+    )
+    out = await rules.preview(
+        db, household.id, RulePreviewIn(pattern="streamly premium"), today=TODAY
+    )
+    assert sorted(((o.label, o.amount) for o in out.overlaps), key=lambda o: o[0] or "") == [
+        (None, None),
+        ("Streamly films", _eur("-9.99")),
+    ]
+
+
+async def test_preview_counts_a_taken_entry_its_shift_would_move(
+    household: Household, db: AsyncSession
+) -> None:
+    a = await bank_account(household, db)
+    subs = await category(db, household, "Subscriptions")
+    await add_tx(
+        db, a, "-9.99", TODAY - timedelta(days=3), counterparty="Streamly", remittance=None
+    )
+    await rules.create_rule(db, household.id, household.id, _cat("streamly", subs))
+    body = RulePreviewIn(
+        pattern="streamly",
+        action="exclude",
+        amount=_eur("-9.99"),
+        month_shift=MonthShift(months_earlier=1),
+    )
+    out = await rules.preview(db, household.id, body, today=TODAY)
+    assert out.moves_month == 1
+    kept = await rules.preview(
+        db, household.id, body.model_copy(update={"apply": False}), today=TODAY
+    )
+    assert kept.moves_month == 0
+
+
+async def test_a_priced_save_leaves_a_persons_pick_among_another_rules_options(
+    household: Household, db: AsyncSession
+) -> None:
+    a = await bank_account(household, db)
+    films, subs, other = [await category(db, household, n) for n in ("Films", "Subs", "Other")]
+    row = await add_tx(db, a, "-9.99", date(2026, 9, 3), counterparty="Streamly", remittance=None)
+    shortlist, _ = await rules.create_rule(
+        db, household.id, household.id, _cat("streamly", subs, other)
+    )
+    await service.triage_one(
+        db,
+        household.id,
+        household.id,
+        row.id,
+        TriageIn(outcome=OutcomeCategory(kind="category", category_id=other)),
+    )
+    await db.refresh(row)
+    assert (row.triage_source, row.rule_id, row.suggested_rule_id) == (
+        "rule",
+        shortlist.id,
+        shortlist.id,
+    )
+    await rules.create_rule(
+        db, household.id, household.id, _cat("streamly", films, amount=_eur("-9.99"))
+    )
+    await db.refresh(row)
+    assert (row.category_id, row.rule_id) == (other, shortlist.id)
+
+
+async def test_a_priced_save_leaves_a_pick_of_a_suggestion_brought_back_by_a_clear(
+    household: Household, db: AsyncSession
+) -> None:
+    a = await bank_account(household, db)
+    films = await category(db, household, "Films")
+    subs = await category(db, household, "Subscriptions")
+    row = await add_tx(db, a, "-9.99", date(2026, 9, 3), counterparty="Streamly", remittance=None)
+    plain, _ = await rules.create_rule(db, household.id, household.id, _cat("streamly", subs))
+    await service.clear(db, household.id, row.id)
+    await service.triage_one(
+        db,
+        household.id,
+        household.id,
+        row.id,
+        TriageIn(outcome=OutcomeCategory(kind="category", category_id=subs)),
+    )
+    await db.refresh(row)
+    assert (row.triage_source, row.rule_id, row.suggested_rule_id) == ("rule", plain.id, plain.id)
+    priced_body = _cat("streamly", films, amount=_eur("-9.99"))
+    preview = await rules.preview(
+        db,
+        household.id,
+        RulePreviewIn(
+            pattern="streamly",
+            action="categorise",
+            category_ids=[films],
+            amount=_eur("-9.99"),
+        ),
+        today=date(2026, 9, 30),
+    )
+    assert preview.already_sorted == 1  # the person's pick won't change
+    await rules.create_rule(db, household.id, household.id, priced_body)
+    await db.refresh(row)
+    assert (row.category_id, row.rule_id) == (subs, plain.id)
+
+
+async def test_a_priced_shortlist_rule_takes_nothing_and_its_preview_says_so(
+    household: Household, db: AsyncSession
+) -> None:
+    a = await bank_account(household, db)
+    films, music, subs = [await category(db, household, n) for n in ("Films", "Music", "Subs")]
+    row = await add_tx(
+        db, a, "-9.99", TODAY - timedelta(days=3), counterparty="Streamly", remittance=None
+    )
+    plain, _ = await rules.create_rule(db, household.id, household.id, _cat("streamly", subs))
+    body = RulePreviewIn(
+        pattern="streamly",
+        action="categorise",
+        category_ids=[films, music],
+        amount=_eur("-9.99"),
+        month_shift=MonthShift(months_earlier=1),
+    )
+    out = await rules.preview(db, household.id, body, today=TODAY)
+    assert (out.already_sorted, out.moves_month) == (1, 0)
+    await rules.create_rule(
+        db,
+        household.id,
+        household.id,
+        _cat(
+            "streamly",
+            films,
+            music,
+            amount=_eur("-9.99"),
+            month_shift=MonthShift(months_earlier=1),
+        ),
+    )
+    await db.refresh(row)
+    assert (row.category_id, row.rule_id) == (subs, plain.id)
+
+
+def test_a_label_is_trimmed_before_its_length_is_checked() -> None:
+    padded = RuleIn(pattern="acme gym", action="exclude", label=f"  {'x' * 80}  ")
+    assert padded.label == "x" * 80
+    assert RuleIn(pattern="acme gym", action="exclude", label="   ").label is None
+    assert RulePatch(label=f" {'y' * 80} ").label == "y" * 80
+    with pytest.raises(ValueError):
+        RuleIn(pattern="acme gym", action="exclude", label="x" * 81)

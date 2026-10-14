@@ -46,3 +46,7 @@ export function monthName(m: string, locale: string) {
     timeZone: "UTC",
   }).format(date);
 }
+
+/** Today as "YYYY-MM-DD" in the person's own time zone: a date input's value. */
+export const todayIso = (now = new Date()) =>
+  `${fmt(now.getFullYear(), now.getMonth() + 1)}-${String(now.getDate()).padStart(2, "0")}`;

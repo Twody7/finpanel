@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import binascii
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
@@ -18,7 +19,7 @@ from finpanel.modules.banking import transaction_service as tx
 from finpanel.modules.categories import service as categories
 from finpanel.modules.expenses import rules, transfers
 from finpanel.modules.expenses.errors import Unprocessable
-from finpanel.modules.expenses.normalise import display_description
+from finpanel.modules.expenses.normalise import display_description, search_text
 from finpanel.modules.expenses.rules import month_bounds
 from finpanel.modules.expenses.schemas import (
     BulkTriageIn,
@@ -30,6 +31,7 @@ from finpanel.modules.expenses.schemas import (
     OutcomeTransfer,
     PeerOut,
     RestoreIn,
+    RuleAmount,
     RuleOut,
     RuleRefOut,
     TransactionOut,
@@ -71,8 +73,80 @@ def _peer(row: tx.TxRow | None) -> PeerOut | None:
     )
 
 
-def _snapshot(s: tx.Snapshot) -> TriageSnapshot:
+def snapshot_out(s: tx.Snapshot) -> TriageSnapshot:
     return TriageSnapshot.model_validate(s, from_attributes=True)
+
+
+async def _items(
+    session: AsyncSession,
+    household_id: uuid.UUID,
+    rows: Sequence[tx.TxRow],
+    first: date | None,
+) -> list[TransactionOut]:
+    """Rows as the list shows them. `first` is the listed month's first day, if a month is."""
+    rule_by_id = await rules.rule_map(session, household_id)
+    peer_ids = [r.transfer_peer_id for r in rows if r.transfer_peer_id]
+    peers = {r.id: r for r in await tx.rows_by_ids(session, household_id, peer_ids)}
+    possible = await transfers.possible_transfers(session, household_id, rows)
+    items = []
+    for r in rows:
+        rule = rule_by_id.get(r.rule_id) if r.rule_id else None
+        suggested = rule_by_id.get(r.suggested_rule_id) if r.suggested_rule_id else None
+        # A rule's options lead the picker while the row waits for a choice among them, and
+        # after one: a row picked from them stays the rule's, so the others stay on top.
+        if suggested and not (
+            r.classification is None or (r.triage_source == "rule" and r.rule_id == suggested.id)
+        ):
+            suggested = None
+        items.append(
+            TransactionOut(
+                id=r.id,
+                account_id=r.account_id,
+                account_name=r.account_name,
+                effective_date=r.effective_date,
+                booking_date=r.booking_date,
+                amount=r.amount,
+                currency=r.currency,
+                status=cast(Literal["booked", "pending"], r.status),
+                description=display_description(r.counterparty_name, r.remittance_information),
+                counterparty_name=r.counterparty_name,
+                remittance_information=r.remittance_information,
+                classification=cast(
+                    Literal["categorised", "transfer", "excluded"] | None, r.classification
+                ),
+                category_id=r.category_id,
+                triage_source=cast(
+                    Literal["manual", "rule", "transfer_match", "plan"] | None, r.triage_source
+                ),
+                rule=(
+                    RuleRefOut(id=rule.id, pattern=rule.pattern, label=rule.label) if rule else None
+                ),
+                suggested_rule=(
+                    RuleRefOut(id=suggested.id, pattern=suggested.pattern, label=suggested.label)
+                    if suggested
+                    else None
+                ),
+                shortlist=suggested.category_ids if suggested else [],
+                transfer_peer=_peer(peers.get(r.transfer_peer_id)) if r.transfer_peer_id else None,
+                possible_transfer=_peer(possible.get(r.id)),
+                counts_in_month=r.reporting_month.strftime("%Y-%m"),
+                counts_in_source=cast(Literal["manual", "rule"] | None, r.counts_in_source),
+                counted_elsewhere=first is not None and r.reporting_month != first,
+                source=cast(Literal["bank", "manual"], r.source),
+                search_text=search_text(r.counterparty_name, r.remittance_information),
+            )
+        )
+    return items
+
+
+async def transaction_out(
+    session: AsyncSession, household_id: uuid.UUID, transaction_id: uuid.UUID
+) -> TransactionOut:
+    """One entry exactly as the list shows it (outside any month's list)."""
+    rows = await tx.rows_by_ids(session, household_id, [transaction_id])
+    if not rows:
+        raise NotFound("Transaction not found")
+    return (await _items(session, household_id, rows, None))[0]
 
 
 async def transaction_page(
@@ -101,52 +175,7 @@ async def transaction_page(
     page = await tx.list_transactions(
         session, f, oldest_first=oldest_first, older_than=older, newer_than=newer, limit=limit
     )
-    rule_by_id = await rules.rule_map(session, household_id)
-    peer_ids = [r.transfer_peer_id for r in page.rows if r.transfer_peer_id]
-    peers = {r.id: r for r in await tx.rows_by_ids(session, household_id, peer_ids)}
-    possible = await transfers.possible_transfers(session, household_id, page.rows)
-    items = []
-    for r in page.rows:
-        rule = rule_by_id.get(r.rule_id) if r.rule_id else None
-        suggested = rule_by_id.get(r.suggested_rule_id) if r.suggested_rule_id else None
-        # A rule's options lead the picker while the row waits for a choice among them, and
-        # after one: a row picked from them stays the rule's, so the others stay on top.
-        if suggested and not (
-            r.classification is None or (r.triage_source == "rule" and r.rule_id == suggested.id)
-        ):
-            suggested = None
-        items.append(
-            TransactionOut(
-                id=r.id,
-                account_id=r.account_id,
-                account_name=r.account_name,
-                effective_date=r.effective_date,
-                booking_date=r.booking_date,
-                amount=r.amount,
-                currency=r.currency,
-                status=cast(Literal["booked", "pending"], r.status),
-                description=display_description(r.counterparty_name, r.remittance_information),
-                counterparty_name=r.counterparty_name,
-                remittance_information=r.remittance_information,
-                classification=cast(
-                    Literal["categorised", "transfer", "excluded"] | None, r.classification
-                ),
-                category_id=r.category_id,
-                triage_source=cast(
-                    Literal["manual", "rule", "transfer_match"] | None, r.triage_source
-                ),
-                rule=RuleRefOut(id=rule.id, pattern=rule.pattern) if rule else None,
-                suggested_rule=(
-                    RuleRefOut(id=suggested.id, pattern=suggested.pattern) if suggested else None
-                ),
-                shortlist=suggested.category_ids if suggested else [],
-                transfer_peer=_peer(peers.get(r.transfer_peer_id)) if r.transfer_peer_id else None,
-                possible_transfer=_peer(possible.get(r.id)),
-                counts_in_month=r.reporting_month.strftime("%Y-%m"),
-                counts_in_source=cast(Literal["manual", "rule"] | None, r.counts_in_source),
-                counted_elsewhere=first is not None and r.reporting_month != first,
-            )
-        )
+    items = await _items(session, household_id, page.rows, first)
     return TransactionPageOut(
         items=items,
         total=page.total,
@@ -171,7 +200,7 @@ async def counts(session: AsyncSession, household_id: uuid.UUID, month: str | No
     return CountsOut(**c, latest_unsorted_month=latest.strftime("%Y-%m") if latest else None)
 
 
-async def _usable_category(session: AsyncSession, category_id: uuid.UUID) -> None:
+async def usable_category(session: AsyncSession, category_id: uuid.UUID) -> None:
     for c in await categories.list_categories(session, include_archived=True):
         if c.id == category_id:
             if c.archived_at is not None:
@@ -184,7 +213,7 @@ async def _write(
     session: AsyncSession, household_id: uuid.UUID, ids: list[uuid.UUID], outcome: Outcome
 ) -> list[tx.Snapshot]:
     if isinstance(outcome, OutcomeCategory):
-        await _usable_category(session, outcome.category_id)
+        await usable_category(session, outcome.category_id)
         snaps = await tx.set_outcome(
             session,
             household_id,
@@ -229,14 +258,14 @@ async def triage_one(
     if body.remember is not None:
         rule, applied_ids = await rules.create_rule(session, household_id, actor_id, body.remember)
         applied = applied_ids.newly_sorted
-    return TriageOut(previous=[_snapshot(s) for s in snaps], rule=rule, applied=applied)
+    return TriageOut(previous=[snapshot_out(s) for s in snaps], rule=rule, applied=applied)
 
 
 async def triage_bulk(
     session: AsyncSession, household_id: uuid.UUID, body: BulkTriageIn
 ) -> TriageOut:
     snaps = await _write(session, household_id, list(body.ids), body.outcome)
-    return TriageOut(previous=[_snapshot(s) for s in snaps], rule=None, applied=0)
+    return TriageOut(previous=[snapshot_out(s) for s in snaps], rule=None, applied=0)
 
 
 async def clear(
@@ -247,12 +276,14 @@ async def clear(
         transaction_id
     )
     return TriageOut(
-        previous=[_snapshot(s) for s in snaps],
+        previous=[snapshot_out(s) for s in snaps],
         rule=None,
         applied=0,
         shortlist=list(suggesting.options) if suggesting else [],
         suggested_rule=(
-            RuleRefOut(id=suggesting.id, pattern=suggesting.pattern) if suggesting else None
+            RuleRefOut(id=suggesting.id, pattern=suggesting.pattern, label=suggesting.label)
+            if suggesting
+            else None
         ),
     )
 
@@ -286,7 +317,7 @@ async def set_month(
     target = month_bounds(body.month)[0] if body.month else None
     if target is not None:
         distance = abs((target.year - booked.year) * 12 + target.month - booked.month)
-        if distance > 12:
+        if distance > tx.MAX_MONTH_SHIFT:
             raise Unprocessable("Choose a month within a year of when it was booked")
         if target > today.replace(day=1):
             raise Unprocessable("An entry can't count in a month that hasn't started")
@@ -305,7 +336,7 @@ async def set_month(
             "to": target.isoformat() if target else None,
         },
     )
-    return TriageOut(previous=[_snapshot(snap)], rule=None, applied=0)
+    return TriageOut(previous=[snapshot_out(snap)], rule=None, applied=0)
 
 
 ESTIMATE_MONTHS = 6
@@ -319,7 +350,12 @@ class Expectation:
     """A recurring rule's part in one month: an income to wait for, or a bill to expect."""
 
     rule_id: uuid.UUID
+    # The rule's label, else its pattern; `named` when it is the label.
     label: str
+    named: bool
+    # The exact amount the rule matches, when it has one: two unnamed rules on one pattern
+    # are told apart by it.
+    rule_amount: RuleAmount | None
     kind: Literal["income", "bill"]
     category_id: uuid.UUID
     # Positive: the average of the rule's last six months with entries before this one, by
@@ -349,7 +385,7 @@ async def recurring_expectations(
         return []
     currency = (await household_service.require_household(session)).base_currency
     kinds = {c.id: c.kind for c in await categories.list_categories(session, include_archived=True)}
-    ids = [rid for rid, _, _ in found]
+    ids = [r.id for r in found]
     history = await tx.rule_month_totals(
         session,
         household_id,
@@ -367,7 +403,8 @@ async def recurring_expectations(
     )
     newest_first = sorted(history.items(), key=lambda kv: kv[0][1], reverse=True)
     out: list[Expectation] = []
-    for rid, pattern, category_id in found:
+    for rule in found:
+        rid, category_id = rule.id, rule.category_id
         income = kinds.get(category_id) == "income"
         sign = Decimal(1) if income else Decimal(-1)
         recent = [v for (r, _), v in newest_first if r == rid][:ESTIMATE_MONTHS]
@@ -376,7 +413,9 @@ async def recurring_expectations(
         out.append(
             Expectation(
                 rule_id=rid,
-                label=pattern,
+                label=rule.name,
+                named=rule.named,
+                rule_amount=rule.amount,
                 kind="income" if income else "bill",
                 category_id=category_id,
                 estimate=_magnitude(average, sign),

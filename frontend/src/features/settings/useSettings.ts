@@ -9,10 +9,11 @@ export type SettingView = components["schemas"]["SettingViewOut"];
 export type ProbeResult = components["schemas"]["ProbeOut"];
 export type KeypairView = components["schemas"]["KeypairOut"];
 
-export const useSettingsSchema = () =>
+export const useSettingsSchema = (options: { staleTime?: number } = {}) =>
   useQuery({
     queryKey: ["settings-schema"],
     queryFn: async () => unwrap(await api.GET("/settings/schema")),
+    ...options,
   });
 
 export function useSetSetting() {

@@ -5,6 +5,7 @@ import { ArrowLeftRight, Ban, Search, Wand2 } from "lucide-react";
 import { useCategories } from "@/features/categories/useCategories";
 import { useLocale } from "@/features/household/useLocale";
 import { errorMessage } from "@/shared/api/errorMessage";
+import { compare } from "@/shared/decimal";
 import { formatDate } from "@/shared/format";
 import { Badge } from "@/shared/ui/Badge";
 import { Card, SectionHeader } from "@/shared/ui/Card";
@@ -17,7 +18,25 @@ import { useToast } from "@/shared/ui/Toast";
 import { useRules, type Rule } from "../api";
 import { RememberDialog } from "../RememberDialog";
 import { RowMenu } from "../transactions/RowMenu";
+import { ruleAmount, ruleName, ruleTitle } from "./ruleName";
 import { useRuleMutations } from "./useRuleMutations";
+
+/**
+ * By name, then by match text; two rules on one text sit together, the one for any amount
+ * first, then by amount (compared as decimals, never as strings).
+ */
+function byName(a: Rule, b: Rule): number {
+  const named =
+    ruleName(a).localeCompare(ruleName(b), undefined, {
+      sensitivity: "base",
+    }) || a.pattern.localeCompare(b.pattern);
+  if (named) return named;
+  if (!a.amount || !b.amount) return (a.amount ? 1 : 0) - (b.amount ? 1 : 0);
+  return (
+    a.amount.currency.localeCompare(b.amount.currency) ||
+    compare(a.amount.value, b.amount.value)
+  );
+}
 
 export function RulesTab({ month }: { month: string }) {
   const { t } = useTranslation();
@@ -34,8 +53,10 @@ export function RulesTab({ month }: { month: string }) {
   const rows = useMemo(() => {
     const q = search.trim().toLowerCase();
     return (rules.data ?? [])
-      .filter((r) => r.pattern.toLowerCase().includes(q))
-      .sort((a, b) => a.pattern.localeCompare(b.pattern));
+      .filter((r) =>
+        [r.pattern, r.label ?? ""].some((s) => s.toLowerCase().includes(q)),
+      )
+      .sort(byName);
   }, [rules.data, search]);
 
   if (!rules.isPending && (rules.data ?? []).length === 0)
@@ -134,22 +155,58 @@ export function RulesTab({ month }: { month: string }) {
                 render: (r) => (
                   <Switch
                     hideLabel
-                    label={t("expenses.rules.toggle", { pattern: r.pattern })}
+                    label={t("expenses.rules.toggle", {
+                      pattern: ruleTitle(r, locale, t),
+                    })}
                     checked={r.enabled}
                     onChange={(v) => toggle(r, v)}
                   />
                 ),
               },
               {
-                key: "match",
-                header: t("expenses.rules.match"),
-                render: (r) => (
-                  <code
-                    className={`font-mono text-[13px] ${r.enabled ? "font-medium text-text" : "text-text-muted"}`}
-                  >
-                    {r.pattern}
-                  </code>
-                ),
+                key: "rule",
+                header: t("expenses.rules.rule"),
+                render: (r) => {
+                  const label = r.label?.trim();
+                  return (
+                    // The cap lets `truncate` work in a cell that has no width of its own.
+                    <span
+                      className="flex min-w-0 max-w-[18rem] flex-col"
+                      title={label ? `${label} · ${r.pattern}` : r.pattern}
+                    >
+                      {label && (
+                        <span
+                          className={`truncate text-sm font-medium ${r.enabled ? "text-text" : "text-text-muted"}`}
+                        >
+                          {label}
+                        </span>
+                      )}
+                      <code
+                        className={
+                          label
+                            ? "truncate font-mono text-xs text-text-muted"
+                            : `truncate font-mono text-[13px] ${r.enabled ? "font-medium text-text" : "text-text-muted"}`
+                        }
+                      >
+                        {r.pattern}
+                      </code>
+                    </span>
+                  );
+                },
+              },
+              {
+                key: "amount",
+                header: t("expenses.rules.amount"),
+                align: "right",
+                // Blank for a rule that matches any amount; signed like the entries it matches.
+                render: (r) =>
+                  r.amount ? (
+                    <span
+                      className={`whitespace-nowrap tabular-nums ${muted(r)}`}
+                    >
+                      {ruleAmount(r.amount, locale)}
+                    </span>
+                  ) : null,
               },
               {
                 key: "outcome",
@@ -228,7 +285,9 @@ export function RulesTab({ month }: { month: string }) {
                 align: "right",
                 render: (r) => (
                   <RowMenu
-                    label={t("expenses.menu.label", { description: r.pattern })}
+                    label={t("expenses.menu.label", {
+                      description: ruleTitle(r, locale, t),
+                    })}
                     tabbable
                     open={menuFor === r.id}
                     onOpenChange={(o) => setMenuFor(o ? r.id : null)}

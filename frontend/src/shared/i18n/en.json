@@ -577,7 +577,20 @@
       "pricing": "Price providers",
       "security": "Security",
       "general": "General",
-      "backup": "Backups"
+      "backup": "Backups",
+      "search": "Web search"
+    },
+    "search": {
+      "engine": "Search engine",
+      "brave_api_key": "Brave Search API key (optional)",
+      "note": "Each entry in Expenses has a search button. It opens your search engine in a new tab with the entry’s cleaned-up description: card numbers, IBANs, dates and references are removed first, and nothing else about the entry is sent."
+    },
+    "choices": {
+      "search": {
+        "google": "Google",
+        "duckduckgo": "DuckDuckGo",
+        "bing": "Bing"
+      }
     },
     "security": {
       "idle": "Idle session timeout (minutes)",
@@ -664,7 +677,7 @@
         "policies": {
           "privacy": {
             "label": "Privacy policy",
-            "text": "finpanel is a personal, self-hosted finance panel used only by its owner's household. Bank data fetched through Enable Banking (accounts, balances and transactions) is stored only on the owner's own server. It is never shared with or sold to anyone else, and it isn't used for advertising or profiling. The owner can disconnect a bank and delete its data at any time."
+            "text": "finpanel is a personal, self-hosted finance panel used only by its owner's household. Bank data fetched through Enable Banking (accounts, balances and transactions) is stored only on the owner's own server. It is never shared with or sold to anyone else, and it isn't used for advertising or profiling. If the owner sets a Brave Search API key, the cleaned-up description of an entry they choose to look up is sent to Brave Search. The owner can disconnect a bank and delete its data at any time."
           },
           "terms": {
             "label": "Terms",
@@ -696,6 +709,20 @@
             "Open the link, choose the free Demo plan and create an account.",
             "In the developer dashboard, add a key and copy it.",
             "Paste it into CoinGecko API key here and Save."
+          ]
+        }
+      },
+      "search": {
+        "brave": {
+          "intro": "Optional. With a Brave Search API key, the search button shows results inside finpanel instead of opening a new tab. finpanel’s server then sends that cleaned-up description to Brave, and each search counts against your Brave plan.",
+          "link": {
+            "text": "Get a Brave Search API key",
+            "href": "https://brave.com/search/api/"
+          },
+          "steps": [
+            "Open the link, choose a plan and create an account.",
+            "In the API dashboard, create a key and copy it.",
+            "Paste it into Brave Search API key here and Save."
           ]
         }
       }
@@ -1005,7 +1032,8 @@
     "continueOnly": "Continue",
     "skipStep": "Skip this step",
     "skipRest": "Skip the rest and review",
-    "amountHidden": "hidden"
+    "amountHidden": "hidden",
+    "newTab": "(opens in a new tab)"
   },
   "expenses": {
     "empty": {
@@ -1030,7 +1058,39 @@
       "sortedNoSpent_other": "{{month}} is fully categorised ✓ — {{count}} entries",
       "seeOverview": "See overview",
       "nextToSort": "Next month to categorise: {{month}}",
-      "hideSorted": "Hide categorised ({{count}})"
+      "hideSorted": "Hide categorised ({{count}})",
+      "manualOnly": "Entries you add by hand appear here."
+    },
+    "manual": {
+      "add": "Add transaction",
+      "addTitle": "Add a transaction",
+      "editTitle": "Edit transaction",
+      "account": "Account",
+      "accountError": "No account shows in Expenses any more: turn on “Show in Expenses” in an account’s settings, then add the entry.",
+      "accountFixed": "To move it to another account, delete it and add it there.",
+      "bankNote": "{{account}} is synced from your bank. When the bank’s own copy of this entry arrives, delete the one you add here, or it counts twice.",
+      "description": "Description",
+      "descriptionHint": "What you’ll know it by. Rules match it like a bank’s description.",
+      "descriptionError": "Enter a description.",
+      "direction": "Direction",
+      "out": "Money out",
+      "in": "Money in",
+      "amount": "Amount ({{currency}})",
+      "amountHint": "Without a sign, like 12.50.",
+      "amountError": "Enter an amount like 12.50, without a sign.",
+      "date": "Date",
+      "dayError": "Choose today or an earlier date.",
+      "category": "Category",
+      "noCategory": "Categorise later",
+      "addAction": "Add transaction",
+      "added": "Added “{{description}}”",
+      "addedElsewhere": "Added “{{description}}” to {{month}}",
+      "show": "Show",
+      "saved": "Saved “{{description}}”",
+      "deleted": "Deleted “{{description}}”",
+      "byHand": "Added by hand",
+      "edit": "Edit transaction",
+      "delete": "Delete transaction"
     },
     "bulk": {
       "selected": "{{count}} selected",
@@ -1057,7 +1117,8 @@
       "label": "Rules",
       "search": "Search rules",
       "enabled": "Enabled",
-      "match": "Match",
+      "rule": "Rule",
+      "amount": "Amount",
       "outcome": "Outcome",
       "recurring": "Recurring",
       "countsIn": "Counts in",
@@ -1076,7 +1137,9 @@
       "edit": "Edit",
       "exclude": "Exclude",
       "toggle": "Enable rule {{pattern}}",
+      "atAmount": "{{name}} at {{amount}}",
       "filterChip": "Rule: “{{pattern}}”",
+      "filterChipAmount": "Rule: “{{pattern}}” at {{amount}}",
       "clearFilter": "Show all entries",
       "description": "Rules categorise matching entries as they arrive. Turning one off keeps what it already did.",
       "noMatch": "No rules match “{{query}}”."
@@ -1336,6 +1399,19 @@
       "matches_other": "Matches {{count}} entries in the last 12 months · {{unsorted}} to categorise in {{month}}",
       "alreadySorted": "{{count}} already categorised differently — they won’t change",
       "overlap": "Overlaps the rule “{{pattern}}”",
+      "overlapAmount": "Overlaps the rule “{{pattern}}” at {{amount}}",
+      "label": "Name (optional)",
+      "labelHint": "Shown instead of the match text in the Rules table and the Monthly plan.",
+      "amountMode": "Amount",
+      "amountAny": "Any amount",
+      "amountOut": "Exactly, money out",
+      "amountIn": "Exactly, money in",
+      "amountModeHint": "Choose an exact amount to tell apart entries with the same text, like two plans from one shop.",
+      "exactAmount": "Exact amount ({{currency}})",
+      "exactAmountHint": "Without a sign, like 9.99.",
+      "amountError": "Enter an amount like 9.99, without a sign.",
+      "amountMissing": "Enter the amount, or choose Any amount.",
+      "useAmount": "Use this entry’s amount ({{amount}})",
       "save": "Save rule",
       "saved_one": "Rule saved · applied to {{count}} other entry",
       "saved_other": "Rule saved · applied to {{count}} other entries",
@@ -1362,6 +1438,24 @@
       "savedTook_other": "Rule saved · took over {{count}} entries you categorised by hand",
       "tookOver_one": "took over {{count}} entry you categorised by hand",
       "tookOver_other": "took over {{count}} entries you categorised by hand"
+    },
+    "search": {
+      "open": "Search {{engine}} for “{{text}}” (opens in a new tab)",
+      "inApp": "Search the web for “{{text}}”",
+      "menu": "Search {{engine}}",
+      "menuInApp": "Search the web",
+      "title": "Web results for “{{text}}”",
+      "resultsLabel": "Results",
+      "loading": "Searching Brave",
+      "found_one": "{{count}} result",
+      "found_other": "{{count}} results",
+      "none": "Brave Search found nothing for this description.",
+      "noKey": "In-app results are off: no Brave Search API key is set any more.",
+      "tooMany": "That’s more searches in a minute than finpanel allows. Wait a minute, then try again, or open {{engine}}.",
+      "retry": "Try again",
+      "toIntegrations": "Go to Integrations",
+      "openIn": "Open in {{engine}}",
+      "privacy": "Found by Brave Search from this entry’s cleaned-up description."
     }
   },
   "notifications": {

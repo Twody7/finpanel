@@ -14,6 +14,7 @@ class SettingViewOut(BaseModel):
     is_set: bool
     hint: str | None
     value: Any | None
+    choices: list[str] | None = None
 
 
 class SettingValueIn(BaseModel):

@@ -6,7 +6,9 @@ import calendar
 import uuid
 from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
+from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
 
 from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
@@ -16,12 +18,13 @@ from finpanel.core.audit import record as audit
 from finpanel.core.errors import BadRequest, Conflict, NotFound
 from finpanel.modules.banking import transaction_service as tx
 from finpanel.modules.categories import service as categories
-from finpanel.modules.expenses.matching import RuleSpec, best_match, matches
+from finpanel.modules.expenses.matching import RuleSpec, amount_fits, best_match, matches
 from finpanel.modules.expenses.models import CategorisationRule, CategorisationRuleOption
 from finpanel.modules.expenses.normalise import display_description, match_text, normalise
 from finpanel.modules.expenses.schemas import (
     MonthShift,
     PreviewRowOut,
+    RuleAmount,
     RuleIn,
     RuleOut,
     RuleOverlapOut,
@@ -75,6 +78,12 @@ async def _rules(session: AsyncSession, household_id: uuid.UUID) -> list[Categor
     )
 
 
+def _amount(r: CategorisationRule) -> RuleAmount | None:
+    if r.amount is None or r.amount_currency is None:
+        return None
+    return RuleAmount(value=r.amount, currency=r.amount_currency)
+
+
 def _out(
     r: CategorisationRule,
     options: list[uuid.UUID],
@@ -96,6 +105,8 @@ def _out(
         month_shift=MonthShift(
             months_earlier=r.months_earlier, next_month_from_day=r.next_month_from_day
         ),
+        amount=_amount(r),
+        label=r.label,
     )
 
 
@@ -113,8 +124,10 @@ async def rule_map(
 async def list_rules(
     session: AsyncSession, household_id: uuid.UUID, *, today: date
 ) -> list[RuleOut]:
+    # By pattern; on one pattern, the text-only rule first, then by amount.
     return sorted(
-        (await rule_map(session, household_id, today=today)).values(), key=lambda r: r.pattern
+        (await rule_map(session, household_id, today=today)).values(),
+        key=lambda r: (r.pattern, r.amount is not None, r.amount.value if r.amount else Decimal(0)),
     )
 
 
@@ -131,15 +144,27 @@ async def load_specs(session: AsyncSession, household_id: uuid.UUID) -> list[Rul
             r.created_at,
             r.months_earlier,
             r.next_month_from_day,
+            amount=r.amount,
+            amount_currency=r.amount_currency,
+            label=r.label,
         )
         for r in rs
         if not any(c in archived for c in opts[r.id])
     ]
 
 
-async def recurring_rules(
-    session: AsyncSession, household_id: uuid.UUID
-) -> list[tuple[uuid.UUID, str, uuid.UUID]]:
+@dataclass(frozen=True)
+class RecurringRule:
+    id: uuid.UUID
+    # As people know it: its label, else its pattern.
+    name: str
+    # True when `name` is the label a person gave it.
+    named: bool
+    category_id: uuid.UUID
+    amount: RuleAmount | None
+
+
+async def recurring_rules(session: AsyncSession, household_id: uuid.UUID) -> list[RecurringRule]:
     """What a month expects: enabled recurring rules sorting into one live category.
 
     A shortlist decides nothing, and a transfer or exclude rule moves no income or spending.
@@ -152,14 +177,24 @@ async def recurring_rules(
     opts = await _options(session, [r.id for r in rs])
     archived = await _archived_ids(session)
     return [
-        (r.id, r.pattern, opts[r.id][0])
+        RecurringRule(r.id, r.label or r.pattern, r.label is not None, opts[r.id][0], _amount(r))
         for r in rs
         if len(opts[r.id]) == 1 and opts[r.id][0] not in archived
     ]
 
 
+def _win(row: tx.TxRow, specs: Sequence[RuleSpec]) -> RuleSpec | None:
+    """The rule that decides this entry, by its text and its signed amount."""
+    return best_match(
+        match_text(row.counterparty_name, row.remittance_information),
+        specs,
+        amount=row.amount,
+        currency=row.currency,
+    )
+
+
 def _desired(row: tx.TxRow, specs: Sequence[RuleSpec]) -> tx.RuleState:
-    win = best_match(match_text(row.counterparty_name, row.remittance_information), specs)
+    win = _win(row, specs)
     if win is None:
         return tx.RuleState(row.id, None, None, None, None)
     if win.action == "categorise" and len(win.options) > 1:
@@ -257,7 +292,7 @@ def _agrees(row: tx.TxRow, spec: RuleSpec, specs: Sequence[RuleSpec]) -> bool:
         return False
     if (row.classification, row.category_id) != (outcome[0], outcome[1]):
         return False
-    win = best_match(match_text(row.counterparty_name, row.remittance_information), specs)
+    win = _win(row, specs)
     if win is None or win.id != spec.id:
         return False
     return rule_month(spec.months_earlier, spec.next_month_from_day, row.effective_date) is not None
@@ -276,15 +311,35 @@ async def apply_rules(
     given, so rows another rule sorted are not reported): their count is the "applied to N
     other entries" figure the Remember dialog reports, and the ids let the list show them
     sorted in place.
+
+    A saved rule with an amount also takes entries of that exact amount another rule sorted,
+    when it now wins them.
     """
     specs = await load_specs(session, household_id)
-    rows = await tx.rule_candidates(session, household_id, ids=ids, include_rule_id=rule_id)
+    saved = next((s for s in specs if s.id == rule_id), None) if rule_id is not None else None
+    # A rule with an amount is more specific than any text alone: saving it takes the entries
+    # of that exact amount another rule had sorted, when it now wins them.
+    take = (
+        (saved.amount, saved.amount_currency)
+        if saved is not None and saved.amount is not None and saved.amount_currency is not None
+        else None
+    )
+    rows = await tx.rule_candidates(
+        session, household_id, ids=ids, include_rule_id=rule_id, take_amount=take
+    )
     changes: list[tx.RuleState] = []
     newly_sorted: list[uuid.UUID] = []
     for row in rows:
         want = _desired(row, specs)
         if want == _current(row):
             continue
+        if (
+            take is not None
+            and row.classification is not None
+            and row.rule_id != rule_id
+            and want.rule_id != rule_id
+        ):
+            continue  # another rule's entry that the saved rule doesn't win: not this save's
         changes.append(want)
         if (
             want.classification is not None
@@ -316,7 +371,7 @@ async def suggest_after_clear(
     for row in await tx.rule_candidates(session, household_id, ids=ids):
         if row.classification is not None:
             continue
-        win = best_match(match_text(row.counterparty_name, row.remittance_information), specs)
+        win = _win(row, specs)
         suggested = win if win is not None and win.action == "categorise" else None
         if suggested:
             suggesting[row.id] = suggested
@@ -376,7 +431,7 @@ async def _unique_guard(session: AsyncSession) -> AsyncIterator[None]:
             yield
             await session.flush()
     except IntegrityError as exc:
-        raise Conflict("A rule with this pattern already exists") from exc
+        raise Conflict("A rule with this pattern and amount already exists") from exc
 
 
 async def _saved(session: AsyncSession, household_id: uuid.UUID, rule_id: uuid.UUID) -> RuleOut:
@@ -419,6 +474,9 @@ async def create_rule(
         enabled=body.enabled,
         months_earlier=body.month_shift.months_earlier,
         next_month_from_day=body.month_shift.next_month_from_day,
+        amount=body.amount.value if body.amount else None,
+        amount_currency=body.amount.currency if body.amount else None,
+        label=body.label,
     )
     async with _unique_guard(session):
         session.add(rule)
@@ -468,6 +526,11 @@ async def update_rule(
         if body.month_shift is not None:
             rule.months_earlier = body.month_shift.months_earlier
             rule.next_month_from_day = body.month_shift.next_month_from_day
+        if "amount" in body.model_fields_set:
+            rule.amount = body.amount.value if body.amount else None
+            rule.amount_currency = body.amount.currency if body.amount else None
+        if "label" in body.model_fields_set:
+            rule.label = body.label
     await _replace_options(session, rule.id, category_ids)
     applied = await apply_rules(session, household_id, rule_id=rule.id) if body.apply else []
     await session.flush()
@@ -537,6 +600,8 @@ async def _preview_spec(
         existing.created_at if existing else datetime.now(UTC),
         shift.months_earlier,
         shift.next_month_from_day,
+        amount=body.amount.value if body.amount else None,
+        amount_currency=body.amount.currency if body.amount else None,
     )
     others = [r for r in await load_specs(session, household_id) if r.id != spec.id]
     return spec, [*others, spec]
@@ -561,8 +626,9 @@ def _moves_month(
     """Whether saving the previewed rule would move this hit to another month.
 
     Only rows the save makes (or keeps) the rule's: unsorted ones it would sort when applied,
-    and its own. A person's month, a hand-sorted entry (adoptable ones too: that depends on a
-    choice still to come) and another rule's row stay where they are.
+    its own, and (with an amount) those it would take from another rule. A person's month, a
+    hand-sorted entry (adoptable ones too: that depends on a choice still to come) and any other
+    rule's row stay where they are.
     """
     shift = body.month_shift
     if row.counts_in_source == "manual":
@@ -581,7 +647,23 @@ def _moves_month(
         body.exclude_rule_id is not None
         and row.triage_source == "rule"
         and row.rule_id == body.exclude_rule_id
-    )
+    ) or _taken(row, body, previewed)
+
+
+def _taken(
+    row: tx.TxRow, body: RulePreviewIn, previewed: tuple[RuleSpec, list[RuleSpec]] | None
+) -> bool:
+    """Another rule's entry that saving this rule, with its amount, would take.
+
+    Mirrors the save: only an entry a rule sorted alone (a pick among its suggestions is a
+    person's choice), and only when the saved rule would itself sort it (a shortlist doesn't).
+    """
+    if previewed is None or body.amount is None or not body.apply:
+        return False
+    if row.triage_source != "rule" or row.suggested_rule_id is not None:
+        return False
+    spec, specs = previewed
+    return row.rule_id != spec.id and _desired(row, specs).rule_id == spec.id
 
 
 async def preview(
@@ -589,10 +671,14 @@ async def preview(
 ) -> RulePreviewOut:
     pattern = normalise(body.pattern)
     rows = await tx.booked_rows(session, household_id, today - timedelta(days=365), today)
+    want = body.amount
     hits = [
         r
         for r in rows
         if matches(pattern, match_text(r.counterparty_name, r.remittance_information))
+        and amount_fits(
+            want.value if want else None, want.currency if want else None, r.amount, r.currency
+        )
     ]
     previewed = await _preview_spec(session, household_id, body, pattern)
     moves_month = sum(1 for r in hits if _moves_month(r, body, previewed))
@@ -613,9 +699,10 @@ async def preview(
         if r.classification is not None
         and r.id not in offered
         and (r.triage_source != "rule" or r.rule_id != body.exclude_rule_id)
+        and not _taken(r, body, previewed)
     ]
     overlaps = [
-        RuleOverlapOut(id=r.id, pattern=r.pattern)
+        RuleOverlapOut(id=r.id, pattern=r.pattern, amount=_amount(r), label=r.label)
         for r in await _rules(session, household_id)
         if r.id != body.exclude_rule_id
         and pattern

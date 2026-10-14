@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import uuid
 from collections import defaultdict
+from collections.abc import Sequence
 from datetime import UTC, date, datetime
 from decimal import Decimal
 
@@ -159,25 +160,61 @@ async def match_plan(
     return matched
 
 
-async def match_open_plans(session: AsyncSession, household_id: uuid.UUID, today: date) -> int:
-    """Every confirmed, unclosed plan whose window can still take entries (the sync hook)."""
-    currency = (await household_service.require_household(session)).base_currency
+async def _open_plans(
+    session: AsyncSession, household_id: uuid.UUID, today: date
+) -> list[MonthlyPlan]:
+    """Every confirmed, unclosed plan whose window can still take entries, oldest first."""
     closed = exists().where(
         MonthClose.household_id == MonthlyPlan.household_id, MonthClose.month == MonthlyPlan.month
     )
-    plans = (
-        await session.execute(
-            select(MonthlyPlan)
-            .where(
-                MonthlyPlan.household_id == household_id,
-                MonthlyPlan.confirmed_at.is_not(None),
-                MonthlyPlan.month >= months.add(months.of(today), -2),
-                ~closed,
+    return list(
+        (
+            await session.execute(
+                select(MonthlyPlan)
+                .where(
+                    MonthlyPlan.household_id == household_id,
+                    MonthlyPlan.confirmed_at.is_not(None),
+                    MonthlyPlan.month >= months.add(months.of(today), -2),
+                    ~closed,
+                )
+                # Windows overlap: the older plan gets first pick of an entry both could take.
+                .order_by(MonthlyPlan.month)
             )
-            # Windows overlap: the older plan gets first pick of an entry both could take.
-            .order_by(MonthlyPlan.month)
-        )
-    ).scalars()
+        ).scalars()
+    )
+
+
+async def release_changed(
+    session: AsyncSession,
+    household_id: uuid.UUID,
+    transaction_ids: Sequence[uuid.UUID],
+    today: date,
+) -> int:
+    """Open plans' lines let go of entries whose text, amount or date just changed.
+
+    The match rested on what the entry said before, so the line goes back to do and what the
+    plan sorted is unsorted; `match_open_plans` then decides again. Only entries a sync or an
+    edit just changed come here, never one merely re-read, so a person's untick (which frees
+    the entry for good) or Clear is never undone. A balance already recorded stays recorded.
+    """
+    if not transaction_ids:
+        return 0
+    wanted = set(transaction_ids)
+    released: list[uuid.UUID] = []
+    for plan in await _open_plans(session, household_id, today):
+        for line in await _lines(session, plan.id):
+            if line.transaction_id in wanted:
+                released.append(line.transaction_id)
+                line.state, line.transaction_id, line.matched_at = "todo", None, None
+    await session.flush()
+    await tx.release_plan_transfers(session, household_id, released)
+    return len(released)
+
+
+async def match_open_plans(session: AsyncSession, household_id: uuid.UUID, today: date) -> int:
+    """Every confirmed, unclosed plan whose window can still take entries (the sync hook)."""
+    currency = (await household_service.require_household(session)).base_currency
+    plans = await _open_plans(session, household_id, today)
     return sum([await match_plan(session, household_id, p, currency=currency) for p in plans])
 
 

@@ -269,7 +269,11 @@ async def test_clear_brings_a_rules_suggestions_back_without_sorting_the_row(
     # The response carries them too, and whose they are, for a list that does not refetch.
     assert cleared.json()["shortlist"] == suggested
     rule_id = created.json()["rule"]["id"]
-    assert cleared.json()["suggested_rule"] == {"id": rule_id, "pattern": "corner grocer"}
+    assert cleared.json()["suggested_rule"] == {
+        "id": rule_id,
+        "pattern": "corner grocer",
+        "label": None,
+    }
     row = await _row(logged_in, ids["a"])
     assert (row["classification"], row["shortlist"]) == (None, suggested)
 
@@ -312,7 +316,7 @@ async def test_picking_a_rules_suggestion_counts_as_set_by_that_rule(
     )
     rule = created.json()["rule"]
     before = await _row(logged_in, ids["a"])
-    assert before["suggested_rule"] == {"id": rule["id"], "pattern": "corner grocer"}
+    assert before["suggested_rule"] == {"id": rule["id"], "pattern": "corner grocer", "label": None}
     await logged_in.put(
         f"{BASE}/{ids['a']}/triage",
         headers=h,
@@ -321,10 +325,10 @@ async def test_picking_a_rules_suggestion_counts_as_set_by_that_rule(
     row = await _row(logged_in, ids["a"])
     assert (row["triage_source"], row["rule"]) == (
         "rule",
-        {"id": rule["id"], "pattern": "corner grocer"},
+        {"id": rule["id"], "pattern": "corner grocer", "label": None},
     )
     # The rule's options stay on top for a change of mind, and a pick among them stays its.
-    assert row["suggested_rule"] == {"id": rule["id"], "pattern": "corner grocer"}
+    assert row["suggested_rule"] == {"id": rule["id"], "pattern": "corner grocer", "label": None}
     assert row["shortlist"] == [str(ids["food"]), str(child)]
     await logged_in.put(
         f"{BASE}/{ids['a']}/triage",
@@ -506,3 +510,54 @@ async def test_an_account_left_out_of_expenses_leaves_lists_counts_and_totals(
     paired = next(i for i in items if i["id"] == str(out.id))
     assert paired["classification"] == "transfer"
     assert paired["transfer_peer"]["account_name"] == "Saving"
+
+
+async def test_a_rule_is_named_by_its_label_in_the_list(
+    app: FastAPI, household: Household, logged_in: httpx.AsyncClient
+) -> None:
+    async with committed(app) as s:
+        a = await bank_account(household, s, name="Everyday", uid="u9")
+        food = await category(s, household, "Food")
+        await add_tx(s, a, "-3.50", date(2026, 9, 2), counterparty="Corner Bakery", remittance=None)
+    h = await csrf(logged_in)
+    await logged_in.post(
+        "/api/v1/rules",
+        headers=h,
+        json={
+            "pattern": "corner bakery",
+            "action": "categorise",
+            "category_ids": [str(food)],
+            "label": "Bakery",
+        },
+    )
+    (item,) = (await logged_in.get(BASE, params={"month": "2026-09"})).json()["items"]
+    assert (item["rule"]["pattern"], item["rule"]["label"]) == ("corner bakery", "Bakery")
+
+
+async def test_each_entry_says_where_it_came_from_and_what_to_search_for(
+    app: FastAPI, household: Household, logged_in: httpx.AsyncClient
+) -> None:
+    async with committed(app) as s:
+        a = await bank_account(household, s, name="Everyday", uid="u8")
+        await add_tx(
+            s,
+            a,
+            "-3.50",
+            date(2026, 9, 2),
+            counterparty=None,
+            remittance="CARD XXXX1234 CORNER BAKERY Ref: 88213",
+        )
+        await add_tx(
+            s,
+            a,
+            "-1.00",
+            date(2026, 9, 3),
+            counterparty="Village Butcher",
+            remittance=None,
+            source="manual",
+        )
+    items = (await logged_in.get(BASE, params={"month": "2026-09"})).json()["items"]
+    assert [(i["source"], i["search_text"]) for i in items] == [
+        ("manual", "Village Butcher"),
+        ("bank", "CARD CORNER BAKERY"),
+    ]

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import date
+from decimal import Decimal
 
 import httpx
 from fastapi import FastAPI
@@ -146,3 +147,49 @@ async def test_adopt_ids_are_capped_and_reported(
     )
     body = ok.json()
     assert (body["adopted"], body["applied"], body["applied_ids"]) == (1, 0, [row_id])
+
+
+async def test_a_rules_amount_and_label_round_trip_over_http(
+    app: FastAPI, household: Household, logged_in: httpx.AsyncClient
+) -> None:
+    async with committed(app) as s:
+        food = await category(s, household, "Food")
+    h = await csrf(logged_in)
+    created = await logged_in.post(
+        "/api/v1/rules",
+        headers=h,
+        json={
+            "pattern": "corner bakery",
+            "action": "categorise",
+            "category_ids": [str(food)],
+            "amount": {"value": "-3.50", "currency": "EUR"},
+            "label": " Bakery ",
+        },
+    )
+    assert created.status_code == 201
+    rule = created.json()["rule"]
+    assert Decimal(rule["amount"]["value"]) == Decimal("-3.5")
+    assert (rule["amount"]["currency"], rule["label"]) == ("EUR", "Bakery")
+    listed = (await logged_in.get("/api/v1/rules")).json()
+    assert listed[0]["label"] == "Bakery"
+    patched = await logged_in.patch(
+        f"/api/v1/rules/{rule['id']}", headers=h, json={"amount": None, "label": None}
+    )
+    assert (patched.json()["rule"]["amount"], patched.json()["rule"]["label"]) == (None, None)
+    for bad in (
+        {"value": "0", "currency": "EUR"},
+        {"value": "-3.505", "currency": "EUR"},
+        {"value": "-3.50", "currency": "eur"},
+    ):
+        r = await logged_in.post(
+            "/api/v1/rules",
+            headers=h,
+            json={"pattern": "village butcher", "action": "exclude", "amount": bad},
+        )
+        assert r.status_code == 422, bad
+    too_long = await logged_in.post(
+        "/api/v1/rules",
+        headers=h,
+        json={"pattern": "village butcher", "action": "exclude", "label": "x" * 81},
+    )
+    assert too_long.status_code == 422

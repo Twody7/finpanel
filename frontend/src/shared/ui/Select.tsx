@@ -2,7 +2,7 @@ import { forwardRef, useId, type SelectHTMLAttributes } from "react";
 import { ChevronDown } from "lucide-react";
 import { CONTROL, Field } from "./field";
 
-type Option = { value: string; label: string };
+type Option = { value: string; label: string; disabled?: boolean };
 
 /** The chevron every dropdown draws, inset like the text. Exported for select-like triggers
  *  (the category picker) so every dropdown looks the same. Position it inside a `relative`
@@ -59,7 +59,7 @@ export const Select = forwardRef<HTMLSelectElement, Props>(function Select(
           {...rest}
         >
           {options.map((o) => (
-            <option key={o.value} value={o.value}>
+            <option key={o.value} value={o.value} disabled={o.disabled}>
               {o.label}
             </option>
           ))}

@@ -24,6 +24,8 @@ class SettingDescriptor:
     label_key: str = ""
     group: str = "general"
     validator: Callable[[Any], None] | None = None
+    # A fixed set of values (shown as a select). Validated on save, before `validator`.
+    choices: tuple[str, ...] | None = None
 
 
 @dataclass(frozen=True)

@@ -10,6 +10,7 @@ import {
   ResetSlot,
   useLineSave,
 } from "./LineParts";
+import { lineName } from "./lineName";
 import { useMoney, withAmount } from "./money";
 
 const ARRIVED = (
@@ -45,7 +46,8 @@ export function IncomeRow({
   frozen: boolean;
 }) {
   const { t } = useTranslation();
-  const { money } = useMoney(currency);
+  const { money, locale } = useMoney(currency);
+  const name = lineName(income, locale, t);
   const { save, saving, error } = useLineSave(month, income.rule_id);
   const [invalid, setInvalid] = useState(false);
   const errorId = useId();
@@ -80,7 +82,7 @@ export function IncomeRow({
       amount: (
         <span className="flex items-center gap-1">
           <AmountEditor
-            label={t("plan.amountLabel", { label: income.label })}
+            label={t("plan.amountLabel", { label: name })}
             value={income.amount}
             disabled={saving}
             invalid={invalid}
@@ -91,7 +93,7 @@ export function IncomeRow({
           <ResetSlot
             saving={saving}
             overridden={income.overridden}
-            label={income.label}
+            label={name}
             onReset={() => void save({ amount: null, included: true })}
           />
         </span>
@@ -140,9 +142,7 @@ export function IncomeRow({
     <li className="grid min-h-12 grid-cols-[1.25rem_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 py-2">
       {shown.lead}
       <div className="flex min-w-0 flex-col">
-        <span className="truncate text-sm font-medium text-text">
-          {income.label}
-        </span>
+        <span className="truncate text-sm font-medium text-text">{name}</span>
         {shown.hint}
       </div>
       {shown.amount}

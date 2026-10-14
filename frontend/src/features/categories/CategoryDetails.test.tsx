@@ -72,6 +72,13 @@ test("a used category says how much it holds, charts its months and lists its ru
       HttpResponse.json([
         rule({ category_ids: ["c-rent", "c-food"] }),
         rule({ id: "r2", pattern: "old flat", enabled: false }),
+        rule({
+          id: "r3",
+          pattern: "bluebird lettings",
+          label: "Flat rent",
+          enabled: false,
+          matched_this_year: 0,
+        }),
       ]),
     ),
   );
@@ -90,6 +97,9 @@ test("a used category says how much it holds, charts its months and lists its ru
   expect(items[0]).toHaveTextContent("Also offers 🍽️ Food");
   expect(items[1]).toHaveTextContent("“old flat”");
   expect(items[1]).toHaveTextContent("Off");
+  // A named rule goes by its name.
+  expect(items[2]).toHaveTextContent("“Flat rent”");
+  expect(items[2]).not.toHaveTextContent("bluebird lettings");
   const latest = screen.getByRole("heading", {
     name: "Latest transactions",
   }).parentElement!;

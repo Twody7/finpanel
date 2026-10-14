@@ -1,0 +1,178 @@
+import { fireEvent, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { QueryClient } from "@tanstack/react-query";
+import { http, HttpResponse, server } from "@/test/server";
+import { TestProviders } from "@/test/providers";
+import { txn } from "../fixtures";
+import { searchSchema } from "../testing";
+import { WebSearchControl, WebSearchSheetAction } from "./WebSearchControl";
+
+const bakery = txn({
+  id: "t1",
+  description: "Corner Bakery",
+  search_text: "Corner Bakery",
+});
+
+test("opens the household's engine in a new tab, with only the cleaned text", async () => {
+  server.use(searchSchema({ engine: "duckduckgo" }));
+  render(
+    <TestProviders>
+      <WebSearchControl row={bakery} tabbable onOpenResults={() => {}} />
+    </TestProviders>,
+  );
+  const link = await screen.findByRole("link", {
+    name: "Search DuckDuckGo for “Corner Bakery” (opens in a new tab)",
+  });
+  expect(link).toHaveAttribute(
+    "href",
+    "https://duckduckgo.com/?q=Corner%20Bakery",
+  );
+  expect(link).toHaveAttribute("target", "_blank");
+  expect(link).toHaveAttribute("rel", "noopener noreferrer");
+  expect(link).toHaveAttribute("tabindex", "0");
+});
+
+test("Google until the household chooses another engine", async () => {
+  render(
+    <TestProviders>
+      <WebSearchControl
+        row={bakery}
+        tabbable={false}
+        onOpenResults={() => {}}
+      />
+    </TestProviders>,
+  );
+  const link = await screen.findByRole("link", {
+    name: "Search Google for “Corner Bakery” (opens in a new tab)",
+  });
+  expect(link).toHaveAttribute(
+    "href",
+    "https://www.google.com/search?q=Corner%20Bakery",
+  );
+  // Tabbable only on the active row.
+  expect(link).toHaveAttribute("tabindex", "-1");
+});
+
+test("the text is encoded whole: an ampersand can't start a second parameter", async () => {
+  render(
+    <TestProviders>
+      <WebSearchControl
+        row={{ ...bakery, search_text: "Acme Gym & Spa" }}
+        tabbable
+        onOpenResults={() => {}}
+      />
+    </TestProviders>,
+  );
+  expect(
+    await screen.findByRole("link", { name: /Acme Gym & Spa/ }),
+  ).toHaveAttribute(
+    "href",
+    "https://www.google.com/search?q=Acme%20Gym%20%26%20Spa",
+  );
+});
+
+test("nothing to search, no control", () => {
+  render(
+    <TestProviders>
+      <WebSearchControl
+        row={{ ...bakery, search_text: "" }}
+        tabbable
+        onOpenResults={() => {}}
+      />
+      <WebSearchSheetAction
+        row={{ ...bakery, search_text: "" }}
+        onOpenResults={() => {}}
+      />
+    </TestProviders>,
+  );
+  expect(screen.queryByRole("link")).not.toBeInTheDocument();
+  expect(screen.queryByRole("button")).not.toBeInTheDocument();
+});
+
+test("with a Brave key, the button opens the in-app results", async () => {
+  server.use(searchSchema({ brave: true }));
+  const open = vi.fn();
+  render(
+    <TestProviders>
+      <WebSearchControl row={bakery} tabbable onOpenResults={open} />
+    </TestProviders>,
+  );
+  await userEvent.setup().click(
+    await screen.findByRole("button", {
+      name: "Search the web for “Corner Bakery”",
+    }),
+  );
+  expect(open).toHaveBeenCalledWith(bakery);
+  expect(screen.queryByRole("link")).not.toBeInTheDocument();
+});
+
+test("the phone sheet's action links out at full width", async () => {
+  server.use(searchSchema({ engine: "bing" }));
+  render(
+    <TestProviders>
+      <WebSearchSheetAction row={bakery} onOpenResults={() => {}} />
+    </TestProviders>,
+  );
+  const link = await screen.findByRole("link", {
+    name: "Search Bing (opens in a new tab)",
+  });
+  expect(link).toHaveAttribute(
+    "href",
+    "https://www.bing.com/search?q=Corner%20Bakery",
+  );
+  expect(link).toHaveAttribute("target", "_blank");
+  expect(link).toHaveAttribute("rel", "noopener noreferrer");
+});
+
+test("with a Brave key, the phone sheet's action opens the in-app results", async () => {
+  server.use(searchSchema({ brave: true }));
+  const open = vi.fn();
+  render(
+    <TestProviders>
+      <WebSearchSheetAction row={bakery} onOpenResults={open} />
+    </TestProviders>,
+  );
+  await userEvent
+    .setup()
+    .click(await screen.findByRole("button", { name: "Search the web" }));
+  expect(open).toHaveBeenCalledWith(bakery);
+});
+
+test("Space on the link does nothing: a link has no Space action, and the page stays put", async () => {
+  render(
+    <TestProviders>
+      <WebSearchControl row={bakery} tabbable onOpenResults={() => {}} />
+    </TestProviders>,
+  );
+  const link = await screen.findByRole("link", { name: /search google/i });
+  // fireEvent returns false when the handler prevented the default (the page's scroll).
+  expect(fireEvent.keyDown(link, { key: " " })).toBe(false);
+  expect(fireEvent.keyDown(link, { key: "Enter" })).toBe(true);
+});
+
+test("rows mounting within a minute share one read of the settings", async () => {
+  let reads = 0;
+  server.use(
+    http.get("/api/v1/settings/schema", () => {
+      reads += 1;
+      return HttpResponse.json([]);
+    }),
+  );
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  const view = render(
+    <TestProviders queryClient={queryClient}>
+      <WebSearchControl row={bakery} tabbable onOpenResults={() => {}} />
+    </TestProviders>,
+  );
+  await screen.findByRole("link", { name: /search google/i });
+  view.unmount();
+  render(
+    <TestProviders queryClient={queryClient}>
+      <WebSearchControl row={bakery} tabbable onOpenResults={() => {}} />
+    </TestProviders>,
+  );
+  await screen.findByRole("link", { name: /search google/i });
+  expect(reads).toBe(1);
+});

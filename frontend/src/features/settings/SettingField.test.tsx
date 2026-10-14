@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { SettingField } from "./SettingField";
 import { TestProviders } from "@/test/providers";
@@ -52,4 +52,68 @@ test("choosing a PEM file fills the textarea and shows the filename", async () =
   await vi.waitFor(() =>
     expect(screen.getByLabelText(/private key \(pem\)/i)).toHaveValue(pem),
   );
+});
+
+test("a setting with choices is a select of them, each named by its group's label", async () => {
+  const onDraft = vi.fn();
+  render(
+    <TestProviders>
+      <SettingField
+        item={{
+          key: "expenses.search_engine",
+          type: "string",
+          is_secret: false,
+          group: "search",
+          label_key: "settings.search.engine",
+          is_set: false,
+          hint: null,
+          value: "google",
+          choices: ["google", "duckduckgo", "bing"],
+        }}
+        draft={undefined}
+        replacing={false}
+        onDraft={onDraft}
+        onReplace={() => {}}
+        onCancelReplace={() => {}}
+        onClear={() => {}}
+      />
+    </TestProviders>,
+  );
+  const select = screen.getByLabelText("Search engine");
+  expect(select.tagName).toBe("SELECT");
+  expect(select).toHaveValue("google");
+  expect(
+    within(select)
+      .getAllByRole("option")
+      .map((o) => o.textContent),
+  ).toEqual(["Google", "DuckDuckGo", "Bing"]);
+  await userEvent.setup().selectOptions(select, "bing");
+  expect(onDraft).toHaveBeenCalledWith("bing");
+});
+
+test("a choice setting shows its draft over the saved value", () => {
+  render(
+    <TestProviders>
+      <SettingField
+        item={{
+          key: "expenses.search_engine",
+          type: "string",
+          is_secret: false,
+          group: "search",
+          label_key: "settings.search.engine",
+          is_set: true,
+          hint: null,
+          value: "google",
+          choices: ["google", "duckduckgo", "bing"],
+        }}
+        draft="duckduckgo"
+        replacing={false}
+        onDraft={() => {}}
+        onReplace={() => {}}
+        onCancelReplace={() => {}}
+        onClear={() => {}}
+      />
+    </TestProviders>,
+  );
+  expect(screen.getByLabelText("Search engine")).toHaveValue("duckduckgo");
 });
