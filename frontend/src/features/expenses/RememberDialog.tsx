@@ -2,12 +2,11 @@ import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AlertTriangle } from "lucide-react";
 import { useNavigateFn } from "@/app/navigate";
-import { amountForInput } from "@/features/accounts/amount";
 import { useCategories } from "@/features/categories/useCategories";
 import { useHousehold } from "@/features/household/useHousehold";
 import { useLocale } from "@/features/household/useLocale";
 import { errorMessage } from "@/shared/api/errorMessage";
-import { abs, sign } from "@/shared/decimal";
+import { sign } from "@/shared/decimal";
 import { displayLocale, formatMoney } from "@/shared/format";
 import { Alert } from "@/shared/ui/Alert";
 import { Button } from "@/shared/ui/Button";
@@ -16,7 +15,12 @@ import { Input } from "@/shared/ui/Input";
 import { Select } from "@/shared/ui/Select";
 import { Switch } from "@/shared/ui/Switch";
 import { useToast } from "@/shared/ui/Toast";
-import { parseAmount } from "./amountInput";
+import {
+  directionAndAmount,
+  parseUnsigned,
+  signedAmount,
+  type Direction,
+} from "./amountInput";
 import { useRulePreview, type Outcome, type Rule, type Txn } from "./api";
 import { matchText } from "./normalise";
 import { ruleAmount, ruleName } from "./rules/ruleName";
@@ -40,9 +44,7 @@ type Action = "categorise" | "transfer" | "exclude";
 type ShiftKind = "own" | "earlier" | "next";
 /** The direction is chosen in words and the amount typed without a sign, so a forgotten minus
  *  can't make a subscription's rule match only its refunds. Storage stays signed. */
-type AmountMode = "any" | "out" | "in";
-/** A sign typed into the unsigned field: parseAmount would accept it, so it is caught first. */
-const SIGNED = /^\s*[+\-−]/;
+type AmountMode = "any" | Direction;
 const DEFAULT_EARLIER = "1";
 const DEFAULT_DAY = "28";
 const NO_SHIFT: Rule["month_shift"] = {
@@ -60,10 +62,10 @@ const actionOf = (o: Outcome): Action =>
 /** A signed amount as the form holds it: its direction and the unsigned text the input shows. */
 const amountParts = (
   value: string,
-): { amountMode: AmountMode; amount: string } => ({
-  amountMode: sign(value) < 0 ? "out" : "in",
-  amount: amountForInput(abs(value)),
-});
+): { amountMode: AmountMode; amount: string } => {
+  const { direction, amount } = directionAndAmount(value);
+  return { amountMode: direction, amount };
+};
 
 function initial(mode: RememberMode): {
   pattern: string;
@@ -153,16 +155,15 @@ export function RememberDialog({ open, onClose, month, mode }: Props) {
   const baseCurrency = useHousehold().data?.base_currency;
   const amountCurrency = start.currency ?? baseCurrency ?? null;
   const typedAmount = amountMode === "any" ? "" : amountText.trim();
-  const amountValue =
-    typedAmount && !SIGNED.test(typedAmount) ? parseAmount(typedAmount) : null;
+  const amountValue = typedAmount ? parseUnsigned(typedAmount) : null;
   const amountError =
     typedAmount && !amountValue
       ? t("expenses.remember.amountError")
       : undefined;
   const amount =
-    amountValue && amountCurrency
+    amountValue && amountCurrency && amountMode !== "any"
       ? {
-          value: amountMode === "out" ? `-${amountValue}` : amountValue,
+          value: signedAmount(amountMode, amountValue),
           currency: amountCurrency,
         }
       : null;
