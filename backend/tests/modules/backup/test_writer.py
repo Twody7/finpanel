@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from finpanel.core.logging import redact_text
 from finpanel.modules.backup import writer
 from finpanel.modules.backup.errors import BackupError
 from tests.modules.backup.conftest import PASSWORD, chunks, decrypt
@@ -101,8 +102,11 @@ async def test_a_folder_the_worker_cannot_write_says_how_to_fix_it(tmp_path: Pat
     folder = tmp_path / "backups"
     folder.mkdir(mode=0o500)
     try:
-        with pytest.raises(BackupError, match="FINPANEL_BACKUP_GID"):
+        with pytest.raises(BackupError, match="FINPANEL_BACKUP_GID") as raised:
             await writer.write_backup(folder, PASSWORD, chunks(b"x"), NOW)
+        # A folder Docker created on Linux belongs to root: chmod alone can't fix that one.
+        assert 'sudo chown "$(id -u):$(id -g)" backups' in str(raised.value)
+        assert redact_text(str(raised.value)) == str(raised.value)
     finally:
         folder.chmod(0o700)
 

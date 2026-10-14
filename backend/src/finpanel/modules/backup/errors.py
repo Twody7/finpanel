@@ -16,9 +16,10 @@ NOT_MOUNTED = (
     "release's and run docker compose up -d."
 )
 NOT_WRITABLE = (
-    "The worker can't write to the backups folder. On Linux, add FINPANEL_BACKUP_GID with "
-    "your group id (from id -g) to .env, make the folder group-writable (chmod g+w backups), "
-    "then run docker compose up -d."
+    "The worker can't write to the backups folder. On Linux, a folder Docker created belongs "
+    'to root: first make it yours (sudo chown "$(id -u):$(id -g)" backups). Then add '
+    "FINPANEL_BACKUP_GID with your group id (from id -g) to .env, make the folder "
+    "group-writable (chmod g+w backups) and run docker compose up -d."
 )
 PG_DUMP_MISSING = "pg_dump isn't in the worker's image. Rebuild it: docker compose up -d --build."
 KEY_NOT_CANONICAL = (
