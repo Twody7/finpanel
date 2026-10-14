@@ -117,7 +117,8 @@ def test_unreadable_numbers_are_reported_and_words_are_text() -> None:
 
 
 def test_rejects_oversized_files() -> None:
-    with pytest.raises(ImportFileError, match="1 MB"):
+    assert importer.MAX_FILE_BYTES == 5 * 1_048_576
+    with pytest.raises(ImportFileError, match="larger than 5 MB"):
         parse_upload("a.csv", b"x" * (importer.MAX_FILE_BYTES + 1), decimal_separator=".")
 
 

@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import io
+import os
+import zipfile
 from datetime import date
 from decimal import Decimal
 
@@ -73,10 +75,32 @@ async def test_preview_rejects_oversized_uploads_with_a_plain_message(
     r = await logged_in.post(
         "/api/v1/expenses/import/preview",
         headers=h,
-        files={"file": ("big.csv", b"a;b\n" + b"x" * (1024 * 1024 + 10), "text/csv")},
+        files={"file": ("big.csv", b"a;b\n" + b"x" * (5 * 1024 * 1024 + 10), "text/csv")},
     )
     assert r.status_code == 422
-    assert r.json()["detail"] == "The file is larger than 1 MB"
+    assert r.json()["detail"] == "The file is larger than 5 MB"
+
+
+async def test_preview_takes_a_workbook_over_1_mb(logged_in: httpx.AsyncClient) -> None:
+    # Pictures make a yearly workbook big without adding rows. Stand-in: 2 MB of incompressible
+    # bytes stored in the package as a part nothing references (openpyxl ignores it).
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "2025"
+    ws.append(["Category", "Jan", "Feb"])
+    ws.append(["Groceries", 120, 130])
+    buf = io.BytesIO()
+    wb.save(buf)
+    with zipfile.ZipFile(buf, "a", zipfile.ZIP_STORED) as z:
+        z.writestr("xl/media/pad.bin", os.urandom(2_000_000))
+    assert 1_048_576 < len(buf.getvalue()) < 5 * 1_048_576
+    r = await logged_in.post(
+        "/api/v1/expenses/import/preview",
+        headers=await csrf(logged_in),
+        files={"file": ("2025.xlsx", buf.getvalue(), "application/octet-stream")},
+    )
+    assert r.status_code == 200
+    assert r.json()["sheets"][0]["name"] == "2025"
 
 
 async def test_preview_rejects_bad_orientation_choices(logged_in: httpx.AsyncClient) -> None:

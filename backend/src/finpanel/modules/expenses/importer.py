@@ -22,7 +22,7 @@ from typing import Literal
 import openpyxl
 from openpyxl.utils import get_column_letter
 
-MAX_FILE_BYTES = 1_048_576
+MAX_FILE_BYTES = 5 * 1_048_576
 MAX_UNCOMPRESSED = 20 * 1_048_576
 MAX_ROWS = 60
 MAX_COLS = 40
@@ -110,7 +110,7 @@ def parse_upload(
     orientations: Mapping[str, str] | None = None,
 ) -> ParsedFile:
     if len(data) > MAX_FILE_BYTES:
-        raise ImportFileError("The file is larger than 1 MB")
+        raise ImportFileError("The file is larger than 5 MB")
     lower = file_name.lower()
     delimiter: str | None = None
     if lower.endswith(".xlsx"):

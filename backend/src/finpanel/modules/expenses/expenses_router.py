@@ -52,8 +52,9 @@ async def import_preview(
     user: User = Depends(current_user),
     db: AsyncSession = Depends(get_session),
 ) -> ImportPreviewOut:
-    # nginx caps request bodies at 1 MB in production. This only bounds what is handed to the
-    # parser: it is a length check after the multipart body has already been read.
+    # nginx takes up to 6m on this route only (deploy/nginx/default.conf.template; 1m everywhere
+    # else), a little above MAX_FILE_BYTES, so a file over the limit still gets this message.
+    # This bounds what is handed to the parser, after the multipart body has been read.
     data = await file.read(importer.MAX_FILE_BYTES + 1)
     overrides: dict[str, str] | None = None
     if orientations:
