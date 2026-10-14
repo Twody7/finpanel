@@ -6,12 +6,16 @@ from datetime import UTC, datetime, timedelta, timezone
 import httpx
 import pytest
 from fastapi import FastAPI
+from sqlalchemy import update
 
 from finpanel.core.schedule import next_slot
 from finpanel.modules.backup import service
 from finpanel.modules.household.models import Household
+from finpanel.modules.jobs.models import JobRun
+from finpanel.modules.settings.models import Setting
 from finpanel.modules.settings.service import SettingsService
-from finpanel.worker.runner import INTERRUPTED
+from finpanel.worker.__main__ import start
+from finpanel.worker.runner import INTERRUPTED, JobContext
 from tests.modules.backup.conftest import add_run, csrf, store_raw
 
 DAY = timedelta(days=1)
@@ -103,11 +107,57 @@ async def test_no_alert_while_off_even_after_a_failure(
 async def test_a_worker_that_never_picks_the_run_up_goes_stale(
     logged_in: httpx.AsyncClient, app: FastAPI
 ) -> None:
+    # The worker started (and stored the default) 3 days ago, then a run was queued.
+    await store_raw(app, service.SCHEDULE_KEY, "daily", ago=3 * DAY)
     await add_run(app, "queued", created_ago=3 * DAY)
     body = await _status(logged_in)
     assert body["running"] is True
     assert body["alert"] == "stale"
     assert body["last_run"] is None
+
+
+async def _started_worker(app: FastAPI, ago: timedelta) -> None:
+    """A worker that started `ago` before now: its start stored the default schedule."""
+    await start(JobContext(app.state.session_factory, app.state.settings, app.state.data_keys))
+    async with app.state.session_factory() as s:
+        await s.execute(
+            update(Setting)
+            .where(Setting.key == service.SCHEDULE_KEY)
+            .values(updated_at=datetime.now(UTC) - ago)
+        )
+        await s.commit()
+
+
+async def test_a_worker_started_3_days_ago_that_never_backed_up_goes_stale(
+    logged_in: httpx.AsyncClient, app: FastAPI
+) -> None:
+    await _started_worker(app, 3 * DAY)
+    body = await _status(logged_in)
+    assert body["alert"] == "stale" and body["last_run"] is None
+
+
+async def test_a_worker_started_a_day_ago_is_not_stale_yet(
+    logged_in: httpx.AsyncClient, app: FastAPI
+) -> None:
+    await _started_worker(app, DAY)
+    assert (await _status(logged_in))["alert"] is None
+
+
+async def test_nothing_stored_and_no_run_means_no_worker_ever_started_and_no_alert(
+    logged_in: httpx.AsyncClient, app: FastAPI
+) -> None:
+    # Even with runs of other jobs weeks old (an upgrade): the backup's clock hasn't started.
+    async with app.state.session_factory() as s:
+        s.add(
+            JobRun(
+                job_name="maintenance.prune_sessions",
+                status="success",
+                created_at=datetime.now(UTC) - 30 * DAY,
+                finished_at=datetime.now(UTC) - 30 * DAY,
+            )
+        )
+        await s.commit()
+    assert (await _status(logged_in))["alert"] is None
 
 
 async def test_a_schedule_turned_on_long_ago_that_never_ran_goes_stale(

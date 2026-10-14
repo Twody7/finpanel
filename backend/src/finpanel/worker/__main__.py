@@ -14,6 +14,8 @@ from finpanel.modules.settings.service import DataKeyProvider
 from finpanel.worker import maintenance
 from finpanel.worker.runner import JobContext, build_scheduler, fail_interrupted
 
+log = logging.getLogger("finpanel.worker")
+
 
 def register_registries() -> None:
     """Populate the registries and SQLAlchemy model metadata this process needs.
@@ -44,6 +46,17 @@ def register_registries() -> None:
     backup_descriptors.register()
 
 
+async def start(ctx: JobContext) -> None:
+    """What the worker does once, before its scheduler runs."""
+    from finpanel.modules.backup.service import store_schedule_default
+
+    await fail_interrupted(ctx)
+    try:
+        await store_schedule_default(ctx)
+    except Exception:  # noqa: BLE001 - backups must still run; status just stays silent
+        log.exception("could not store the default backup schedule")
+
+
 async def main() -> None:
     settings = get_settings()
     configure_logging(settings.log_level)
@@ -51,7 +64,7 @@ async def main() -> None:
     engine = make_engine(settings.database_url.get_secret_value())
     data_keys = DataKeyProvider(master_key.resolve(settings, create=True).key)
     ctx = JobContext(make_session_factory(engine), settings, data_keys)
-    await fail_interrupted(ctx)
+    await start(ctx)
     sched = build_scheduler(ctx)
     sched.start()
     logging.getLogger("finpanel.worker").info(

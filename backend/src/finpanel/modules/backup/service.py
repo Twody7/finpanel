@@ -218,12 +218,11 @@ async def status(session: AsyncSession, svc: SettingsService, now: datetime) -> 
 
     No alert while the schedule is off. Otherwise "failed" when the newest finished run
     failed, else "stale" when no backup succeeded within twice the interval, counted from the
-    later of the last success and the moment the schedule was turned on. That moment is when
-    `backup.schedule` was last saved; while it was never saved (the default, daily, has been
-    in force since the release), the earliest sign of the job running stands in for it: its
-    oldest kept run, which the worker queues at the first slot after it starts. So a saved
-    schedule that never ran alerts after two intervals, whereas a default one alerts only
-    once something has been queued.
+    later of the last success and the moment the schedule was turned on: when
+    `backup.schedule` was last saved, by a person or by the first worker start that found it
+    unset (`store_schedule_default`). So a worker that started and never backed up alerts
+    after two intervals. While nothing is stored, no worker has ever started: no alert then,
+    so an upgrade or a fresh install isn't called stale before its worker has had a chance.
     """
     if now.tzinfo is None:
         raise ValueError("now must be timezone-aware")
@@ -251,9 +250,7 @@ async def status(session: AsyncSession, svc: SettingsService, now: datetime) -> 
         if last is not None and last.status == "failed":
             alert = "failed"
         else:
-            turned_on = await svc.stored_at(SCHEDULE_KEY) or await jobs_service.first_run_at(
-                session, JOB_NAME
-            )
+            turned_on = await svc.stored_at(SCHEDULE_KEY)
             succeeded = None if success is None else success.finished_at
             marks = [t for t in (turned_on, succeeded) if t is not None]
             if marks and now - max(marks) > 2 * period(trigger):
@@ -273,3 +270,17 @@ async def status(session: AsyncSession, svc: SettingsService, now: datetime) -> 
         alert=alert,
         invalid_settings=invalid,
     )
+
+
+async def store_schedule_default(ctx: JobContext) -> bool:
+    """Called once as the worker starts: stores the default schedule when none is stored, so
+    `backup.schedule`'s time marks when the backups first had a worker to run them (the
+    stale clock in `status` starts there). Never overwrites a stored value."""
+    async with ctx.session_factory() as session:
+        stored = await SettingsService(session, ctx.data_keys).store_default(
+            SCHEDULE_KEY, source="worker"
+        )
+        await session.commit()
+    if stored:
+        log.info("default backup schedule stored", extra={"setting": SCHEDULE_KEY})
+    return stored
