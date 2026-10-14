@@ -53,6 +53,7 @@ async def test_reconnect_rebinds_accounts_by_hash_and_keeps_their_history(
     async with app.state.session_factory() as s:
         account = (await s.execute(select(Account))).scalar_one()
         account.display_name = "Household current"
+        account.in_expenses = False
         s.add(
             BankTransaction(
                 household_id=account.household_id,
@@ -103,6 +104,8 @@ async def test_reconnect_rebinds_accounts_by_hash_and_keeps_their_history(
     # One account, not two: history and the household's chosen name both survive.
     assert len(accounts) == 1
     assert accounts[0].id == account_id and accounts[0].display_name == "Household current"
+    # The household's choice to keep it out of Expenses survives the new consent too.
+    assert accounts[0].in_expenses is False
     assert accounts[0].provider_uid == "uid-1-new"
     assert str(accounts[0].connection_id) != first_id
     assert old is not None and old.status == "revoked"

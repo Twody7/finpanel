@@ -1,7 +1,7 @@
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { delay, http, HttpResponse } from "msw";
 import { server } from "@/test/server";
-import { counts, page, summary, txn } from "../fixtures";
+import { counts, page, summary, SYNCED_ACCOUNT, txn } from "../fixtures";
 import { renderExpenses } from "../testing";
 
 const account = (o: Record<string, unknown> = {}) => ({
@@ -10,6 +10,7 @@ const account = (o: Record<string, unknown> = {}) => ({
   display_name: "CGD",
   last_synced_at: "2026-09-30T07:00:00Z",
   archived_at: null,
+  in_expenses: true,
   ...o,
 });
 
@@ -204,12 +205,15 @@ test("the table body shows a placeholder while its first page loads", async () =
 
 describe("on a phone", () => {
   beforeEach(() => {
-    window.matchMedia = ((q: string) => ({
-      matches: false,
-      media: q,
-      addEventListener() {},
-      removeEventListener() {},
-    })) as never;
+    vi.spyOn(window, "matchMedia").mockImplementation(
+      (q: string) =>
+        ({
+          matches: false,
+          media: q,
+          addEventListener() {},
+          removeEventListener() {},
+        }) as never,
+    );
   });
 
   test("a fully sorted month shows the same card", async () => {
@@ -269,4 +273,112 @@ test("a failed counts request shows an error instead of a blank body", async () 
   );
   renderExpenses("/expenses?month=2026-09");
   expect(await screen.findByRole("alert")).toBeInTheDocument();
+});
+
+test("when every account is left out of Expenses, it says so and links to Accounts", async () => {
+  renderExpenses("/expenses?month=2026-09", {
+    accounts: [account({ in_expenses: false })],
+  });
+  expect(
+    await screen.findByRole("heading", {
+      name: "No account is shown in Expenses",
+    }),
+  ).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Go to Accounts" })).toHaveAttribute(
+    "href",
+    "/admin/accounts",
+  );
+  // Not the first-run copy: accounts exist.
+  expect(
+    screen.queryByRole("heading", {
+      name: "Connect a bank to see your transactions",
+    }),
+  ).not.toBeInTheDocument();
+});
+
+const wide = () =>
+  vi.spyOn(window, "matchMedia").mockImplementation(
+    (q: string) =>
+      ({
+        matches: /min-width/.test(q),
+        media: q,
+        addEventListener() {},
+        removeEventListener() {},
+      }) as never,
+  );
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+test("the account filter offers only accounts shown in Expenses", async () => {
+  // The phone tests above leave matchMedia narrow; the toolbar filters are the wide layout.
+  wide();
+  // Entries, so the table (and its filter row) shows instead of an empty state.
+  server.use(
+    http.get("/api/v1/transactions/counts", () =>
+      HttpResponse.json(counts({ all: 1 })),
+    ),
+    http.get("/api/v1/transactions", () =>
+      HttpResponse.json(page([txn({ id: "t1" })])),
+    ),
+  );
+  renderExpenses("/expenses?month=2026-09&view=all", {
+    accounts: [
+      { ...SYNCED_ACCOUNT, id: "a1" },
+      { ...SYNCED_ACCOUNT, id: "a2", display_name: "Revolut" },
+      {
+        ...SYNCED_ACCOUNT,
+        id: "a3",
+        display_name: "Rainy day",
+        in_expenses: false,
+      },
+    ],
+  });
+  const filter = await screen.findByRole("combobox", { name: "Account" });
+  expect(
+    within(filter).getByRole("option", { name: "Revolut" }),
+  ).toBeInTheDocument();
+  expect(
+    within(filter).queryByRole("option", { name: "Rainy day" }),
+  ).not.toBeInTheDocument();
+});
+
+test("one shown account and one hidden: no account filter", async () => {
+  wide();
+  server.use(
+    http.get("/api/v1/transactions/counts", () =>
+      HttpResponse.json(counts({ all: 1 })),
+    ),
+    http.get("/api/v1/transactions", () =>
+      HttpResponse.json(page([txn({ id: "t1" })])),
+    ),
+  );
+  renderExpenses("/expenses?month=2026-09&view=all", {
+    accounts: [
+      { ...SYNCED_ACCOUNT, id: "a1" },
+      {
+        ...SYNCED_ACCOUNT,
+        id: "a3",
+        display_name: "Rainy day",
+        in_expenses: false,
+      },
+    ],
+  });
+  await screen.findByRole("grid", { name: "Transactions" });
+  expect(
+    screen.queryByRole("combobox", { name: "Account" }),
+  ).not.toBeInTheDocument();
+});
+
+test("a never-synced shown bank waits for its first sync, even if a hidden one has synced", async () => {
+  renderExpenses("/expenses?month=2026-09", {
+    accounts: [
+      account({ id: "a1", last_synced_at: null }),
+      account({ id: "a2", display_name: "Rainy day", in_expenses: false }),
+    ],
+  });
+  expect(
+    await screen.findByRole("heading", { name: "Waiting for the first sync" }),
+  ).toBeInTheDocument();
 });

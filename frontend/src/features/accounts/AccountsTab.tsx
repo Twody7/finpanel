@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Landmark, Plus } from "lucide-react";
 import { Button } from "@/shared/ui/Button";
@@ -7,9 +7,12 @@ import { Delayed } from "@/shared/ui/Delayed";
 import { EmptyState } from "@/shared/ui/EmptyState";
 import { Skeleton } from "@/shared/ui/Skeleton";
 import { useNavigateFn } from "@/app/navigate";
+import { useAccountRoles, usePlanSettings } from "@/features/plan/api";
 import { AccountsList } from "./AccountsList";
 import { visibleConnections } from "./status";
-import { ACCOUNTS_HEADING_ID } from "./focus";
+import { ACCOUNTS_HEADING_ID, focusAccountsHeading } from "./focus";
+import { accountsToOffer } from "./newAccounts";
+import { NewAccountsPanel } from "./NewAccountsPanel";
 import { ArchivedAccounts } from "./ArchivedAccounts";
 import { ConnectDialog } from "./ConnectDialog";
 import { ManageAccountDialog } from "./ManageAccountDialog";
@@ -24,6 +27,12 @@ import {
   type Account,
 } from "./useAccounts";
 
+/** The offered ids with these added at the end, each once. */
+const withAdded = (prev: string[], ids: string[]) => [
+  ...prev,
+  ...ids.filter((id) => !prev.includes(id)),
+];
+
 export function AccountsTab() {
   const { t } = useTranslation();
   const navigate = useNavigateFn();
@@ -37,6 +46,29 @@ export function AccountsTab() {
   const { connectedId, errorCode, boostUntil } = useReturnFromBank();
   const accounts = useAccounts(boostUntil);
   const connections = useConnections();
+
+  // Accounts just added (by hand, or by the bank connection we just came back from) are
+  // offered a role at once. Cleared by Done, and by leaving the tab; nothing is persisted.
+  const roles = useAccountRoles();
+  const planSettings = usePlanSettings();
+  const [offered, setOffered] = useState<string[]>([]);
+  const [offerFocus, setOfferFocus] = useState(0);
+  const offeredFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (!connectedId || offeredFor.current === connectedId) return;
+    // Unreadable plan settings: offer them all, and the panel says why it can't show roles.
+    if (!accounts.data || !(planSettings.data || planSettings.isError)) return;
+    // A snapshot, once per return: a row whose role is then saved stays where it is.
+    offeredFor.current = connectedId;
+    const ids = accountsToOffer(accounts.data, connectedId, roles);
+    setOffered((prev) => withAdded(prev, ids));
+  }, [
+    connectedId,
+    accounts.data,
+    planSettings.data,
+    planSettings.isError,
+    roles,
+  ]);
 
   const loading = configPending || accounts.isPending || connections.isPending;
   const hasAnything =
@@ -84,6 +116,18 @@ export function AccountsTab() {
           bankName={connectedConnection?.aspsp_name ?? null}
           accountCount={connectedConnection?.account_count ?? 0}
           onRetry={() => setConnectOpen(true)}
+        />
+      )}
+
+      {offered.length > 0 && (
+        <NewAccountsPanel
+          accountIds={offered}
+          focusRequest={offerFocus}
+          onDone={() => {
+            setOffered([]);
+            // The button just pressed is gone.
+            focusAccountsHeading();
+          }}
         />
       )}
 
@@ -154,6 +198,10 @@ export function AccountsTab() {
       <ManualAccountDialog
         open={manualOpen}
         onClose={() => setManualOpen(false)}
+        onCreated={(account) => {
+          setOffered((prev) => withAdded(prev, [account.id]));
+          setOfferFocus((n) => n + 1);
+        }}
       />
       {managing && (
         <ManageAccountDialog

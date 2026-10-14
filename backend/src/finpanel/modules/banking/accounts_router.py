@@ -56,6 +56,7 @@ def _account_out(row: service.AccountRow) -> AccountOut:
         currency=a.currency,
         manual_kind=a.manual_kind,
         include_in_totals=a.include_in_totals,
+        in_expenses=a.in_expenses,
         sync_interval_hours=a.sync_interval_hours,
         history_days=a.history_days,
         last_synced_at=a.last_synced_at,

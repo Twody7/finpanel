@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import {
   CalendarX2,
+  EyeOff,
   FileSpreadsheet,
   Landmark,
   RefreshCw,
@@ -35,6 +36,10 @@ export function TransactionsTab({ month }: { month: string }) {
   const accountsQuery = useAccounts();
   const categoriesQuery = useCategories();
   const accounts = (accountsQuery.data ?? []).filter((a) => !a.archived_at);
+  // Expenses shows only accounts shown in it (savings and investing usually aren't). The
+  // server leaves the others' entries out of every list and total; this keeps them out of
+  // the account filter and the first-sync check too.
+  const shown = accounts.filter((a) => a.in_expenses);
   const navigate = useNavigate();
   const search = useSearch({ strict: false }) as ExpensesSearch;
   // Land on what needs doing: the To sort view while anything is left, else everything.
@@ -110,6 +115,24 @@ export function TransactionsTab({ month }: { month: string }) {
         }
       />
     );
+  } else if (accountsQuery.data && shown.length === 0 && !hasEntries) {
+    empty = (
+      <EmptyState
+        titleAs="h2"
+        icon={<EyeOff />}
+        title={t("expenses.empty.noneShown")}
+        body={t("expenses.empty.noneShownBody")}
+        action={
+          <Link
+            to="/admin/{-$tab}"
+            params={{ tab: "accounts" }}
+            className={buttonClass("primary")}
+          >
+            {t("expenses.empty.goToAccounts")}
+          </Link>
+        }
+      />
+    );
   } else if (
     categoriesQuery.data &&
     categoriesQuery.data.length === 0 &&
@@ -131,9 +154,9 @@ export function TransactionsTab({ month }: { month: string }) {
         }
       />
     );
-  } else if (counts.data && counts.data.all === 0 && accounts.length > 0) {
-    const banks = accounts.filter((a) => a.kind === "bank");
-    const synced = accounts
+  } else if (counts.data && counts.data.all === 0 && shown.length > 0) {
+    const banks = shown.filter((a) => a.kind === "bank");
+    const synced = shown
       .map((a) => a.last_synced_at)
       .filter((v): v is string => v !== null)
       .sort()
@@ -223,7 +246,7 @@ export function TransactionsTab({ month }: { month: string }) {
               }),
             })
           }
-          accounts={accounts.map((a) => ({
+          accounts={shown.map((a) => ({
             id: a.id,
             display_name: a.display_name,
           }))}

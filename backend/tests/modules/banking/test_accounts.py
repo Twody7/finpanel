@@ -260,3 +260,30 @@ async def test_update_account_rejects_an_unexpected_field(
     account = await _seed_account(db, household)
     with pytest.raises(BadRequest):
         await service.update_account(db, uuid.uuid4(), account.id, household.id, kind="bank")
+
+
+async def test_an_account_shows_in_expenses_until_switched_off(
+    banking_client: httpx.AsyncClient, csrf_token: str
+) -> None:
+    account = await _create_manual(banking_client, csrf_token)
+    assert account["in_expenses"] is True
+    r = await banking_client.patch(
+        f"/api/v1/accounts/{account['id']}",
+        headers={"X-CSRF-Token": csrf_token},
+        json={"in_expenses": False},
+    )
+    assert r.status_code == 200
+    # Expenses and totals are two different things: leaving one keeps the other.
+    assert r.json()["in_expenses"] is False and r.json()["include_in_totals"] is True
+    (listed,) = (await banking_client.get("/api/v1/accounts")).json()
+    assert listed["in_expenses"] is False
+
+
+async def test_set_in_expenses_writes_the_flag(household: Household, db: AsyncSession) -> None:
+    account = await _seed_account(db, household)
+    await service.set_in_expenses(db, account, False)
+    # Re-select the column so the identity map cannot answer for the database.
+    stored = (
+        await db.execute(select(Account.in_expenses).where(Account.id == account.id))
+    ).scalar_one()
+    assert stored is False

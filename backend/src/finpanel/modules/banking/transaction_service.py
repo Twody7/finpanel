@@ -3,6 +3,11 @@
 Deliberately generic: it knows the triage columns exist but not what a rule is, which
 categories are income, or how totals are presented. That meaning lives in modules/expenses,
 which reaches this table only through these functions.
+
+Every Expenses-scoped query (lists, view counts, the latest unsorted month, category totals,
+month stats, sorted counts) sees only the accounts shown in Expenses (`account.in_expenses`).
+Everything else here (lookups by id, rule candidates and previews, transfer candidates, the
+plan's outgoing rows and rule totals, import month counts, deletes) sees every account.
 """
 
 from __future__ import annotations
@@ -155,12 +160,29 @@ _UNSORTED = and_(T.classification.is_(None), T.status == "booked")
 _KEY = tuple_(T.effective_date, T.id)
 
 
+def shown_in_expenses(household_id: uuid.UUID) -> ColumnElement[bool]:
+    """Entries of the accounts shown in Expenses (`account.in_expenses`).
+
+    A subquery rather than a join, so every caller (including `_count`, which selects from
+    the bare table) can add it as one more condition. The reporting-month index still serves
+    the month filter beside it.
+    """
+    return T.account_id.in_(
+        select(Account.id).where(
+            Account.household_id == household_id, Account.in_expenses.is_(True)
+        )
+    )
+
+
 def _escape_like(text: str) -> str:
     return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
 def _conditions(f: TxFilter) -> list[ColumnElement[bool]]:
-    c: list[ColumnElement[bool]] = [T.household_id == f.household_id]
+    c: list[ColumnElement[bool]] = [
+        T.household_id == f.household_id,
+        shown_in_expenses(f.household_id),
+    ]
     if f.date_from is not None:
         c.append(T.effective_date >= f.date_from)
     if f.date_to is not None:
@@ -262,7 +284,9 @@ async def count_views(
 async def latest_unsorted_date(session: AsyncSession, household_id: uuid.UUID) -> date | None:
     value: date | None = (
         await session.execute(
-            select(func.max(REPORTING_MONTH)).where(T.household_id == household_id, _UNSORTED)
+            select(func.max(REPORTING_MONTH)).where(
+                T.household_id == household_id, shown_in_expenses(household_id), _UNSORTED
+            )
         )
     ).scalar_one()
     return value
@@ -842,6 +866,7 @@ def _reporting_in(
 ) -> list[ColumnElement[bool]]:
     return [
         T.household_id == household_id,
+        shown_in_expenses(household_id),
         REPORTING_MONTH >= date_from.replace(day=1),
         REPORTING_MONTH <= date_to,
     ]
