@@ -48,11 +48,6 @@ cleanup() {
     # What the containers said: on a CI runner, nobody can look afterwards.
     compose ps -a >&2 2>/dev/null || true
     compose logs --no-color --tail 40 >&2 2>/dev/null || true
-    for c in $(compose ps -a -q 2>/dev/null); do
-      docker inspect --format '{{.Name}}: exit {{.State.ExitCode}} {{.State.Error}} oom={{.State.OOMKilled}} restarts={{.RestartCount}}' "$c" >&2 || true
-    done
-    echo "DIAG id: $(id)" >&2; ls -lan "$backups" >&2 || true
-    w=$(compose ps -a -q worker 2>/dev/null) && [ -n "$w" ] && { echo "DIAG worker logs:" >&2; docker logs -t "$w" >&2 2>&1 | tail -60 >&2; docker inspect --format '{{json .HostConfig.GroupAdd}} {{json .Config.User}}' "$w" >&2; } || true
   fi
   docker rm -f "$project-leakcheck" >/dev/null 2>&1 || true
   compose down -v --remove-orphans >/dev/null 2>&1 || true
@@ -231,7 +226,10 @@ for f in new-generated.sql.enc new-generated.sql.enc.hmac; do
 done
 ok "new backup files belong to the host user, mode 600"
 
-compose up -d --wait worker >/dev/null
+# No --wait for the worker: its healthcheck is disabled, which Compose v2's --wait reports as
+# an error ("has no healthcheck configured"). Up still waits for the api to be healthy, and
+# worker_run waits for the job itself.
+compose up -d worker >/dev/null
 worker_backup
 take_auto worker-generated
 compose stop worker >/dev/null
@@ -338,7 +336,7 @@ take legacy-env
 compose run --rm -T backup >/dev/null
 take new-env
 # Recreated so it reads the env file's new FINPANEL_MASTER_KEY (it starts the api too).
-compose up -d --force-recreate --wait worker >/dev/null
+compose up -d --force-recreate worker >/dev/null
 worker_backup
 take_auto worker-env
 compose stop api worker >/dev/null
@@ -387,7 +385,7 @@ ok "on a Linux filesystem, new backups go to the backups folder's owner, mode 60
 # Without group write the worker can't write there, and says how to fix it.
 if [ "$(uname -s)" = Linux ]; then
   chmod g-w "$backups"
-  compose up -d --wait worker >/dev/null
+  compose up -d worker >/dev/null
   state=$(worker_run)
   compose stop api worker >/dev/null
   chmod g+w "$backups"
