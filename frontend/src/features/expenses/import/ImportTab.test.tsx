@@ -215,13 +215,13 @@ test("a month with bank transactions warns, and importing it says what it delete
   // A month with transactions starts unticked, and says what importing it would do.
   expect(feb).not.toBeChecked();
   expect(feb).toHaveAccessibleDescription(
-    "42 bank transactions — deleted if you import this month",
+    "42 transactions — deleted if you import this month",
   );
   expect(screen.getByRole("button", { name: "Import" })).toBeInTheDocument();
   await user.click(feb);
   expect(
     screen.getByText(
-      "Importing deletes 42 bank transactions from February. The imported totals replace them, and bank sync skips these months from now on. This can't be undone.",
+      "Importing deletes 42 transactions from February. The imported totals replace them, and bank sync skips these months from now on. This can't be undone.",
     ),
   ).toBeInTheDocument();
   const go = screen.getByRole("button", {
@@ -232,7 +232,7 @@ test("a month with bank transactions warns, and importing it says what it delete
   await waitFor(() => expect(committed?.months).toEqual([1, 2]));
   expect(
     await screen.findByText(
-      "Imported 2 months from 2026.csv. Deleted 42 bank transactions.",
+      "Imported 2 months from 2026.csv. Deleted 42 transactions.",
     ),
   ).toBeInTheDocument();
 });
