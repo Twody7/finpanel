@@ -316,7 +316,7 @@ async def set_month(
     target = month_bounds(body.month)[0] if body.month else None
     if target is not None:
         distance = abs((target.year - booked.year) * 12 + target.month - booked.month)
-        if distance > 12:
+        if distance > tx.MAX_MONTH_SHIFT:
             raise Unprocessable("Choose a month within a year of when it was booked")
         if target > today.replace(day=1):
             raise Unprocessable("An entry can't count in a month that hasn't started")

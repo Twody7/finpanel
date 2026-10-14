@@ -355,3 +355,55 @@ async def test_an_undelete_puts_back_only_the_entry_and_its_own_pair(
     )
     assert r.status_code == 422
     assert (await logged_in.post(f"{BASE}/undelete", headers=h, json=body)).status_code == 201
+
+
+def _months_back(day: date, n: int) -> date:
+    index = day.year * 12 + day.month - 1 - n
+    return date(index // 12, index % 12 + 1, 1)
+
+
+async def test_a_new_date_a_year_away_drops_the_persons_month_and_undo_brings_it_back(
+    app: FastAPI, household: Household, logged_in: httpx.AsyncClient
+) -> None:
+    ids = await _setup(app, household)
+    h = await csrf(logged_in)
+    added = (
+        await logged_in.post(
+            BASE, headers=h, json=_entry(ids["bank"], category_id=str(ids["food"]))
+        )
+    ).json()
+    url = f"{BASE}/{added['id']}"
+    earlier = _months_back(TODAY, 1).strftime("%Y-%m")
+    put = await logged_in.put(f"{url}/month", headers=h, json={"month": earlier})
+    assert put.status_code == 200
+
+    # Twelve months from the person's month: it stays.
+    near = _months_back(TODAY, 13).isoformat()
+    out = (await logged_in.patch(url, headers=h, json={"effective_date": near})).json()
+    assert (out["entry"]["counts_in_month"], out["entry"]["counts_in_source"]) == (
+        earlier,
+        "manual",
+    )
+    assert out["previous"] == []
+
+    # Thirteen: the entry counts in its booked month again.
+    far = _months_back(TODAY, 14).isoformat()
+    out = (await logged_in.patch(url, headers=h, json={"effective_date": far})).json()
+    assert (out["entry"]["counts_in_month"], out["entry"]["counts_in_source"]) == (
+        far[:7],
+        None,
+    )
+    assert out["entry"]["category_id"] == str(ids["food"])  # a person's category stays
+    (snap,) = out["previous"]
+    assert (snap["counts_in_month"], snap["counts_in_source"]) == (f"{earlier}-01", "manual")
+
+    # Undo: the old date, then the snapshot.
+    back = await logged_in.patch(url, headers=h, json=out["before"])
+    assert back.status_code == 200
+    restored = await logged_in.post(
+        f"{BASE}/triage/restore", headers=h, json={"previous": out["previous"]}
+    )
+    assert restored.status_code == 204
+    (row,) = (await logged_in.get(BASE, params={"month": earlier})).json()["items"]
+    assert (row["counts_in_month"], row["counts_in_source"]) == (earlier, "manual")
+    assert row["category_id"] == str(ids["food"])

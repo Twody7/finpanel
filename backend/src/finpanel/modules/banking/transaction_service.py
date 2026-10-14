@@ -834,6 +834,14 @@ class NotManual(Conflict):
         )
 
 
+# How far from its booked month a person may make an entry count (expenses' set_month).
+MAX_MONTH_SHIFT = 12
+
+
+def _months_apart(a: date, b: date) -> int:
+    return abs((a.year - b.year) * 12 + a.month - b.month)
+
+
 async def create_manual(
     session: AsyncSession,
     household_id: uuid.UUID,
@@ -892,7 +900,9 @@ async def update_manual(
     An outcome a rule, the transfer matcher, the plan's checklist or a pair chose rested on the
     old text, amount or date. It is cleared (a pair releases its other side) so the caller can
     decide the entry again, and the snapshots say how to put it back. A person's own outcome
-    stays.
+    stays, and so does their month unless the new date is more than MAX_MONTH_SHIFT months
+    from it (the bound a person's month is set within): the entry then counts in its booked
+    month again, and the snapshot holds the month for undo.
     """
     rows, locked = await _lock(session, household_id, [tx_id])
     t = rows[0]
@@ -905,10 +915,21 @@ async def update_manual(
         "transfer_match",
         "plan",
     )
-    if before != fields and automatic:
+    redecide = before != fields and automatic
+    month_too_far = (
+        fields.effective_date != before.effective_date
+        and t.counts_in_source == "manual"
+        and t.counts_in_month is not None
+        and _months_apart(t.counts_in_month, fields.effective_date) > MAX_MONTH_SHIFT
+    )
+    if redecide or month_too_far:
         snaps.append(_snap(t))
+    if redecide:
         _release_peers([t], locked, snaps)
         _clear(t)
+    if month_too_far:
+        t.counts_in_month = None
+        t.counts_in_source = None
     t.effective_date = fields.effective_date
     t.booking_date = fields.effective_date
     t.amount = fields.amount
