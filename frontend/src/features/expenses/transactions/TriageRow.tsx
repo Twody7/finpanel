@@ -50,6 +50,9 @@ type Props = {
   onCountIn?: () => void;
   /** Search this row on the web: the in-app results, when a Brave key is set. */
   onSearch?: (row: Txn) => void;
+  /** Entries added by hand only: they are the household's to edit or delete. */
+  onEditEntry?: () => void;
+  onDeleteEntry?: () => void;
   /** The open picker's key strip: what ⇧↵ does on this row decides its wording. */
   keysHint?: string;
 };
@@ -105,6 +108,17 @@ export const TriageRow = forwardRef<HTMLElement, Props>(
       });
     if (sorted)
       menuItems.push({ label: t("expenses.menu.clear"), onSelect: p.onClear });
+    // Last, and in plain text: a delete can be undone. Synced rows never offer either.
+    if (r.source === "manual" && p.onEditEntry)
+      menuItems.push({
+        label: t("expenses.manual.edit"),
+        onSelect: p.onEditEntry,
+      });
+    if (r.source === "manual" && p.onDeleteEntry)
+      menuItems.push({
+        label: t("expenses.manual.delete"),
+        onSelect: p.onDeleteEntry,
+      });
     const outcome = useOutcomeParts(r, p.categories);
     // A rule or the transfer matcher set it: the lightning in the By rule column says so,
     // and the picker's description names the rule, so the reason is heard with the outcome.
@@ -120,7 +134,12 @@ export const TriageRow = forwardRef<HTMLElement, Props>(
     const barShown = p.active && p.focused;
     // Date, meta and the pending note are muted, except on a selected row (see above).
     const muted = p.selected ? "" : "text-text-muted";
-    const meta = [r.remittance_information, p.showAccount && r.account_name]
+    // Where a hand-added entry came from, before the account: the last thing to truncate.
+    const meta = [
+      r.remittance_information,
+      r.source === "manual" && t("expenses.manual.byHand"),
+      p.showAccount && r.account_name,
+    ]
       .filter(Boolean)
       .join(" · ");
     const tone = amountTone(r, p.categories);

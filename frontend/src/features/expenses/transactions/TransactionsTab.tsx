@@ -189,11 +189,14 @@ export function TransactionsTab({ month }: { month: string }) {
             month: monthName(month, displayLocale(i18n.language, locale)),
           })}
           body={
-            synced
-              ? t("expenses.empty.lastSynced", {
-                  when: formatRelative(synced, i18n.language),
-                })
-              : undefined
+            // Nothing here comes from a bank: what will appear is what the household adds.
+            banks.length === 0
+              ? t("expenses.empty.manualOnly")
+              : synced
+                ? t("expenses.empty.lastSynced", {
+                    when: formatRelative(synced, i18n.language),
+                  })
+                : undefined
           }
         />
       );

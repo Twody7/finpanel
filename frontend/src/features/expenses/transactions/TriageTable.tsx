@@ -51,6 +51,8 @@ import { RuleFilterChip } from "./RuleFilterChip";
 import { ruleAmount, ruleName } from "../rules/ruleName";
 import { TriageRow } from "./TriageRow";
 import { WebSearchDialog } from "./WebSearchDialog";
+import { ManualEntryDialog } from "./ManualEntryDialog";
+import { useManualEntries } from "./useManualEntries";
 import { amountTone } from "./OutcomeTag";
 import {
   monthChangeDrops,
@@ -205,6 +207,27 @@ export function TriageTable({
         : t("expenses.picker.exclude");
   const actions = useTriageActions(expensesKeys.txns(params), labelFor, month);
   const rows = useMemo(() => list.data?.items ?? [], [list.data]);
+  const manual = useManualEntries(month);
+  const [editingEntry, setEditingEntry] = useState<Txn>();
+  // Set while a deleted entry is still in the list: once it leaves, the keys go to the row
+  // that took its place, or to the table when none did.
+  const leaving = useRef<string>();
+  const removeEntry = (row: Txn) => {
+    const at = rows.findIndex((r) => r.id === row.id);
+    const left = rows.length - 1;
+    void manual.remove(row).then((gone) => {
+      if (!gone) return;
+      leaving.current = row.id;
+      setGrid((g) => ({
+        ...g,
+        // The same index, or the one before when it was the last row.
+        row: at === -1 ? g.row : Math.max(Math.min(at, left - 1), 0),
+        open: false,
+        query: "",
+        option: 0,
+      }));
+    });
+  };
   const focusRefs = useRef<(HTMLElement | null)[]>([]);
   // Set when a month change took the row out of the list: the dialog's focus return has
   // nowhere to go, so the row now at its index (or the table) takes it.
@@ -236,6 +259,15 @@ export function TriageTable({
     )
       el.focus();
   }, [grid.row, rows]);
+
+  useEffect(() => {
+    const id = leaving.current;
+    if (!id || rows.some((r) => r.id === id)) return;
+    leaving.current = undefined;
+    const here = document.activeElement;
+    if (here === document.body || here === null)
+      (rows.length ? focusRefs.current[grid.row] : tableRef.current)?.focus();
+  }, [rows, grid.row]);
 
   useEffect(() => {
     if (!focusAfterMonth.current || monthRow) return;
@@ -749,6 +781,14 @@ export function TriageTable({
           onClose={() => setSearchRow(undefined)}
         />
       )}
+      {editingEntry && (
+        <ManualEntryDialog
+          key={editingEntry.id}
+          entry={editingEntry}
+          month={month}
+          onClose={() => setEditingEntry(undefined)}
+        />
+      )}
     </>
   );
 
@@ -813,6 +853,8 @@ export function TriageTable({
             onClear={(row) => void actions.clear(row).catch(fail)}
             onCountMonth={setMonthRow}
             onSearch={setSearchRow}
+            onEditEntry={setEditingEntry}
+            onDeleteEntry={removeEntry}
             selectMode={selectMode}
             selected={grid.selected}
             onToggleSelect={(row) =>
@@ -1028,6 +1070,8 @@ export function TriageTable({
                 onRemember={() => rememberFromMenu(r)}
                 onCountIn={() => setMonthRow(r)}
                 onSearch={setSearchRow}
+                onEditEntry={() => setEditingEntry(r)}
+                onDeleteEntry={() => removeEntry(r)}
                 onHoverOption={(n) => setGrid((g) => ({ ...g, option: n }))}
               />
             ))}

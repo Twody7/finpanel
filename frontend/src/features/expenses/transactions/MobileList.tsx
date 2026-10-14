@@ -32,6 +32,9 @@ type Props = {
   onCountMonth: (row: Txn) => void;
   /** Search this row on the web: the in-app results, when a Brave key is set. */
   onSearch?: (row: Txn) => void;
+  /** Entries added by hand only: they are the household's to edit or delete. */
+  onEditEntry?: (row: Txn) => void;
+  onDeleteEntry?: (row: Txn) => void;
   selectMode: boolean;
   selected: ReadonlySet<string>;
   onToggleSelect: (row: Txn) => void;
@@ -51,6 +54,8 @@ export function MobileList({
   onClear,
   onCountMonth,
   onSearch,
+  onEditEntry,
+  onDeleteEntry,
   selectMode,
   selected,
   onToggleSelect,
@@ -106,7 +111,13 @@ export function MobileList({
           const done = markDone && sorted;
           const tone = amountTone(r, categories);
           const elsewhere = r.counted_elsewhere;
-          const note = countsInNote(r, date, words, t)?.note;
+          // The third line: where the entry counts, and whether it was added by hand.
+          const note = [
+            countsInNote(r, date, words, t)?.note,
+            r.source === "manual" && t("expenses.manual.byHand"),
+          ]
+            .filter(Boolean)
+            .join(" · ");
           const body = (
             <>
               <span className="flex items-baseline justify-between gap-3">
@@ -368,6 +379,30 @@ export function MobileList({
                 className="min-h-11 w-full"
               >
                 {t("expenses.menu.clear")}
+              </Button>
+            )}
+            {!sheetPending && sheetRow.source === "manual" && onEditEntry && (
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  close();
+                  onEditEntry(sheetRow);
+                }}
+                className="min-h-11 w-full"
+              >
+                {t("expenses.manual.edit")}
+              </Button>
+            )}
+            {!sheetPending && sheetRow.source === "manual" && onDeleteEntry && (
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  close();
+                  onDeleteEntry(sheetRow);
+                }}
+                className="min-h-11 w-full"
+              >
+                {t("expenses.manual.delete")}
               </Button>
             )}
           </div>

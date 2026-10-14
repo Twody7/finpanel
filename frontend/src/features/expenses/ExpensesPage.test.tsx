@@ -1,7 +1,7 @@
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { delay, http, HttpResponse } from "msw";
 import { server } from "@/test/server";
-import { counts } from "./fixtures";
+import { counts, SYNCED_ACCOUNT, txn } from "./fixtures";
 import { renderExpenses } from "./testing";
 
 test("shows the heading, the month and four tabs", async () => {
@@ -75,4 +75,83 @@ test("the heading, tabs and a held place for the month show before anything load
   expect(
     await screen.findByText("Loading…", {}, { timeout: 1000 }),
   ).toBeInTheDocument();
+});
+
+test("Add transaction sits in the header of the Transactions tab only", async () => {
+  const { user } = renderExpenses("/expenses?month=2026-09");
+  expect(
+    await screen.findByRole("button", { name: "Add transaction" }),
+  ).toBeInTheDocument();
+  await user.click(screen.getByRole("tab", { name: "Rules" }));
+  await screen.findByRole("tab", { name: "Rules", selected: true });
+  expect(
+    screen.queryByRole("button", { name: "Add transaction" }),
+  ).not.toBeInTheDocument();
+});
+
+test("no account, no Add transaction", async () => {
+  renderExpenses("/expenses?month=2026-09", { accounts: [] });
+  await screen.findByRole("heading", {
+    name: "Connect a bank to see your transactions",
+  });
+  expect(
+    screen.queryByRole("button", { name: "Add transaction" }),
+  ).not.toBeInTheDocument();
+});
+
+test("no account shown in Expenses, no Add transaction", async () => {
+  renderExpenses("/expenses?month=2026-09", {
+    accounts: [{ ...SYNCED_ACCOUNT, in_expenses: false }],
+  });
+  await screen.findByRole("heading", {
+    name: "No account is shown in Expenses",
+  });
+  expect(
+    screen.queryByRole("button", { name: "Add transaction" }),
+  ).not.toBeInTheDocument();
+});
+
+test("an entry that counts in another month says where it went, and Show goes there", async () => {
+  server.use(
+    http.post("/api/v1/transactions", () =>
+      HttpResponse.json(
+        txn({
+          id: "m1",
+          description: "Corner Bakery",
+          source: "manual",
+          counts_in_month: "2026-10",
+        }),
+        { status: 201 },
+      ),
+    ),
+  );
+  const navigate = vi.fn();
+  const { user } = renderExpenses("/expenses?month=2026-09", { navigate });
+  await user.click(
+    await screen.findByRole("button", { name: "Add transaction" }),
+  );
+  const dialog = await screen.findByRole("dialog", {
+    name: "Add a transaction",
+  });
+  await user.type(
+    within(dialog).getByLabelText("Description"),
+    "Corner Bakery",
+  );
+  await user.type(within(dialog).getByLabelText("Amount (EUR)"), "3.50");
+  await user.click(
+    within(dialog).getByRole("button", { name: "Add transaction" }),
+  );
+  expect(
+    await screen.findByText("Added “Corner Bakery” to October"),
+  ).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Show" }));
+  const call = navigate.mock.calls[0]?.[0] as {
+    to: string;
+    search: (prev: Record<string, unknown>) => Record<string, unknown>;
+  };
+  expect(call.to).toBe(".");
+  expect(call.search({ month: "2026-09", view: "all" })).toEqual({
+    month: "2026-10",
+    view: "all",
+  });
 });

@@ -9,6 +9,7 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { http, HttpResponse, server } from "@/test/server";
+import type { NavigateFn } from "@/app/navigate";
 import { TestProviders } from "@/test/providers";
 import { SYNCED_ACCOUNT } from "./fixtures";
 import { ExpensesPage } from "./ExpensesPage";
@@ -46,7 +47,11 @@ export const searchSchema = (o: { engine?: string; brave?: boolean } = {}) =>
 /** Renders the Expenses page at a URL, with real routing so tabs and search params work. */
 export function renderExpenses(
   url = "/expenses?month=2026-09",
-  opts: { accounts?: unknown[] } = {},
+  opts: {
+    accounts?: unknown[];
+    /** Catches the navigation that toasts and dialogs do through `useNavigateFn`. */
+    navigate?: NavigateFn;
+  } = {},
 ) {
   // Registered here, so a test that needs other accounts passes them in `opts`: a
   // `server.use` of its own would be shadowed by this later registration.
@@ -57,7 +62,7 @@ export function renderExpenses(
   );
   const rootRoute = createRootRoute({
     component: () => (
-      <TestProviders>
+      <TestProviders navigate={opts.navigate}>
         <Outlet />
       </TestProviders>
     ),

@@ -438,6 +438,57 @@ test("a moved-in row has its note on its own line; a counted-elsewhere row is mu
   expect(within(salary).getByText("Salary")).not.toHaveClass("font-medium");
 });
 
+test("an entry added by hand says so on its own line, and its sheet ends with Edit and Delete", async () => {
+  server.use(
+    http.get("/api/v1/transactions", () =>
+      HttpResponse.json(
+        page([
+          txn({
+            id: "m1",
+            description: "Corner Bakery",
+            remittance_information: null,
+            source: "manual",
+          }),
+          txn({ id: "t2", description: "Village Butcher" }),
+        ]),
+      ),
+    ),
+  );
+  const { user } = renderExpenses("/expenses?month=2026-09&view=triage");
+  const bakery = await screen.findByRole("button", { name: /Corner Bakery/ });
+  expect(within(bakery).getByText("Added by hand")).toHaveClass("text-xs");
+  const butcher = screen.getByRole("button", { name: /Village Butcher/ });
+  expect(within(butcher).queryByText(/Added by hand/)).not.toBeInTheDocument();
+
+  await user.click(bakery);
+  const sheet = await screen.findByRole("dialog", { name: "Corner Bakery" });
+  const names = within(sheet)
+    .getAllByRole("button")
+    .map((b) => b.textContent);
+  expect(names.slice(-2)).toEqual(["Edit transaction", "Delete transaction"]);
+  await user.click(
+    within(sheet).getByRole("button", { name: "Edit transaction" }),
+  );
+  expect(
+    await screen.findByRole("dialog", { name: "Edit transaction" }),
+  ).toBeInTheDocument();
+  expect(
+    screen.queryByRole("dialog", { name: "Corner Bakery" }),
+  ).not.toBeInTheDocument();
+});
+
+test("a synced entry's sheet offers neither Edit nor Delete", async () => {
+  const { user } = renderExpenses("/expenses?month=2026-09&view=triage");
+  await user.click(await screen.findByRole("button", { name: /Corner Grocer/ }));
+  const sheet = await screen.findByRole("dialog", { name: "Corner Grocer" });
+  expect(
+    within(sheet).queryByRole("button", { name: "Edit transaction" }),
+  ).not.toBeInTheDocument();
+  expect(
+    within(sheet).queryByRole("button", { name: "Delete transaction" }),
+  ).not.toBeInTheDocument();
+});
+
 describe("searching an entry on the web", () => {
   const bakery = (o: Partial<Parameters<typeof txn>[0]> = {}) =>
     txn({

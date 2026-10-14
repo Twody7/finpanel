@@ -116,6 +116,7 @@ export const SYNCED_ACCOUNT = {
   id: "a-cgd",
   kind: "bank",
   display_name: "CGD",
+  currency: "EUR",
   last_synced_at: "2026-09-30T07:00:00Z",
   archived_at: null,
   in_expenses: true,
