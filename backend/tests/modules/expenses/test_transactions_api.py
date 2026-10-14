@@ -532,3 +532,32 @@ async def test_a_rule_is_named_by_its_label_in_the_list(
     )
     (item,) = (await logged_in.get(BASE, params={"month": "2026-09"})).json()["items"]
     assert (item["rule"]["pattern"], item["rule"]["label"]) == ("corner bakery", "Bakery")
+
+
+async def test_each_entry_says_where_it_came_from_and_what_to_search_for(
+    app: FastAPI, household: Household, logged_in: httpx.AsyncClient
+) -> None:
+    async with committed(app) as s:
+        a = await bank_account(household, s, name="Everyday", uid="u8")
+        await add_tx(
+            s,
+            a,
+            "-3.50",
+            date(2026, 9, 2),
+            counterparty=None,
+            remittance="CARD XXXX1234 CORNER BAKERY Ref: 88213",
+        )
+        await add_tx(
+            s,
+            a,
+            "-1.00",
+            date(2026, 9, 3),
+            counterparty="Village Butcher",
+            remittance=None,
+            source="manual",
+        )
+    items = (await logged_in.get(BASE, params={"month": "2026-09"})).json()["items"]
+    assert [(i["source"], i["search_text"]) for i in items] == [
+        ("manual", "Village Butcher"),
+        ("bank", "CARD CORNER BAKERY"),
+    ]

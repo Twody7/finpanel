@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import binascii
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
@@ -18,7 +19,7 @@ from finpanel.modules.banking import transaction_service as tx
 from finpanel.modules.categories import service as categories
 from finpanel.modules.expenses import rules, transfers
 from finpanel.modules.expenses.errors import Unprocessable
-from finpanel.modules.expenses.normalise import display_description
+from finpanel.modules.expenses.normalise import display_description, search_text
 from finpanel.modules.expenses.rules import month_bounds
 from finpanel.modules.expenses.schemas import (
     BulkTriageIn,
@@ -75,38 +76,19 @@ def _snapshot(s: tx.Snapshot) -> TriageSnapshot:
     return TriageSnapshot.model_validate(s, from_attributes=True)
 
 
-async def transaction_page(
+async def _items(
     session: AsyncSession,
     household_id: uuid.UUID,
-    *,
-    month: str | None,
-    view: tx.View,
-    category_id: uuid.UUID | None,
-    account_id: uuid.UUID | None,
-    rule_id: uuid.UUID | None,
-    q: str | None,
-    cursor: str | None,
-    limit: int,
-    order: Order = "desc",
-) -> TransactionPageOut:
-    first = month_bounds(month)[0] if month else None
-    f = tx.TxFilter(
-        household_id, None, None, view, category_id, account_id, rule_id, q, month=first
-    )
-    older = newer = None
-    if cursor:
-        direction, pos = decode_cursor(cursor)
-        older, newer = (pos, None) if direction == "older" else (None, pos)
-    oldest_first = order == "asc"
-    page = await tx.list_transactions(
-        session, f, oldest_first=oldest_first, older_than=older, newer_than=newer, limit=limit
-    )
+    rows: Sequence[tx.TxRow],
+    first: date | None,
+) -> list[TransactionOut]:
+    """Rows as the list shows them. `first` is the listed month's first day, if a month is."""
     rule_by_id = await rules.rule_map(session, household_id)
-    peer_ids = [r.transfer_peer_id for r in page.rows if r.transfer_peer_id]
+    peer_ids = [r.transfer_peer_id for r in rows if r.transfer_peer_id]
     peers = {r.id: r for r in await tx.rows_by_ids(session, household_id, peer_ids)}
-    possible = await transfers.possible_transfers(session, household_id, page.rows)
+    possible = await transfers.possible_transfers(session, household_id, rows)
     items = []
-    for r in page.rows:
+    for r in rows:
         rule = rule_by_id.get(r.rule_id) if r.rule_id else None
         suggested = rule_by_id.get(r.suggested_rule_id) if r.suggested_rule_id else None
         # A rule's options lead the picker while the row waits for a choice among them, and
@@ -133,7 +115,7 @@ async def transaction_page(
                 ),
                 category_id=r.category_id,
                 triage_source=cast(
-                    Literal["manual", "rule", "transfer_match"] | None, r.triage_source
+                    Literal["manual", "rule", "transfer_match", "plan"] | None, r.triage_source
                 ),
                 rule=(
                     RuleRefOut(id=rule.id, pattern=rule.pattern, label=rule.label) if rule else None
@@ -149,8 +131,50 @@ async def transaction_page(
                 counts_in_month=r.reporting_month.strftime("%Y-%m"),
                 counts_in_source=cast(Literal["manual", "rule"] | None, r.counts_in_source),
                 counted_elsewhere=first is not None and r.reporting_month != first,
+                source=cast(Literal["bank", "manual"], r.source),
+                search_text=search_text(r.counterparty_name, r.remittance_information),
             )
         )
+    return items
+
+
+async def transaction_out(
+    session: AsyncSession, household_id: uuid.UUID, transaction_id: uuid.UUID
+) -> TransactionOut:
+    """One entry exactly as the list shows it (outside any month's list)."""
+    rows = await tx.rows_by_ids(session, household_id, [transaction_id])
+    if not rows:
+        raise NotFound("Transaction not found")
+    return (await _items(session, household_id, rows, None))[0]
+
+
+async def transaction_page(
+    session: AsyncSession,
+    household_id: uuid.UUID,
+    *,
+    month: str | None,
+    view: tx.View,
+    category_id: uuid.UUID | None,
+    account_id: uuid.UUID | None,
+    rule_id: uuid.UUID | None,
+    q: str | None,
+    cursor: str | None,
+    limit: int,
+    order: Order = "desc",
+) -> TransactionPageOut:
+    first = month_bounds(month)[0] if month else None
+    f = tx.TxFilter(
+        household_id, None, None, view, category_id, account_id, rule_id, q, month=first
+    )
+    older = newer = None
+    if cursor:
+        direction, pos = decode_cursor(cursor)
+        older, newer = (pos, None) if direction == "older" else (None, pos)
+    oldest_first = order == "asc"
+    page = await tx.list_transactions(
+        session, f, oldest_first=oldest_first, older_than=older, newer_than=newer, limit=limit
+    )
+    items = await _items(session, household_id, page.rows, first)
     return TransactionPageOut(
         items=items,
         total=page.total,

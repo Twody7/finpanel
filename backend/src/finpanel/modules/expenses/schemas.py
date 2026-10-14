@@ -306,6 +306,11 @@ class TransactionOut(BaseModel):
     counts_in_month: str
     counts_in_source: Literal["manual", "rule"] | None
     counted_elsewhere: bool
+    # "manual": added by hand, so it can be edited and deleted; "bank": as the bank sent it.
+    source: Literal["bank", "manual"]
+    # The merchant part of the description (normalise.search_text): the only text a web search
+    # sends anywhere. Empty when there is nothing to search for.
+    search_text: str
 
 
 class TransactionPageOut(BaseModel):
