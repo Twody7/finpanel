@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import logging
 import uuid
 from collections.abc import Iterator
@@ -9,6 +10,7 @@ import httpx
 import pytest
 from fastapi import FastAPI
 
+from finpanel.core.errors import NotFound
 from finpanel.modules.expenses import websearch
 from finpanel.modules.expenses.websearch import RATE_PER_MINUTE, get_search_client
 from finpanel.modules.household.models import Household
@@ -24,6 +26,7 @@ class FakeBrave:
         self.requests: list[httpx.Request] = []
         self.status = 200
         self.fail: Exception | None = None
+        self.delay = 0.0
         self.payload: object = {
             "web": {
                 "results": [
@@ -38,10 +41,12 @@ class FakeBrave:
             }
         }
 
-    def handler(self, request: httpx.Request) -> httpx.Response:
+    async def handler(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(request)
         if self.fail is not None:
             raise self.fail
+        if self.delay:
+            await asyncio.sleep(self.delay)
         return httpx.Response(self.status, json=self.payload)
 
 
@@ -143,10 +148,11 @@ async def test_upstream_failures_say_what_happened(
 ) -> None:
     tx_id = await _entry(app, household, "CORNER BAKERY")
     await _set_key(logged_in)
-    for status, words in ((401, "refused the API key"), (429, "limit"), (500, "failed")):
+    for status, words in ((429, "limit"), (500, "failed")):
         brave.status = status
         r = await logged_in.get(_url(tx_id))
         assert (r.status_code, words in r.json()["detail"]) == (502, True), status
+        assert r.json()["type"].endswith("/bad-gateway"), status
     brave.status = 200
     brave.fail = httpx.ConnectTimeout("timed out")
     r = await logged_in.get(_url(tx_id))
@@ -228,3 +234,81 @@ async def test_web_search_is_rate_limited(
     statuses = [(await logged_in.get(_url(tx_id))).status_code for _ in range(RATE_PER_MINUTE + 3)]
     assert statuses.count(200) == RATE_PER_MINUTE and statuses[-1] == 429
     assert len(brave.requests) == RATE_PER_MINUTE
+
+
+@pytest.mark.parametrize("status", [401, 403, 422])
+async def test_a_refused_key_has_its_own_problem_type(
+    app: FastAPI,
+    household: Household,
+    logged_in: httpx.AsyncClient,
+    brave: FakeBrave,
+    status: int,
+) -> None:
+    """Brave answers a bad X-Subscription-Token with 422 as well as 401 and 403."""
+    tx_id = await _entry(app, household, "CORNER BAKERY")
+    await _set_key(logged_in)
+    brave.status = status
+    r = await logged_in.get(_url(tx_id))
+    assert r.status_code == 502
+    assert r.json()["type"] == "https://finpanel.dev/problems/search-key-refused"
+    assert "refused the API key" in r.json()["detail"]
+
+
+async def test_a_slow_answer_is_cut_off(
+    app: FastAPI,
+    household: Household,
+    logged_in: httpx.AsyncClient,
+    brave: FakeBrave,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    tx_id = await _entry(app, household, "CORNER BAKERY")
+    await _set_key(logged_in)
+    monkeypatch.setattr(websearch, "TIMEOUT_SECONDS", 0.05)
+    brave.delay = 5
+    r = await logged_in.get(_url(tx_id))
+    assert r.status_code == 502 and "did not answer" in r.json()["detail"]
+
+
+async def test_an_oversized_answer_is_not_read(
+    app: FastAPI,
+    household: Household,
+    logged_in: httpx.AsyncClient,
+    brave: FakeBrave,
+) -> None:
+    tx_id = await _entry(app, household, "CORNER BAKERY")
+    await _set_key(logged_in)
+    brave.payload = {"web": {"results": []}, "pad": "x" * websearch.MAX_BODY_BYTES}
+    r = await logged_in.get(_url(tx_id))
+    assert r.status_code == 502 and "can't read" in r.json()["detail"]
+
+
+async def test_long_titles_and_snippets_are_cut_and_long_urls_skipped(
+    app: FastAPI, household: Household, logged_in: httpx.AsyncClient, brave: FakeBrave
+) -> None:
+    tx_id = await _entry(app, household, "CORNER BAKERY")
+    await _set_key(logged_in)
+    long_url = "https://bakery.example/" + "a" * 2048
+    brave.payload = {
+        "web": {
+            "results": [
+                {"title": "Too long a link", "url": long_url},
+                {"title": "T" * 300, "url": "https://bakery.example/", "description": "s" * 900},
+                {"url": "https://bakery.example/" + "b" * 400},
+            ]
+        }
+    }
+    r = await logged_in.get(_url(tx_id))
+    first, second = r.json()["results"]
+    assert (len(first["title"]), len(first["snippet"])) == (200, 500)
+    assert len(second["title"]) == 200  # a title made from the link is cut too
+
+
+async def test_another_households_entry_is_not_found(
+    app: FastAPI, household: Household, brave: FakeBrave
+) -> None:
+    tx_id = await _entry(app, household, "CORNER BAKERY")
+    async with committed(app) as s:
+        client = httpx.AsyncClient(transport=httpx.MockTransport(brave.handler))
+        with pytest.raises(NotFound):
+            await websearch.web_search(s, uuid.uuid4(), tx_id, api_key=KEY, client=client)
+    assert brave.requests == []

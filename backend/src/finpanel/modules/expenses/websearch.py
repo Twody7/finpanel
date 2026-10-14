@@ -7,7 +7,9 @@ which a filter drops for this host.
 
 from __future__ import annotations
 
+import asyncio
 import html
+import json
 import logging
 import re
 import uuid
@@ -19,14 +21,23 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from finpanel.core.errors import BadGateway, Conflict, NotFound
 from finpanel.modules.banking import transaction_service as tx
-from finpanel.modules.expenses.errors import Unprocessable
+from finpanel.modules.expenses.errors import SearchKeyRefused, Unprocessable
 from finpanel.modules.expenses.normalise import search_text
 from finpanel.modules.expenses.schemas import WebResultOut, WebSearchOut
 
 BRAVE_HOST = "api.search.brave.com"
 BRAVE_URL = f"https://{BRAVE_HOST}/res/v1/web/search"
 RESULTS = 5
+# For the whole call, the answer's body included: httpx's own timeout is per read.
 TIMEOUT_SECONDS = 8.0
+# Five results are a few kilobytes; a larger answer is not read.
+MAX_BODY_BYTES = 1_000_000
+TITLE_CHARS = 200
+SNIPPET_CHARS = 500
+URL_CHARS = 2048
+# Brave answers a bad X-Subscription-Token with 422 as well as 401 and 403.
+KEY_REFUSED = (401, 403, 422)
+UNREADABLE = "Brave Search sent an answer finpanel can't read"
 # Per client address and minute: each call may count against the household's paid quota.
 RATE_PER_MINUTE = 20
 _TAGS = re.compile(r"<[^>]+>")
@@ -68,16 +79,30 @@ def _results(payload: Any) -> list[WebResultOut]:
         # Web links only: a javascript: or data: URL would run in finpanel's page when clicked.
         if not isinstance(url, str) or not url.lower().startswith(("https://", "http://")):
             continue
+        if len(url) > URL_CHARS:
+            continue
         out.append(
             WebResultOut(
-                title=_text(item.get("title")) or url,
+                title=(_text(item.get("title")) or url)[:TITLE_CHARS],
                 url=url,
-                snippet=_text(item.get("description")),
+                snippet=_text(item.get("description"))[:SNIPPET_CHARS],
             )
         )
         if len(out) == RESULTS:
             break
     return out
+
+
+async def _body(response: httpx.Response) -> bytes | None:
+    """The answer's bytes, or None once it grows past MAX_BODY_BYTES."""
+    chunks: list[bytes] = []
+    size = 0
+    async for chunk in response.aiter_bytes():
+        size += len(chunk)
+        if size > MAX_BODY_BYTES:
+            return None
+        chunks.append(chunk)
+    return b"".join(chunks)
 
 
 async def web_search(
@@ -99,30 +124,38 @@ async def web_search(
     query = search_text(rows[0].counterparty_name, rows[0].remittance_information)
     if not query:
         raise Unprocessable("This entry's description has nothing to search for")
+    body: bytes | None = None
     try:
-        response = await client.get(
-            BRAVE_URL,
-            params={"q": query, "count": RESULTS},
-            headers={"Accept": "application/json", "X-Subscription-Token": api_key},
-        )
-    except httpx.HTTPError as exc:
+        async with asyncio.timeout(TIMEOUT_SECONDS):
+            async with client.stream(
+                "GET",
+                BRAVE_URL,
+                params={"q": query, "count": RESULTS},
+                headers={"Accept": "application/json", "X-Subscription-Token": api_key},
+            ) as response:
+                status = response.status_code
+                if status == 200:
+                    body = await _body(response)
+    except (httpx.HTTPError, TimeoutError) as exc:
         # The type only: an httpx error's text carries the request URL, query and all.
         log.warning("web search failed", extra={"error_type": type(exc).__name__})
         raise BadGateway(
             "Brave Search did not answer: try again, or open the search in a new tab"
         ) from None
-    if response.status_code in (401, 403):
-        raise BadGateway("Brave Search refused the API key: check it in Admin → Integrations")
-    if response.status_code == 429:
+    if status in KEY_REFUSED:
+        raise SearchKeyRefused("Brave Search refused the API key: check it in Admin → Integrations")
+    if status == 429:
         raise BadGateway(
             "The Brave Search plan's limit is reached for now: try again later, "
             "or open the search in a new tab"
         )
-    if response.status_code != 200:
-        log.warning("web search failed", extra={"upstream_status": response.status_code})
+    if status != 200:
+        log.warning("web search failed", extra={"upstream_status": status})
         raise BadGateway("Brave Search failed: try again, or open the search in a new tab")
+    if body is None:
+        raise BadGateway(UNREADABLE)
     try:
-        payload = response.json()
+        payload = json.loads(body)
     except ValueError:
-        raise BadGateway("Brave Search sent an answer finpanel can't read") from None
+        raise BadGateway(UNREADABLE) from None
     return WebSearchOut(query=query, results=_results(payload))
