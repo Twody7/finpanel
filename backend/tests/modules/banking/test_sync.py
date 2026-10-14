@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from finpanel.core.registry import SyncHookContext, sync_hooks
 from finpanel.modules.banking import sync
+from finpanel.modules.banking import transaction_service as tx
 from finpanel.modules.banking.models import (
     Account,
     AccountBalance,
@@ -664,3 +665,92 @@ async def test_sync_stores_and_refreshes_the_counterparty_iban(
     await sync.sync_account(db, provider, account, now=NOW.replace(hour=12))
     row = (await db.execute(select(BankTransaction))).scalar_one()
     assert row.counterparty_iban == "PT500002"
+
+
+async def test_a_sync_never_touches_an_entry_added_by_hand(
+    household: Household, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    account = await _bank_account(household, db)
+    earlier = NOW - timedelta(days=1)
+    manual_id = await tx.create_manual(
+        db,
+        household.id,
+        account.id,
+        tx.ManualFields(date(2026, 9, 10), Decimal("-12.34"), "Supermercado"),
+        now=earlier,
+    )
+    # A second hand-added row that a bug left pending, in the window: still never swept.
+    stuck_id = await tx.create_manual(
+        db,
+        household.id,
+        account.id,
+        tx.ManualFields(date(2026, 9, 11), Decimal("-1.00"), "Kiosk"),
+        now=earlier,
+    )
+    stuck = await db.get(BankTransaction, stuck_id)
+    assert stuck is not None
+    stuck.status = "pending"
+    await db.flush()
+    # The bank sends the same purchase (same day, amount and text) under its own id.
+    provider = FakeBankProvider()
+    provider.pages = [
+        ProviderTransactionPage(
+            (
+                make_transaction(
+                    "-12.34",
+                    booking_date=date(2026, 9, 10),
+                    provider_transaction_id="tx-1",
+                    counterparty_name="Supermercado",
+                ),
+            ),
+            None,
+        )
+    ]
+    seen: list[uuid.UUID] = []
+
+    async def spy(session: AsyncSession, ctx: SyncHookContext) -> None:
+        seen.extend(ctx.transaction_ids)
+
+    monkeypatch.setattr(sync_hooks, "_items", {"spy": spy})
+    await sync.sync_account(db, provider, account, now=NOW)
+    provider.pages = [ProviderTransactionPage((), None)]
+    result = await sync.sync_account(db, provider, account, now=NOW + timedelta(hours=7))
+    assert result.removed == 0
+    manual = await db.get(BankTransaction, manual_id)
+    assert manual is not None and manual.source == "manual" and manual.last_seen_at == earlier
+    assert await db.get(BankTransaction, stuck_id) is not None
+    assert manual_id not in seen and stuck_id not in seen
+    # Two rows for the purchase: the bank's own, and the one a person added.
+    assert (await db.execute(select(func.count()).select_from(BankTransaction))).scalar_one() == 3
+
+
+async def test_a_sync_never_finds_an_entry_added_by_hand_by_its_key(
+    household: Household, db: AsyncSession
+) -> None:
+    account = await _bank_account(household, db)
+    manual_id = await tx.create_manual(
+        db,
+        household.id,
+        account.id,
+        tx.ManualFields(date(2026, 9, 10), Decimal("-3.50"), "Corner Bakery"),
+    )
+    manual = await db.get(BankTransaction, manual_id)
+    assert manual is not None
+    assert await sync._find_by_key(db, account.id, manual.dedupe_key) is None
+
+
+async def test_an_entry_added_by_hand_left_pending_never_widens_the_sync_window(
+    household: Household, db: AsyncSession
+) -> None:
+    account = await _bank_account(household, db)
+    manual_id = await tx.create_manual(
+        db,
+        household.id,
+        account.id,
+        tx.ManualFields(date(2026, 3, 2), Decimal("-3.50"), "Corner Bakery"),
+    )
+    manual = await db.get(BankTransaction, manual_id)
+    assert manual is not None
+    manual.status = "pending"
+    await db.flush()
+    assert await sync._oldest_pending(db, account) is None

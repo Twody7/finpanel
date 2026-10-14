@@ -791,6 +791,125 @@ async def adopt_into_rule(
     return changed
 
 
+@dataclass(frozen=True)
+class ManualFields:
+    """What a person typed for an entry they added by hand."""
+
+    effective_date: date
+    amount: Decimal
+    description: str
+
+
+@dataclass(frozen=True)
+class ManualRecord:
+    """A deleted manual entry, whole enough to put it back under its own id."""
+
+    id: uuid.UUID
+    account_id: uuid.UUID
+    fields: ManualFields
+
+
+class NotManual(Conflict):
+    def __init__(self) -> None:
+        super().__init__(
+            "Only entries added by hand can be changed or deleted; "
+            "entries from your bank stay as the bank sent them"
+        )
+
+
+async def create_manual(
+    session: AsyncSession,
+    household_id: uuid.UUID,
+    account_id: uuid.UUID,
+    fields: ManualFields,
+    *,
+    entry_id: uuid.UUID | None = None,
+    now: datetime | None = None,
+) -> uuid.UUID:
+    """Store an entry a person added by hand: booked on its date, in the account's currency.
+
+    Its dedupe key is its own, never a bank's identifier or digest, and `source = 'manual'`
+    keeps every sync from refreshing, matching or sweeping it. `entry_id` puts a deleted entry
+    back under the id its undo snapshots name.
+    """
+    account = await session.get(Account, account_id)
+    if account is None or account.household_id != household_id:
+        raise NotFound("Account not found")
+    if account.archived_at is not None:
+        raise Conflict("This account is archived; restore it to add entries to it")
+    if entry_id is not None and await session.get(T, entry_id) is not None:
+        raise Conflict("This entry is already back")
+    extra: dict[str, Any] = {"id": entry_id} if entry_id is not None else {}
+    row = BankTransaction(
+        household_id=household_id,
+        account_id=account.id,
+        dedupe_key=f"manual:{uuid.uuid4()}",
+        amount=fields.amount,
+        currency=account.currency,
+        status="booked",
+        booking_date=fields.effective_date,
+        effective_date=fields.effective_date,
+        counterparty_name=fields.description,
+        raw={},
+        last_seen_at=now or datetime.now(UTC),
+        source="manual",
+        **extra,
+    )
+    session.add(row)
+    await session.flush()
+    return row.id
+
+
+async def update_manual(
+    session: AsyncSession, household_id: uuid.UUID, tx_id: uuid.UUID, fields: ManualFields
+) -> tuple[ManualFields, list[Snapshot]]:
+    """Change what a person typed for an entry they added by hand.
+
+    An outcome a rule, the transfer matcher or a pair chose rested on the old text, amount or
+    date. It is cleared (a pair releases its other side) so the caller can decide the entry
+    again, and the snapshots say how to put it back. A person's own outcome stays.
+    """
+    rows, locked = await _lock(session, household_id, [tx_id])
+    t = rows[0]
+    if t.source != "manual":
+        raise NotManual()
+    before = ManualFields(t.effective_date, t.amount, t.counterparty_name or "")
+    snaps: list[Snapshot] = []
+    automatic = t.transfer_peer_id is not None or t.triage_source in ("rule", "transfer_match")
+    if before != fields and automatic:
+        snaps.append(_snap(t))
+        _release_peers([t], locked, snaps)
+        _clear(t)
+    t.effective_date = fields.effective_date
+    t.booking_date = fields.effective_date
+    t.amount = fields.amount
+    t.counterparty_name = fields.description
+    await session.flush()
+    return before, snaps
+
+
+async def delete_manual(
+    session: AsyncSession, household_id: uuid.UUID, tx_id: uuid.UUID
+) -> tuple[ManualRecord, list[Snapshot]]:
+    """Delete an entry a person added by hand, releasing the other side of its pair.
+
+    Returns the entry, and the snapshots (its own first) that `create_manual(entry_id=...)`
+    then `restore` need to put everything back.
+    """
+    rows, locked = await _lock(session, household_id, [tx_id])
+    t = rows[0]
+    if t.source != "manual":
+        raise NotManual()
+    record = ManualRecord(
+        t.id, t.account_id, ManualFields(t.effective_date, t.amount, t.counterparty_name or "")
+    )
+    snaps = [_snap(t)]
+    _release_peers([t], locked, snaps)
+    await session.delete(t)
+    await session.flush()
+    return record, snaps
+
+
 async def rule_owned_rows(
     session: AsyncSession,
     household_id: uuid.UUID,

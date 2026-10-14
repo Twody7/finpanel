@@ -217,8 +217,9 @@ class BankTransaction(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     # did not return, which is what stops pending entries with no booking date piling up.
     last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     # Where the entry came from: the bank's feed, or a person who added it by hand. A sync
-    # never refreshes, matches or sweeps a manual row (sync._find_by_key, sync._sweep_pending),
-    # and only manual rows can be edited or deleted (transaction_service.update_manual).
+    # never refreshes, matches or sweeps a manual row, nor lets one widen its window
+    # (sync._find_by_key, sync._sweep_pending, sync._oldest_pending), and only manual rows can
+    # be edited or deleted (transaction_service.update_manual).
     source: Mapped[str] = mapped_column(
         String(6), nullable=False, default="bank", server_default="bank"
     )
