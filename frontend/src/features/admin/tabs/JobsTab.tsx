@@ -11,6 +11,7 @@ import { Dialog } from "@/shared/ui/Dialog";
 import { TableSkeleton } from "@/shared/ui/TableSkeleton";
 import { errorMessage } from "@/shared/api/errorMessage";
 import { formatDate, formatDuration, formatRelative } from "@/shared/format";
+import { useNow } from "@/shared/useNow";
 import { useLocale } from "@/features/household/useLocale";
 import {
   useJobRuns,
@@ -168,18 +169,6 @@ function JobRunsDialog({
   );
 }
 
-/** A clock that ticks every second while `on`, for "started 12 seconds ago". */
-function useNow(on: boolean): Date {
-  const [now, setNow] = useState(() => new Date());
-  useEffect(() => {
-    if (!on) return;
-    setNow(new Date());
-    const id = setInterval(() => setNow(new Date()), 1000);
-    return () => clearInterval(id);
-  }, [on]);
-  return now;
-}
-
 /**
  * The runs queued or under way, one line each, so a run started here can be followed to
  * its end. Absent when nothing is active: the jobs table below says what last happened.
@@ -188,7 +177,8 @@ function ActiveRuns({ jobs }: { jobs: Job[] }) {
   const { t, i18n } = useTranslation();
   const headingId = useId();
   const active = jobs.filter((j) => j.active_run);
-  const now = useNow(active.length > 0);
+  // Every second while something runs, for "started 12 seconds ago".
+  const now = useNow(active.length > 0 ? 1000 : null);
   if (active.length === 0) return null;
   return (
     <section

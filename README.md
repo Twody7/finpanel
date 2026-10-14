@@ -218,17 +218,19 @@ so the restore steps above work unchanged. By default it runs every day at 03:00
 containers' clock) and keeps the 14 newest automatic backups. Change it in **Admin →
 Backups**:
 
-- **Schedule:** Off, every day, or every week on Sunday.
-- **Time:** in UTC. The page also shows it in your own time.
-- **Keep:** 1 to 365 automatic backups.
+- **Schedule:** Off, Every day, or Every week, on Sunday.
+- **Time (UTC):** when it runs, in UTC. The page shows the same time on your device beside it.
+- **Automatic backups to keep:** 1 to 365.
 
 Automatic backups are named `finpanel-auto-<timestamp>.sql.enc`, the timestamp in UTC down to
 the microsecond (`finpanel-auto-20260101-030000-123456.sql.enc`). Only those are ever deleted,
 oldest first, and only after a new one has been written. The ones you make with
-`docker compose run --rm backup` are never deleted. Admin → Backups also shows the latest and
-next backup and has **Back up now**; Admin → Jobs lists the same job. If a backup fails, or
-none has succeeded for twice the interval, the notification bell says so. Automatic backups
-leave out the job history shown in Admin → Jobs.
+`docker compose run --rm backup` are never deleted. Admin → Backups also shows the last
+successful and the next backup, in UTC and in your device's time, and has **Back up now**.
+A backup made with Back up now counts as automatic: it is named and deleted like the scheduled
+ones. Admin → Jobs lists the same job. If a backup fails, or none has succeeded for twice the
+interval, the notification bell says so. Automatic backups leave out the job history shown in
+Admin → Jobs.
 
 On Linux (including a folder inside WSL), the worker writes as its own user. Give it your
 group and group write on the folder, then restart:
