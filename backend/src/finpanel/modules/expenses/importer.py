@@ -156,11 +156,18 @@ def _read_xlsx(data: bytes) -> list[_Grid]:
     except Exception as exc:  # openpyxl raises a zoo of types for malformed packages
         raise ImportFileError(UNREADABLE) from exc
     try:
-        if len(values.sheetnames) > MAX_SHEETS:
+        # Worksheets only: a chart sheet holds a chart and no cells, so there is nothing in it
+        # to import (and it has no iter_rows). It does not count toward MAX_SHEETS either.
+        sheets = values.worksheets
+        if not sheets:
+            raise ImportFileError("The file has no worksheets to import (only chart sheets)")
+        if len(sheets) > MAX_SHEETS:
             raise ImportFileError(f"The file has more than {MAX_SHEETS} sheets")
+        formula_sheets = {ws.title: ws for ws in formulas.worksheets}
         grids = []
-        for name in values.sheetnames:
-            ws_v, ws_f = values[name], formulas[name]
+        for ws_v in sheets:
+            name = ws_v.title
+            ws_f = formula_sheets[name]
             # The declared dimension (max_row/max_column) counts styled cells and chart anchors,
             # so a workbook with a coloured column or an embedded chart looks enormous. Read
             # the bounded window and reject only real values found outside it.

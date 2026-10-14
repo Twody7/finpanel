@@ -211,3 +211,55 @@ def test_real_values_beyond_the_limits_are_still_rejected() -> None:
 
     with pytest.raises(ImportFileError, match="more than"):
         parse_upload("2026.xlsx", _xlsx(build), decimal_separator=",")
+
+
+def test_a_chart_sheet_is_left_out_not_a_crash() -> None:
+    from openpyxl.chart import BarChart, Reference
+
+    def build(wb: openpyxl.Workbook) -> None:
+        ws = wb.active
+        ws.title = "Resumo"
+        ws.append(["Categoria", "Jan", "Fev"])
+        ws.append(["Casa", 10, 20])
+        chart = BarChart()
+        chart.add_data(
+            Reference(ws, min_col=2, min_row=1, max_col=3, max_row=2), titles_from_data=True
+        )
+        wb.create_chartsheet("Gráfico").add_chart(chart)
+        wb.create_sheet("Notas").append(["nota", 1])
+
+    parsed = parse_upload("2025.xlsx", _xlsx(build), decimal_separator=",")
+    assert [s.name for s in parsed.sheets] == ["Resumo", "Notas"]
+    assert _row(parsed.sheets[0], "Casa").values == {1: Decimal("10.00"), 2: Decimal("20.00")}
+
+
+def test_a_workbook_of_only_chart_sheets_says_there_is_nothing_to_import() -> None:
+    from openpyxl.chart import BarChart, Reference
+
+    def build(wb: openpyxl.Workbook) -> None:
+        ws = wb.active
+        ws.append(["Categoria", "Jan"])
+        ws.append(["Casa", 10])
+        chart = BarChart()
+        chart.add_data(Reference(ws, min_col=2, min_row=1, max_row=2), titles_from_data=True)
+        wb.create_chartsheet("Gráfico").add_chart(chart)
+        wb.remove(ws)
+
+    with pytest.raises(ImportFileError, match="no worksheets"):
+        parse_upload("2025.xlsx", _xlsx(build), decimal_separator=",")
+
+
+def test_chart_sheets_do_not_count_toward_the_sheet_limit() -> None:
+    from openpyxl.chart import BarChart, Reference
+
+    def build(wb: openpyxl.Workbook) -> None:
+        wb.active.append(["Categoria", "Jan"])
+        for i in range(importer.MAX_SHEETS - 1):
+            wb.create_sheet(f"S{i}").append(["Categoria", "Jan"])
+        ws = wb.active
+        chart = BarChart()
+        chart.add_data(Reference(ws, min_col=2, min_row=1, max_row=1))
+        wb.create_chartsheet("Gráfico").add_chart(chart)
+
+    parsed = parse_upload("2025.xlsx", _xlsx(build), decimal_separator=",")
+    assert len(parsed.sheets) == importer.MAX_SHEETS
