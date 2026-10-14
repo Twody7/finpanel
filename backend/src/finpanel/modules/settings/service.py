@@ -28,6 +28,7 @@ class SettingView:
     is_set: bool
     hint: str | None
     value: Any | None
+    choices: list[str] | None = None
 
 
 class DataKeyProvider:
@@ -99,6 +100,8 @@ def _coerce(desc: SettingDescriptor, value: Any) -> Any:
                 raise ValueError(f"{desc.key} must be a boolean")
         case "json":
             json.dumps(value)  # must be serialisable
+    if desc.choices is not None and value not in desc.choices:
+        raise ValueError(f"must be one of {', '.join(desc.choices)}")
     if desc.validator is not None:
         desc.validator(value)
     return value
@@ -214,6 +217,7 @@ class SettingsService:
         rows = {r.key: r for r in (await self._s.execute(select(Setting))).scalars()}
         out: list[SettingView] = []
         for desc in self._reg.all():
+            choices = list(desc.choices) if desc.choices else None
             row = rows.get(desc.key)
             if row is None:
                 out.append(
@@ -226,6 +230,7 @@ class SettingsService:
                         False,
                         None,
                         None if desc.is_secret else desc.default,
+                        choices=choices,
                     )
                 )
                 continue
@@ -234,13 +239,29 @@ class SettingsService:
                 hint = str(value)[-4:] if isinstance(value, str) and len(value) >= 8 else None
                 out.append(
                     SettingView(
-                        desc.key, desc.type, True, desc.group, desc.label_key, True, hint, None
+                        desc.key,
+                        desc.type,
+                        True,
+                        desc.group,
+                        desc.label_key,
+                        True,
+                        hint,
+                        None,
+                        choices=choices,
                     )
                 )
             else:
                 out.append(
                     SettingView(
-                        desc.key, desc.type, False, desc.group, desc.label_key, True, None, value
+                        desc.key,
+                        desc.type,
+                        False,
+                        desc.group,
+                        desc.label_key,
+                        True,
+                        None,
+                        value,
+                        choices=choices,
                     )
                 )
         return out

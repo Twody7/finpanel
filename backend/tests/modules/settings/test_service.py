@@ -85,3 +85,16 @@ async def test_two_providers_bootstrap_to_the_same_data_key(db: AsyncSession) ->
     first = DataKeyProvider(MASTER)
     second = DataKeyProvider(MASTER)
     assert await first.get(db) == await second.get(db)
+
+
+async def test_a_setting_with_choices_takes_only_one_of_them(db: AsyncSession) -> None:
+    reg = SettingsRegistry()
+    reg.register(
+        SettingDescriptor("demo.engine", "string", default="a", group="demo", choices=("a", "b"))
+    )
+    svc = SettingsService(db, DataKeyProvider(MASTER), reg)
+    await svc.set("demo.engine", "b", actor_user_id=None)
+    with pytest.raises(ValueError, match="one of a, b"):
+        await svc.set("demo.engine", "c", actor_user_id=None)
+    (view,) = await svc.describe()
+    assert (view.value, view.choices) == ("b", ["a", "b"])
