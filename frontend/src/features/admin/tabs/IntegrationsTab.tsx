@@ -6,7 +6,8 @@ import {
   useUnsetSetting,
 } from "@/features/settings/useSettings";
 
-const GROUPS = ["enable_banking", "pricing"];
+// The cards render in this order: Enable Banking, Price providers, Web search.
+const GROUPS = ["enable_banking", "pricing", "search"];
 
 export function IntegrationsTab() {
   const schema = useSettingsSchema();
@@ -18,10 +19,11 @@ export function IntegrationsTab() {
     <IntegrationsForm
       items={schema.data ?? []}
       groups={GROUPS}
-      // The governing grid-of-cards rule: Enable Banking and Price providers are both
-      // full-width blocks, so each group's card spans both columns.
+      // The governing grid-of-cards rule: every group (Enable Banking, Price providers,
+      // Web search) is a full-width block, so each group's card spans both columns.
       cardLayout="grid"
-      // The two price providers sit side by side instead of queueing one under the other.
+      // A group's fields sit side by side (the two price providers; the search engine and
+      // the Brave key) instead of queueing one under the other.
       fieldLayout="grid"
       onSave={(key, value) => setSetting.mutateAsync({ key, value })}
       onClear={(key) => unsetSetting.mutateAsync(key)}

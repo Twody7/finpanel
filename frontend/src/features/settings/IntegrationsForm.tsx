@@ -17,7 +17,8 @@ import { errorMessage } from "@/shared/api/errorMessage";
 // The two price-provider keys share a "pricing" group but each gets its own guide.
 // Enable Banking's whole card (guide, certificate, callback URL, App ID, private key) is
 // owned by EnableBankingCard instead - see the group === "enable_banking" branch below.
-const FIELD_GUIDES: Record<string, { i18nKey: string; provider: ProviderId }> =
+// No provider means no logo header: the Brave key's guide carries no Brave mark.
+const FIELD_GUIDES: Record<string, { i18nKey: string; provider?: ProviderId }> =
   {
     "pricing.alpha_vantage.api_key": {
       i18nKey: "settings.guide.pricing.alpha_vantage",
@@ -27,7 +28,14 @@ const FIELD_GUIDES: Record<string, { i18nKey: string; provider: ProviderId }> =
       i18nKey: "settings.guide.pricing.coingecko",
       provider: "coingecko",
     },
+    "search.brave_api_key": { i18nKey: "settings.guide.search.brave" },
   };
+
+// A sentence above a field that needs context but no setup guide, in the guide's slot: the
+// search engine's column says what its button does and what leaves finpanel.
+const FIELD_NOTES: Record<string, string> = {
+  "expenses.search_engine": "settings.search.note",
+};
 
 type Props = {
   items: SettingView[];
@@ -135,6 +143,11 @@ export function IntegrationsForm({
     ? items.filter((i) => groups.includes(i.group))
     : items;
   const byGroup = new Map<string, SettingView[]>();
+  // With `groups`, the cards follow that order rather than the server's registration order,
+  // which would otherwise decide which card comes first.
+  for (const group of groups ?? []) {
+    if (filtered.some((i) => i.group === group)) byGroup.set(group, []);
+  }
   for (const item of filtered) {
     const list = byGroup.get(item.group) ?? [];
     list.push(item);
@@ -381,6 +394,7 @@ export function IntegrationsForm({
                 >
                   {groupItems.map((item) => {
                     const fieldGuide = FIELD_GUIDES[item.key];
+                    const fieldNote = FIELD_NOTES[item.key];
                     return (
                       // h-full + mt-auto on the field below bottom-align the two provider
                       // columns' controls regardless of how many lines their prose wraps to.
@@ -393,6 +407,11 @@ export function IntegrationsForm({
                             i18nKey={fieldGuide.i18nKey}
                             provider={fieldGuide.provider}
                           />
+                        )}
+                        {fieldNote && (
+                          <p className="max-w-prose text-sm text-text-muted">
+                            {t(fieldNote)}
+                          </p>
                         )}
                         <div className="mt-auto">{renderField(item)}</div>
                       </div>

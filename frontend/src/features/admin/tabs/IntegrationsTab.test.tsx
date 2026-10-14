@@ -1,4 +1,5 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { IntegrationsTab } from "./IntegrationsTab";
 import { TestProviders } from "@/test/providers";
 import { server, http, HttpResponse } from "@/test/server";
@@ -112,4 +113,110 @@ test("Enable Banking card is a two-column grid with the guide spanning both colu
   expect(guide.className).toContain("xl:col-span-2");
   // The guide is a direct child of the same grid as the App ID field, not nested elsewhere.
   expect(guide.parentElement).toBe(ebGrid);
+});
+
+// The search items come first here on purpose: the cards must follow the tab's own group
+// order (Enable Banking, Price providers, Web search), not the order the server lists them in.
+const searchItems = [
+  {
+    key: "expenses.search_engine",
+    type: "string",
+    is_secret: false,
+    group: "search",
+    label_key: "settings.search.engine",
+    is_set: false,
+    hint: null,
+    value: "google",
+    choices: ["google", "duckduckgo", "bing"],
+  },
+  {
+    key: "search.brave_api_key",
+    type: "string",
+    is_secret: true,
+    group: "search",
+    label_key: "settings.search.brave_api_key",
+    is_set: false,
+    hint: null,
+    value: null,
+    choices: null,
+  },
+];
+
+function setUpWithSearch() {
+  server.use(
+    http.get("/api/v1/settings/schema", () =>
+      HttpResponse.json([...searchItems, ...schema]),
+    ),
+  );
+  return render(
+    <TestProviders>
+      <IntegrationsTab />
+    </TestProviders>,
+  );
+}
+
+test("the cards follow the tab's group order, whatever order the schema lists them in", async () => {
+  setUpWithSearch();
+  await screen.findByRole("region", { name: "Web search" });
+  expect(
+    screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent),
+  ).toEqual(["Enable Banking", "Price providers", "Web search"]);
+});
+
+test("the Web search card says what is sent and guides to a Brave key", async () => {
+  setUpWithSearch();
+  const card = await screen.findByRole("region", { name: "Web search" });
+  expect(card).toHaveTextContent(/cleaned-up description/);
+  const link = within(card).getByRole("link", {
+    name: "Get a Brave Search API key",
+  });
+  expect(link).toHaveAttribute("target", "_blank");
+  expect(link).toHaveAttribute("href", "https://brave.com/search/api/");
+  expect(within(card).getByText("Set up step by step")).toBeInTheDocument();
+  expect(
+    within(card).getByLabelText("Brave Search API key (optional)"),
+  ).toHaveAttribute("type", "password");
+});
+
+test("the note sits in the engine's column and the guide in the key's", async () => {
+  setUpWithSearch();
+  const card = await screen.findByRole("region", { name: "Web search" });
+  const select = within(card).getByLabelText("Search engine");
+  const key = within(card).getByLabelText("Brave Search API key (optional)");
+  const columns = select.closest(".xl\\:grid-cols-2")!;
+  expect(key.closest(".xl\\:grid-cols-2")).toBe(columns);
+  const [engineColumn, keyColumn] = [...columns.children] as HTMLElement[];
+  expect(engineColumn).toContainElement(select);
+  expect(engineColumn).toHaveTextContent(/cleaned-up description/);
+  expect(keyColumn).toContainElement(key);
+  expect(keyColumn).toHaveTextContent(/Get a Brave Search API key/);
+  expect(keyColumn).not.toHaveTextContent(
+    /cleaned-up description: card numbers/,
+  );
+});
+
+test("choosing an engine and saving PUTs it", async () => {
+  let put: unknown;
+  server.use(
+    http.put("/api/v1/settings/expenses.search_engine", async ({ request }) => {
+      put = await request.json();
+      return HttpResponse.json({
+        ...searchItems[0],
+        is_set: true,
+        value: "duckduckgo",
+      });
+    }),
+  );
+  setUpWithSearch();
+  const user = userEvent.setup();
+  const card = await screen.findByRole("region", { name: "Web search" });
+  const save = within(card).getByRole("button", { name: "Save" });
+  expect(save).toBeDisabled();
+  await user.selectOptions(
+    within(card).getByLabelText("Search engine"),
+    "duckduckgo",
+  );
+  expect(save).toBeEnabled();
+  await user.click(save);
+  await waitFor(() => expect(put).toEqual({ value: "duckduckgo" }));
 });

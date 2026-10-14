@@ -577,7 +577,20 @@
       "pricing": "Price providers",
       "security": "Security",
       "general": "General",
-      "backup": "Backups"
+      "backup": "Backups",
+      "search": "Web search"
+    },
+    "search": {
+      "engine": "Search engine",
+      "brave_api_key": "Brave Search API key (optional)",
+      "note": "Each entry in Expenses has a search button. It opens your search engine in a new tab with the entry’s cleaned-up description: card numbers, IBANs, dates and references are removed first, and nothing else about the entry is sent."
+    },
+    "choices": {
+      "search": {
+        "google": "Google",
+        "duckduckgo": "DuckDuckGo",
+        "bing": "Bing"
+      }
     },
     "security": {
       "idle": "Idle session timeout (minutes)",
@@ -696,6 +709,20 @@
             "Open the link, choose the free Demo plan and create an account.",
             "In the developer dashboard, add a key and copy it.",
             "Paste it into CoinGecko API key here and Save."
+          ]
+        }
+      },
+      "search": {
+        "brave": {
+          "intro": "Optional. With a Brave Search API key, the search button shows results inside finpanel instead of opening a new tab. finpanel’s server then sends that cleaned-up description to Brave, and each search counts against your Brave plan.",
+          "link": {
+            "text": "Get a Brave Search API key",
+            "href": "https://brave.com/search/api/"
+          },
+          "steps": [
+            "Open the link, choose a plan and create an account.",
+            "In the API dashboard, create a key and copy it.",
+            "Paste it into Brave Search API key here and Save."
           ]
         }
       }

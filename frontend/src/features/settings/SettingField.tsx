@@ -10,6 +10,7 @@ import {
 } from "./SettingGuide";
 import { Button } from "@/shared/ui/Button";
 import { Input } from "@/shared/ui/Input";
+import { Select } from "@/shared/ui/Select";
 import { Badge } from "@/shared/ui/Badge";
 import { ConfirmDialog } from "@/shared/ui/ConfirmDialog";
 import { CONTROL, FieldError } from "@/shared/ui/field";
@@ -157,6 +158,26 @@ export function SettingField({
           </Button>
         )}
       </div>
+    );
+  }
+
+  // A fixed set of values (the descriptor's `choices`), each named in the person's words.
+  // Labels are keyed by group as well as value, so two settings can share a value
+  // (e.g. "daily") without sharing its label.
+  if (item.choices) {
+    return (
+      <Select
+        className="w-full max-w-xs"
+        name={`setting-${item.key}`}
+        label={label}
+        value={draft ?? String(item.value ?? "")}
+        onChange={(e) => onDraft(e.target.value)}
+        error={error}
+        options={item.choices.map((c) => ({
+          value: c,
+          label: t(`settings.choices.${item.group}.${c}`),
+        }))}
+      />
     );
   }
 
