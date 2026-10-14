@@ -8,6 +8,7 @@ import { sign } from "@/shared/decimal";
 import { displayLocale } from "@/shared/format";
 import { Tooltip } from "@/shared/ui/Tooltip";
 import type { Txn } from "../api";
+import { ruleName } from "../rules/ruleName";
 
 /**
  * A neutral chip for an outcome. Every outcome looks alike on purpose (Brand Kit: category
@@ -104,7 +105,8 @@ export function setByWords(row: Txn, t: TFunction): SetBy | null {
   }
   if (row.triage_source !== "rule") return null;
   // An undone snapshot can bring a rule back without its pattern until the next fetch.
-  const pattern = row.rule?.pattern;
+  // The rule goes by its name when it has one.
+  const pattern = row.rule ? ruleName(row.rule) : undefined;
   return {
     description: pattern
       ? t("expenses.outcome.byRuleLabel", { pattern })

@@ -7,6 +7,7 @@ import { displayLocale, formatMoney } from "@/shared/format";
 import { Badge } from "@/shared/ui/Badge";
 import { Tooltip } from "@/shared/ui/Tooltip";
 import type { Txn } from "../api";
+import { ruleName } from "../rules/ruleName";
 import { CategoryPicker } from "./CategoryPicker";
 import {
   amountTone,
@@ -73,8 +74,8 @@ export const TriageRow = forwardRef<HTMLElement, Props>(
     const menuItems: MenuItem[] = [];
     if (r.rule && p.onEditRule)
       menuItems.push({
-        // The pattern in the item's name: keyboard users reach it here, not by hovering.
-        label: t("expenses.menu.editRule", { pattern: r.rule.pattern }),
+        // The rule's name in the item: keyboard users reach it here, not by hovering.
+        label: t("expenses.menu.editRule", { pattern: ruleName(r.rule) }),
         onSelect: p.onEditRule,
       });
     // Never a second rule beside the one (or the transfer matcher) that already decides it.

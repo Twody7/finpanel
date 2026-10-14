@@ -9,6 +9,7 @@ import { Button } from "@/shared/ui/Button";
 import { Input } from "@/shared/ui/Input";
 import { Switch } from "@/shared/ui/Switch";
 import type { Txn } from "../api";
+import { ruleName } from "../rules/ruleName";
 import { countsInNote } from "./countsIn";
 import { BottomSheet } from "./BottomSheet";
 import { amountTone, OutcomeLabel, RuleBadge, setByWords } from "./OutcomeTag";
@@ -275,7 +276,7 @@ export function MobileList({
                 label={
                   sheetRow.triage_source === "rule" && sheetRow.rule?.pattern
                     ? t("expenses.mobile.editRule", {
-                        pattern: sheetRow.rule.pattern,
+                        pattern: ruleName(sheetRow.rule),
                       })
                     : t("expenses.mobile.remember")
                 }

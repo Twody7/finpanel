@@ -48,6 +48,7 @@ import {
 } from "./pickerOptions";
 import { MobileList } from "./MobileList";
 import { RuleFilterChip } from "./RuleFilterChip";
+import { ruleAmount, ruleName } from "../rules/ruleName";
 import { TriageRow } from "./TriageRow";
 import { amountTone } from "./OutcomeTag";
 import {
@@ -120,6 +121,15 @@ export function TriageTable({
   } | null>(null);
   const [monthRow, setMonthRow] = useState<Txn>();
   const rules = useRules().data;
+  const filterRule = rules?.find((r) => r.id === ruleId);
+  // The chip names the rule; an unnamed one with an amount carries it, as the Rules tab does.
+  const filterChip = filterRule && {
+    name: ruleName(filterRule),
+    amount:
+      !filterRule.label?.trim() && filterRule.amount
+        ? ruleAmount(filterRule.amount, locale)
+        : undefined,
+  };
   const openRemember = (mode: RememberMode) =>
     setRemember((r) => ({ mode, n: (r?.n ?? 0) + 1 }));
   const tableRef = useRef<HTMLTableElement>(null);
@@ -742,9 +752,7 @@ export function TriageTable({
       <div className={`${CARD} p-4`}>
         {ruleId && (
           <div className="mb-3">
-            <RuleFilterChip
-              pattern={rules?.find((r) => r.id === ruleId)?.pattern}
-            />
+            <RuleFilterChip {...filterChip} />
           </div>
         )}
         {presets}
@@ -837,11 +845,7 @@ export function TriageTable({
       <div
         className={`flex flex-col gap-3 border-b border-border px-4 py-3 ${bulk ? "sticky top-0 z-20 rounded-t-lg bg-primary-subtle" : ""}`}
       >
-        {ruleId && (
-          <RuleFilterChip
-            pattern={rules?.find((r) => r.id === ruleId)?.pattern}
-          />
-        )}
+        {ruleId && <RuleFilterChip {...filterChip} />}
         {/* One slot of one height for the filters and the bulk bar, so selecting moves nothing. */}
         <div
           data-testid="table-toolbar"

@@ -5,6 +5,7 @@ import type { Category } from "./useCategories";
 import { AppLink } from "@/app/AppLink";
 import { useLocale } from "@/features/household/useLocale";
 import { useRules, type Rule } from "@/features/expenses/api";
+import { ruleName } from "@/features/expenses/rules/ruleName";
 import { useLastTwelve } from "@/features/expenses/overview/useLastTwelve";
 import { currentMonth, monthName } from "@/features/expenses/month";
 import { api, unwrap } from "@/shared/api/client";
@@ -328,9 +329,14 @@ export function CategoryDetails({
                         <AppLink
                           to="/expenses/transactions"
                           search={{ month: now, view: "all", rule: r.id }}
-                          className="link font-mono text-[13px]"
+                          // A name reads as words; match text keeps its monospace, as in Rules.
+                          className={
+                            r.label?.trim()
+                              ? "link"
+                              : "link font-mono text-[13px]"
+                          }
                         >
-                          “{r.pattern}”
+                          “{ruleName(r)}”
                         </AppLink>
                         {!r.enabled ? (
                           <Badge tone="neutral">

@@ -292,6 +292,48 @@ describe("rows set automatically", () => {
     expect(calls).toBe(0);
     expect(screen.queryByText("Food assigned")).not.toBeInTheDocument();
   });
+
+  test("a row set by a named rule offers to update it by that name", async () => {
+    server.use(
+      http.get("/api/v1/rules", () =>
+        HttpResponse.json([
+          { ...rule, pattern: "bluebird lettings", label: "Flat rent" },
+        ]),
+      ),
+      http.get("/api/v1/transactions", () =>
+        HttpResponse.json(
+          page([
+            txn({
+              id: "t11",
+              description: "Bluebird Lettings",
+              classification: "categorised",
+              category_id: "c-food",
+              triage_source: "rule",
+              rule: {
+                id: "r1",
+                pattern: "bluebird lettings",
+                label: "Flat rent",
+              },
+            }),
+          ]),
+        ),
+      ),
+    );
+    const { user } = renderExpenses("/expenses?month=2026-09&view=all");
+    const row = await screen.findByRole("button", {
+      name: /Bluebird Lettings/,
+    });
+    expect(row).toHaveAccessibleName(/Set by rule “Flat rent”/);
+    await user.click(row);
+    const sheet = await screen.findByRole("dialog", {
+      name: "Bluebird Lettings",
+    });
+    expect(
+      within(sheet).getByRole("switch", {
+        name: "Also update rule “Flat rent”",
+      }),
+    ).toBeInTheDocument();
+  });
 });
 
 test("money in under an expense reads as a refund, not as income", async () => {

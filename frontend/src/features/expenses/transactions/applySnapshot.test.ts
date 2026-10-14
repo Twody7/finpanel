@@ -59,6 +59,7 @@ test("the server's record wins over a stale screen: a rule it restores comes bac
   const rule = {
     id: "r2",
     pattern: "corner grocer",
+    label: "Groceries",
     category_ids: ["c-food", "c-child"],
   };
   const back = applySnapshot(
@@ -76,9 +77,11 @@ test("the server's record wins over a stale screen: a rule it restores comes bac
     stale,
   );
   expect(back.triage_source).toBe("rule");
-  expect(back.rule).toEqual({ id: "r2", pattern: "corner grocer" });
+  // Its name comes back with it, so the row names the rule as it did.
+  const ref = { id: "r2", pattern: "corner grocer", label: "Groceries" };
+  expect(back.rule).toEqual(ref);
   // Picked from the rule's options: the rest stay on top.
-  expect(back.suggested_rule).toEqual({ id: "r2", pattern: "corner grocer" });
+  expect(back.suggested_rule).toEqual(ref);
   expect(back.shortlist).toEqual(["c-food", "c-child"]);
 });
 
@@ -233,5 +236,21 @@ test("a rule that sorts an entry gives it the rule's month", () => {
     counts_in_month: "2026-05",
     counts_in_source: "rule",
     counted_elsewhere: true,
+  });
+});
+
+test("a rule that categorises an entry names itself on the row, by its name too", () => {
+  const named = {
+    id: "r7",
+    pattern: "bluebird lettings",
+    label: "Flat rent",
+    action: "categorise",
+    category_ids: ["c-rent"],
+    month_shift: { months_earlier: 0, next_month_from_day: null },
+  };
+  expect(applyRule(txn({ id: "a" }), named as never).rule).toEqual({
+    id: "r7",
+    pattern: "bluebird lettings",
+    label: "Flat rent",
   });
 });
