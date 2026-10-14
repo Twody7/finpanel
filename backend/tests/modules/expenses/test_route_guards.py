@@ -31,6 +31,8 @@ def _routes(app: FastAPI) -> list[tuple[str, str]]:
         ("PATCH", "/transactions/{transaction_id}"),
         ("DELETE", "/transactions/{transaction_id}"),
         ("POST", "/transactions/undelete"),
+        # In-app web results for one entry (Brave Search).
+        ("GET", "/transactions/{transaction_id}/web-search"),
     ):
         assert route in declared, route
     return out

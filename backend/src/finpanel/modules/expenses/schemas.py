@@ -518,3 +518,16 @@ class ImportOut(BaseModel):
     year: int
     months: list[int]
     deleted: int
+
+
+class WebResultOut(BaseModel):
+    title: str
+    # Always http(s): anything else is dropped before it can become a link.
+    url: str
+    snippet: str
+
+
+class WebSearchOut(BaseModel):
+    # The cleaned text that was sent (normalise.search_text).
+    query: str
+    results: list[WebResultOut]

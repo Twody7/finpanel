@@ -30,6 +30,7 @@ from finpanel.modules.banking import jobs as banking_jobs
 from finpanel.modules.banking.descriptors import register_probes as register_banking_probes
 from finpanel.modules.banking.service import CALLBACK_RATE_PER_MINUTE
 from finpanel.modules.expenses import descriptors as expenses_descriptors
+from finpanel.modules.expenses.websearch import RATE_PER_MINUTE as WEB_SEARCH_RATE_PER_MINUTE
 from finpanel.modules.plan import descriptors as plan_descriptors
 from finpanel.modules.settings.descriptors import register_all
 from finpanel.modules.settings.service import DataKeyProvider
@@ -131,6 +132,14 @@ def create_app() -> FastAPI:
                 lambda r: r.url.path == "/api/v1/banking/callback",
                 lambda r: client_ip(r) or "unknown",
                 RateLimiter(CALLBACK_RATE_PER_MINUTE),
+            ),
+            (
+                lambda r: (
+                    r.url.path.startswith("/api/v1/transactions/")
+                    and r.url.path.endswith("/web-search")
+                ),
+                by_client_ip,
+                RateLimiter(WEB_SEARCH_RATE_PER_MINUTE),
             ),
             (
                 lambda r: r.url.path.startswith("/api/v1/"),

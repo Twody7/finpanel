@@ -3,14 +3,16 @@ from __future__ import annotations
 import uuid
 from datetime import date
 
+import httpx
 from fastapi import APIRouter, Depends, Query, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finpanel.core.db import get_session
-from finpanel.core.deps import current_user, require_csrf
+from finpanel.core.deps import current_user, require_csrf, settings_service
 from finpanel.modules.auth.models import User
 from finpanel.modules.banking.transaction_service import View
-from finpanel.modules.expenses import manual, service
+from finpanel.modules.expenses import manual, service, websearch
+from finpanel.modules.expenses.descriptors import BRAVE_KEY
 from finpanel.modules.expenses.schemas import (
     MONTH_PATTERN,
     BulkTriageIn,
@@ -27,7 +29,9 @@ from finpanel.modules.expenses.schemas import (
     TransactionPageOut,
     TriageIn,
     TriageOut,
+    WebSearchOut,
 )
+from finpanel.modules.settings.service import SettingsService
 
 router = APIRouter(prefix="/transactions", tags=["transactions"])
 
@@ -129,6 +133,20 @@ async def counts(
     db: AsyncSession = Depends(get_session),
 ) -> CountsOut:
     return await service.counts(db, user.household_id, month)
+
+
+@router.get("/{transaction_id}/web-search", response_model=WebSearchOut)
+async def web_search(
+    transaction_id: uuid.UUID,
+    user: User = Depends(current_user),
+    svc: SettingsService = Depends(settings_service),
+    client: httpx.AsyncClient = Depends(websearch.get_search_client),
+    db: AsyncSession = Depends(get_session),
+) -> WebSearchOut:
+    # Rate-limited per client in main.py; the query is never logged (websearch.py).
+    return await websearch.web_search(
+        db, user.household_id, transaction_id, api_key=await svc.get(BRAVE_KEY), client=client
+    )
 
 
 @router.post("/triage", response_model=TriageOut, dependencies=[Depends(require_csrf)])
