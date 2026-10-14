@@ -61,7 +61,8 @@ export function HomePage() {
   const hasAccounts = !accounts.isPending && accountList.length > 0;
   // The everyday line is part of the Cash cell, so the band waits for this read to settle
   // (success or failure) and appears once, in its final shape. A failure just drops the line.
-  const everyday = useEverydayCash(hasAccounts);
+  // It runs beside /accounts (it answers `accounts: 0` when there is nothing), not after it.
+  const everyday = useEverydayCash();
 
   const trend = lastTwelve(twelve.months, month);
   const previous = trend[10];

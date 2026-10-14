@@ -56,9 +56,10 @@ export const usePlanCurrent = (enabled = true) =>
   });
 
 /** The everyday accounts' cash and buffers, live, for Home (`accounts: 0`: no everyday role). */
-export const useEverydayCash = (enabled = true) =>
+export const useEverydayCash = () =>
   useQuery({
-    enabled,
+    // No retry: Home's band waits on this read, and a failure only drops the line.
+    retry: false,
     queryKey: planKeys.everyday,
     queryFn: async () => unwrap(await api.GET("/plan/everyday")),
   });

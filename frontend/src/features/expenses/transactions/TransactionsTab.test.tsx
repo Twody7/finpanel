@@ -205,12 +205,15 @@ test("the table body shows a placeholder while its first page loads", async () =
 
 describe("on a phone", () => {
   beforeEach(() => {
-    window.matchMedia = ((q: string) => ({
-      matches: false,
-      media: q,
-      addEventListener() {},
-      removeEventListener() {},
-    })) as never;
+    vi.spyOn(window, "matchMedia").mockImplementation(
+      (q: string) =>
+        ({
+          matches: false,
+          media: q,
+          addEventListener() {},
+          removeEventListener() {},
+        }) as never,
+    );
   });
 
   test("a fully sorted month shows the same card", async () => {
@@ -293,14 +296,24 @@ test("when every account is left out of Expenses, it says so and links to Accoun
   ).not.toBeInTheDocument();
 });
 
+const wide = () =>
+  vi.spyOn(window, "matchMedia").mockImplementation(
+    (q: string) =>
+      ({
+        matches: /min-width/.test(q),
+        media: q,
+        addEventListener() {},
+        removeEventListener() {},
+      }) as never,
+  );
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
 test("the account filter offers only accounts shown in Expenses", async () => {
   // The phone tests above leave matchMedia narrow; the toolbar filters are the wide layout.
-  window.matchMedia = ((q: string) => ({
-    matches: /min-width/.test(q),
-    media: q,
-    addEventListener() {},
-    removeEventListener() {},
-  })) as never;
+  wide();
   // Entries, so the table (and its filter row) shows instead of an empty state.
   server.use(
     http.get("/api/v1/transactions/counts", () =>
@@ -328,6 +341,33 @@ test("the account filter offers only accounts shown in Expenses", async () => {
   ).toBeInTheDocument();
   expect(
     within(filter).queryByRole("option", { name: "Rainy day" }),
+  ).not.toBeInTheDocument();
+});
+
+test("one shown account and one hidden: no account filter", async () => {
+  wide();
+  server.use(
+    http.get("/api/v1/transactions/counts", () =>
+      HttpResponse.json(counts({ all: 1 })),
+    ),
+    http.get("/api/v1/transactions", () =>
+      HttpResponse.json(page([txn({ id: "t1" })])),
+    ),
+  );
+  renderExpenses("/expenses?month=2026-09&view=all", {
+    accounts: [
+      { ...SYNCED_ACCOUNT, id: "a1" },
+      {
+        ...SYNCED_ACCOUNT,
+        id: "a3",
+        display_name: "Rainy day",
+        in_expenses: false,
+      },
+    ],
+  });
+  await screen.findByRole("grid", { name: "Transactions" });
+  expect(
+    screen.queryByRole("combobox", { name: "Account" }),
   ).not.toBeInTheDocument();
 });
 

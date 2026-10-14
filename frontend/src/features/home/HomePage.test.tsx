@@ -5,6 +5,7 @@ import { summary, year } from "@/features/expenses/fixtures";
 import { HomePage } from "./HomePage";
 import { TestProviders } from "@/test/providers";
 import { currentFixture, everydayFixture } from "@/features/plan/fixtures";
+import { delay } from "msw";
 import { server, http, HttpResponse } from "@/test/server";
 
 const DAY = 24 * 3600 * 1000;
@@ -755,6 +756,53 @@ describe("the everyday detail under Cash available", () => {
     const cash = await screen.findByTestId("currency-totals");
     expect(cash).toHaveTextContent("Cash available");
     expect(cash).not.toHaveTextContent(/everyday/i);
+  });
+
+  test("a 500 is not retried: the band shows promptly, without the line", async () => {
+    let calls = 0;
+    server.use(
+      http.get("/api/v1/plan/everyday", () => {
+        calls += 1;
+        return HttpResponse.json({ detail: "boom" }, { status: 500 });
+      }),
+    );
+    server.use(
+      household({}),
+      http.get("/api/v1/accounts", () => HttpResponse.json([account()])),
+      http.get("/api/v1/banking/connections", () => HttpResponse.json([])),
+    );
+    // The app's own retry defaults (the test client turns retries off).
+    render(
+      <TestProviders queryClient={new QueryClient()}>
+        <HomePage />
+      </TestProviders>,
+    );
+    // Well inside the default retry back-off (about 1 s for the first retry).
+    const cash = await screen.findByTestId("currency-totals", undefined, {
+      timeout: 700,
+    });
+    expect(cash).not.toHaveTextContent(/everyday/i);
+    expect(calls).toBe(1);
+  });
+
+  test("the everyday request starts without waiting for the accounts", async () => {
+    let everydayAsked = false;
+    server.use(
+      http.get("/api/v1/accounts", async () => {
+        await delay("infinite");
+        return HttpResponse.json([]);
+      }),
+      http.get("/api/v1/plan/everyday", () => {
+        everydayAsked = true;
+        return HttpResponse.json(everydayFixture());
+      }),
+    );
+    render(
+      <TestProviders>
+        <HomePage />
+      </TestProviders>,
+    );
+    await waitFor(() => expect(everydayAsked).toBe(true));
   });
 
   test("the band waits for the everyday request, so the line never pops in", async () => {
