@@ -40,6 +40,7 @@ from sqlalchemy import (
     tuple_,
     update,
 )
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -830,7 +831,10 @@ async def create_manual(
 
     Its dedupe key is its own, never a bank's identifier or digest, and `source = 'manual'`
     keeps every sync from refreshing, matching or sweeping it. `entry_id` puts a deleted entry
-    back under the id its undo snapshots name.
+    back under the id its undo snapshots name. Two undos racing for that id end with one
+    entry and a Conflict for the other: the insert runs in its own savepoint, so the loser's
+    session stays usable and the database error (whose parameters carry the description and
+    amount) never surfaces.
     """
     account = await session.get(Account, account_id)
     if account is None or account.household_id != household_id:
@@ -855,8 +859,12 @@ async def create_manual(
         source="manual",
         **extra,
     )
-    session.add(row)
-    await session.flush()
+    try:
+        async with session.begin_nested():
+            session.add(row)
+            await session.flush()
+    except IntegrityError as exc:
+        raise Conflict("This entry is already back") from exc
     return row.id
 
 
@@ -865,9 +873,10 @@ async def update_manual(
 ) -> tuple[ManualFields, list[Snapshot]]:
     """Change what a person typed for an entry they added by hand.
 
-    An outcome a rule, the transfer matcher or a pair chose rested on the old text, amount or
-    date. It is cleared (a pair releases its other side) so the caller can decide the entry
-    again, and the snapshots say how to put it back. A person's own outcome stays.
+    An outcome a rule, the transfer matcher, the plan's checklist or a pair chose rested on the
+    old text, amount or date. It is cleared (a pair releases its other side) so the caller can
+    decide the entry again, and the snapshots say how to put it back. A person's own outcome
+    stays.
     """
     rows, locked = await _lock(session, household_id, [tx_id])
     t = rows[0]
@@ -875,7 +884,11 @@ async def update_manual(
         raise NotManual()
     before = ManualFields(t.effective_date, t.amount, t.counterparty_name or "")
     snaps: list[Snapshot] = []
-    automatic = t.transfer_peer_id is not None or t.triage_source in ("rule", "transfer_match")
+    automatic = t.transfer_peer_id is not None or t.triage_source in (
+        "rule",
+        "transfer_match",
+        "plan",
+    )
     if before != fields and automatic:
         snaps.append(_snap(t))
         _release_peers([t], locked, snaps)

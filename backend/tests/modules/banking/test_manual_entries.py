@@ -5,6 +5,7 @@ from datetime import UTC, date, datetime
 from decimal import Decimal
 
 import pytest
+from sqlalchemy import func, insert, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finpanel.core.errors import Conflict, NotFound
@@ -117,3 +118,57 @@ async def test_deleting_a_paired_entry_releases_its_peer_and_restore_puts_both_b
     assert into.transfer_peer_id == entry_id
     with pytest.raises(Conflict):
         await tx.create_manual(db, household.id, everyday.id, record.fields, entry_id=record.id)
+
+
+async def test_a_plan_match_goes_when_the_entry_it_rested_on_changes(
+    household: Household, db: AsyncSession
+) -> None:
+    account = await bank_account(household, db)
+    entry_id = await tx.create_manual(db, household.id, account.id, _fields("-50.00", "To savings"))
+    assert await tx.mark_plan_transfer(db, household.id, entry_id)
+    _, snaps = await tx.update_manual(db, household.id, entry_id, _fields("-60.00", "To savings"))
+    assert [(s.id, s.triage_source) for s in snaps] == [(entry_id, "plan")]
+    row = await db.get(BankTransaction, entry_id)
+    assert row is not None
+    assert (row.classification, row.triage_source) == (None, None)
+
+
+async def test_a_restore_that_loses_the_race_for_its_id_is_a_conflict(
+    household: Household, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    account = await bank_account(household, db)
+    entry_id = uuid.uuid4()
+    original_get = db.get
+
+    async def get_racing(entity: object, ident: object, **kw: object) -> object:
+        # Another request puts the entry back between the check and the insert.
+        if entity is BankTransaction and ident == entry_id:
+            await db.execute(
+                insert(BankTransaction).values(
+                    id=entry_id,
+                    household_id=household.id,
+                    account_id=account.id,
+                    dedupe_key=f"manual:{uuid.uuid4()}",
+                    amount=Decimal("-3.50"),
+                    currency="EUR",
+                    status="booked",
+                    booking_date=DAY,
+                    effective_date=DAY,
+                    counterparty_name="Corner Bakery",
+                    raw={},
+                    last_seen_at=datetime(2026, 9, 12, tzinfo=UTC),
+                    source="manual",
+                )
+            )
+            return None
+        return await original_get(entity, ident, **kw)  # type: ignore[call-overload]
+
+    monkeypatch.setattr(db, "get", get_racing)
+    with pytest.raises(Conflict):
+        await tx.create_manual(db, household.id, account.id, _fields(), entry_id=entry_id)
+    monkeypatch.undo()
+    # Only the savepoint was rolled back: the session goes on, with the winner's row.
+    count = select(func.count()).select_from(BankTransaction)
+    assert (await db.execute(count)).scalar_one() == 1
+    await tx.create_manual(db, household.id, account.id, _fields())
+    assert (await db.execute(count)).scalar_one() == 2
