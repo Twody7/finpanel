@@ -126,8 +126,13 @@ def test_rejects_zip_bombs_before_parsing() -> None:
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr("xl/bomb.xml", b"a" * (importer.MAX_UNCOMPRESSED + 1))
-    with pytest.raises(ImportFileError, match="20 MB"):
+    with pytest.raises(ImportFileError) as err:
         parse_upload("bomb.xlsx", buf.getvalue(), decimal_separator=".")
+    # The problem, then the next step, as the upload step's own messages do.
+    assert str(err.value) == (
+        "The file unpacks to more than 20 MB. Save just the sheet you want to import as .csv, "
+        "then choose that file."
+    )
 
 
 def test_rejects_too_many_rows() -> None:

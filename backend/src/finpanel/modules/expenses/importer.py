@@ -149,7 +149,10 @@ def _read_xlsx(data: bytes) -> list[_Grid]:
     except zipfile.BadZipFile as exc:
         raise ImportFileError(UNREADABLE) from exc
     if expanded > MAX_UNCOMPRESSED:
-        raise ImportFileError("The file unpacks to more than 20 MB")
+        raise ImportFileError(
+            "The file unpacks to more than 20 MB. Save just the sheet you want to import as "
+            ".csv, then choose that file."
+        )
     try:
         values = openpyxl.load_workbook(io.BytesIO(data), read_only=True, data_only=True)
         formulas = openpyxl.load_workbook(io.BytesIO(data), read_only=True, data_only=False)
