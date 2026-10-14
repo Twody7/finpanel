@@ -58,6 +58,8 @@
     "kpi": {
       "title": "This month at a glance",
       "cash": "Cash available",
+      "everyday": "Everyday: <amount>{{amount}}</amount>",
+      "afterBuffers": "<amount>{{amount}}</amount> after buffers",
       "accounts_one": "Across {{count}} account",
       "accounts_other": "Across {{count}} accounts",
       "spent": "Spent in {{month}}",

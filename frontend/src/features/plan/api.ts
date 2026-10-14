@@ -15,6 +15,7 @@ export type PlanSettings = S["PlanSettingsOut"];
 export type PlanAccount = S["PlanAccountOut"];
 export type PlanAccountIn = S["PlanAccountIn"];
 export type PlanCurrent = S["PlanCurrentOut"];
+export type EverydayCash = S["EverydayCashOut"];
 export type Transfer = S["TransferOut"];
 export type IncomeLine = S["IncomeLineOut"];
 export type BillLine = S["BillLineOut"];
@@ -28,6 +29,7 @@ export const planKeys = {
   all: ["plan"] as const,
   settings: ["plan", "settings"] as const,
   current: ["plan", "current"] as const,
+  everyday: ["plan", "everyday"] as const,
   month: (month: string) => ["plan", "month", month] as const,
   /** Line and one-off edits of a month, so the Confirm button can wait for them. */
   editing: (month: string) => ["plan", "editing", month] as const,
@@ -51,6 +53,14 @@ export const usePlanCurrent = (enabled = true) =>
     enabled,
     queryKey: planKeys.current,
     queryFn: async () => unwrap(await api.GET("/plan/current")),
+  });
+
+/** The everyday accounts' cash and buffers, live, for Home (`accounts: 0`: no everyday role). */
+export const useEverydayCash = (enabled = true) =>
+  useQuery({
+    enabled,
+    queryKey: planKeys.everyday,
+    queryFn: async () => unwrap(await api.GET("/plan/everyday")),
   });
 
 /**

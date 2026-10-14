@@ -12,7 +12,7 @@ import { useHousehold } from "@/features/household/useHousehold";
 import { useLocale } from "@/features/household/useLocale";
 import { useAccounts } from "@/features/accounts/useAccounts";
 import { PlanFigure } from "@/features/plan/PlanFigure";
-import { usePlanCurrent } from "@/features/plan/api";
+import { useEverydayCash, usePlanCurrent } from "@/features/plan/api";
 import { useSetting } from "@/features/settings/useSettings";
 import { displayLocale } from "@/shared/format";
 import { IconButton } from "@/shared/ui/IconButton";
@@ -59,6 +59,9 @@ export function HomePage() {
   // read as "no accounts" for a render.
   const accountList = accounts.data ?? [];
   const hasAccounts = !accounts.isPending && accountList.length > 0;
+  // The everyday line is part of the Cash cell, so the band waits for this read to settle
+  // (success or failure) and appears once, in its final shape. A failure just drops the line.
+  const everyday = useEverydayCash(hasAccounts);
 
   const trend = lastTwelve(twelve.months, month);
   const previous = trend[10];
@@ -86,12 +89,14 @@ export function HomePage() {
       <CriticalBanner />
       {/* BalancesCard owns the first-run state (no accounts yet): its copy names what is
           missing and where to fix it, so no figures render around an empty household. */}
-      {hasAccounts && (
+      {hasAccounts && !everyday.isPending && (
         <KpiBand
           accounts={accountList}
           month={month}
           summary={expenses ? summary.data : undefined}
           previous={previousFigures}
+          everyday={everyday.data}
+          planLink={planPage}
           plan={showPlan ? <PlanFigure /> : undefined}
         />
       )}

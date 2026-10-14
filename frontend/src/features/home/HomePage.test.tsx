@@ -4,7 +4,7 @@ import { QueryClient } from "@tanstack/react-query";
 import { summary, year } from "@/features/expenses/fixtures";
 import { HomePage } from "./HomePage";
 import { TestProviders } from "@/test/providers";
-import { currentFixture } from "@/features/plan/fixtures";
+import { currentFixture, everydayFixture } from "@/features/plan/fixtures";
 import { server, http, HttpResponse } from "@/test/server";
 
 const DAY = 24 * 3600 * 1000;
@@ -645,5 +645,133 @@ describe("the monthly plan's figure", () => {
     expect(
       screen.queryByRole("link", { name: /october plan/i }),
     ).not.toBeInTheDocument();
+  });
+});
+
+describe("the everyday detail under Cash available", () => {
+  const everyday = (over: Parameters<typeof everydayFixture>[0] = {}) =>
+    server.use(
+      http.get("/api/v1/plan/everyday", () =>
+        HttpResponse.json(everydayFixture(over)),
+      ),
+    );
+  const planOff = () =>
+    server.use(
+      http.get("/api/v1/settings/schema", () =>
+        HttpResponse.json([
+          { key: "navigation.enabled_pages", value: ["expenses"] },
+        ]),
+      ),
+    );
+  const LINE = "Everyday: €1,000.00 · €900.00 after buffers";
+
+  test("gives the everyday balance and what is left after buffers, as one link to the plan", async () => {
+    everyday();
+    show();
+    const cash = await screen.findByTestId("currency-totals");
+    const link = await within(cash).findByRole("link", { name: /everyday/i });
+    expect(link).toHaveTextContent(LINE);
+    expect(link).toHaveAttribute("href", "/plan");
+  });
+
+  test("leaves out 'after buffers' when there are none", async () => {
+    everyday({ buffers: "0", after_buffers: "1000.0000" });
+    show();
+    const cash = await screen.findByTestId("currency-totals");
+    const link = await within(cash).findByRole("link", { name: /everyday/i });
+    expect(link).toHaveTextContent(/^Everyday: €1,000\.00$/);
+  });
+
+  test("shows a shortfall signed and in the danger colour", async () => {
+    everyday({
+      total: "80.0000",
+      buffers: "100.0000",
+      after_buffers: "-20.0000",
+    });
+    show();
+    const cash = await screen.findByTestId("currency-totals");
+    const link = await within(cash).findByRole("link", { name: /everyday/i });
+    // formatMoney writes the true minus sign (U+2212), never the hyphen.
+    expect(link).toHaveTextContent("−€20.00 after buffers");
+    expect(within(link).getByText("−€20.00")).toHaveClass("text-danger");
+    expect(within(link).getByText("€80.00")).not.toHaveClass("text-danger");
+  });
+
+  test("is absent when no account is everyday", async () => {
+    let asked = false;
+    server.use(
+      http.get("/api/v1/plan/everyday", () => {
+        asked = true;
+        return HttpResponse.json(
+          everydayFixture({
+            accounts: 0,
+            total: "0",
+            buffers: "0",
+            after_buffers: "0",
+          }),
+        );
+      }),
+    );
+    show();
+    const cash = await screen.findByTestId("currency-totals");
+    await waitFor(() => expect(asked).toBe(true));
+    expect(cash).toHaveTextContent(/across 1 account/i);
+    expect(cash).not.toHaveTextContent(/everyday/i);
+  });
+
+  test("is plain text when the plan page is turned off", async () => {
+    everyday();
+    planOff();
+    show();
+    const cash = await screen.findByTestId("currency-totals");
+    await waitFor(() => expect(cash).toHaveTextContent(LINE));
+    expect(
+      within(cash).queryByRole("link", { name: /everyday/i }),
+    ).not.toBeInTheDocument();
+  });
+
+  test("hides the amounts when Hide amounts is on", async () => {
+    localStorage.setItem("finpanel.hideAmounts", "true");
+    everyday();
+    show();
+    const cash = await screen.findByTestId("currency-totals");
+    const link = await within(cash).findByRole("link", { name: /everyday/i });
+    expect(link).toHaveTextContent(/Everyday: .*hidden.*after buffers/i);
+    // The figures stay in the DOM but blurred and aria-hidden; screen readers get "hidden".
+    expect(within(link).getByText("€1,000.00")).toHaveAttribute(
+      "aria-hidden",
+      "true",
+    );
+    expect(within(link).getAllByText(/hidden/i)).toHaveLength(2);
+  });
+
+  test("the band still shows, without the line, when the everyday request fails", async () => {
+    server.use(
+      http.get("/api/v1/plan/everyday", () =>
+        HttpResponse.json({ detail: "boom" }, { status: 500 }),
+      ),
+    );
+    show();
+    const cash = await screen.findByTestId("currency-totals");
+    expect(cash).toHaveTextContent("Cash available");
+    expect(cash).not.toHaveTextContent(/everyday/i);
+  });
+
+  test("the band waits for the everyday request, so the line never pops in", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    server.use(
+      http.get("/api/v1/plan/everyday", async () => {
+        await gate;
+        return HttpResponse.json(everydayFixture());
+      }),
+    );
+    show();
+    await screen.findByRole("heading", { level: 1, name: "Dashboard" });
+    await new Promise((r) => setTimeout(r, 150));
+    expect(screen.queryByTestId("currency-totals")).not.toBeInTheDocument();
+    release();
+    const cash = await screen.findByTestId("currency-totals");
+    expect(cash).toHaveTextContent(LINE);
   });
 });
