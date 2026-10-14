@@ -5,7 +5,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import AfterValidator, BaseModel, Field, model_validator
 
 MONTH_PATTERN = r"^\d{4}-(0[1-9]|1[0-2])$"
 RuleAction = Literal["categorise", "transfer", "exclude"]
@@ -22,6 +22,39 @@ def _check_options(action: str | None, category_ids: list[uuid.UUID] | None) -> 
         raise ValueError("Choose at least one category")
     if action != "categorise" and category_ids:
         raise ValueError("Only a categorise rule offers categories")
+
+
+# An entry's amount, or one a rule matches: in cents, under a trillion.
+MAX_ENTRY_AMOUNT = Decimal("1e12")
+
+
+def check_entry_amount(value: Decimal) -> Decimal:
+    if not value.is_finite() or value == 0:
+        raise ValueError("Enter an amount other than zero")
+    if abs(value) >= MAX_ENTRY_AMOUNT:
+        raise ValueError("Amount out of range")
+    if value != value.quantize(Decimal("0.01")):
+        raise ValueError("Amounts have at most two decimal places")
+    return value
+
+
+def blank_to_none(value: str | None) -> str | None:
+    if value is None:
+        return None
+    return value.strip() or None
+
+
+# A signed, non-zero amount in cents: what an entry or a rule's amount may be.
+EntryAmount = Annotated[Decimal, AfterValidator(check_entry_amount)]
+# What people call a rule (the Monthly plan, the Rules table): trimmed, and blank is none.
+RuleLabel = Annotated[str | None, Field(max_length=80), AfterValidator(blank_to_none)]
+
+
+class RuleAmount(BaseModel):
+    """The exact signed amount, in its currency, an entry must have for the rule to match."""
+
+    value: EntryAmount
+    currency: str = Field(pattern=r"^[A-Z]{3}$")
 
 
 class MonthShift(BaseModel):
@@ -47,6 +80,9 @@ class RuleIn(BaseModel):
     month_shift: MonthShift = Field(default_factory=MonthShift)
     # Hand-sorted entries the person confirmed this rule may take; each is re-checked on save.
     adopt_ids: list[uuid.UUID] = Field(default_factory=list, max_length=500)
+    # Optional: only entries of exactly this signed amount, in its currency.
+    amount: RuleAmount | None = None
+    label: RuleLabel = None
 
     @model_validator(mode="after")
     def _options(self) -> RuleIn:
@@ -63,6 +99,9 @@ class RulePatch(BaseModel):
     apply: bool = True
     month_shift: MonthShift | None = None
     adopt_ids: list[uuid.UUID] = Field(default_factory=list, max_length=500)
+    # Changed only when sent; sent as null, cleared (`model_fields_set` tells the two apart).
+    amount: RuleAmount | None = None
+    label: RuleLabel = None
 
 
 class RuleOut(BaseModel):
@@ -77,6 +116,8 @@ class RuleOut(BaseModel):
     last_match: date | None
     created_at: datetime
     month_shift: MonthShift
+    amount: RuleAmount | None = None
+    label: str | None = None
 
 
 class RuleSavedOut(BaseModel):
@@ -99,6 +140,9 @@ class RulePreviewIn(BaseModel):
     # The rule's "apply to matching entries" switch: off, a save sorts no unsorted entry, so
     # none of them moves month.
     apply: bool = True
+    # The rule's amount as being edited: hits must have it, and other rules' entries of it
+    # would be taken.
+    amount: RuleAmount | None = None
 
 
 class PreviewRowOut(BaseModel):
@@ -114,6 +158,9 @@ class PreviewRowOut(BaseModel):
 class RuleOverlapOut(BaseModel):
     id: uuid.UUID
     pattern: str
+    # Two rules on one pattern differ by amount; the label is how people know each.
+    amount: RuleAmount | None = None
+    label: str | None = None
 
 
 class RulePreviewOut(BaseModel):
@@ -220,6 +267,7 @@ class RestoreIn(BaseModel):
 class RuleRefOut(BaseModel):
     id: uuid.UUID
     pattern: str
+    label: str | None = None
 
 
 class PeerOut(BaseModel):
@@ -344,9 +392,6 @@ class ImportPreviewOut(BaseModel):
     sheets: list[ImportSheetOut]
 
 
-_MAX_AMOUNT = Decimal("1e12")
-
-
 class ImportLineIn(BaseModel):
     sheet: str = Field(min_length=1, max_length=100)
     label: str = Field(min_length=1, max_length=200)
@@ -358,7 +403,7 @@ class ImportLineIn(BaseModel):
         for month, value in self.values.items():
             if not 1 <= month <= 12:
                 raise ValueError("Months are 1 to 12")
-            if not value.is_finite() or abs(value) >= _MAX_AMOUNT:
+            if not value.is_finite() or abs(value) >= MAX_ENTRY_AMOUNT:
                 raise ValueError("Amount out of range")
             if value != value.quantize(Decimal("0.01")):
                 raise ValueError("Amounts have at most two decimal places")

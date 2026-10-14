@@ -323,8 +323,10 @@ async def rule_candidates(
     *,
     ids: Sequence[uuid.UUID] | None = None,
     include_rule_id: uuid.UUID | None = None,
+    take_amount: tuple[Decimal, str] | None = None,
 ) -> list[TxRow]:
-    """Booked rows a rule may (re)decide: unsorted ones, plus those `include_rule_id` sorted.
+    """Booked rows a rule may (re)decide: unsorted ones, plus those `include_rule_id` sorted,
+    plus (`take_amount`) rows any rule sorted that have exactly that amount and currency.
 
     Manual choices and transfer pairings are never candidates, which is how "rules never
     overwrite a manual choice" is enforced in one place.
@@ -334,10 +336,15 @@ async def rule_candidates(
         if include_rule_id is not None
         else false()
     )
+    taken: ColumnElement[bool] = (
+        and_(T.triage_source == "rule", T.amount == take_amount[0], T.currency == take_amount[1])
+        if take_amount is not None
+        else false()
+    )
     conds: list[ColumnElement[bool]] = [
         T.household_id == household_id,
         T.status == "booked",
-        or_(T.classification.is_(None), owned),
+        or_(T.classification.is_(None), owned, taken),
     ]
     if ids is not None:
         if not ids:

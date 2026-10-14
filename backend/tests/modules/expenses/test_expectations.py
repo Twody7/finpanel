@@ -6,7 +6,7 @@ from decimal import Decimal
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finpanel.modules.expenses import rules, service
-from finpanel.modules.expenses.schemas import MonthShift, RuleIn
+from finpanel.modules.expenses.schemas import MonthShift, RuleAmount, RuleIn
 from finpanel.modules.household.models import Household
 from tests.modules.expenses.conftest import add_tx, bank_account, category
 
@@ -114,3 +114,44 @@ async def test_only_enabled_recurring_single_category_rules_are_expected(
     await _rule(db, household, "landlord", rent)
     (e,) = await service.recurring_expectations(db, household.id, OCT)
     assert (e.label, e.estimate, e.months, e.settled) == ("landlord", Decimal("0"), 0, None)
+
+
+async def test_an_expectation_is_named_by_its_rules_label(
+    household: Household, db: AsyncSession
+) -> None:
+    a = await bank_account(household, db)
+    rent = await category(db, household, "Rent")
+    await add_tx(db, a, "-700", date(2026, 9, 1), counterparty="BLUEBIRD LETTINGS", remittance=None)
+    await _rule(db, household, "bluebird lettings", rent, label="Flat rent")
+    (e,) = await service.recurring_expectations(db, household.id, OCT)
+    assert e.label == "Flat rent"
+
+
+async def test_two_recurring_rules_on_one_text_estimate_their_own_amounts(
+    household: Household, db: AsyncSession
+) -> None:
+    a = await bank_account(household, db)
+    films = await category(db, household, "Films")
+    music = await category(db, household, "Music")
+    for day in (date(2026, 8, 3), date(2026, 9, 3)):
+        await add_tx(db, a, "-9.99", day, counterparty="Streamly", remittance=None)
+        await add_tx(db, a, "-4.99", day, counterparty="Streamly", remittance=None)
+    eur = "EUR"
+    await _rule(
+        db,
+        household,
+        "streamly",
+        films,
+        amount=RuleAmount(value=Decimal("-9.99"), currency=eur),
+        label="Streamly films",
+    )
+    await _rule(
+        db,
+        household,
+        "streamly",
+        music,
+        amount=RuleAmount(value=Decimal("-4.99"), currency=eur),
+        label="Streamly music",
+    )
+    got = {e.label: e.estimate for e in await service.recurring_expectations(db, household.id, OCT)}
+    assert got == {"Streamly films": Decimal("9.99"), "Streamly music": Decimal("4.99")}

@@ -135,9 +135,13 @@ async def transaction_page(
                 triage_source=cast(
                     Literal["manual", "rule", "transfer_match"] | None, r.triage_source
                 ),
-                rule=RuleRefOut(id=rule.id, pattern=rule.pattern) if rule else None,
+                rule=(
+                    RuleRefOut(id=rule.id, pattern=rule.pattern, label=rule.label) if rule else None
+                ),
                 suggested_rule=(
-                    RuleRefOut(id=suggested.id, pattern=suggested.pattern) if suggested else None
+                    RuleRefOut(id=suggested.id, pattern=suggested.pattern, label=suggested.label)
+                    if suggested
+                    else None
                 ),
                 shortlist=suggested.category_ids if suggested else [],
                 transfer_peer=_peer(peers.get(r.transfer_peer_id)) if r.transfer_peer_id else None,
@@ -252,7 +256,9 @@ async def clear(
         applied=0,
         shortlist=list(suggesting.options) if suggesting else [],
         suggested_rule=(
-            RuleRefOut(id=suggesting.id, pattern=suggesting.pattern) if suggesting else None
+            RuleRefOut(id=suggesting.id, pattern=suggesting.pattern, label=suggesting.label)
+            if suggesting
+            else None
         ),
     )
 
