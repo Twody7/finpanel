@@ -710,7 +710,7 @@
     "plan": {
       "accounts": {
         "title": "Accounts and roles",
-        "description": "Choose what each account does in the monthly plan. Only {{currency}} accounts can take part for now.",
+        "description": "Choose what each account does in the monthly plan. A new role also decides whether its entries show in Expenses. Only {{currency}} accounts can take part for now.",
         "kind": {
           "bank": "Bank",
           "manual": "Tracked by hand"
@@ -728,9 +728,20 @@
           "savings": "Receives a share of what’s available.",
           "investing": "Receives a share of what’s available."
         },
+        "expensesOnSave": {
+          "everyday": "Saving it shows its entries in Expenses.",
+          "hidden": "Saving it hides its entries from Expenses.",
+          "none": "Whether it shows in Expenses stays as it is."
+        },
         "buffer": "Buffer",
         "bufferHint": "Always left in this account, never split.",
         "share": "Share",
+        "shareSlider": "Share in 5% steps",
+        "shareSliderValue": "{{value}}%",
+        "shareUnset": "Not set",
+        "shareLeft": "With this share, {{left}}% isn't given to any account yet.",
+        "shareFull": "With this share, all shares add up to 100%.",
+        "shareOver": "With this share, shares are {{over}}% over 100%.",
         "matchText": "Transfers to it look like",
         "matchHint": "Text from the payee, the reference or the IBAN of the outgoing entry. Lets the checklist tick this line itself.",
         "otherCurrency": "In {{currency}}: only {{base}} accounts can take part until currency conversion arrives.",

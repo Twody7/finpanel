@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, CheckCircle2 } from "lucide-react";
@@ -6,98 +6,36 @@ import { AppLink } from "@/app/AppLink";
 import { useLocale } from "@/features/household/useLocale";
 import { useSetSetting } from "@/features/settings/useSettings";
 import { errorMessage } from "@/shared/api/errorMessage";
-import { add, compare, fromUnits, negate, toUnits } from "@/shared/decimal";
+import { compare } from "@/shared/decimal";
 import { formatMoney } from "@/shared/format";
 import { Alert } from "@/shared/ui/Alert";
 import { Badge } from "@/shared/ui/Badge";
 import { Button } from "@/shared/ui/Button";
 import { Card, SectionHeader } from "@/shared/ui/Card";
 import { Delayed } from "@/shared/ui/Delayed";
-import { Input } from "@/shared/ui/Input";
 import { Select } from "@/shared/ui/Select";
 import { Sensitive } from "@/shared/ui/Sensitive";
 import { Skeleton } from "@/shared/ui/Skeleton";
 import { Table } from "@/shared/ui/Table";
-import { useToast } from "@/shared/ui/Toast";
 import {
   planKeys,
   usePlanSettings,
-  useRemoveRole,
-  useSetRole,
   type PlanAccount,
   type PlanSettings,
   type RoundingStep,
 } from "./api";
-import { trim2 } from "./planState";
+import {
+  draftTotal,
+  isDirty,
+  pct,
+  savedDraft,
+  shareGap,
+  type Draft,
+} from "./roleDraft";
+import { RoleFields } from "./RoleFields";
+import { useRoleDraftSave } from "./useRoleDraftSave";
 
-type RoleChoice = "none" | "everyday" | "savings" | "investing";
-const ROLES: RoleChoice[] = ["none", "everyday", "savings", "investing"];
 const STEPS: RoundingStep[] = ["none", "1", "10", "50", "100"];
-
-// Amounts and shares stay strings end to end: typed, checked and sent as text.
-const DECIMAL = /^\d+(\.\d{1,2})?$/;
-
-type Draft = { role: RoleChoice; buffer: string; share: string; match: string };
-
-const isDestination = (r: RoleChoice) => r === "savings" || r === "investing";
-
-// The API sends money at four decimals; the input shows it in cents, as it is typed.
-const savedDraft = (a: PlanAccount): Draft => ({
-  role: a.role ?? "none",
-  buffer: a.buffer != null ? trim2(a.buffer) : "",
-  share: a.share ?? "",
-  match: a.match_text ?? "",
-});
-
-function isDirty(a: PlanAccount, d: Draft) {
-  const s = savedDraft(a);
-  if (d.role !== s.role) return true;
-  if (d.role === "everyday") return d.buffer.trim() !== s.buffer;
-  if (isDestination(d.role)) {
-    return (
-      d.share.trim() !== s.share ||
-      (a.kind === "manual" && d.match.trim() !== s.match)
-    );
-  }
-  return false;
-}
-
-/** "90.00" -> "90", "12.50" -> "12.5": a share reads as a plain percentage. */
-const pct = (s: string) => (s.includes(".") ? s.replace(/\.?0+$/, "") : s);
-
-const validShare = (s: string) =>
-  DECIMAL.test(s.trim()) && compare(s.trim(), "100") <= 0;
-
-/** What the shares would total with every unsaved edit applied. An unreadable share counts
- *  as zero until it is fixed. */
-function draftTotal(accounts: PlanAccount[], drafts: Record<string, Draft>) {
-  let total = 0n;
-  for (const a of accounts) {
-    const d = drafts[a.account_id] ?? savedDraft(a);
-    if (!isDestination(d.role)) continue;
-    total += validShare(d.share) ? toUnits(d.share.trim()) : 0n;
-  }
-  return fromUnits(total);
-}
-
-function currencySymbol(currency: string, locale: string) {
-  const part = new Intl.NumberFormat(locale, {
-    style: "currency",
-    currency,
-    currencyDisplay: "narrowSymbol",
-  })
-    .formatToParts(0)
-    .find((p) => p.type === "currency");
-  return part?.value ?? currency;
-}
-
-function Adornment({ children }: { children: ReactNode }) {
-  return (
-    <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-sm text-text-muted">
-      {children}
-    </span>
-  );
-}
 
 function AccountRow({
   account,
@@ -115,15 +53,12 @@ function AccountRow({
   onReset: () => void;
 }) {
   const { t } = useTranslation();
-  const toast = useToast();
   const nameId = useId();
-  const setRole = useSetRole();
-  const removeRole = useRemoveRole();
-  const [fieldError, setFieldError] = useState<{
-    buffer?: string;
-    share?: string;
-  }>({});
-  const [serverError, setServerError] = useState<string | null>(null);
+  const { fieldError, serverError, pending, edit, save } = useRoleDraftSave(
+    account,
+    draft,
+    onChange,
+  );
 
   // When the saved account changes (after a save, once the list is refetched) the draft
   // starts again from what is saved.
@@ -131,58 +66,6 @@ function AccountRow({
     onReset();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [account]);
-
-  const dirty = isDirty(account, draft);
-  const saving = setRole.isPending || removeRole.isPending;
-  const edit = (patch: Partial<Draft>) => {
-    setFieldError({});
-    setServerError(null);
-    onChange({ ...draft, ...patch });
-  };
-
-  const save = async () => {
-    const errors: { buffer?: string; share?: string } = {};
-    if (draft.role === "everyday" && !DECIMAL.test(draft.buffer.trim())) {
-      errors.buffer = t("admin.plan.accounts.amountInvalid");
-    }
-    if (isDestination(draft.role) && !validShare(draft.share)) {
-      errors.share = t("admin.plan.accounts.shareInvalid");
-    }
-    setFieldError(errors);
-    if (errors.buffer || errors.share) return;
-    setServerError(null);
-    try {
-      if (draft.role === "none") {
-        await removeRole.mutateAsync(account.account_id);
-      } else if (draft.role === "everyday") {
-        await setRole.mutateAsync({
-          accountId: account.account_id,
-          body: { role: "everyday", buffer: draft.buffer.trim() },
-        });
-      } else {
-        await setRole.mutateAsync({
-          accountId: account.account_id,
-          body: {
-            role: draft.role,
-            share: draft.share.trim(),
-            ...(account.kind === "manual"
-              ? { match_text: draft.match.trim() || null }
-              : {}),
-          },
-        });
-      }
-      toast.push({ kind: "success", message: t("common.saved") });
-    } catch (e) {
-      setServerError(errorMessage(e, t));
-    }
-  };
-
-  const hint = account.eligible
-    ? t(`admin.plan.accounts.roleHint.${draft.role}`)
-    : t("admin.plan.accounts.otherCurrency", {
-        currency: account.currency,
-        base,
-      });
 
   return (
     <div
@@ -207,63 +90,20 @@ function AccountRow({
             )}
           </span>
         </div>
-        <Select
-          label={t("admin.plan.accounts.role")}
-          hint={hint}
-          value={account.eligible ? draft.role : "none"}
-          disabled={!account.eligible}
-          options={ROLES.map((r) => ({
-            value: r,
-            label: t(`admin.plan.accounts.roles.${r}`),
-          }))}
-          onChange={(e) => edit({ role: e.target.value as RoleChoice })}
+        <RoleFields
+          account={account}
+          draft={draft}
+          base={base}
+          locale={locale}
+          fieldError={fieldError}
+          onChange={edit}
         />
-        <div className="flex min-w-0 flex-col gap-3">
-          {draft.role === "everyday" && account.eligible && (
-            <Input
-              label={t("admin.plan.accounts.buffer")}
-              hint={t("admin.plan.accounts.bufferHint")}
-              inputMode="decimal"
-              // Full width, so the unit sits at the input's own right edge, not the row's.
-              className="w-full pr-10"
-              value={draft.buffer}
-              error={fieldError.buffer}
-              onChange={(e) => edit({ buffer: e.target.value })}
-              endAdornment={
-                <Adornment>
-                  {currencySymbol(account.currency, locale)}
-                </Adornment>
-              }
-            />
-          )}
-          {isDestination(draft.role) && account.eligible && (
-            <Input
-              label={t("admin.plan.accounts.share")}
-              inputMode="decimal"
-              className="w-full pr-8"
-              value={draft.share}
-              error={fieldError.share}
-              onChange={(e) => edit({ share: e.target.value })}
-              endAdornment={<Adornment>%</Adornment>}
-            />
-          )}
-          {isDestination(draft.role) &&
-            account.eligible &&
-            account.kind === "manual" && (
-              <Input
-                label={t("admin.plan.accounts.matchText")}
-                hint={t("admin.plan.accounts.matchHint")}
-                value={draft.match}
-                onChange={(e) => edit({ match: e.target.value })}
-              />
-            )}
-        </div>
         <div className="flex justify-end [@container(min-width:44rem)]:pt-6">
           <Button
             variant="secondary"
             size="sm"
-            disabled={!dirty}
-            loading={saving}
+            disabled={!isDirty(account, draft)}
+            loading={pending}
             onClick={() => void save()}
           >
             {t("common.save")}
@@ -346,7 +186,7 @@ function SharesCard({
 }) {
   const { t } = useTranslation();
   const total = settings.shares_total;
-  const diff = compare(total, "100");
+  const gap = shareGap(total);
   const destinations = settings.accounts.filter(
     (a) => a.role === "savings" || a.role === "investing",
   );
@@ -371,7 +211,7 @@ function SharesCard({
                 {pct(total)}%
               </p>
               <p className="flex items-start gap-1.5 text-sm text-text">
-                {diff === 0 ? (
+                {gap.kind === "full" ? (
                   <CheckCircle2
                     aria-hidden="true"
                     className="mt-0.5 h-4 w-4 shrink-0 text-success"
@@ -383,15 +223,11 @@ function SharesCard({
                   />
                 )}
                 <span>
-                  {diff === 0
+                  {gap.kind === "full"
                     ? t("admin.plan.shares.ok")
-                    : diff < 0
-                      ? t("admin.plan.shares.under", {
-                          left: pct(add("100", negate(total))),
-                        })
-                      : t("admin.plan.shares.over", {
-                          over: pct(add(total, "-100")),
-                        })}
+                    : gap.kind === "left"
+                      ? t("admin.plan.shares.under", { left: gap.value })
+                      : t("admin.plan.shares.over", { over: gap.value })}
                 </span>
               </p>
               {showUnsaved && (

@@ -202,3 +202,19 @@ export function useRemoveRole() {
     onSuccess: () => void qc.invalidateQueries({ queryKey: planKeys.all }),
   });
 }
+
+/**
+ * Saves one account's role as drafted: a body is a PUT, null ("Not in the routine") a
+ * DELETE. Resolves once saved; a refusal is thrown for the caller to show beside the row.
+ */
+export function useSaveRole() {
+  const setRole = useSetRole();
+  const removeRole = useRemoveRole();
+  return {
+    pending: setRole.isPending || removeRole.isPending,
+    save: async (accountId: string, body: PlanAccountIn | null) => {
+      if (body === null) await removeRole.mutateAsync(accountId);
+      else await setRole.mutateAsync({ accountId, body });
+    },
+  };
+}
