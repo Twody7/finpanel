@@ -1282,6 +1282,33 @@ test("a name and an exact amount go with the rule, and the preview counts only t
   );
 });
 
+test("only the final amount is previewed after quick typing", async () => {
+  const cap = captureRules();
+  const user = renderDialog(streamlyMode);
+  await user.click(
+    await screen.findByRole("button", { name: /Use this entry’s amount/ }),
+  );
+  await waitFor(() =>
+    expect(cap.previews.at(-1)?.amount).toEqual({
+      value: "-9.99",
+      currency: "EUR",
+    }),
+  );
+  cap.previews.length = 0;
+  const exact = screen.getByLabelText("Exact amount (EUR)");
+  await user.clear(exact);
+  await user.type(exact, "12.50");
+  await waitFor(() =>
+    expect(cap.previews.at(-1)?.amount).toEqual({
+      value: "-12.50",
+      currency: "EUR",
+    }),
+  );
+  expect(cap.previews.map((p) => p.amount)).toEqual([
+    { value: "-12.50", currency: "EUR" },
+  ]);
+});
+
 test("any amount is the default: no exact field, and the rule goes without one", async () => {
   const cap = captureRules();
   const user = renderDialog(streamlyMode);

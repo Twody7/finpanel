@@ -170,6 +170,13 @@ export function RememberDialog({ open, onClose, month, mode }: Props) {
   // Shown inside the dialog: a toast sits beneath the modal's top layer and would go unseen.
   const [error, setError] = useState<string>();
   const debounced = useDebounced(pattern, 300);
+  // The amount waits like the pattern: "12.50" typed quickly is one preview, not five.
+  const amountNow = amount?.value ?? null;
+  const debouncedAmount = useDebounced(amountNow, 300);
+  const previewAmount =
+    debouncedAmount && amountCurrency
+      ? { value: debouncedAmount, currency: amountCurrency }
+      : null;
   // Whole numbers only: parseFloat would let "2.5" or "3 months" through.
   const typed = shiftKind === "earlier" ? earlier : day;
   const n = /^\d+$/.test(typed) ? Number.parseInt(typed, 10) : NaN;
@@ -201,7 +208,7 @@ export function RememberDialog({ open, onClose, month, mode }: Props) {
           month_shift: shiftError ? NO_SHIFT : month_shift,
           // Off, the save sorts nothing still to categorise, so none of it would move month.
           apply,
-          amount,
+          amount: previewAmount,
         }
       : null,
   );
@@ -226,7 +233,10 @@ export function RememberDialog({ open, onClose, month, mode }: Props) {
   // The preview is for these inputs only once the debounce, the request and any
   // keep-previous-data placeholder have all caught up with the form.
   const previewCurrent =
-    debounced === pattern && !preview.isFetching && !preview.isPlaceholderData;
+    debounced === pattern &&
+    debouncedAmount === amountNow &&
+    !preview.isFetching &&
+    !preview.isPlaceholderData;
   const shifted = action === "categorise" && shiftKind !== "own" && !shiftError;
   const adoptable = shifted && !preview.isError ? preview.data : undefined;
   const adoptTotal = adoptable?.adoptable_total ?? 0;
