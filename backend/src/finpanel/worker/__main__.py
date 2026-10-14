@@ -26,8 +26,9 @@ def register_registries() -> None:
     fail with `NoReferencedTableError` the first time a query actually needs them, rather than
     at import time - see `core/models_registry.py` for the full explanation.
     Sync hooks matter the same way: without them the worker's bank sync stores entries but
-    never sorts them.
+    never sorts them. The backup job and its settings register the same way.
     """
+    from finpanel.modules.backup import descriptors as backup_descriptors
     from finpanel.modules.banking import jobs as banking_jobs
     from finpanel.modules.expenses import descriptors as expenses_descriptors
     from finpanel.modules.plan import descriptors as plan_descriptors
@@ -40,6 +41,7 @@ def register_registries() -> None:
     banking_jobs.register()
     expenses_descriptors.register()
     plan_descriptors.register()
+    backup_descriptors.register()
 
 
 async def main() -> None:

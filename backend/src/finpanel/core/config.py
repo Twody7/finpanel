@@ -17,6 +17,12 @@ class Settings(BaseSettings):
     master_key_file: Path | None = None
     # Where finpanel keeps a master key it generated itself (see core/master_key.py).
     data_dir: Path = Path("/data")
+    # Inside the worker's container, where docker-compose.yml mounts the host's backups
+    # folder. (FINPANEL_BACKUP_DIR is a different variable: the HOST folder, read by compose.)
+    backups_path: Path = Path("/backups")
+    # PostgreSQL 16's pg_dump, installed by backend/Dockerfile; called by absolute path so
+    # Debian's version-picking wrapper is never involved.
+    pg_dump: str = "/usr/lib/postgresql/16/bin/pg_dump"
     database_url: SecretStr = Field(validation_alias="DATABASE_URL")
     session_idle_minutes: int = 30
     session_max_hours: int = 12

@@ -25,6 +25,7 @@ from finpanel.core.security import (
     by_client_ip,
     client_ip,
 )
+from finpanel.modules.backup import descriptors as backup_descriptors
 from finpanel.modules.banking import jobs as banking_jobs
 from finpanel.modules.banking.descriptors import register_probes as register_banking_probes
 from finpanel.modules.banking.service import CALLBACK_RATE_PER_MINUTE
@@ -52,6 +53,7 @@ maintenance.register()
 banking_jobs.register()
 expenses_descriptors.register()
 plan_descriptors.register()
+backup_descriptors.register()
 
 
 @asynccontextmanager

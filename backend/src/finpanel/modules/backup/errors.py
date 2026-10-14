@@ -27,3 +27,16 @@ KEY_NOT_CANONICAL = (
     "different password from it. Remove the spaces or line breaks around it, then run "
     "docker compose up -d."
 )
+KEY_ONLY_IN_FILE = (
+    "The master key is set only through FINPANEL_MASTER_KEY_FILE, which docker compose run "
+    "--rm restore doesn't read, so it couldn't open these backups. Also set the same key as "
+    "FINPANEL_MASTER_KEY in .env, then run docker compose up -d."
+)
+KEY_UNREADABLE = (
+    "The worker can't read the master key finpanel generated on the key-data volume. Check "
+    "that /data/master.key holds the key you saved during setup, then run docker compose up -d."
+)
+PG_DUMP_NOT_ABSOLUTE = (
+    "FINPANEL_PG_DUMP must be an absolute path to pg_dump, such as "
+    "/usr/lib/postgresql/16/bin/pg_dump. Fix it in .env, then run docker compose up -d."
+)
