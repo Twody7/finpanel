@@ -2,9 +2,12 @@ import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AlertTriangle } from "lucide-react";
 import { useNavigateFn } from "@/app/navigate";
+import { amountForInput } from "@/features/accounts/amount";
 import { useCategories } from "@/features/categories/useCategories";
+import { useHousehold } from "@/features/household/useHousehold";
 import { useLocale } from "@/features/household/useLocale";
 import { errorMessage } from "@/shared/api/errorMessage";
+import { abs, sign } from "@/shared/decimal";
 import { displayLocale, formatMoney } from "@/shared/format";
 import { Alert } from "@/shared/ui/Alert";
 import { Button } from "@/shared/ui/Button";
@@ -13,8 +16,10 @@ import { Input } from "@/shared/ui/Input";
 import { Select } from "@/shared/ui/Select";
 import { Switch } from "@/shared/ui/Switch";
 import { useToast } from "@/shared/ui/Toast";
+import { parseAmount } from "./amountInput";
 import { useRulePreview, type Outcome, type Rule, type Txn } from "./api";
 import { matchText } from "./normalise";
+import { ruleAmount, ruleName } from "./rules/ruleName";
 import { useRuleMutations } from "./rules/useRuleMutations";
 import { useDebounced } from "./useDebounced";
 
@@ -33,6 +38,11 @@ type Props = {
 };
 type Action = "categorise" | "transfer" | "exclude";
 type ShiftKind = "own" | "earlier" | "next";
+/** The direction is chosen in words and the amount typed without a sign, so a forgotten minus
+ *  can't make a subscription's rule match only its refunds. Storage stays signed. */
+type AmountMode = "any" | "out" | "in";
+/** A sign typed into the unsigned field: parseAmount would accept it, so it is caught first. */
+const SIGNED = /^\s*[+\-−]/;
 const DEFAULT_EARLIER = "1";
 const DEFAULT_DAY = "28";
 const NO_SHIFT: Rule["month_shift"] = {
@@ -47,6 +57,14 @@ const actionOf = (o: Outcome): Action =>
       ? "transfer"
       : "exclude";
 
+/** A signed amount as the form holds it: its direction and the unsigned text the input shows. */
+const amountParts = (
+  value: string,
+): { amountMode: AmountMode; amount: string } => ({
+  amountMode: sign(value) < 0 ? "out" : "in",
+  amount: amountForInput(abs(value)),
+});
+
 function initial(mode: RememberMode): {
   pattern: string;
   action: Action;
@@ -55,6 +73,10 @@ function initial(mode: RememberMode): {
   shiftKind: ShiftKind;
   earlier: string;
   day: string;
+  label: string;
+  amountMode: AmountMode;
+  amount: string;
+  currency: string | null;
 } {
   if (mode.kind === "edit") {
     const o = mode.outcome;
@@ -77,6 +99,11 @@ function initial(mode: RememberMode): {
             ]
           : [],
       recurring: mode.rule.is_recurring,
+      label: mode.rule.label ?? "",
+      ...(mode.rule.amount
+        ? amountParts(mode.rule.amount.value)
+        : { amountMode: "any" as const, amount: "" }),
+      currency: mode.rule.amount?.currency ?? null,
     };
   }
   const o = mode.outcome;
@@ -91,6 +118,10 @@ function initial(mode: RememberMode): {
     shiftKind: "own",
     earlier: DEFAULT_EARLIER,
     day: DEFAULT_DAY,
+    label: "",
+    amountMode: "any",
+    amount: "",
+    currency: mode.row.currency,
   };
 }
 
@@ -111,6 +142,30 @@ export function RememberDialog({ open, onClose, month, mode }: Props) {
   const [earlier, setEarlier] = useState(start.earlier);
   const [day, setDay] = useState(start.day);
   const [apply, setApply] = useState(true);
+  const [label, setLabel] = useState(start.label);
+  const [amountMode, setAmountMode] = useState<AmountMode>(start.amountMode);
+  const [amountText, setAmountText] = useState(start.amount);
+  // Save was pressed with an exact mode and no amount.
+  const [amountMissing, setAmountMissing] = useState(false);
+  // Bumped to move focus to the exact amount once it has rendered.
+  const [focusAmount, setFocusAmount] = useState(0);
+  // The entry's currency, else the rule's, else the household's.
+  const baseCurrency = useHousehold().data?.base_currency;
+  const amountCurrency = start.currency ?? baseCurrency ?? null;
+  const typedAmount = amountMode === "any" ? "" : amountText.trim();
+  const amountValue =
+    typedAmount && !SIGNED.test(typedAmount) ? parseAmount(typedAmount) : null;
+  const amountError =
+    typedAmount && !amountValue
+      ? t("expenses.remember.amountError")
+      : undefined;
+  const amount =
+    amountValue && amountCurrency
+      ? {
+          value: amountMode === "out" ? `-${amountValue}` : amountValue,
+          currency: amountCurrency,
+        }
+      : null;
   // Shown inside the dialog: a toast sits beneath the modal's top layer and would go unseen.
   const [error, setError] = useState<string>();
   const debounced = useDebounced(pattern, 300);
@@ -145,6 +200,7 @@ export function RememberDialog({ open, onClose, month, mode }: Props) {
           month_shift: shiftError ? NO_SHIFT : month_shift,
           // Off, the save sorts nothing still to categorise, so none of it would move month.
           apply,
+          amount,
         }
       : null,
   );
@@ -153,6 +209,7 @@ export function RememberDialog({ open, onClose, month, mode }: Props) {
   const patternRef = useRef<HTMLInputElement>(null);
   const saveRef = useRef<HTMLButtonElement>(null);
   const takeRef = useRef<HTMLButtonElement>(null);
+  const amountRef = useRef<HTMLInputElement>(null);
   const cameBack = useRef(false);
   const bodyId = useId();
   const [step, setStep] = useState<"form" | "adopt">("form");
@@ -198,6 +255,10 @@ export function RememberDialog({ open, onClose, month, mode }: Props) {
   };
 
   useEffect(() => {
+    if (focusAmount) amountRef.current?.focus();
+  }, [focusAmount]);
+
+  useEffect(() => {
     if (step === "adopt") takeRef.current?.focus();
     else if (cameBack.current) {
       cameBack.current = false;
@@ -223,7 +284,12 @@ export function RememberDialog({ open, onClose, month, mode }: Props) {
   }
 
   function onSave() {
-    if (busy || waiting || !pattern.trim() || shiftError) return;
+    if (busy || waiting || !pattern.trim() || shiftError || amountError) return;
+    if (amountMode !== "any" && !typedAmount) {
+      setAmountMissing(true);
+      setFocusAmount((n) => n + 1);
+      return;
+    }
     setError(undefined);
     if (!shifted) return void save();
     if (previewCurrent || preview.isError) {
@@ -264,6 +330,24 @@ export function RememberDialog({ open, onClose, month, mode }: Props) {
       set(v);
     };
 
+  function chooseAmountMode(next: AmountMode) {
+    edit(setAmountMode)(next);
+    setAmountMissing(false);
+    if (next !== "any") setFocusAmount((n) => n + 1);
+  }
+
+  function typeAmount(text: string) {
+    edit(setAmountText)(text);
+    setAmountMissing(false);
+  }
+
+  function takeEntryAmount(value: string) {
+    const parts = amountParts(value);
+    // Choosing an exact mode moves focus to the amount.
+    chooseAmountMode(parts.amountMode);
+    typeAmount(parts.amount);
+  }
+
   async function save(adoptIds?: string[]) {
     setError(undefined);
     const body = {
@@ -274,6 +358,8 @@ export function RememberDialog({ open, onClose, month, mode }: Props) {
       is_recurring: recurring,
       apply,
       month_shift,
+      label: label.trim() || null,
+      amount,
     };
     try {
       const saved =
@@ -448,6 +534,75 @@ export function RememberDialog({ open, onClose, month, mode }: Props) {
               }}
             />
           </div>
+          <div className="flex flex-col items-start gap-2">
+            <div className="flex w-full flex-wrap items-start gap-3">
+              <div className="w-full sm:w-56">
+                <Select
+                  label={t("expenses.remember.amountMode")}
+                  hint={
+                    amountMode === "any"
+                      ? t("expenses.remember.amountModeHint")
+                      : undefined
+                  }
+                  value={amountMode}
+                  onChange={(e) =>
+                    chooseAmountMode(e.target.value as AmountMode)
+                  }
+                  options={[
+                    { value: "any", label: t("expenses.remember.amountAny") },
+                    {
+                      value: "out",
+                      label: t("expenses.remember.amountOut"),
+                      disabled: !amountCurrency,
+                    },
+                    {
+                      value: "in",
+                      label: t("expenses.remember.amountIn"),
+                      disabled: !amountCurrency,
+                    },
+                  ]}
+                  className="w-full"
+                />
+              </div>
+              {amountMode !== "any" && (
+                <div className="w-full sm:w-40">
+                  <Input
+                    ref={amountRef}
+                    label={t("expenses.remember.exactAmount", {
+                      currency: amountCurrency ?? "",
+                    })}
+                    hint={t("expenses.remember.exactAmountHint")}
+                    error={
+                      amountError ??
+                      (amountMissing
+                        ? t("expenses.remember.amountMissing")
+                        : undefined)
+                    }
+                    type="text"
+                    inputMode="decimal"
+                    autoComplete="off"
+                    value={amountText}
+                    onChange={(e) => typeAmount(e.target.value)}
+                  />
+                </div>
+              )}
+            </div>
+            {mode.kind === "create" && sign(mode.row.amount) !== 0 && (
+              <Button
+                variant="ghost"
+                onClick={() => takeEntryAmount(mode.row.amount)}
+              >
+                {t("expenses.remember.useAmount", {
+                  amount: formatMoney(
+                    mode.row.amount,
+                    mode.row.currency,
+                    householdLocale,
+                    { signDisplay: "exceptZero" },
+                  ),
+                })}
+              </Button>
+            )}
+          </div>
           <div className="flex flex-col gap-2">
             <div className="w-full max-w-sm">
               <Select
@@ -545,6 +700,16 @@ export function RememberDialog({ open, onClose, month, mode }: Props) {
               )}
             </div>
           )}
+          <div className="w-full max-w-sm">
+            <Input
+              label={t("expenses.remember.label")}
+              hint={t("expenses.remember.labelHint")}
+              value={label}
+              maxLength={80}
+              autoComplete="off"
+              onChange={(e) => edit(setLabel)(e.target.value)}
+            />
+          </div>
           <div>
             <Switch
               label={t("expenses.remember.recurring")}
@@ -596,7 +761,12 @@ export function RememberDialog({ open, onClose, month, mode }: Props) {
                     aria-hidden="true"
                     className="mt-0.5 h-4 w-4 shrink-0 text-warning"
                   />
-                  {t("expenses.remember.overlap", { pattern: o.pattern })}
+                  {o.label?.trim() || !o.amount
+                    ? t("expenses.remember.overlap", { pattern: ruleName(o) })
+                    : t("expenses.remember.overlapAmount", {
+                        pattern: o.pattern,
+                        amount: ruleAmount(o.amount, householdLocale),
+                      })}
                 </p>
               ))}
               {p.samples.length > 0 && (
@@ -631,7 +801,7 @@ export function RememberDialog({ open, onClose, month, mode }: Props) {
               ref={saveRef}
               onClick={onSave}
               loading={busy || waiting}
-              disabled={!pattern.trim() || !!shiftError}
+              disabled={!pattern.trim() || !!shiftError || !!amountError}
             >
               {t("expenses.remember.save")}
             </Button>
