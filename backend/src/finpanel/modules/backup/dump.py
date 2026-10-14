@@ -72,6 +72,11 @@ async def pg_dump(database_url: str, binary: str) -> AsyncGenerator[bytes, None]
         if proc.returncode is None:
             with contextlib.suppress(ProcessLookupError):
                 os.killpg(proc.pid, signal.SIGKILL)
+            # A consumer that awaited between chunks lets the reader fill and pause stdout,
+            # and then the pipe's end is never read: `wait()` would wait for it for ever.
+            # Everything that writes to it is dead now, so this read ends.
+            while await proc.stdout.read(CHUNK):
+                pass
             await proc.wait()
         if not errors.done():
             errors.cancel()

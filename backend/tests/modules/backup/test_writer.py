@@ -39,6 +39,8 @@ def test_the_name_is_utc_whatever_the_zone_of_now() -> None:
     lisbon = NOW.astimezone(timezone(timedelta(hours=1)))
     assert writer.backup_name(lisbon) == NAME
     assert writer.AUTOMATIC.match(NAME)
+    assert not writer.AUTOMATIC.match(f"{NAME}\n")
+    assert not writer.AUTOMATIC.match(NAME.replace("2", "\u0662"))
 
 
 async def test_back_to_back_runs_in_one_second_get_their_own_names_in_run_order(
@@ -141,6 +143,14 @@ def test_prune_keeps_the_newest_automatic_backups_and_nothing_else_moves(
     (tmp_path / "finpanel-auto-20200101-000000-x.sql.enc").write_bytes(b"someone's own")
     (tmp_path / "my-finpanel-auto-20200101-000000.sql.enc").write_bytes(b"someone's own")
     (tmp_path / "notes.txt").write_bytes(b"someone's own")
+    # A trailing newline, and digits that aren't ASCII: names this job never writes.
+    (tmp_path / "finpanel-auto-20200103-000000.sql.enc\n").write_bytes(b"someone's own")
+    (tmp_path / "finpanel-auto-20200104-000000.sql.enc.hmac\n").write_bytes(b"someone's own")
+    (tmp_path / ".finpanel-auto-20200104-000000.sql.enc.partial\n").write_bytes(b"own")
+    arabic = "٢٠٢٧٠١٠١-٠٣٠٠٠٠"
+    (tmp_path / f"finpanel-auto-{arabic}.sql.enc").write_bytes(b"someone's own")
+    (tmp_path / f"finpanel-auto-{arabic}.sql.enc.hmac").write_bytes(b"someone's own")
+    (tmp_path / f"finpanel-auto-2026{arabic[4:]}.sql.enc.hmac").write_bytes(b"own")
     (tmp_path / "finpanel-auto-20200101-000000.sql.enc").mkdir()
     (tmp_path / "finpanel-auto-20200102-000000.sql.enc").symlink_to(
         tmp_path / "finpanel-20261001-120000.sql.enc"
@@ -148,21 +158,29 @@ def test_prune_keeps_the_newest_automatic_backups_and_nothing_else_moves(
 
     assert writer.prune(tmp_path, 2) == ["finpanel-auto-20261001-030000.sql.enc"]
 
-    assert sorted(os.listdir(tmp_path)) == [
-        ".finpanel-20261001-120000.sql.enc.partial",
-        "finpanel-20261001-120000.sql.enc",
-        "finpanel-20261001-120000.sql.enc.hmac",
-        "finpanel-auto-20200101-000000-x.sql.enc",
-        "finpanel-auto-20200101-000000.sql.enc",
-        "finpanel-auto-20200102-000000.sql.enc",
-        "finpanel-auto-20261002-030000-000001.sql.enc",
-        "finpanel-auto-20261002-030000-000001.sql.enc.hmac",
-        "finpanel-auto-20261003-030000.sql.enc",
-        "finpanel-auto-20261003-030000.sql.enc.hmac",
-        "finpanel-auto-latest.sql.enc",
-        "my-finpanel-auto-20200101-000000.sql.enc",
-        "notes.txt",
-    ]
+    assert sorted(os.listdir(tmp_path)) == sorted(
+        [
+            ".finpanel-20261001-120000.sql.enc.partial",
+            ".finpanel-auto-20200104-000000.sql.enc.partial\n",
+            "finpanel-20261001-120000.sql.enc",
+            "finpanel-20261001-120000.sql.enc.hmac",
+            "finpanel-auto-20200101-000000-x.sql.enc",
+            "finpanel-auto-20200101-000000.sql.enc",
+            "finpanel-auto-20200102-000000.sql.enc",
+            "finpanel-auto-20200103-000000.sql.enc\n",
+            "finpanel-auto-20200104-000000.sql.enc.hmac\n",
+            f"finpanel-auto-{arabic}.sql.enc",
+            f"finpanel-auto-{arabic}.sql.enc.hmac",
+            f"finpanel-auto-2026{arabic[4:]}.sql.enc.hmac",
+            "finpanel-auto-20261002-030000-000001.sql.enc",
+            "finpanel-auto-20261002-030000-000001.sql.enc.hmac",
+            "finpanel-auto-20261003-030000.sql.enc",
+            "finpanel-auto-20261003-030000.sql.enc.hmac",
+            "finpanel-auto-latest.sql.enc",
+            "my-finpanel-auto-20200101-000000.sql.enc",
+            "notes.txt",
+        ]
+    )
     assert (tmp_path / "finpanel-20261001-120000.sql.enc").read_bytes() == b"backup"
 
 

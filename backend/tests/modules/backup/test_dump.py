@@ -57,6 +57,20 @@ async def test_a_consumer_that_gives_up_stops_pg_dump_and_its_children(tmp_path:
                 raise RuntimeError("disk full")
 
 
+async def test_a_consumer_that_gives_up_after_awaiting_still_stops_pg_dump(
+    tmp_path: Path,
+) -> None:
+    # While the consumer awaits, the reader buffers past its limit and pauses stdout. Then
+    # the end of the pipe is only seen if the close reads it: without that, the close waits
+    # for ever for a process that is long dead.
+    script = fake_pg_dump(tmp_path, "yes 'SELECT 1;'")
+    with pytest.raises(RuntimeError, match="disk full"):
+        async with asyncio.timeout(10), aclosing(dump.pg_dump(URL, str(script))) as stream:
+            async for _ in stream:
+                await asyncio.sleep(0.2)
+                raise RuntimeError("disk full")
+
+
 def _pg_dump_16() -> str | None:
     path = shutil.which("pg_dump")
     if path is None:

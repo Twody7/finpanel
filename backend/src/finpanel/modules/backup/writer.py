@@ -29,10 +29,12 @@ PREFIX = "finpanel-auto-"
 # processed back to back) get their own names, and the names still sort in run order. The
 # plain YYYYMMDD-HHMMSS stamp, without them, is an automatic name too. Restore takes any
 # name, so both read back with `docker compose run --rm restore backups/<name>`.
-_STAMP = r"(\d{8}-\d{6})(?:-(\d{6}))?"
-AUTOMATIC = re.compile(rf"^finpanel-auto-{_STAMP}\.sql\.enc$")
-_SIDECAR = re.compile(rf"^finpanel-auto-{_STAMP}\.sql\.enc\.hmac$")
-_PARTIAL = re.compile(rf"^\.finpanel-auto-{_STAMP}\.sql\.enc(?:\.hmac)?\.partial$")
+# Anchored with \A and \Z, not ^ and $, which also take a name ending in "\n"; [0-9], not
+# \d, which takes any script's digits. Names finpanel never wrote are never pruned.
+_STAMP = r"([0-9]{8}-[0-9]{6})(?:-([0-9]{6}))?"
+AUTOMATIC = re.compile(rf"\Afinpanel-auto-{_STAMP}\.sql\.enc\Z")
+_SIDECAR = re.compile(rf"\Afinpanel-auto-{_STAMP}\.sql\.enc\.hmac\Z")
+_PARTIAL = re.compile(rf"\A\.finpanel-auto-{_STAMP}\.sql\.enc(?:\.hmac)?\.partial\Z")
 
 
 @dataclass(frozen=True)
@@ -49,7 +51,7 @@ def backup_name(now: datetime) -> str:
 
 def _age(name: str) -> tuple[str, str]:
     """An automatic name's place in time: a plain stamp counts as its second's start."""
-    match = AUTOMATIC.match(name)
+    match = AUTOMATIC.fullmatch(name)
     assert match is not None
     return match.group(1), match.group(2) or "000000"
 
@@ -161,12 +163,12 @@ def prune(folder: Path, keep: int) -> list[str]:
     if keep < 1:
         raise ValueError("keep at least one backup")
     files = {p.name: p for p in folder.iterdir() if p.is_file() and not p.is_symlink()}
-    backups = sorted((name for name in files if AUTOMATIC.match(name)), key=_age)
+    backups = sorted((name for name in files if AUTOMATIC.fullmatch(name)), key=_age)
     doomed = backups[:-keep]
     for name in doomed:
         _discard(folder / name, folder / f"{name}.hmac")
     for name, path in files.items():
-        orphan = _SIDECAR.match(name) and name.removesuffix(".hmac") not in backups
-        if orphan or _PARTIAL.match(name):
+        orphan = _SIDECAR.fullmatch(name) and name.removesuffix(".hmac") not in backups
+        if orphan or _PARTIAL.fullmatch(name):
             path.unlink(missing_ok=True)
     return doomed
