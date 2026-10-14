@@ -155,3 +155,30 @@ async def test_two_recurring_rules_on_one_text_estimate_their_own_amounts(
     )
     got = {e.label: e.estimate for e in await service.recurring_expectations(db, household.id, OCT)}
     assert got == {"Streamly films": Decimal("9.99"), "Streamly music": Decimal("4.99")}
+
+
+async def test_an_expectation_says_whether_its_rule_is_named_and_carries_its_amount(
+    household: Household, db: AsyncSession
+) -> None:
+    films = await category(db, household, "Films")
+    music = await category(db, household, "Music")
+    nine = RuleAmount(value=Decimal("-9.99"), currency="EUR")
+    await _rule(db, household, "streamly", films, amount=nine)
+    await _rule(
+        db,
+        household,
+        "streamly",
+        music,
+        amount=RuleAmount(value=Decimal("-4.99"), currency="EUR"),
+        label="Streamly music",
+    )
+    await _rule(db, household, "volt co", music)
+    got = {
+        e.label: (e.named, e.rule_amount)
+        for e in await service.recurring_expectations(db, household.id, OCT)
+    }
+    assert got == {
+        "streamly": (False, nine),
+        "Streamly music": (True, RuleAmount(value=Decimal("-4.99"), currency="EUR")),
+        "volt co": (False, None),
+    }

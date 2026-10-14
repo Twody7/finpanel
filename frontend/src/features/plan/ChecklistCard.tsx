@@ -21,6 +21,7 @@ import {
   type Transfer,
 } from "./api";
 import { CHECKLIST_TITLE_ID } from "./ids";
+import { lineName } from "./lineName";
 import { useMoney, withAmount } from "./money";
 import { closeFrom, trimShare } from "./planState";
 
@@ -270,7 +271,7 @@ export function ChecklistCard({
           {t("plan.checklist.incomePending", {
             count: pending.length,
             labels: new Intl.ListFormat(locale, { type: "conjunction" }).format(
-              pending.map((i) => i.label),
+              pending.map((i) => lineName(i, locale, t)),
             ),
           })}
         </Alert>

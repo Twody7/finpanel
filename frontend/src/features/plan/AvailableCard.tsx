@@ -16,6 +16,7 @@ import {
   ResetSlot,
   useLineSave,
 } from "./LineParts";
+import { lineName } from "./lineName";
 import { useMoney, withAmount } from "./money";
 import { OneOffs } from "./OneOffs";
 import { isConfirmed, isFrozen } from "./planState";
@@ -47,7 +48,8 @@ function BillRow({
   readOnly: boolean;
 }) {
   const { t } = useTranslation();
-  const { money } = useMoney(currency);
+  const { money, locale } = useMoney(currency);
+  const name = lineName(bill, locale, t);
   const { save, saving, error } = useLineSave(month, bill.rule_id);
   const [invalid, setInvalid] = useState(false);
   const errorId = useId();
@@ -59,7 +61,7 @@ function BillRow({
   ) : editable ? (
     <input
       type="checkbox"
-      aria-label={bill.label}
+      aria-label={name}
       checked={bill.included}
       disabled={saving}
       onChange={() =>
@@ -91,7 +93,7 @@ function BillRow({
     >
       {lead}
       <div className="flex min-w-0 flex-col">
-        <span className="truncate text-sm font-medium">{bill.label}</span>
+        <span className="truncate text-sm font-medium">{name}</span>
         {hint}
       </div>
       {bill.paid ? (
@@ -101,7 +103,7 @@ function BillRow({
       ) : editable ? (
         <span className="flex items-center gap-1">
           <AmountEditor
-            label={t("plan.amountLabel", { label: bill.label })}
+            label={t("plan.amountLabel", { label: name })}
             value={bill.amount}
             disabled={saving || !bill.included}
             invalid={invalid}
@@ -112,7 +114,7 @@ function BillRow({
           <ResetSlot
             saving={saving}
             overridden={bill.overridden && bill.included}
-            label={bill.label}
+            label={name}
             onReset={() => void save({ amount: null, included: bill.included })}
           />
         </span>

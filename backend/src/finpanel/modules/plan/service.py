@@ -109,6 +109,8 @@ def _income(e: expenses.Expectation, o: PlanLine | None) -> IncomeLineOut:
     return IncomeLineOut(
         rule_id=e.rule_id,
         label=e.label,
+        named=e.named,
+        rule_amount=e.rule_amount,
         category_id=e.category_id,
         estimate=e.estimate,
         months=e.months,
@@ -125,6 +127,8 @@ def _bill(e: expenses.Expectation, o: PlanLine | None) -> BillLineOut:
     return BillLineOut(
         rule_id=e.rule_id,
         label=e.label,
+        named=e.named,
+        rule_amount=e.rule_amount,
         category_id=e.category_id,
         estimate=e.estimate,
         months=e.months,

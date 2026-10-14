@@ -21,6 +21,8 @@ export function planFixture(overrides: Partial<Plan> = {}): Plan {
       {
         rule_id: "r-salary",
         label: "Salary",
+        named: true,
+        rule_amount: null,
         category_id: "c-pay",
         estimate: "2000.00",
         months: 3,
@@ -35,6 +37,8 @@ export function planFixture(overrides: Partial<Plan> = {}): Plan {
       {
         rule_id: "r-power",
         label: "Power",
+        named: true,
+        rule_amount: null,
         category_id: "c-power",
         estimate: "60.00",
         months: 6,
@@ -193,6 +197,8 @@ export function settingsFixture(
       {
         rule_id: "r-salary",
         label: "Salary",
+        named: true,
+        rule_amount: null,
         kind: "income",
         category_id: "c-pay",
         estimate: "2000.00",
@@ -201,6 +207,8 @@ export function settingsFixture(
       {
         rule_id: "r-power",
         label: "Power",
+        named: true,
+        rule_amount: null,
         kind: "bill",
         category_id: "c-power",
         estimate: "60.00",

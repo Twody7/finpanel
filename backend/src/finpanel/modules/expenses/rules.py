@@ -6,6 +6,7 @@ import calendar
 import uuid
 from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
+from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
@@ -152,13 +153,21 @@ async def load_specs(session: AsyncSession, household_id: uuid.UUID) -> list[Rul
     ]
 
 
-async def recurring_rules(
-    session: AsyncSession, household_id: uuid.UUID
-) -> list[tuple[uuid.UUID, str, uuid.UUID]]:
+@dataclass(frozen=True)
+class RecurringRule:
+    id: uuid.UUID
+    # As people know it: its label, else its pattern.
+    name: str
+    # True when `name` is the label a person gave it.
+    named: bool
+    category_id: uuid.UUID
+    amount: RuleAmount | None
+
+
+async def recurring_rules(session: AsyncSession, household_id: uuid.UUID) -> list[RecurringRule]:
     """What a month expects: enabled recurring rules sorting into one live category.
 
     A shortlist decides nothing, and a transfer or exclude rule moves no income or spending.
-    Each is named as people know it: its label, else its pattern.
     """
     rs = [
         r
@@ -168,7 +177,7 @@ async def recurring_rules(
     opts = await _options(session, [r.id for r in rs])
     archived = await _archived_ids(session)
     return [
-        (r.id, r.label or r.pattern, opts[r.id][0])
+        RecurringRule(r.id, r.label or r.pattern, r.label is not None, opts[r.id][0], _amount(r))
         for r in rs
         if len(opts[r.id]) == 1 and opts[r.id][0] not in archived
     ]

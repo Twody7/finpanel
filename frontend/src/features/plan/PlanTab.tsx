@@ -34,6 +34,7 @@ import {
 } from "./roleDraft";
 import { RoleFields } from "./RoleFields";
 import { useRoleDraftSave } from "./useRoleDraftSave";
+import { lineName } from "./lineName";
 
 const STEPS: RoundingStep[] = ["none", "1", "10", "50", "100"];
 
@@ -340,7 +341,9 @@ function ExpectedCard({
             {
               key: "name",
               header: t("admin.plan.expected.name"),
-              render: (r) => <span className="font-medium">{r.label}</span>,
+              render: (r) => (
+                <span className="font-medium">{lineName(r, locale, t)}</span>
+              ),
             },
             {
               key: "kind",

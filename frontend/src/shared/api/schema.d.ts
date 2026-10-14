@@ -1656,6 +1656,12 @@ export interface components {
       /** Label */
       label: string;
       /**
+       * Named
+       * @default false
+       */
+      named: boolean;
+      rule_amount?: components["schemas"]["RuleAmount-Output"] | null;
+      /**
        * Category Id
        * Format: uuid
        */
@@ -2009,6 +2015,9 @@ export interface components {
       rule_id: string;
       /** Label */
       label: string;
+      /** Named */
+      named: boolean;
+      rule_amount: components["schemas"]["RuleAmount-Output"] | null;
       /**
        * Kind
        * @enum {string}
@@ -2172,6 +2181,12 @@ export interface components {
       rule_id: string;
       /** Label */
       label: string;
+      /**
+       * Named
+       * @default false
+       */
+      named: boolean;
+      rule_amount?: components["schemas"]["RuleAmount-Output"] | null;
       /**
        * Category Id
        * Format: uuid

@@ -31,6 +31,7 @@ from finpanel.modules.expenses.schemas import (
     OutcomeTransfer,
     PeerOut,
     RestoreIn,
+    RuleAmount,
     RuleOut,
     RuleRefOut,
     TransactionOut,
@@ -349,7 +350,12 @@ class Expectation:
     """A recurring rule's part in one month: an income to wait for, or a bill to expect."""
 
     rule_id: uuid.UUID
+    # The rule's label, else its pattern; `named` when it is the label.
     label: str
+    named: bool
+    # The exact amount the rule matches, when it has one: two unnamed rules on one pattern
+    # are told apart by it.
+    rule_amount: RuleAmount | None
     kind: Literal["income", "bill"]
     category_id: uuid.UUID
     # Positive: the average of the rule's last six months with entries before this one, by
@@ -379,7 +385,7 @@ async def recurring_expectations(
         return []
     currency = (await household_service.require_household(session)).base_currency
     kinds = {c.id: c.kind for c in await categories.list_categories(session, include_archived=True)}
-    ids = [rid for rid, _, _ in found]
+    ids = [r.id for r in found]
     history = await tx.rule_month_totals(
         session,
         household_id,
@@ -397,7 +403,8 @@ async def recurring_expectations(
     )
     newest_first = sorted(history.items(), key=lambda kv: kv[0][1], reverse=True)
     out: list[Expectation] = []
-    for rid, pattern, category_id in found:
+    for rule in found:
+        rid, category_id = rule.id, rule.category_id
         income = kinds.get(category_id) == "income"
         sign = Decimal(1) if income else Decimal(-1)
         recent = [v for (r, _), v in newest_first if r == rid][:ESTIMATE_MONTHS]
@@ -406,7 +413,9 @@ async def recurring_expectations(
         out.append(
             Expectation(
                 rule_id=rid,
-                label=pattern,
+                label=rule.name,
+                named=rule.named,
+                rule_amount=rule.amount,
                 kind="income" if income else "bill",
                 category_id=category_id,
                 estimate=_magnitude(average, sign),

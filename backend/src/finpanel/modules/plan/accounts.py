@@ -82,6 +82,8 @@ async def settings(
             ExpectationOut(
                 rule_id=e.rule_id,
                 label=e.label,
+                named=e.named,
+                rule_amount=e.rule_amount,
                 kind=e.kind,
                 category_id=e.category_id,
                 estimate=e.estimate,
