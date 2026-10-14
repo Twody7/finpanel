@@ -43,7 +43,12 @@ compose() {
 
 cleanup() {
   status=$?
-  if [ "$status" != 0 ] && [ -n "$failed_at" ]; then printf 'FAIL  %s\n' "$failed_at" >&2; fi
+  if [ "$status" != 0 ]; then
+    if [ -n "$failed_at" ]; then printf 'FAIL  %s\n' "$failed_at" >&2; fi
+    # What the containers said: on a CI runner, nobody can look afterwards.
+    compose ps -a >&2 2>/dev/null || true
+    compose logs --no-color --tail 40 >&2 2>/dev/null || true
+  fi
   docker rm -f "$project-leakcheck" >/dev/null 2>&1 || true
   compose down -v --remove-orphans >/dev/null 2>&1 || true
   docker volume rm "$project-owner" >/dev/null 2>&1 || true
