@@ -8,6 +8,12 @@ paths = [
   '''\.superpowers/.*''',                    # SDD task briefs/reports, may quote example config
   '''backend/tests/modules/settings/test_api\.py''', # deliberately truncated, unusable PEM fixture
 ]
+# Matched against the whole finding (e.g. `NAME=value`), not only the value, so a pattern
+# can name the variable it clears.
+regexTarget = "match"
 regexes = [
   '''JBSWY3DPEHPK3PXP''', # RFC 6238 example TOTP secret used in frontend tests
+  # backend/Dockerfile pins the PostgreSQL apt repository's signing key by its sha256: a
+  # public checksum (https://www.postgresql.org/media/keys/ACCC4CF8.asc), not a secret.
+  '''PGDG_KEY_SHA256=[0-9a-f]{64}''',
 ]
