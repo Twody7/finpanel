@@ -28,7 +28,10 @@ def _rounding(value: Any) -> None:
 
 
 async def _checklist(session: AsyncSession, ctx: SyncHookContext) -> None:
-    await matching.match_open_plans(session, ctx.household_id, date.today())
+    # A changed entry's line is decided again: the match rested on what the entry said before.
+    today = date.today()
+    await matching.release_changed(session, ctx.household_id, ctx.transaction_ids, today)
+    await matching.match_open_plans(session, ctx.household_id, today)
 
 
 def register(reg: SettingsRegistry = settings_registry) -> None:

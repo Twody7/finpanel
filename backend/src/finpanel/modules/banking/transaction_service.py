@@ -413,6 +413,22 @@ async def mark_plan_transfer(
     return t.classification == "transfer" and t.transfer_peer_id is None
 
 
+async def release_plan_transfers(
+    session: AsyncSession, household_id: uuid.UUID, ids: Sequence[uuid.UUID]
+) -> None:
+    """Plan lines let go of these entries: what the plan sorted goes back to unsorted.
+
+    A person's or a rule's outcome, and a pair, are left as they are.
+    """
+    if not ids:
+        return
+    rows, _ = await _lock(session, household_id, ids)
+    for t in rows:
+        if t.triage_source == "plan":
+            _clear(t)
+    await session.flush()
+
+
 async def transfer_candidates(
     session: AsyncSession, household_id: uuid.UUID, row: TxRow, *, days: int
 ) -> list[TxRow]:
