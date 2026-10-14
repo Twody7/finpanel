@@ -84,7 +84,11 @@ export function NewTab() {
 export function WebSearchSheetAction({
   row,
   onOpenResults,
-}: Pick<Props, "row" | "onOpenResults">) {
+  className = "",
+}: Pick<Props, "row" | "onOpenResults"> & {
+  /** Its place in the sheet's layout. */
+  className?: string;
+}) {
   const { t } = useTranslation();
   const { engine, engineName, inApp } = useWebSearch();
   if (!row.search_text) return null;
@@ -94,7 +98,7 @@ export function WebSearchSheetAction({
       <Button
         variant="secondary"
         icon={icon}
-        className="min-h-11 w-full"
+        className={`w-full ${className}`}
         onClick={() => onOpenResults(row)}
       >
         {t("expenses.search.menuInApp")}
@@ -105,7 +109,7 @@ export function WebSearchSheetAction({
       href={searchUrl(engine, row.search_text)}
       target="_blank"
       rel="noopener noreferrer"
-      className={`${buttonClass("secondary")} min-h-11 w-full`}
+      className={`${buttonClass("secondary")} w-full ${className}`}
     >
       {icon}
       {t("expenses.search.menu", { engine: engineName })}

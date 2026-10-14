@@ -43,6 +43,9 @@ type Props = {
 const optionText = (o: PickerOption) =>
   o.kind === "category" ? `${o.emoji} ${o.label}` : o.label;
 
+// One cell of the sheet's action grid: a long label wraps rather than widening its column.
+const SHEET_ACTION = "w-full text-center";
+
 /** The phone's transaction list: tap a row for the full picker, or a chip for a suggestion. */
 export function MobileList({
   rows,
@@ -348,14 +351,20 @@ export function MobileList({
             </ul>
           </>
         )}
-        {/* The sheet's actions, in one group. Search comes first: it only looks something up,
-            and it is the one thing a pending entry offers. Nothing to offer, no gap. */}
+        {/* The sheet's actions, in one compact group that leaves the category list the room:
+            two columns, search first across both (it only looks something up, and it is the
+            one thing a pending entry offers), then the rest in pairs, in order. An odd last
+            one keeps its column. Nothing to offer, no gap. */}
         {sheetRow && (
-          <div className="flex flex-col gap-3 empty:hidden">
+          <div className="grid grid-cols-2 gap-2 empty:hidden">
             {onSearch && (
               // The results open over the sheet, which stays: closing them comes back here
               // to pick the category just looked up.
-              <WebSearchSheetAction row={sheetRow} onOpenResults={onSearch} />
+              <WebSearchSheetAction
+                row={sheetRow}
+                onOpenResults={onSearch}
+                className="col-span-2"
+              />
             )}
             {!sheetPending && sheetRow.status === "booked" && (
               <Button
@@ -364,7 +373,7 @@ export function MobileList({
                   close();
                   onCountMonth(sheetRow);
                 }}
-                className="min-h-11 w-full"
+                className={SHEET_ACTION}
               >
                 {t("expenses.menu.countInMonth")}
               </Button>
@@ -376,7 +385,7 @@ export function MobileList({
                   close();
                   onClear(sheetRow);
                 }}
-                className="min-h-11 w-full"
+                className={SHEET_ACTION}
               >
                 {t("expenses.menu.clear")}
               </Button>
@@ -388,7 +397,7 @@ export function MobileList({
                   close();
                   onEditEntry(sheetRow);
                 }}
-                className="min-h-11 w-full"
+                className={SHEET_ACTION}
               >
                 {t("expenses.manual.edit")}
               </Button>
@@ -400,7 +409,7 @@ export function MobileList({
                   close();
                   onDeleteEntry(sheetRow);
                 }}
-                className="min-h-11 w-full"
+                className={SHEET_ACTION}
               >
                 {t("expenses.manual.delete")}
               </Button>

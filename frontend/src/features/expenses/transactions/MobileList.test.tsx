@@ -537,6 +537,41 @@ describe("searching an entry on the web", () => {
     ).toBeTruthy();
   });
 
+  test("the sheet's actions sit in a compact two-column grid, search across both", async () => {
+    serve(
+      bakery({
+        classification: "categorised",
+        category_id: "c-food",
+        triage_source: "manual",
+        source: "manual",
+      }),
+    );
+    const { user } = renderExpenses("/expenses?month=2026-09&view=all");
+    await user.click(
+      await screen.findByRole("button", { name: /Corner Bakery/ }),
+    );
+    const sheet = await screen.findByRole("dialog", { name: "Corner Bakery" });
+    const search = await within(sheet).findByRole("link", {
+      name: "Search Google (opens in a new tab)",
+    });
+    const grid = search.parentElement;
+    expect(grid).toHaveClass("grid", "grid-cols-2");
+    const actions = Array.from(grid?.children ?? []);
+    expect(actions.map((a) => a.textContent?.trim())).toEqual([
+      "Search Google (opens in a new tab)",
+      "Count in another month",
+      "Clear",
+      "Edit transaction",
+      "Delete transaction",
+    ]);
+    expect(search).toHaveClass("col-span-2", "min-h-10");
+    // The rest pair up; the odd last one keeps its own column, not stretched across.
+    for (const a of actions.slice(1)) {
+      expect(a).not.toHaveClass("col-span-2");
+      expect(a).toHaveClass("min-h-10", "w-full");
+    }
+  });
+
   test("a pending row's sheet offers it too", async () => {
     serve(bakery({ status: "pending" }));
     const { user } = renderExpenses("/expenses?month=2026-09&view=all");
