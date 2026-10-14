@@ -31,7 +31,9 @@ const csrfAndErrors: Middleware = {
     throw new ApiError(
       response.status,
       (body.type ?? "").split("/").pop() || "error",
-      body.title ?? response.statusText,
+      // Not response.statusText: HTTP/2 has none and HTTP/1.1's is English, so a body-less
+      // error reads the same either way (errorMessage then says which status came back).
+      body.title ?? "",
       body.detail ?? "",
       Array.isArray(body.errors) ? body.errors : [],
     );
