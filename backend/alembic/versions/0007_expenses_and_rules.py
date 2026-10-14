@@ -23,6 +23,16 @@ def upgrade() -> None:
     op.create_check_constraint(
         "bank_transaction_source_ck", "bank_transaction", "source IN ('bank', 'manual')"
     )
+    # After a downgrade and a re-upgrade, entries added by hand are known by their key alone:
+    # "manual:<uuid>", with no bank id or reference. A sync keys a row on the bank's own
+    # transaction id, else its entry reference (both also stored on the row), else
+    # "sha256:<digest>"; so a bank id that happens to start with "manual:" has a non-null
+    # provider_transaction_id or entry_reference and stays a bank row.
+    op.execute(
+        "UPDATE bank_transaction SET source = 'manual' "
+        "WHERE dedupe_key LIKE 'manual:%' "
+        "AND provider_transaction_id IS NULL AND entry_reference IS NULL"
+    )
     op.add_column(
         "categorisation_rule",
         sa.Column("amount", sa.Numeric(precision=18, scale=4), nullable=True),
@@ -58,6 +68,8 @@ def upgrade() -> None:
 def downgrade() -> None:
     # A rule with an amount means nothing without the column, and two of them may share a
     # pattern. As when a rule is deleted, what they sorted stays sorted, as the household's.
+    # Deleting them cascades to their options and to their plan_line rows (a person's amount
+    # or inclusion for a month's plan); a confirmed plan's frozen figures keep their lines.
     op.execute(
         "UPDATE bank_transaction SET counts_in_source = 'manual' "
         "WHERE counts_in_source = 'rule' AND rule_id IN "
