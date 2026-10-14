@@ -1020,6 +1020,7 @@
     "loading": "Loading…",
     "notAvailable": "—",
     "error": "Something went wrong",
+    "errorStatus": "Something went wrong (HTTP {{status}}). Try again. If it keeps happening, whoever set up finpanel can find the details in its web and api logs.",
     "comingSoon": "Coming soon",
     "comingSoonBody": "This section is planned for a later release. Nothing here is live yet.",
     "close": "Close",
