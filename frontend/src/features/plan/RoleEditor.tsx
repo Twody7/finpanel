@@ -21,17 +21,23 @@ import { useRoleDraftSave } from "./useRoleDraftSave";
  * Admin → Monthly plan, the same endpoints and cache, and its own Save role. Under a share it
  * says what all shares come to with this one, since the Shares card isn't on this tab. An
  * account in another currency can't take a role, so it gets no Save role at all.
+ *
+ * `layout="row"` hands its pieces (the select, the fields, Save role, an error) to the
+ * parent's grid as cells: the new-accounts offer lays them out in a 48rem container grid.
  */
 export function RoleEditor({
   account,
   base,
   othersTotal,
+  layout = "stack",
 }: {
   account: PlanAccount;
   base: string;
   /** The other destinations' saved shares (`othersShareTotal`). */
   othersTotal: string;
+  layout?: "stack" | "row";
 }) {
+  const row = layout === "row";
   const { t } = useTranslation();
   const locale = useLocale();
   const [draft, setDraft] = useState<Draft>(() => savedDraft(account));
@@ -55,7 +61,7 @@ export function RoleEditor({
   }
 
   return (
-    <div className="flex flex-col gap-3">
+    <div className={row ? "contents" : "flex flex-col gap-3"}>
       <RoleFields
         account={account}
         draft={draft}
@@ -66,7 +72,14 @@ export function RoleEditor({
         onChange={edit}
       />
       {account.eligible && (
-        <div className="flex justify-end">
+        <div
+          className={
+            row
+              ? // Level with the select below its label, once the row is wide enough.
+                "flex justify-end [@container(min-width:48rem)]:pt-6"
+              : "flex justify-end"
+          }
+        >
           <Button
             variant="secondary"
             size="sm"
@@ -79,7 +92,11 @@ export function RoleEditor({
         </div>
       )}
       {serverError && (
-        <Alert tone="danger" role="alert">
+        <Alert
+          tone="danger"
+          role="alert"
+          className={row ? "col-span-full" : ""}
+        >
           {serverError}
         </Alert>
       )}

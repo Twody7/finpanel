@@ -527,6 +527,12 @@
     "inExpenses": {
       "label": "Show in Expenses",
       "hint": "Its entries are listed in Expenses and counted in spending and To categorise. Its balance isn't affected."
+    },
+    "newRoles": {
+      "title_one": "Give your new account a role",
+      "title_other": "Give your new accounts a role",
+      "description": "A role tells the monthly plan what an account is for, and whether its entries show in Expenses. You can change it later from the account’s settings.",
+      "done": "Done"
     }
   },
   "settings": {
