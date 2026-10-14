@@ -27,7 +27,8 @@ export function useWebSearch(): {
   inApp: boolean;
 } {
   const { t } = useTranslation();
-  const { data } = useSettingsSchema();
+  // Every row asks; one read a minute is plenty for a setting that rarely changes.
+  const { data } = useSettingsSchema({ staleTime: 60_000 });
   const chosen = data?.find((s) => s.key === "expenses.search_engine")?.value;
   const brave = data?.find((s) => s.key === "search.brave_api_key");
   const engine = isEngine(chosen) ? chosen : "google";

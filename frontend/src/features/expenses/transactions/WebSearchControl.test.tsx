@@ -1,6 +1,7 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { server } from "@/test/server";
+import { QueryClient } from "@tanstack/react-query";
+import { http, HttpResponse, server } from "@/test/server";
 import { TestProviders } from "@/test/providers";
 import { txn } from "../fixtures";
 import { searchSchema } from "../testing";
@@ -135,4 +136,43 @@ test("with a Brave key, the phone sheet's action opens the in-app results", asyn
     .setup()
     .click(await screen.findByRole("button", { name: "Search the web" }));
   expect(open).toHaveBeenCalledWith(bakery);
+});
+
+test("Space on the link does nothing: a link has no Space action, and the page stays put", async () => {
+  render(
+    <TestProviders>
+      <WebSearchControl row={bakery} tabbable onOpenResults={() => {}} />
+    </TestProviders>,
+  );
+  const link = await screen.findByRole("link", { name: /search google/i });
+  // fireEvent returns false when the handler prevented the default (the page's scroll).
+  expect(fireEvent.keyDown(link, { key: " " })).toBe(false);
+  expect(fireEvent.keyDown(link, { key: "Enter" })).toBe(true);
+});
+
+test("rows mounting within a minute share one read of the settings", async () => {
+  let reads = 0;
+  server.use(
+    http.get("/api/v1/settings/schema", () => {
+      reads += 1;
+      return HttpResponse.json([]);
+    }),
+  );
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  const view = render(
+    <TestProviders queryClient={queryClient}>
+      <WebSearchControl row={bakery} tabbable onOpenResults={() => {}} />
+    </TestProviders>,
+  );
+  await screen.findByRole("link", { name: /search google/i });
+  view.unmount();
+  render(
+    <TestProviders queryClient={queryClient}>
+      <WebSearchControl row={bakery} tabbable onOpenResults={() => {}} />
+    </TestProviders>,
+  );
+  await screen.findByRole("link", { name: /search google/i });
+  expect(reads).toBe(1);
 });

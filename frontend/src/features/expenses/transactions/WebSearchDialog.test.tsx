@@ -1,5 +1,6 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { QueryClient } from "@tanstack/react-query";
 import { delay, http, HttpResponse } from "msw";
 import { problem, server } from "@/test/server";
 import { TestProviders } from "@/test/providers";
@@ -207,7 +208,7 @@ test("502 about the key: says why and leads to Integrations", async () => {
     http.get(URL_T1, () =>
       problem(
         502,
-        "bad-gateway",
+        "search-key-refused",
         "Brave Search refused the API key: check it in Admin → Integrations",
       ),
     ),
@@ -243,6 +244,53 @@ test("502 otherwise: says why and offers Try again", async () => {
   expect(
     screen.queryByRole("link", { name: "Go to Integrations" }),
   ).not.toBeInTheDocument();
+});
+
+test("the problem's type, not its words, says the key was refused", async () => {
+  server.use(
+    searchSchema({ brave: true }),
+    http.get(URL_T1, () =>
+      problem(502, "bad-gateway", "The API key service is down: try again"),
+    ),
+  );
+  renderDialog();
+  await screen.findByRole("alert");
+  expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
+  expect(
+    screen.queryByRole("link", { name: "Go to Integrations" }),
+  ).not.toBeInTheDocument();
+});
+
+test("results stay cached for half an hour: a reopened entry spends no quota", async () => {
+  let calls = 0;
+  server.use(
+    searchSchema({ brave: true }),
+    http.get(URL_T1, () => {
+      calls += 1;
+      return HttpResponse.json({ query: "Corner Bakery", results: [] });
+    }),
+  );
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  const view = render(
+    <TestProviders queryClient={queryClient}>
+      <WebSearchDialog row={bakery} onClose={() => {}} />
+    </TestProviders>,
+  );
+  await screen.findByText(/found nothing/i);
+  const query = queryClient
+    .getQueryCache()
+    .find({ queryKey: ["web-search", "t1", "Corner Bakery"] });
+  expect(query?.gcTime).toBe(30 * 60_000);
+  view.unmount();
+  render(
+    <TestProviders queryClient={queryClient}>
+      <WebSearchDialog row={bakery} onClose={() => {}} />
+    </TestProviders>,
+  );
+  await screen.findByText(/found nothing/i);
+  expect(calls).toBe(1);
 });
 
 test("while it searches, a status says so and no results show", async () => {

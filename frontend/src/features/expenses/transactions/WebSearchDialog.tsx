@@ -25,6 +25,11 @@ const hostOf = (url: string) => {
 };
 
 const statusOf = (e: unknown) => (isApiError(e) ? e.status : 0);
+// The server's problem type for a key Brave turned down: the fix is in Integrations.
+const keyRefused = (e: unknown) =>
+  isApiError(e) && e.type === "search-key-refused";
+// A reopened entry shows what it found, spending no more of the household's Brave plan.
+const RESULTS_KEPT_MS = 30 * 60_000;
 
 /** Web results for one entry, fetched by finpanel's server from Brave. Mount it while open. */
 export function WebSearchDialog({
@@ -42,6 +47,7 @@ export function WebSearchDialog({
     queryKey: ["web-search", row.id, row.search_text],
     // Each call may count against the household's Brave plan: once per entry, kept.
     staleTime: Infinity,
+    gcTime: RESULTS_KEPT_MS,
     retry: false,
     queryFn: async () =>
       unwrap(
@@ -99,7 +105,7 @@ export function WebSearchDialog({
           role="alert"
           action={
             // The fix for a refused key is in Integrations; anything else may pass on retry.
-            /API key/i.test(message) ? (
+            keyRefused(results.error) ? (
               <AppLink to="/admin/integrations" className="link-action">
                 {t("expenses.search.toIntegrations")}
               </AppLink>

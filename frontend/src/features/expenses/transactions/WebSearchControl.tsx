@@ -12,6 +12,12 @@ const ownKeys = (e: KeyboardEvent) => {
   if (e.key === "Enter" || e.key === " ") e.stopPropagation();
 };
 
+// A link has no Space action: left alone, Space scrolls the page.
+const linkKeys = (e: KeyboardEvent) => {
+  ownKeys(e);
+  if (e.key === " ") e.preventDefault();
+};
+
 // Muted at rest; on a selected row (the primary tint) muted falls short, so it takes the body
 // colour. The row's own aria-selected decides, so the control needs no extra prop.
 const ON_SELECTED = "[[aria-selected=true]_&]:text-text";
@@ -54,7 +60,7 @@ export function WebSearchControl({ row, tabbable, onOpenResults }: Props) {
       tabIndex={tabbable ? 0 : -1}
       aria-label={label}
       title={label}
-      onKeyDown={ownKeys}
+      onKeyDown={linkKeys}
       className={`${iconButtonClass("sm")} ${ON_SELECTED}`}
     >
       {icon}
