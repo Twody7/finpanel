@@ -947,6 +947,8 @@
       "firstSync": "Waiting for the first sync",
       "firstSyncBody": "Your bank’s entries appear here after the first sync.",
       "goToAccounts": "Go to Accounts",
+      "noneShown": "No account is shown in Expenses",
+      "noneShownBody": "All your accounts are set to stay out of Expenses. To list an account’s entries here, turn on Show in Expenses in its settings on the Accounts tab.",
       "noEntries": "No entries in {{month}}",
       "lastSynced": "Last synced {{when}}",
       "sorted_one": "{{month}} is fully categorised ✓ — {{count}} entry, {{spent}} spent",
