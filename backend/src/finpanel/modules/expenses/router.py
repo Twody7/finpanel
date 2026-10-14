@@ -10,14 +10,20 @@ from finpanel.core.db import get_session
 from finpanel.core.deps import current_user, require_csrf
 from finpanel.modules.auth.models import User
 from finpanel.modules.banking.transaction_service import View
-from finpanel.modules.expenses import service
+from finpanel.modules.expenses import manual, service
 from finpanel.modules.expenses.schemas import (
     MONTH_PATTERN,
     BulkTriageIn,
     CountsOut,
+    ManualDeletedOut,
+    ManualEditOut,
+    ManualEntryIn,
+    ManualEntryPatch,
+    ManualRestoreIn,
     MonthIn,
     Order,
     RestoreIn,
+    TransactionOut,
     TransactionPageOut,
     TriageIn,
     TriageOut,
@@ -53,6 +59,67 @@ async def list_(
         limit=limit,
         order=order,
     )
+
+
+@router.post(
+    "",
+    response_model=TransactionOut,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_csrf)],
+)
+async def add(
+    body: ManualEntryIn,
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_session),
+) -> TransactionOut:
+    out = await manual.add(db, user.household_id, user.id, body, today=date.today())
+    await db.commit()
+    return out
+
+
+@router.post(
+    "/undelete",
+    response_model=TransactionOut,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_csrf)],
+)
+async def undelete(
+    body: ManualRestoreIn,
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_session),
+) -> TransactionOut:
+    out = await manual.undelete(db, user.household_id, user.id, body, today=date.today())
+    await db.commit()
+    return out
+
+
+@router.patch(
+    "/{transaction_id}", response_model=ManualEditOut, dependencies=[Depends(require_csrf)]
+)
+async def edit(
+    transaction_id: uuid.UUID,
+    body: ManualEntryPatch,
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_session),
+) -> ManualEditOut:
+    out = await manual.edit(
+        db, user.household_id, user.id, transaction_id, body, today=date.today()
+    )
+    await db.commit()
+    return out
+
+
+@router.delete(
+    "/{transaction_id}", response_model=ManualDeletedOut, dependencies=[Depends(require_csrf)]
+)
+async def remove(
+    transaction_id: uuid.UUID,
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_session),
+) -> ManualDeletedOut:
+    out = await manual.delete(db, user.household_id, user.id, transaction_id)
+    await db.commit()
+    return out
 
 
 @router.get("/counts", response_model=CountsOut)

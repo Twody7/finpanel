@@ -321,6 +321,86 @@ class TransactionPageOut(BaseModel):
     prev_cursor: str | None
 
 
+def _description(value: str) -> str:
+    value = value.strip()
+    if not value:
+        raise ValueError("Describe the entry")
+    return value
+
+
+# What a person calls an entry they add by hand: trimmed, then 1 to 140 characters.
+EntryText = Annotated[str, AfterValidator(_description), Field(min_length=1, max_length=140)]
+
+
+class ManualEntryIn(BaseModel):
+    """An entry added by hand: on any account, booked on its date, signed like the bank's."""
+
+    account_id: uuid.UUID
+    effective_date: date
+    amount: EntryAmount
+    description: EntryText
+    # A person's choice, as when they categorise any entry; without one, rules decide.
+    category_id: uuid.UUID | None = None
+
+
+class ManualEntryPatch(BaseModel):
+    """What changes on an entry added by hand. The account never does."""
+
+    effective_date: date | None = None
+    amount: EntryAmount | None = None
+    description: EntryText | None = None
+
+    @model_validator(mode="after")
+    def _something(self) -> ManualEntryPatch:
+        if self.effective_date is None and self.amount is None and self.description is None:
+            raise ValueError("Nothing to change")
+        return self
+
+
+class ManualFieldsOut(BaseModel):
+    effective_date: date
+    amount: Decimal
+    description: str
+
+
+class DeletedEntry(ManualFieldsOut):
+    """A deleted manual entry, sent back whole to undo the delete."""
+
+    id: uuid.UUID
+    account_id: uuid.UUID
+    amount: EntryAmount
+    description: EntryText
+
+
+class ManualEditOut(BaseModel):
+    entry: TransactionOut
+    # The fields as they were: a PATCH with them undoes the edit.
+    before: ManualFieldsOut
+    # Outcomes the edit cleared (a rule's, a pair's), for /transactions/triage/restore.
+    previous: list[TriageSnapshot]
+
+
+class ManualDeletedOut(BaseModel):
+    entry: DeletedEntry
+    # The entry's own outcome first, then its released peer's.
+    previous: list[TriageSnapshot]
+
+
+class ManualRestoreIn(BaseModel):
+    """Undo a delete: what DELETE /transactions/{id} returned."""
+
+    entry: DeletedEntry
+    previous: list[TriageSnapshot] = Field(default_factory=list, max_length=2)
+
+    @model_validator(mode="after")
+    def _own_outcomes(self) -> ManualRestoreIn:
+        # Only the entry's own outcome and the far side of its own pair come back with it.
+        peer = next((p.transfer_peer_id for p in self.previous if p.id == self.entry.id), None)
+        if any(p.id not in (self.entry.id, peer) for p in self.previous):
+            raise ValueError("Only the entry and its own pair can be put back")
+        return self
+
+
 class CountsOut(BaseModel):
     triage: int
     rule: int

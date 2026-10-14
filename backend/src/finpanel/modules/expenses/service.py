@@ -72,7 +72,7 @@ def _peer(row: tx.TxRow | None) -> PeerOut | None:
     )
 
 
-def _snapshot(s: tx.Snapshot) -> TriageSnapshot:
+def snapshot_out(s: tx.Snapshot) -> TriageSnapshot:
     return TriageSnapshot.model_validate(s, from_attributes=True)
 
 
@@ -199,7 +199,7 @@ async def counts(session: AsyncSession, household_id: uuid.UUID, month: str | No
     return CountsOut(**c, latest_unsorted_month=latest.strftime("%Y-%m") if latest else None)
 
 
-async def _usable_category(session: AsyncSession, category_id: uuid.UUID) -> None:
+async def usable_category(session: AsyncSession, category_id: uuid.UUID) -> None:
     for c in await categories.list_categories(session, include_archived=True):
         if c.id == category_id:
             if c.archived_at is not None:
@@ -212,7 +212,7 @@ async def _write(
     session: AsyncSession, household_id: uuid.UUID, ids: list[uuid.UUID], outcome: Outcome
 ) -> list[tx.Snapshot]:
     if isinstance(outcome, OutcomeCategory):
-        await _usable_category(session, outcome.category_id)
+        await usable_category(session, outcome.category_id)
         snaps = await tx.set_outcome(
             session,
             household_id,
@@ -257,14 +257,14 @@ async def triage_one(
     if body.remember is not None:
         rule, applied_ids = await rules.create_rule(session, household_id, actor_id, body.remember)
         applied = applied_ids.newly_sorted
-    return TriageOut(previous=[_snapshot(s) for s in snaps], rule=rule, applied=applied)
+    return TriageOut(previous=[snapshot_out(s) for s in snaps], rule=rule, applied=applied)
 
 
 async def triage_bulk(
     session: AsyncSession, household_id: uuid.UUID, body: BulkTriageIn
 ) -> TriageOut:
     snaps = await _write(session, household_id, list(body.ids), body.outcome)
-    return TriageOut(previous=[_snapshot(s) for s in snaps], rule=None, applied=0)
+    return TriageOut(previous=[snapshot_out(s) for s in snaps], rule=None, applied=0)
 
 
 async def clear(
@@ -275,7 +275,7 @@ async def clear(
         transaction_id
     )
     return TriageOut(
-        previous=[_snapshot(s) for s in snaps],
+        previous=[snapshot_out(s) for s in snaps],
         rule=None,
         applied=0,
         shortlist=list(suggesting.options) if suggesting else [],
@@ -335,7 +335,7 @@ async def set_month(
             "to": target.isoformat() if target else None,
         },
     )
-    return TriageOut(previous=[_snapshot(snap)], rule=None, applied=0)
+    return TriageOut(previous=[snapshot_out(snap)], rule=None, applied=0)
 
 
 ESTIMATE_MONTHS = 6
