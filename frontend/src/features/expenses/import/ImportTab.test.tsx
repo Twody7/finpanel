@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { server } from "@/test/server";
 import { year } from "../fixtures";
@@ -638,6 +638,36 @@ test("an upload the browser could not finish says so, and the same file can be c
   await user.click(screen.getByRole("button", { name: "Next" }));
   await user.click(await screen.findByRole("button", { name: "Back" }));
   expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus();
+});
+
+test("after a failure is put right, a mouse Back to the upload step leaves focus alone", async () => {
+  let calls = 0;
+  server.use(
+    http.post("/api/v1/expenses/import/preview", () => {
+      calls += 1;
+      return calls === 1 ? HttpResponse.error() : HttpResponse.json(preview);
+    }),
+  );
+  const { user, NodeFile } = await openUpload();
+  const file = new NodeFile(["x"], "2025.csv", { type: "text/csv" });
+  await user.upload(fileInput(), file);
+  await waitFor(() => expect(fileInput()).toHaveFocus());
+  await user.upload(fileInput(), file);
+  await waitFor(() => expect(calls).toBe(2));
+  await user.click(screen.getByRole("button", { name: "Next" }));
+  await screen.findByRole("combobox", { name: "Decimal separator" });
+  // Safari and Firefox don't focus a button on click: focus is on the page. (jsdom's blur()
+  // leaves it on Next, so park it on an element that then goes away.)
+  const spot = document.createElement("div");
+  spot.tabIndex = -1;
+  document.body.append(spot);
+  spot.focus();
+  spot.remove();
+  expect(document.activeElement).toBe(document.body);
+  fireEvent.click(screen.getByRole("button", { name: "Back" }));
+  await screen.findByLabelText(FILE_LABEL);
+  expect(fileInput()).not.toHaveFocus();
+  expect(document.activeElement).toBe(document.body);
 });
 
 test("an error with no body still shows a message with its HTTP status", async () => {

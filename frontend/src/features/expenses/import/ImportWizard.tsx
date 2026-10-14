@@ -57,6 +57,13 @@ export function ImportWizard({ onClose }: { onClose: () => void }) {
   // Bumped after a failed or refused file: a fresh input, so the same file can be chosen again
   // (the browser fires no change for an unchanged file input).
   const [inputKey, setInputKey] = useState(0);
+  // Set with each fresh input; the upload step focuses it once and clears this, so a later
+  // Back to the upload step leaves focus where the person put it.
+  const [refocus, setRefocus] = useState(false);
+  const freshInput = () => {
+    setInputKey((k) => k + 1);
+    setRefocus(true);
+  };
   const [year, setYear] = useState(thisYear);
   const [touched, setTouched] = useState<Record<number, boolean>>({});
   const [conflictChoice, setConflictChoice] = useState<Record<string, string>>(
@@ -125,7 +132,7 @@ export function ImportWizard({ onClose }: { onClose: () => void }) {
         setFile(null);
         setPreview(null);
         setStep(0);
-        setInputKey((k) => k + 1);
+        freshInput();
       }
     } finally {
       setBusy(false);
@@ -137,7 +144,7 @@ export function ImportWizard({ onClose }: { onClose: () => void }) {
       setFile(null);
       setPreview(null);
       setError(tooLargeMessage(t, vocab, f.size));
-      setInputKey((k) => k + 1);
+      freshInput();
       return;
     }
     setFile(f);
@@ -237,6 +244,8 @@ export function ImportWizard({ onClose }: { onClose: () => void }) {
       {step === 0 && (
         <UploadStep
           inputKey={inputKey}
+          refocus={refocus}
+          onRefocused={() => setRefocus(false)}
           preview={preview}
           choices={choices}
           busy={busy}

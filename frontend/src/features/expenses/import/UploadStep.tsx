@@ -14,8 +14,11 @@ export const OPTION_ROW =
   "flex min-h-9 cursor-pointer items-center gap-3 text-sm text-text [@media(pointer:coarse)]:min-h-11";
 
 type Props = {
-  /** Bumped after a refused or failed file: the input is remounted empty and focused. */
+  /** Bumped after a refused or failed file: the input is remounted empty. */
   inputKey: number;
+  /** Set with a fresh input: focus it once, then call onRefocused. */
+  refocus: boolean;
+  onRefocused: () => void;
   preview: ImportPreview | null;
   choices: Choices;
   busy: boolean;
@@ -26,6 +29,8 @@ type Props = {
 
 export function UploadStep({
   inputKey,
+  refocus,
+  onRefocused,
   preview,
   choices,
   busy,
@@ -38,14 +43,17 @@ export function UploadStep({
   const errorId = useId();
   const input = useRef<HTMLInputElement>(null);
   // Remounting the input drops focus to the page (as does leaving Check the grid after a failed
-  // re-read). Give it back to the one control the message asks for. Never on the first mount,
-  // and never away from a control that has it (Back from Check the grid): only when focus sits
-  // on the page or a container around the input.
+  // re-read). Give it back to the one control the message asks for, once per fresh input: a
+  // later Back to this step (focus on the page after a mouse click in Safari or Firefox) is not
+  // a failure. Never away from a control that has it: only when focus sits on the page or a
+  // container around the input.
   useEffect(() => {
+    if (!refocus) return;
+    onRefocused();
     const active = document.activeElement;
     const lost = !active || (!!input.current && active.contains(input.current));
-    if (inputKey > 0 && lost) input.current?.focus();
-  }, [inputKey]);
+    if (lost) input.current?.focus();
+  }, [refocus, inputKey, onRefocused]);
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-col gap-1.5">
