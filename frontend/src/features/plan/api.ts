@@ -1,4 +1,10 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMemo } from "react";
+import {
+  type QueryClient,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { api, unwrap } from "@/shared/api/client";
 import type { components } from "@/shared/api/schema";
 
@@ -178,6 +184,14 @@ export const useRecloseMonth = (month: string) =>
     unwrap(await api.POST("/plan/{month}/reclose", path(month))),
   );
 
+/** A new role can move the account in or out of Expenses (`in_expenses`), so the accounts
+ *  and every Expenses figure refresh with the plan. */
+function roleSaved(qc: QueryClient) {
+  void qc.invalidateQueries({ queryKey: planKeys.all });
+  void qc.invalidateQueries({ queryKey: ["accounts"] });
+  void qc.invalidateQueries({ queryKey: ["expenses"] });
+}
+
 export function useSetRole() {
   const qc = useQueryClient();
   return useMutation({
@@ -187,7 +201,7 @@ export function useSetRole() {
         body: v.body,
       });
     },
-    onSuccess: () => void qc.invalidateQueries({ queryKey: planKeys.all }),
+    onSuccess: () => roleSaved(qc),
   });
 }
 
@@ -199,7 +213,7 @@ export function useRemoveRole() {
         params: { path: { account_id: accountId } },
       });
     },
-    onSuccess: () => void qc.invalidateQueries({ queryKey: planKeys.all }),
+    onSuccess: () => roleSaved(qc),
   });
 }
 
@@ -217,4 +231,15 @@ export function useSaveRole() {
       else await setRole.mutateAsync({ accountId, body });
     },
   };
+}
+
+/** Each listed account's part in the monthly plan, by account id (a null role: not in the
+ *  routine). Read from the plan's settings, which the Accounts tab shares with Admin. */
+export function useAccountRoles(): ReadonlyMap<string, PlanAccount> {
+  const settings = usePlanSettings();
+  return useMemo(
+    () =>
+      new Map((settings.data?.accounts ?? []).map((a) => [a.account_id, a])),
+    [settings.data],
+  );
 }

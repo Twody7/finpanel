@@ -515,6 +515,18 @@
       "doneDelete_other": "Disconnected from {{bank}} and deleted {{count}} accounts.",
       "doneDeleteOnly_one": "Deleted {{count}} account from {{bank}}.",
       "doneDeleteOnly_other": "Deleted {{count}} accounts from {{bank}}."
+    },
+    "notInExpenses": "Not in Expenses",
+    "role": {
+      "srPrefix": "Role: ",
+      "save": "Save role"
+    },
+    "plan": {
+      "title": "Monthly plan and Expenses"
+    },
+    "inExpenses": {
+      "label": "Show in Expenses",
+      "hint": "Its entries are listed in Expenses and counted in spending and To categorise. Its balance isn't affected."
     }
   },
   "settings": {
@@ -739,7 +751,7 @@
         "shareSlider": "Share in 5% steps",
         "shareSliderValue": "{{value}}%",
         "shareUnset": "Not set",
-        "shareLeft": "With this share, {{left}}% isn't given to any account yet.",
+        "shareLeft": "With this share, {{left}}% isn’t given to any account yet.",
         "shareFull": "With this share, all shares add up to 100%.",
         "shareOver": "With this share, shares are {{over}}% over 100%.",
         "matchText": "Transfers to it look like",

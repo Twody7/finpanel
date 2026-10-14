@@ -1,7 +1,11 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { QueryClient } from "@tanstack/react-query";
+import type { ReactNode } from "react";
 import { TestProviders } from "@/test/providers";
 import { server, http, HttpResponse } from "@/test/server";
+import type { PlanAccount } from "@/features/plan/api";
+import { planAccountFixture, settingsFixture } from "@/features/plan/fixtures";
 import { ManageAccountDialog } from "./ManageAccountDialog";
 
 const manual = {
@@ -296,4 +300,285 @@ test("a balance with more than two decimals is shown whole, so an edit never sho
   );
   expect(screen.getByLabelText(/balance/i)).toHaveValue("0.1234");
   expect(screen.getByRole("button", { name: /^save$/i })).toBeDisabled();
+});
+
+// --- Monthly plan and Expenses -------------------------------------------------------------
+
+/** The plan's settings listing `accounts`, plus how many times they were read. */
+function planLists(accounts: PlanAccount[]) {
+  const reads = { count: 0 };
+  server.use(
+    http.get("/api/v1/plan/settings", () => {
+      reads.count += 1;
+      return HttpResponse.json(settingsFixture({ accounts }));
+    }),
+  );
+  return reads;
+}
+
+// "Saving", at 50% (the others share total for every account below).
+const saving = settingsFixture().accounts[1]!;
+
+test("Save role sends the new role, and the switch below follows what the server did", async () => {
+  let shown = true;
+  let role: PlanAccount = planAccountFixture({
+    account_id: "a1",
+    display_name: "Current account",
+    kind: "bank",
+    role: "everyday",
+    buffer: "100.0000",
+  });
+  const puts: unknown[] = [];
+  const patches: unknown[] = [];
+  server.use(
+    http.get("/api/v1/plan/settings", () =>
+      HttpResponse.json(settingsFixture({ accounts: [role, saving] })),
+    ),
+    http.get("/api/v1/accounts", () =>
+      HttpResponse.json([{ ...bank, in_expenses: shown }]),
+    ),
+    http.put("/api/v1/plan/settings/accounts/:id", async ({ request }) => {
+      const body = (await request.json()) as { role: "savings"; share: string };
+      puts.push(body);
+      role = { ...role, role: body.role, share: body.share, buffer: null };
+      shown = false; // what the server does when a savings role is set
+      return new HttpResponse(null, { status: 204 });
+    }),
+    http.patch("/api/v1/accounts/:id", async ({ request }) => {
+      const body = (await request.json()) as { in_expenses: boolean };
+      patches.push(body);
+      shown = body.in_expenses;
+      return HttpResponse.json({ ...bank, in_expenses: shown });
+    }),
+  );
+  const user = userEvent.setup();
+  render(<ManageAccountDialog account={bank} onClose={() => {}} />, {
+    wrapper: TestProviders,
+  });
+  await user.selectOptions(
+    await screen.findByRole("combobox", { name: /^role$/i }),
+    "savings",
+  );
+  await user.type(screen.getByLabelText(/^share$/i), "40");
+  expect(
+    screen.getByText(/10% isn.t given to any account yet/i),
+  ).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: /^save role$/i }));
+  expect(puts).toEqual([{ role: "savings", share: "40" }]);
+  expect(await screen.findByText("Saved")).toBeInTheDocument();
+  const toggle = screen.getByRole("switch", { name: /show in expenses/i });
+  await waitFor(() => expect(toggle).not.toBeChecked());
+  // Saved, so nothing is left to save.
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: /^save role$/i })).toBeDisabled(),
+  );
+  await user.click(toggle);
+  expect(patches).toEqual([{ in_expenses: true }]);
+  await waitFor(() => expect(toggle).toBeChecked());
+});
+
+test("the share hint says what all shares come to with this one, typed or dragged", async () => {
+  planLists([planAccountFixture({ account_id: "a1", kind: "bank" }), saving]);
+  const user = userEvent.setup();
+  render(<ManageAccountDialog account={bank} onClose={() => {}} />, {
+    wrapper: TestProviders,
+  });
+  await user.selectOptions(
+    await screen.findByRole("combobox", { name: /^role$/i }),
+    "savings",
+  );
+  const share = screen.getByLabelText(/^share$/i);
+  await user.type(share, "30");
+  expect(share).toHaveAccessibleDescription(
+    "With this share, 20% isn’t given to any account yet.",
+  );
+  expect(screen.getByText(/20% isn.t given to any account yet/i)).toBeVisible();
+  await user.clear(share);
+  await user.type(share, "50");
+  expect(
+    screen.getByText("With this share, all shares add up to 100%."),
+  ).toBeInTheDocument();
+  await user.clear(share);
+  await user.type(share, "70");
+  expect(
+    screen.getByText("With this share, shares are 20% over 100%."),
+  ).toBeInTheDocument();
+  fireEvent.change(screen.getByRole("slider", { name: /share in 5% steps/i }), {
+    target: { value: "40" },
+  });
+  expect(share).toHaveValue("40");
+  expect(screen.getByText(/10% isn.t given to any account yet/i)).toBeVisible();
+});
+
+test("the Monthly plan and Expenses section sits between the sync block and the footer", async () => {
+  planLists([planAccountFixture({ account_id: "a1", kind: "bank" })]);
+  render(<ManageAccountDialog account={bank} onClose={() => {}} />, {
+    wrapper: TestProviders,
+  });
+  const heading = screen.getByRole("heading", {
+    level: 3,
+    name: "Monthly plan and Expenses",
+  });
+  const sync = screen.getByRole("button", {
+    name: /sync current account now/i,
+  });
+  const archive = screen.getByRole("button", { name: /^archive$/i });
+  expect(
+    sync.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  expect(
+    heading.compareDocumentPosition(archive) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  expect(
+    screen.getByRole("region", { name: "Monthly plan and Expenses" }),
+  ).toContainElement(
+    await screen.findByRole("button", { name: /^save role$/i }),
+  );
+});
+
+test("a manual account's dialog keeps one primary Save, beside a secondary Save role", async () => {
+  planLists([planAccountFixture({ account_id: "m1" })]);
+  render(
+    <ManageAccountDialog
+      account={{ ...manual, currency: "EUR" }}
+      onClose={() => {}}
+    />,
+    { wrapper: TestProviders },
+  );
+  const saveRole = await screen.findByRole("button", { name: /^save role$/i });
+  expect(saveRole).toBeDisabled();
+  expect(screen.getAllByRole("button", { name: /^save$/i })).toHaveLength(1);
+});
+
+test("an account in another currency can't take a role, but still has the switch", async () => {
+  planLists([
+    planAccountFixture({ account_id: "m1", currency: "USD", eligible: false }),
+  ]);
+  render(<ManageAccountDialog account={manual} onClose={() => {}} />, {
+    wrapper: TestProviders,
+  });
+  const role = await screen.findByRole("combobox", { name: /^role$/i });
+  expect(role).toBeDisabled();
+  expect(role).toHaveAccessibleDescription(/USD.*EUR/);
+  expect(
+    screen.queryByRole("button", { name: /save role/i }),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.getByRole("switch", { name: "Show in Expenses" }),
+  ).toBeInTheDocument();
+});
+
+test("Show in Expenses says what it does, saves at once, and refreshes Expenses and the plan", async () => {
+  const reads = planLists([
+    planAccountFixture({ account_id: "a1", kind: "bank" }),
+  ]);
+  const patches: unknown[] = [];
+  server.use(
+    http.patch("/api/v1/accounts/:id", async ({ request }) => {
+      const body = (await request.json()) as { in_expenses: boolean };
+      patches.push(body);
+      return HttpResponse.json({ ...bank, ...body });
+    }),
+  );
+  const qc = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
+  const invalidate = vi.spyOn(qc, "invalidateQueries");
+  const user = userEvent.setup();
+  render(<ManageAccountDialog account={bank} onClose={() => {}} />, {
+    wrapper: ({ children }: { children: ReactNode }) => (
+      <TestProviders queryClient={qc}>{children}</TestProviders>
+    ),
+  });
+  const toggle = screen.getByRole("switch", { name: "Show in Expenses" });
+  expect(toggle).toBeChecked();
+  expect(toggle).toHaveAccessibleDescription(
+    /^Its entries are listed in Expenses and counted in spending and To categorise\. Its balance isn.t affected\.$/,
+  );
+  await screen.findByRole("combobox", { name: /^role$/i });
+  const before = reads.count;
+  await user.click(toggle);
+  expect(patches).toEqual([{ in_expenses: false }]);
+  await waitFor(() =>
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["expenses"] }),
+  );
+  expect(invalidate).toHaveBeenCalledWith({ queryKey: ["plan"] });
+  // The plan's close card counts what is left to categorise: it is read again.
+  await waitFor(() => expect(reads.count).toBeGreaterThan(before));
+});
+
+test("an account the plan doesn't list still has the Show in Expenses switch", async () => {
+  // The plan's settings list none of this file's accounts.
+  let answered!: () => void;
+  const read = new Promise<void>((resolve) => (answered = resolve));
+  server.use(
+    http.get("/api/v1/plan/settings", () => {
+      answered();
+      return HttpResponse.json(settingsFixture());
+    }),
+  );
+  render(<ManageAccountDialog account={manual} onClose={() => {}} />, {
+    wrapper: TestProviders,
+  });
+  expect(
+    screen.getByRole("switch", { name: /show in expenses/i }),
+  ).toBeChecked();
+  await read;
+  // Settled: the placeholder is gone, so what follows is about the account, not the loading.
+  await waitFor(() =>
+    expect(
+      screen
+        .getByRole("region", { name: "Monthly plan and Expenses" })
+        .querySelector(".animate-pulse"),
+    ).toBeNull(),
+  );
+  expect(
+    screen.queryByRole("combobox", { name: /^role$/i }),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: /save role/i }),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.getByRole("switch", { name: /show in expenses/i }),
+  ).toBeInTheDocument();
+});
+
+test("when the plan's settings can't load, it says so with Try again, and the switch still works", async () => {
+  let fail = true;
+  server.use(
+    http.get("/api/v1/plan/settings", () =>
+      fail
+        ? HttpResponse.json(
+            {
+              type: "about:blank",
+              title: "x",
+              status: 500,
+              detail: "The plan is unavailable.",
+            },
+            { status: 500 },
+          )
+        : HttpResponse.json(
+            settingsFixture({
+              accounts: [
+                planAccountFixture({ account_id: "a1", kind: "bank" }),
+              ],
+            }),
+          ),
+    ),
+  );
+  const user = userEvent.setup();
+  render(<ManageAccountDialog account={bank} onClose={() => {}} />, {
+    wrapper: TestProviders,
+  });
+  const alert = await screen.findByRole("alert");
+  expect(alert).toHaveTextContent(/unavailable/i);
+  expect(
+    screen.getByRole("switch", { name: "Show in Expenses" }),
+  ).toBeInTheDocument();
+  fail = false;
+  await user.click(screen.getByRole("button", { name: /^try again$/i }));
+  expect(
+    await screen.findByRole("combobox", { name: /^role$/i }),
+  ).toBeInTheDocument();
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 });

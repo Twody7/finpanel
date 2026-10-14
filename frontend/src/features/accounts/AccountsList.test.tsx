@@ -10,6 +10,8 @@ import userEvent from "@testing-library/user-event";
 import { TestProviders } from "@/test/providers";
 import { delay } from "msw";
 import { server, http, HttpResponse } from "@/test/server";
+import type { PlanAccount } from "@/features/plan/api";
+import { planAccountFixture, settingsFixture } from "@/features/plan/fixtures";
 import { AccountsList } from "./AccountsList";
 
 const bankAccount = {
@@ -625,4 +627,106 @@ test("a sync that cannot run says why, with a way to fix it", async () => {
   expect(
     screen.getByRole("link", { name: "Open Integrations" }),
   ).toHaveAttribute("href", "/admin/integrations");
+});
+
+// --- Monthly-plan role and Expenses badges -------------------------------------------------
+
+function planLists(accounts: PlanAccount[]) {
+  server.use(
+    http.get("/api/v1/plan/settings", () =>
+      HttpResponse.json(settingsFixture({ accounts })),
+    ),
+  );
+}
+
+async function rowOf(name: string) {
+  return (await screen.findByDisplayValue(name)).closest<HTMLElement>(
+    '[role="row"]',
+  )!;
+}
+
+test("each account says its monthly-plan role, and when it is left out of Expenses", async () => {
+  planLists([
+    planAccountFixture({
+      account_id: "a1",
+      kind: "bank",
+      role: "savings",
+      share: "50.00",
+    }),
+  ]);
+  show([{ ...bankAccount, in_expenses: false }], [connection]);
+  const row = await rowOf("Current account");
+  expect(await within(row).findByText("Savings")).toBeInTheDocument();
+  expect(within(row).getByText("Not in Expenses")).toBeInTheDocument();
+  // "In totals" is a different thing, and is still on.
+  expect(
+    within(row).getByRole("switch", { name: /include current account/i }),
+  ).toBeChecked();
+});
+
+test("the role comes first, then what the account is left out of, Expenses before totals", async () => {
+  planLists([
+    planAccountFixture({ account_id: "a1", kind: "bank", role: "savings" }),
+  ]);
+  show(
+    [{ ...bankAccount, in_expenses: false, include_in_totals: false }],
+    [connection],
+  );
+  const row = await rowOf("Current account");
+  const role = (await within(row).findByText("Savings")).closest("span")!;
+  // A screen reader hears what the word is, not a bare "Savings".
+  expect(role).toHaveTextContent("Role: Savings");
+  const expenses = within(row).getByText("Not in Expenses");
+  const totals = within(row).getByText("Not in totals");
+  const follows = (a: Element, b: Element) =>
+    !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+  expect(follows(role, expenses)).toBe(true);
+  expect(follows(expenses, totals)).toBe(true);
+});
+
+test("an everyday account put back out of Expenses by hand says both", async () => {
+  planLists([
+    planAccountFixture({
+      account_id: "a1",
+      kind: "bank",
+      role: "everyday",
+      buffer: "100.0000",
+    }),
+  ]);
+  show([{ ...bankAccount, in_expenses: false }], [connection]);
+  const row = await rowOf("Current account");
+  expect(await within(row).findByText("Everyday")).toBeInTheDocument();
+  expect(within(row).getByText("Not in Expenses")).toBeInTheDocument();
+});
+
+test("an account outside the routine and shown in Expenses carries neither badge", async () => {
+  let answered!: () => void;
+  const read = new Promise<void>((resolve) => (answered = resolve));
+  server.use(
+    http.get("/api/v1/plan/settings", () => {
+      answered();
+      return HttpResponse.json(
+        settingsFixture({
+          accounts: [planAccountFixture({ account_id: "a1", kind: "bank" })],
+        }),
+      );
+    }),
+  );
+  show([bankAccount], [connection]);
+  const row = await rowOf("Current account");
+  await read;
+  // Give the answer a chance to render before saying it put nothing there.
+  await act(async () => {
+    await delay(0);
+  });
+  expect(within(row).queryByText(/^Role:/)).not.toBeInTheDocument();
+  for (const name of [
+    "Everyday",
+    "Savings",
+    "Investing",
+    "Not in the routine",
+  ]) {
+    expect(within(row).queryByText(name)).not.toBeInTheDocument();
+  }
+  expect(within(row).queryByText("Not in Expenses")).not.toBeInTheDocument();
 });

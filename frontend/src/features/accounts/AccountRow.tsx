@@ -9,6 +9,7 @@ import { sign } from "@/shared/decimal";
 import { formatDate, formatMoney, formatRelative } from "@/shared/format";
 import { Sensitive } from "@/shared/ui/Sensitive";
 import { useLocale } from "@/features/household/useLocale";
+import { useAccountRoles } from "@/features/plan/api";
 import { AppLink } from "@/app/AppLink";
 import { balanceDisplayedAt, syncTone } from "./status";
 import { useAccounts, type Account } from "./useAccounts";
@@ -89,6 +90,8 @@ function AccountRow({
   const { t, i18n } = useTranslation();
   const locale = useLocale();
   const syncRow = syncState(a);
+  // Absent while the plan's settings load or fail: the account's dialog says why.
+  const role = useAccountRoles().get(a.id)?.role;
   const rateLimited = syncTone(a) === "warning";
   const polling = syncRow?.phase === "polling";
 
@@ -113,6 +116,16 @@ function AccountRow({
               })}
             </span>
           )}
+          {/* What the account is, then what it is left out of. No badge for "Not in the
+              routine": on every unassigned account it would be noise. */}
+          {role && (
+            <Badge>
+              <span className="sr-only">{t("accounts.role.srPrefix")}</span>
+              {t(`admin.plan.accounts.roles.${role}`)}
+            </Badge>
+          )}
+          {/* Not the same as "Not in totals": that is balances, this is Expenses. */}
+          {!a.in_expenses && <Badge>{t("accounts.notInExpenses")}</Badge>}
           {/* Said in words as well as by the switch: scanning a list for what the totals
               leave out should not mean reading every switch. */}
           {!a.include_in_totals && <Badge>{t("accounts.notInTotals")}</Badge>}
