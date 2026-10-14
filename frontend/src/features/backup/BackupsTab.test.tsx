@@ -1,4 +1,11 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient } from "@tanstack/react-query";
 import { TestProviders } from "@/test/providers";
@@ -146,6 +153,41 @@ describe("layout", () => {
       .click(within(alert).getByRole("button", { name: "Try again" }));
     expect(await screen.findByText("Latest backup")).toBeInTheDocument();
   });
+
+  test("a background read that fails says so above the cards, which stay, and can be retried", async () => {
+    let fail = false;
+    server.use(
+      http.get("/api/v1/backup/status", () =>
+        fail
+          ? problem(500, "internal", "Invented outage.")
+          : HttpResponse.json(backupStatus({ running: true })),
+      ),
+    );
+    serveJobs(queuedRun({ status: "running", started_at: ago(SECOND) }));
+    const qc = show();
+    const user = userEvent.setup();
+    const keep = await screen.findByLabelText("Automatic backups to keep");
+    await user.clear(keep);
+    await user.type(keep, "7");
+    fail = true;
+    await act(() => qc.invalidateQueries({ queryKey: backupKeys.status }));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Couldn't load the backup status");
+    expect(alert).toHaveTextContent("Invented outage.");
+    // The cards, the run under way and the unsaved draft are all still there.
+    const latest = screen.getByRole("region", { name: "Latest backup" });
+    expect(
+      within(latest).getByRole("button", { name: "Backing up" }),
+    ).toBeVisible();
+    expect(screen.getByLabelText("Automatic backups to keep")).toHaveValue(7);
+    expect(
+      alert.compareDocumentPosition(latest) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    fail = false;
+    await user.click(within(alert).getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+    expect(screen.getByLabelText("Automatic backups to keep")).toHaveValue(7);
+  });
 });
 
 describe("Latest backup", () => {
@@ -224,6 +266,30 @@ describe("Latest backup", () => {
     expect(
       screen.queryByText("The last backup worked, with a problem"),
     ).toBeNull();
+  });
+
+  test("a failed Back up now shows while the schedule is Off, with no alert from the server", async () => {
+    show(
+      backupStatus({
+        schedule: "off",
+        next_run_at: null,
+        alert: null,
+        last_run: backupRun({
+          status: "failed",
+          finished_at: ago(HOUR),
+          error: "Invented reason.",
+          file: null,
+          size: null,
+        }),
+      }),
+    );
+    expect(await screen.findByText("Invented reason.")).toBeInTheDocument();
+    expect(
+      screen.getByText("The last backup failed 1 hour ago"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("Once it's fixed, press Back up now to check."),
+    ).toBeInTheDocument();
   });
 
   test("a failed backup with no recorded reason says where to look", async () => {
@@ -361,6 +427,27 @@ describe("Back up now", () => {
     expect(busy).not.toHaveAttribute("aria-disabled", "true");
     expect(await screen.findAllByText("Backup finished")).toHaveLength(1);
   }, 10_000);
+
+  test("two presses in one tick queue one run", async () => {
+    const posts: string[] = [];
+    serve(() => backupStatus({ running: posts.length > 0 }));
+    server.use(
+      http.post("/api/v1/jobs/:name/run", () => {
+        posts.push("run");
+        return HttpResponse.json(queuedRun(), { status: 202 });
+      }),
+    );
+    serveJobs(queuedRun());
+    show();
+    const button = await screen.findByRole("button", { name: "Back up now" });
+    act(() => {
+      fireEvent.click(button);
+      fireEvent.click(button);
+    });
+    await screen.findByRole("button", { name: "Backing up" });
+    await act(() => new Promise((r) => setTimeout(r, 50)));
+    expect(posts).toEqual(["run"]);
+  });
 
   test("a run that fails is announced with its reason, and no toast", async () => {
     let phase: "idle" | "running" | "failed" = "idle";
@@ -595,6 +682,22 @@ describe("Automatic backups", () => {
       screen.getByText("Enter a time, such as 03:00."),
     ).toBeInTheDocument();
     expect(saveButton()).toHaveAttribute("aria-disabled", "true");
+  });
+
+  test("while Off, an empty time neither blocks Save nor is written", async () => {
+    const { puts } = recordSettings();
+    show();
+    const user = userEvent.setup();
+    const time = await screen.findByLabelText("Time (UTC)");
+    await user.clear(time);
+    expect(saveButton()).toHaveAttribute("aria-disabled", "true");
+    await user.selectOptions(screen.getByLabelText("Schedule"), "off");
+    expect(screen.queryByText("Enter a time, such as 03:00.")).toBeNull();
+    expect(saveButton()).not.toHaveAttribute("aria-disabled", "true");
+    await user.click(saveButton());
+    await waitFor(() =>
+      expect(puts).toEqual([{ key: "backup.schedule", value: "off" }]),
+    );
   });
 
   test("the rules name the command whose backups are never deleted", async () => {

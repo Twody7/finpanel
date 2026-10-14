@@ -83,7 +83,9 @@ function When({ iso }: { iso: string }) {
 function StateAlert({ status, now }: { status: BackupStatus; now: Date }) {
   const { t, i18n } = useTranslation();
   const run = status.last_run;
-  if (status.alert === "failed") {
+  // From the run, not `alert`: the server raises that only while a schedule is on, and a
+  // Back up now that failed while Off must show too.
+  if (run?.status === "failed") {
     const relative = run?.finished_at
       ? formatRelative(run.finished_at, i18n.language, now)
       : "";
@@ -207,6 +209,8 @@ function LatestCard({
   const qc = useQueryClient();
   const [error, setError] = useState<string | null>(null);
   const startedHere = useRef(false);
+  // Set before the POST, in the click itself: two clicks in one tick both see `held` false.
+  const inFlight = useRef(false);
   // The POST only queues the run: `running` carries "busy" from there until it has finished.
   const busy = runJob.isPending || status.running;
   // A run prunes by the saved Keep, so it waits for an edited Keep to be saved.
@@ -219,7 +223,8 @@ function LatestCard({
 
   async function backUpNow() {
     // aria-disabled, not disabled, so focus stays here for the whole run: guard by hand.
-    if (held) return;
+    if (held || inFlight.current) return;
+    inFlight.current = true;
     setError(null);
     startedHere.current = true;
     try {
@@ -228,6 +233,8 @@ function LatestCard({
       startedHere.current = false;
       setError(errorMessage(err, t));
       return;
+    } finally {
+      inFlight.current = false;
     }
     // Busy until the status says the run is over, with no flicker back to idle while the
     // first read after the POST is on its way.
@@ -360,7 +367,8 @@ function ScheduleCard({
     keepOk || (draft.keep === "" && !keepLeft && !attempted)
       ? undefined
       : t("backup.schedule.keepRange");
-  const timeOk = HHMM.test(draft.time);
+  // Off runs at no time, so a time left empty or half-typed doesn't hold Save back.
+  const timeOk = off || HHMM.test(draft.time);
   const timeError = timeOk ? undefined : t("backup.schedule.timeRequired");
 
   const local = deviceTime(
@@ -387,7 +395,11 @@ function ScheduleCard({
   ) {
     changes["backup.schedule"] = draft.schedule;
   }
-  if (draft.time !== saved.time || invalid.includes("backup.time")) {
+  // ...but it isn't written either: only a whole HH:MM ever is.
+  if (
+    HHMM.test(draft.time) &&
+    (draft.time !== saved.time || invalid.includes("backup.time"))
+  ) {
     changes["backup.time"] = draft.time;
   }
   if (draft.keep !== saved.keep || invalid.includes("backup.keep")) {
@@ -583,27 +595,33 @@ export function BackupsTab() {
   // `running: true` written just after it. In the card, the mutation's update would render
   // it with the parent's older status, and the button would flicker back to idle.
   const runJob = useRunJob();
-  // A failed background read keeps the cards (and an unsaved draft) on screen.
-  if (status.data) return <Loaded status={status.data} runJob={runJob} />;
-  if (status.isError) {
+  const loadError = status.isError && (
+    <Alert
+      tone="danger"
+      role="alert"
+      title={t("backup.loadError")}
+      action={
+        <Button
+          variant="secondary"
+          size="sm"
+          onClick={() => void status.refetch()}
+        >
+          {t("backup.retry")}
+        </Button>
+      }
+    >
+      {errorMessage(status.error, t)}
+    </Alert>
+  );
+  // A failed background read keeps the cards (and an unsaved draft) on screen, under the
+  // error: the figures, and a run's spinner, are as of the last read that worked.
+  if (status.data) {
     return (
-      <Alert
-        tone="danger"
-        role="alert"
-        title={t("backup.loadError")}
-        action={
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={() => void status.refetch()}
-          >
-            {t("backup.retry")}
-          </Button>
-        }
-      >
-        {errorMessage(status.error, t)}
-      </Alert>
+      <div className="flex flex-col gap-6">
+        {loadError}
+        <Loaded status={status.data} runJob={runJob} />
+      </div>
     );
   }
-  return <LoadingCards />;
+  return loadError || <LoadingCards />;
 }
