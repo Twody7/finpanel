@@ -8,13 +8,20 @@ export const ROLES: RoleChoice[] = ["none", "everyday", "savings", "investing"];
 // Amounts and shares stay strings end to end: typed, checked and sent as text.
 export const DECIMAL = /^\d+(\.\d{1,2})?$/;
 
-/** One account's role as it is being edited: every field as typed. */
+/** The fields of one account's role as they are being edited, as typed. The role itself is
+ *  not part of it: it is chosen on the Accounts tab, so it is always the stored one. */
 export type Draft = {
-  role: RoleChoice;
   buffer: string;
   share: string;
   match: string;
 };
+
+/** An account in the monthly routine: the only kind Admin → Monthly plan edits. */
+export type RoledAccount = PlanAccount & {
+  role: NonNullable<PlanAccount["role"]>;
+};
+
+export const hasRole = (a: PlanAccount): a is RoledAccount => a.role !== null;
 
 /** What shows under the buffer and share fields: i18n keys from `draftErrors`, then the
  *  translated messages in the components. */
@@ -25,17 +32,17 @@ export const isDestination = (r: RoleChoice) =>
 
 // The API sends money at four decimals; the input shows it in cents, as it is typed.
 export const savedDraft = (a: PlanAccount): Draft => ({
-  role: a.role ?? "none",
   buffer: a.buffer != null ? trim2(a.buffer) : "",
   share: a.share ?? "",
   match: a.match_text ?? "",
 });
 
+/** Whether the draft differs from what is stored, in the fields the stored role takes. */
 export function isDirty(a: PlanAccount, d: Draft) {
   const s = savedDraft(a);
-  if (d.role !== s.role) return true;
-  if (d.role === "everyday") return d.buffer.trim() !== s.buffer;
-  if (isDestination(d.role)) {
+  const role = a.role ?? "none";
+  if (role === "everyday") return d.buffer.trim() !== s.buffer;
+  if (isDestination(role)) {
     return (
       d.share.trim() !== s.share ||
       (a.kind === "manual" && d.match.trim() !== s.match)
@@ -71,30 +78,15 @@ export function draftTotal(
 ) {
   let total = 0n;
   for (const a of accounts) {
+    if (!isDestination(a.role ?? "none")) continue;
     const d = drafts[a.account_id] ?? savedDraft(a);
-    if (!isDestination(d.role)) continue;
     total += validShare(d.share) ? toUnits(d.share.trim()) : 0n;
   }
   return fromUnits(total);
 }
 
-/** The saved shares of every other savings or investing account: what a share typed for
- *  `accountId` adds to. */
-export function othersShareTotal(
-  accounts: PlanAccount[],
-  accountId: string,
-): string {
-  let total = 0n;
-  for (const a of accounts) {
-    if (a.account_id === accountId || a.share == null) continue;
-    if (!isDestination(a.role ?? "none")) continue;
-    total += toUnits(a.share);
-  }
-  return fromUnits(total);
-}
-
 /** How a shares total stands against 100%: exactly full, or how much is left or over, as a
- *  plain percentage ("15", "12.5"). The one rule behind the Shares card and the share hint. */
+ *  plain percentage ("15", "12.5"). The rule behind the Shares card. */
 export function shareGap(total: string): {
   kind: "full" | "left" | "over";
   value: string;
@@ -105,44 +97,28 @@ export function shareGap(total: string): {
   return { kind: "over", value: pct(add(total, "-100")) };
 }
 
-/** What all shares come to with this one: the line under a share on the Accounts tab. */
-export function shareTotalHint(total: string): {
-  key: string;
-  values: Record<string, string>;
-} {
-  const gap = shareGap(total);
-  if (gap.kind === "full") {
-    return { key: "admin.plan.accounts.shareFull", values: {} };
-  }
-  if (gap.kind === "left") {
-    return {
-      key: "admin.plan.accounts.shareLeft",
-      values: { left: gap.value },
-    };
-  }
-  return { key: "admin.plan.accounts.shareOver", values: { over: gap.value } };
-}
-
-/** The i18n keys of what is wrong with a draft, by field; empty when it can be saved. */
-export function draftErrors(d: Draft): FieldErrors {
+/** The i18n keys of what is wrong with a draft for the account's role, by field; empty when
+ *  it can be saved. */
+export function draftErrors(a: PlanAccount, d: Draft): FieldErrors {
+  const role = a.role ?? "none";
   const errors: FieldErrors = {};
-  if (d.role === "everyday" && !DECIMAL.test(d.buffer.trim())) {
+  if (role === "everyday" && !DECIMAL.test(d.buffer.trim())) {
     errors.buffer = "admin.plan.accounts.amountInvalid";
   }
-  if (isDestination(d.role) && !validShare(d.share)) {
+  if (isDestination(role) && !validShare(d.share)) {
     errors.share = "admin.plan.accounts.shareInvalid";
   }
   return errors;
 }
 
-/** The body `PUT /plan/settings/accounts/{id}` takes, or null for "Not in the routine"
- *  (which is a DELETE). Match text is sent only for an account tracked by hand. */
-export function toRoleBody(a: PlanAccount, d: Draft): PlanAccountIn | null {
-  if (d.role === "none") return null;
-  if (d.role === "everyday")
+/** The body `PUT /plan/settings/accounts/{id}` takes: the stored role with the draft's
+ *  fields, so the role (and with it Show in Expenses) never changes from here. Match text is
+ *  sent only for an account tracked by hand. */
+export function toRoleBody(a: RoledAccount, d: Draft): PlanAccountIn {
+  if (a.role === "everyday")
     return { role: "everyday", buffer: d.buffer.trim() };
   return {
-    role: d.role,
+    role: a.role,
     share: d.share.trim(),
     ...(a.kind === "manual" ? { match_text: d.match.trim() || null } : {}),
   };

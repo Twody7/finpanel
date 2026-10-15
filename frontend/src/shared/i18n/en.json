@@ -772,12 +772,14 @@
     "plan": {
       "accounts": {
         "title": "Accounts and roles",
-        "description": "Choose what each account does in the monthly plan. A new role also decides whether its entries show in Expenses. Only {{currency}} accounts can take part for now.",
+        "description": "Each account’s buffer, or its share of what’s available. Roles are chosen on the Accounts tab. Only {{currency}} accounts can take part for now.",
         "kind": {
           "bank": "Bank",
           "manual": "Tracked by hand"
         },
         "role": "Role",
+        "roleChange": "Change on Accounts",
+        "roleChangeNamed": "Change the role of {{name}} on the Accounts tab",
         "roles": {
           "none": "Not in the routine",
           "everyday": "Everyday",
@@ -790,26 +792,21 @@
           "savings": "Receives a share of what’s available.",
           "investing": "Receives a share of what’s available."
         },
-        "expensesOnSave": {
-          "everyday": "Saving it shows its entries in Expenses.",
-          "hidden": "Saving it hides its entries from Expenses.",
-          "none": "Whether it shows in Expenses stays as it is."
-        },
         "buffer": "Buffer",
         "bufferHint": "Always left in this account, never split.",
         "share": "Share",
         "shareSlider": "Share in 5% steps",
         "shareSliderValue": "{{value}}%",
         "shareUnset": "Not set",
-        "shareLeft": "With this share, {{left}}% isn’t given to any account yet.",
-        "shareFull": "With this share, all shares add up to 100%.",
-        "shareOver": "With this share, shares are {{over}}% over 100%.",
         "matchText": "Transfers to it look like",
         "matchHint": "Text from the payee, the reference or the IBAN of the outgoing entry. Lets the checklist tick this line itself.",
         "otherCurrency": "In {{currency}}: only {{base}} accounts can take part until currency conversion arrives.",
         "amountInvalid": "Enter an amount like 100 or 100.50.",
         "shareInvalid": "Enter a share from 0 to 100.",
         "empty": "No accounts yet.",
+        "noRoles": "No account has a role yet. Give accounts the Everyday, Savings or Investing role on the Accounts tab, then set their buffers and shares here.",
+        "notInRoutine_one": "{{count}} other account isn’t in the monthly plan. To add it, give it a role on the Accounts tab.",
+        "notInRoutine_other": "{{count}} other accounts aren’t in the monthly plan. To add one, give it a role on the Accounts tab.",
         "goToAccounts": "Go to Accounts"
       },
       "shares": {
@@ -819,7 +816,7 @@
         "under": "Shares must add up to 100%: {{left}}% isn’t given to any account yet.",
         "over": "Shares must add up to 100%: they are {{over}}% over.",
         "unsaved": "With your unsaved changes: {{total}}%",
-        "none": "No savings or investing account yet. Give one a role in Accounts and roles."
+        "none": "No savings or investing account yet. Give one the Savings or Investing role on the Accounts tab."
       },
       "rounding": {
         "title": "Rounding",
