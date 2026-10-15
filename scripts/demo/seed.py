@@ -1,0 +1,551 @@
+"""The demo household behind `make screenshots`: invented accounts, entries, rules and a plan.
+
+Run inside the api container of a throwaway stack (scripts/screenshots.sh does both stages),
+never against a real one:
+    docker compose -p finpanel-demo exec -T api python - setup < scripts/demo/seed.py
+    docker compose -p finpanel-demo exec -T api python - bank [--no-confirm] < scripts/demo/seed.py
+`setup` claims a fresh instance (started with FINPANEL_BOOTSTRAP_TOKEN=DEMO_TOKEN below) and
+names the household, as the setup wizard would. Enable Banking's guide is captured on that
+household, before any bank is connected. `bank` then brings everything else.
+
+Everything goes through the API where there is one: the account, the household, categories,
+the manual account, plan roles, rules (applied), hand-sorted entries, the month close and the
+plan's Confirm. Only what a real bank would bring is written straight to the database: the
+"Demo Bank" connection, its four accounts, their balances and their entries, as a sync would.
+
+Every figure, name and merchant is invented. Dates follow the day it runs: six months of
+entries up to today, last month closed, this month's plan confirmed with the Rainy-day savings
+transfer (half of the money) matched. `--no-confirm` stops just before that Confirm, for a
+capture that confirms on camera.
+"""
+
+# ruff: noqa: S311  (invented fixtures; the seeded RNG is deliberate)
+from __future__ import annotations
+
+import asyncio
+import os
+import random
+import sys
+import time
+import uuid
+from dataclasses import dataclass
+from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
+from typing import Any
+
+import httpx
+from sqlalchemy import select
+
+from finpanel.core.config import get_settings
+from finpanel.core.db import make_engine, make_session_factory
+from finpanel.core.models_registry import import_all_models
+
+import_all_models()
+
+from finpanel.modules.banking.models import (  # noqa: E402
+    Account,
+    AccountBalance,
+    BankConnection,
+    BankTransaction,
+)
+from finpanel.modules.expenses import transfers  # noqa: E402
+from finpanel.modules.household.models import Household  # noqa: E402
+
+API = "http://127.0.0.1:8000/api/v1"
+DEMO_USER = "demo"
+# A throwaway stack's, published on purpose: scripts/screenshots.sh and the capture use them.
+DEMO_PASSWORD = "Demo-household-2026!"  # noqa: S105
+DEMO_TOKEN = "demo-setup-token"  # noqa: S105
+
+HOUSEHOLD = "Example household"
+BANK = "Demo Bank"
+EVERYDAY = "Joint everyday"
+SAVINGS = "Rainy-day savings"
+BROKER = "Broker cash"
+HOLIDAY = "Holiday pot"
+WALLET = "Cash wallet"
+
+# (display name, the bank's own name for it, invented IBAN: "DE00" never passes a checksum)
+BANK_ACCOUNTS = [
+    (EVERYDAY, "Joint current account", "DE00 1000 0000 0000 0012 34"),
+    (SAVINGS, "Instant savings", "DE00 1000 0000 0000 0056 78"),
+    (BROKER, "Brokerage cash account", "DE00 1000 0000 0000 0091 23"),
+    (HOLIDAY, "Goal savings", "DE00 1000 0000 0000 0045 67"),
+]
+
+SALARY_A = ("ACME STUDIO LTD", "SALARY ACME STUDIO", Decimal("2450.00"), 25)
+SALARY_B = ("RIVERBEND CLINIC", "SALARY RIVERBEND CLINIC", Decimal("1980.00"), 1)
+RENT = ("OAKVIEW LETTINGS", "RENT FLAT 2B", Decimal("-950.00"), 2)
+POWER = ("CITY POWER CO.", "DIRECT DEBIT CITY POWER CO.", 12)
+WATER = ("AQUAWORKS", "DIRECT DEBIT AQUAWORKS", 18)
+STREAM = ("STREAMBOX", "STREAMBOX MONTHLY", Decimal("-12.99"), 9)
+POWER_BILLS = ["-71.35", "-64.80", "-58.20", "-52.90", "-61.45", "-68.10", "-73.60"]
+WATER_BILLS = ["-23.40", "-25.10", "-24.75", "-27.15", "-22.90", "-26.30", "-24.05"]
+
+
+def log(msg: str) -> None:
+    print(f"demo seed: {msg}", flush=True)
+
+
+# --- the API ------------------------------------------------------------------------------
+
+
+class Api:
+    """A signed-in client. The session cookie is Secure, which a plain-http cookie jar would
+    refuse to send back, so it travels as a header instead."""
+
+    def __init__(self) -> None:
+        self.http = httpx.Client(base_url=API, timeout=30)
+        self.csrf = ""
+
+    def sign_in(self, *, bootstrap: bool) -> None:
+        creds = {"username": DEMO_USER, "password": DEMO_PASSWORD}
+        if bootstrap:
+            r = self.http.post("/setup/bootstrap", json={**creds, "bootstrap_token": DEMO_TOKEN})
+        else:
+            r = self.http.post("/auth/login", json=creds)
+        if r.status_code >= 400:
+            step = "bootstrap" if bootstrap else "sign-in"
+            raise SystemExit(f"{step} failed ({r.status_code}): is this the demo stack?")
+        token = r.cookies.get("finpanel_session")
+        if not token:
+            raise SystemExit("bootstrap returned no session")
+        self.http.headers["Cookie"] = f"finpanel_session={token}"
+        self.csrf = self.get("/auth/session")["csrf_token"]
+        self.http.headers["X-CSRF-Token"] = self.csrf
+
+    def _check(self, r: httpx.Response) -> Any:
+        if r.status_code >= 400:
+            raise SystemExit(f"{r.request.method} {r.request.url.path}: {r.status_code} {r.text}")
+        return r.json() if r.content else None
+
+    def get(self, path: str, **params: Any) -> Any:
+        return self._check(self.http.get(path, params=params))
+
+    def post(self, path: str, body: Any = None) -> Any:
+        return self._check(self.http.post(path, json=body))
+
+    def put(self, path: str, body: Any) -> Any:
+        return self._check(self.http.put(path, json=body))
+
+    def patch(self, path: str, body: Any) -> Any:
+        return self._check(self.http.patch(path, json=body))
+
+
+# --- the bank's side: what a sync would have stored ---------------------------------------
+
+
+@dataclass
+class Row:
+    account: str
+    day: date
+    amount: Decimal
+    counterparty: str | None
+    text: str
+    status: str = "booked"
+    # Sorted by hand afterwards, into this category (by name).
+    hand: str | None = None
+
+
+def months_back(today: date, n: int) -> date:
+    """The first day of the month `n` months before today's."""
+    y, m = today.year, today.month - n
+    while m <= 0:
+        y, m = y - 1, m + 12
+    return date(y, m, 1)
+
+
+def at(month: date, day: int) -> date:
+    nxt = months_back(month, -1)
+    return min(month.replace(day=day) if day <= 28 else month.replace(day=28), nxt - timedelta(1))
+
+
+def amount(lo: str, hi: str) -> Decimal:
+    a, b = int(Decimal(lo) * 100), int(Decimal(hi) * 100)
+    return Decimal(random.randint(min(a, b), max(a, b))) / 100
+
+
+def bank_rows(today: date) -> list[Row]:
+    """Six months of the household's bank entries, up to today. Seeded: the same day gives the
+    same entries."""
+    random.seed(2026)
+    rows: list[Row] = []
+    this_month = months_back(today, 0)
+
+    def add(row: Row) -> None:
+        if row.day <= today:
+            rows.append(row)
+
+    def card_day(month: date, first: int) -> date:
+        """A day for a card payment; this month's fall on or before today, so even early in a
+        month there are entries to categorise."""
+        last = today.day if month == this_month else 28
+        return at(month, random.randint(min(first, last), last))
+
+    # The month before the six too, for the salary that counts in the first of them.
+    for back in range(6, -1, -1):
+        month = months_back(today, back)
+        current = month == this_month
+        name, text, value, day = SALARY_A
+        add(Row(EVERYDAY, at(month, day), value, name, f"{text} {month:%b %Y}".upper()))
+        if back == 6:
+            continue
+        name, text, value, day = SALARY_B
+        add(Row(EVERYDAY, at(month, day), value, name, f"{text} {month:%b %Y}".upper()))
+        name, text, value, day = RENT
+        add(Row(EVERYDAY, at(month, day), value, name, f"{text} {month:%b %Y}".upper()))
+        name, text, day = POWER
+        add(Row(EVERYDAY, at(month, day), Decimal(POWER_BILLS[back]), name, text))
+        name, text, day = WATER
+        add(Row(EVERYDAY, at(month, day), Decimal(WATER_BILLS[back]), name, text))
+        name, text, value, day = STREAM
+        add(Row(EVERYDAY, at(month, day), value, name, text))
+        # A month's pass, and the odd single ticket.
+        hand = None if current else "Transport"
+        add(
+            Row(
+                EVERYDAY,
+                at(month, 3),
+                Decimal("-39.00"),
+                "METRO TRANSIT",
+                "MONTHLY PASS",
+                hand=hand,
+            )
+        )
+        for _ in range(random.randint(1, 3)):
+            add(
+                Row(
+                    EVERYDAY,
+                    card_day(month, 4),
+                    Decimal("-2.40"),
+                    "METRO TRANSIT",
+                    "SINGLE FARE",
+                    hand=hand,
+                )
+            )
+        hand = None if current else "Food"
+        for _ in range(random.randint(7, 9)):
+            add(
+                Row(
+                    EVERYDAY,
+                    card_day(month, 1),
+                    amount("-18.00", "-96.00"),
+                    "CORNER GROCER",
+                    "CARD PAYMENT CORNER GROCER",
+                    hand=hand,
+                )
+            )
+        for _ in range(random.randint(6, 10)):
+            add(
+                Row(
+                    EVERYDAY,
+                    card_day(month, 1),
+                    amount("-2.80", "-6.50"),
+                    "LITTLE BEAN CAFE",
+                    "CARD PAYMENT LITTLE BEAN CAFE",
+                    hand=hand,
+                )
+            )
+        if back == 2:
+            add(
+                Row(
+                    EVERYDAY,
+                    at(month, 21),
+                    Decimal("14.60"),
+                    "CORNER GROCER",
+                    "REFUND CORNER GROCER",
+                    hand="Food",
+                )
+            )
+        if not current:
+            # Each earlier month's plan, carried out: about what the month left over, in
+            # three transfers on two dates far enough apart that equal amounts still pair
+            # one to one.
+            base = Decimal(2760 + 20 * back)
+            for dest, share, day in ((SAVINGS, 50, 4), (BROKER, 25, 4), (HOLIDAY, 25, 9)):
+                moved = (base * share / 100).quantize(Decimal("1"))
+                add(Row(EVERYDAY, at(month, day), -moved, None, f"TRANSFER TO {dest.upper()}"))
+                add(Row(dest, at(month, day), moved, None, f"TRANSFER FROM {EVERYDAY.upper()}"))
+    # Two card payments the bank hasn't booked yet.
+    rows.append(
+        Row(
+            EVERYDAY,
+            today,
+            Decimal("-27.45"),
+            "CORNER GROCER",
+            "CARD PAYMENT CORNER GROCER",
+            "pending",
+        )
+    )
+    rows.append(
+        Row(
+            EVERYDAY,
+            today - timedelta(days=1) if today.day > 1 else today,
+            Decimal("-4.20"),
+            "LITTLE BEAN CAFE",
+            "CARD PAYMENT LITTLE BEAN CAFE",
+            "pending",
+        )
+    )
+    return rows
+
+
+OPENING = {
+    EVERYDAY: Decimal("400.00"),
+    SAVINGS: Decimal("6800.00"),
+    BROKER: Decimal("3150.00"),
+    HOLIDAY: Decimal("420.00"),
+}
+
+
+async def store_bank(today: date, rows: list[Row]) -> dict[str, Any]:
+    """The Demo Bank connection, its accounts, balances and entries; transfers paired."""
+    engine = make_engine(get_settings().database_url.get_secret_value())
+    now = datetime.now(UTC)
+    out: dict[str, Any] = {"ids": {}, "rows": {}}
+    async with make_session_factory(engine)() as s:
+        household = (await s.execute(select(Household))).scalar_one()
+        conn = BankConnection(
+            household_id=household.id,
+            aspsp_name=BANK,
+            aspsp_country="DE",
+            # Never decrypted: the demo never syncs.
+            session_id_encrypted=os.urandom(32),
+            status="active",
+            valid_until=now + timedelta(days=142),
+            authorized_at=now - timedelta(days=38),
+        )
+        s.add(conn)
+        await s.flush()
+        accounts: dict[str, Account] = {}
+        for i, (name, product, iban) in enumerate(BANK_ACCOUNTS):
+            acc = Account(
+                household_id=household.id,
+                kind="bank",
+                connection_id=conn.id,
+                provider_uid=f"demo-{i}",
+                iban=iban.replace(" ", ""),
+                provider_name=product,
+                product=product,
+                display_name=name,
+                currency="EUR",
+                last_synced_at=now - timedelta(minutes=12),
+                last_sync_status="ok",
+            )
+            s.add(acc)
+            accounts[name] = acc
+        await s.flush()
+        ids: list[uuid.UUID] = []
+        for n, r in enumerate(rows):
+            booked = r.status == "booked"
+            row = BankTransaction(
+                household_id=household.id,
+                account_id=accounts[r.account].id,
+                dedupe_key=f"demo:{n}",
+                amount=r.amount,
+                currency="EUR",
+                status=r.status,
+                booking_date=r.day if booked else None,
+                value_date=r.day if booked else None,
+                transaction_date=r.day,
+                effective_date=r.day,
+                counterparty_name=r.counterparty,
+                remittance_information=r.text,
+                raw={"demo": True},
+                last_seen_at=now,
+            )
+            s.add(row)
+            await s.flush()
+            ids.append(row.id)
+            if r.hand:
+                out["rows"].setdefault(r.hand, []).append(str(row.id))
+        # A balance per account: its opening plus what was booked since.
+        for name, acc in accounts.items():
+            total = OPENING[name] + sum(
+                (r.amount for r in rows if r.account == name and r.status == "booked"),
+                Decimal(0),
+            )
+            s.add(
+                AccountBalance(
+                    account_id=acc.id,
+                    amount=total,
+                    currency="EUR",
+                    balance_type="CLBD",
+                    reference_date=today,
+                    source="provider",
+                    captured_at=now - timedelta(minutes=12),
+                )
+            )
+        await s.flush()
+        paired = await transfers.pair_transfers(s, household.id, ids)
+        await s.commit()
+        log(f"{len(rows)} bank entries on {len(accounts)} accounts, {paired} transfers paired")
+        out["ids"] = {name: str(acc.id) for name, acc in accounts.items()}
+        out["household_id"] = household.id
+    await engine.dispose()
+    return out
+
+
+async def store_transfer(account_ids: dict[str, str], value: Decimal, day: date) -> None:
+    """This month's transfer to Rainy-day savings, as the bank would show it, paired."""
+    engine = make_engine(get_settings().database_url.get_secret_value())
+    now = datetime.now(UTC)
+    async with make_session_factory(engine)() as s:
+        household = (await s.execute(select(Household))).scalar_one()
+        ids = []
+        for n, (name, signed, text) in enumerate(
+            (
+                (EVERYDAY, -value, f"TRANSFER TO {SAVINGS.upper()}"),
+                (SAVINGS, value, f"TRANSFER FROM {EVERYDAY.upper()}"),
+            )
+        ):
+            row = BankTransaction(
+                household_id=household.id,
+                account_id=uuid.UUID(account_ids[name]),
+                dedupe_key=f"demo:plan:{n}",
+                amount=signed,
+                currency="EUR",
+                status="booked",
+                booking_date=day,
+                value_date=day,
+                transaction_date=day,
+                effective_date=day,
+                counterparty_name=None,
+                remittance_information=text,
+                raw={"demo": True},
+                last_seen_at=now,
+            )
+            s.add(row)
+            await s.flush()
+            ids.append(row.id)
+        await transfers.pair_transfers(s, household.id, ids)
+        await s.commit()
+    await engine.dispose()
+
+
+# --- the household, through the API ------------------------------------------------------
+
+
+def setup() -> None:
+    """What the setup wizard does: the account, the household and its categories."""
+    api = Api()
+    api.sign_in(bootstrap=True)
+    api.post("/setup/encryption-key/ack")
+    api.patch("/household", {"name": HOUSEHOLD, "base_currency": "EUR", "locale": "en"})
+    api.post("/categories/seed")
+    api.post("/categories", {"name": "Subscriptions", "emoji": "📺", "kind": "expense"})
+    api.post("/setup/complete")
+    log(f"household '{HOUSEHOLD}' set up")
+
+
+def bank(*, confirm: bool) -> None:
+    today = datetime.now(UTC).date()
+    this_month = months_back(today, 0)
+    last_month = months_back(today, 1)
+    api = Api()
+    api.sign_in(bootstrap=False)
+    cats = {c["name"]: c["id"] for c in api.get("/categories")}
+
+    rows = bank_rows(today)
+    stored = asyncio.run(store_bank(today, rows))
+    ids: dict[str, str] = stored["ids"]
+    wallet = api.post(
+        "/accounts",
+        {"display_name": WALLET, "manual_kind": "cash", "currency": "EUR", "amount": "60.00"},
+    )
+    ids[WALLET] = wallet["id"]
+
+    # Roles: everyday keeps a buffer, the rest share what is left (50/25/25).
+    roles = [
+        (EVERYDAY, {"role": "everyday", "buffer": "100"}),
+        (SAVINGS, {"role": "savings", "share": "50"}),
+        (BROKER, {"role": "investing", "share": "25"}),
+        (HOLIDAY, {"role": "savings", "share": "25"}),
+    ]
+    for name, body in roles:
+        api.put(f"/plan/settings/accounts/{ids[name]}", body)
+
+    # Six rules: one with an exact amount, one with a month shift.
+    rules = [
+        {
+            "pattern": "acme studio",
+            "label": "Salary (Acme Studio)",
+            "category": "Salary",
+            # Paid on the 25th, for the month after.
+            "month_shift": {"next_month_from_day": 20},
+        },
+        {"pattern": "riverbend clinic", "label": "Salary (Riverbend Clinic)", "category": "Salary"},
+        {"pattern": "oakview lettings", "label": "Rent", "category": "Rent"},
+        {"pattern": "city power co", "label": "City Power Co.", "category": "Electricity"},
+        {"pattern": "aquaworks", "label": "AquaWorks", "category": "Water"},
+        {
+            "pattern": "streambox",
+            "label": "StreamBox",
+            "category": "Subscriptions",
+            "amount": {"value": "-12.99", "currency": "EUR"},
+        },
+    ]
+    for r in rules:
+        body = {
+            "pattern": r["pattern"],
+            "label": r["label"],
+            "action": "categorise",
+            "category_ids": [cats[r["category"]]],
+            "is_recurring": True,
+            "apply": True,
+        }
+        if "month_shift" in r:
+            body["month_shift"] = r["month_shift"]
+        if "amount" in r:
+            body["amount"] = r["amount"]
+        api.post("/rules", body)
+    log(f"{len(rules)} rules, applied")
+
+    # The months before this one were sorted by hand; this month's card payments wait.
+    for category, entry_ids in stored["rows"].items():
+        for i in range(0, len(entry_ids), 100):
+            api.post(
+                "/transactions/triage",
+                {
+                    "ids": entry_ids[i : i + 100],
+                    "outcome": {"kind": "category", "category_id": cats[category]},
+                },
+            )
+
+    api.post(f"/plan/{last_month:%Y-%m}/close")
+    log(f"{last_month:%B %Y} closed")
+
+    # One backup, so Admin -> Backups has a last run to show (the worker polls every 10s).
+    run = api.post("/jobs/backup.run/run")
+    for _ in range(60):
+        run = api.get(f"/jobs/runs/{run['id']}")
+        if run["status"] not in ("queued", "running"):
+            break
+        time.sleep(2)
+    if run["status"] != "success":
+        raise SystemExit(f"the backup ended {run['status']}: {run['error']}")
+    log("a backup taken")
+
+    plan = api.get(f"/plan/{this_month:%Y-%m}")
+    if plan["status"] != "ready":
+        raise SystemExit(f"this month's plan is {plan['status']}, not ready")
+    line = next(t for t in plan["transfers"] if t["display_name"] == SAVINGS)
+    asyncio.run(store_transfer(ids, Decimal(line["amount"]), today))
+    log(f"transfer of {line['amount']} to {SAVINGS} booked today")
+    if confirm:
+        api.post(f"/plan/{this_month:%Y-%m}/confirm", {})
+        done = api.get("/plan/current")
+        n, total = done["transfers_done"], done["transfers_total"]
+        log(f"{this_month:%B %Y} confirmed: {n} of {total} transfers done")
+    else:
+        log(f"{this_month:%B %Y} left to confirm")
+
+
+if __name__ == "__main__":
+    stage = sys.argv[1] if len(sys.argv) > 1 else ""
+    if stage == "setup":
+        setup()
+    elif stage == "bank":
+        bank(confirm="--no-confirm" not in sys.argv)
+    else:
+        raise SystemExit("usage: seed.py setup | bank [--no-confirm]")

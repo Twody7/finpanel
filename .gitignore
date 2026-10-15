@@ -19,6 +19,8 @@ frontend/dist/
 frontend/playwright-report/
 frontend/test-results/
 frontend/e2e/user-storage-state.json
+# `make screenshots` staging (PNG/WebM before encode.mjs).
+frontend/e2e/shots/.out/
 .superpowers/
 # Design intents, specs and plans stay local.
 docs/superpowers/

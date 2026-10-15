@@ -1,4 +1,4 @@
-.PHONY: dev test test-backend test-frontend test-backup e2e lint typecheck build migrate backup restore rotate-master-key check-secrets gen-client
+.PHONY: dev test test-backend test-frontend test-backup e2e screenshots lint typecheck build migrate backup restore rotate-master-key check-secrets gen-client
 
 BACKEND=cd backend && uv run
 FRONTEND=cd frontend && pnpm
@@ -16,6 +16,12 @@ test-frontend:
 
 e2e:
 	$(FRONTEND) exec playwright test
+
+# The README's, the docs' and the guide's own finpanel images, from an invented demo household
+# on a throwaway stack (scripts/screenshots.sh). Commit what it changes under docs/images/ and
+# frontend/public/guide/enable-banking/.
+screenshots:
+	./scripts/screenshots.sh
 
 lint:
 	cd backend && uv run ruff check . && uv run ruff format --check .
