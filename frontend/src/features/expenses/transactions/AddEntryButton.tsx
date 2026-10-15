@@ -6,10 +6,20 @@ import { ManualEntryDialog } from "./ManualEntryDialog";
 import { useShownAccounts } from "./useManualEntries";
 
 /**
- * Opens the add-a-transaction dialog. Absent until an account is shown in Expenses: an entry
+ * Opens the add-a-transaction dialog, from the transactions table's header (or the empty
+ * state that stands in for it). Absent until an account is shown in Expenses: an entry
  * anywhere else would leave the list the moment it was added.
  */
-export function AddEntryButton({ month }: { month: string }) {
+export function AddEntryButton({
+  month,
+  touch = false,
+  className = "",
+}: {
+  month: string;
+  /** The phone and tablet list: a 44px target, and a square holding only the + below 640px. */
+  touch?: boolean;
+  className?: string;
+}) {
   const { t } = useTranslation();
   const accounts = useShownAccounts();
   const [open, setOpen] = useState(false);
@@ -17,16 +27,15 @@ export function AddEntryButton({ month }: { month: string }) {
   const label = t("expenses.manual.add");
   return (
     <>
-      {/* A 40px square on a phone, beside the month switcher; the label shows from 640px.
-          max-sm, so the square's padding wins over the Button's own px-4. */}
+      {/* max-sm, so the square's padding wins over the Button's own px-4. */}
       <Button
         variant="secondary"
         icon={<Plus aria-hidden="true" className="h-4 w-4 shrink-0" />}
         title={label}
         onClick={() => setOpen(true)}
-        className="max-sm:w-10 max-sm:px-0"
+        className={`${touch ? "min-h-11 max-sm:w-11 max-sm:px-0" : ""} ${className}`}
       >
-        <span className="sr-only sm:not-sr-only">{label}</span>
+        <span className={touch ? "sr-only sm:not-sr-only" : ""}>{label}</span>
       </Button>
       {open && (
         <ManualEntryDialog month={month} onClose={() => setOpen(false)} />

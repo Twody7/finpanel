@@ -218,12 +218,21 @@ test("the bulk bar takes the filters' slot at the same height, so the table does
   const { user } = renderExpenses("/expenses?month=2026-09&view=triage");
   (await screen.findByRole("combobox", { name: /Category for One/ })).focus();
   const slot = screen.getByTestId("table-toolbar");
+  const filters = screen.getByTestId("table-filters");
   expect(slot).toHaveClass("min-h-10");
   expect(within(slot).getByRole("group", { name: "Show" })).toBeInTheDocument();
   await user.keyboard(" ");
   expect(screen.getByTestId("table-toolbar")).toBe(slot);
   expect(within(slot).getByRole("toolbar")).toHaveTextContent("1 selected");
   expect(within(slot).queryByRole("group")).not.toBeInTheDocument();
+  // Add transaction goes with the rest of Row A; the filters over the columns stay.
+  expect(
+    within(slot).queryByRole("button", { name: "Add transaction" }),
+  ).not.toBeInTheDocument();
+  expect(screen.getByTestId("table-filters")).toBe(filters);
+  expect(
+    within(filters).getByRole("searchbox", { name: "Search" }),
+  ).toBeInTheDocument();
   // One line: the assign select is labelled for assistive tech only.
   expect(
     within(slot).getByRole("combobox", { name: "Assign" }),

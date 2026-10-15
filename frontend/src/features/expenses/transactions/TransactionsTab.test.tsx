@@ -37,6 +37,13 @@ test("waiting for the first sync is not 'no transactions'", async () => {
   expect(
     await screen.findByRole("heading", { name: "Waiting for the first sync" }),
   ).toBeInTheDocument();
+  // Beside Go to Accounts, both secondary: nothing here is the one thing to do.
+  const add = await screen.findByRole("button", { name: "Add transaction" });
+  const go = screen.getByRole("link", { name: "Go to Accounts" });
+  expect(add.parentElement).toBe(go.parentElement);
+  expect(add.parentElement).toHaveClass("flex", "flex-wrap", "justify-center");
+  expect(add).toHaveClass("border-border-strong");
+  expect(go).toHaveClass("border-border-strong");
 });
 
 test("an empty month says so and when the bank last synced", async () => {
@@ -48,6 +55,12 @@ test("an empty month says so and when the bank last synced", async () => {
     await screen.findByRole("heading", { name: "No entries in September" }),
   ).toBeInTheDocument();
   expect(screen.getByText("Last synced 2 hours ago")).toBeInTheDocument();
+  // The month has no table to hold Add transaction: the empty state does.
+  const add = await screen.findByRole("button", { name: "Add transaction" });
+  expect(add).toHaveClass("border-border-strong");
+  // Its label shows at every width here: an empty state's action says what it does.
+  expect(add).toHaveTextContent("Add transaction");
+  expect(within(add).getByText("Add transaction")).not.toHaveClass("sr-only");
 });
 
 test("an empty month with only accounts kept by hand says where hand entries go", async () => {
@@ -62,6 +75,9 @@ test("an empty month with only accounts kept by hand says where hand entries go"
   expect(
     screen.getByText("Entries you add by hand appear here."),
   ).toBeInTheDocument();
+  expect(
+    await screen.findByRole("button", { name: "Add transaction" }),
+  ).toBeInTheDocument();
 });
 
 test("no categories points at Categories", async () => {
@@ -75,6 +91,53 @@ test("no categories points at Categories", async () => {
   expect(
     screen.getByRole("link", { name: "Manage categories" }),
   ).toHaveAttribute("href", "/admin/categories");
+  // Nothing could be categorised yet: no Add transaction either.
+  expect(
+    screen.queryByRole("button", { name: "Add transaction" }),
+  ).not.toBeInTheDocument();
+});
+
+describe("a month imported as totals", () => {
+  beforeEach(() =>
+    server.use(
+      http.get("/api/v1/expenses/summary", () =>
+        HttpResponse.json(summary({ source: "imported" })),
+      ),
+      http.get("/api/v1/transactions/counts", () =>
+        HttpResponse.json(counts({ triage: 0, all: 0 })),
+      ),
+    ),
+  );
+
+  test("offers Add transaction beside See where the money went", async () => {
+    renderExpenses("/expenses?month=2026-09");
+    await screen.findByRole("heading", {
+      name: "September was imported as totals",
+    });
+    const add = await screen.findByRole("button", { name: "Add transaction" });
+    const see = screen.getByRole("link", { name: "See where the money went" });
+    expect(add.parentElement).toBe(see.parentElement);
+    expect(add.parentElement).toHaveClass(
+      "flex",
+      "flex-wrap",
+      "justify-center",
+    );
+  });
+
+  test("with no account shown in Expenses, only See where the money went", async () => {
+    renderExpenses("/expenses?month=2026-09", {
+      accounts: [account({ in_expenses: false })],
+    });
+    await screen.findByRole("heading", {
+      name: "September was imported as totals",
+    });
+    expect(
+      screen.getByRole("link", { name: "See where the money went" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Add transaction" }),
+    ).not.toBeInTheDocument();
+  });
 });
 
 test("a fully sorted month celebrates quietly and points at the next one", async () => {
@@ -128,9 +191,12 @@ test("hide sorted refetches the page", async () => {
     }),
   );
   const { user } = renderExpenses("/expenses?month=2026-09&view=triage");
-  await user.click(
-    await screen.findByRole("button", { name: "Hide categorised (1)" }),
-  );
+  const hide = await screen.findByRole("button", {
+    name: "Hide categorised (1)",
+  });
+  // Anything clickable looks like a button.
+  expect(hide).toHaveClass("border-border-strong", "min-h-10");
+  await user.click(hide);
   await waitFor(() => expect(calls).toBeGreaterThanOrEqual(2));
 });
 
@@ -269,9 +335,11 @@ describe("on a phone", () => {
       }),
     );
     const { user } = renderExpenses("/expenses?month=2026-09&view=triage");
-    await user.click(
-      await screen.findByRole("button", { name: "Hide categorised (1)" }),
-    );
+    const hide = await screen.findByRole("button", {
+      name: "Hide categorised (1)",
+    });
+    expect(hide).toHaveClass("border-border-strong", "min-h-11");
+    await user.click(hide);
     await waitFor(() => expect(calls).toBeGreaterThanOrEqual(2));
   });
 });

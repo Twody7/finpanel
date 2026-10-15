@@ -8,11 +8,19 @@ type Props = {
   open: boolean;
   onClose: () => void;
   title: string;
+  /** Before the title, on its line: the entry's web search. */
+  leading?: ReactNode;
   children: ReactNode;
 };
 
 /** A modal sheet pinned to the bottom of a phone screen. `showModal` gives focus trapping and Esc. */
-export function BottomSheet({ open, onClose, title, children }: Props) {
+export function BottomSheet({
+  open,
+  onClose,
+  title,
+  leading,
+  children,
+}: Props) {
   const { t } = useTranslation();
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -43,9 +51,12 @@ export function BottomSheet({ open, onClose, title, children }: Props) {
           className="mx-auto h-1 w-10 shrink-0 rounded-full bg-border-strong"
         />
         <div className="flex items-center justify-between gap-3">
-          <h2 id={titleId} className="truncate text-base font-semibold">
-            {title}
-          </h2>
+          <div className="flex min-w-0 items-center gap-2">
+            {leading}
+            <h2 id={titleId} className="truncate text-base font-semibold">
+              {title}
+            </h2>
+          </div>
           <IconButton
             label={t("common.close")}
             onClick={onClose}

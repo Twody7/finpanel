@@ -1231,6 +1231,7 @@
       "label": "Transactions",
       "views": "Show",
       "date": "Date",
+      "webSearch": "Web search",
       "description": "Description",
       "amount": "Amount",
       "category": "Category",
@@ -1453,8 +1454,6 @@
     "search": {
       "open": "Search {{engine}} for “{{text}}” (opens in a new tab)",
       "inApp": "Search the web for “{{text}}”",
-      "menu": "Search {{engine}}",
-      "menuInApp": "Search the web",
       "title": "Web results for “{{text}}”",
       "resultsLabel": "Results",
       "loading": "Searching Brave",

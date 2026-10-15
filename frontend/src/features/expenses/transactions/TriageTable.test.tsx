@@ -5,6 +5,7 @@ import { http, HttpResponse } from "msw";
 import { server } from "@/test/server";
 import { counts, page, summary, SYNCED_ACCOUNT, txn } from "../fixtures";
 import { renderExpenses } from "../testing";
+import { TABLE_COLUMNS } from "./TriageTable";
 
 const rows = [
   txn({ id: "t1", description: "Corner Grocer", amount: "-42.1000" }),
@@ -68,8 +69,8 @@ test("a rule-set row shows a lightning in the By rule column, described on its p
   expect(within(grid).queryByRole("img")).not.toBeInTheDocument();
   const row = box.closest("tr") as HTMLElement;
   const cells = within(row).getAllByRole("gridcell");
-  expect(cells).toHaveLength(7);
-  const byRule = cells[5]!;
+  expect(cells).toHaveLength(8);
+  const byRule = cells[6]!;
   expect(within(byRule).getByTestId("set-automatically")).toBeInTheDocument();
   // In the grid it reads after the column's name: "By rule, edp".
   expect(byRule).toHaveTextContent("edp");
@@ -548,7 +549,7 @@ describe("opening the Remember dialog", () => {
       ).not.toBeInTheDocument(),
     );
     await user.click(await screen.findByRole("button", { name: "Undo" }));
-    const byRule = within(row).getAllByRole("gridcell")[5]!;
+    const byRule = within(row).getAllByRole("gridcell")[6]!;
     await waitFor(() =>
       expect(
         within(byRule).getByTestId("set-automatically"),
@@ -833,10 +834,12 @@ describe("a still table", () => {
     const widths = within(grid)
       .getAllByRole("columnheader")
       .map((th) => th.className.match(/\bw-\S+/)?.[0] ?? null);
-    // The By rule column sits between Category and the row menu.
+    // The By rule column sits between Category and the row menu; the web search has its
+    // own narrow column between Date and Description.
     expect(widths).toEqual([
       "w-10",
       "w-28",
+      "w-9",
       null,
       "w-44",
       "w-64",
@@ -845,7 +848,7 @@ describe("a still table", () => {
     ]);
     // A pending row has no actions yet; its ⋯ keeps the column's place, unseen.
     const pending = within(grid).getByText("Card purchase").closest("tr")!;
-    const spacer = pending.querySelectorAll("td")[6]!.firstElementChild;
+    const spacer = pending.querySelectorAll("td")[7]!.firstElementChild;
     expect(spacer).toHaveClass("invisible");
     expect(spacer).toHaveAttribute("aria-hidden", "true");
     expect(
@@ -883,14 +886,15 @@ describe("a still table", () => {
     const date = within(row).getAllByRole("gridcell")[1]!;
     expect(date).toHaveTextContent(/^27 Sept$/);
     expect(date).toHaveAttribute("title", "27 Sept");
-    // Description and its meta share one line; the whole text stays on hover. The line sits
-    // in a size container, so the web search at its end can hide in a narrow cell.
-    const description = within(row).getAllByRole("gridcell")[2]!;
-    expect(description.firstElementChild).toHaveClass(
-      "[container-type:inline-size]",
+    // Description and its meta share one line, the whole cell; the whole text stays on hover.
+    const description = within(row).getAllByRole("gridcell")[3]!;
+    const line = description.firstElementChild!;
+    expect(line).toHaveClass(
+      "flex",
+      "min-w-0",
+      "items-center",
+      "max-w-[48rem]",
     );
-    const line = description.firstElementChild!.firstElementChild;
-    expect(line).toHaveClass("flex", "min-w-0", "items-center");
     expect(line).toHaveAttribute("title", "EDP · COMPRA 4421 CORNER GROCER");
   });
 
@@ -915,38 +919,113 @@ describe("a still table", () => {
     expect(unsorted).toHaveTextContent("Choose…");
   });
 
-  test("filters share one line: hidden labels, options that say what they show", async () => {
+  test("Row A holds the views, Hide categorised and Add transaction at its right end", async () => {
+    server.use(
+      http.get("/api/v1/transactions", () =>
+        HttpResponse.json(
+          page([
+            txn({ id: "t1", description: "Corner Grocer" }),
+            txn({
+              id: "t2",
+              description: "EDP",
+              classification: "excluded",
+              triage_source: "manual",
+            }),
+          ]),
+        ),
+      ),
+      http.get("/api/v1/transactions/counts", () =>
+        HttpResponse.json(counts({ triage: 1, all: 2 })),
+      ),
+    );
+    renderExpenses("/expenses?month=2026-09&view=triage");
+    const toolbar = await screen.findByTestId("table-toolbar");
+    expect(toolbar).toHaveClass("min-h-10");
+    const rowA = toolbar.firstElementChild as HTMLElement;
+    expect(rowA).toHaveClass("flex", "flex-wrap", "items-center", "gap-3");
+    const views = within(rowA).getByRole("group", { name: "Show" });
+    const hide = await within(rowA).findByRole("button", {
+      name: "Hide categorised (1)",
+    });
+    const add = await within(rowA).findByRole("button", {
+      name: "Add transaction",
+    });
+    // In that order, Add pushed to the right; both look like the buttons they are.
+    expect(
+      views.compareDocumentPosition(hide) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      hide.compareDocumentPosition(add) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(add).toHaveClass("ml-auto", "border-border-strong", "min-h-10");
+    expect(hide).toHaveClass("border-border-strong", "min-h-10");
+    expect(hide).not.toHaveClass("min-h-11");
+    // The filters have left Row A for the row above their columns.
+    expect(within(toolbar).queryByRole("searchbox")).not.toBeInTheDocument();
+    expect(within(toolbar).queryByRole("combobox")).not.toBeInTheDocument();
+  });
+
+  test("Row B puts each filter over its column: search and account over Description, category over Category", async () => {
     renderExpenses("/expenses?month=2026-09&view=all", {
       accounts: [
         { ...SYNCED_ACCOUNT, id: "a1" },
         { ...SYNCED_ACCOUNT, id: "a2", display_name: "Revolut" },
       ],
     });
-    const category = await screen.findByRole("combobox", { name: "Category" });
-    const account = screen.getByRole("combobox", { name: "Account" });
+    const filters = await screen.findByTestId("table-filters");
+    expect(filters).toHaveClass("grid", TABLE_COLUMNS, "items-start", "pb-3");
+    // No padding of its own: the grid spans exactly the table's width.
+    expect(filters.className).not.toMatch(/\bp[xlr]-/);
+    const cells = Array.from(filters.children) as HTMLElement[];
+    expect(cells).toHaveLength(5);
+    // Select, date and web search; then Description; Amount; Category; By rule and actions.
+    expect(cells[0]).toHaveClass("col-span-3");
+    expect(cells[0]).toBeEmptyDOMElement();
+    expect(cells[2]).toBeEmptyDOMElement();
+    expect(cells[4]).toHaveClass("col-span-2");
+    expect(cells[4]).toBeEmptyDOMElement();
+
+    const description = cells[1]!;
+    expect(description).toHaveClass("px-3", "[container-type:inline-size]");
+    const searchbox = within(description).getByRole("searchbox", {
+      name: "Search",
+    });
+    expect(searchbox).toHaveAttribute("placeholder", "Search descriptions");
+    const account = within(description).getByRole("combobox", {
+      name: "Account",
+    });
+    expect(account).toHaveDisplayValue("All accounts");
+    // Search first, then the account beside it (or under it in a narrow column).
+    expect(
+      searchbox.compareDocumentPosition(account) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+
+    const category = within(cells[3]!).getByRole("combobox", {
+      name: "Category",
+    });
+    expect(cells[3]).toHaveClass("px-2");
+    expect(category).toHaveClass("w-full");
     expect(
       within(category).getByRole("option", { name: "All categories" }),
     ).toBeInTheDocument();
     expect(category).toHaveDisplayValue("All categories");
-    expect(account).toHaveDisplayValue("All accounts");
+    // The placeholder and the first options say what they are; the labels are for
+    // assistive tech only.
     expect(document.querySelector("label")).toBeNull();
-    const searchbox = screen.getByRole("searchbox", { name: "Search" });
-    expect(searchbox).toHaveAttribute("placeholder", "Search descriptions");
-    const toolbar = screen.getByTestId("table-toolbar");
-    expect(toolbar).toHaveClass("min-h-10");
-    expect(toolbar.firstElementChild).toHaveClass(
-      "flex",
-      "flex-wrap",
-      "items-end",
-    );
-    // select -> Select's chevron wrapper -> Select's field -> the toolbar's fixed-width slot.
-    expect(category.parentElement!.parentElement!.parentElement).toHaveClass(
-      "w-48",
-    );
-    expect(account.parentElement!.parentElement!.parentElement).toHaveClass(
-      "w-48",
-    );
-    expect(searchbox.closest(".flex-1")).toHaveClass("min-w-48", "max-w-sm");
+  });
+
+  test("the filter row's grid is built from the table's own column widths", async () => {
+    renderExpenses("/expenses?month=2026-09&view=all");
+    const grid = await screen.findByRole("grid", { name: "Transactions" });
+    // Tailwind's w-N is N quarter-rems; the one column without a width takes the rest.
+    const template = within(grid)
+      .getAllByRole("columnheader")
+      .map((th) => {
+        const n = th.className.match(/(?:^|\s)w-(\d+(?:\.\d+)?)(?:\s|$)/)?.[1];
+        return n ? `${Number(n) / 4}rem` : "minmax(0,1fr)";
+      });
+    expect(TABLE_COLUMNS).toBe(`grid-cols-[${template.join("_")}]`);
   });
 });
 
@@ -1265,7 +1344,7 @@ describe("the keyboard, found", () => {
     const rows = screen.getAllByRole("combobox", { name: /Category for/ });
     const second = rows[1]!;
     await user.click(
-      within(second.closest("tr")!).getAllByRole("gridcell")[2]!,
+      within(second.closest("tr")!).getAllByRole("gridcell")[3]!,
     );
     expect(second).toHaveFocus();
   });
@@ -1537,7 +1616,7 @@ test("picking a rule's suggestion is the rule's doing: its lightning, Edit rule,
     screen.queryByRole("button", { name: "Create rule" }),
   ).not.toBeInTheDocument();
   expect(within(row).getByTestId("set-automatically")).toBeInTheDocument();
-  expect(within(row).getAllByRole("gridcell")[5]).toHaveTextContent("farmacia");
+  expect(within(row).getAllByRole("gridcell")[6]).toHaveTextContent("farmacia");
   await user.click(
     within(row).getByRole("button", { name: /More actions for Farmácia/ }),
   );
@@ -1596,7 +1675,7 @@ test("after a Clear, picking a suggestion again is still the rule's", async () =
   await waitFor(() =>
     expect(within(row).getByTestId("set-automatically")).toBeInTheDocument(),
   );
-  expect(within(row).getAllByRole("gridcell")[5]).toHaveTextContent("edp");
+  expect(within(row).getAllByRole("gridcell")[6]).toHaveTextContent("edp");
   expect(
     screen.queryByRole("button", { name: "Create rule" }),
   ).not.toBeInTheDocument();

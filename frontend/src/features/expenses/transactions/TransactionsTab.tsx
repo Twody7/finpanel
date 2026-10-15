@@ -23,10 +23,14 @@ import { TableSkeleton } from "@/shared/ui/TableSkeleton";
 import { useCounts, useSummary } from "../api";
 import { monthName } from "../month";
 import type { ExpensesSearch, ExpensesView } from "../search";
+import { AddEntryButton } from "./AddEntryButton";
 import { SummaryCard } from "./SummaryCard";
 import { TriageTable } from "./TriageTable";
 
 const secondaryLink = "text-sm link";
+
+/** An empty state's actions side by side, wrapping on a phone. */
+const ACTIONS = "flex flex-wrap justify-center gap-2";
 
 export function TransactionsTab({ month }: { month: string }) {
   const { t, i18n } = useTranslation();
@@ -40,6 +44,9 @@ export function TransactionsTab({ month }: { month: string }) {
   // server leaves the others' entries out of every list and total; this keeps them out of
   // the account filter and the first-sync check too.
   const shown = accounts.filter((a) => a.in_expenses);
+  // With no table to hold it, a month that could take an entry offers Add transaction in the
+  // state that stands in for the table. Secondary there: nothing in these states is primary.
+  const add = shown.length > 0 && <AddEntryButton month={month} />;
   const navigate = useNavigate();
   const search = useSearch({ strict: false }) as ExpensesSearch;
   // Land on what needs doing: the To sort view while anything is left, else everything.
@@ -78,14 +85,17 @@ export function TransactionsTab({ month }: { month: string }) {
         })}
         body={t("expenses.empty.importedBody")}
         action={
-          <Link
-            to="/expenses/{-$tab}"
-            params={{ tab: "overview" }}
-            search={(prev: ExpensesSearch) => ({ ...prev, month })}
-            className={buttonClass("secondary")}
-          >
-            {t("expenses.empty.importedAction")}
-          </Link>
+          <div className={ACTIONS}>
+            <Link
+              to="/expenses/{-$tab}"
+              params={{ tab: "overview" }}
+              search={(prev: ExpensesSearch) => ({ ...prev, month })}
+              className={buttonClass("secondary")}
+            >
+              {t("expenses.empty.importedAction")}
+            </Link>
+            {add}
+          </div>
         }
       />
     );
@@ -169,14 +179,17 @@ export function TransactionsTab({ month }: { month: string }) {
           title={t("expenses.empty.firstSync")}
           body={t("expenses.empty.firstSyncBody")}
           action={
-            <Link
-              to="/admin/{-$tab}"
-              params={{ tab: "accounts" }}
-              // Nothing is wrong and nothing has to be done: the sync will come on its own.
-              className={buttonClass("secondary")}
-            >
-              {t("expenses.empty.goToAccounts")}
-            </Link>
+            <div className={ACTIONS}>
+              <Link
+                to="/admin/{-$tab}"
+                params={{ tab: "accounts" }}
+                // Nothing is wrong and nothing has to be done: the sync will come on its own.
+                className={buttonClass("secondary")}
+              >
+                {t("expenses.empty.goToAccounts")}
+              </Link>
+              {add}
+            </div>
           }
         />
       );
@@ -198,6 +211,7 @@ export function TransactionsTab({ month }: { month: string }) {
                   })
                 : undefined
           }
+          action={add}
         />
       );
     }

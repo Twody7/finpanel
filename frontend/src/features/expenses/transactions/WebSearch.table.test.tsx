@@ -27,53 +27,72 @@ beforeEach(() => {
   );
 });
 
-afterEach(() => vi.restoreAllMocks());
-
 const LINK = "Search Google for “Corner Bakery” (opens in a new tab)";
 
-test("a row links its search out from the table", async () => {
+test("a row links its search out from its own column, before the description", async () => {
   renderExpenses("/expenses?month=2026-09&view=all");
   const grid = await screen.findByRole("grid", { name: "Transactions" });
-  expect(await within(grid).findByRole("link", { name: LINK })).toHaveAttribute(
+  expect(
+    within(grid).getByRole("columnheader", { name: "Web search" }),
+  ).toBeInTheDocument();
+  const link = await within(grid).findByRole("link", { name: LINK });
+  expect(link).toHaveAttribute(
     "href",
     "https://www.google.com/search?q=Corner%20Bakery",
   );
-  // Only the row with text to search has one.
+  // Third cell, after select and date; the description is in the next one.
+  const cells = within(link.closest("tr")!).getAllByRole("gridcell");
+  expect(cells[2]).toContainElement(link);
+  expect(cells[3]).toHaveTextContent("Corner Bakery");
+  // Never hidden, whatever the column's width.
+  expect(link.closest(".hidden")).toBeNull();
+  // Only the row with text to search has one; the other keeps the empty cell, so every
+  // description starts at the same place.
   expect(within(grid).getAllByRole("link", { name: /^Search/ })).toHaveLength(
     1,
   );
+  const gym = within(grid).getByText("Acme Gym").closest("tr")!;
+  expect(within(gym).getAllByRole("gridcell")[2]).toBeEmptyDOMElement();
 });
 
-test("the row menu's first item searches the engine in a new tab", async () => {
-  const open = vi.spyOn(window, "open").mockImplementation(() => null);
+test("the row menu has no search item", async () => {
   const { user } = renderExpenses("/expenses?month=2026-09&view=all");
   const grid = await screen.findByRole("grid", { name: "Transactions" });
+  await within(grid).findByRole("link", { name: LINK });
   await user.click(
     within(grid).getByRole("button", {
       name: "More actions for Corner Bakery",
     }),
   );
-  const [first] = screen.getAllByRole("menuitem");
-  expect(first).toHaveTextContent("Search Google");
-  await user.click(first!);
-  expect(open).toHaveBeenCalledWith(
-    "https://www.google.com/search?q=Corner%20Bakery",
-    "_blank",
-    "noopener,noreferrer",
-  );
-});
-
-test("a row with nothing to search has no search item", async () => {
-  const { user } = renderExpenses("/expenses?month=2026-09&view=all");
-  const grid = await screen.findByRole("grid", { name: "Transactions" });
-  await user.click(
-    within(grid).getByRole("button", { name: "More actions for Acme Gym" }),
-  );
   const items = screen.getAllByRole("menuitem");
   expect(items.map((i) => i.textContent)).toEqual(["Count in another month"]);
 });
 
-test("with a Brave key the row opens the results dialog, and so does the menu", async () => {
+test("on the active row, Tab goes web search, category picker, then the menu", async () => {
+  const { user } = renderExpenses("/expenses?month=2026-09&view=all");
+  const grid = await screen.findByRole("grid", { name: "Transactions" });
+  const link = await within(grid).findByRole("link", { name: LINK });
+  const picker = within(grid).getByRole("combobox", {
+    name: /Category for Corner Bakery/,
+  });
+  // The grid lands on the first row's picker; the search is one Shift+Tab back.
+  await waitFor(() => expect(picker).toHaveFocus());
+  expect(link).toHaveAttribute("tabindex", "0");
+  await user.tab({ shift: true });
+  expect(link).toHaveFocus();
+  await user.tab();
+  expect(picker).toHaveFocus();
+  await user.tab();
+  expect(
+    within(grid).getByRole("button", {
+      name: "More actions for Corner Bakery",
+    }),
+  ).toHaveFocus();
+  // Tabbing through never opened the picker.
+  expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+});
+
+test("with a Brave key the row opens the results dialog; the menu has no search", async () => {
   server.use(
     searchSchema({ brave: true }),
     http.get("/api/v1/transactions/t1/web-search", () =>
@@ -105,14 +124,9 @@ test("with a Brave key the row opens the results dialog, and so does the menu", 
       name: "More actions for Corner Bakery",
     }),
   );
-  const [first] = screen.getAllByRole("menuitem");
-  expect(first).toHaveTextContent("Search the web");
-  await user.click(first!);
   expect(
-    await screen.findByRole("dialog", {
-      name: "Web results for “Corner Bakery”",
-    }),
-  ).toBeInTheDocument();
+    screen.queryByRole("menuitem", { name: /Search/ }),
+  ).not.toBeInTheDocument();
 });
 
 test("Enter on the search link is the link's: the category picker stays shut", async () => {

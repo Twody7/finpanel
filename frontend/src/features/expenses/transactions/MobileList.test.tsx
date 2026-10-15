@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { server } from "@/test/server";
-import { counts, page, txn } from "../fixtures";
+import { counts, page, SYNCED_ACCOUNT, txn } from "../fixtures";
 import { renderExpenses, searchSchema } from "../testing";
 
 beforeEach(() => {
@@ -108,6 +108,52 @@ test("filters sit behind a disclosure and the hint line is gone", async () => {
   expect(
     await screen.findByRole("button", { name: "Filters (1)" }),
   ).toBeInTheDocument();
+});
+
+test("the controls row holds Filters, then Select and Add transaction; Add opens the dialog", async () => {
+  const { user } = renderExpenses("/expenses?month=2026-09&view=triage");
+  const filters = await screen.findByRole("button", { name: "Filters (0)" });
+  const row = filters.parentElement!;
+  expect(row).toHaveClass("flex", "justify-between");
+  const right = row.lastElementChild as HTMLElement;
+  expect(right).toHaveClass("flex", "gap-2");
+  const select = within(right).getByRole("button", { name: "Select" });
+  const add = await within(right).findByRole("button", {
+    name: "Add transaction",
+  });
+  expect(
+    select.compareDocumentPosition(add) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  // A 44px square below 640px, its label from there on.
+  expect(add).toHaveClass("min-h-11", "max-sm:w-11");
+  await user.click(add);
+  expect(
+    await screen.findByRole("dialog", { name: "Add a transaction" }),
+  ).toBeInTheDocument();
+});
+
+test("the filters open in the row's reading order: search, account, category", async () => {
+  const { user } = renderExpenses("/expenses?month=2026-09&view=triage", {
+    accounts: [
+      { ...SYNCED_ACCOUNT, id: "a1" },
+      { ...SYNCED_ACCOUNT, id: "a2", display_name: "Revolut" },
+    ],
+  });
+  await user.click(await screen.findByRole("button", { name: "Filters (0)" }));
+  const search = screen.getByRole("searchbox", { name: "Search" });
+  const account = screen.getByRole("combobox", { name: "Account" });
+  const category = screen.getByRole("combobox", { name: "Category" });
+  expect(
+    search.compareDocumentPosition(account) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  expect(
+    account.compareDocumentPosition(category) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  // Full width, with their labels in view.
+  expect(screen.getByText("Search", { selector: "label" })).not.toHaveClass(
+    "sr-only",
+  );
 });
 
 test("select mode taps toggle rows and the bulk bar assigns them", async () => {
@@ -502,7 +548,9 @@ describe("searching an entry on the web", () => {
       http.get("/api/v1/transactions", () => HttpResponse.json(page([row]))),
     );
 
-  test("the sheet's first action searches the entry's cleaned text", async () => {
+  const LINK = "Search Google for “Corner Bakery” (opens in a new tab)";
+
+  test("the sheet's web search sits left of its title, a 44px target", async () => {
     serve(
       bakery({
         classification: "categorised",
@@ -515,29 +563,24 @@ describe("searching an entry on the web", () => {
       await screen.findByRole("button", { name: /Corner Bakery/ }),
     );
     const sheet = await screen.findByRole("dialog", { name: "Corner Bakery" });
-    const link = await within(sheet).findByRole("link", {
-      name: "Search Google (opens in a new tab)",
-    });
+    const link = await within(sheet).findByRole("link", { name: LINK });
     expect(link).toHaveAttribute(
       "href",
       "https://www.google.com/search?q=Corner%20Bakery",
     );
     expect(link).toHaveAttribute("target", "_blank");
     expect(link).toHaveAttribute("rel", "noopener noreferrer");
-    // Search first: it only looks something up. Then Count in another month, then Clear.
-    const count = within(sheet).getByRole("button", {
-      name: "Count in another month",
-    });
-    const clear = within(sheet).getByRole("button", { name: "Clear" });
+    expect(link).toHaveAttribute("tabindex", "0");
+    expect(link).toHaveClass("h-11", "w-11");
+    // Before the title, on the title's line.
+    const title = within(sheet).getByRole("heading", { name: "Corner Bakery" });
+    expect(link.parentElement).toBe(title.parentElement);
     expect(
-      link.compareDocumentPosition(count) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-    expect(
-      count.compareDocumentPosition(clear) & Node.DOCUMENT_POSITION_FOLLOWING,
+      link.compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
   });
 
-  test("the sheet's actions sit in a compact two-column grid, search across both", async () => {
+  test("the sheet's actions are a compact two-column grid, with no search among them", async () => {
     serve(
       bakery({
         classification: "categorised",
@@ -551,28 +594,26 @@ describe("searching an entry on the web", () => {
       await screen.findByRole("button", { name: /Corner Bakery/ }),
     );
     const sheet = await screen.findByRole("dialog", { name: "Corner Bakery" });
-    const search = await within(sheet).findByRole("link", {
-      name: "Search Google (opens in a new tab)",
-    });
-    const grid = search.parentElement;
+    await within(sheet).findByRole("link", { name: LINK });
+    const grid = within(sheet).getByRole("button", {
+      name: "Count in another month",
+    }).parentElement;
     expect(grid).toHaveClass("grid", "grid-cols-2");
     const actions = Array.from(grid?.children ?? []);
     expect(actions.map((a) => a.textContent?.trim())).toEqual([
-      "Search Google (opens in a new tab)",
       "Count in another month",
       "Clear",
       "Edit transaction",
       "Delete transaction",
     ]);
-    expect(search).toHaveClass("col-span-2", "min-h-10");
     // The rest pair up; the odd last one keeps its own column, not stretched across.
-    for (const a of actions.slice(1)) {
+    for (const a of actions) {
       expect(a).not.toHaveClass("col-span-2");
       expect(a).toHaveClass("min-h-10", "w-full");
     }
   });
 
-  test("a pending row's sheet offers it too", async () => {
+  test("a pending row's sheet offers it too, and nothing else", async () => {
     serve(bakery({ status: "pending" }));
     const { user } = renderExpenses("/expenses?month=2026-09&view=all");
     await user.click(
@@ -580,10 +621,22 @@ describe("searching an entry on the web", () => {
     );
     const sheet = await screen.findByRole("dialog", { name: "Corner Bakery" });
     expect(
-      await within(sheet).findByRole("link", {
-        name: "Search Google (opens in a new tab)",
-      }),
+      await within(sheet).findByRole("link", { name: LINK }),
     ).toBeInTheDocument();
+    // Close is the only button: no actions to offer.
+    expect(
+      within(sheet)
+        .getAllByRole("button")
+        .map((b) => b.getAttribute("aria-label")),
+    ).toEqual(["Close"]);
+  });
+
+  test("the list rows themselves carry no search", async () => {
+    serve(bakery());
+    renderExpenses("/expenses?month=2026-09&view=all");
+    const row = await screen.findByRole("button", { name: /Corner Bakery/ });
+    expect(screen.queryByRole("link", { name: /Search/ })).toBeNull();
+    expect(within(row.closest("li")!).queryAllByRole("button")).toHaveLength(1);
   });
 
   test("with a Brave key the results open over the sheet, which stays open", async () => {
@@ -600,7 +653,9 @@ describe("searching an entry on the web", () => {
     );
     const sheet = await screen.findByRole("dialog", { name: "Corner Bakery" });
     await user.click(
-      await within(sheet).findByRole("button", { name: "Search the web" }),
+      await within(sheet).findByRole("button", {
+        name: "Search the web for “Corner Bakery”",
+      }),
     );
     expect(
       await screen.findByRole("dialog", {

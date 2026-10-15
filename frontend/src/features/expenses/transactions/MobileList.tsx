@@ -18,7 +18,7 @@ import {
   optionsForRow,
   type PickerOption,
 } from "./pickerOptions";
-import { WebSearchSheetAction } from "./WebSearchControl";
+import { WebSearchControl } from "./WebSearchControl";
 
 type Props = {
   rows: Txn[];
@@ -262,6 +262,21 @@ export function MobileList({
         open={!!sheetRow}
         onClose={close}
         title={sheetRow?.description ?? ""}
+        // Left of the description, as in the table, never among the actions. The results
+        // open over the sheet, which stays: closing them comes back here to pick the
+        // category just looked up. A pending entry offers this alone.
+        leading={
+          sheetRow &&
+          onSearch && (
+            <WebSearchControl
+              row={sheetRow}
+              size="md"
+              className="h-11 w-11"
+              tabbable
+              onOpenResults={onSearch}
+            />
+          )
+        }
       >
         {sheetRow && sheetPending && (
           <p className="text-sm text-text">
@@ -352,20 +367,10 @@ export function MobileList({
           </>
         )}
         {/* The sheet's actions, in one compact group that leaves the category list the room:
-            two columns, search first across both (it only looks something up, and it is the
-            one thing a pending entry offers), then the rest in pairs, in order. An odd last
-            one keeps its column. Nothing to offer, no gap. */}
+            two columns, in pairs, in order. An odd last one keeps its column. Nothing to
+            offer, no gap. */}
         {sheetRow && (
           <div className="grid grid-cols-2 gap-2 empty:hidden">
-            {onSearch && (
-              // The results open over the sheet, which stays: closing them comes back here
-              // to pick the category just looked up.
-              <WebSearchSheetAction
-                row={sheetRow}
-                onOpenResults={onSearch}
-                className="col-span-2"
-              />
-            )}
             {!sheetPending && sheetRow.status === "booked" && (
               <Button
                 variant="secondary"
