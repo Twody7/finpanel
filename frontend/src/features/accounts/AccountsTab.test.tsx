@@ -10,6 +10,9 @@ import type { PlanAccount } from "@/features/plan/api";
 import { TestProviders } from "@/test/providers";
 import { server, http, HttpResponse } from "@/test/server";
 import { AccountsTab } from "./AccountsTab";
+import { resetRoleWrites } from "./roleWrites";
+
+afterEach(resetRoleWrites);
 
 const configured = [
   { key: "enable_banking.app_id", is_set: true, value: "app-123" },
@@ -426,7 +429,7 @@ test("a new manual account is offered a role at once, above the list, and Done p
   );
 });
 
-test("a role chosen in the offer saves at once, keeps its row in place, and flips its switch", async () => {
+test("a role chosen in the offer saves on leaving it, keeps its row in place, and flips its switch", async () => {
   const { puts } = manualAdds();
   show();
   const user = userEvent.setup();
@@ -439,6 +442,9 @@ test("a role chosen in the offer saves at once, keeps its row in place, and flip
     await within(row).findByRole("combobox", { name: /^role$/i }),
     "everyday",
   );
+  // The switch waits while the role saves: the role sets it too.
+  expect(shown).toHaveAttribute("aria-disabled", "true");
+  await user.tab();
 
   await waitFor(() =>
     expect(puts).toEqual([{ id: "m-new-1", body: { role: "everyday" } }]),
@@ -456,7 +462,8 @@ test("a role chosen in the offer saves at once, keeps its row in place, and flip
   ).toBeInTheDocument();
   expect(screen.getByRole("region", { name: OFFER })).toBeInTheDocument();
 
-  // The switch saves on its own, too.
+  // The switch saves on its own, too, once the role has settled.
+  await waitFor(() => expect(shown).not.toHaveAttribute("aria-disabled"));
   await user.click(shown);
   await waitFor(() => expect(shown).not.toBeChecked());
 });

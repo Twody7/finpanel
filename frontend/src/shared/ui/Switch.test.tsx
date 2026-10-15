@@ -1,4 +1,5 @@
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { Switch } from "./Switch";
 
 test("renders the label as visible text and still names the control", () => {
@@ -43,4 +44,19 @@ test("without a description the switch has none", () => {
   expect(screen.getByRole("switch")).not.toHaveAttribute("aria-describedby");
   // The plain markup: the switch and its label text, nothing more.
   expect(container.querySelector("label")?.children).toHaveLength(2);
+});
+
+test("a held switch stays focusable but ignores presses, and says it is unavailable", async () => {
+  const onChange = vi.fn();
+  const user = userEvent.setup();
+  render(<Switch label="Transfers" checked held onChange={onChange} />);
+  const control = screen.getByRole("switch", { name: "Transfers" });
+  expect(control).toHaveAttribute("aria-disabled", "true");
+  // Not `disabled`: a control that becomes disabled under the focus drops it.
+  expect(control).toBeEnabled();
+  await user.click(control);
+  control.focus();
+  await user.keyboard(" ");
+  expect(control).toHaveFocus();
+  expect(onChange).not.toHaveBeenCalled();
 });

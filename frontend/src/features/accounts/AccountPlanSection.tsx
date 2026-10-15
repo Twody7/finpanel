@@ -6,6 +6,7 @@ import { Button } from "@/shared/ui/Button";
 import { Skeleton } from "@/shared/ui/Skeleton";
 import { Switch } from "@/shared/ui/Switch";
 import { AccountRoleSelect } from "./AccountRoleSelect";
+import { useRoleBusy } from "./roleWrites";
 import { useAccountMutations, useAccounts, type Account } from "./useAccounts";
 
 /**
@@ -13,8 +14,8 @@ import { useAccountMutations, useAccounts, type Account } from "./useAccounts";
  * account-setup choices, and only those (its buffer or share is set in Admin → Monthly plan).
  * Both save on change. The role uses the plan's own endpoints, so Admin → Monthly plan stays in
  * step; the switch is the account's `in_expenses`, which a new role also sets, so it sits
- * under the role and flips there. "In totals" (balances, net worth) is a different switch, on
- * the row.
+ * under the role, flips there, and waits while a role is being saved. "In totals" (balances,
+ * net worth) is a different switch, on the row.
  */
 export function AccountPlanSection({ account }: { account: Account }) {
   const { t } = useTranslation();
@@ -23,6 +24,7 @@ export function AccountPlanSection({ account }: { account: Account }) {
   // The list's copy, not the one the dialog opened with: a role change can flip the switch.
   const live = useAccounts().data?.find((a) => a.id === account.id) ?? account;
   const plan = settings.data?.accounts.find((a) => a.account_id === account.id);
+  const roleBusy = useRoleBusy(account.id);
 
   let role = null;
   if (settings.isPending) {
@@ -64,6 +66,9 @@ export function AccountPlanSection({ account }: { account: Account }) {
         label={t("accounts.inExpenses.label")}
         description={t("accounts.inExpenses.hint")}
         disabled={update.isPending}
+        // A role being saved sets it too: a press now would be overwritten, and Undo would
+        // snapshot a value about to change.
+        held={roleBusy}
         onChange={(next) =>
           update.mutate({ id: account.id, patch: { in_expenses: next } })
         }

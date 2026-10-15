@@ -586,3 +586,68 @@ test("when the plan's settings can't load, it says so with Try again, and the sw
   ).toBeInTheDocument();
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 });
+
+test("while a role saves, Show in Expenses waits for it, then shows what the server set", async () => {
+  // A toggle made mid-save would be overwritten by the role's own flip.
+  let shown = false;
+  let role: PlanAccount = planAccountFixture({
+    account_id: "a1",
+    display_name: "Current account",
+    kind: "bank",
+    role: "savings",
+    share: "30.00",
+  });
+  let release!: () => void;
+  const held = new Promise<void>((r) => (release = r));
+  const patches: unknown[] = [];
+  server.use(
+    http.get("/api/v1/plan/settings", () =>
+      HttpResponse.json(settingsFixture({ accounts: [role] })),
+    ),
+    http.get("/api/v1/accounts", () =>
+      HttpResponse.json([{ ...bank, in_expenses: shown }]),
+    ),
+    http.put("/api/v1/plan/settings/accounts/:id", async ({ request }) => {
+      const body = (await request.json()) as { role: "everyday" };
+      await held;
+      role = { ...role, role: body.role, buffer: "0.0000", share: null };
+      shown = true;
+      return new HttpResponse(null, { status: 204 });
+    }),
+    http.patch("/api/v1/accounts/:id", async ({ request }) => {
+      const body = (await request.json()) as { in_expenses: boolean };
+      patches.push(body);
+      shown = body.in_expenses;
+      return HttpResponse.json({ ...bank, in_expenses: shown });
+    }),
+  );
+  const user = userEvent.setup();
+  render(
+    <ManageAccountDialog
+      account={{ ...bank, in_expenses: false }}
+      onClose={() => {}}
+    />,
+    { wrapper: TestProviders },
+  );
+  const toggle = screen.getByRole("switch", { name: /show in expenses/i });
+  await waitFor(() => expect(toggle).not.toBeChecked());
+  await user.selectOptions(
+    await screen.findByRole("combobox", { name: /^role$/i }),
+    "everyday",
+  );
+  expect(toggle).toHaveAttribute("aria-disabled", "true");
+
+  // Leaving the select for the switch saves the role; the press itself waits.
+  await user.click(toggle);
+  expect(toggle).toHaveFocus();
+  expect(toggle).toHaveAttribute("aria-disabled", "true");
+  release();
+  await screen.findByText("Current account is now Everyday");
+  await waitFor(() => expect(toggle).toBeChecked());
+  await waitFor(() => expect(toggle).not.toHaveAttribute("aria-disabled"));
+  expect(patches).toEqual([]);
+
+  await user.click(toggle);
+  await waitFor(() => expect(patches).toEqual([{ in_expenses: false }]));
+  await waitFor(() => expect(toggle).not.toBeChecked());
+});

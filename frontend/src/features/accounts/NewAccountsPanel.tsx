@@ -8,6 +8,7 @@ import { Card, SectionHeader } from "@/shared/ui/Card";
 import { Skeleton } from "@/shared/ui/Skeleton";
 import { Switch } from "@/shared/ui/Switch";
 import { AccountRoleSelect } from "./AccountRoleSelect";
+import { useRoleBusy } from "./roleWrites";
 import { useAccountMutations, useAccounts, type Account } from "./useAccounts";
 
 // One row's grid: name, Role, Show in Expenses. Stacked below 40rem of the panel's own width.
@@ -111,6 +112,7 @@ function NewAccountRow({
   const nameId = useId();
   const { update } = useAccountMutations();
   const plan = settings.data?.accounts.find((a) => a.account_id === account.id);
+  const roleBusy = useRoleBusy(account.id);
 
   let role: ReactNode = null;
   if (plan) {
@@ -141,6 +143,8 @@ function NewAccountRow({
           checked={account.in_expenses}
           label={t("accounts.inExpenses.label")}
           disabled={update.isPending}
+          // Waits while the row's role saves: the role sets it too.
+          held={roleBusy}
           onChange={(next) =>
             update.mutate({ id: account.id, patch: { in_expenses: next } })
           }
