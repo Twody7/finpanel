@@ -40,7 +40,7 @@ async def test_a_single_category_rule_sorts_unsorted_rows(
     hit = await add_tx(db, a, "-1.00", date(2026, 9, 1), counterparty="CORNER GROCER BRAGA")
     miss = await add_tx(db, a, "-1.00", date(2026, 9, 1), counterparty="Continente")
     out, applied = await rules.create_rule(
-        db, household.id, household.id, _cat("Corner  Doce", food)
+        db, household.id, household.id, _cat("Corner  Grocer", food)
     )
     assert out.pattern == "corner grocer"
     assert applied == [hit.id]
@@ -204,7 +204,12 @@ async def test_preview(household: Household, db: AsyncSession) -> None:
     p = await rules.preview(
         db, household.id, RulePreviewIn(pattern="Corner Grocer", month="2026-09"), today=TODAY
     )
-    assert (p.pattern, p.matches, p.unsorted_in_month, p.already_sorted) == ("corner grocer", 3, 1, 1)
+    assert (p.pattern, p.matches, p.unsorted_in_month, p.already_sorted) == (
+        "corner grocer",
+        3,
+        1,
+        1,
+    )
     assert [o.pattern for o in p.overlaps] == ["corner"]
     assert len(p.samples) == 3
 
@@ -298,7 +303,10 @@ async def test_the_longer_pattern_wins(household: Household, db: AsyncSession) -
         db, household.id, household.id, RuleIn(pattern="corner", action="exclude", apply=False)
     )
     long_rule, _ = await rules.create_rule(
-        db, household.id, household.id, RuleIn(pattern="corner grocer", action="transfer", apply=False)
+        db,
+        household.id,
+        household.id,
+        RuleIn(pattern="corner grocer", action="transfer", apply=False),
     )
     await rules.apply_rules(db, household.id, ids=[row.id])
     assert (row.classification, row.rule_id) == ("transfer", long_rule.id)

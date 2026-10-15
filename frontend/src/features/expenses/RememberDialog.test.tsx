@@ -524,7 +524,10 @@ test("opens with the caret at the end of the pattern and Enter saves the rule", 
     "Matches when the description contains",
   );
   expect(pattern).toHaveFocus();
-  expect(pattern).toHaveProperty("selectionStart", "corner grocer braga".length);
+  expect(pattern).toHaveProperty(
+    "selectionStart",
+    "corner grocer braga".length,
+  );
   expect(pattern).toHaveProperty("selectionEnd", "corner grocer braga".length);
   await user.keyboard("{Enter}");
   await waitFor(() =>

@@ -83,6 +83,12 @@ export const STEPS: StepDef[] = [
       shot("eb-02-environment.webp", ["envHeading", "envProduction"], {
         width: 1028,
         height: 188,
+        only: "production",
+      }),
+      shot("eb-02s-environment-sandbox.webp", ["envHeading", "envSandbox"], {
+        width: 735,
+        height: 159,
+        only: "sandbox",
       }),
     ],
   },
@@ -121,17 +127,32 @@ export const STEPS: StepDef[] = [
     id: "certificate",
     done: "certificate",
     shots: [
-      shot("eb-05-certificate-register.webp", ["certBox", "register"], {
-        width: 1296,
-        height: 924,
-      }),
+      shot(
+        "eb-05-certificate-register.webp",
+        ["envProduction", "certBox", "register"],
+        { width: 1296, height: 924, only: "production" },
+      ),
+      shot(
+        "eb-05s-certificate-register-sandbox.webp",
+        ["envSandbox", "certBox", "register"],
+        { width: 1109, height: 795, only: "sandbox" },
+      ),
     ],
   },
   {
     id: "appId",
     done: "derived",
     shots: [
-      shot("eb-06-new-card.webp", ["active"], { width: 1086, height: 526 }),
+      shot("eb-06-new-card.webp", ["active"], {
+        width: 863,
+        height: 517,
+        only: "production",
+      }),
+      shot("eb-06s-new-card-sandbox.webp", ["active"], {
+        width: 1086,
+        height: 526,
+        only: "sandbox",
+      }),
     ],
   },
   {
@@ -143,7 +164,7 @@ export const STEPS: StepDef[] = [
         width: 1104,
         height: 930,
       }),
-      shot("eb-08-link-choose-bank.webp", []),
+      shot("eb-08-link-choose-bank.webp", [], { width: 880, height: 296 }),
       shot("eb-09-linked-accounts.webp", ["linked"], {
         width: 1087,
         height: 1120,

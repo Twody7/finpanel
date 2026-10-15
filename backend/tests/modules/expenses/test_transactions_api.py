@@ -286,7 +286,11 @@ async def test_clearing_a_rule_set_row_suggests_the_rule_instead_of_reapplying_i
     created = await logged_in.post(
         "/api/v1/rules",
         headers=h,
-        json={"pattern": "Corner Grocer", "action": "categorise", "category_ids": [str(ids["food"])]},
+        json={
+            "pattern": "Corner Grocer",
+            "action": "categorise",
+            "category_ids": [str(ids["food"])],
+        },
     )
     assert created.json()["applied"] == 1
     assert (await _row(logged_in, ids["a"]))["triage_source"] == "rule"

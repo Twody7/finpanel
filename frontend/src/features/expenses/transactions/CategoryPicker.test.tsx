@@ -36,7 +36,9 @@ test("is an ARIA 1.2 combobox whose active option is announced", () => {
       />
     </TestProviders>,
   );
-  const box = screen.getByRole("combobox", { name: "Category for Corner Grocer" });
+  const box = screen.getByRole("combobox", {
+    name: "Category for Corner Grocer",
+  });
   expect(box).toHaveAttribute("aria-expanded", "true");
   const active = screen.getAllByRole("option")[1]!;
   expect(box).toHaveAttribute("aria-activedescendant", active.id);

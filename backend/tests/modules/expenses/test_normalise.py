@@ -24,7 +24,7 @@ def test_match_text_falls_back_to_remittance() -> None:
 
 
 def test_display_description_prefers_counterparty_then_cleaned_remittance() -> None:
-    assert display_description("Corner  Doce", "x") == "Corner Grocer"
+    assert display_description("Corner  Grocer", "x") == "Corner Grocer"
     assert display_description(None, "Ella Mäkinen-CRDT-6.97-r31dt") == "Ella Mäkinen"
     assert display_description(None, "20260927 / 0001234") == "20260927 / 0001234"
     assert display_description(None, None) == ""

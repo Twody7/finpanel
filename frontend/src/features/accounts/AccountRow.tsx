@@ -1,5 +1,12 @@
+import { useId, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
-import { CheckCircle2, RefreshCw, Settings2 } from "lucide-react";
+import {
+  CheckCircle2,
+  ChevronUp,
+  Info,
+  RefreshCw,
+  Settings2,
+} from "lucide-react";
 import { Badge } from "@/shared/ui/Badge";
 import { Switch } from "@/shared/ui/Switch";
 import { Button, Spinner } from "@/shared/ui/Button";
@@ -11,7 +18,7 @@ import { useLocale } from "@/features/household/useLocale";
 import { useAccountRoles } from "@/features/plan/api";
 import { AppLink } from "@/app/AppLink";
 import { bankName, isRenamed } from "./names";
-import { balanceDisplayedAt, syncTone } from "./status";
+import { syncTone } from "./status";
 import { useAccounts, type Account } from "./useAccounts";
 import type { SyncRowState } from "./useSyncTracking";
 
@@ -29,9 +36,16 @@ export type AccountRowHandlers = {
 /**
  * A group's accounts as a divided list that is still a table to assistive tech (and to the
  * end-to-end suite, which finds an account by its row): real `table`/`row`/`cell` roles on
- * a grid of divs, with the column headers kept for screen readers only. Visually each row
- * is two lines rather than five columns, so nothing scrolls sideways inside its card on a
- * phone, and the bank's name is said once, on the group's header, not on every row.
+ * a grid of divs, with the column headers kept for screen readers only.
+ *
+ * One DOM at every width; only CSS changes, through container queries on the table's own
+ * width (the card's), so focus, an open error and a running spinner survive a layout switch:
+ * - below 44rem: identity on the left over two lines, balance and switch on the right, then
+ *   status and actions;
+ * - from 44rem: identity, balance and switch, then status and actions;
+ * - from 70rem: one line per account, its columns lined up across the card's rows (subgrid).
+ * Cells run account, balance, in totals, status, actions in the DOM and on screen, so each
+ * control follows what it acts on.
  */
 export function AccountRows({
   label,
@@ -47,12 +61,16 @@ export function AccountRows({
   const headers = [
     t("accounts.columns.account"),
     t("accounts.columns.balance"),
-    t("accounts.columns.status"),
     t("accounts.columns.totals"),
+    t("accounts.columns.status"),
     t("accounts.columns.actions"),
   ];
   return (
-    <div role="table" aria-label={label} className="border-t border-border">
+    <div
+      role="table"
+      aria-label={label}
+      className="border-t border-border [container-type:inline-size]"
+    >
       <div role="rowgroup" className="sr-only">
         <div role="row">
           {headers.map((h) => (
@@ -62,7 +80,13 @@ export function AccountRows({
           ))}
         </div>
       </div>
-      <div role="rowgroup" className="divide-y divide-border">
+      {/* From 70rem: identity, badges, balance, in totals, status, actions. The badges' track
+          takes the slack; status has a fixed width so a sync starting or finishing never moves
+          the columns. */}
+      <div
+        role="rowgroup"
+        className="divide-y divide-border [@container(min-width:70rem)]:grid [@container(min-width:70rem)]:grid-cols-[minmax(12rem,28rem)_minmax(min-content,1fr)_auto_auto_15rem_auto] [@container(min-width:70rem)]:gap-x-4"
+      >
         {accounts.map((a) => (
           <AccountRow key={a.id} account={a} {...handlers} />
         ))}
@@ -71,11 +95,17 @@ export function AccountRows({
   );
 }
 
-// Below lg: identity and balance, then the status line, then the switch and the actions.
-// From lg: identity and balance, then status, switch and actions on one line. Cells are
-// direct children of the row in column order, so the table reads the same either way.
+// Below 44rem: identity spans two lines on the left, balance then the switch on the right,
+// then status and actions. From 44rem: identity, balance, switch; then status and actions.
+// From 70rem: one line, on the table's columns. Every cell holds its content on a 32px line,
+// and the row aligns cells to the top, so whatever grows (a wrapped message, an open error)
+// grows downward without moving its neighbours.
 const ROW_GRID =
-  "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 [grid-template-areas:'id_bal'_'status_status'_'totals_actions'] lg:grid-cols-[minmax(0,1fr)_auto_auto] lg:[grid-template-areas:'id_id_bal'_'status_totals_actions']";
+  "grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-4 gap-y-2 px-4 py-3 [grid-template-areas:'id_bal'_'id_totals'_'status_actions'] sm:px-5 [@container(min-width:44rem)]:grid-cols-[minmax(0,1fr)_auto_auto] [@container(min-width:44rem)]:[grid-template-areas:'id_bal_totals'_'status_status_actions'] [@container(min-width:70rem)]:col-span-full [@container(min-width:70rem)]:grid-cols-subgrid [@container(min-width:70rem)]:py-2.5 [@container(min-width:70rem)]:[grid-template-areas:none]";
+
+// Each cell's place in the stacked layouts; on one line they take the table's columns in order.
+const CELL =
+  "flex min-h-8 items-center [@container(min-width:70rem)]:[grid-area:auto]";
 
 function AccountRow({
   account: a,
@@ -93,40 +123,57 @@ function AccountRow({
   const rateLimited = syncTone(a) === "warning";
   const polling = syncRow?.phase === "polling";
   const renamed = isRenamed(a);
+  const bankNameText = renamed
+    ? t("accounts.bankName", { name: bankName(a) })
+    : null;
 
   return (
     <div
       role="row"
-      className={`${ROW_GRID} px-4 py-3 transition-colors hover:bg-surface-subtle/40 sm:px-5`}
+      className={`${ROW_GRID} transition-colors hover:bg-surface-subtle/40`}
     >
+      {/* Stacked, the name takes its own line and the rest wraps under it. On one line the
+          cell spans two columns: the identity, whose bank's name gives way first, then the
+          name, and the badges, which never do. */}
       <div
         role="cell"
-        className="flex min-w-0 flex-col gap-0.5 self-start [grid-area:id]"
+        className="flex min-h-8 min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-text-muted [grid-area:id] [@container(min-width:70rem)]:grid [@container(min-width:70rem)]:grid-cols-subgrid [@container(min-width:70rem)]:gap-x-4 [@container(min-width:70rem)]:[grid-area:auto/auto/auto/span_2]"
       >
-        {/* Renamed in the account's settings (the button at the end of the row). */}
-        <span className="truncate text-sm font-medium text-text">
-          {a.display_name}
-        </span>
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-text-muted">
+        <div className="contents [@container(min-width:70rem)]:flex [@container(min-width:70rem)]:min-w-0 [@container(min-width:70rem)]:max-w-[28rem] [@container(min-width:70rem)]:items-baseline [@container(min-width:70rem)]:gap-2">
+          {/* Renamed in the account's settings (the button at the end of the row). */}
+          <span
+            title={a.display_name}
+            className="min-w-0 basis-full truncate text-sm font-medium text-text [@container(min-width:70rem)]:shrink [@container(min-width:70rem)]:basis-auto"
+          >
+            {a.display_name}
+          </span>
           {/* A renamed account still says what the bank calls it: its statements and app
               use that name. */}
-          {renamed && (
-            <span>{t("accounts.bankName", { name: bankName(a) })}</span>
+          {bankNameText && (
+            <span
+              title={bankNameText}
+              className="min-w-0 [@container(min-width:70rem)]:max-w-fit [@container(min-width:70rem)]:grow [@container(min-width:70rem)]:basis-0 [@container(min-width:70rem)]:truncate"
+            >
+              {bankNameText}
+            </span>
           )}
-          {/* Two "Current account" rows at the same bank are otherwise indistinguishable. */}
+          {/* Two "Current account" rows at the same bank are otherwise indistinguishable,
+              so this is never cut. */}
           {a.iban_tail && (
-            <span>
+            <span className="shrink-0 whitespace-nowrap">
               {renamed ? "· " : ""}••••{a.iban_tail}
             </span>
           )}
           {a.kind === "manual" && a.manual_kind && (
-            <span>
+            <span className="shrink-0 whitespace-nowrap">
               {a.iban_tail ? "· " : ""}
               {t(`accounts.manual.kind.${a.manual_kind}`, {
                 defaultValue: a.manual_kind,
               })}
             </span>
           )}
+        </div>
+        <div className="contents [@container(min-width:70rem)]:flex [@container(min-width:70rem)]:flex-wrap [@container(min-width:70rem)]:items-center [@container(min-width:70rem)]:gap-1.5 [@container(min-width:70rem)]:justify-self-start">
           {/* What the account is, then what it is left out of. No badge for "Not in the
               routine": on every unassigned account it would be noise. */}
           {role && (
@@ -143,25 +190,15 @@ function AccountRow({
         </div>
       </div>
 
-      <div role="cell" className="self-start justify-self-end [grid-area:bal]">
-        <BalanceCell account={a} locale={locale} uiLanguage={i18n.language} />
+      <div role="cell" className={`${CELL} justify-self-end [grid-area:bal]`}>
+        <BalanceCell account={a} locale={locale} />
       </div>
 
-      {/* As tall as the buttons beside it, so a badge replacing a line of text (or the other
-          way round) as a sync starts and finishes never moves the row. */}
+      {/* Right after the balance it counts. */}
       <div
         role="cell"
-        className="flex min-h-8 min-w-0 items-center [grid-area:status]"
+        className={`${CELL} justify-self-end whitespace-nowrap [grid-area:totals]`}
       >
-        <StatusCell
-          account={a}
-          locale={locale}
-          uiLanguage={i18n.language}
-          syncRow={syncRow}
-        />
-      </div>
-
-      <div role="cell" className="[grid-area:totals]">
         {/* A <label> around the switch makes the words clickable too; the switch keeps its
             own per-account accessible name, which outranks the label's text. */}
         <label className="flex w-fit cursor-pointer items-center gap-2 text-xs text-text-muted">
@@ -175,9 +212,22 @@ function AccountRow({
         </label>
       </div>
 
+      {/* The one place the row says how fresh it is. A badge replacing a line of text (or
+          the other way round) as a sync starts and finishes never moves the row. */}
+      <div role="cell" className={`${CELL} min-w-0 [grid-area:status]`}>
+        <StatusCell
+          account={a}
+          locale={locale}
+          uiLanguage={i18n.language}
+          syncRow={syncRow}
+        />
+      </div>
+
+      {/* Sync now right after the status it changes; the settings keep the outer slot on
+          every row, with or without Sync now. */}
       <div
         role="cell"
-        className="flex items-center justify-end gap-2 [grid-area:actions]"
+        className={`${CELL} justify-end gap-2 justify-self-end [grid-area:actions]`}
       >
         {a.kind !== "manual" && a.connection_status !== "revoked" && (
           <Button
@@ -210,11 +260,9 @@ function AccountRow({
 function BalanceCell({
   account: a,
   locale,
-  uiLanguage,
 }: {
   account: Account;
   locale: string;
-  uiLanguage: string;
 }) {
   const { t } = useTranslation();
   // The ISO code only earns its place once currencies mix: with one currency the symbol is
@@ -224,17 +272,25 @@ function BalanceCell({
   if (!a.balance) {
     // Never "0.00" (a lie) and never a dash (reads as broken).
     return (
-      <div className="pt-1.5 text-right text-sm text-text-muted">
+      <span className="text-right text-sm text-text-muted">
         {t("accounts.sync.waiting")}
-      </div>
+      </span>
     );
   }
-  const displayedAt = balanceDisplayedAt(a, a.balance);
+  // A manual balance's type is always the literal "manual", which the status already says.
+  // No time here either: the status says when the balance was last confirmed, once.
+  const type =
+    a.balance.balance_type === "manual"
+      ? null
+      : balanceType(a.balance.balance_type, t);
   return (
-    <div className="flex flex-col items-end gap-0.5 pt-1 text-right">
+    <div className="flex flex-col items-end gap-0.5 text-right">
       {/* With mixed currencies each row says its own rather than leave a bare symbol to
           guess at. */}
-      <span className="flex items-baseline gap-1.5">
+      <span
+        title={type?.title}
+        className="flex items-baseline gap-1.5 whitespace-nowrap"
+      >
         {mixed && (
           <span className="text-xs text-text-muted">{a.balance.currency}</span>
         )}
@@ -250,32 +306,42 @@ function BalanceCell({
           </Sensitive>
         </span>
       </span>
-      <span className="text-xs text-text-muted">
-        {/* A manual balance's type is always the literal "manual", which the status line
-            already says; repeating it here would just be noise. */}
-        {a.balance.balance_type !== "manual" && (
-          <>
-            {balanceTypeLabel(a.balance.balance_type, t)}
-            {" · "}
-          </>
-        )}
-        <time dateTime={displayedAt} title={formatDate(displayedAt, locale)}>
-          {formatRelative(displayedAt, uiLanguage)}
-        </time>
-      </span>
+      {/* Under the amount on a stacked row; on one line it is left to the tooltip and to
+          screen readers. */}
+      {type && (
+        <span
+          title={type.title}
+          className="whitespace-nowrap text-xs text-text-muted [@container(min-width:70rem)]:sr-only"
+        >
+          {type.known ? (
+            type.title
+          ) : (
+            <>
+              <span aria-hidden="true">{a.balance.balance_type}</span>
+              <span className="sr-only">{type.title}</span>
+            </>
+          )}
+        </span>
+      )}
     </div>
   );
 }
 
 // Banks report ISO 20022 balance codes (CLBD, ITAV...). Say what they mean in words; an
-// unrecognised code is shown as sent rather than guessed at.
+// unrecognised code is shown as sent rather than guessed at, and says that is what it is.
 const BOOKED = ["CLBD", "ITBD", "OPBD", "PRCD"];
 const AVAILABLE = ["CLAV", "ITAV", "OPAV", "FWAV"];
-function balanceTypeLabel(code: string, t: (key: string) => string) {
-  if (BOOKED.includes(code)) return t("accounts.balanceType.booked");
-  if (AVAILABLE.includes(code)) return t("accounts.balanceType.available");
-  if (code === "XPCD") return t("accounts.balanceType.expected");
-  return code;
+function balanceType(
+  code: string,
+  t: (key: string, options?: Record<string, string>) => string,
+): { known: boolean; title: string } {
+  if (BOOKED.includes(code))
+    return { known: true, title: t("accounts.balanceType.booked") };
+  if (AVAILABLE.includes(code))
+    return { known: true, title: t("accounts.balanceType.available") };
+  if (code === "XPCD")
+    return { known: true, title: t("accounts.balanceType.expected") };
+  return { known: false, title: t("accounts.balanceType.asSent", { code }) };
 }
 
 /**
@@ -286,6 +352,30 @@ function balanceTypeLabel(code: string, t: (key: string) => string) {
 function relativeTimeElement(iso: string, locale: string) {
   return <time dateTime={iso} title={formatDate(iso, locale)} />;
 }
+
+/** "Last synced 3 days ago", beside a badge that says why the row is not current. */
+function LastSynced({
+  at,
+  locale,
+  uiLanguage,
+}: {
+  at: string | null;
+  locale: string;
+  uiLanguage: string;
+}) {
+  if (!at) return null;
+  return (
+    <span className="text-xs text-text-muted">
+      <Trans
+        i18nKey="accounts.sync.lastSynced"
+        values={{ relative: formatRelative(at, uiLanguage) }}
+        components={{ time: relativeTimeElement(at, locale) }}
+      />
+    </span>
+  );
+}
+
+const BADGE_LINE = "flex flex-wrap items-center gap-x-2 gap-y-1";
 
 function StatusCell({
   account,
@@ -333,21 +423,13 @@ function StatusCell({
     // The connection is gone, so "Synced 3 days ago" with a tick would be a lie: say so, and
     // when it last was true. (The same neutral badge as the per-row "Paused".)
     return (
-      <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+      <span className={BADGE_LINE}>
         <Badge>{t("accounts.connection.disconnected")}</Badge>
-        {account.last_synced_at && (
-          <span className="text-xs text-text-muted">
-            <Trans
-              i18nKey="accounts.sync.lastSynced"
-              values={{
-                relative: formatRelative(account.last_synced_at, uiLanguage),
-              }}
-              components={{
-                time: relativeTimeElement(account.last_synced_at, locale),
-              }}
-            />
-          </span>
-        )}
+        <LastSynced
+          at={account.last_synced_at}
+          locale={locale}
+          uiLanguage={uiLanguage}
+        />
       </span>
     );
   }
@@ -362,20 +444,32 @@ function StatusCell({
             {t("accounts.sync.running")}
           </Badge>
         );
+      // Both stay until the page is left, and the balance no longer says its age: each
+      // keeps the last sync's time beside the message.
       case "timeout":
         return (
-          <span className="text-xs text-text-muted">
-            {t("accounts.sync.slow")}
+          <span className={`${BADGE_LINE} text-xs text-text-muted`}>
+            <span>{t("accounts.sync.slow")}</span>
+            <LastSynced
+              at={account.last_synced_at}
+              locale={locale}
+              uiLanguage={uiLanguage}
+            />
           </span>
         );
       case "problem":
         // The sync could not run at all: say why, and where it is fixed.
         return (
-          <span className="flex flex-wrap items-center gap-x-2 text-xs text-warning">
+          <span className={`${BADGE_LINE} text-xs text-warning`}>
             {t("accounts.sync.problem", { detail: syncRow.detail })}
             <AppLink to="/admin/integrations" className="link">
               {t("accounts.sync.openIntegrations")}
             </AppLink>
+            <LastSynced
+              at={account.last_synced_at}
+              locale={locale}
+              uiLanguage={uiLanguage}
+            />
           </span>
         );
       case "done":
@@ -420,41 +514,102 @@ function StatusCell({
         </span>
       );
     case "warning":
-      return <Badge tone="warning">{t("accounts.sync.rateLimited")}</Badge>;
+      // The balance no longer says its age, so a row that is not current says it here.
+      return (
+        <span className={BADGE_LINE}>
+          <Badge tone="warning">{t("accounts.sync.rateLimited")}</Badge>
+          <LastSynced
+            at={account.last_synced_at}
+            locale={locale}
+            uiLanguage={uiLanguage}
+          />
+        </span>
+      );
     case "negative":
       return (
-        <div className="flex min-w-0 flex-col gap-1 py-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <Badge tone="danger">{t("accounts.sync.failed")}</Badge>
-            {account.last_synced_at && (
-              <span className="text-xs text-text-muted">
-                <Trans
-                  i18nKey="accounts.sync.staleSince"
-                  values={{ relative }}
-                  components={{
-                    time: relativeTimeElement(account.last_synced_at, locale),
-                  }}
-                />
-              </span>
-            )}
-          </div>
-          {account.last_sync_error && (
-            <details>
-              <summary className="w-fit cursor-pointer text-xs text-text-muted">
-                {t("accounts.sync.details")}
-              </summary>
-              <pre className="mt-1 max-w-full overflow-x-auto whitespace-pre-wrap break-words font-mono text-xs text-text-muted">
-                {account.last_sync_error}
-              </pre>
-            </details>
-          )}
-        </div>
+        <FailedStatus account={account} relative={relative} locale={locale} />
       );
     case "paused":
       // The fix (Reconnect) lives on the connection header, once, not on every row.
-      return <Badge>{t("accounts.sync.paused")}</Badge>;
+      return (
+        <span className={BADGE_LINE}>
+          <Badge>{t("accounts.sync.paused")}</Badge>
+          <LastSynced
+            at={account.last_synced_at}
+            locale={locale}
+            uiLanguage={uiLanguage}
+          />
+        </span>
+      );
     case "waiting":
     default:
       return <Badge>{t("accounts.sync.waitingStatus")}</Badge>;
   }
+}
+
+/**
+ * "Failed · Stale since …" and an icon button that opens the bank's error below, inside the
+ * cell, so opening it grows the row downward and never moves the cells beside it.
+ */
+function FailedStatus({
+  account,
+  relative,
+  locale,
+}: {
+  account: Account;
+  relative: string;
+  locale: string;
+}) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const errorId = useId();
+  // Named per account, like Sync now and Settings beside it.
+  const label = t("accounts.sync.details", { name: account.display_name });
+  return (
+    <div className="flex min-w-0 flex-col gap-1">
+      <div className={BADGE_LINE}>
+        <Badge tone="danger">{t("accounts.sync.failed")}</Badge>
+        {account.last_synced_at && (
+          <span className="text-xs text-text-muted">
+            <Trans
+              i18nKey="accounts.sync.staleSince"
+              values={{ relative }}
+              components={{
+                time: relativeTimeElement(account.last_synced_at, locale),
+              }}
+            />
+          </span>
+        )}
+        {account.last_sync_error && (
+          <IconButton
+            size="sm"
+            label={label}
+            // Open looks different from closed: the info mark becomes a "fold away" chevron.
+            icon={
+              open ? (
+                <ChevronUp aria-hidden="true" className="h-4 w-4" />
+              ) : (
+                <Info aria-hidden="true" className="h-4 w-4" />
+              )
+            }
+            aria-expanded={open}
+            aria-controls={open ? errorId : undefined}
+            onClick={() => setOpen((o) => !o)}
+          />
+        )}
+      </div>
+      {open && account.last_sync_error && (
+        // A scroller the keyboard can reach, named for what it holds.
+        <pre
+          id={errorId}
+          role="group"
+          aria-label={label}
+          tabIndex={0}
+          className="max-h-40 overflow-y-auto whitespace-pre-wrap break-words font-mono text-xs text-text-muted"
+        >
+          {account.last_sync_error}
+        </pre>
+      )}
+    </div>
+  );
 }

@@ -52,7 +52,9 @@ test("rows are tappable and open a bottom sheet with search", async () => {
   );
   const { user } = renderExpenses("/expenses?month=2026-09&view=triage");
   expect(screen.queryByRole("grid")).not.toBeInTheDocument();
-  await user.click(await screen.findByRole("button", { name: /Corner Grocer/ }));
+  await user.click(
+    await screen.findByRole("button", { name: /Corner Grocer/ }),
+  );
   const sheet = await screen.findByRole("dialog", { name: "Corner Grocer" });
   await user.type(screen.getByRole("searchbox"), "foo");
   await user.click(screen.getByRole("button", { name: /Food/ }));
@@ -245,7 +247,9 @@ test("the remember switch opens the rule dialog after picking", async () => {
     ),
   );
   const { user } = renderExpenses("/expenses?month=2026-09&view=triage");
-  await user.click(await screen.findByRole("button", { name: /Corner Grocer/ }));
+  await user.click(
+    await screen.findByRole("button", { name: /Corner Grocer/ }),
+  );
   await user.click(await screen.findByRole("switch", { name: "Create rule" }));
   await user.click(screen.getByRole("button", { name: /Food/ }));
   expect(
@@ -257,7 +261,9 @@ test("the remember switch opens the rule dialog after picking", async () => {
 
 test("the sheet keeps search and Remember fixed; only the options scroll", async () => {
   const { user } = renderExpenses("/expenses?month=2026-09&view=triage");
-  await user.click(await screen.findByRole("button", { name: /Corner Grocer/ }));
+  await user.click(
+    await screen.findByRole("button", { name: /Corner Grocer/ }),
+  );
   const sheet = await screen.findByRole("dialog", { name: "Corner Grocer" });
   expect(sheet).toHaveClass("open:flex", "open:flex-col");
   const search = within(sheet).getByRole("searchbox");
@@ -477,7 +483,9 @@ test("the sheet's Count in another month opens the month dialog, above Clear", a
     ),
   );
   const { user } = renderExpenses("/expenses?month=2026-09&view=triage");
-  await user.click(await screen.findByRole("button", { name: /Corner Grocer/ }));
+  await user.click(
+    await screen.findByRole("button", { name: /Corner Grocer/ }),
+  );
   const sheet = await screen.findByRole("dialog", { name: "Corner Grocer" });
   const buttons = within(sheet).getAllByRole("button");
   const names = buttons.map((b) => b.textContent);
@@ -578,7 +586,9 @@ test("an entry added by hand says so on its own line, and its sheet ends with Ed
 
 test("a synced entry's sheet offers neither Edit nor Delete", async () => {
   const { user } = renderExpenses("/expenses?month=2026-09&view=triage");
-  await user.click(await screen.findByRole("button", { name: /Corner Grocer/ }));
+  await user.click(
+    await screen.findByRole("button", { name: /Corner Grocer/ }),
+  );
   const sheet = await screen.findByRole("dialog", { name: "Corner Grocer" });
   expect(
     within(sheet).queryByRole("button", { name: "Edit transaction" }),

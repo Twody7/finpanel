@@ -7,7 +7,7 @@ import { renderExpenses } from "../testing";
 
 const rule = (o: Record<string, unknown> = {}) => ({
   id: "r1",
-  pattern: "corner grocer",
+  pattern: "village grocer",
   action: "categorise",
   category_ids: ["c-food"],
   month_shift: { months_earlier: 0, next_month_from_day: null },
@@ -51,7 +51,7 @@ test("lists rules with outcome, usage and state; disabling never re-applies", as
   expect(within(corner).getByText("🍽️ Food")).toBeInTheDocument();
   expect(
     within(corner).getByRole("link", {
-      name: "Show the 23 entries “corner grocer” matched in 2026",
+      name: "Show the 23 entries “village grocer” matched in 2026",
     }),
   ).toHaveTextContent("23");
   expect(
@@ -73,7 +73,9 @@ test("deleting asks first and explains what happens to sorted entries", async ()
   );
   const { user } = renderExpenses("/expenses/rules?month=2026-09");
   await user.click(
-    await screen.findByRole("button", { name: "More actions for corner grocer" }),
+    await screen.findByRole("button", {
+      name: "More actions for village grocer",
+    }),
   );
   await user.click(screen.getByRole("menuitem", { name: "Delete" }));
   const dialog = await screen.findByRole("dialog");
@@ -113,7 +115,7 @@ test("enabling a rule applies it; search filters by pattern; the filter chip cle
     screen.getByRole("searchbox", { name: "Search rules" }),
     "edp",
   );
-  expect(within(table).queryByText("corner grocer")).not.toBeInTheDocument();
+  expect(within(table).queryByText("village grocer")).not.toBeInTheDocument();
   expect(within(table).getByText("edp")).toBeInTheDocument();
 });
 
@@ -137,7 +139,7 @@ test("the matched count opens the entries it counted: the rule and its year, kee
   );
   const { user, router } = renderExpenses("/expenses/rules?month=2026-09");
   const link = await screen.findByRole("link", {
-    name: "Show the 2 entries “corner grocer” matched in 2025",
+    name: "Show the 2 entries “village grocer” matched in 2025",
   });
   const href = new URL(link.getAttribute("href")!, "http://finpanel.test");
   expect(href.pathname).toBe("/expenses");
@@ -148,7 +150,7 @@ test("the matched count opens the entries it counted: the rule and its year, kee
   });
   await user.click(link);
   expect(
-    await screen.findByText("2 entries matched by “corner grocer” in 2025"),
+    await screen.findByText("2 entries matched by “village grocer” in 2025"),
   ).toBeInTheDocument();
   expect(router.state.location.search).not.toHaveProperty("view");
   // Entering rule mode pushed a history entry: the browser's Back returns to the Rules tab.

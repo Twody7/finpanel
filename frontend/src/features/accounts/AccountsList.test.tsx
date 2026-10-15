@@ -122,7 +122,7 @@ function showSyncable(runResponse: () => ReturnType<typeof jobRun>) {
 
 async function clickSyncNow(user: ReturnType<typeof userEvent.setup>) {
   const button = await screen.findByRole("button", {
-    name: /sync current account now/i,
+    name: /sync now: current account/i,
   });
   await user.click(button);
   return button;
@@ -136,7 +136,7 @@ test("sync now: queued/running disables the button with a spinner, and the statu
   await waitFor(() => expect(button).toBeDisabled());
   expect(button).toHaveAttribute("aria-busy", "true");
   // The label is unchanged - only the row's status cell says "Syncing…", not the button.
-  expect(button).toHaveAccessibleName(/sync current account now/i);
+  expect(button).toHaveAccessibleName(/sync now: current account/i);
   expect(await screen.findByText(/syncing/i)).toBeInTheDocument();
 });
 
@@ -283,22 +283,185 @@ test("a healthy account shows its balance and no badge at all", async () => {
   expect(within(row).queryByText(/^ok$/i)).not.toBeInTheDocument();
 });
 
-test("a bank account's row shows when its balance was last confirmed, not when it last changed", async () => {
-  // This is exactly the screen the original bug was reported against - the accounts list
-  // has no other test covering this, and `bankAccount` sets `last_synced_at` and
-  // `captured_at` apart precisely so a regression here can't hide behind the two being equal.
+test("a bank account's row says once, in its status, when its balance was last confirmed", async () => {
+  // `bankAccount` sets `last_synced_at` (minutes ago) and the balance's `captured_at` (days
+  // ago) apart, so a row that read the wrong one can't hide behind the two being equal.
   show([bankAccount], [connection]);
   const row = (await screen.findByText("Current account")).closest<HTMLElement>(
     '[role="row"]',
   )!;
-  // Scoped to the balance cell specifically: the status cell also says "Synced ... ago" from
-  // the same `last_synced_at`, which would otherwise match "minutes ago" too and make this
-  // assertion pass regardless of which timestamp the balance cell itself used.
   const balanceCell = within(row)
     .getByText(/2,480\.15/)
     .closest<HTMLElement>('[role="cell"]')!;
-  expect(within(balanceCell).getByText(/minutes? ago/i)).toBeInTheDocument();
-  expect(within(balanceCell).queryByText(/days? ago/i)).not.toBeInTheDocument();
+  // The balance's age is the sync's time: said in the status, never again beside the amount.
+  expect(within(balanceCell).queryByText(/ago/i)).not.toBeInTheDocument();
+  expect(balanceCell.querySelector("time")).toBeNull();
+  const statusCell = within(row)
+    .getByText(/synced/i)
+    .closest<HTMLElement>('[role="cell"]')!;
+  expect(statusCell).toHaveTextContent(/synced 5 minutes ago/i);
+  expect(within(row).getAllByText(/ago/i)).toHaveLength(1);
+  expect(within(row).queryByText(/days? ago/i)).not.toBeInTheDocument();
+});
+
+test("a manual account says when it was updated once, in its status", async () => {
+  show(
+    [
+      {
+        ...bankAccount,
+        id: "m1",
+        kind: "manual",
+        connection_id: null,
+        aspsp_name: null,
+        display_name: "Cash box",
+        iban_tail: null,
+        manual_kind: "cash",
+        last_sync_status: null,
+        last_synced_at: null,
+        balance: {
+          ...bankAccount.balance,
+          source: "manual",
+          balance_type: "manual",
+        },
+      },
+    ],
+    [],
+  );
+  const row = await rowOf("Cash box");
+  expect(within(row).getAllByText(/ago/i)).toHaveLength(1);
+  expect(within(row).getByText(/updated/i)).toHaveTextContent(
+    /manual · updated 3 days ago/i,
+  );
+});
+
+test.each([
+  ["rate-limited", "rate_limited", /rate-limited/i],
+  ["paused", "consent_expired", /paused/i],
+])(
+  "a %s row still says when it last synced, now that the balance doesn't",
+  async (_label, status, badge) => {
+    show([{ ...bankAccount, last_sync_status: status }], [connection]);
+    const row = await rowOf("Current account");
+    const statusCell = within(row)
+      .getByText(badge)
+      .closest<HTMLElement>('[role="cell"]')!;
+    expect(statusCell).toHaveTextContent(/last synced 5 minutes ago/i);
+    expect(within(row).getAllByText(/ago/i)).toHaveLength(1);
+  },
+);
+
+test("a failed sync shows its badge and stale time, and its error behind an Error details button", async () => {
+  show(
+    [
+      {
+        ...bankAccount,
+        last_sync_status: "error",
+        last_sync_error: "ASPSP said no",
+      },
+    ],
+    [connection],
+  );
+  const row = await rowOf("Current account");
+  const failed = within(row).getByText("Failed");
+  expect(failed.closest('[role="cell"]')).toHaveTextContent(
+    /stale since 5 minutes ago/i,
+  );
+  // Named per account, like Sync now and Settings beside it.
+  const details = within(row).getByRole("button", {
+    name: "Error details: Current account",
+  });
+  expect(details).toHaveAttribute("title", "Error details: Current account");
+  expect(details).toHaveAttribute("aria-expanded", "false");
+  expect(details.querySelector("svg.lucide-info")).not.toBeNull();
+  expect(within(row).queryByText("ASPSP said no")).not.toBeInTheDocument();
+  await userEvent.setup().click(details);
+  expect(details).toHaveAttribute("aria-expanded", "true");
+  // Open looks different from closed, not only to assistive tech.
+  expect(details.querySelector("svg.lucide-info")).toBeNull();
+  expect(details.querySelector("svg.lucide-chevron-up")).not.toBeNull();
+  const error = within(row).getByText("ASPSP said no");
+  expect(details).toHaveAttribute("aria-controls", error.id);
+  expect(error.id).not.toBe("");
+  // It opens inside the status cell, below, and scrolls rather than grows without end; a
+  // keyboard reaches the scroller, which says what it holds.
+  expect(error.closest('[role="cell"]')).toBe(details.closest('[role="cell"]'));
+  expect(error).toHaveClass("max-h-40", "overflow-y-auto", "break-words");
+  expect(error).toHaveAttribute("tabindex", "0");
+  expect(
+    within(row).getByRole("group", { name: "Error details: Current account" }),
+  ).toBe(error);
+  await userEvent.setup().click(details);
+  expect(within(row).queryByText("ASPSP said no")).not.toBeInTheDocument();
+  expect(details).not.toHaveAttribute("aria-controls");
+});
+
+test("the row's cells run account, balance, in totals, status, actions", async () => {
+  show([bankAccount], [connection]);
+  const row = await rowOf("Current account");
+  const cells = within(row).getAllByRole("cell");
+  expect(cells).toHaveLength(5);
+  expect(cells[0]).toHaveTextContent("Current account");
+  expect(cells[1]).toHaveTextContent(/2,480\.15/);
+  expect(
+    within(cells[2]!).getByRole("switch", { name: /include current account/i }),
+  ).toBeInTheDocument();
+  expect(cells[3]).toHaveTextContent(/synced/i);
+  expect(
+    within(cells[4]!)
+      .getAllByRole("button")
+      .map((b) => b.getAttribute("aria-label")),
+  ).toEqual(["Sync now: Current account", "Settings for Current account"]);
+});
+
+test("the layout follows the card's width, not the window's: one line from 70rem, two from 44rem", async () => {
+  // jsdom computes no layout; this only pins the container-query classes the browser uses.
+  show([bankAccount], [connection]);
+  const table = await screen.findByRole("table", { name: "Mock ASPSP" });
+  expect(table).toHaveClass("[container-type:inline-size]");
+  const body = within(table).getAllByRole("rowgroup")[1]!;
+  expect(body).toHaveClass(
+    "[@container(min-width:70rem)]:grid",
+    "[@container(min-width:70rem)]:grid-cols-[minmax(12rem,28rem)_minmax(min-content,1fr)_auto_auto_15rem_auto]",
+  );
+  const row = within(table).getByRole("row", { name: /current account/i });
+  expect(row).toHaveClass(
+    "[@container(min-width:44rem)]:grid-cols-[minmax(0,1fr)_auto_auto]",
+    "[@container(min-width:70rem)]:col-span-full",
+    "[@container(min-width:70rem)]:grid-cols-subgrid",
+    "[@container(min-width:70rem)]:[grid-template-areas:none]",
+  );
+  for (const cell of within(row).getAllByRole("cell").slice(1)) {
+    expect(cell).toHaveClass("[@container(min-width:70rem)]:[grid-area:auto]");
+  }
+  expect(within(row).getAllByRole("cell")[0]).toHaveClass(
+    "[@container(min-width:70rem)]:grid-cols-subgrid",
+  );
+});
+
+test("a long name and bank's name truncate with their full text on hover; the account number never does", async () => {
+  show([bankAccount], [connection]);
+  const row = await rowOf("Current account");
+  expect(within(row).getByText("Current account")).toHaveAttribute(
+    "title",
+    "Current account",
+  );
+  const bank = within(row).getByText("Bank’s name: Conta a ordem");
+  expect(bank).toHaveAttribute("title", "Bank’s name: Conta a ordem");
+  expect(bank).toHaveClass("[@container(min-width:70rem)]:truncate");
+  // jsdom computes no layout; this pins what makes the name keep every letter while any of
+  // the bank's name shows: on one line the bank's name starts from nothing and grows into
+  // the space left, up to its own width, so it is the only thing that gives way.
+  expect(bank).toHaveClass(
+    "min-w-0",
+    "[@container(min-width:70rem)]:basis-0",
+    "[@container(min-width:70rem)]:grow",
+    "[@container(min-width:70rem)]:max-w-fit",
+  );
+  expect(bank).not.toHaveClass("[@container(min-width:70rem)]:shrink-[100]");
+  expect(within(row).getByText(/4821/)).toHaveClass(
+    "shrink-0",
+    "whitespace-nowrap",
+  );
 });
 
 test("a rate-limited account warns and refuses to let you make it worse", async () => {
@@ -308,7 +471,7 @@ test("a rate-limited account warns and refuses to let you make it worse", async 
   )!;
   expect(within(row).getByText(/rate-limited/i)).toBeInTheDocument();
   expect(
-    within(row).getByRole("button", { name: /sync current account now/i }),
+    within(row).getByRole("button", { name: /sync now: current account/i }),
   ).toBeDisabled();
 });
 
@@ -471,7 +634,7 @@ test("each group stays a table to assistive tech, with one named row per account
     within(table)
       .getAllByRole("columnheader")
       .map((h) => h.textContent),
-  ).toEqual(["Account", "Balance", "Status", "In totals", "Actions"]);
+  ).toEqual(["Account", "Balance", "In totals", "Status", "Actions"]);
   expect(
     within(table).getByRole("row", { name: /current account/i }),
   ).toBeInTheDocument();
@@ -492,9 +655,27 @@ test("a bank's balance code is said in words, and an unknown one is shown as sen
     [connection],
   );
   // ISO 20022's "CLBD" means nothing to a household; "Booked balance" does.
-  expect(await screen.findByText(/booked balance/i)).toBeInTheDocument();
+  const booked = await screen.findByText("Booked balance");
   expect(screen.queryByText(/CLBD/)).not.toBeInTheDocument();
-  expect(screen.getByText(/ZZZZ/)).toBeInTheDocument();
+  // Under the amount on narrow cards; on one line only for screen readers, and always the
+  // amount's tooltip.
+  expect(booked).toHaveClass("[@container(min-width:70rem)]:sr-only");
+  expect(
+    within(await rowOf("Current account"))
+      .getByText(/2,480\.15/)
+      .closest("[title]"),
+  ).toHaveAttribute("title", "Booked balance");
+  // An unknown code is shown as sent, and says what it is.
+  const card = await rowOf("Card");
+  expect(within(card).getByText("ZZZZ")).toBeInTheDocument();
+  expect(
+    within(card).getByText("Balance type as the bank sent it: ZZZZ"),
+  ).toHaveClass("sr-only");
+  expect(
+    within(card).getAllByTitle("Balance type as the bank sent it: ZZZZ").length,
+  ).toBeGreaterThan(0);
+  // No time beside the type any more: the status says it.
+  expect(booked).not.toHaveTextContent(/ago/i);
 });
 
 test("an expired consent disables syncing and says why, leaving Reconnect as the way on", async () => {
@@ -505,7 +686,7 @@ test("an expired consent disables syncing and says why, leaving Reconnect as the
   // Every sync against an expired consent is guaranteed to fail.
   const syncAll = await screen.findByRole("button", { name: /sync all/i });
   const syncOne = screen.getByRole("button", {
-    name: new RegExp(`sync ${bankAccount.display_name}`, "i"),
+    name: new RegExp(`sync now: ${bankAccount.display_name}`, "i"),
   });
   expect(syncAll).toBeDisabled();
   expect(syncOne).toBeDisabled();
@@ -628,6 +809,52 @@ test("a sync that cannot run says why, with a way to fix it", async () => {
   expect(
     screen.getByRole("link", { name: "Open Integrations" }),
   ).toHaveAttribute("href", "/admin/integrations");
+});
+
+test("a sync that cannot run still says when the account last synced", async () => {
+  showSyncable(() =>
+    jobRun({
+      metadata: {
+        status: "not_configured",
+        detail: "Enable Banking has no application ID yet.",
+        synced: 0,
+        expired: 0,
+        account_id: "a1",
+      },
+    }),
+  );
+  await clickSyncNow(userEvent.setup());
+  const problem = await screen.findByText(/couldn't sync/i);
+  const cell = problem.closest<HTMLElement>('[role="cell"]')!;
+  // The balance no longer says its age, so the status keeps it while it says why.
+  expect(cell).toHaveTextContent(/last synced 5 minutes ago/i);
+  expect(
+    within(cell.closest<HTMLElement>('[role="row"]')!).getAllByText(/ago/i),
+  ).toHaveLength(1);
+});
+
+test("a sync taking longer than usual still says when the account last synced", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    // Each poll answers something new (as a running job's progress does), so the row
+    // re-checks its clock on every poll.
+    let poll = 0;
+    showSyncable(() =>
+      jobRun({ status: "running", metadata: { poll: (poll += 1) } }),
+    );
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    await clickSyncNow(user);
+    expect(await screen.findByText(/syncing/i)).toBeInTheDocument();
+    for (let i = 0; i < 48; i += 1) {
+      await act(() => vi.advanceTimersByTime(2_000));
+    }
+    const slow = await screen.findByText(/taking longer than usual/i);
+    const cell = slow.closest<HTMLElement>('[role="cell"]')!;
+    // The clock moved 95s on, so "minutes" either way; never a bare message with no time.
+    expect(cell).toHaveTextContent(/last synced \d+ minutes ago/i);
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 // --- Monthly-plan role and Expenses badges -------------------------------------------------

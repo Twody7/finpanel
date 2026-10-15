@@ -2,7 +2,7 @@
  * `make gen-docs`: the published docs that repeat the app's own copy, rendered from it so the
  * two never drift (`drift.test.ts` and CI's contract job fail when a committed file differs).
  *
- * - `docs/guides/enable-banking.md`: the Enable Banking guide, both environments, from
+ * - `docs/guides/enable-banking.md`: the Enable Banking guide, both environments (Sandbox first), from
  *   `steps.ts`, `ebLabels.ts` and `en.json` (`settings.ebGuide`), with the app's screenshots
  *   and alt text.
  * - `docs/legal/*.md` and `frontend/public/legal/*`: the privacy policy and terms
@@ -329,6 +329,12 @@ function walkthrough(env: Env, has: (f: string) => boolean): string[] {
   ];
 }
 
+/**
+ * The docs walk through test banks first, the quicker way to try finpanel out, then real banks.
+ * The app's own step 1 keeps its order: it shows one environment at a time.
+ */
+const DOC_ORDER: Env[] = ["sandbox", "production"];
+
 function renderGuide(has: (f: string) => boolean): string {
   const t = ebCopy("production");
   const newest = ALL_SHOTS.map((s) => s.capturedOn)
@@ -348,9 +354,8 @@ function renderGuide(has: (f: string) => boolean): string {
     t("progress.notStarted"),
     DOC.inApp,
     `**${t("steps.choose.legend")}**`,
-    [choice("production"), choice("sandbox")].join("\n"),
-    ...walkthrough("production", has),
-    ...walkthrough("sandbox", has),
+    DOC_ORDER.map(choice).join("\n"),
+    ...DOC_ORDER.flatMap((env) => walkthrough(env, has)),
     `## ${t("finished.title")}`,
     t("finished.body"),
     quoted(t("finished.addressChange")),
