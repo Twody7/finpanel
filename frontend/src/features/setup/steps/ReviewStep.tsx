@@ -80,7 +80,7 @@ export function ReviewStep({
                 <td className="py-1.5 text-right">
                   {!locked.includes(s) && (
                     <Button
-                      variant="ghost"
+                      variant="secondary"
                       size="sm"
                       icon={
                         <Pencil aria-hidden="true" className="h-3.5 w-3.5" />

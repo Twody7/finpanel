@@ -252,7 +252,7 @@ export function ConnectionGroup({
             {!alerting && reconnectButton("secondary")}
             {revoked ? (
               <Button
-                variant="ghost"
+                variant="secondary"
                 size="sm"
                 icon={<Trash2 aria-hidden="true" className="h-4 w-4" />}
                 aria-label={t("accounts.connection.deleteAccountsNamed", {
@@ -264,7 +264,7 @@ export function ConnectionGroup({
               </Button>
             ) : (
               <Button
-                variant="ghost"
+                variant="secondary"
                 size="sm"
                 icon={<Unplug aria-hidden="true" className="h-4 w-4" />}
                 aria-label={t("accounts.connection.disconnectNamed", { bank })}

@@ -61,7 +61,7 @@ export function SettingField({
               {t("settings.replace")}
             </Button>
             {/* Clearing deletes the stored secret for good: confirm it, and style it as what
-                it is rather than as another quiet ghost button. */}
+                it is rather than as another secondary button. */}
             <Button variant="danger" onClick={() => setConfirmClear(true)}>
               {t("settings.clear")}
             </Button>
@@ -129,7 +129,7 @@ export function SettingField({
               {replacing && (
                 <Button
                   type="button"
-                  variant="ghost"
+                  variant="secondary"
                   className="ml-auto"
                   onClick={onCancelReplace}
                 >
@@ -153,7 +153,7 @@ export function SettingField({
           onChange={(e) => onDraft(e.target.value)}
         />
         {replacing && (
-          <Button type="button" variant="ghost" onClick={onCancelReplace}>
+          <Button type="button" variant="secondary" onClick={onCancelReplace}>
             {t("common.cancel")}
           </Button>
         )}

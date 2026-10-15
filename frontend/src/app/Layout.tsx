@@ -662,9 +662,9 @@ function AccountMenu({
           <ThemeToggle />
           <div className="border-t border-border" />
           <Button
-            variant="ghost"
+            variant="secondary"
             size="sm"
-            className="justify-start"
+            className="w-full justify-start"
             icon={<LogOut aria-hidden="true" className="h-4 w-4" />}
             onClick={() => logout.mutate()}
           >
@@ -697,9 +697,8 @@ function DrawerFooter() {
           <span />
         )}
         <Button
-          variant="ghost"
+          variant="secondary"
           size="sm"
-          className="-mr-2 text-text-muted hover:text-text"
           icon={<LogOut aria-hidden="true" className="h-4 w-4" />}
           onClick={() => logout.mutate()}
         >

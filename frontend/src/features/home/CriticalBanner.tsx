@@ -24,7 +24,7 @@ export function CriticalBanner() {
             <span className="min-w-0">{n.title}</span>
             <AppLink
               to={n.to}
-              className="link-action"
+              className="link text-sm"
               aria-label={t("home.critical.fixLabel", { title: n.title })}
             >
               {t("home.critical.fix")}

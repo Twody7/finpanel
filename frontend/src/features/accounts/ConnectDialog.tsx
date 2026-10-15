@@ -209,7 +209,7 @@ export function ConnectDialog({ open, onClose }: Props) {
                 {selectedBank.name}
               </span>
               <Button
-                variant="ghost"
+                variant="secondary"
                 size="sm"
                 disabled={leaving}
                 onClick={() => setSelectedBank(null)}

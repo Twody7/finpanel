@@ -24,8 +24,8 @@ test("each destination shows its role, share and amount", async () => {
   expect(within(card).getByText("€2,420.00")).toBeInTheDocument();
   const link = within(card).getByRole("link", { name: "Change shares" });
   expect(link).toHaveAttribute("href", "/admin/plan");
-  // The app's card-header action link, not a ghost button.
-  expect(link).toHaveClass("link-action");
+  // A move to another page: an underlined link, not a button.
+  expect(link).toHaveClass("link");
 });
 
 test("with a previous month open, confirming asks first and sends nothing until Plan anyway", async () => {
@@ -399,7 +399,7 @@ test("a confirmed, plannable plan keeps Change shares and says when it applies",
     name: "Change shares",
   });
   expect(link).toHaveAttribute("href", "/admin/plan");
-  expect(link).toHaveClass("link-action");
+  expect(link).toHaveClass("link");
   expect(
     within(card).getByText(/new shares apply from the next plan\./i),
   ).toBeInTheDocument();

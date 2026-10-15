@@ -94,7 +94,9 @@
       scrollbar-color: rgb(var(--text-muted)) rgb(var(--surface-subtle));
     }
   }
-  /* A link inside text: primary, and underlined so it is not told apart by colour alone. */
+  /* A link, inside text or standing alone (a card header's "View all"): primary, and
+     underlined so it is not told apart by colour alone. A link moves somewhere; anything that
+     acts is a bordered Button (src/styles/noTextButtons.test.ts). */
   .link {
     @apply rounded-sm font-medium text-primary underline decoration-primary/40 underline-offset-2 transition-colors hover:decoration-primary;
   }
@@ -103,11 +105,6 @@
      keeps every label starting at the same place. */
   .emoji {
     @apply inline-flex w-[1.25em] shrink-0 justify-center;
-  }
-  /* A standalone action link (a card header's "View all"): placement already says link, so
-     it underlines only on hover. Links inside running text use .link. */
-  .link-action {
-    @apply rounded-sm text-sm font-medium text-primary underline-offset-2 transition-colors hover:underline;
   }
   /* A keyboard key named in help text. */
   .kbd {

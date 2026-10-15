@@ -180,9 +180,9 @@ export function SetupWizard() {
             <ThemeToggle compact />
             {session.data && (
               <Button
-                variant="ghost"
+                variant="secondary"
                 size="sm"
-                className="text-text-muted hover:text-text"
+                className="max-sm:w-8 max-sm:px-0"
                 icon={<LogOut aria-hidden="true" className="h-4 w-4" />}
                 title={t("nav.logout")}
                 onClick={() => logout.mutate()}

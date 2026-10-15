@@ -46,7 +46,7 @@ export function ConfirmGateDialog({
         </Alert>
       )}
       <div className="flex flex-wrap justify-between gap-2">
-        <Button variant="ghost" onClick={onCancel} disabled={busy}>
+        <Button variant="secondary" onClick={onCancel} disabled={busy}>
           {t("common.cancel")}
         </Button>
         <div className="flex flex-wrap gap-2">

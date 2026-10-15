@@ -1,6 +1,6 @@
 import { forwardRef, type ButtonHTMLAttributes, type ReactNode } from "react";
 
-type Variant = "primary" | "secondary" | "danger" | "danger-outline" | "ghost";
+type Variant = "primary" | "secondary" | "danger" | "danger-outline";
 type Size = "sm" | "md";
 
 type Props = ButtonHTMLAttributes<HTMLButtonElement> & {
@@ -12,8 +12,9 @@ type Props = ButtonHTMLAttributes<HTMLButtonElement> & {
 };
 
 // Brand Kit v2: primary is the one blue action in a context; secondary sits on the surface
-// with a strong border so it reads on a card and on the page alike; ghost is for low-emphasis
-// actions; danger only for an action that destroys something. Green is never a button.
+// with a strong border so it reads on a card and on the page alike; danger only for an action
+// that destroys something. Green is never a button. There is no borderless variant: anything
+// that acts looks like a button (src/styles/noTextButtons.test.ts).
 const variants: Record<Variant, string> = {
   primary: "bg-primary text-on-primary hover:bg-primary-hover",
   secondary:
@@ -23,7 +24,6 @@ const variants: Record<Variant, string> = {
   // to Copy): the secondary shape with danger text, so the filled red doesn't compete.
   "danger-outline":
     "border border-border-strong bg-surface text-danger hover:border-danger/60 hover:bg-danger/[0.06]",
-  ghost: "text-text hover:bg-surface-subtle",
 };
 
 const sizes: Record<Size, string> = {

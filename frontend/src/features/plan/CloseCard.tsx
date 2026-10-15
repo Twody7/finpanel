@@ -177,7 +177,7 @@ export function CloseCard({
             <AppLink
               to="/expenses/overview"
               search={{ month }}
-              className="link-action w-fit"
+              className="link text-sm w-fit"
             >
               {t("plan.close.seeInExpenses", { month: name })}
             </AppLink>

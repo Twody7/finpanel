@@ -4,6 +4,7 @@ import { ChevronsDown, ChevronsRight } from "lucide-react";
 import { displayLocale } from "@/shared/format";
 import { useLocale } from "@/features/household/useLocale";
 import { Alert } from "@/shared/ui/Alert";
+import { Button } from "@/shared/ui/Button";
 import { ScrollRegion } from "@/shared/ui/ScrollRegion";
 import { Select } from "@/shared/ui/Select";
 import { TD, TH, TR } from "@/shared/ui/Table";
@@ -285,10 +286,24 @@ export function GridStep({
                               {/* After one month is chosen: the columns that follow, in
                                   order, named so the range can be checked against the sheet. */}
                               {span && (
-                                <button
-                                  type="button"
+                                <Button
+                                  variant="secondary"
+                                  size="sm"
                                   aria-describedby={selectId(h.index)}
-                                  className="inline-flex min-h-7 items-center gap-1 whitespace-nowrap rounded-md px-2 text-xs font-medium text-primary transition-colors hover:bg-primary-subtle"
+                                  className="whitespace-nowrap"
+                                  icon={
+                                    s.orientation === "columns" ? (
+                                      <ChevronsRight
+                                        aria-hidden="true"
+                                        className="h-3.5 w-3.5"
+                                      />
+                                    ) : (
+                                      <ChevronsDown
+                                        aria-hidden="true"
+                                        className="h-3.5 w-3.5"
+                                      />
+                                    )
+                                  }
                                   onClick={() => {
                                     onMonths(s.name, Object.fromEntries(plan));
                                     setAnnounced(
@@ -303,22 +318,11 @@ export function GridStep({
                                       ?.focus();
                                   }}
                                 >
-                                  {s.orientation === "columns" ? (
-                                    <ChevronsRight
-                                      aria-hidden="true"
-                                      className="h-3.5 w-3.5"
-                                    />
-                                  ) : (
-                                    <ChevronsDown
-                                      aria-hidden="true"
-                                      className="h-3.5 w-3.5"
-                                    />
-                                  )}
                                   {t("expenses.import.fill", {
                                     count: plan.length,
                                     ...span,
                                   })}
-                                </button>
+                                </Button>
                               )}
                             </div>
                           </th>

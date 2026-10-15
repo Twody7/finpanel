@@ -108,7 +108,7 @@ export function AuditTab() {
           {/* 1.625rem = the label's line (text-sm, 1.25rem) + the field's gap-1.5 (0.375rem),
               so the button's top edge lands level with From/To's control, not their label. */}
           <Button
-            variant="ghost"
+            variant="secondary"
             className="sm:mt-[1.625rem]"
             disabled={!filtered}
             onClick={clearFilters}

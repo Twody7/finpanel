@@ -207,7 +207,7 @@ export function ToSort({
         description={monthLabel(shown, vocab)}
         className="px-4 pt-4 sm:px-5"
         actions={
-          <AppLink to="/expenses" search={link} className="link-action">
+          <AppLink to="/expenses" search={link} className="link text-sm">
             {t("home.toSort.sortAll")}
           </AppLink>
         }
@@ -257,7 +257,7 @@ export function ToSort({
           </ul>
           {more > 0 && (
             <div className="mt-auto border-t border-border px-4 py-3 sm:px-5">
-              <AppLink to="/expenses" search={link} className="link-action">
+              <AppLink to="/expenses" search={link} className="link text-sm">
                 {t("home.toSort.more", { count: more })}
               </AppLink>
             </div>

@@ -176,7 +176,7 @@ test("only accounts with a role are listed, in the API's order, and the others a
     name: "Go to Accounts",
   });
   expect(go).toHaveAttribute("href", "/admin/accounts");
-  expect(go).toHaveClass("link-action");
+  expect(go).toHaveClass("link");
 });
 
 test("the not-in-routine line counts every account without a role, and goes when there is none", async () => {
@@ -340,7 +340,7 @@ test("expected incomes and bills are listed with a link to the rules", async () 
     ),
   ).toBeInTheDocument();
   expect(screen.getByRole("link", { name: /manage rules/i })).toHaveClass(
-    "link-action",
+    "link",
   );
   expect(screen.getByRole("link", { name: /manage rules/i })).toHaveAttribute(
     "href",
@@ -538,7 +538,7 @@ test("with accounts but no role yet, the card says where roles are given", async
   expect(screen.queryByText("No accounts yet.")).not.toBeInTheDocument();
   const go = screen.getByRole("link", { name: "Go to Accounts" });
   expect(go).toHaveAttribute("href", "/admin/accounts");
-  expect(go).toHaveClass("link-action");
+  expect(go).toHaveClass("link");
 });
 
 test("when the only roles are in another currency, the card says no account in the plan's currency has one", async () => {

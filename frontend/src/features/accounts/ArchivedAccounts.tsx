@@ -80,7 +80,7 @@ export function ArchivedAccounts() {
                   />
                   <Button
                     type="button"
-                    variant="ghost"
+                    variant="secondary"
                     size="sm"
                     icon={<RotateCcw aria-hidden="true" className="h-4 w-4" />}
                     aria-label={t("accounts.restoreNamed", {

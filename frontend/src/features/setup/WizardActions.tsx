@@ -48,7 +48,7 @@ export function WizardActions({
         )}
         <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
           {onSkip && (
-            <Button type="button" variant="ghost" onClick={onSkip}>
+            <Button type="button" variant="secondary" onClick={onSkip}>
               {t("common.skipStep")}
             </Button>
           )}
@@ -57,14 +57,9 @@ export function WizardActions({
       </div>
       {onFinishLater && (
         <div className="flex justify-end">
-          {/* 24px tall at least (WCAG 2.5.8) even though it reads as a line of text. */}
-          <button
-            type="button"
-            onClick={onFinishLater}
-            className="inline-flex min-h-6 items-center rounded-sm text-sm text-text-muted underline underline-offset-2 transition-colors hover:text-text"
-          >
+          <Button variant="secondary" size="sm" onClick={onFinishLater}>
             {t("common.skipRest")}
-          </button>
+          </Button>
         </div>
       )}
     </div>

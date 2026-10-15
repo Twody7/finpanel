@@ -93,14 +93,11 @@ function Line({
   };
 
   const busy = pending !== null;
-  const action = (
-    state: SetState,
-    label: string,
-    variant: "ghost" | "secondary",
-  ) => (
+  // Every checklist action is a bordered button: Skip and Undo act as much as Mark done does.
+  const action = (state: SetState, label: string) => (
     <Button
       size="sm"
-      variant={variant}
+      variant="secondary"
       loading={pending === state}
       disabled={busy && pending !== state}
       onClick={() => void change(state)}
@@ -163,10 +160,9 @@ function Line({
       </span>
       {!readOnly && (
         <span className="col-span-2 col-start-2 flex flex-wrap justify-end gap-2 [@container(min-width:40rem)]:col-span-1 [@container(min-width:40rem)]:col-start-auto">
-          {x.state === "todo" &&
-            action("skipped", t("plan.checklist.skip"), "ghost")}
+          {x.state === "todo" && action("skipped", t("plan.checklist.skip"))}
           {x.state === "todo"
-            ? action("manual", t("plan.checklist.markDone"), "secondary")
+            ? action("manual", t("plan.checklist.markDone"))
             : action(
                 "todo",
                 t(
@@ -174,7 +170,6 @@ function Line({
                     ? "plan.checklist.untick"
                     : "plan.checklist.undo",
                 ),
-                "ghost",
               )}
         </span>
       )}

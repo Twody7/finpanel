@@ -129,7 +129,7 @@ export function TrendChart({
             <AppLink
               to="/expenses/overview"
               search={{ month: current }}
-              className="link-action"
+              className="link text-sm"
             >
               {t("home.trend.overview")}
             </AppLink>

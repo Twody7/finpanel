@@ -67,6 +67,11 @@ test("a line can be ticked by hand or skipped", async () => {
   const { user } = renderPlan();
   const card = await checklist();
   const first = within(card).getAllByRole("listitem")[0]!;
+  // Skip acts as much as Mark as done does: both are bordered buttons.
+  for (const name of [/mark as done/i, /skip/i])
+    expect(within(first).getByRole("button", { name })).toHaveClass(
+      "border-border-strong",
+    );
   await user.click(
     within(first).getByRole("button", { name: /mark as done/i }),
   );

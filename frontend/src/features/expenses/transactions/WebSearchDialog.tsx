@@ -106,7 +106,7 @@ export function WebSearchDialog({
           action={
             // The fix for a refused key is in Integrations; anything else may pass on retry.
             keyRefused(results.error) ? (
-              <AppLink to="/admin/integrations" className="link-action">
+              <AppLink to="/admin/integrations" className="link text-sm">
                 {t("expenses.search.toIntegrations")}
               </AppLink>
             ) : (
@@ -166,7 +166,7 @@ export function WebSearchDialog({
                     href={r.url}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="link-action inline-flex w-fit items-start gap-1"
+                    className="link text-sm inline-flex w-fit items-start gap-1"
                   >
                     {r.title}
                     <ExternalLink

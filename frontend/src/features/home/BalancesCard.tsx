@@ -64,7 +64,7 @@ export function BalancesCard() {
         title={t("home.balances.title")}
         className="px-4 pt-4 sm:px-5"
         actions={
-          <AppLink to={ACCOUNTS_ROUTE} className="link-action">
+          <AppLink to={ACCOUNTS_ROUTE} className="link text-sm">
             {t("home.balances.manage")}
           </AppLink>
         }
@@ -135,7 +135,7 @@ export function BalancesCard() {
       </ul>
       {accounts.length > SHOWN && (
         <div className="mt-auto border-t border-border px-4 py-3 sm:px-5">
-          <AppLink to={ACCOUNTS_ROUTE} className="link-action">
+          <AppLink to={ACCOUNTS_ROUTE} className="link text-sm">
             {t("home.balances.viewAll", { count: accounts.length })}
           </AppLink>
         </div>

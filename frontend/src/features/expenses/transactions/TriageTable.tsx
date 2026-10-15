@@ -738,7 +738,7 @@ export function TriageTable({
                 to="/expenses/{-$tab}"
                 params={{ tab: undefined }}
                 search={{ month: nextMonth, view: "triage" }}
-                className="link-action"
+                className="link text-sm"
               >
                 {t("expenses.empty.nextToSort", {
                   month: nextCounts

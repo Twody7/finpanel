@@ -57,7 +57,7 @@ export function TopCategories({
           <AppLink
             to="/expenses/overview"
             search={{ month }}
-            className="link-action"
+            className="link text-sm"
           >
             {t("home.categories.overview")}
           </AppLink>
@@ -103,7 +103,7 @@ export function TopCategories({
               <AppLink
                 to="/expenses/overview"
                 search={{ month }}
-                className="link-action"
+                className="link text-sm"
               >
                 {t("home.categories.more", { count: more })}
               </AppLink>
