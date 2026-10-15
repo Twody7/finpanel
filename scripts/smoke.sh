@@ -22,6 +22,7 @@ cleanup() {
   rm -f .env.smoke
   rm -rf "$FINPANEL_BACKUP_DIR"
   if [ -n "${body_dir:-}" ]; then rm -rf "$body_dir"; fi
+  if [ -n "${legal_dir:-}" ]; then rm -rf "$legal_dir"; fi
 }
 trap cleanup EXIT
 
@@ -62,6 +63,35 @@ curl -fsS -D - "http://localhost:${FINPANEL_HTTP_PORT:-8080}/api/v1/health" -o /
 curl -fsS -D - "http://localhost:${FINPANEL_HTTP_PORT:-8080}/" -o /dev/null \
   | grep -i "content-security-policy" >/dev/null \
   || { echo "smoke failed: missing CSP header on the SPA" >&2; exit 1; }
+
+# The privacy policy and terms (deploy/nginx/default.conf.template, `location ^~ /legal/`):
+# public pages Enable Banking's form links to. Fetched with no cookie at all, they must be the
+# generated files byte for byte (frontend/public/legal/, which src/docsgen/drift.test.ts and CI
+# keep in step with the app's copy), as HTML, with the full set of security headers, which a
+# location's own add_header would otherwise drop. A name with no page is a 404, not the SPA.
+web="http://localhost:${FINPANEL_HTTP_PORT:-8080}"
+legal_dir="$(mktemp -d)"
+for page in privacy terms; do
+  for path in "/legal/$page" "/legal/$page.html"; do
+    curl -fsS -D "$legal_dir/headers" -o "$legal_dir/body" "$web$path" \
+      || { echo "smoke failed: $path did not load without a session" >&2; exit 1; }
+    cmp -s "$legal_dir/body" "frontend/public/legal/$page.html" \
+      || { echo "smoke failed: $path is not frontend/public/legal/$page.html" >&2; exit 1; }
+    grep -qi '^content-type: text/html' "$legal_dir/headers" \
+      || { echo "smoke failed: $path is not served as text/html" >&2; exit 1; }
+    for header in content-security-policy strict-transport-security x-content-type-options \
+      referrer-policy permissions-policy cross-origin-opener-policy cross-origin-resource-policy; do
+      grep -qi "^$header:" "$legal_dir/headers" \
+        || { echo "smoke failed: $path has no $header header" >&2; exit 1; }
+    done
+  done
+done
+curl -fsS -D "$legal_dir/headers" -o /dev/null "$web/legal/legal.css" \
+  && grep -qi '^content-type: text/css' "$legal_dir/headers" \
+  || { echo "smoke failed: /legal/legal.css is not served as text/css" >&2; exit 1; }
+[ "$(curl -sS -o /dev/null -w '%{http_code}' "$web/legal/nope")" = "404" ] \
+  || { echo "smoke failed: an unknown /legal/ page is not a 404" >&2; exit 1; }
+rm -rf "$legal_dir"
 
 curl -fsS "http://localhost:${FINPANEL_HTTP_PORT:-8080}/api/v1/setup/status" \
   | grep -q '"needs_bootstrap":true' \
