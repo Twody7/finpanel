@@ -688,6 +688,32 @@ test("?account=<id> opens that account's settings, strips the link, and closing 
   }
 });
 
+test("?account=<id> puts focus inside the dialog it opens", async () => {
+  // jsdom's showModal() stand-in moves no focus; a browser's focuses the dialog's first
+  // focusable control. Emulate that here, so the test sees whether anything takes focus
+  // away afterwards (the new-accounts offer, the heading).
+  const showModal = vi
+    .spyOn(HTMLDialogElement.prototype, "showModal")
+    .mockImplementation(function (this: HTMLDialogElement) {
+      this.setAttribute("open", "");
+      this.querySelector<HTMLElement>(
+        "button, select, input, a[href]",
+      )?.focus();
+    });
+  window.history.replaceState(null, "", "/?account=m1");
+  try {
+    linked([activeManualAccount]);
+    show();
+    const dialog = await screen.findByRole("dialog", { name: "Everyday cash" });
+    await waitFor(() => expect(window.location.search).toBe(""));
+    expect(showModal).toHaveBeenCalled();
+    expect(dialog).toContainElement(document.activeElement as HTMLElement);
+  } finally {
+    showModal.mockRestore();
+    window.history.replaceState(null, "", "/");
+  }
+});
+
 test.each([
   ["an unknown account", "nope-404"],
   ["an archived account", "arch-1"],

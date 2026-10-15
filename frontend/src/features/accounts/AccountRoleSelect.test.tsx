@@ -44,10 +44,21 @@ function backend(start: PlanAccount, inExpenses: boolean) {
   let plan = start;
   let shown = inExpenses;
   const calls: Call[] = [];
+  // While set, the plan's settings answer only once released.
+  let held: Promise<void> | null = null;
+  const hold = () => {
+    let release!: () => void;
+    held = new Promise<void>((r) => (release = r));
+    return () => {
+      held = null;
+      release();
+    };
+  };
   server.use(
-    http.get("/api/v1/plan/settings", () =>
-      HttpResponse.json(settingsFixture({ accounts: [plan] })),
-    ),
+    http.get("/api/v1/plan/settings", async () => {
+      if (held) await held;
+      return HttpResponse.json(settingsFixture({ accounts: [plan] }));
+    }),
     http.get("/api/v1/accounts", () => HttpResponse.json([account(shown)])),
     http.put("/api/v1/plan/settings/accounts/:id", async ({ request }) => {
       const body = (await request.json()) as Partial<PlanAccount> & {
@@ -94,14 +105,23 @@ function backend(start: PlanAccount, inExpenses: boolean) {
       return HttpResponse.json(account(shown));
     }),
   );
-  return { calls };
+  return { calls, hold };
 }
 
 /** Reads the plan's settings the way the dialog does, and hands the account to the select. */
-function Harness({ layout }: { layout?: "stack" | "row" }) {
+function Harness({
+  layout,
+  visible = true,
+}: {
+  layout?: "stack" | "row";
+  /** False: the select has gone (its dialog closed), the toasts stay. */
+  visible?: boolean;
+}) {
   const settings = usePlanSettings();
   const plan = settings.data?.accounts.find((a) => a.account_id === ID);
-  return plan ? <AccountRoleSelect plan={plan} layout={layout} /> : null;
+  return plan && visible ? (
+    <AccountRoleSelect plan={plan} layout={layout} />
+  ) : null;
 }
 
 function show(layout?: "stack" | "row") {
@@ -170,7 +190,8 @@ test("Undo puts back the role with its stored share and match text", async () =>
     ]),
   );
   await waitFor(() => expect(role).toHaveValue("savings"));
-  await new Promise((r) => setTimeout(r, 50));
+  // Settled (Undo has read everything back): still only those two writes.
+  await waitFor(() => expect(role).toBeEnabled());
   expect(calls).toHaveLength(2);
 });
 
@@ -236,8 +257,8 @@ test("Undo of an everyday buffer sends the stored buffer back, and no PATCH when
     ]),
   );
   await waitFor(() => expect(role).toHaveValue("everyday"));
-  // Settled: still only those two writes.
-  await new Promise((r) => setTimeout(r, 50));
+  // Settled (Undo has read everything back): still only those two writes.
+  await waitFor(() => expect(role).toBeEnabled());
   expect(calls).toHaveLength(2);
 });
 
@@ -356,4 +377,82 @@ test("in a row of the new-accounts panel, the hint leaves Show in Expenses to th
   expect(role).toHaveAccessibleDescription(
     "Receives a share of what’s available.",
   );
+});
+
+test("after a change, the select stays disabled until the plan is read back", async () => {
+  // A second change made before then would snapshot the old values for its Undo.
+  const { calls, hold } = backend(
+    manual({ role: "savings", share: "40.00" }),
+    false,
+  );
+  const user = userEvent.setup();
+  const role = await show();
+  const release = hold();
+
+  await user.selectOptions(role, "investing");
+  await waitFor(() =>
+    expect(calls).toEqual([{ method: "PUT", body: { role: "investing" } }]),
+  );
+  await screen.findByText(`${NAME} is now Investing`);
+  expect(role).toBeDisabled();
+  expect(role).toHaveValue("investing");
+
+  release();
+  await waitFor(() => expect(role).toBeEnabled());
+  expect(role).toHaveValue("investing");
+});
+
+test("Undo holds the select until the restored role is read back", async () => {
+  const { calls, hold } = backend(
+    manual({ role: "savings", share: "40.00" }),
+    false,
+  );
+  const user = userEvent.setup();
+  const role = await show();
+  await user.selectOptions(role, "none");
+  await screen.findByText(`${NAME} is no longer in the monthly plan`);
+  await waitFor(() => expect(role).toBeEnabled());
+  const release = hold();
+
+  await user.click(screen.getByRole("button", { name: "Undo" }));
+  await waitFor(() => expect(calls).toHaveLength(2));
+  expect(role).toBeDisabled();
+
+  release();
+  await waitFor(() => expect(role).toBeEnabled());
+  expect(role).toHaveValue("savings");
+});
+
+test("Undo still restores everything once the select has gone, as when its dialog closed", async () => {
+  // Savings at 40%, shown in Expenses by the person's choice; a slip to Everyday.
+  const { calls } = backend(
+    manual({ role: "savings", share: "40.00", match_text: "TO RAINY" }),
+    true,
+  );
+  const user = userEvent.setup();
+  const { rerender } = render(<Harness />, { wrapper: TestProviders });
+  await user.selectOptions(
+    await screen.findByRole("combobox", { name: /^role$/i }),
+    "everyday",
+  );
+  await screen.findByText(`${NAME} is now Everyday`);
+
+  rerender(<Harness visible={false} />);
+  expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Undo" }));
+
+  await waitFor(() =>
+    expect(calls).toEqual([
+      { method: "PUT", body: { role: "everyday" } },
+      {
+        method: "PUT",
+        body: { role: "savings", share: "40.00", match_text: "TO RAINY" },
+      },
+      { method: "PATCH", body: { in_expenses: true } },
+    ]),
+  );
+  // What the server now holds is what was there before the slip.
+  rerender(<Harness />);
+  const role = await screen.findByRole("combobox", { name: /^role$/i });
+  await waitFor(() => expect(role).toHaveValue("savings"));
 });

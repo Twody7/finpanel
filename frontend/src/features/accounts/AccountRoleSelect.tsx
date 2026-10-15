@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { useQueryClient } from "@tanstack/react-query";
 import { AppLink } from "@/app/AppLink";
 import {
+  planKeys,
   usePlanSettings,
   useSaveRole,
   type PlanAccount,
@@ -65,8 +66,8 @@ export function AccountRoleSelect({
   const [error, setError] = useState<string | null>(null);
 
   const saved: RoleChoice = plan.role ?? "none";
-  // The role being saved, shown until the refetched plan carries it (or it fails). It only
-  // holds while the stored role is still the one it was chosen from.
+  // The role being saved, shown (and the select held) until the plan has been read back, or
+  // the save fails. It only holds while the stored role is still the one it was chosen from.
   const [choice, setChoice] = useState<{
     from: RoleChoice;
     to: RoleChoice;
@@ -78,15 +79,21 @@ export function AccountRoleSelect({
   // go straight to the API and refresh through the query client, never through a mutation.
   const id = plan.account_id;
   const name = plan.display_name;
-  const refresh = () => {
-    void qc.invalidateQueries({ queryKey: ["plan"] });
-    void qc.invalidateQueries({ queryKey: ["accounts"] });
-    void qc.invalidateQueries({ queryKey: ["expenses"] });
-  };
-  const undoing = useRef(false);
+  // Resolves once the plan and the accounts have been read again.
+  const refresh = () =>
+    Promise.all([
+      qc.invalidateQueries({ queryKey: ["plan"] }),
+      qc.invalidateQueries({ queryKey: ["accounts"] }),
+      qc.invalidateQueries({ queryKey: ["expenses"] }),
+    ]);
+  // Held until the restored role has been read back, so a change made right after an Undo
+  // snapshots what Undo put back, not what it replaced.
+  const [undoing, setUndoing] = useState(false);
+  const undoRunning = useRef(false);
   const undo = async (before: Before) => {
-    if (undoing.current) return;
-    undoing.current = true;
+    if (undoRunning.current) return;
+    undoRunning.current = true;
+    setUndoing(true);
     setChoice(null);
     setError(null);
     try {
@@ -112,8 +119,9 @@ export function AccountRoleSelect({
     } catch (e) {
       toast.push({ kind: "error", message: errorMessage(e, t) });
     } finally {
-      undoing.current = false;
-      refresh();
+      await refresh().catch(() => {});
+      undoRunning.current = false;
+      setUndoing(false);
     }
   };
 
@@ -140,6 +148,15 @@ export function AccountRoleSelect({
       dedupeKey: `role-${id}-${++changes}`,
       action: { label: t("common.undo"), onClick: () => void undo(before) },
     });
+    // The save already asked for the plan again: wait for that read (not a second one), so
+    // the next change snapshots what is stored now.
+    await qc
+      .invalidateQueries(
+        { queryKey: planKeys.settings },
+        { cancelRefetch: false },
+      )
+      .catch(() => {});
+    setChoice(null);
   };
 
   let hint: string;
@@ -166,7 +183,9 @@ export function AccountRoleSelect({
         label={t("admin.plan.accounts.role")}
         hint={hint}
         value={plan.eligible ? value : "none"}
-        disabled={!plan.eligible || pending}
+        // Also while a saved change waits for the refetched plan (`choice`) and while Undo
+        // runs: a second change must snapshot the stored values, never stale ones.
+        disabled={!plan.eligible || pending || choice !== null || undoing}
         options={ROLES.map((r) => ({
           value: r,
           label: t(`admin.plan.accounts.roles.${r}`),
