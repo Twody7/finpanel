@@ -25,7 +25,6 @@ from finpanel.modules.banking.schemas import (
     SyncAllOut,
 )
 from finpanel.modules.jobs import service as jobs_service
-from finpanel.modules.jobs.schemas import JobRunOut
 
 router = APIRouter(prefix="/accounts", tags=["accounts"])
 
@@ -220,9 +219,12 @@ async def sync_all(
 
     An account whose sync is already queued or running gets that run back rather than a
     second one, so a second click (another tab, a reload) follows it instead of asking the
-    bank twice. Accounts left waiting are listed with why (`rate_limited`, `reconnect`);
-    manual, archived and disconnected accounts are not mentioned.
+    bank twice. Two requests at once queue nothing twice: the second waits for the first's
+    commit (a transaction lock per household) and then finds its runs. Accounts left
+    waiting are listed with why (`rate_limited`, `reconnect`); manual, archived and
+    disconnected accounts are not mentioned.
     """
+    await service.lock_sync_all(db, user.household_id)
     targets = await service.sync_all_targets(db, user.household_id)
     active = await jobs_service.active_runs_by(db, JOB_NAME, "account_id")
     runs: list[AccountSyncRunOut] = []
@@ -239,27 +241,3 @@ async def sync_all(
             for account, reason in targets.skipped
         ],
     )
-
-
-@router.post(
-    "/{account_id}/sync",
-    response_model=JobRunOut,
-    status_code=status.HTTP_202_ACCEPTED,
-    dependencies=[Depends(require_csrf)],
-)
-async def sync_now(
-    account_id: uuid.UUID,
-    user: User = Depends(current_user),
-    db: AsyncSession = Depends(get_session),
-) -> JobRunOut:
-    """Queue a sync for one account.
-
-    Enqueueing rather than syncing inline keeps a slow bank off the request path, and reuses
-    the job machinery the Jobs tab already renders. The worker picks queued runs up within
-    ten seconds.
-    """
-    account = await service.get_account(db, account_id, user.household_id)
-    await service.ensure_syncable(db, account)
-    run = await jobs_service.enqueue(db, JOB_NAME, {"account_id": str(account_id)})
-    await db.commit()
-    return jobs_service.run_out(run)

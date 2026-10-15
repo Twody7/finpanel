@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import asyncio
 import uuid
 from datetime import UTC, datetime
+from typing import Any
 
 import httpx
 import pytest
@@ -11,6 +13,7 @@ from sqlalchemy import func, select
 from finpanel.modules.banking import jobs, service, sync
 from finpanel.modules.banking.models import Account, BankConnection, BankTransaction
 from finpanel.modules.household.models import Household
+from finpanel.modules.jobs import service as jobs_service
 from finpanel.modules.jobs.models import JobRun
 from finpanel.worker.runner import JobContext
 from tests.modules.banking.conftest import FakeBankProvider
@@ -59,33 +62,6 @@ async def test_an_unconfigured_instance_reports_instead_of_crashing(app: FastAPI
     result = await jobs.sync_accounts(_ctx(app), {})
     assert result["status"] == "not_configured"
     assert result["synced"] == 0
-
-
-async def test_sync_now_enqueues_a_run_naming_just_that_account(
-    app: FastAPI, banking_client: httpx.AsyncClient, csrf_token: str
-) -> None:
-    created = await banking_client.post(
-        "/api/v1/accounts",
-        headers={"X-CSRF-Token": csrf_token},
-        json={
-            "display_name": "Broker cash",
-            "manual_kind": "broker_cash",
-            "currency": "USD",
-            "amount": "1.00",
-        },
-    )
-    account_id = created.json()["id"]
-    r = await banking_client.post(
-        f"/api/v1/accounts/{account_id}/sync", headers={"X-CSRF-Token": csrf_token}
-    )
-    assert r.status_code == 202
-    body = r.json()
-    assert body["job_name"] == jobs.JOB_NAME and body["status"] == "queued"
-    # The payload is what makes this a targeted run rather than a full sweep.
-    assert body["payload"] == {"account_id": account_id}
-    async with app.state.session_factory() as s:
-        run = (await s.execute(select(JobRun))).scalar_one()
-    assert run.payload == {"account_id": account_id}
 
 
 async def test_a_targeted_run_for_an_unknown_account_does_nothing(app: FastAPI) -> None:
@@ -138,18 +114,6 @@ async def test_an_unknown_target_never_sweeps_other_due_accounts(
         assert refreshed_two is not None and refreshed_two.last_synced_at is None
         tx_count = (await s.execute(select(func.count()).select_from(BankTransaction))).scalar_one()
         assert tx_count == 0
-
-
-async def test_sync_now_for_an_unknown_account_is_a_404_and_queues_nothing(
-    banking_client: httpx.AsyncClient, csrf_token: str, app: FastAPI
-) -> None:
-    r = await banking_client.post(
-        f"/api/v1/accounts/{uuid.uuid4()}/sync", headers={"X-CSRF-Token": csrf_token}
-    )
-    assert r.status_code == 404
-    async with app.state.session_factory() as s:
-        count = (await s.execute(select(func.count()).select_from(JobRun))).scalar_one()
-    assert count == 0
 
 
 async def test_a_targeted_runs_metadata_names_the_account_even_on_the_early_return(
@@ -212,26 +176,6 @@ async def _disconnect(app: FastAPI, account: Account) -> None:
         assert connection is not None
         connection.status = "revoked"
         await s.commit()
-
-
-async def test_sync_now_for_a_disconnected_account_is_a_409_and_queues_nothing(
-    app: FastAPI,
-    household: Household,
-    banking_client: httpx.AsyncClient,
-    csrf_token: str,
-) -> None:
-    """Disconnecting must stop every pull of bank data, the one-off ones too: the provider
-    session may still be alive if closing it failed."""
-    account = await _due_bank_account(app, household, "gone")
-    await _disconnect(app, account)
-    r = await banking_client.post(
-        f"/api/v1/accounts/{account.id}/sync", headers={"X-CSRF-Token": csrf_token}
-    )
-    assert r.status_code == 409, r.text
-    assert "disconnected" in r.json()["detail"]
-    async with app.state.session_factory() as s:
-        count = (await s.execute(select(func.count()).select_from(JobRun))).scalar_one()
-    assert count == 0
 
 
 async def test_a_targeted_run_for_a_disconnected_account_does_nothing(
@@ -451,3 +395,86 @@ async def test_sync_all_needs_the_csrf_token(
 async def test_sync_all_needs_a_session(client: httpx.AsyncClient) -> None:
     r = await client.post("/api/v1/accounts/sync")
     assert r.status_code == 401
+
+
+async def _sync_all(client: httpx.AsyncClient, csrf: str) -> dict:  # type: ignore[type-arg]
+    r = await client.post("/api/v1/accounts/sync", headers={"X-CSRF-Token": csrf})
+    assert r.status_code == 202, r.text
+    return dict(r.json())
+
+
+async def _set_run_status(app: FastAPI, run_id: str, status: str) -> None:
+    async with app.state.session_factory() as s:
+        run = await s.get(JobRun, uuid.UUID(run_id))
+        assert run is not None
+        run.status = status
+        await s.commit()
+
+
+async def test_sync_all_follows_a_running_sync_too(
+    app: FastAPI, household: Household, banking_client: httpx.AsyncClient, csrf_token: str
+) -> None:
+    await _due_bank_account(app, household, "one")
+    first = await _sync_all(banking_client, csrf_token)
+    await _set_run_status(app, first["runs"][0]["run"]["id"], "running")
+    second = await _sync_all(banking_client, csrf_token)
+    assert second["runs"][0]["run"]["id"] == first["runs"][0]["run"]["id"]
+    assert second["runs"][0]["run"]["status"] == "running"
+
+
+@pytest.mark.parametrize("finished", ["success", "failed"])
+async def test_sync_all_after_a_sync_has_finished_queues_a_fresh_one(
+    app: FastAPI,
+    household: Household,
+    banking_client: httpx.AsyncClient,
+    csrf_token: str,
+    finished: str,
+) -> None:
+    """A failed account is retried by the next Sync all; a synced one is asked again."""
+    await _due_bank_account(app, household, "one")
+    first = await _sync_all(banking_client, csrf_token)
+    await _set_run_status(app, first["runs"][0]["run"]["id"], finished)
+    second = await _sync_all(banking_client, csrf_token)
+    assert second["runs"][0]["run"]["id"] != first["runs"][0]["run"]["id"]
+    assert second["runs"][0]["run"]["status"] == "queued"
+
+
+async def test_two_sync_alls_at_once_queue_one_run_per_account(
+    app: FastAPI,
+    household: Household,
+    banking_client: httpx.AsyncClient,
+    csrf_token: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Two tabs clicking together: the second waits for the first and follows its runs."""
+    await _due_bank_account(app, household, "one")
+    await _due_bank_account(app, household, "two")
+    lookup = jobs_service.active_runs_by
+
+    # Widen the gap between looking for runs and queueing new ones, so both requests would
+    # look before either queues unless something makes the second wait.
+    async def slow_lookup(*args: Any, **kwargs: Any) -> Any:
+        found = await lookup(*args, **kwargs)
+        await asyncio.sleep(0.3)
+        return found
+
+    monkeypatch.setattr(jobs_service, "active_runs_by", slow_lookup)
+    first, second = await asyncio.gather(
+        _sync_all(banking_client, csrf_token), _sync_all(banking_client, csrf_token)
+    )
+    ids = lambda body: sorted(x["run"]["id"] for x in body["runs"])  # noqa: E731
+    assert ids(first) == ids(second)
+    async with app.state.session_factory() as s:
+        count = (await s.execute(select(func.count()).select_from(JobRun))).scalar_one()
+    assert count == 2
+
+
+async def test_the_per_account_sync_route_is_gone(
+    app: FastAPI, household: Household, banking_client: httpx.AsyncClient, csrf_token: str
+) -> None:
+    """Sync all is the one way to ask for a sync now."""
+    account = await _due_bank_account(app, household, "one")
+    r = await banking_client.post(
+        f"/api/v1/accounts/{account.id}/sync", headers={"X-CSRF-Token": csrf_token}
+    )
+    assert r.status_code in (404, 405)

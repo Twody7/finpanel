@@ -1034,21 +1034,6 @@ async def is_connected(session: AsyncSession, account: Account) -> bool:
     return await _connection_status(session, account) == "active"
 
 
-async def ensure_syncable(session: AsyncSession, account: Account) -> None:
-    """Refuse a sync of a bank account whose connection isn't active, as `due_accounts` does.
-
-    After a disconnect the provider session may still be alive (closing it can fail), so the
-    local status is what must stop every pull of bank data, one-off ones included. A manual
-    account has no connection and is left to the job, which ignores it.
-    """
-    status = await _connection_status(session, account)
-    if status is None or status == "active":
-        return
-    if status == "revoked":
-        raise Conflict("This bank is disconnected. Reconnect it to sync again.")
-    raise Conflict("This bank connection has expired. Reconnect the bank to sync again.")
-
-
 @dataclass(frozen=True)
 class SyncAllTargets:
     """What Sync all would do: the accounts to sync now, and the ones that wait, with why."""
@@ -1056,6 +1041,14 @@ class SyncAllTargets:
     accounts: list[Account]
     # (account, "rate_limited" | "reconnect")
     skipped: list[tuple[Account, str]]
+
+
+async def lock_sync_all(session: AsyncSession, household_id: uuid.UUID) -> None:
+    """Holds the household's Sync all lock until the transaction ends, so looking for runs
+    already queued and queueing new ones happen as one step for each request."""
+    await session.execute(
+        select(func.pg_advisory_xact_lock(func.hashtext(f"banking.sync_all:{household_id}")))
+    )
 
 
 async def sync_all_targets(session: AsyncSession, household_id: uuid.UUID) -> SyncAllTargets:
