@@ -251,9 +251,18 @@ export function useTriageActions(
     qc.setQueryData<TxnPage>(queryKey, (old) =>
       old ? { ...old, items: old.items.map(fn) } : old,
     );
-  const refreshTotals = () => {
+  /**
+   * After a write: totals read again, and every list is marked stale so one opened later
+   * reads afresh (a rule's count link must land on exactly what it counts). The lists on
+   * screen keep their rows where they are, unless `lists` is "active".
+   */
+  const refreshTotals = (lists: "none" | "active" = "none") => {
     for (const key of ["counts", "summary", "year"])
       void qc.invalidateQueries({ queryKey: ["expenses", key] });
+    void qc.invalidateQueries({
+      queryKey: ["expenses", "txns"],
+      refetchType: lists,
+    });
   };
   // Hold the page still while a write is in flight, and remember it for a rollback that
   // touches only this write (invalidating would drop every earlier sorted row from the list).
@@ -403,13 +412,8 @@ export function useTriageActions(
         ctx?.leaves ? [row.id] : undefined,
       );
       // A reset of a rule's entry lands on its rule's month, which the client derives only
-      // when the rules are loaded; other lists may gain or lose the row. Re-read them in the
-      // background without moving rows now.
-      if (!month)
-        void qc.invalidateQueries({
-          queryKey: ["expenses", "txns"],
-          refetchType: "none",
-        });
+      // when the rules are loaded; other lists may gain or lose the row. They are re-read
+      // when next opened (refreshTotals), without moving rows now.
       refreshTotals();
     },
     onError: rollback,
@@ -435,14 +439,10 @@ export function useTriageActions(
       return ctx;
     },
     onSuccess: (_data, { dropped }) => {
-      // A snapshot cannot rebuild a transfer's peer; mark the list stale so the next refetch
-      // (returning to the tab) does, without swapping rows under the person now. Only a row
-      // a month change dropped has nothing to patch: that undo reads the list again.
-      void qc.invalidateQueries({
-        queryKey: ["expenses", "txns"],
-        refetchType: dropped?.length ? "active" : "none",
-      });
-      refreshTotals();
+      // A snapshot cannot rebuild a transfer's peer; the list is marked stale so the next
+      // refetch (returning to the tab) does, without swapping rows under the person now. Only
+      // a row a month change dropped has nothing to patch: that undo reads the list again.
+      refreshTotals(dropped?.length ? "active" : "none");
     },
     onError: rollback,
   });

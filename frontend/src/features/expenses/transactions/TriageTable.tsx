@@ -238,7 +238,8 @@ export function TriageTable({
     order: oldestFirst ? "asc" : undefined,
   };
   const list = useTransactions(params);
-  const countsQuery = useCounts(month);
+  // The month's view counts; rule mode lists a year and shows neither views nor "left".
+  const countsQuery = useCounts(month, !ruleMode);
   const labelFor = (outcome: Outcome | null, count: number, done: Txn[]) => {
     if (outcome === null) return t("expenses.undo.cleared");
     const name = outcomeName(outcome);
@@ -390,10 +391,14 @@ export function TriageTable({
     toast.push({ kind: "error", message: errorMessage(e, t) });
   const announce = (outcome: Outcome, count: number) =>
     setAnnouncement(
-      t("expenses.announce.assigned", {
-        outcome: outcomeName(outcome),
-        count: Math.max((countsQuery.data?.triage ?? 1) - count, 0),
-      }),
+      ruleMode
+        ? t("expenses.announce.assignedOnly", {
+            outcome: outcomeName(outcome),
+          })
+        : t("expenses.announce.assigned", {
+            outcome: outcomeName(outcome),
+            count: Math.max((countsQuery.data?.triage ?? 1) - count, 0),
+          }),
     );
 
   async function assignSelected(outcome: Outcome) {
@@ -672,7 +677,10 @@ export function TriageTable({
   const latest = counted?.latest_unsorted_month;
   const nextMonth = latest && latest !== month ? latest : undefined;
   // Its own counts, so the link can say how much is waiting there.
-  const nextCounts = useCounts(nextMonth, nextMonth !== undefined).data;
+  const nextCounts = useCounts(
+    nextMonth,
+    nextMonth !== undefined && !ruleMode,
+  ).data;
   // The row that had focus is gone; keep the keyboard on the card that replaced it.
   useEffect(() => {
     const here = document.activeElement;

@@ -25,7 +25,7 @@ export const isExpensesTab = (v: unknown): v is ExpensesTab =>
 const VIEWS: readonly string[] = ["triage", "rule", "all"];
 
 // The API's bounds. A number, or its digits when the URL quoted it.
-const isYear = (v: unknown) => {
+export const isYear = (v: unknown) => {
   const n = typeof v === "string" && /^\d{4}$/.test(v) ? Number(v) : v;
   return typeof n === "number" && Number.isInteger(n) && n >= 2000 && n <= 2100;
 };

@@ -89,9 +89,14 @@ function RuleEntries({
   const rule = rulesQuery.data?.find((r) => r.id === ruleId);
   if (rulesQuery.isError)
     return (
-      <Alert tone="danger" role="alert">
-        {errorMessage(rulesQuery.error, t)}
-      </Alert>
+      <div className="flex flex-col gap-3">
+        <Alert tone="danger" role="alert">
+          {errorMessage(rulesQuery.error, t)}
+        </Alert>
+        <div>
+          <BackToMonth month={month} size="md" />
+        </div>
+      </div>
     );
   // Deleted since the link was made, or a hand-edited URL.
   if (rulesQuery.data && !rule)
@@ -116,6 +121,8 @@ function RuleEntries({
   );
   return (
     <TriageTable
+      // Another rule or year is another list: its filters and page start afresh.
+      key={`${rule.id}:${year}`}
       month={month}
       ruleMode={{ rule, year }}
       view="all"

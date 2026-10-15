@@ -60,6 +60,9 @@ export function BackToMonth({
       onClick={() =>
         void navigate({
           to: ".",
+          // Back undoes the step into rule mode: the button and the browser's Back leave
+          // the same history, so neither returns to the list the other left.
+          replace: true,
           search: (prev: ExpensesSearch) => ({
             ...prev,
             month,

@@ -1121,6 +1121,7 @@
     },
     "announce": {
       "assigned": "{{outcome}} assigned. {{count}} left.",
+      "assignedOnly": "{{outcome}} assigned.",
       "selected_one": "{{count}} selected",
       "selected_other": "{{count}} selected",
       "selectionCleared": "Selection cleared",

@@ -677,6 +677,9 @@ describe("rule mode: the entries a rule's year count counted", () => {
     expect(screen.getByText("Spent")).toBeInTheDocument();
     expect(seen.at(-1)!.get("month")).toBe("2026-09");
     expect(seen.at(-1)!.has("rule_id")).toBe(false);
+    // It replaced the rule-mode entry, as the browser's Back would leave it: no way "forward"
+    // into the list just left, and one Back less to reach where the link was clicked.
+    expect(router.history.length).toBe(1);
   });
 
   test("a link without a year means this year", async () => {
@@ -745,6 +748,131 @@ describe("rule mode: the entries a rule's year count counted", () => {
     );
     await waitFor(() =>
       expect(router.state.location.search).not.toHaveProperty("year"),
+    );
+  });
+
+  const recategorise = () =>
+    server.use(
+      http.put("/api/v1/transactions/:id/triage", ({ params }) =>
+        HttpResponse.json({
+          previous: [
+            {
+              id: String(params.id),
+              classification: "categorised",
+              category_id: "c-food",
+              triage_source: "rule",
+              rule_id: "r1",
+              suggested_rule_id: null,
+              transfer_peer_id: null,
+            },
+          ],
+          rule: null,
+          applied: 0,
+        }),
+      ),
+    );
+  const byRuleRequests = () => seen.filter((q) => q.get("rule_id") === "r1");
+
+  test("after a change, the count's link reads the list afresh", async () => {
+    recategorise();
+    const { user } = renderExpenses("/expenses/rules?month=2026-09");
+    await user.click(
+      await screen.findByRole("link", {
+        name: "Show the 14 entries “corner grocer” matched in 2026",
+      }),
+    );
+    const box = (
+      await screen.findAllByRole("combobox", {
+        name: /Category for Corner Grocer/,
+      })
+    )[0]!;
+    expect(byRuleRequests()).toHaveLength(1);
+    box.focus();
+    await user.keyboard("{Enter}rent{Enter}");
+    await screen.findByRole("button", { name: "Undo" });
+    await user.click(screen.getByRole("tab", { name: "Rules" }));
+    await user.click(
+      await screen.findByRole("link", {
+        name: "Show the 14 entries “corner grocer” matched in 2026",
+      }),
+    );
+    // Within the list's 30 s staleTime: still a fresh read, so the list is what was counted.
+    await waitFor(() => expect(byRuleRequests()).toHaveLength(2));
+  });
+
+  test("no month counts are read, and a pick is announced without a count left", async () => {
+    recategorise();
+    const countsAsked: URLSearchParams[] = [];
+    server.use(
+      http.get("/api/v1/transactions/counts", ({ request }) => {
+        countsAsked.push(new URL(request.url).searchParams);
+        return HttpResponse.json(counts({ triage: 3, rule: 5, all: 9 }));
+      }),
+    );
+    const { user } = renderExpenses(
+      "/expenses?month=2026-09&rule=r1&year=2026",
+    );
+    const box = (
+      await screen.findAllByRole("combobox", {
+        name: /Category for Corner Grocer/,
+      })
+    )[0]!;
+    box.focus();
+    await user.keyboard("{Enter}rent{Enter}");
+    await waitFor(() =>
+      expect(
+        Array.from(
+          document.querySelectorAll<HTMLElement>('[role="status"].sr-only'),
+        ).map((e) => e.textContent),
+      ).toContain("Rent assigned."),
+    );
+    // The page's own landing read has no month; the table's month counts are never read.
+    expect(countsAsked.filter((q) => q.has("month"))).toHaveLength(0);
+  });
+
+  test("another rule's link starts its list afresh: no filter carried over", async () => {
+    server.use(
+      http.get("/api/v1/rules", () =>
+        HttpResponse.json([RULE, { ...RULE, id: "r2", pattern: "edp" }]),
+      ),
+    );
+    const { router, user } = renderExpenses(
+      "/expenses?month=2026-09&rule=r1&year=2026",
+    );
+    await user.type(
+      await screen.findByRole("searchbox", { name: "Search" }),
+      "braga",
+    );
+    await waitFor(() => expect(seen.at(-1)!.get("q")).toBe("braga"));
+    await router.navigate({
+      to: "/expenses/{-$tab}",
+      params: { tab: undefined },
+      search: { month: "2026-09", rule: "r2", year: 2026 },
+    });
+    expect(
+      await screen.findByText("14 entries matched by “edp” in 2026"),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("searchbox", { name: "Search" })).toHaveValue("");
+    const last = seen.at(-1)!;
+    expect(last.get("rule_id")).toBe("r2");
+    expect(last.has("q")).toBe(false);
+  });
+
+  test("rules that fail to load still leave the way back", async () => {
+    server.use(
+      http.get("/api/v1/rules", () =>
+        HttpResponse.json({ detail: "boom" }, { status: 500 }),
+      ),
+    );
+    const { router, user } = renderExpenses(
+      "/expenses?month=2026-09&rule=r1&year=2026",
+    );
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    await user.click(
+      screen.getByRole("button", { name: "Back to September 2026" }),
+    );
+    await waitFor(() =>
+      expect(router.state.location.search).not.toHaveProperty("rule"),
     );
   });
 
