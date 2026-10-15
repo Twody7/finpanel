@@ -1,5 +1,5 @@
 #!/bin/bash
-# finpanel backup and restore, run in a one-shot container (see README, "Backups"):
+# finpanel backup and restore, run in a one-shot container (see docs/guides/backups.md):
 #   docker compose run --rm backup
 #   docker compose run --rm restore [--replace] backups/<file>.sql.enc
 #
@@ -26,7 +26,7 @@ die() {
 # password ever sits in a command line, where `ps` on a Linux host would show it.
 load_secrets() {
   local line key=""
-  [ -r "$secrets" ] || die "$secrets is missing: run this through docker compose (see README)"
+  [ -r "$secrets" ] || die "$secrets is missing: run this through docker compose (see docs/guides/backups.md)"
   while IFS= read -r line || [ -n "$line" ]; do
     case $line in
       FINPANEL_MASTER_KEY=*) key=${line#FINPANEL_MASTER_KEY=} ;;
