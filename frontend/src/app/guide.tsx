@@ -7,6 +7,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type ComponentType,
   type ReactNode,
   type RefObject,
@@ -45,7 +46,7 @@ const isGuideId = (v: unknown): v is GuideId =>
 /**
  * The pages each guide may be open on; leaving them closes it. `home` is where an entry point
  * anywhere else takes the person to open it. The setup wizard hosts the Enable Banking card on
- * one of its steps, and closes the guide on the others (`GuideScope`).
+ * one of its steps, and closes the guide on the others (`GuidePanelHost`'s `allowed`).
  */
 const GUIDE_PAGES: Record<GuideId, { home: string; pages: readonly string[] }> =
   {
@@ -88,6 +89,11 @@ type Internal = GuideApi & {
   returnFocus: RefObject<boolean>;
   /** The page being shown, stored with the state (GuideRouteSync reports it). */
   setPathname: (path: string) => void;
+  /**
+   * The address bar's page, the moment it changes (the router renders the new page after):
+   * the panel hides on it before GuideRouteSync's close lands. Null outside a router.
+   */
+  here: string | null;
 };
 
 const GuideContext = createContext<Internal | null>(null);
@@ -158,7 +164,19 @@ export function GuideProvider({ children }: { children: ReactNode }) {
   const router = useRouter({ warn: false }) as {
     state: { location: { pathname: string } };
     navigate: (opts: { href: string }) => Promise<void>;
+    history: {
+      location: { pathname: string };
+      subscribe: (cb: () => void) => () => void;
+    };
   } | null;
+  const subscribe = useCallback(
+    (cb: () => void) => (router ? router.history.subscribe(cb) : () => {}),
+    [router],
+  );
+  const here = useSyncExternalStore(
+    subscribe,
+    () => router?.history.location.pathname ?? null,
+  );
   const [pathname, setPathname] = useState<string | null>(
     () => router?.state.location.pathname ?? null,
   );
@@ -244,8 +262,9 @@ export function GuideProvider({ children }: { children: ReactNode }) {
       panelRef,
       returnFocus,
       setPathname,
+      here,
     }),
-    [state, docked, openGuide, closeGuide, setStep, focusGuide],
+    [state, docked, openGuide, closeGuide, setStep, focusGuide, here],
   );
   return (
     <GuideContext.Provider value={value}>{children}</GuideContext.Provider>
@@ -265,10 +284,21 @@ export function useGuide(): GuideApi {
 /**
  * The side panel with the active guide. Shells (Layout, the setup wizard) render it as the
  * last child of a flex row beside their content: docked, it takes its width from there.
+ * It shows only on the guide's pages, and only while `allowed` (a shell hosting the guide on
+ * part of itself: the wizard, on its Integrations step). Where it may not show, it closes,
+ * leaving the focus where it is.
  */
-export function GuidePanelHost() {
+export function GuidePanelHost({ allowed = true }: { allowed?: boolean }) {
   const ctx = useInternal();
-  const { guideId, open, stepId, closeGuide, setStep, panelRef } = ctx;
+  const { guideId, stepId, closeGuide, setStep, panelRef, here } = ctx;
+  // Derived, not waiting for the close below: never a frame on a page it doesn't belong to.
+  const onPage =
+    allowed && (!guideId || here === null || guideAllowedOn(guideId, here));
+  const open = ctx.open && onPage;
+  const leaving = ctx.open && !onPage;
+  useEffect(() => {
+    if (ctx.open && !allowed) closeGuide({ returnFocus: false });
+  }, [ctx.open, allowed, closeGuide]);
   const onClose = useCallback(() => closeGuide(), [closeGuide]);
   // Where focus goes when the opener is gone: the guide's entry point on this page, else the
   // page's main content (Layout's and the wizard's `#content`), never the body.
@@ -292,7 +322,7 @@ export function GuidePanelHost() {
         open,
         onClose,
         returnFocusTo,
-        returnFocus: ctx.returnFocus.current ?? true,
+        returnFocus: leaving ? false : (ctx.returnFocus.current ?? true),
       }}
       stepId={stepId}
       setStep={setStep}
@@ -394,17 +424,5 @@ export function GuideRouteSync() {
     // Above the mark: a move that stayed on the guide's page.
   }, [entry, marked, sheet, index, href, router, closeGuide]);
 
-  return null;
-}
-
-/**
- * For a page that hosts a guide on only part of itself (the setup wizard, on its Integrations
- * step): while `allowed` is false, the guide is closed, as leaving its page closes it.
- */
-export function GuideScope({ allowed }: { allowed: boolean }) {
-  const { open, closeGuide } = useInternal();
-  useEffect(() => {
-    if (open && !allowed) closeGuide({ returnFocus: false });
-  }, [open, allowed, closeGuide]);
   return null;
 }

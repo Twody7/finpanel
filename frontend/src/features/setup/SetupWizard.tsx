@@ -13,7 +13,7 @@ import {
   useSession,
   useLogout,
 } from "@/features/auth/useSession";
-import { GuidePanelHost, GuideScope } from "@/app/guide";
+import { GuidePanelHost } from "@/app/guide";
 import { useNavigateFn } from "@/app/navigate";
 import {
   useHousehold,
@@ -254,8 +254,7 @@ export function SetupWizard() {
       </div>
       {/* The guide belongs to the Integrations step, which hosts the Enable Banking card:
           moving to another step closes it, as leaving Admin → Integrations does. */}
-      <GuideScope allowed={current === "integrations"} />
-      <GuidePanelHost />
+      <GuidePanelHost allowed={current === "integrations"} />
     </div>
   );
 }

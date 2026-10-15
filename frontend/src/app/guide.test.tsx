@@ -1,4 +1,4 @@
-import { StrictMode, type ReactNode } from "react";
+import { StrictMode, useLayoutEffect, type ReactNode } from "react";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {
@@ -9,6 +9,7 @@ import {
   Link,
   Outlet,
   RouterProvider,
+  useRouterState,
 } from "@tanstack/react-router";
 import { TestProviders } from "@/test/providers";
 import { ApiError } from "@/shared/api/errors";
@@ -18,6 +19,7 @@ import {
   GuidePanelHost,
   GuideProvider,
   GuideRouteSync,
+  guideAllowedOn,
   useGuide,
 } from "./guide";
 
@@ -78,6 +80,17 @@ function Page({
   );
 }
 
+/** Whether the panel was on screen in the first commit on Home (set by the shell's probe). */
+let panelOnArrival: boolean | null = null;
+function PanelProbe() {
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  useLayoutEffect(() => {
+    if (pathname === "/" && panelOnArrival === null)
+      panelOnArrival = panel() !== null;
+  }, [pathname]);
+  return null;
+}
+
 /**
  * The app's own addresses: the guide belongs on Admin → Integrations and the setup wizard;
  * Accounts (with the provider error's way into the guide) and Home are elsewhere.
@@ -91,6 +104,7 @@ function setup(path: string, { strict = false } = {}) {
         <div className="flex">
           <Outlet />
           <GuidePanelHost />
+          <PanelProbe />
         </div>
       </GuideProvider>
     ),
@@ -152,8 +166,29 @@ const stored = () =>
 
 const INTEGRATIONS = "/admin/integrations";
 
+test("Integrations with a trailing slash is still the guide's page", () => {
+  expect(guideAllowedOn("enable-banking", "/admin/integrations/")).toBe(true);
+  expect(guideAllowedOn("enable-banking", "/admin/integrations")).toBe(true);
+  expect(guideAllowedOn("enable-banking", "/admin/accounts")).toBe(false);
+  expect(guideAllowedOn("enable-banking", "/")).toBe(false);
+});
+
 describe("docked", () => {
   beforeEach(() => viewport(true));
+
+  test("the panel is already gone when the next page first renders", async () => {
+    panelOnArrival = null;
+    const { router } = setup(
+      `${INTEGRATIONS}?guide=enable-banking&step=details`,
+    );
+    await screen.findByText("state: open enable-banking details");
+    expect(panel()).toBeInTheDocument();
+    act(() => {
+      void router.navigate({ to: "/" });
+    });
+    await screen.findByRole("heading", { name: "Home" });
+    expect(panelOnArrival).toBe(false);
+  });
 
   test("?guide=enable-banking&step=details opens at that step and leaves the address clean", async () => {
     const { router } = setup(
