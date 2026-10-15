@@ -1,6 +1,13 @@
 import en from "@/shared/i18n/en.json";
 import { EB_LABELS } from "./ebLabels";
-import { ALL_SHOTS, altKey, STEPS, stepsFor } from "./steps";
+import {
+  ALL_SHOTS,
+  altKey,
+  shotsFor,
+  STEPS,
+  stepsFor,
+  type Env,
+} from "./steps";
 
 type Tree = { [k: string]: string | Tree };
 
@@ -98,6 +105,67 @@ test("every screenshot has alt text and a WebP name, and lists only real labels"
     expect(shot.file).toMatch(/^[a-z0-9-]+\.webp$/);
     expect(keys.has(altKey(shot)), altKey(shot)).toBe(true);
     for (const label of shot.labels) expect(EB_LABELS).toHaveProperty(label);
+  }
+});
+
+const ENVS: Env[] = ["sandbox", "production"];
+const other = (env: Env): Env => (env === "sandbox" ? "production" : "sandbox");
+
+test("each environment shows its own screenshots, step by step", () => {
+  const shown = (env: Env) =>
+    Object.fromEntries(
+      stepsFor(env).map((s) => [s.id, shotsFor(s, env).map((x) => x.file)]),
+    );
+  expect(shown("sandbox")).toEqual({
+    choose: [],
+    start: ["eb-01-api-applications.webp", "eb-02s-environment-sandbox.webp"],
+    key: ["eb-03-key-option.webp"],
+    details: ["eb-04s-details-sandbox.webp"],
+    certificate: ["eb-05s-certificate-register-sandbox.webp"],
+    appId: ["eb-06s-new-card-sandbox.webp"],
+    connect: ["app-accounts-connect.webp"],
+  });
+  expect(shown("production")).toEqual({
+    choose: [],
+    policies: [],
+    start: ["eb-01-api-applications.webp", "eb-02-environment.webp"],
+    key: ["eb-03-key-option.webp"],
+    details: ["eb-04-details.webp"],
+    certificate: ["eb-05-certificate-register.webp"],
+    appId: ["eb-06-new-card.webp"],
+    link: [
+      "eb-07-card-restricted.webp",
+      "eb-08-link-choose-bank.webp",
+      "eb-09-linked-accounts.webp",
+    ],
+    connect: ["app-accounts-connect.webp"],
+  });
+});
+
+test("a Sandbox step never shows a Production screenshot, nor the reverse", () => {
+  for (const env of ENVS)
+    for (const step of stepsFor(env))
+      for (const shot of shotsFor(step, env))
+        expect(shot.only, `${step.id}: ${shot.file}`).not.toBe(other(env));
+});
+
+test("a screenshot showing an environment's button is that environment's only", () => {
+  for (const shot of ALL_SHOTS) {
+    if (shot.labels.includes("envSandbox"))
+      expect(shot.only, shot.file).toBe("sandbox");
+    if (shot.labels.includes("envProduction"))
+      expect(shot.only, shot.file).toBe("production");
+  }
+});
+
+test("a Sandbox screenshot is named for it, and stands in for a Production one in the same step", () => {
+  for (const shot of ALL_SHOTS)
+    expect(shot.file.endsWith("-sandbox.webp"), shot.file).toBe(
+      shot.only === "sandbox",
+    );
+  for (const step of STEPS.filter((s) => !s.only)) {
+    const has = (env: Env) => step.shots.some((s) => s.only === env);
+    expect(has("production"), step.id).toBe(has("sandbox"));
   }
 });
 

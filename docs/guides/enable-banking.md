@@ -65,7 +65,7 @@ finpanel already serves both pages at the addresses above. Only if Enable Bankin
 
 ![Enable Banking's API applications page, with the Add a new application form further down.](../../frontend/public/guide/enable-banking/eb-01-api-applications.webp)
 
-![Step 1 of Enable Banking's form, with its Production and Sandbox buttons.](../../frontend/public/guide/enable-banking/eb-02-environment.webp)
+![Step 1 of Enable Banking's form, with the Production button selected.](../../frontend/public/guide/enable-banking/eb-02-environment.webp)
 
 **Done when:** The **"Production"** button is selected.
 
@@ -135,7 +135,7 @@ This certificate is a block of text that proves requests come from this finpanel
 1. On the new card, find the code in brackets after the application's name. Copy it without the brackets.
 2. Paste it into **"Application ID"**, click **"Save"**, then click **"Test connection"**.
 
-![A new application's card. The Application ID is the code in brackets after the name.](../../frontend/public/guide/enable-banking/eb-06-new-card.webp)
+![A new real-bank application's card. The Application ID is the code in brackets after the name.](../../frontend/public/guide/enable-banking/eb-06-new-card.webp)
 
 **Done when:** **"Test connection"** says **"Connected"**.
 
@@ -218,7 +218,7 @@ Enable Banking can't move an application from test banks to real banks later. To
 
 ![Enable Banking's API applications page, with the Add a new application form further down.](../../frontend/public/guide/enable-banking/eb-01-api-applications.webp)
 
-![Step 1 of Enable Banking's form, with its Production and Sandbox buttons.](../../frontend/public/guide/enable-banking/eb-02-environment.webp)
+![Step 1 of Enable Banking's form, with the Sandbox button selected.](../../frontend/public/guide/enable-banking/eb-02s-environment-sandbox.webp)
 
 **Done when:** The **"Sandbox"** button is selected.
 
@@ -272,7 +272,7 @@ finpanel's public certificate, shown in this step of its guide under Admin → I
 
 This certificate is a block of text that proves requests come from this finpanel. It isn't the https certificate your browser checks.
 
-![Steps 4 and 5: step 4 is skipped, step 5's box holds finpanel's certificate, and Register is highlighted.](../../frontend/public/guide/enable-banking/eb-05-certificate-register.webp)
+![Steps 4 and 5 for a test-bank application: step 4 is skipped, step 5's box holds finpanel's certificate, and Register is highlighted.](../../frontend/public/guide/enable-banking/eb-05s-certificate-register-sandbox.webp)
 
 **Done when:** Your new application appears as a card at the top of **"API applications"**, marked **"Active"**.
 
@@ -284,7 +284,7 @@ This certificate is a block of text that proves requests come from this finpanel
 1. On the new card, find the code in brackets after the application's name. Copy it without the brackets.
 2. Paste it into **"Application ID"**, click **"Save"**, then click **"Test connection"**.
 
-![A new application's card. The Application ID is the code in brackets after the name.](../../frontend/public/guide/enable-banking/eb-06-new-card.webp)
+![A new test-bank application's card. The Application ID is the code in brackets after the name.](../../frontend/public/guide/enable-banking/eb-06s-new-card-sandbox.webp)
 
 **Done when:** **"Test connection"** says **"Connected"**.
 
