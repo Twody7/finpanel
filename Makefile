@@ -1,4 +1,4 @@
-.PHONY: dev test test-backend test-frontend test-backup e2e screenshots lint typecheck build migrate backup restore rotate-master-key check-secrets gen-client
+.PHONY: dev test test-backend test-frontend test-backup e2e screenshots lint typecheck build migrate backup restore rotate-master-key check-secrets gen-client gen-docs
 
 BACKEND=cd backend && uv run
 FRONTEND=cd frontend && pnpm
@@ -37,7 +37,7 @@ build:
 migrate:
 	$(BACKEND) alembic upgrade head
 
-# Shortcuts for the Docker-only commands in README ("Backups and the master key").
+# Shortcuts for the Docker-only commands in docs/guides/backups.md.
 backup:
 	docker compose run --rm --build backup
 
@@ -58,3 +58,9 @@ gen-client:
 	cd backend && FINPANEL_ENV=development FINPANEL_PUBLIC_URL=http://x FINPANEL_MASTER_KEY=$$(openssl rand -base64 32) DATABASE_URL=postgresql+asyncpg://x:y@localhost/z uv run python -c "import json,finpanel.main as m; print(json.dumps(m.create_app().openapi()))" > ../frontend/openapi.json
 	$(FRONTEND) exec openapi-typescript openapi.json -o src/shared/api/schema.d.ts
 	$(FRONTEND) exec prettier --write src/shared/api/schema.d.ts
+
+# docs/guides/enable-banking.md, docs/legal/*.md and frontend/public/legal/* from the app's own
+# copy (frontend/src/docsgen/render.ts). Commit what it changes: CI's contract job fails on a
+# stale file, as it does for gen-client.
+gen-docs:
+	pnpm --dir frontend gen:docs

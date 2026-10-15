@@ -2,7 +2,8 @@
 * text=auto
 
 # ...except for whatever runs in, or is copied into, a Linux container, and the files Docker,
-# make and the shell read on any host: those keep LF everywhere. A CRLF shebang or entrypoint
+# make and the shell read on any host: those keep LF everywhere. docs/ too: `make gen-docs`
+# writes LF, and its drift checks compare byte for byte. A CRLF shebang or entrypoint
 # fails to start a container ("bad interpreter"), and CRLF leaks into nginx, compose, alembic
 # and env values. backend/, frontend/ and deploy/ are copied into images whole (and prettier
 # checks for LF), so they stay LF throughout; binaries in them are still detected as binary.
@@ -10,6 +11,7 @@ backend/**      text=auto eol=lf
 frontend/**     text=auto eol=lf
 deploy/**       text=auto eol=lf
 scripts/**      text=auto eol=lf
+docs/**         text=auto eol=lf
 *.sh            text eol=lf
 Dockerfile      text eol=lf
 Makefile        text eol=lf

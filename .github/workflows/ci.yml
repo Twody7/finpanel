@@ -57,6 +57,13 @@ jobs:
       # values it needs inline (see the Makefile's gen-client target) - reuse it rather than
       # re-deriving a second set of dummy values here.
       - run: make gen-client && git diff --exit-code -- frontend/openapi.json frontend/src/shared/api/schema.d.ts
+      # The docs and legal pages that repeat the app's copy (frontend/src/docsgen/render.ts). A
+      # stale or missing one fails here, like a stale openapi.json: `git status` also catches a
+      # generated file that was never committed, which `git diff` alone would miss.
+      - run: |
+          make gen-docs
+          git diff --exit-code -- docs/ frontend/public/legal/
+          test -z "$(git status --porcelain -- docs/ frontend/public/legal/)" || { git status --short -- docs/ frontend/public/legal/; exit 1; }
 
   backup:
     runs-on: ubuntu-latest
