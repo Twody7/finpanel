@@ -4,7 +4,12 @@
  * reads as neither, so the three ways it used to get in are refused here:
  * - the `.link-action` class (primary text, no underline);
  * - a `variant="ghost"` Button (no border, no fill);
- * - a raw `<button>` painted in primary or underlined text with no border and no resting fill.
+ * - a raw `<button>` with the `.link` class, or painted in primary or underlined text, with no
+ *   border and no resting fill.
+ *
+ * Known limit: the scan reads class names written out in the tag. A class held in a constant
+ * (`className={LINK}`) or built elsewhere cannot be followed statically, so a raw button styled
+ * that way is not caught; review keeps those out.
  */
 const modules = import.meta.glob<string>("../**/*.{ts,tsx,css}", {
   query: "?raw",
@@ -30,64 +35,109 @@ test('no Button is variant="ghost"', () => {
   expect(hits).toEqual([]);
 });
 
-/** The opening tag starting at `from` (`<button ... >`): the first `>` outside `{...}`, so an
- *  arrow function in `onClick={() => ...}` does not end it. */
+/** The opening tag starting at `from` (`<button ... >`): the first `>` outside a quoted
+ *  string and outside `{...}`, so neither the arrow of `onClick={() => ...}` nor a class such
+ *  as `[&>svg]:h-4` (in `"..."` or in a `{`...`}` template) ends it early. */
 function openingTag(text: string, from: number): string {
-  let depth = 0;
+  // What the scanner is inside: an expression (`{`), a string (`"` or `'`) or a template.
+  const stack: string[] = [];
   for (let i = from; i < text.length; i++) {
-    const c = text[i];
-    if (c === "{") depth++;
-    else if (c === "}") depth--;
-    else if (c === ">" && depth === 0) return text.slice(from, i + 1);
+    const c = text[i]!;
+    const top = stack.at(-1);
+    if (top === '"' || top === "'") {
+      if (c === "\\" && stack.length > 1) i++;
+      else if (c === top) stack.pop();
+    } else if (top === "`") {
+      if (c === "\\") i++;
+      else if (c === "`") stack.pop();
+      else if (c === "$" && text[i + 1] === "{") {
+        stack.push("{");
+        i++;
+      }
+    } else if (c === '"' || c === "'" || c === "`") stack.push(c);
+    else if (c === "{") stack.push("{");
+    else if (c === "}") stack.pop();
+    else if (c === ">" && stack.length === 0) return text.slice(from, i + 1);
   }
   return text.slice(from);
 }
 
-/** A raw <button> styled as text: primary or underlined text, and no border or resting
- *  background class (`hover:bg-…` alone is not a resting fill). */
+/** A raw <button> styled as text: the `.link` class, or primary (any opacity) or underlined
+ *  text, with no border and no resting background class (`hover:bg-…` alone is not a fill). */
 function isTextButton(tag: string): boolean {
   // Variant prefixes stay on their token, so `hover:bg-x` never counts as `bg-x`.
   const tokens = tag.split(/[\s"'`{}(),?$]+/);
+  const looksLikeText = tokens.some(
+    (c) =>
+      c === "link" || c === "underline" || /^text-primary(?:\/\d+)?$/.test(c),
+  );
   return (
-    (tokens.includes("text-primary") || tokens.includes("underline")) &&
+    looksLikeText &&
     !tokens.some((c) => /^border(?:-|$)/.test(c)) &&
     !tokens.some((c) => c.startsWith("bg-"))
   );
 }
 
-test("no raw <button> is styled as primary or underlined text with no border or fill", () => {
+/** The raw <button> opening tags in a source text that are styled as text. */
+const textButtons = (text: string) =>
+  [...text.matchAll(/<button\b/g)]
+    .map((m) => openingTag(text, m.index))
+    .filter(isTextButton);
+
+test("no raw <button> is styled as a link or as primary or underlined text with no border or fill", () => {
   const hits = source.flatMap(({ file, text }) =>
-    [...text.matchAll(/<button\b/g)]
-      .map((m) => openingTag(text, m.index))
-      .filter(isTextButton)
-      .map((tag) => `${file}: ${tag.replace(/\s+/g, " ").slice(0, 120)}`),
+    textButtons(text).map(
+      (tag) => `${file}: ${tag.replace(/\s+/g, " ").slice(0, 120)}`,
+    ),
   );
   expect(hits).toEqual([]);
 });
 
 test("the scan tells a text button from a real one", () => {
+  const caught = (src: string) => textButtons(src).length > 0;
+  // Text buttons.
   expect(
-    isTextButton(
-      '<button onClick={() => go()} className="px-1 text-primary hover:underline">',
+    caught(
+      '<button onClick={() => go()} className="px-1 text-primary hover:underline">Go</button>',
     ),
   ).toBe(true);
   expect(
-    isTextButton(
-      '<button className="text-primary hover:bg-primary-subtle rounded-md">',
+    caught(
+      '<button className="text-primary hover:bg-primary-subtle rounded-md">Go</button>',
     ),
   ).toBe(true);
+  expect(caught('<button className="link">Go</button>')).toBe(true);
+  expect(caught('<button className="text-primary/80">Go</button>')).toBe(true);
   expect(
-    isTextButton(
-      '<button className="border border-border-strong bg-surface text-primary">',
+    caught('<button className="text-text-muted underline">Go</button>'),
+  ).toBe(true);
+  // A `>` inside the class, quoted or in a template, does not end the tag before the colour.
+  expect(
+    caught('<button className="[&>svg]:h-4 text-primary">Go</button>'),
+  ).toBe(true);
+  expect(
+    caught(
+      '<button className={`[&>svg]:h-4 ${on ? "text-primary" : ""}`} onClick={() => go()}>Go</button>',
+    ),
+  ).toBe(true);
+  // Real buttons, and look-alike classes that are not text styling.
+  expect(
+    caught(
+      '<button className="border border-border-strong bg-surface text-primary">Go</button>',
     ),
   ).toBe(false);
-  expect(isTextButton('<button className="bg-primary text-on-primary">')).toBe(
+  expect(
+    caught('<button className="bg-primary text-on-primary">Go</button>'),
+  ).toBe(false);
+  expect(
+    caught('<button className="text-text-muted hover:underline">Go</button>'),
+  ).toBe(false);
+  expect(caught('<button className="[&>svg]:h-4 text-text">Go</button>')).toBe(
     false,
   );
-  expect(isTextButton('<button className="text-text-muted underline">')).toBe(
-    true,
-  );
   expect(
-    isTextButton('<button className="text-text-muted hover:underline">'),
+    caught(
+      '<button className="text-text"><span className="text-primary">Go</span></button>',
+    ),
   ).toBe(false);
 });
