@@ -196,8 +196,9 @@ test("Home: Everyday money shows the everyday balance", async ({ page }) => {
   const term = band.getByRole("term").filter({ hasText: /^Everyday money$/ });
   // The plain balance: the 100 buffer set above is never taken off on Home.
   const value = term.locator("xpath=following-sibling::dd[1]");
-  await expect(value).toContainText("1,000.00");
-  await expect(value).not.toContainText("900.00");
+  // Any grouping and decimal separator: the household's number format decides them.
+  await expect(value).toContainText(/1\D?000\D00/);
+  await expect(value).not.toContainText(/900\D00/);
   await expect(term.getByRole("link")).toHaveAttribute("href", "/plan");
   await expect(page.getByText(/after buffers/i)).toHaveCount(0);
 });

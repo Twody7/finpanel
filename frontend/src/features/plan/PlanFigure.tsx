@@ -16,9 +16,9 @@ const CELL = "bg-surface p-4 sm:p-5";
 
 /**
  * Where this month's plan stands, as a cell of Home's KPI band: the month's plan as a
- * link, a figure, and a note by status. An unconfigured household gets nothing (the caller
- * leaves the grid at four columns); while loading, the cell is held with placeholders so the
- * band does not reflow.
+ * link, a figure, and a note by status. The band decides whether the cell shows (the plan
+ * page is on and the plan set up, or still loading) and its span; while loading, the cell is
+ * held with placeholders so the band does not reflow. An unconfigured plan renders nothing.
  */
 export function PlanFigure({ className = "" }: { className?: string }) {
   const { t, i18n } = useTranslation();

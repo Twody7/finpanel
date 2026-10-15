@@ -38,6 +38,8 @@ const SPANS = {
     spent: "col-span-2 lg:col-span-2 3xl:col-span-1",
     pair: "lg:col-span-2 3xl:col-span-1",
   },
+  // Neither optional cell: the everyday and plan spans go unused (those cells don't render),
+  // and income and net keep the default single column.
   neither: {
     grid: "xl:grid-cols-[1.4fr_1fr_1fr_1fr]",
     cash: "col-span-2 sm:col-span-1 xl:col-span-1",
