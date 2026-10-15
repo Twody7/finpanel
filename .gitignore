@@ -25,6 +25,8 @@ frontend/e2e/shots/.out/
 # Design intents, specs and plans stay local.
 docs/superpowers/
 .claude/worktrees/
+# Claude Code's personal, per-machine settings; the project's shared skills in .claude/skills/ stay tracked.
+.claude/settings.local.json
 
 # Local design notes and agent reports for this branch; never published (docs/superpowers is
 # git-ignored for the same reason). Also the stray vite cache a root-level vitest run leaves.
