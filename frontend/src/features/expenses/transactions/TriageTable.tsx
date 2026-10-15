@@ -22,7 +22,6 @@ import { EmptyState } from "@/shared/ui/EmptyState";
 import { Select } from "@/shared/ui/Select";
 import { TH } from "@/shared/ui/Table";
 import { TableSkeleton } from "@/shared/ui/TableSkeleton";
-import { useMediaQuery } from "@/shared/useMediaQuery";
 import { BulkBar } from "./BulkBar";
 import { MonthDialog } from "./MonthDialog";
 import { RememberDialog, type RememberMode } from "../RememberDialog";
@@ -54,7 +53,8 @@ import { WebSearchDialog } from "./WebSearchDialog";
 import { ManualEntryDialog } from "./ManualEntryDialog";
 import { AddEntryButton } from "./AddEntryButton";
 import { useManualEntries } from "./useManualEntries";
-import { remPx, useElementWidth } from "./useElementWidth";
+import { remPx, useElementWidth } from "@/shared/useElementWidth";
+import { useContentAtLeast } from "@/shared/contentWidth";
 import { amountTone } from "./OutcomeTag";
 import {
   monthChangeDrops,
@@ -153,9 +153,11 @@ export function TriageTable({
   // What the list shows the month for; nothing in rule mode, which spans a year.
   const listMonth = ruleMode ? undefined : month;
   const summaryQuery = useSummary(month, !ruleMode);
-  // The table's fixed columns need ~550px; beside the 248px sidebar that only fits from
-  // 1024px. Narrower screens, tablets included, get the touch list.
-  const wide = useMediaQuery("(min-width: 1024px)");
+  // The table's fixed columns need ~550px with the page's padding round them. The page
+  // column decides, not the window: the sidebar and a docked guide panel take from it.
+  // 49rem is the narrowest column the old 1024px viewport rule gave it (sidebar pinned);
+  // narrower columns, tablets included, get the touch list.
+  const wide = useContentAtLeast(49, "(min-width: 1024px)");
   const oneRowAt = accounts.length > 1 ? 95 : 83;
   const one = ONE_ROW[oneRowAt];
   // The same threshold, measured: Add transaction's place in the DOM follows its place on

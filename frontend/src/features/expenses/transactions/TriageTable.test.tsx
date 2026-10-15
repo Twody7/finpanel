@@ -9,8 +9,8 @@ import { ONE_ROW, TABLE_COLUMNS } from "./TriageTable";
 
 // jsdom lays nothing out: the toolbar's measured width is set here, wide by default.
 const toolbarWidth = vi.hoisted(() => ({ px: 4000 }));
-vi.mock("./useElementWidth", async (original) => ({
-  ...(await original<typeof import("./useElementWidth")>()),
+vi.mock("@/shared/useElementWidth", async (original) => ({
+  ...(await original<typeof import("@/shared/useElementWidth")>()),
   useElementWidth: () => [() => {}, toolbarWidth.px] as const,
 }));
 

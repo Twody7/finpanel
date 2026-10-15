@@ -34,6 +34,7 @@ import { Logo } from "@/shared/ui/Logo";
 import { ThemeToggle } from "@/shared/ui/ThemeToggle";
 import { Tooltip } from "@/shared/ui/Tooltip";
 import { useMediaQuery } from "@/shared/useMediaQuery";
+import { ContentWidthProvider } from "@/shared/contentWidth";
 import { useHideAmounts } from "@/shared/privacy";
 import { NotificationsPanel } from "@/features/notifications/NotificationsPanel";
 import { useNotifications } from "@/features/notifications/useNotifications";
@@ -461,16 +462,23 @@ export function Layout({ children }: { children: ReactNode }) {
         {/* The guide panel docks as the row's last child from 1024px, pushing the page
             aside rather than covering it; the page column centres in what is left. */}
         <div className="flex">
-          {/* The only <main> in the app: pages render plain sections inside it. */}
-          <main
-            id="content"
-            tabIndex={-1}
-            className="min-h-[calc(100vh-3.5rem)] min-w-0 flex-1 outline-none md:min-h-screen"
-            // While the drawer is open the page behind it is out of reach, as with a dialog.
-            {...(menuOpen ? { inert: "" } : {})}
-          >
-            {children}
-          </main>
+          {/* The only <main> in the app: pages render plain sections inside it. Its width
+              is measured for the layouts that need room (useContentAtLeast): the window
+              says nothing about what the sidebar and a docked guide leave it. */}
+          <ContentWidthProvider>
+            {(measure) => (
+              <main
+                ref={measure}
+                id="content"
+                tabIndex={-1}
+                className="min-h-[calc(100vh-3.5rem)] min-w-0 flex-1 outline-none md:min-h-screen"
+                // While the drawer is open the page behind it is out of reach, as with a dialog.
+                {...(menuOpen ? { inert: "" } : {})}
+              >
+                {children}
+              </main>
+            )}
+          </ContentWidthProvider>
           <GuidePanelHost />
         </div>
       </div>

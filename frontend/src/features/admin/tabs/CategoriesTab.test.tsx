@@ -1,5 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { ContentWidthProvider } from "@/shared/contentWidth";
 import { CategoriesTab } from "./CategoriesTab";
 import { TestProviders } from "@/test/providers";
 import { server, http, HttpResponse, problem } from "@/test/server";
@@ -101,4 +102,40 @@ test("the details panel shows the first category, follows a click, and passes on
   expect(
     await screen.findByRole("region", { name: "Details for Child health" }),
   ).toBeInTheDocument();
+});
+
+test("in a page column too narrow for the panel (a docked guide beside it), rows open a dialog instead", async () => {
+  // A wide window: the old viewport rule would have shown the panel.
+  const realRect = HTMLElement.prototype.getBoundingClientRect;
+  HTMLElement.prototype.getBoundingClientRect = function () {
+    return { width: this.tagName === "MAIN" ? 700 : 0 } as DOMRect;
+  };
+  try {
+    server.use(
+      http.get("/api/v1/categories", () =>
+        HttpResponse.json(CATEGORIES.filter((c) => !c.archived_at)),
+      ),
+    );
+    render(
+      <TestProviders>
+        <ContentWidthProvider>
+          {(ref) => (
+            <main ref={ref}>
+              <CategoriesTab />
+            </main>
+          )}
+        </ContentWidthProvider>
+      </TestProviders>,
+    );
+    expect(await screen.findByDisplayValue("Health")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("region", { name: /^Details for/ }),
+    ).not.toBeInTheDocument();
+    // And no empty column kept for it.
+    expect(document.querySelector("main > div")?.className).not.toMatch(
+      /grid-cols-/,
+    );
+  } finally {
+    HTMLElement.prototype.getBoundingClientRect = realRect;
+  }
 });
