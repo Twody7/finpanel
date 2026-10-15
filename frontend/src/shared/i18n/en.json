@@ -98,7 +98,6 @@
     "balances": {
       "title": "Accounts",
       "manage": "Manage",
-      "notInTotals": "Not in totals",
       "noConversion": "finpanel doesn't convert between currencies yet, so each is totalled on its own.",
       "currencyTotal": "{{currency}} total",
       "empty": {
@@ -307,14 +306,12 @@
     "manageNamed": "Settings for {{name}}",
     "syncNow": "Sync now",
     "syncNamed": "Sync now: {{name}}",
-    "includeNamed": "Include {{name}} in totals",
     "restore": "Restore",
     "restoreNamed": "Restore {{name}}",
     "archivedCount_one": "{{count}} archived account",
     "archivedCount_other": "{{count}} archived accounts",
     "archivedHint": "Archived accounts keep their history and their name. Restore one instead of connecting or adding it again, or delete it to remove it and its history for good.",
     "columns": {
-      "totals": "In totals",
       "account": "Account",
       "balance": "Balance",
       "status": "Status",
@@ -455,7 +452,6 @@
       "providerConfigTitle": "Enable Banking refused the request"
     },
     "description": "Bank connections and the accounts you update by hand.",
-    "notInTotals": "Not in totals",
     "balanceType": {
       "booked": "Booked balance",
       "available": "Available balance",

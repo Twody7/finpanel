@@ -43,7 +43,7 @@ export function ConnectionGroup({
 }: Props) {
   const { t } = useTranslation();
   const locale = useLocale();
-  const { update, syncNow } = useAccountMutations();
+  const { syncNow } = useAccountMutations();
   const { reconnect } = useConnectionMutations();
   const [disconnecting, setDisconnecting] = useState(false);
   const blockedId = useId();
@@ -67,8 +67,6 @@ export function ConnectionGroup({
     onManage,
     onSyncNow: sync,
     syncBlockedBy: syncBlocked ? blockedId : undefined,
-    onToggleTotals: (a, next) =>
-      update.mutate({ id: a.id, patch: { include_in_totals: next } }),
     syncState: (a) => tracking.state(a.id),
   };
 

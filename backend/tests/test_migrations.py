@@ -214,3 +214,44 @@ def test_the_expenses_and_rules_migration_round_trips(pg_url: str) -> None:
             "DELETE FROM account WHERE household_id = '00000000-0000-7000-8000-0000000000f0'",
         )
         _sql(pg_url, "DELETE FROM household WHERE id = '00000000-0000-7000-8000-0000000000f0'")
+
+
+def test_the_in_totals_migration_counts_every_account_and_round_trips(pg_url: str) -> None:
+    """0008 drops account.include_in_totals: every account counts. The downgrade brings the
+    column back, true for every row."""
+    cfg = _config(pg_url)
+    column = (
+        "SELECT count(*) FROM information_schema.columns "
+        "WHERE table_name = 'account' AND column_name = 'include_in_totals'"
+    )
+    command.downgrade(cfg, "0007")
+    try:
+        _sql(
+            pg_url,
+            "INSERT INTO household (id, name, base_currency, locale, number_format, "
+            "setup_completed, singleton) VALUES ('00000000-0000-7000-8000-0000000000d0', "
+            "'Migration test', 'EUR', 'en-GB', 'auto', false, true)",
+        )
+        _sql(
+            pg_url,
+            "INSERT INTO account (id, household_id, kind, display_name, currency, "
+            "include_in_totals, sync_interval_hours, history_days, in_expenses) VALUES "
+            "('00000000-0000-7000-8000-0000000000d1', '00000000-0000-7000-8000-0000000000d0', "
+            "'manual', 'Mig left out', 'EUR', false, 6, 90, true)",
+        )
+        command.upgrade(cfg, "head")
+        assert _sql(pg_url, column) == [(0,)]
+        command.downgrade(cfg, "0007")
+        assert _sql(pg_url, column) == [(1,)]
+        assert _sql(
+            pg_url,
+            "SELECT include_in_totals FROM account "
+            "WHERE id = '00000000-0000-7000-8000-0000000000d1'",
+        ) == [(True,)]
+    finally:
+        command.upgrade(cfg, "head")
+        _sql(
+            pg_url,
+            "DELETE FROM account WHERE household_id = '00000000-0000-7000-8000-0000000000d0'",
+        )
+        _sql(pg_url, "DELETE FROM household WHERE id = '00000000-0000-7000-8000-0000000000d0'")

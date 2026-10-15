@@ -105,7 +105,7 @@ function ManualGroup({
   tracking: SyncTracking;
 }) {
   const { t } = useTranslation();
-  const { update, syncNow } = useAccountMutations();
+  const { syncNow } = useAccountMutations();
   const handlers: AccountRowHandlers = {
     onManage,
     onSyncNow: (a) =>
@@ -113,8 +113,6 @@ function ManualGroup({
         { id: a.id, name: a.display_name },
         { onSuccess: (run) => tracking.start(a.id, run.id, a.display_name) },
       ),
-    onToggleTotals: (a, next) =>
-      update.mutate({ id: a.id, patch: { include_in_totals: next } }),
     syncState: (a) => tracking.state(a.id),
   };
 

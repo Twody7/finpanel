@@ -14,8 +14,8 @@ import { useAccountMutations, useAccounts, type Account } from "./useAccounts";
  * account-setup choices, and only those (its buffer or share is set in Admin → Monthly plan).
  * Both save on change. The role uses the plan's own endpoints, so Admin → Monthly plan stays in
  * step; the switch is the account's `in_expenses`, which a new role also sets, so it sits
- * under the role, flips there, and waits while a role is being saved. "In totals" (balances,
- * net worth) is a different switch, on the row.
+ * under the role, flips there, and waits while a role is being saved. Balances and net worth
+ * count every account whatever it says.
  */
 export function AccountPlanSection({ account }: { account: Account }) {
   const { t } = useTranslation();

@@ -583,9 +583,7 @@ async def expire_due_connections(session: AsyncSession) -> int:
 # `AccountPatch`: the function is safe today only because that schema happens not to expose
 # `kind`, `currency`, `connection_id` or `provider_uid` — this makes that a property of the
 # function itself, not an accident of its one call site.
-_PATCHABLE = frozenset(
-    {"display_name", "include_in_totals", "in_expenses", "sync_interval_hours", "history_days"}
-)
+_PATCHABLE = frozenset({"display_name", "in_expenses", "sync_interval_hours", "history_days"})
 
 
 @dataclass(frozen=True)
@@ -688,12 +686,11 @@ async def account_names(session: AsyncSession, household_id: uuid.UUID) -> dict[
 async def balances_as_of(
     session: AsyncSession, household_id: uuid.UUID, day: date
 ) -> list[BalanceAsOf]:
-    """Each counted account's newest snapshot captured on or before `day` (UTC), for a month
-    close. An account archived after that day still counts: it held money then."""
+    """Each account's newest snapshot captured on or before `day` (UTC), for a month close.
+    Every account counts; one archived after that day too: it held money then."""
     end = datetime.combine(day + timedelta(days=1), time.min, tzinfo=UTC)
     counted = select(Account.id).where(
         Account.household_id == household_id,
-        Account.include_in_totals.is_(True),
         or_(Account.archived_at.is_(None), Account.archived_at >= end),
     )
     rows = (

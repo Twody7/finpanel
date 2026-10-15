@@ -103,7 +103,7 @@ async def everyday_cash(
     """The everyday accounts' balances and buffers, live (never a confirmed plan's snapshot).
 
     Same accounts as the plan counts: the everyday role, the household's currency, not
-    archived. "In totals" is not consulted, as the plan doesn't.
+    archived.
     """
     rs = await roles(session, household_id)
     everyday = [

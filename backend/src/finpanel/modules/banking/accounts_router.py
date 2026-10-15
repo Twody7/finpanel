@@ -55,7 +55,6 @@ def _account_out(row: service.AccountRow) -> AccountOut:
         iban_tail=a.iban[-4:] if a.iban else None,
         currency=a.currency,
         manual_kind=a.manual_kind,
-        include_in_totals=a.include_in_totals,
         in_expenses=a.in_expenses,
         sync_interval_hours=a.sync_interval_hours,
         history_days=a.history_days,

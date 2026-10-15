@@ -1500,8 +1500,6 @@ export interface components {
       currency: string;
       /** Manual Kind */
       manual_kind: string | null;
-      /** Include In Totals */
-      include_in_totals: boolean;
       /** In Expenses */
       in_expenses: boolean;
       /** Sync Interval Hours */
@@ -1526,8 +1524,6 @@ export interface components {
     AccountPatch: {
       /** Display Name */
       display_name?: string | null;
-      /** Include In Totals */
-      include_in_totals?: boolean | null;
       /** In Expenses */
       in_expenses?: boolean | null;
       /** Sync Interval Hours */

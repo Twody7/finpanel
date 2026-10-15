@@ -30,7 +30,6 @@ const archivedAccount = {
   iban_tail: null,
   currency: "EUR",
   manual_kind: "cash",
-  include_in_totals: true,
   in_expenses: true,
   sync_interval_hours: 6,
   history_days: 90,

@@ -51,7 +51,6 @@ async def _account(household: Household, db: AsyncSession, **over: object) -> Ac
 
 async def test_account_defaults_match_the_spec(household: Household, db: AsyncSession) -> None:
     account = await _account(household, db)
-    assert account.include_in_totals is True
     assert account.sync_interval_hours == 6
     assert account.history_days == 90
     assert account.archived_at is None and account.last_synced_at is None

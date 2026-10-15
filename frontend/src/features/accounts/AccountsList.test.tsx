@@ -26,7 +26,6 @@ const bankAccount = {
   iban_tail: "4821",
   currency: "EUR",
   manual_kind: null,
-  include_in_totals: true,
   in_expenses: true,
   sync_interval_hours: 6,
   history_days: 90,
@@ -395,25 +394,22 @@ test("a failed sync shows its badge and stale time, and its error behind an Erro
   expect(details).not.toHaveAttribute("aria-controls");
 });
 
-test("the row's cells run account, balance, in totals, status, actions", async () => {
+test("the row's cells run account, balance, status, actions", async () => {
   show([bankAccount], [connection]);
   const row = await rowOf("Current account");
   const cells = within(row).getAllByRole("cell");
-  expect(cells).toHaveLength(5);
+  expect(cells).toHaveLength(4);
   expect(cells[0]).toHaveTextContent("Current account");
   expect(cells[1]).toHaveTextContent(/2,480\.15/);
+  expect(cells[2]).toHaveTextContent(/synced/i);
   expect(
-    within(cells[2]!).getByRole("switch", { name: /include current account/i }),
-  ).toBeInTheDocument();
-  expect(cells[3]).toHaveTextContent(/synced/i);
-  expect(
-    within(cells[4]!)
+    within(cells[3]!)
       .getAllByRole("button")
       .map((b) => b.getAttribute("aria-label")),
   ).toEqual(["Sync now: Current account", "Settings for Current account"]);
 });
 
-test("the layout follows the card's width, not the window's: one line from 70rem, two from 44rem", async () => {
+test("the layout follows the card's width, not the window's: one line from 70rem, stacked below", async () => {
   // jsdom computes no layout; this only pins the container-query classes the browser uses.
   show([bankAccount], [connection]);
   const table = await screen.findByRole("table", { name: "Mock ASPSP" });
@@ -421,11 +417,11 @@ test("the layout follows the card's width, not the window's: one line from 70rem
   const body = within(table).getAllByRole("rowgroup")[1]!;
   expect(body).toHaveClass(
     "[@container(min-width:70rem)]:grid",
-    "[@container(min-width:70rem)]:grid-cols-[minmax(12rem,28rem)_minmax(min-content,1fr)_auto_auto_15rem_auto]",
+    "[@container(min-width:70rem)]:grid-cols-[minmax(12rem,28rem)_minmax(min-content,1fr)_auto_15rem_auto]",
   );
   const row = within(table).getByRole("row", { name: /current account/i });
   expect(row).toHaveClass(
-    "[@container(min-width:44rem)]:grid-cols-[minmax(0,1fr)_auto_auto]",
+    "[grid-template-areas:'id_bal'_'status_actions']",
     "[@container(min-width:70rem)]:col-span-full",
     "[@container(min-width:70rem)]:grid-cols-subgrid",
     "[@container(min-width:70rem)]:[grid-template-areas:none]",
@@ -602,15 +598,13 @@ test("a renamed bank account's row says the bank's own name first; one that isn'
   expect(within(plain).queryByText(/bank’s name/i)).not.toBeInTheDocument();
 });
 
-test("an account left out of totals says so in words, not only by its switch", async () => {
-  show([{ ...bankAccount, include_in_totals: false }], [connection]);
+test("a row has no In totals switch: every account counts", async () => {
+  show([bankAccount], [connection]);
   const row = (await screen.findByText("Current account")).closest<HTMLElement>(
     '[role="row"]',
   )!;
-  expect(within(row).getByText(/not in totals/i)).toBeInTheDocument();
-  expect(
-    within(row).getByRole("switch", { name: /include current account/i }),
-  ).not.toBeChecked();
+  expect(within(row).queryByRole("switch")).not.toBeInTheDocument();
+  expect(within(row).queryByText(/in totals/i)).not.toBeInTheDocument();
 });
 
 test("a lapsing consent says what stops, and its alert holds the one Reconnect", async () => {
@@ -634,7 +628,7 @@ test("each group stays a table to assistive tech, with one named row per account
     within(table)
       .getAllByRole("columnheader")
       .map((h) => h.textContent),
-  ).toEqual(["Account", "Balance", "In totals", "Status", "Actions"]);
+  ).toEqual(["Account", "Balance", "Status", "Actions"]);
   expect(
     within(table).getByRole("row", { name: /current account/i }),
   ).toBeInTheDocument();
@@ -884,30 +878,21 @@ test("each account says its monthly-plan role, and when it is left out of Expens
   const row = await rowOf("Current account");
   expect(await within(row).findByText("Savings")).toBeInTheDocument();
   expect(within(row).getByText("Not in Expenses")).toBeInTheDocument();
-  // "In totals" is a different thing, and is still on.
-  expect(
-    within(row).getByRole("switch", { name: /include current account/i }),
-  ).toBeChecked();
 });
 
-test("the role comes first, then what the account is left out of, Expenses before totals", async () => {
+test("the role comes first, then what the account is left out of", async () => {
   planLists([
     planAccountFixture({ account_id: "a1", kind: "bank", role: "savings" }),
   ]);
-  show(
-    [{ ...bankAccount, in_expenses: false, include_in_totals: false }],
-    [connection],
-  );
+  show([{ ...bankAccount, in_expenses: false }], [connection]);
   const row = await rowOf("Current account");
   const role = (await within(row).findByText("Savings")).closest("span")!;
   // A screen reader hears what the word is, not a bare "Savings".
   expect(role).toHaveTextContent("Role: Savings");
   const expenses = within(row).getByText("Not in Expenses");
-  const totals = within(row).getByText("Not in totals");
   const follows = (a: Element, b: Element) =>
     !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
   expect(follows(role, expenses)).toBe(true);
-  expect(follows(expenses, totals)).toBe(true);
 });
 
 test("an everyday account put back out of Expenses by hand says both", async () => {
