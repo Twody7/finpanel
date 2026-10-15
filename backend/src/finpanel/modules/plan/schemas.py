@@ -7,7 +7,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from finpanel.modules.expenses.schemas import RuleAmount
 from finpanel.modules.plan.compute import RoundingStep
@@ -25,19 +25,20 @@ class PlanAccountIn(BaseModel):
     share: ShareIn | None = None
     match_text: str | None = Field(default=None, max_length=140)
 
+    @field_validator("match_text")
+    @classmethod
+    def _blank_is_none(cls, v: str | None) -> str | None:
+        return (v or "").strip() or None
+
     @model_validator(mode="after")
     def _fields_of_the_role(self) -> PlanAccountIn:
-        self.match_text = (self.match_text or "").strip() or None
+        # A field left out is filled in by `accounts.set_role` from what is stored, so it is
+        # not defaulted here; only one that belongs to another role is refused.
         if self.role == "everyday":
             if self.share is not None or self.match_text is not None:
                 raise ValueError("An everyday account has a buffer, not a share or match text")
-            if self.buffer is None:
-                self.buffer = Decimal("0")
-        else:
-            if self.buffer is not None:
-                raise ValueError("Only an everyday account has a buffer")
-            if self.share is None:
-                raise ValueError("A savings or investing account needs a share")
+        elif self.buffer is not None:
+            raise ValueError("Only an everyday account has a buffer")
         return self
 
 
