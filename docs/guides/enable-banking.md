@@ -169,7 +169,7 @@ Enable Banking asks real-bank applications for a link to a privacy policy and to
 - Privacy policy link: Your finpanel's address followed by `/legal/privacy`, for example `https://finpanel.example.com/legal/privacy`.
 - Terms link: Your finpanel's address followed by `/legal/terms`, for example `https://finpanel.example.com/legal/terms`.
 
-finpanel already serves both pages at the addresses above, and Enable Banking has accepted links that open only on a private network. Only if it asks for links it can open, publish the texts yourself — a GitHub gist works — and use those links.
+finpanel already serves both pages at the addresses above, and Enable Banking has accepted links that open only on a private network when an application was registered with them. Only if it asks for links it can open, publish the texts yourself — a GitHub gist works — and use those links.
 
 **Publish the texts yourself.** Edit them if your setup differs. The texts, to publish yourself:
 

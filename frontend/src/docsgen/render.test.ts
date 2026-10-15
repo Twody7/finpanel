@@ -126,7 +126,7 @@ describe("the Enable Banking guide", () => {
 
   test("the policies' fallback reads as the exception", () => {
     expect(production).toContain(
-      "finpanel already serves both pages at the addresses above, and Enable Banking has accepted links that open only on a private network. Only if it asks for links it can open,",
+      "finpanel already serves both pages at the addresses above, and Enable Banking has accepted links that open only on a private network when an application was registered with them. Only if it asks for links it can open,",
     );
   });
 

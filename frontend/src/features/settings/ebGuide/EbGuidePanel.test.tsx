@@ -271,7 +271,7 @@ describe("the privacy and terms step", () => {
     const { user } = renderGuide("policies");
     expect(
       await screen.findByText(
-        "finpanel already serves both pages at the addresses above, and Enable Banking has accepted links that open only on a private network. Only if it asks for links it can open, publish the texts yourself — a GitHub gist works — and use those links.",
+        "finpanel already serves both pages at the addresses above, and Enable Banking has accepted links that open only on a private network when an application was registered with them. Only if it asks for links it can open, publish the texts yourself — a GitHub gist works — and use those links.",
       ),
     ).toBeInTheDocument();
     await user.click(screen.getByText("Publish the texts yourself"));
