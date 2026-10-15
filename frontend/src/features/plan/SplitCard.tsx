@@ -137,7 +137,7 @@ export function SplitCard({
         )}
         actions={
           !plan.plannable ? undefined : (
-            <AppLink to="/admin/plan" className="link-action">
+            <AppLink to="/admin/plan" className="link text-sm">
               {t("plan.split.changeShares")}
             </AppLink>
           )

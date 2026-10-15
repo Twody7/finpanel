@@ -294,7 +294,7 @@ export function CategoryEditor({
                 )}
                 <Button
                   type="button"
-                  variant="ghost"
+                  variant="secondary"
                   size="sm"
                   icon={
                     <ArchiveRestore aria-hidden="true" className="h-4 w-4" />

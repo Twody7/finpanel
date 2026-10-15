@@ -23,7 +23,7 @@ server {
     # trail - would all point at the proxy. Set FINPANEL_TRUSTED_PROXIES to the proxy's
     # address or CIDR *as seen from this container* (for a proxy on the Docker host, the
     # gateway of finpanel's Compose network: `docker network inspect <project>_default`,
-    # see the README's "Reverse proxy and TLS") and the X-Forwarded-For it appends is
+    # see docs/guides/https.md, "Trust your proxy") and the X-Forwarded-For it appends is
     # honoured instead. The default trusts only loopback, i.e. nobody in practice.
     set_real_ip_from ${FINPANEL_TRUSTED_PROXIES};
     real_ip_header X-Forwarded-For;
@@ -81,6 +81,28 @@ server {
         # add_header is not inherited once a location declares its own (see /assets/ above).
         include /etc/nginx/security-headers.inc;
         add_header Cache-Control "no-store" always;
+    }
+
+    # The privacy policy and terms that Enable Banking's form links to: static pages generated
+    # into frontend/public/legal/ by `make gen-docs`, public by design (no session exists to
+    # check here, and they hold nothing but those two texts). `^~` keeps every other location
+    # out of /legal/. /legal/privacy finds privacy.html; a name with no file is a plain 404,
+    # never the SPA's index.html.
+    location ^~ /legal/ {
+        try_files $uri $uri.html =404;
+        # add_header is not inherited once a location declares its own (see /assets/ above).
+        include /etc/nginx/security-headers.inc;
+        add_header Cache-Control "no-cache" always;
+    }
+
+    # /legal with no slash is no page either. Without this it would fall through to
+    # `location /` and serve the SPA's shell, which the optional Funnel recipe for these pages
+    # (docs/guides/https.md) would put on the internet.
+    location = /legal {
+        # A location without add_header inherits the server's; included anyway, so an
+        # add_header added here later can't drop them.
+        include /etc/nginx/security-headers.inc;
+        return 404;
     }
 
     location / {

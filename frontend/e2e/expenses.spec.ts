@@ -128,6 +128,15 @@ test("names a rule and limits it to the entry's amount", async ({ page }) => {
   await dialog.getByRole("button", { name: "Save rule" }).click();
   await expect(dialog).not.toBeVisible();
   await page.goto(`/expenses/rules?month=${thisMonth()}`);
+  // Rules use no month: the page header has no switcher there.
+  await expect(
+    page
+      .locator("header")
+      .filter({
+        has: page.getByRole("heading", { level: 1, name: "Expenses" }),
+      })
+      .getByRole("button", { name: "Previous month" }),
+  ).toHaveCount(0);
   const rule = page.getByRole("row", { name: /E2E Bakery/ });
   await expect(rule).toContainText("corner bakery");
   await expect(rule).toContainText("4.20");
@@ -157,4 +166,67 @@ test("uses the household's search engine", async ({ page }) => {
     }),
   ).toHaveAttribute("href", "https://duckduckgo.com/?q=Corner%20Bakery");
   await expectNoSearchInMenu(page);
+});
+
+test("the rule's matched count opens the entries it counted, and Back returns to the month", async ({
+  page,
+}) => {
+  // The bakery entry was categorised by hand, so the rule never set it. A second one, left
+  // to categorise, is the rule's to sort as it arrives. Last in the file: from here on two
+  // rows carry the shop's name.
+  await expenses(page);
+  await page
+    .getByRole("button", { name: "Add transaction", exact: true })
+    .click();
+  const dialog = page.getByRole("dialog", { name: "Add a transaction" });
+  const account = dialog.getByLabel("Account", { exact: true });
+  if (await account.count())
+    await account.selectOption({ label: `${WALLET} · EUR` });
+  await dialog.getByLabel("Description", { exact: true }).fill(SHOP);
+  await dialog.getByLabel("Amount (EUR)", { exact: true }).fill("4.20");
+  await dialog
+    .getByRole("button", { name: "Add transaction", exact: true })
+    .click();
+  await expect(dialog).not.toBeVisible();
+
+  await page.goto(`/expenses/rules?month=${thisMonth()}`);
+  const matched = page
+    .getByRole("row", { name: /E2E Bakery/ })
+    .getByRole("link", { name: /^Show the .*“E2E Bakery” matched in \d{4}$/ });
+  await expect(matched).toHaveText(/^\d+$/);
+  const figure = Number(await matched.textContent());
+  expect(figure).toBeGreaterThan(0);
+  await matched.click();
+
+  // Rule mode: the rule's year, not a month.
+  await expect(page).toHaveURL(/[?&]rule=/);
+  await expect(page).toHaveURL(/[?&]year=\d{4}/);
+  await expect(page).toHaveURL(new RegExp(`[?&]month=${thisMonth()}`));
+  await expect(
+    page.getByText(
+      new RegExp(`^${figure} entr(y|ies) matched by “E2E Bakery” in \\d{4}$`),
+    ),
+  ).toBeVisible();
+  // The list's total is the Rules tab's figure.
+  await expect(
+    page.getByText(new RegExp(`^1–\\d+ of ${figure}$`)),
+  ).toBeVisible();
+  const pageHeader = page
+    .locator("header")
+    .filter({ has: page.getByRole("heading", { level: 1, name: "Expenses" }) });
+  await expect(
+    pageHeader.getByRole("button", { name: "Previous month" }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "Add transaction", exact: true }),
+  ).toHaveCount(0);
+
+  await page.getByRole("button", { name: /^Back to / }).click();
+  await expect(page).not.toHaveURL(/[?&]rule=/);
+  await expect(
+    pageHeader.getByRole("button", { name: "Previous month" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Add transaction", exact: true }),
+  ).toBeVisible();
 });

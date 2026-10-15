@@ -276,3 +276,58 @@ test("a toast that has the focus keeps it when its dialog closes, and still time
     vi.useRealTimers();
   }
 });
+
+test("a toast's actions are bordered buttons on their own line under the message", async () => {
+  const undo = vi.fn();
+  function Both() {
+    const toast = useToast();
+    return (
+      <button
+        type="button"
+        onClick={() =>
+          toast.push({
+            kind: "success",
+            message: "Categorised",
+            action: { label: "Undo", onClick: undo },
+            secondaryAction: { label: "Create rule", onClick: () => {} },
+          })
+        }
+      >
+        raise
+      </button>
+    );
+  }
+  render(
+    <ToastProvider>
+      <Both />
+    </ToastProvider>,
+  );
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "raise" }));
+  const message = screen.getByText("Categorised");
+  const toast = toastOf("Categorised");
+  const actions = ["Undo", "Create rule"].map((name) =>
+    within(toast).getByRole("button", { name }),
+  );
+  for (const a of actions) {
+    // Button's secondary look at its small size: a border, never bare primary text.
+    expect(a).toHaveClass("border", "border-border-strong", "min-h-8");
+    expect(a).not.toHaveClass("text-primary");
+    expect(message).not.toContainElement(a);
+  }
+  // One row of their own, after the message and right-aligned.
+  const row = actions[0]!.parentElement!;
+  expect(row).toContainElement(actions[1]!);
+  expect(row).toHaveClass("justify-end");
+  expect(row).not.toContainElement(message);
+  expect(
+    message.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  // The close button stays on the message's line, outside the actions' row.
+  expect(row).not.toContainElement(
+    within(toast).getByRole("button", { name: "common.dismiss" }),
+  );
+  await user.click(actions[0]!);
+  expect(undo).toHaveBeenCalledTimes(1);
+  expect(screen.queryByText("Categorised")).not.toBeInTheDocument();
+});

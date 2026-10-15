@@ -33,6 +33,8 @@ export default defineConfig({
         "setup-and-login.spec.ts",
         "monthly-plan.spec.ts",
         "expenses.spec.ts",
+        // `make screenshots` captures, on their own demo stack (playwright.shots.config.ts).
+        "shots/**",
       ],
       dependencies: ["setup"],
       use: { ...devices["Desktop Chrome"], storageState: STORAGE_STATE },

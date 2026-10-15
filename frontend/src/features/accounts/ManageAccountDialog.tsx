@@ -10,11 +10,12 @@ import { SectionHeader } from "@/shared/ui/Card";
 import { formatMoney } from "@/shared/format";
 import { useHideAmounts } from "@/shared/privacy";
 import { useLocale } from "@/features/household/useLocale";
+import { AccountNameField } from "./AccountNameField";
 import { AccountPlanSection } from "./AccountPlanSection";
 import { amountForInput } from "./amount";
 import { DeleteAccountDialog } from "./DeleteAccountDialog";
 import { focusAccountsHeading } from "./focus";
-import { useAccountMutations, type Account } from "./useAccounts";
+import { useAccountMutations, useAccounts, type Account } from "./useAccounts";
 import type { SyncRowState } from "./useSyncTracking";
 
 type Props = {
@@ -35,17 +36,20 @@ type Props = {
 export const SYNC_INTERVAL_OPTIONS = [6, 12, 24] as const;
 
 /**
- * Everything the accounts table doesn't carry for one account: sync settings and history
- * depth for a bank account, the manual balance for a manual one, then (for both) the
- * account's monthly-plan role and whether it shows in Expenses, and Archive and Delete.
+ * Everything the accounts table doesn't carry for one account: its name, then sync settings
+ * and history depth for a bank account, the manual balance for a manual one, then (for both)
+ * the account's monthly-plan role and whether it shows in Expenses, and Archive and Delete.
  */
 export function ManageAccountDialog({
-  account,
+  account: opened,
   onClose,
   onSyncStarted,
   syncState,
 }: Props) {
   const { t } = useTranslation();
+  // The account as the list has it now, so the title follows a rename and the sync interval a
+  // change; the one it was opened with until the list has it (or once it no longer does).
+  const account = useAccounts().data?.find((a) => a.id === opened.id) ?? opened;
   const locale = useLocale();
   const [amountsHidden] = useHideAmounts();
   const { update, setBalance, archive, syncNow } = useAccountMutations();
@@ -108,6 +112,8 @@ export function ManageAccountDialog({
               {identity.join(" · ")}
             </p>
           )}
+
+          <AccountNameField account={account} />
 
           {!isManual && disconnected && (
             <div className="flex flex-col gap-2">

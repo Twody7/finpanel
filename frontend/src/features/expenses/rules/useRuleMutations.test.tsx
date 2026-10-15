@@ -23,11 +23,13 @@ const saved = {
     enabled: true,
     paused: false,
     matched_this_year: 2,
+    matched_year: 2026,
     last_match: "2026-09-27",
     created_at: "2026-01-01T00:00:00Z",
   },
   applied: 0,
   applied_ids: [],
+  years: [],
 };
 
 test("an update refetches the transactions list and the other expenses queries", async () => {
@@ -120,6 +122,7 @@ const shiftingSaved = {
   applied: 1,
   adopted: 0,
   applied_ids: ["j1"],
+  years: [{ year: 2026, applied: 1, adopted: 0, listed: 1 }],
 };
 const julyBill = txn({
   id: "j1",

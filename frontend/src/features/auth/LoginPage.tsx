@@ -10,6 +10,7 @@ import { ThemeToggle } from "@/shared/ui/ThemeToggle";
 import { isApiError } from "@/shared/api/errors";
 import { errorMessage } from "@/shared/api/errorMessage";
 import { useLogin, useSetupStatus, useTotpLogin } from "./useSession";
+import { AppLink } from "@/app/AppLink";
 import { useNavigateFn } from "@/app/navigate";
 
 export function LoginPage() {
@@ -110,13 +111,9 @@ export function LoginPage() {
               className="mt-6"
               title={t("login.noAccount")}
               action={
-                <button
-                  type="button"
-                  className="link-action"
-                  onClick={() => navigate({ to: "/setup" })}
-                >
+                <AppLink to="/setup" className="link">
                   {t("login.createAccount")}
-                </button>
+                </AppLink>
               }
             />
           )}
@@ -176,13 +173,13 @@ export function LoginPage() {
                 >
                   {t("login.verify")}
                 </Button>
-                <button
-                  type="button"
-                  className="link-action mx-auto min-h-6"
+                <Button
+                  variant="secondary"
+                  className="w-full"
                   onClick={switchAccount}
                 >
                   {t("login.differentAccount")}
-                </button>
+                </Button>
               </>
             )}
           </form>

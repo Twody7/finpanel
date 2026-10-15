@@ -80,12 +80,14 @@ async def test_sorted_counts_by_month_and_rule_usage(
     await add_tx(db, a, "-1.00", date(2026, 3, 9), **by_rule)
     await add_tx(db, a, "-1.00", date(2026, 3, 9))
     assert await tx.sorted_counts_by_month(db, household.id, 2026) == {1: 1, 3: 1}
-    assert await tx.rule_usage(db, household.id, date(2026, 1, 1)) == {
-        rule.id: (2, date(2026, 3, 9))
-    }
-    assert await tx.rule_usage(db, household.id, date(2026, 2, 1)) == {
-        rule.id: (1, date(2026, 3, 9))
-    }
+    await add_tx(db, a, "-1.00", date(2025, 12, 30), **by_rule)
+    await add_tx(db, a, "-1.00", date(2027, 1, 2), **by_rule)
+    hidden = await bank_account(household, db, name="Saving", uid="uid-2")
+    hidden.in_expenses = False
+    await add_tx(db, hidden, "-1.00", date(2026, 6, 1), **by_rule)
+    # One calendar year by effective date, Expenses accounts only.
+    assert await tx.rule_usage(db, household.id, 2026) == {rule.id: (2, date(2026, 3, 9))}
+    assert await tx.rule_usage(db, household.id, 2025) == {rule.id: (1, date(2025, 12, 30))}
 
 
 async def test_aggregates_use_the_counts_in_month(household: Household, db: AsyncSession) -> None:

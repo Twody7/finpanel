@@ -44,7 +44,7 @@ services:
       # same format. The worker alone mounts it, read-write; the api never sees it.
       - ${FINPANEL_BACKUP_DIR:-./backups}:/backups
     # Linux only: the backups folder's group, so the worker's own user can write there and
-    # hand its files to you (README, "Automatic backups"). The default, the worker's own
+    # hand its files to you (docs/guides/backups.md, "On Linux"). The default, the worker's own
     # group, changes nothing; Docker Desktop needs none of it.
     group_add: ["${FINPANEL_BACKUP_GID:-finpanel}"]
     read_only: true

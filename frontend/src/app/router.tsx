@@ -16,6 +16,7 @@ import { PAGE } from "@/shared/ui/PageHeader";
 import { Layout } from "./Layout";
 import { AuthGuard } from "./AuthGuard";
 import { NotFoundPage, RouteErrorPage } from "./ErrorPages";
+import { GuideProvider, GuideRouteSync } from "./guide";
 
 // Pages load on demand, so the first visit fetches the shell and the page it asked for, not
 // all of them. The setup wizard and Admin carry the password-strength dictionaries, which
@@ -52,7 +53,16 @@ function PageLoading() {
   );
 }
 
-const rootRoute = createRootRoute({ component: () => <Outlet /> });
+// The guide panel's state sits above every shell, so the panel stays open from the setup
+// wizard to the app and from page to page, and `?guide=` works on any route.
+const rootRoute = createRootRoute({
+  component: () => (
+    <GuideProvider>
+      <GuideRouteSync />
+      <Outlet />
+    </GuideProvider>
+  ),
+});
 
 // One shell for every signed-in page, mounted once: navigating swaps only the page inside
 // it. When each route rendered its own <Layout>, every click on the sidebar tore the shell

@@ -122,3 +122,32 @@ describe("with Hide amounts on", () => {
     ).toBeInTheDocument();
   });
 });
+
+test("a figure never breaks inside itself; a cell too narrow for it takes its own row", async () => {
+  show({ spent: "1842.3000", income: "2950.0000", net: "1107.7000" });
+  // jsdom has no layout, so this pins the means (checked in a browser at 320-390px).
+  const spent = (await screen.findByText("1842,30 €")).closest("dd")!;
+  const income = screen.getByText("2950,00 €").closest("dd")!;
+  const net = screen.getByText("+1107,70 €").closest("dd")!;
+  // Sign, currency, digits and the "*" are one unbreakable run, so "+" stays with its amount.
+  for (const figure of [spent, income, net])
+    expect(figure).toHaveClass("whitespace-nowrap");
+  // Spent spans the band on a phone and keeps its full size; Income and Net are a step smaller.
+  expect(spent).toHaveClass("text-2xl");
+  expect(spent).not.toHaveClass("text-xl");
+  expect(income).toHaveClass("text-xl", "sm:text-2xl");
+  expect(net).toHaveClass("text-xl", "sm:text-2xl");
+  // The band wraps: Income and Net start as halves, and a flex item never shrinks below its
+  // unbreakable figure, so one that can't fit beside the other moves to a row of its own.
+  const band = spent.closest("dl")!;
+  expect(band).toHaveClass("flex", "flex-wrap");
+  const cell = (dd: HTMLElement) => dd.closest("dl > div")!;
+  expect(cell(spent)).toHaveClass("basis-full", "sm:basis-0");
+  for (const half of [income, net])
+    expect(cell(half)).toHaveClass(
+      "grow",
+      "basis-[calc(50%-0.5px)]",
+      "sm:basis-0",
+    );
+  expect(screen.queryByText(/\u2060/)).not.toBeInTheDocument();
+});

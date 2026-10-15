@@ -13,7 +13,7 @@ import { test, expect, type Page } from "@playwright/test";
 // adds an account and leaves the tab no longer empty.
 //
 // The rest build on each other the same way a household would actually work through the tab
-// (create an account, rename it, correct its balance, check Home, add a second account in
+// (create an account, rename it in its settings, correct its balance, check Home, add a second account in
 // another currency, archive/restore one, check Home again), so `serial` mode makes that order
 // a visible, enforced property of the file rather than an accident of declaration order.
 //
@@ -79,7 +79,7 @@ test("the unconfigured prerequisite state: no dead 'Connect a bank' button", asy
     page.getByRole("button", { name: /^connect a bank$/i }),
   ).toHaveCount(0);
 
-  const toIntegrations = page.getByRole("button", {
+  const toIntegrations = page.getByRole("link", {
     name: /set up enable banking/i,
   });
   await expect(toIntegrations).toBeVisible();
@@ -113,22 +113,33 @@ test("creates a manual account: name, kind, currency, opening balance", async ({
   await expect(row).toContainText(OPENING_BALANCE);
 });
 
-test("renames the account in place and the name persists across a reload", async ({
+test("renames the account in its settings and the name persists across a reload", async ({
   page,
 }) => {
   await page.goto("/admin/accounts");
 
-  const nameField = page.getByLabel(`Rename ${EUR_ACCOUNT_NAME}`);
+  // The row has no rename field of its own: its settings are where the name is edited.
+  await expect(page.getByLabel(`Rename ${EUR_ACCOUNT_NAME}`)).toHaveCount(0);
+  await page
+    .getByRole("button", { name: `Settings for ${EUR_ACCOUNT_NAME}` })
+    .click();
+  const dialog = page.getByRole("dialog", { name: EUR_ACCOUNT_NAME });
+  const nameField = dialog.getByLabel(/^name$/i);
+  await expect(nameField).toHaveValue(EUR_ACCOUNT_NAME);
   await nameField.fill(RENAMED_ACCOUNT_NAME);
-  // The row's accessible name already carries the typed text, so the visibility check below
-  // passes before the save lands; wait for the PATCH itself, or the reload aborts it.
+  // Wait for the PATCH itself, or the reload below aborts it.
   const saved = page.waitForResponse(
     (r) =>
       r.request().method() === "PATCH" && /\/api\/v1\/accounts\//.test(r.url()),
   );
-  await nameField.press("Enter");
+  await nameField.blur();
   expect((await saved).ok()).toBe(true);
 
+  // The dialog's title and the row follow the new name without a reload.
+  const renamed = page.getByRole("dialog", { name: RENAMED_ACCOUNT_NAME });
+  await expect(renamed).toBeVisible();
+  await renamed.getByRole("button", { name: "Close" }).last().click();
+  await expect(renamed).not.toBeVisible();
   await expect(
     page.getByRole("row", { name: new RegExp(RENAMED_ACCOUNT_NAME) }),
   ).toBeVisible();
@@ -138,9 +149,10 @@ test("renames the account in place and the name persists across a reload", async
   await expect(
     page.getByRole("row", { name: new RegExp(RENAMED_ACCOUNT_NAME) }),
   ).toBeVisible();
-  // The old name is gone, not just the new one present: its "Rename …" field (which carries
-  // the account's exact display name in its accessible name) no longer exists at all.
-  await expect(page.getByLabel(`Rename ${EUR_ACCOUNT_NAME}`)).toHaveCount(0);
+  // The old name is gone, not just the new one present.
+  await expect(
+    page.getByRole("row", { name: new RegExp(EUR_ACCOUNT_NAME) }),
+  ).toHaveCount(0);
 });
 
 test("updates the balance through the Manage dialog, saved only on explicit Save", async ({

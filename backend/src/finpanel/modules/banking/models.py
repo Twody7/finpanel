@@ -24,6 +24,10 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from finpanel.core.db import Base, Money, TimestampMixin, UUIDPrimaryKeyMixin
 
+# `account.display_name`'s width. Narrower than `provider_name` (140), so a connect cuts the
+# bank's name to fit (`service._bank_given_name`).
+DISPLAY_NAME_LENGTH = 120
+
 
 class BankConnection(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     """One authorised consent with one bank."""
@@ -74,7 +78,7 @@ class Account(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     iban: Mapped[str | None] = mapped_column(String(34))
     provider_name: Mapped[str | None] = mapped_column(String(140))
     product: Mapped[str | None] = mapped_column(String(140))
-    display_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    display_name: Mapped[str] = mapped_column(String(DISPLAY_NAME_LENGTH), nullable=False)
     currency: Mapped[str] = mapped_column(String(3), nullable=False)
     # broker_cash | exchange_cash | cash | other, for manual accounts only
     manual_kind: Mapped[str | None] = mapped_column(String(20))

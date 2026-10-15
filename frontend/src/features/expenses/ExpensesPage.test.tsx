@@ -36,8 +36,74 @@ test("the month survives a tab change and the switcher moves it", async () => {
   await user.click(await screen.findByRole("tab", { name: "Rules" }));
   expect(router.state.location.pathname).toBe("/expenses/rules");
   expect(router.state.location.search).toMatchObject({ month: "2026-09" });
-  await user.click(screen.getByRole("button", { name: "Previous month" }));
+  await user.click(screen.getByRole("tab", { name: "Overview" }));
+  expect(router.state.location.search).toMatchObject({ month: "2026-09" });
+  await user.click(
+    await screen.findByRole("button", { name: "Previous month" }),
+  );
   expect(router.state.location.search).toMatchObject({ month: "2026-08" });
+});
+
+test.each([
+  ["/expenses?month=2026-09", true],
+  ["/expenses/overview?month=2026-09", true],
+  ["/expenses/rules?month=2026-09", false],
+  ["/expenses/import?month=2026-09", false],
+])("the switcher on %s is shown: %s", async (url, shown) => {
+  renderExpenses(url);
+  await screen.findByRole("heading", { name: "Expenses" });
+  await screen.findByRole("tab", { selected: true });
+  if (shown) {
+    expect(
+      await screen.findByRole("button", { name: "Previous month" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByTestId("month-slot-empty")).not.toBeInTheDocument();
+  } else {
+    expect(
+      screen.queryByRole("button", { name: "Previous month" }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText("September 2026")).not.toBeInTheDocument();
+    const slot = screen.getByTestId("month-slot-empty");
+    expect(slot).toHaveClass("h-10", "w-52", "sm:w-60");
+    expect(slot).toHaveAttribute("aria-hidden", "true");
+  }
+});
+
+test("the tab strip keeps its place in the DOM whatever the tab", async () => {
+  const { user } = renderExpenses("/expenses?month=2026-09");
+  const tablist = await screen.findByRole("tablist");
+  const index = () =>
+    Array.from(tablist.parentElement!.parentElement!.children).indexOf(
+      tablist.parentElement!,
+    );
+  const before = index();
+  await user.click(screen.getByRole("tab", { name: "Import" }));
+  await screen.findByRole("tab", { name: "Import", selected: true });
+  expect(index()).toBe(before);
+});
+
+test("rule mode spans a year: no month switcher, and its box keeps the header's height", async () => {
+  renderExpenses("/expenses?month=2026-09&rule=r1&year=2026");
+  expect(
+    await screen.findByRole("heading", { name: "Expenses" }),
+  ).toBeInTheDocument();
+  await screen.findByRole("tab", { name: "Transactions", selected: true });
+  expect(
+    screen.queryByRole("button", { name: "Previous month" }),
+  ).not.toBeInTheDocument();
+  expect(screen.queryByText("September 2026")).not.toBeInTheDocument();
+  const slot = screen.getByTestId("month-slot-empty");
+  expect(slot).toHaveClass("h-10", "w-52", "sm:w-60");
+  expect(slot).toHaveAttribute("aria-hidden", "true");
+});
+
+test("switching tabs leaves rule mode and keeps the month", async () => {
+  const { router, user } = renderExpenses(
+    "/expenses?month=2026-09&rule=r1&year=2026",
+  );
+  await user.click(await screen.findByRole("tab", { name: "Overview" }));
+  expect(router.state.location.pathname).toBe("/expenses/overview");
+  expect(router.state.location.search).toEqual({ month: "2026-09" });
 });
 
 test("the switcher reaches a later month that still has entries to sort", async () => {
@@ -69,7 +135,11 @@ test("the heading, tabs and a held place for the month show before anything load
   ).toBeInTheDocument();
   expect(screen.getAllByRole("tab")).toHaveLength(4);
   // The switcher's own fixed box, so its arrival moves nothing.
-  expect(screen.getByTestId("month-placeholder")).toHaveClass("h-10", "w-60");
+  expect(screen.getByTestId("month-placeholder")).toHaveClass(
+    "h-10",
+    "w-52",
+    "sm:w-60",
+  );
   // After a beat the body shows it is loading rather than sitting blank.
   expect(screen.queryByText("Loading…")).not.toBeInTheDocument();
   expect(

@@ -81,6 +81,11 @@ test("fresh instance starts at Account, bootstrap then moves to Household; skipp
   expect(
     await screen.findByRole("heading", { name: /household/i }),
   ).toBeInTheDocument();
+  // Skip step and Skip the rest act, so they are bordered buttons, not underlined text.
+  for (const name of [/skip this step/i, /skip the rest and review/i])
+    expect(screen.getByRole("button", { name })).toHaveClass(
+      "border-border-strong",
+    );
   await user.click(
     screen.getByRole("button", { name: /skip the rest and review/i }),
   );

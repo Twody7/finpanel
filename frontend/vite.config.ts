@@ -7,6 +7,9 @@ export default defineConfig({
   server: {
     port: 5173,
     proxy: { "/api": { target: "http://localhost:8000", changeOrigin: false } },
+    // The app's own folder, plus the published docs, which src/docsgen/drift.test.ts reads to
+    // check they match the copy they are generated from. Nothing else outside frontend/.
+    fs: { allow: [".", "../docs"] },
   },
   build: { sourcemap: false },
   test: {
@@ -14,8 +17,9 @@ export default defineConfig({
     environmentOptions: { jsdom: { url: "http://localhost:3000" } },
     globals: true,
     setupFiles: ["src/test/setup.ts"],
-    // Empty for CSS, except logo.css whose `?raw` text a test inspects.
-    css: { include: [/logo\.css/] },
+    // Empty for CSS, except the files whose `?raw` text a test inspects: logo.css, and the
+    // legal pages' generated stylesheet (src/docsgen/drift.test.ts).
+    css: { include: [/logo\.css/, /public\/legal\/legal\.css/] },
     // Playwright owns frontend/e2e/*.spec.ts; keep vitest from also collecting those files.
     exclude: [...configDefaults.exclude, "e2e/**"],
   },

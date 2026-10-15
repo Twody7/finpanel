@@ -2,13 +2,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { Landmark, Plus } from "lucide-react";
-import { Button } from "@/shared/ui/Button";
+import { Button, buttonClass } from "@/shared/ui/Button";
 import { SectionHeader } from "@/shared/ui/Card";
 import { Delayed } from "@/shared/ui/Delayed";
 import { EmptyState } from "@/shared/ui/EmptyState";
 import { Skeleton } from "@/shared/ui/Skeleton";
 import { useToast } from "@/shared/ui/Toast";
-import { useNavigateFn } from "@/app/navigate";
+import { AppLink } from "@/app/AppLink";
 import { useAccountRoles, usePlanSettings } from "@/features/plan/api";
 import { AccountsList } from "./AccountsList";
 import { visibleConnections } from "./status";
@@ -73,7 +73,6 @@ function useAccountLink(
 
 export function AccountsTab() {
   const { t } = useTranslation();
-  const navigate = useNavigateFn();
   const [connectOpen, setConnectOpen] = useState(false);
   const [manualOpen, setManualOpen] = useState(false);
   const [managing, setManaging] = useState<Account | null>(null);
@@ -198,9 +197,12 @@ export function AccountsTab() {
               <Button variant="secondary" onClick={() => setManualOpen(true)}>
                 {t("accounts.addManual")}
               </Button>
-              <Button onClick={() => navigate({ to: "/admin/integrations" })}>
+              <AppLink
+                to="/admin/integrations"
+                className={buttonClass("primary")}
+              >
                 {t("accounts.empty.notConfigured.action")}
-              </Button>
+              </AppLink>
             </div>
           }
         />

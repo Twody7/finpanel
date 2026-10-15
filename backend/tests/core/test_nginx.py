@@ -76,3 +76,27 @@ def test_the_preview_route_takes_any_file_the_importer_accepts_and_no_more_than_
     # plain message; the ceiling keeps the raise bounded.
     _, preview = _limits()
     assert importer.MAX_FILE_BYTES + HEADROOM <= preview <= CEILING
+
+
+def _location(conf: str, head: str) -> str:
+    m = re.search(rf"\n    location {re.escape(head)} \{{(.*?)\n    \}}", conf, flags=re.S)
+    assert m, f"location {head} missing"
+    return m.group(1)
+
+
+def test_the_legal_pages_are_static_files_with_the_security_headers() -> None:
+    # /legal/privacy and /legal/terms are public: Enable Banking's form links to them. They
+    # must be the generated files (frontend/public/legal/), extensionless or not, and nothing
+    # else: never the SPA's index.html for an unknown name, never the API.
+    body = _location(TEMPLATE.read_text(), "^~ /legal/")
+    assert re.search(r"^\s*try_files \$uri \$uri\.html =404;$", body, flags=re.M), body
+    assert "proxy_pass" not in body and "index.html" not in body
+    assert "include /etc/nginx/security-headers.inc;" in body
+
+
+def test_bare_legal_is_a_404_with_the_security_headers() -> None:
+    # Without it, /legal (no slash) falls through to `location /` and serves the SPA's shell:
+    # through the optional Funnel recipe (docs/guides/https.md) that would reach the internet.
+    body = _location(TEMPLATE.read_text(), "= /legal")
+    assert re.search(r"^\s*return 404;$", body, flags=re.M), body
+    assert "include /etc/nginx/security-headers.inc;" in body

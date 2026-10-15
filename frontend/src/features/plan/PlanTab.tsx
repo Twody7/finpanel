@@ -139,7 +139,7 @@ function AccountsCard({
   );
   const others = settings.accounts.length - listed.length;
   const goToAccounts = (
-    <AppLink to="/admin/accounts" className="link-action">
+    <AppLink to="/admin/accounts" className="link text-sm">
       {t("admin.plan.accounts.goToAccounts")}
     </AppLink>
   );
@@ -356,7 +356,7 @@ function ExpectedCard({
           title={t("admin.plan.expected.title")}
           description={t("admin.plan.expected.description")}
           actions={
-            <AppLink to="/expenses/rules" className="link-action">
+            <AppLink to="/expenses/rules" className="link text-sm">
               {t("admin.plan.expected.manage")}
             </AppLink>
           }

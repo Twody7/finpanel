@@ -13,10 +13,12 @@ import {
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { AlertCircle, CheckCircle2, Info, X } from "lucide-react";
+import { Button } from "./Button";
 import { subscribeModalSlots, topModalSlot } from "./modalLayer";
 
 type ToastKind = "success" | "error" | "info";
-/** An optional single action, e.g. the Undo that restores a category just archived. */
+/** An optional action, e.g. the Undo that restores a category just archived; shown as a small
+ *  bordered button under the message. */
 type ToastAction = { label: string; onClick: () => void };
 type ToastInput = {
   kind: ToastKind;
@@ -110,9 +112,15 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     <ToastContext.Provider value={api}>
       {children}
       {/* pointer-events-none on the stack, auto on each toast: the live regions sit over the
-          bottom-right corner permanently and must not swallow clicks meant for the page. */}
+          bottom-right corner permanently and must not swallow clicks meant for the page. A
+          docked SidePanel sets --side-panel-w, so the stack sits over the page beside it
+          rather than over the panel's footer; inside a modal (over the whole window) it
+          keeps to the window's corner. */}
       {createPortal(
-        <div className="pointer-events-none fixed inset-x-4 bottom-4 z-50 flex flex-col items-center gap-2 sm:inset-x-auto sm:right-6 sm:bottom-6 sm:items-end">
+        <div
+          data-toast-stack=""
+          className={`pointer-events-none fixed inset-x-4 bottom-4 z-50 flex flex-col items-center gap-2 sm:inset-x-auto sm:bottom-6 sm:items-end ${modal ? "sm:right-6" : "sm:right-[calc(var(--side-panel-w,0px)_+_1.5rem)]"}`}
+        >
           {/* Errors interrupt; everything else waits its turn. */}
           <div role="status" aria-live="polite" className="flex flex-col gap-2">
             {polite.map((t) => (
@@ -179,6 +187,9 @@ function ToastItem({
     };
   }, [paused, sticky, toast.id]);
   const { Icon, icon } = tone[toast.kind];
+  const actions = [toast.action, toast.secondaryAction].filter(
+    (a): a is ToastAction => !!a,
+  );
   // The entrance plays once: moving the stack into or out of a dialog re-inserts it, which
   // would otherwise replay the animation on every toast.
   const [entered, setEntered] = useState(false);
@@ -193,34 +204,38 @@ function ToastItem({
       onAnimationEnd={(e) => {
         if (e.target === e.currentTarget) setEntered(true);
       }}
-      className={`pointer-events-auto flex w-full max-w-sm ${entered ? "" : "animate-toast-in "}items-start gap-3 rounded-lg border border-border bg-surface py-3 pl-4 pr-2 text-sm text-text shadow-md sm:w-96`}
+      className={`pointer-events-auto grid w-full max-w-sm ${entered ? "" : "animate-toast-in "}grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-x-3 rounded-lg border border-border bg-surface py-3 pl-4 pr-2 text-sm text-text shadow-md sm:w-96`}
     >
-      <Icon aria-hidden="true" className={`mt-0.5 h-4 w-4 shrink-0 ${icon}`} />
-      <span className="min-w-0 flex-1 pt-px">{toast.message}</span>
-      {[toast.action, toast.secondaryAction].map(
-        (a) =>
-          a && (
-            <button
-              key={a.label}
-              type="button"
-              onClick={() => {
-                a.onClick();
-                onDismiss(toast.id);
-              }}
-              className="shrink-0 rounded px-1 pt-px font-semibold text-primary hover:underline"
-            >
-              {a.label}
-            </button>
-          ),
-      )}
+      <Icon aria-hidden="true" className={`mt-0.5 h-4 w-4 ${icon}`} />
+      <span className="min-w-0 pt-px">{toast.message}</span>
       <button
         type="button"
         aria-label={t("common.dismiss")}
         onClick={() => onDismiss(toast.id)}
-        className="-my-1 shrink-0 rounded-md p-1.5 text-text-muted hover:bg-surface-subtle hover:text-text"
+        className="-my-1 rounded-md p-1.5 text-text-muted hover:bg-surface-subtle hover:text-text"
       >
         <X aria-hidden="true" className="h-4 w-4" />
       </button>
+      {/* The actions are bordered buttons on a line of their own: beside the message, two of
+          them squeezed it to a sliver in the 384px toast. The row runs under the close button
+          and stops as far from the edge as the icon does on the left. */}
+      {actions.length > 0 && (
+        <div className="col-span-2 col-start-2 mt-2 flex flex-wrap justify-end gap-2 pr-2">
+          {actions.map((a) => (
+            <Button
+              key={a.label}
+              variant="secondary"
+              size="sm"
+              onClick={() => {
+                a.onClick();
+                onDismiss(toast.id);
+              }}
+            >
+              {a.label}
+            </Button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

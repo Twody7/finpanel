@@ -16,6 +16,7 @@ export function AddEntryButton({
   touch = false,
   className,
   onAdded,
+  onOpen,
 }: {
   month: string;
   /** The phone and tablet list: a 44px target, and a square holding only the + below 640px. */
@@ -23,6 +24,8 @@ export function AddEntryButton({
   className?: string;
   /** The entry the dialog just added. */
   onAdded?: (entry: Txn) => void;
+  /** Open a dialog the caller holds instead of the button's own, when the button may move. */
+  onOpen?: () => void;
 }) {
   const { t } = useTranslation();
   const accounts = useShownAccounts();
@@ -36,7 +39,7 @@ export function AddEntryButton({
         variant="secondary"
         icon={<Plus aria-hidden="true" className="h-4 w-4 shrink-0" />}
         title={label}
-        onClick={() => setOpen(true)}
+        onClick={() => (onOpen ? onOpen() : setOpen(true))}
         className={[touch && "min-h-11 max-sm:w-11 max-sm:px-0", className]
           .filter(Boolean)
           .join(" ")}

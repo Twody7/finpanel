@@ -64,6 +64,17 @@ test("rows are tappable and open a bottom sheet with search", async () => {
   expect(sheet).not.toBeVisible();
 });
 
+test("an uncategorised row says so in muted text: the row is the control, not the hint", async () => {
+  renderExpenses("/expenses?month=2026-09&view=triage");
+  const row = await screen.findByRole("button", { name: /Corner Grocer/ });
+  const hint = within(row).getByText("Choose a category");
+  // Not link-blue, and no control of its own inside the row's button.
+  expect(hint).not.toHaveClass("text-primary");
+  expect(hint.closest("a, [role=link]")).toBeNull();
+  expect(row).toHaveTextContent(/Choose a category/);
+  expect(row).not.toHaveTextContent("Choose…");
+});
+
 test("shortlist options are one tap away on the row", async () => {
   let body: unknown;
   server.use(
@@ -96,6 +107,47 @@ test("a pending row opens a sheet that says why it waits, with nothing to pick",
   ).toBeInTheDocument();
   expect(within(sheet).queryByRole("searchbox")).not.toBeInTheDocument();
   expect(within(sheet).queryByRole("switch")).not.toBeInTheDocument();
+});
+
+test("the sheet shows the bank's text when it says more than the description, and the row never does", async () => {
+  server.use(
+    http.get("/api/v1/transactions", () =>
+      HttpResponse.json(
+        page([
+          txn({
+            id: "t1",
+            description: "Corner Bakery",
+            remittance_information: "CARD 0042 CORNER BAKERY LISBOA",
+          }),
+          txn({
+            id: "t2",
+            description: "Bookshop",
+            remittance_information: " bookshop ",
+          }),
+        ]),
+      ),
+    ),
+  );
+  const { user } = renderExpenses("/expenses?month=2026-09&view=all");
+  const bakery = await screen.findByRole("button", { name: /Corner Bakery/ });
+  expect(bakery).not.toHaveTextContent(/CARD 0042/);
+  await user.click(bakery);
+  const sheet = await screen.findByRole("dialog", { name: "Corner Bakery" });
+  const text = within(sheet).getByText(
+    "Bank’s text: CARD 0042 CORNER BAKERY LISBOA",
+  );
+  expect(text).toHaveClass("text-xs", "text-text-muted", "line-clamp-3");
+  // First in the sheet, under its title; focus still starts on Close.
+  expect(text.previousElementSibling).toContainElement(
+    within(sheet).getByRole("heading", { name: "Corner Bakery" }),
+  );
+  expect(within(sheet).getByRole("button", { name: "Close" })).toHaveFocus();
+  await user.click(within(sheet).getByRole("button", { name: "Close" }));
+  await waitFor(() => expect(sheet).not.toBeVisible());
+
+  await user.click(screen.getByRole("button", { name: /Bookshop/ }));
+  const plain = await screen.findByRole("dialog", { name: "Bookshop" });
+  expect(within(plain).queryByText(/Bank’s text/)).not.toBeInTheDocument();
 });
 
 test("filters sit behind a disclosure and the hint line is gone", async () => {
@@ -255,6 +307,7 @@ const rule = {
   enabled: true,
   paused: false,
   matched_this_year: 3,
+  matched_year: 2026,
   last_match: "2026-09-01",
   created_at: "2026-01-01T00:00:00Z",
 };

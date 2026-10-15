@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { I18nextProvider } from "react-i18next";
 import i18n from "@/shared/i18n";
+import { GuideProvider } from "@/app/guide";
 import { NavigateContext, type NavigateFn } from "@/app/navigate";
 import { ThemeProvider } from "@/app/theme";
 import { ToastProvider } from "@/shared/ui/Toast";
@@ -29,7 +30,9 @@ export function TestProviders({
       <I18nextProvider i18n={i18n}>
         <NavigateContext.Provider value={navigate ?? (() => {})}>
           <ThemeProvider>
-            <ToastProvider>{children}</ToastProvider>
+            <ToastProvider>
+              <GuideProvider>{children}</GuideProvider>
+            </ToastProvider>
           </ThemeProvider>
         </NavigateContext.Provider>
       </I18nextProvider>

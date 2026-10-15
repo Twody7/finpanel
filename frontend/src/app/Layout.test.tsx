@@ -126,6 +126,17 @@ test("the account button holds the theme and Log out, and Esc returns to it", as
   expect(account).toHaveFocus();
 });
 
+test("Log out closes the guide, so the next sign-in in this tab starts without it", async () => {
+  const closed = vi.fn();
+  window.addEventListener("finpanel:guide-sign-out", closed);
+  showAt("/");
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: /^account/i }));
+  await user.click(screen.getByRole("button", { name: /log out/i }));
+  await waitFor(() => expect(closed).toHaveBeenCalledTimes(1));
+  window.removeEventListener("finpanel:guide-sign-out", closed);
+});
+
 test("Hide amounts is one switch that remembers its state", async () => {
   localStorage.removeItem("finpanel.hideAmounts");
   showAt("/");

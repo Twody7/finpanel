@@ -20,9 +20,10 @@ type Props = {
   initialFocus?: RefObject<HTMLElement>;
   /**
    * "auto" sizes to the content (up to 40rem); "md" is always 40rem, for content that opens
-   * and closes (details, a log) and must not make the dialog change width.
+   * and closes (details, a log) and must not make the dialog change width; "image" is up to
+   * 72rem wide, for an enlarged screenshot.
    */
-  size?: "auto" | "md";
+  size?: "auto" | "md" | "image";
   /** Opt-in: while something is being saved, the close button is disabled and Escape and the backdrop do nothing. */
   closeDisabled?: boolean;
 };
@@ -77,7 +78,7 @@ export function Dialog({
       onClick={onBackdropClick}
       // Named by its own heading, and bounded so a long run history cannot outgrow a phone.
       aria-labelledby={titleId}
-      className={`max-h-[85vh] max-w-[min(40rem,92vw)] ${size === "md" ? "w-[min(40rem,92vw)]" : ""} overflow-y-auto rounded-xl border border-border bg-surface p-0 text-text shadow-lg backdrop:bg-brand-navy/50 open:animate-dialog-in`}
+      className={`max-h-[85vh] ${size === "image" ? "w-[min(72rem,96vw)] max-w-[min(72rem,96vw)]" : "max-w-[min(40rem,92vw)]"} ${size === "md" ? "w-[min(40rem,92vw)]" : ""} overflow-y-auto rounded-xl border border-border bg-surface p-0 text-text shadow-lg backdrop:bg-brand-navy/50 open:animate-dialog-in`}
     >
       <div className="flex min-w-[min(20rem,88vw)] flex-col gap-5 p-6">
         <div className="flex items-start justify-between gap-4">

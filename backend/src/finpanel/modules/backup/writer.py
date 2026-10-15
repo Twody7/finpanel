@@ -71,7 +71,7 @@ def _share_with_folder_group(fd: int, folder: Path) -> None:
     """On Linux, hand the file to the backups folder's group, readable by it.
 
     The worker's user is not the host's, so this is how the host user gets to read (and copy
-    off-site) what the worker wrote: README, "Automatic backups". Where the folder's group is
+    off-site) what the worker wrote: docs/guides/backups.md, "On Linux". Where the folder's group is
     the worker's own, or one it isn't in (Docker Desktop), the file stays 0600. A refusal
     (an unusual mount) leaves it 0600 too: the backup itself is still good.
     """

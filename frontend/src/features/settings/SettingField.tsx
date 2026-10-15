@@ -22,6 +22,8 @@ type Props = {
   replacing: boolean;
   error?: string;
   onDraft: (v: string) => void;
+  /** When the person leaves a text field: where its value is checked. */
+  onBlur?: () => void;
   onReplace: () => void;
   onCancelReplace: () => void;
   onClear: () => void;
@@ -33,6 +35,7 @@ export function SettingField({
   replacing,
   error,
   onDraft,
+  onBlur,
   onReplace,
   onCancelReplace,
   onClear,
@@ -61,7 +64,7 @@ export function SettingField({
               {t("settings.replace")}
             </Button>
             {/* Clearing deletes the stored secret for good: confirm it, and style it as what
-                it is rather than as another quiet ghost button. */}
+                it is rather than as another secondary button. */}
             <Button variant="danger" onClick={() => setConfirmClear(true)}>
               {t("settings.clear")}
             </Button>
@@ -129,7 +132,7 @@ export function SettingField({
               {replacing && (
                 <Button
                   type="button"
-                  variant="ghost"
+                  variant="secondary"
                   className="ml-auto"
                   onClick={onCancelReplace}
                 >
@@ -153,7 +156,7 @@ export function SettingField({
           onChange={(e) => onDraft(e.target.value)}
         />
         {replacing && (
-          <Button type="button" variant="ghost" onClick={onCancelReplace}>
+          <Button type="button" variant="secondary" onClick={onCancelReplace}>
             {t("common.cancel")}
           </Button>
         )}
@@ -214,12 +217,15 @@ export function SettingField({
 
   return (
     <Input
+      // A known id, so a guide can send focus here.
+      id={fieldId}
       className="w-full max-w-xl"
       autoComplete="off"
       name={`setting-${item.key}`}
       label={label}
       value={draft ?? String(item.value ?? "")}
       onChange={(e) => onDraft(e.target.value)}
+      onBlur={onBlur}
       error={error}
     />
   );

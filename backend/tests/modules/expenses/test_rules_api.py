@@ -147,6 +147,8 @@ async def test_adopt_ids_are_capped_and_reported(
     )
     body = ok.json()
     assert (body["adopted"], body["applied"], body["applied_ids"]) == (1, 0, [row_id])
+    # The entry it took is in the rule's 2026 list, and reported as taken there.
+    assert body["years"] == [{"year": 2026, "applied": 0, "adopted": 1, "listed": 1}]
 
 
 async def test_a_rules_amount_and_label_round_trip_over_http(

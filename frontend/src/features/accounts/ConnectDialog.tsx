@@ -209,7 +209,7 @@ export function ConnectDialog({ open, onClose }: Props) {
                 {selectedBank.name}
               </span>
               <Button
-                variant="ghost"
+                variant="secondary"
                 size="sm"
                 disabled={leaving}
                 onClick={() => setSelectedBank(null)}
@@ -231,7 +231,10 @@ export function ConnectDialog({ open, onClose }: Props) {
               })}
             </Alert>
             {authorize.isError && (
-              <ProviderErrorAlert error={authorize.error} />
+              <ProviderErrorAlert
+                error={authorize.error}
+                onOpenGuide={handleClose}
+              />
             )}
             {leaving && (
               <p role="status" className="text-sm text-text-muted">

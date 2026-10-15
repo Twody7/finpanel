@@ -269,9 +269,9 @@ test("a disconnected connection reads as disconnected: no sync, no tick, Reconne
   expect(
     screen.queryByRole("button", { name: /sync current account now/i }),
   ).not.toBeInTheDocument();
-  const row = (
-    await screen.findByDisplayValue("Current account")
-  ).closest<HTMLElement>('[role="row"]')!;
+  const row = (await screen.findByText("Current account")).closest<HTMLElement>(
+    '[role="row"]',
+  )!;
   expect(within(row).getByText("Disconnected")).toBeInTheDocument();
   expect(within(row).getByText(/last synced/i)).toBeInTheDocument();
   expect(within(row).queryByText(/^synced /i)).not.toBeInTheDocument();
@@ -336,7 +336,7 @@ const refused = () =>
     { status: 409 },
   );
 
-test("a refused callback address shows inside the card that asked, with no toast, and clears on retry", async () => {
+test("a refused redirect URL shows inside the card that asked, with no toast, and clears on retry", async () => {
   let calls = 0;
   server.use(
     http.post("/api/v1/banking/connections/:id/reconnect", () => {
@@ -354,7 +354,7 @@ test("a refused callback address shows inside the card that asked, with no toast
   });
   await user.click(reconnect[0]!);
   const alert = await screen.findByText(
-    "Enable Banking refused this server's callback address",
+    "Enable Banking refused this server's redirect URL",
   );
   // Inside the card that asked, below its header.
   expect(
@@ -373,9 +373,7 @@ test("a refused callback address shows inside the card that asked, with no toast
   await user.click(screen.getAllByRole("button", { name: /^reconnect$/i })[0]!);
   await waitFor(() =>
     expect(
-      screen.queryByText(
-        "Enable Banking refused this server's callback address",
-      ),
+      screen.queryByText("Enable Banking refused this server's redirect URL"),
     ).not.toBeInTheDocument(),
   );
 });

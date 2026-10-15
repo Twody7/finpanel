@@ -252,16 +252,26 @@ export function RulesTab({ month }: { month: string }) {
                 key: "matched",
                 header: t("expenses.rules.matched"),
                 align: "right",
-                render: (r) => (
-                  <Link
-                    to="/expenses/{-$tab}"
-                    params={{ tab: undefined }}
-                    search={{ month, view: "all", rule: r.id }}
-                    className="link tabular-nums"
-                  >
-                    {r.matched_this_year}
-                  </Link>
-                ),
+                // Opens exactly what it counted: the rule's entries for that year (rule
+                // mode), keeping the month for the way back. Nothing to open at 0.
+                render: (r) =>
+                  r.matched_this_year > 0 ? (
+                    <Link
+                      to="/expenses/{-$tab}"
+                      params={{ tab: undefined }}
+                      search={{ month, rule: r.id, year: r.matched_year }}
+                      aria-label={t("expenses.rules.matchedLink", {
+                        count: r.matched_this_year,
+                        name: ruleTitle(r, locale, t),
+                        year: r.matched_year,
+                      })}
+                      className="link tabular-nums"
+                    >
+                      {r.matched_this_year}
+                    </Link>
+                  ) : (
+                    <span className="tabular-nums text-text-muted">0</span>
+                  ),
               },
               {
                 key: "last",

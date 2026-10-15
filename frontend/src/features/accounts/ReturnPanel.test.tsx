@@ -105,7 +105,7 @@ test("an unreachable provider gets its own sentence and is styled as an alert", 
   expect(panel).toHaveTextContent(/bank couldn't be reached/i);
 });
 
-test("a redirect-url mismatch shows the callback URL to copy, rather than linking away", async () => {
+test("a redirect-url mismatch shows the redirect URL to copy, rather than linking away", async () => {
   render(
     <ReturnPanel
       connectedId={null}
@@ -117,13 +117,17 @@ test("a redirect-url mismatch shows the callback URL to copy, rather than linkin
     { wrapper: TestProviders },
   );
   expect(await screen.findByRole("alert")).toHaveTextContent(
-    /refused this server's callback address/i,
+    /refused this server's redirect URL/i,
   );
   // Registering that URL happens outside finpanel and is the likeliest first-run failure,
   // so the URL and its copy button are inlined here.
   expect(
     await screen.findByText("https://finpanel.example/api/v1/banking/callback"),
   ).toBeInTheDocument();
+  // The way to Integrations is a real link, in the small primary button's look.
+  const go = screen.getByRole("link", { name: "Go to Integrations" });
+  expect(go).toHaveAttribute("href", "/admin/integrations");
+  expect(go).toHaveClass("bg-primary", "min-h-8");
 });
 
 test("an unmapped code still gets a sentence, with the code only as small print", async () => {

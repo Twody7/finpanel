@@ -69,8 +69,6 @@ export function ConnectionGroup({
     syncBlockedBy: syncBlocked ? blockedId : undefined,
     onToggleTotals: (a, next) =>
       update.mutate({ id: a.id, patch: { include_in_totals: next } }),
-    onRename: (a, name) =>
-      update.mutate({ id: a.id, patch: { display_name: name } }),
     syncState: (a) => tracking.state(a.id),
   };
 
@@ -254,7 +252,7 @@ export function ConnectionGroup({
             {!alerting && reconnectButton("secondary")}
             {revoked ? (
               <Button
-                variant="ghost"
+                variant="secondary"
                 size="sm"
                 icon={<Trash2 aria-hidden="true" className="h-4 w-4" />}
                 aria-label={t("accounts.connection.deleteAccountsNamed", {
@@ -266,7 +264,7 @@ export function ConnectionGroup({
               </Button>
             ) : (
               <Button
-                variant="ghost"
+                variant="secondary"
                 size="sm"
                 icon={<Unplug aria-hidden="true" className="h-4 w-4" />}
                 aria-label={t("accounts.connection.disconnectNamed", { bank })}

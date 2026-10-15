@@ -4,6 +4,7 @@ import type { Category } from "@/features/categories/useCategories";
 import { useLocale } from "@/features/household/useLocale";
 import { formatMoney } from "@/shared/format";
 import { sign } from "@/shared/decimal";
+import { Button } from "@/shared/ui/Button";
 import { CARD, CARD_PADDING, SectionHeader } from "@/shared/ui/Card";
 import { useHideAmounts } from "@/shared/privacy";
 import { Sensitive } from "@/shared/ui/Sensitive";
@@ -174,16 +175,16 @@ export function UsualCard({ month, summary, categories, colour }: Props) {
       )}
       {enough && usual.rows.length > SHOWN && (
         <div>
-          <button
-            type="button"
+          <Button
+            variant="secondary"
+            size="sm"
             aria-expanded={all}
-            className="link-action"
             onClick={() => setAll(!all)}
           >
             {all
               ? t("expenses.overview.usualFewer")
               : t("expenses.overview.usualAll", { count: usual.rows.length })}
-          </button>
+          </Button>
         </div>
       )}
     </section>

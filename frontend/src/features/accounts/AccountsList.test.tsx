@@ -272,9 +272,9 @@ test("sync now: a run-level failure surfaces one error toast and returns the but
 
 test("a healthy account shows its balance and no badge at all", async () => {
   show([bankAccount], [connection]);
-  const row = (
-    await screen.findByDisplayValue("Current account")
-  ).closest<HTMLElement>('[role="row"]')!;
+  const row = (await screen.findByText("Current account")).closest<HTMLElement>(
+    '[role="row"]',
+  )!;
   expect(within(row).getByText(/2,480\.15/)).toBeInTheDocument();
   // The masked tail is what tells two "Current account" rows apart.
   expect(within(row).getByText(/4821/)).toBeInTheDocument();
@@ -288,9 +288,9 @@ test("a bank account's row shows when its balance was last confirmed, not when i
   // has no other test covering this, and `bankAccount` sets `last_synced_at` and
   // `captured_at` apart precisely so a regression here can't hide behind the two being equal.
   show([bankAccount], [connection]);
-  const row = (
-    await screen.findByDisplayValue("Current account")
-  ).closest<HTMLElement>('[role="row"]')!;
+  const row = (await screen.findByText("Current account")).closest<HTMLElement>(
+    '[role="row"]',
+  )!;
   // Scoped to the balance cell specifically: the status cell also says "Synced ... ago" from
   // the same `last_synced_at`, which would otherwise match "minutes ago" too and make this
   // assertion pass regardless of which timestamp the balance cell itself used.
@@ -303,9 +303,9 @@ test("a bank account's row shows when its balance was last confirmed, not when i
 
 test("a rate-limited account warns and refuses to let you make it worse", async () => {
   show([{ ...bankAccount, last_sync_status: "rate_limited" }], [connection]);
-  const row = (
-    await screen.findByDisplayValue("Current account")
-  ).closest<HTMLElement>('[role="row"]')!;
+  const row = (await screen.findByText("Current account")).closest<HTMLElement>(
+    '[role="row"]',
+  )!;
   expect(within(row).getByText(/rate-limited/i)).toBeInTheDocument();
   expect(
     within(row).getByRole("button", { name: /sync current account now/i }),
@@ -350,9 +350,9 @@ test("an account waiting for its first sync says so instead of showing zero", as
     ],
     [connection],
   );
-  const row = (
-    await screen.findByDisplayValue("Current account")
-  ).closest<HTMLElement>('[role="row"]')!;
+  const row = (await screen.findByText("Current account")).closest<HTMLElement>(
+    '[role="row"]',
+  )!;
   expect(within(row).getByText(/waiting for first sync/i)).toBeInTheDocument();
   // 0.00 would be a lie and a dash reads as broken.
   expect(within(row).queryByText("€0.00")).not.toBeInTheDocument();
@@ -384,9 +384,9 @@ test("manual accounts sit in their own group and never show a sync status", asyn
     ],
     [],
   );
-  const row = (
-    await screen.findByDisplayValue("IBKR cash")
-  ).closest<HTMLElement>('[role="row"]')!;
+  const row = (await screen.findByText("IBKR cash")).closest<HTMLElement>(
+    '[role="row"]',
+  )!;
   // The raw enum value ("broker_cash") must never reach the screen untranslated.
   expect(within(row).getByText("Cash at a broker")).toBeInTheDocument();
   expect(within(row).getByText(/manual/i)).toBeInTheDocument();
@@ -403,46 +403,47 @@ test("a connection that shared no accounts explains why, with exactly one Reconn
   expect(screen.getAllByRole("button", { name: /reconnect/i })).toHaveLength(1);
 });
 
-test("renaming an account commits on blur and reverts on Escape", async () => {
-  const patches: unknown[] = [];
-  let current = { ...bankAccount };
-  server.use(
-    http.get("/api/v1/accounts", () => HttpResponse.json([current])),
-    http.get("/api/v1/banking/connections", () =>
-      HttpResponse.json([connection]),
-    ),
-    http.patch("/api/v1/accounts/:id", async ({ request }) => {
-      const patch = await request.json();
-      patches.push(patch);
-      current = { ...current, ...(patch as object) };
-      return HttpResponse.json(current);
-    }),
+test("a row shows the name as text, with no rename field; the account's settings rename it", async () => {
+  show([bankAccount], [connection]);
+  const row = await screen.findByRole("row", { name: /current account/i });
+  expect(within(row).queryByRole("textbox")).not.toBeInTheDocument();
+  expect(screen.queryByLabelText(/^rename/i)).not.toBeInTheDocument();
+  expect(within(row).getByText("Current account")).toHaveClass("truncate");
+  expect(
+    within(row).getByRole("button", { name: "Settings for Current account" }),
+  ).toBeInTheDocument();
+});
+
+test("a renamed bank account's row says the bank's own name first; one that isn't renamed doesn't", async () => {
+  show(
+    [
+      bankAccount,
+      {
+        ...bankAccount,
+        id: "a2",
+        display_name: "Poupanca",
+        provider_name: "Poupanca",
+        iban_tail: "9001",
+      },
+    ],
+    [{ ...connection, account_count: 2 }],
   );
-  const user = userEvent.setup();
-  render(<AccountsList onManage={() => {}} highlightConnectionId={null} />, {
-    wrapper: TestProviders,
-  });
-
-  const field = await screen.findByDisplayValue("Current account");
-  await user.clear(field);
-  await user.type(field, "Joint");
-  await user.tab();
-  expect(patches).toEqual([{ display_name: "Joint" }]);
-  await screen.findByDisplayValue("Joint");
-
-  await user.clear(field);
-  await user.type(field, "Something else");
-  await user.keyboard("{Escape}");
-  expect(field).toHaveValue("Joint");
-  // Escape reverted the field locally; it must not have issued a second request.
-  expect(patches).toHaveLength(1);
+  const renamed = await screen.findByRole("row", { name: /current account/i });
+  const meta = within(renamed).getByText("Bank’s name: Conta a ordem");
+  // First on the line, before the account number.
+  expect(
+    meta.compareDocumentPosition(within(renamed).getByText(/4821/)) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  const plain = screen.getByRole("row", { name: /poupanca/i });
+  expect(within(plain).queryByText(/bank’s name/i)).not.toBeInTheDocument();
 });
 
 test("an account left out of totals says so in words, not only by its switch", async () => {
   show([{ ...bankAccount, include_in_totals: false }], [connection]);
-  const row = (
-    await screen.findByDisplayValue("Current account")
-  ).closest<HTMLElement>('[role="row"]')!;
+  const row = (await screen.findByText("Current account")).closest<HTMLElement>(
+    '[role="row"]',
+  )!;
   expect(within(row).getByText(/not in totals/i)).toBeInTheDocument();
   expect(
     within(row).getByRole("switch", { name: /include current account/i }),
@@ -548,9 +549,9 @@ test("an overdrawn balance reads red as well as by its minus sign", async () => 
     ],
     [connection],
   );
-  const row = (
-    await screen.findByDisplayValue("Current account")
-  ).closest<HTMLElement>('[role="row"]')!;
+  const row = (await screen.findByText("Current account")).closest<HTMLElement>(
+    '[role="row"]',
+  )!;
   expect(within(row).getByText("−€80.00")).toHaveClass("text-danger");
 });
 
@@ -561,7 +562,7 @@ describe("with Hide amounts on", () => {
   test("a balance blurs and is announced as hidden; the row stays usable", async () => {
     show([bankAccount], [connection]);
     const row = (
-      await screen.findByDisplayValue("Current account")
+      await screen.findByText("Current account")
     ).closest<HTMLElement>('[role="row"]')!;
     expect(within(row).getByText(/2,480\.15/)).toHaveAttribute(
       "aria-hidden",
@@ -640,9 +641,7 @@ function planLists(accounts: PlanAccount[]) {
 }
 
 async function rowOf(name: string) {
-  return (await screen.findByDisplayValue(name)).closest<HTMLElement>(
-    '[role="row"]',
-  )!;
+  return (await screen.findByText(name)).closest<HTMLElement>('[role="row"]')!;
 }
 
 test("each account says its monthly-plan role, and when it is left out of Expenses", async () => {

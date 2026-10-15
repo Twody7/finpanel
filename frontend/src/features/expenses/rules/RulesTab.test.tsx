@@ -2,7 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { server } from "@/test/server";
 import { formatMoney } from "@/shared/format";
-import { counts } from "../fixtures";
+import { page, txn } from "../fixtures";
 import { renderExpenses } from "../testing";
 
 const rule = (o: Record<string, unknown> = {}) => ({
@@ -15,6 +15,7 @@ const rule = (o: Record<string, unknown> = {}) => ({
   enabled: true,
   paused: false,
   matched_this_year: 23,
+  matched_year: 2026,
   last_match: "2026-09-27",
   created_at: "2026-01-01T00:00:00Z",
   ...o,
@@ -48,10 +49,11 @@ test("lists rules with outcome, usage and state; disabling never re-applies", as
   const edp = rows[1]!;
   const corner = rows[2]!;
   expect(within(corner).getByText("🍽️ Food")).toBeInTheDocument();
-  expect(within(corner).getByRole("link", { name: "23" })).toHaveAttribute(
-    "href",
-    expect.stringContaining("rule=r1"),
-  );
+  expect(
+    within(corner).getByRole("link", {
+      name: "Show the 23 entries “corner grocer” matched in 2026",
+    }),
+  ).toHaveTextContent("23");
   expect(
     within(edp).getByText("Paused: category archived"),
   ).toBeInTheDocument();
@@ -115,21 +117,59 @@ test("enabling a rule applies it; search filters by pattern; the filter chip cle
   expect(within(table).getByText("edp")).toBeInTheDocument();
 });
 
-test("a rule filter in the URL shows a removable chip on the entries", async () => {
+test("the matched count opens the entries it counted: the rule and its year, keeping the month", async () => {
   server.use(
-    http.get("/api/v1/rules", () => HttpResponse.json([rule()])),
-    http.get("/api/v1/transactions/counts", () =>
-      HttpResponse.json(counts({ all: 1, rule: 1 })),
+    http.get("/api/v1/rules", () =>
+      // The server's year, not the browser's: the link uses matched_year.
+      HttpResponse.json([rule({ matched_this_year: 2, matched_year: 2025 })]),
+    ),
+    http.get("/api/v1/transactions", () =>
+      HttpResponse.json(
+        page(
+          [
+            txn({ id: "t1", effective_date: "2025-12-02" }),
+            txn({ id: "t2", effective_date: "2025-03-14" }),
+          ],
+          { total: 2 },
+        ),
+      ),
     ),
   );
-  const { user, router } = renderExpenses(
-    "/expenses?month=2026-09&view=all&rule=r1",
+  const { user, router } = renderExpenses("/expenses/rules?month=2026-09");
+  const link = await screen.findByRole("link", {
+    name: "Show the 2 entries “corner grocer” matched in 2025",
+  });
+  const href = new URL(link.getAttribute("href")!, "http://finpanel.test");
+  expect(href.pathname).toBe("/expenses");
+  expect(Object.fromEntries(href.searchParams)).toEqual({
+    month: "2026-09",
+    rule: "r1",
+    year: "2025",
+  });
+  await user.click(link);
+  expect(
+    await screen.findByText("2 entries matched by “corner grocer” in 2025"),
+  ).toBeInTheDocument();
+  expect(router.state.location.search).not.toHaveProperty("view");
+  // Entering rule mode pushed a history entry: the browser's Back returns to the Rules tab.
+  router.history.back();
+  expect(
+    await screen.findByRole("table", { name: "Rules" }),
+  ).toBeInTheDocument();
+});
+
+test("a rule that matched nothing this year shows 0 as text, not a link", async () => {
+  server.use(
+    http.get("/api/v1/rules", () =>
+      HttpResponse.json([rule({ matched_this_year: 0, last_match: null })]),
+    ),
   );
-  expect(await screen.findByText("Rule: “corner grocer”")).toBeInTheDocument();
-  await user.click(screen.getByRole("button", { name: "Show all entries" }));
-  await waitFor(() =>
-    expect(router.state.location.search).not.toHaveProperty("rule"),
-  );
+  renderExpenses("/expenses/rules?month=2026-09");
+  const table = await screen.findByRole("table", { name: "Rules" });
+  await within(table).findByText("🍽️ Food");
+  const row = within(table).getAllByRole("row")[1]!;
+  expect(within(row).queryByRole("link")).not.toBeInTheDocument();
+  expect(within(row).getByText("0")).toHaveClass("text-text-muted");
 });
 
 test("the Counts in column shows the month shift of each rule", async () => {

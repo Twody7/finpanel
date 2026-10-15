@@ -30,8 +30,10 @@ export type WebSearch = S["WebSearchOut"];
 // schemas (its Decimal reads as number | string, and is written as string): take the output.
 export type RuleAmount = NonNullable<Rule["amount"]>;
 
+/** A month's entries, or (rule mode) a rule's entries for a year: one of `month`, `year`. */
 export type TxnParams = {
-  month: string;
+  month?: string;
+  year?: number;
   view: ExpensesView;
   categoryId?: string;
   accountId?: string;
@@ -74,6 +76,7 @@ export const useTransactions = (p: TxnParams) =>
           params: {
             query: {
               month: p.month,
+              year: p.year,
               view: p.view,
               category_id: p.categoryId,
               account_id: p.accountId,
@@ -87,8 +90,9 @@ export const useTransactions = (p: TxnParams) =>
       ),
   });
 
-export const useSummary = (month: string) =>
+export const useSummary = (month: string, enabled = true) =>
   useQuery({
+    enabled,
     queryKey: expensesKeys.summary(month),
     queryFn: async () =>
       unwrap(

@@ -10,6 +10,7 @@ export function Stat({
   note,
   emphasis = false,
   fit = false,
+  nowrap = false,
 }: {
   label: ReactNode;
   value: ReactNode;
@@ -21,6 +22,8 @@ export function Stat({
    * step smaller below `sm`. The band itself wraps (fewer columns) when it still doesn't fit.
    */
   fit?: boolean;
+  /** The figure never breaks inside a number, at its usual size (a cell as wide as the band). */
+  nowrap?: boolean;
 }) {
   return (
     <div className="flex min-w-0 flex-col gap-1">
@@ -31,7 +34,9 @@ export function Stat({
             ? "text-3xl"
             : fit
               ? "whitespace-nowrap text-xl sm:text-2xl"
-              : "text-2xl"
+              : nowrap
+                ? "whitespace-nowrap text-2xl"
+                : "text-2xl"
         }`}
       >
         {value}

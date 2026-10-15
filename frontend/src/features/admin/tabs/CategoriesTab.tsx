@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@/shared/ui/Button";
 import { CARD, CARD_PADDING, Card, SectionHeader } from "@/shared/ui/Card";
 import { Dialog } from "@/shared/ui/Dialog";
-import { useMediaQuery } from "@/shared/useMediaQuery";
+import { useContentAtLeast } from "@/shared/contentWidth";
 import { TableSkeleton } from "@/shared/ui/TableSkeleton";
 import { errorMessage } from "@/shared/api/errorMessage";
 import { CategoryDetails } from "@/features/categories/CategoryDetails";
@@ -20,8 +20,10 @@ export function CategoriesTab() {
   const { create, update, archive, restore, remove, reorder, seed } =
     useCategoryMutations();
   const [error, setError] = useState<string | null>(null);
-  // The panel needs the room beside the list; narrower, each row opens it in a dialog.
-  const wide = useMediaQuery("(min-width: 1280px)");
+  // The panel needs the room beside the list; narrower, each row opens it in a dialog. The
+  // page column decides (65rem: what the old 1280px viewport rule left beside the pinned
+  // sidebar), so a docked guide panel narrowing it brings the dialogs back.
+  const wide = useContentAtLeast(65, "(min-width: 1280px)");
   const [picked, setPicked] = useState<string>();
   const [dialogId, setDialogId] = useState<string>();
   const all = categories.data ?? [];
@@ -97,8 +99,11 @@ export function CategoriesTab() {
   return (
     // A list and the details of its picked row - not peer cards, so not CardRow: the long
     // list would stretch the short panel into an empty box. The panel stays in view while
-    // the list scrolls.
-    <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_24rem] 2xl:grid-cols-[minmax(0,56rem)_minmax(24rem,1fr)]">
+    // the list scrolls. Two columns exactly when the panel shows (`wide`, measured), or a
+    // narrowed page column would keep an empty 24rem one.
+    <div
+      className={`grid items-start gap-6 ${wide ? "grid-cols-[minmax(0,1fr)_24rem] 2xl:grid-cols-[minmax(0,56rem)_minmax(24rem,1fr)]" : ""}`}
+    >
       {editor}
       {wide && selected && (
         <section

@@ -8,7 +8,7 @@ import {
 import { Link } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { ArrowDown, ArrowUp, CheckCircle2, Search } from "lucide-react";
+import { ArrowDown, ArrowUp, CheckCircle2, Search, Zap } from "lucide-react";
 import { errorMessage } from "@/shared/api/errorMessage";
 import { useToast } from "@/shared/ui/Toast";
 import { useCategories } from "@/features/categories/useCategories";
@@ -22,7 +22,6 @@ import { EmptyState } from "@/shared/ui/EmptyState";
 import { Select } from "@/shared/ui/Select";
 import { TH } from "@/shared/ui/Table";
 import { TableSkeleton } from "@/shared/ui/TableSkeleton";
-import { useMediaQuery } from "@/shared/useMediaQuery";
 import { BulkBar } from "./BulkBar";
 import { MonthDialog } from "./MonthDialog";
 import { RememberDialog, type RememberMode } from "../RememberDialog";
@@ -47,13 +46,15 @@ import {
   type PickerOption,
 } from "./pickerOptions";
 import { MobileList } from "./MobileList";
-import { RuleFilterChip } from "./RuleFilterChip";
-import { ruleAmount, ruleName } from "../rules/ruleName";
+import { BackToMonth, ruleModeTitle, type RuleMode } from "./RuleMode";
+import { ruleName } from "../rules/ruleName";
 import { TriageRow } from "./TriageRow";
 import { WebSearchDialog } from "./WebSearchDialog";
 import { ManualEntryDialog } from "./ManualEntryDialog";
 import { AddEntryButton } from "./AddEntryButton";
 import { useManualEntries } from "./useManualEntries";
+import { remPx, useElementWidth } from "@/shared/useElementWidth";
+import { useContentAtLeast } from "@/shared/contentWidth";
 import { amountTone } from "./OutcomeTag";
 import {
   monthChangeDrops,
@@ -62,9 +63,14 @@ import {
 } from "./useTriageActions";
 
 type Props = {
+  /** The month the page is on. In rule mode, the month its Back returns to. */
   month: string;
   view: ExpensesView;
-  ruleId?: string;
+  /**
+   * The rule's entries for a year instead of the month's: its title and Back take the views'
+   * place, and Add transaction (which adds to a month) is left out.
+   */
+  ruleMode?: RuleMode;
   oldestFirst: boolean;
   onOrderChange: (oldestFirst: boolean) => void;
   onViewChange: (view: ExpensesView) => void;
@@ -98,10 +104,40 @@ const HEAD = "h-10 text-xs font-medium text-text-muted whitespace-nowrap";
 export const TABLE_COLUMNS =
   "grid-cols-[2.5rem_7rem_2.25rem_minmax(0,1fr)_11rem_16rem_5rem_2.75rem]";
 
+/**
+ * The card width (rem) from which the toolbar is one row; below it, two rows. Measured with
+ * Hide categorised showing, in Inter at 14px:
+ *   pl-4 16 + views 344 + gap 12 + Hide 180 + gap 12 + search 184 (its placeholder whole)
+ *   + pr-3 12 = 760px in the left cell; plus the Amount to actions columns' 556px (34.75rem)
+ *   = 1316px, so 83rem (1328px). The account filter adds gap 12 + 176 = 1504px, so 95rem
+ *   (1520px).
+ * Each key is the threshold both ways: the container queries below, which Tailwind only
+ * emits when written out in full, and the measured width that places Add transaction.
+ */
+export const ONE_ROW = {
+  // One account shown: no account filter.
+  83: {
+    flex: "[@container(min-width:83rem)]:flex",
+    block: "[@container(min-width:83rem)]:block",
+    contents: "[@container(min-width:83rem)]:contents",
+    hidden: "[@container(min-width:83rem)]:hidden",
+    px0: "[@container(min-width:83rem)]:px-0",
+    searchMin: "[@container(min-width:83rem)]:min-w-[11.5rem]",
+  },
+  95: {
+    flex: "[@container(min-width:95rem)]:flex",
+    block: "[@container(min-width:95rem)]:block",
+    contents: "[@container(min-width:95rem)]:contents",
+    hidden: "[@container(min-width:95rem)]:hidden",
+    px0: "[@container(min-width:95rem)]:px-0",
+    searchMin: "[@container(min-width:95rem)]:min-w-[11.5rem]",
+  },
+} as const;
+
 export function TriageTable({
   month,
   view,
-  ruleId,
+  ruleMode,
   oldestFirst,
   onOrderChange,
   onViewChange,
@@ -114,10 +150,24 @@ export function TriageTable({
   const qc = useQueryClient();
   const locale = useLocale();
   const words = displayLocale(i18n.language, locale);
-  const summaryQuery = useSummary(month);
-  // The table's fixed columns need ~550px; beside the 248px sidebar that only fits from
-  // 1024px. Narrower screens, tablets included, get the touch list.
-  const wide = useMediaQuery("(min-width: 1024px)");
+  // What the list shows the month for; nothing in rule mode, which spans a year.
+  const listMonth = ruleMode ? undefined : month;
+  const summaryQuery = useSummary(month, !ruleMode);
+  // The table's fixed columns need ~550px with the page's padding round them. The page
+  // column decides, not the window: the sidebar and a docked guide panel take from it.
+  // 49rem is the narrowest column the old 1024px viewport rule gave it (sidebar pinned);
+  // narrower columns, tablets included, get the touch list.
+  const wide = useContentAtLeast(49, "(min-width: 1024px)");
+  const oneRowAt = accounts.length > 1 ? 95 : 83;
+  const one = ONE_ROW[oneRowAt];
+  // The same threshold, measured: Add transaction's place in the DOM follows its place on
+  // screen, so the tab order is the reading order in both layouts.
+  const [toolbarRef, toolbarWidth] = useElementWidth<HTMLDivElement>();
+  const oneRow =
+    toolbarWidth !== undefined && toolbarWidth >= oneRowAt * remPx();
+  // Held here, not in the button: the button moves between the layouts, and a dialog it
+  // owned would close, typed entry and all, when the width crossed the threshold.
+  const [adding, setAdding] = useState(false);
   const [selectMode, setSelectMode] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const categoryData = useCategories(true).data;
@@ -141,15 +191,6 @@ export function TriageTable({
   // The row whose in-app web results are open (only when a Brave key is set).
   const [searchRow, setSearchRow] = useState<Txn>();
   const rules = useRules().data;
-  const filterRule = rules?.find((r) => r.id === ruleId);
-  // The chip names the rule; an unnamed one with an amount carries it, as the Rules tab does.
-  const filterChip = filterRule && {
-    name: ruleName(filterRule),
-    amount:
-      !filterRule.label?.trim() && filterRule.amount
-        ? ruleAmount(filterRule.amount, locale)
-        : undefined,
-  };
   const openRemember = (mode: RememberMode) =>
     setRemember((r) => ({ mode, n: (r?.n ?? 0) + 1 }));
   const tableRef = useRef<HTMLTableElement>(null);
@@ -162,7 +203,16 @@ export function TriageTable({
   useEffect(() => {
     setCursor(undefined);
     setGrid(initialGrid);
-  }, [month, view, categoryId, accountId, ruleId, q, oldestFirst]);
+  }, [
+    month,
+    view,
+    categoryId,
+    accountId,
+    ruleMode?.rule.id,
+    ruleMode?.year,
+    q,
+    oldestFirst,
+  ]);
 
   // A page is a new list: land on its first row with nothing selected.
   const goPage = (next: string | undefined) => {
@@ -179,17 +229,19 @@ export function TriageTable({
   };
 
   const params: TxnParams = {
-    month,
+    month: listMonth,
+    year: ruleMode?.year,
     view,
     categoryId,
     accountId,
-    ruleId,
+    ruleId: ruleMode?.rule.id,
     q,
     cursor,
     order: oldestFirst ? "asc" : undefined,
   };
   const list = useTransactions(params);
-  const countsQuery = useCounts(month);
+  // The month's view counts; rule mode lists a year and shows neither views nor "left".
+  const countsQuery = useCounts(month, !ruleMode);
   const labelFor = (outcome: Outcome | null, count: number, done: Txn[]) => {
     if (outcome === null) return t("expenses.undo.cleared");
     const name = outcomeName(outcome);
@@ -220,7 +272,11 @@ export function TriageTable({
       : outcome.kind === "transfer"
         ? t("expenses.picker.transfer")
         : t("expenses.picker.exclude");
-  const actions = useTriageActions(expensesKeys.txns(params), labelFor, month);
+  const actions = useTriageActions(
+    expensesKeys.txns(params),
+    labelFor,
+    listMonth,
+  );
   const rows = useMemo(() => list.data?.items ?? [], [list.data]);
   const manual = useManualEntries(month);
   const [editingEntry, setEditingEntry] = useState<Txn>();
@@ -337,10 +393,14 @@ export function TriageTable({
     toast.push({ kind: "error", message: errorMessage(e, t) });
   const announce = (outcome: Outcome, count: number) =>
     setAnnouncement(
-      t("expenses.announce.assigned", {
-        outcome: outcomeName(outcome),
-        count: Math.max((countsQuery.data?.triage ?? 1) - count, 0),
-      }),
+      ruleMode
+        ? t("expenses.announce.assignedOnly", {
+            outcome: outcomeName(outcome),
+          })
+        : t("expenses.announce.assigned", {
+            outcome: outcomeName(outcome),
+            count: Math.max((countsQuery.data?.triage ?? 1) - count, 0),
+          }),
     );
 
   async function assignSelected(outcome: Outcome) {
@@ -536,29 +596,30 @@ export function TriageTable({
   // Over their columns on the wide table, the labels are for assistive tech only and the
   // placeholder and empty options say what is shown; the phone's disclosure keeps its labels.
   const categoryFilter = (
-    <div className="w-full">
-      <Select
-        label={t("expenses.table.filters.category")}
-        hideLabel={wide}
-        value={categoryId ?? ""}
-        onChange={(e) => setCategoryId(e.target.value || undefined)}
-        options={[
-          { value: "", label: t("expenses.table.filters.allCategories") },
-          ...categories.map((c) => ({
-            value: c.id,
-            label: `${c.emoji} ${c.name}`,
-          })),
-        ]}
-        className="w-full"
-      />
-    </div>
+    <Select
+      label={t("expenses.table.filters.category")}
+      hideLabel={wide}
+      value={categoryId ?? ""}
+      onChange={(e) => setCategoryId(e.target.value || undefined)}
+      options={[
+        { value: "", label: t("expenses.table.filters.allCategories") },
+        ...categories.map((c) => ({
+          value: c.id,
+          label: `${c.emoji} ${c.name}`,
+        })),
+      ]}
+      className="w-full"
+    />
   );
   // Over Description on the wide table (an entry's account is part of its meta): beside the
-  // search where the column has room, under it where it hasn't.
+  // search, or under it while the two-row toolbar's Description column is under 28rem
+  // (74.5rem: those 28rem plus the table's 46.5rem of fixed columns).
   const accountFilter = accounts.length > 1 && (
     <div
       className={
-        wide ? "w-full shrink-0 [@container(min-width:28rem)]:w-48" : "w-full"
+        wide
+          ? "w-full max-w-[22rem] shrink-0 [@container(min-width:74.5rem)]:w-44"
+          : "w-full"
       }
     >
       <Select
@@ -574,9 +635,10 @@ export function TriageTable({
       />
     </div>
   );
+  // Capped at 22rem: a wide Description column leaves the rest empty, not the search.
   const searchFilter = (
     <div
-      className={`relative w-full ${wide ? "min-w-0 [@container(min-width:28rem)]:flex-1" : ""}`}
+      className={`relative ${wide ? `min-w-0 max-w-[22rem] flex-1 ${one.searchMin}` : "w-full"}`}
     >
       <Input
         label={t("expenses.table.filters.search")}
@@ -601,11 +663,12 @@ export function TriageTable({
     view === "triage" && !!counted && counted.triage === 0 && counted.all > 0;
   const sortedOnPage = rows.filter((r) => r.classification !== null).length;
   // The list keeps rows where they are once sorted; this is how a person lets them go.
+  // Right after the views in both layouts; its arrival moves the filters after it.
   const hideSorted = view === "triage" && sortedOnPage > 0 && !allSorted && (
     // Secondary, not ghost: anything clickable looks like a button.
     <Button
       variant="secondary"
-      className={wide ? "" : "min-h-11"}
+      className={wide ? "shrink-0" : "min-h-11"}
       onClick={() =>
         void qc.invalidateQueries({ queryKey: expensesKeys.txns(params) })
       }
@@ -616,7 +679,10 @@ export function TriageTable({
   const latest = counted?.latest_unsorted_month;
   const nextMonth = latest && latest !== month ? latest : undefined;
   // Its own counts, so the link can say how much is waiting there.
-  const nextCounts = useCounts(nextMonth, nextMonth !== undefined).data;
+  const nextCounts = useCounts(
+    nextMonth,
+    nextMonth !== undefined && !ruleMode,
+  ).data;
   // The row that had focus is gone; keep the keyboard on the card that replaced it.
   useEffect(() => {
     const here = document.activeElement;
@@ -674,7 +740,7 @@ export function TriageTable({
                 to="/expenses/{-$tab}"
                 params={{ tab: undefined }}
                 search={{ month: nextMonth, view: "triage" }}
-                className="link-action"
+                className="link text-sm"
               >
                 {t("expenses.empty.nextToSort", {
                   month: nextCounts
@@ -695,7 +761,7 @@ export function TriageTable({
     <div
       // A 2px gap keeps a hovered segment off the selected one; the segments' corners follow
       // the frame's, inset by its 1px border and 2px padding.
-      className={`flex gap-0.5 rounded-md border border-border bg-surface-subtle p-0.5 ${wide ? "h-10" : "w-full"}`}
+      className={`flex gap-0.5 rounded-md border border-border bg-surface-subtle p-0.5 ${wide ? "h-10 shrink-0" : "w-full"}`}
       role="group"
       aria-label={t("expenses.table.views")}
     >
@@ -705,14 +771,14 @@ export function TriageTable({
           type="button"
           aria-pressed={v === view}
           onClick={() => onViewChange(v)}
-          className={`flex items-center justify-center whitespace-nowrap rounded-[calc(var(--radius-md)-3px)] px-3 text-sm text-text transition-colors ${wide ? "" : "min-h-11 flex-1 px-2"} ${v === view ? "bg-surface font-medium shadow-sm ring-1 ring-border" : "hover:bg-surface/60"}`}
+          className={`flex items-center justify-center whitespace-nowrap rounded-[calc(var(--radius-md)-3px)] text-sm text-text transition-colors ${wide ? "px-3" : "min-h-11 min-w-0 flex-auto flex-wrap gap-x-1 px-1.5"} ${v === view ? "bg-surface font-medium shadow-sm ring-1 ring-border" : "hover:bg-surface/60"}`}
         >
           {t(`expenses.views.${v}`)}
           {/* A pill, so "By rule 46" never reads as a rule called 46. White off the
               selected segment, where muted text on the grey would miss AA. */}
           <span
             aria-hidden="true"
-            className={`ml-1.5 rounded-full px-1.5 text-xs tabular-nums ${v === view ? "bg-primary-subtle text-primary-subtle-text" : "bg-surface text-text-muted"}`}
+            className={`${wide ? "ml-1.5" : ""} rounded-full px-1.5 text-xs tabular-nums ${v === view ? "bg-primary-subtle text-primary-subtle-text" : "bg-surface text-text-muted"}`}
           >
             {viewCount(v)}
           </span>
@@ -722,6 +788,39 @@ export function TriageTable({
       ))}
     </div>
   );
+  // Rule mode: what the list holds, and the way back, where the views stand otherwise. The
+  // count is the list's total, so with no filter it is the Rules tab's figure. On the table
+  // the title truncates (its full text in `title`); on the phone it wraps over Back.
+  const ruleTitle =
+    ruleMode && data ? ruleModeTitle(ruleMode, data.total, locale, t) : "";
+  const ruleHeading = ruleMode && (
+    <div
+      className={
+        wide
+          ? "flex min-w-0 flex-1 items-center gap-3"
+          : "flex flex-col items-start gap-2"
+      }
+    >
+      <p
+        className={`min-h-5 text-sm font-medium text-text ${wide ? "min-w-0 truncate" : "break-words"}`}
+        title={ruleTitle}
+      >
+        {ruleTitle}
+      </p>
+      <BackToMonth month={month} size={wide ? "sm" : "touch"} />
+    </div>
+  );
+  // No entry the rule set that year is left: every one was categorised differently since, or
+  // none was ever shown (a filter narrowing to nothing keeps the toolbar, so it can be undone).
+  const ruleEmpty =
+    !!ruleMode &&
+    !!data &&
+    !list.isPlaceholderData &&
+    data.total === 0 &&
+    !search &&
+    !q &&
+    !categoryId &&
+    !accountId;
   // The phone has no key hint, so with nothing to page through it has no footer at all.
   const footer = (wide || (!!data && data.total > 0)) && (
     <div
@@ -784,7 +883,7 @@ export function TriageTable({
           onClose={() => setMonthRow(undefined)}
           onSave={async (m) => {
             const at = rows.findIndex((r) => r.id === monthRow.id);
-            const leaves = monthChangeDrops(monthRow, m, month, rules);
+            const leaves = monthChangeDrops(monthRow, m, listMonth, rules);
             await actions.setMonth(monthRow, m);
             setMonthRow(undefined);
             if (leaves && at !== -1) {
@@ -827,6 +926,9 @@ export function TriageTable({
           onClose={() => setSearchRow(undefined)}
         />
       )}
+      {adding && (
+        <ManualEntryDialog month={month} onClose={() => setAdding(false)} />
+      )}
       {editingEntry && (
         <ManualEntryDialog
           key={editingEntry.id}
@@ -838,6 +940,25 @@ export function TriageTable({
     </>
   );
 
+  if (ruleMode && ruleEmpty) {
+    return (
+      <div className={CARD}>
+        <EmptyState
+          variant="inline"
+          titleAs="h2"
+          icon={<Zap />}
+          title={t("expenses.ruleMode.emptyTitle", {
+            name: ruleName(ruleMode.rule),
+            year: ruleMode.year,
+          })}
+          body={t("expenses.ruleMode.emptyBody", { year: ruleMode.year })}
+          action={<BackToMonth month={month} size={wide ? "md" : "touch"} />}
+        />
+        {dialogs}
+      </div>
+    );
+  }
+
   if (!wide) {
     const filterCount = [categoryId, accountId, q].filter(Boolean).length;
     const leaveSelect = () => {
@@ -846,12 +967,7 @@ export function TriageTable({
     };
     return (
       <div className={`${CARD} p-4`}>
-        {ruleId && (
-          <div className="mb-3">
-            <RuleFilterChip {...filterChip} />
-          </div>
-        )}
-        {presets}
+        {ruleHeading || presets}
         {hideSorted && <div className="mt-2">{hideSorted}</div>}
         {/* Not on the views' row: the three segments already take a phone's width. */}
         <div className="mt-3 flex items-center justify-between gap-2">
@@ -874,7 +990,7 @@ export function TriageTable({
                 ? t("expenses.mobile.done")
                 : t("expenses.mobile.select")}
             </Button>
-            <AddEntryButton month={month} touch />
+            {!ruleMode && <AddEntryButton month={month} touch />}
           </div>
         </div>
         {/* In a row's reading order: its description, its account, then its category. */}
@@ -944,6 +1060,14 @@ export function TriageTable({
   }
 
   const bulk = grid.selected.size > 0;
+  // Last on the views' row on two rows, last of all on one; the bulk bar stands in for it.
+  const addEntry = !bulk && !ruleMode && (
+    <AddEntryButton
+      month={month}
+      className={oneRow ? "shrink-0" : "ml-auto"}
+      onOpen={() => setAdding(true)}
+    />
+  );
   return (
     <div className={CARD}>
       {/* While rows are selected the header takes their tint and stays in view, so the bulk
@@ -951,46 +1075,69 @@ export function TriageTable({
       <div
         className={`border-b border-border ${bulk ? "sticky top-0 z-20 rounded-t-lg bg-primary-subtle" : ""}`}
       >
-        <div className="flex flex-col gap-3 px-4 py-3">
-          {ruleId && <RuleFilterChip {...filterChip} />}
-          {/* Row A: one slot of one height for the views and the bulk bar, so selecting
-              moves nothing. The bulk bar takes all of it, Add transaction included. */}
+        {/* The card's width picks the layout (see ONE_ROW). Each control is rendered once
+            and only its classes change, so focus and typed text survive a resize; only Add
+            transaction, which holds nothing typed, moves to keep the tab order. */}
+        <div ref={toolbarRef} className="[container-type:inline-size]">
+          {/* The table's own columns, with no padding of its own (the table has none), so
+              each filter sits over the column it filters.
+              - One row: views, Hide categorised, search and account over select to
+                Description; Amount empty; the category filter and Add over Category to the
+                actions. The bulk bar takes the whole row, Add included.
+              - Two rows (the cells are `contents`, their controls placed on this grid):
+                views, Hide categorised and Add across the first; then search and account
+                over Description, the category filter over Category. The bulk bar takes the
+                first row.
+              The filters leave with the table when the sorted card stands in for it. */}
           <div
             data-testid="table-toolbar"
-            className="flex min-h-10 flex-col justify-center"
+            className={`grid ${TABLE_COLUMNS} items-center gap-y-3 py-3`}
           >
-            {bulk ? (
-              bulkBar
-            ) : (
-              <div className="flex flex-wrap items-center gap-3">
-                {presets}
-                {hideSorted}
-                <AddEntryButton month={month} className="ml-auto" />
+            {bulk && (
+              <div className="col-span-full row-start-1 flex min-h-10 items-center px-4">
+                {bulkBar}
               </div>
             )}
+            <div
+              className={`contents col-span-4 min-w-0 items-center gap-3 pl-4 pr-3 ${bulk ? one.hidden : one.flex}`}
+            >
+              {!bulk && (
+                <div
+                  className={`col-span-full row-start-1 flex flex-wrap items-center gap-3 px-4 ${one.contents}`}
+                >
+                  {ruleHeading || presets}
+                  {hideSorted}
+                  {!oneRow && addEntry}
+                </div>
+              )}
+              {/* col-start-4 is TABLE_COLUMNS' Description column. */}
+              {!allSorted && (
+                <div
+                  className={`col-start-4 row-start-2 flex min-w-0 flex-col gap-3 px-3 [@container(min-width:74.5rem)]:flex-row ${one.contents}`}
+                >
+                  {searchFilter}
+                  {accountFilter}
+                </div>
+              )}
+            </div>
+            {!bulk && <div className={`hidden ${one.block}`} />}
+            <div
+              className={`contents col-span-3 min-w-0 items-center justify-end gap-2 pl-2 pr-3 ${bulk ? one.hidden : one.flex}`}
+            >
+              {!allSorted && (
+                // col-start-6 is TABLE_COLUMNS' Category column. px-2 on two rows, like the
+                // Category header; on one row the cell's pl-2. Either way level with the
+                // pickers' left edge.
+                <div
+                  className={`col-start-6 row-start-2 min-w-0 flex-1 self-start px-2 ${one.px0}`}
+                >
+                  {categoryFilter}
+                </div>
+              )}
+              {oneRow && addEntry}
+            </div>
           </div>
         </div>
-        {/* Row B: the table's own columns, with no padding of its own (the table has none),
-            so each filter sits over the column it filters. It stays while rows are selected,
-            and leaves with the table when the sorted card stands in for it. */}
-        {!allSorted && (
-          <div
-            data-testid="table-filters"
-            className={`grid ${TABLE_COLUMNS} items-start pb-3`}
-          >
-            <div className="col-span-3" />
-            <div className="px-3 [container-type:inline-size]">
-              <div className="flex flex-col gap-3 [@container(min-width:28rem)]:flex-row">
-                {searchFilter}
-                {accountFilter}
-              </div>
-            </div>
-            <div />
-            {/* px-2, like the Category header: level with the pickers' left edge. */}
-            <div className="px-2">{categoryFilter}</div>
-            <div className="col-span-2" />
-          </div>
-        )}
       </div>
       {sortedCard}
       {!allSorted && (

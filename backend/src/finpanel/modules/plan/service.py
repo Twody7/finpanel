@@ -309,6 +309,19 @@ async def _with_arrivals(
     return frozen.model_copy(update={"incomes": incomes})
 
 
+async def _with_current_names(
+    session: AsyncSession, household_id: uuid.UUID, frozen: FrozenPlan
+) -> FrozenPlan:
+    """A frozen plan's balances under the accounts' names today: a name is not a figure, so a
+    rename after Confirm shows. An account deleted since keeps the name it was frozen with."""
+    names = await banking.account_names(session, household_id)
+    balances = [
+        b.model_copy(update={"display_name": names.get(b.account_id, b.display_name)})
+        for b in frozen.balances
+    ]
+    return frozen.model_copy(update={"balances": balances})
+
+
 # --- reading ----------------------------------------------------------------------------
 
 
@@ -344,6 +357,7 @@ async def get_plan(
         frozen = await _with_arrivals(
             session, household_id, month, FrozenPlan.model_validate(plan.frozen)
         )
+        frozen = await _with_current_names(session, household_id, frozen)
         if closed is None:
             await matching.match_plan(
                 session, household_id, plan, currency=plan.currency or ctx.currency

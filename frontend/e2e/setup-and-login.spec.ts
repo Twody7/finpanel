@@ -43,8 +43,20 @@ test("fresh instance: bootstrap -> wizard -> TOTP -> login -> admin", async ({
   await page.getByLabel(/household name/i).fill("E2E household");
   await page.getByRole("button", { name: /save & continue/i }).click();
 
+  // Integrations: the Enable Banking guide opens beside the wizard and isn't tied to the
+  // step - it stays open on the next one until it is closed.
+  await page
+    .getByRole("button", { name: "Set up Enable Banking: step by step" })
+    .click();
+  const guide = page.getByRole("complementary", {
+    name: "Set up Enable Banking",
+  });
+  await expect(guide).toBeVisible();
   await page.getByRole("button", { name: /skip this step/i }).click(); // integrations
   await expect(page.getByRole("row", { name: /rent/i })).toBeVisible(); // categories seeded
+  await expect(guide).toBeVisible();
+  await guide.getByRole("button", { name: "Close the guide" }).click();
+  await expect(guide).toBeHidden();
   await page.getByRole("button", { name: /^continue$/i }).click();
 
   await expect(page.getByRole("heading", { name: /^review$/i })).toBeVisible();

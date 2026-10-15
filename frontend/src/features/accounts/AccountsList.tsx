@@ -115,8 +115,6 @@ function ManualGroup({
       ),
     onToggleTotals: (a, next) =>
       update.mutate({ id: a.id, patch: { include_in_totals: next } }),
-    onRename: (a, name) =>
-      update.mutate({ id: a.id, patch: { display_name: name } }),
     syncState: (a) => tracking.state(a.id),
   };
 

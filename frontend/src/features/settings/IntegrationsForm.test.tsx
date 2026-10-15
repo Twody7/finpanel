@@ -1,9 +1,20 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { GuidePanelHost, useGuide } from "@/app/guide";
 import { IntegrationsForm } from "./IntegrationsForm";
 import { TestProviders } from "@/test/providers";
 import { ApiError } from "@/shared/api/errors";
 import { server, http, HttpResponse } from "@/test/server";
+import {
+  STORAGE_KEY,
+  progressActions,
+  resetEbGuideProgress,
+} from "./ebGuide/useEbGuideProgress";
+
+const APP_ID = "0f8e2c1a-5b7d-4e3f-9a6b-2c4d8e1f0a3b";
+
+beforeEach(() => resetEbGuideProgress());
+afterEach(() => resetEbGuideProgress());
 
 const items = [
   {
@@ -41,18 +52,14 @@ test("secret shows badge and hint, saving sends only the changed key", async () 
     </TestProviders>,
   );
   const user = userEvent.setup();
-  // The private key row now lives inside the guide's advanced, "bring your own key"
-  // section rather than on the card face - open both disclosures to reach it.
-  await user.click(screen.getByText(/set up step by step/i));
-  await user.click(
-    screen.getByText(/bring your own private key/i, { selector: "summary" }),
-  );
+  // The private key row lives in the card's "Signing key" section.
+  await user.click(screen.getByText("Signing key"));
   expect(screen.getByText(/configured/i)).toBeInTheDocument();
   expect(screen.getByText(/•••• ----/)).toBeInTheDocument();
-  await user.type(screen.getByLabelText(/application id/i), "app-123");
+  await user.type(screen.getByLabelText(/application id/i), APP_ID);
   await user.click(screen.getByRole("button", { name: /^save$/i }));
   expect(onSave).toHaveBeenCalledTimes(1);
-  expect(onSave).toHaveBeenCalledWith("enable_banking.app_id", "app-123");
+  expect(onSave).toHaveBeenCalledWith("enable_banking.app_id", APP_ID);
 });
 
 test("shows the save error detail when onSave rejects", async () => {
@@ -72,7 +79,7 @@ test("shows the save error detail when onSave rejects", async () => {
     </TestProviders>,
   );
   const user = userEvent.setup();
-  await user.type(screen.getByLabelText(/application id/i), "app-123");
+  await user.type(screen.getByLabelText(/application id/i), APP_ID);
   await user.click(screen.getByRole("button", { name: /^save$/i }));
   expect(await screen.findByRole("alert")).toHaveTextContent(
     /must be a pem block/i,
@@ -96,10 +103,7 @@ test("clearing a secret is confirmed first and reports a failure", async () => {
     </TestProviders>,
   );
   const user = userEvent.setup();
-  await user.click(screen.getByText(/set up step by step/i));
-  await user.click(
-    screen.getByText(/bring your own private key/i, { selector: "summary" }),
-  );
+  await user.click(screen.getByText("Signing key"));
   await user.click(screen.getByRole("button", { name: /^clear$/i }));
   expect(onClear).not.toHaveBeenCalled();
   await user.click(
@@ -228,7 +232,11 @@ test("Test connection shows and reports the result once a probe is registered fo
   await user.click(
     await screen.findByRole("button", { name: /test connection/i }),
   );
-  expect(await screen.findByText(/^connected$/i)).toBeInTheDocument();
+  expect(
+    await screen.findByText(
+      "Connected. Enable Banking accepted this Application ID and key.",
+    ),
+  ).toBeInTheDocument();
 });
 
 // The setup wizard already puts its step in a card; there the groups follow one another as
@@ -264,4 +272,262 @@ test('cardLayout "stack" (the default) draws no card chrome; "grid" does', () =>
     "border",
     "bg-surface",
   );
+});
+
+describe("an Enable Banking test reads from its reason, and opens the guide where the fix is", () => {
+  function GuideStep() {
+    const { open, stepId } = useGuide();
+    return <p>guide: {open ? stepId : "closed"}</p>;
+  }
+
+  async function probeWith(
+    result: Record<string, unknown>,
+    appIdValue: string | null = null,
+  ) {
+    server.use(
+      http.get("/api/v1/settings/probes", () =>
+        HttpResponse.json({ groups: ["enable_banking"] }),
+      ),
+    );
+    const withAppId = items.map((i) =>
+      i.key === "enable_banking.app_id" && appIdValue
+        ? { ...i, is_set: true, value: appIdValue }
+        : i,
+    );
+    render(
+      <TestProviders>
+        <IntegrationsForm
+          items={withAppId}
+          onSave={vi.fn()}
+          onClear={vi.fn().mockResolvedValue(undefined)}
+          onProbe={vi.fn().mockResolvedValue(result)}
+        />
+        <GuideStep />
+        <GuidePanelHost />
+      </TestProviders>,
+    );
+    const user = userEvent.setup();
+    await user.click(
+      await screen.findByRole("button", { name: /test connection/i }),
+    );
+    return user;
+  }
+
+  test.each([
+    [
+      { reason: "missing_app_id" },
+      "The Application ID is empty. Paste it from your application's card in Enable Banking, then click Save.",
+    ],
+    [
+      { reason: "missing_key" },
+      "finpanel has no signing key yet. Generate one in step 6 of the setup guide, then test again.",
+    ],
+    [
+      { reason: "missing_both" },
+      "finpanel has no signing key and no Application ID yet. Start at step 6 of the setup guide: it makes the key, and the steps after it get the Application ID.",
+    ],
+    [
+      { reason: "auth_rejected" },
+      "Enable Banking didn't accept this Application ID with this key. Check that the ID comes from the application you registered with this finpanel's certificate, then test again.",
+    ],
+    [
+      { reason: "unreachable" },
+      "finpanel couldn't reach Enable Banking. Check this server's internet connection, then test again in a minute.",
+    ],
+    [
+      { reason: "rate_limited", retry_after: 30 },
+      "Enable Banking asked finpanel to slow down. Test again in 30 seconds.",
+    ],
+    [
+      { reason: "rate_limited", retry_after: 89 },
+      "Enable Banking asked finpanel to slow down. Test again in 89 seconds.",
+    ],
+    [
+      { reason: "rate_limited", retry_after: 90 },
+      "Enable Banking asked finpanel to slow down. Test again in about 2 minutes.",
+    ],
+    [
+      { reason: "rate_limited", retry_after: 300 },
+      "Enable Banking asked finpanel to slow down. Test again in about 5 minutes.",
+    ],
+    [
+      { reason: "rate_limited", retry_after: 3600 },
+      "Enable Banking asked finpanel to slow down. Test again in about 60 minutes.",
+    ],
+    [
+      { reason: "rate_limited", retry_after: null },
+      "Enable Banking asked finpanel to slow down. Test again in a minute.",
+    ],
+    [
+      { reason: "refused", code: "ACCESS_DENIED" },
+      'Enable Banking refused the test (ACCESS_DENIED). See "If something goes wrong" in the setup guide.',
+    ],
+    [
+      { reason: "refused", code: null },
+      'Enable Banking refused the test. See "If something goes wrong" in the setup guide.',
+    ],
+  ])("%o says its own sentence", async (fields, sentence) => {
+    await probeWith({ status: "failed", detail: "Provider prose.", ...fields });
+    expect(await screen.findByText(sentence)).toBeInTheDocument();
+    expect(screen.queryByText(/provider prose/i)).not.toBeInTheDocument();
+  });
+
+  test("a failure without a reason falls back to the server's detail", async () => {
+    await probeWith({ status: "failed", detail: "Something else." });
+    expect(
+      await screen.findByText("Failed: Something else."),
+    ).toBeInTheDocument();
+  });
+
+  test.each([
+    ["auth_rejected", "certificate", "Open the setup guide at step 6"],
+    ["missing_key", "certificate", "Open the setup guide at step 6"],
+    ["missing_both", "certificate", "Open the setup guide at step 6"],
+    ["refused", "troubleshoot", "Open the setup guide"],
+  ])("%s opens it at %s", async (reason, step, label) => {
+    const user = await probeWith({ status: "failed", detail: "No.", reason });
+    await user.click(await screen.findByRole("button", { name: label }));
+    expect(screen.getByText(`guide: ${step}`)).toBeInTheDocument();
+    expect(
+      screen.getByRole("complementary", { name: "Set up Enable Banking" }),
+    ).toBeInTheDocument();
+  });
+
+  test("step numbers follow the environment being followed", async () => {
+    progressActions.setEnv("sandbox");
+    await probeWith({ status: "failed", detail: "No.", reason: "missing_key" });
+    expect(
+      await screen.findByText(
+        "finpanel has no signing key yet. Generate one in step 5 of the setup guide, then test again.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Open the setup guide at step 5" }),
+    ).toBeInTheDocument();
+  });
+
+  test.each(["unreachable", "rate_limited", "missing_app_id"])(
+    "%s has nothing in the guide to point at",
+    async (reason) => {
+      await probeWith({ status: "failed", detail: "No.", reason });
+      await screen.findByText(
+        /^(The Application ID is empty|finpanel couldn't reach|Enable Banking asked)/,
+      );
+      expect(
+        screen.queryByRole("button", { name: /open the setup guide/i }),
+      ).not.toBeInTheDocument();
+    },
+  );
+
+  test("a passing test of the saved ID ticks the guide's step; a failing or throwing one un-ticks it", async () => {
+    server.use(
+      http.get("/api/v1/settings/probes", () =>
+        HttpResponse.json({ groups: ["enable_banking"] }),
+      ),
+    );
+    const onProbe = vi
+      .fn()
+      .mockResolvedValueOnce({ status: "ok", detail: "" })
+      .mockResolvedValueOnce({
+        status: "failed",
+        detail: "No.",
+        reason: "auth_rejected",
+      })
+      .mockResolvedValueOnce({ status: "ok", detail: "" })
+      .mockRejectedValueOnce(new Error("network down"));
+    render(
+      <TestProviders>
+        <IntegrationsForm
+          items={items.map((i) =>
+            i.key === "enable_banking.app_id"
+              ? { ...i, is_set: true, value: APP_ID }
+              : i,
+          )}
+          onSave={vi.fn()}
+          onClear={vi.fn().mockResolvedValue(undefined)}
+          onProbe={onProbe}
+        />
+      </TestProviders>,
+    );
+    const user = userEvent.setup();
+    const test = await screen.findByRole("button", {
+      name: /test connection/i,
+    });
+    const tickedFor = () =>
+      JSON.parse(localStorage.getItem(STORAGE_KEY)!).probeOkFor as
+        string | null;
+
+    await user.click(test);
+    await screen.findByText(/^Connected\./);
+    expect(tickedFor()).toBe(APP_ID);
+
+    await user.click(test);
+    await screen.findByText(/didn't accept this Application ID/);
+    expect(tickedFor()).toBeNull();
+
+    await user.click(test);
+    await screen.findByText(/^Connected\./);
+    expect(tickedFor()).toBe(APP_ID);
+
+    await user.click(test);
+    await screen.findByText(/^Failed: /);
+    expect(tickedFor()).toBeNull();
+  });
+});
+
+describe("the Application ID field", () => {
+  function renderForm(onSave = vi.fn().mockResolvedValue(undefined)) {
+    render(
+      <TestProviders>
+        <IntegrationsForm
+          items={items}
+          onSave={onSave}
+          onClear={vi.fn().mockResolvedValue(undefined)}
+          onProbe={vi.fn()}
+        />
+      </TestProviders>,
+    );
+    return { user: userEvent.setup(), onSave };
+  }
+
+  test("saves the ID without the spaces and the brackets copied with it", async () => {
+    const { user, onSave } = renderForm();
+    await user.type(screen.getByLabelText("Application ID"), ` (${APP_ID}) `);
+    await user.click(screen.getByRole("button", { name: /^save$/i }));
+    expect(onSave).toHaveBeenCalledWith("enable_banking.app_id", APP_ID);
+  });
+
+  test("says it isn't an Application ID on blur, never while typing, and won't save it", async () => {
+    const { user, onSave } = renderForm();
+    const field = screen.getByLabelText("Application ID");
+    await user.type(field, "finpanel");
+    expect(
+      screen.queryByText(/that isn't an application id/i),
+    ).not.toBeInTheDocument();
+    await user.tab();
+    expect(
+      await screen.findByText(
+        /^That isn't an Application ID\. Copy the code in brackets/,
+      ),
+    ).toBeInTheDocument();
+    expect(field).toHaveAttribute("aria-invalid", "true");
+    // Typing again clears it until the next blur.
+    await user.type(field, "x");
+    expect(
+      screen.queryByText(/that isn't an application id/i),
+    ).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /^save$/i }));
+    expect(onSave).not.toHaveBeenCalled();
+    expect(
+      screen.getByText(/that isn't an application id/i),
+    ).toBeInTheDocument();
+  });
+
+  test("has the id the guide sends focus to", () => {
+    renderForm();
+    expect(screen.getByLabelText("Application ID")).toHaveAttribute(
+      "id",
+      "setting-enable_banking.app_id",
+    );
+  });
 });

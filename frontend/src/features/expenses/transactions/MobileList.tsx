@@ -12,6 +12,7 @@ import type { Txn } from "../api";
 import { ruleName } from "../rules/ruleName";
 import { countsInNote } from "./countsIn";
 import { BottomSheet } from "./BottomSheet";
+import { rawText } from "./rawText";
 import { amountTone, OutcomeLabel, RuleBadge, setByWords } from "./OutcomeTag";
 import {
   filterOptions,
@@ -77,6 +78,7 @@ export function MobileList({
   const [learn, setLearn] = useState(false);
   const sheetRow = rows.find((r) => r.id === sheetId);
   const sheetPending = sheetRow?.status === "pending";
+  const sheetBankText = sheetRow && rawText(sheetRow);
   const sheetSetBy = sheetRow ? setByWords(sheetRow, t) : null;
   const optionsOf = (row: Txn) => optionsForRow({ row, categories, locale, t });
   const sheetOptions = useMemo(
@@ -198,8 +200,11 @@ export function MobileList({
                       <OutcomeLabel row={r} categories={categories} />
                     </>
                   ) : (
-                    <span className="font-medium text-primary">
-                      {`${t("expenses.picker.choose")} ›`}
+                    // A hint, in the line's own muted colour: the whole row is the
+                    // button that opens the sheet, so nothing here looks like a link.
+                    <span>
+                      {t("expenses.mobile.chooseHint")}
+                      <span aria-hidden="true"> ›</span>
                     </span>
                   )}
                 </span>
@@ -297,6 +302,13 @@ export function MobileList({
           )
         }
       >
+        {/* The bank's own words, which the row leaves out: what the description was
+            cleaned from. */}
+        {sheetBankText && (
+          <p className="line-clamp-3 break-words text-xs text-text-muted">
+            {t("expenses.mobile.bankText", { text: sheetBankText })}
+          </p>
+        )}
         {sheetRow && sheetPending && (
           <p className="text-sm text-text">
             {t("expenses.outcome.pendingHelp")}

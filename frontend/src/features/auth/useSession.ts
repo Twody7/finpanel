@@ -4,6 +4,7 @@ import {
   useQueryClient,
   type QueryClient,
 } from "@tanstack/react-query";
+import { closeGuideOnSignOut } from "@/app/guideSignOut";
 import { api, setCsrfToken, unwrap } from "@/shared/api/client";
 import { isApiError } from "@/shared/api/errors";
 
@@ -83,6 +84,7 @@ export function useLogout() {
     },
     onSettled: () => {
       setCsrfToken(null);
+      closeGuideOnSignOut();
       qc.setQueryData(["session"], null);
     },
   });

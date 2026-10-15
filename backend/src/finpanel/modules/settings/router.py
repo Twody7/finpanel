@@ -89,7 +89,13 @@ async def probe(
     if fn is None:
         raise NotFound("Unknown integration")
     res = await fn(svc)
-    return ProbeOut(status=res.status, detail=res.detail)
+    return ProbeOut(
+        status=res.status,
+        detail=res.detail,
+        reason=res.reason,
+        retry_after=res.retry_after,
+        code=res.code,
+    )
 
 
 @router.post(

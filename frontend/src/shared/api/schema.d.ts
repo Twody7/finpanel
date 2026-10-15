@@ -2689,6 +2689,22 @@ export interface components {
       status: string;
       /** Detail */
       detail: string;
+      /** Reason */
+      reason?:
+        | (
+            | "missing_app_id"
+            | "missing_key"
+            | "missing_both"
+            | "auth_rejected"
+            | "unreachable"
+            | "rate_limited"
+            | "refused"
+          )
+        | null;
+      /** Retry After */
+      retry_after?: number | null;
+      /** Code */
+      code?: string | null;
     };
     /** RecoveryCodes */
     RecoveryCodes: {
@@ -2777,6 +2793,8 @@ export interface components {
       paused: boolean;
       /** Matched This Year */
       matched_this_year: number;
+      /** Matched Year */
+      matched_year: number;
       /** Last Match */
       last_match: string | null;
       /**
@@ -2895,6 +2913,25 @@ export interface components {
       adopted: number;
       /** Applied Ids */
       applied_ids: string[];
+      /** Years */
+      years: components["schemas"]["RuleSavedYear"][];
+    };
+    /**
+     * RuleSavedYear
+     * @description Of what a save sorted (`applied`) and took over (`adopted`), the entries the rule's
+     *     list for `year` holds (`GET /transactions?rule_id=…&year=…`): accounts hidden from
+     *     Expenses are left out, as that list leaves them out. `listed` is that list's total, which
+     *     also counts what the rule sorted before this save: the figure beside the toast's View.
+     */
+    RuleSavedYear: {
+      /** Year */
+      year: number;
+      /** Applied */
+      applied: number;
+      /** Adopted */
+      adopted: number;
+      /** Listed */
+      listed: number;
     };
     /** SessionInfo */
     SessionInfo: {
@@ -4843,6 +4880,7 @@ export interface operations {
     parameters: {
       query?: {
         month?: string | null;
+        year?: number | null;
         view?: "triage" | "rule" | "all";
         category_id?: string | null;
         account_id?: string | null;

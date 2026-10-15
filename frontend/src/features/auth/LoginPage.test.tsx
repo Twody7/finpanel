@@ -160,7 +160,7 @@ test("an expired pre-auth window sends the user back to the password step", asyn
   expect(screen.getByLabelText(/^password/i)).toBeInTheDocument();
 });
 
-test("points at the setup wizard when the instance has no login", async () => {
+test("links to the setup wizard when the instance has no login", async () => {
   server.use(
     http.get("/api/v1/setup/status", () =>
       HttpResponse.json({ needs_bootstrap: true, setup_completed: false }),
@@ -173,11 +173,13 @@ test("points at the setup wizard when the instance has no login", async () => {
     </TestProviders>,
   );
   const user = userEvent.setup();
-  await user.click(
-    await screen.findByRole("button", {
-      name: /create it in the setup wizard/i,
-    }),
-  );
+  // A move to another page: a real, underlined link.
+  const create = await screen.findByRole("link", {
+    name: /create it in the setup wizard/i,
+  });
+  expect(create).toHaveAttribute("href", "/setup");
+  expect(create).toHaveClass("link");
+  await user.click(create);
   expect(navigate).toHaveBeenCalledWith({ to: "/setup" });
 });
 
@@ -198,9 +200,12 @@ test("the code step offers a way back to sign in as someone else", async () => {
   await user.click(screen.getByRole("button", { name: /sign in/i }));
   await screen.findByLabelText(/authentication code/i);
   // Without this the only way out was waiting for the pre-auth window to expire.
-  await user.click(
-    screen.getByRole("button", { name: /use a different account/i }),
-  );
+  const other = screen.getByRole("button", {
+    name: /use a different account/i,
+  });
+  // An action, so a full-width bordered button under Verify, not bare text.
+  expect(other).toHaveClass("border-border-strong", "w-full");
+  await user.click(other);
   expect(screen.getByLabelText(/username/i)).toHaveValue("");
   expect(screen.getByLabelText(/^password/i)).toHaveValue("");
   expect(

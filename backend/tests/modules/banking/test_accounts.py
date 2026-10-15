@@ -78,6 +78,21 @@ async def test_patching_an_account_changes_only_what_was_sent(
     assert patched["sync_interval_hours"] == 6 and patched["history_days"] == 90
 
 
+async def test_an_account_name_holds_at_most_120_characters(
+    banking_client: httpx.AsyncClient, csrf_token: str
+) -> None:
+    account = await _create_manual(banking_client, csrf_token)
+    url, h = f"/api/v1/accounts/{account['id']}", {"X-CSRF-Token": csrf_token}
+    r = await banking_client.patch(url, headers=h, json={"display_name": "N" * 121})
+    assert r.status_code == 422
+    # Counted after trimming: the spaces around a full-length name are not part of it.
+    r = await banking_client.patch(url, headers=h, json={"display_name": f"  {'N' * 120}  "})
+    assert r.status_code == 200 and r.json()["display_name"] == "N" * 120
+    # null means "not sent", never "clear the name".
+    r = await banking_client.patch(url, headers=h, json={"display_name": None})
+    assert r.status_code == 200 and r.json()["display_name"] == "N" * 120
+
+
 async def test_sync_settings_are_validated_at_their_documented_bounds(
     banking_client: httpx.AsyncClient, csrf_token: str
 ) -> None:

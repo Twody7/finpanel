@@ -7,6 +7,7 @@ Some routes depend on `get_provider`, and the test suite overrides that dependen
 from __future__ import annotations
 
 from collections.abc import AsyncIterator, Mapping
+from typing import Literal
 
 from fastapi import Depends, Request
 
@@ -19,6 +20,14 @@ from finpanel.modules.settings.service import SettingsService
 
 APP_ID = "enable_banking.app_id"
 PRIVATE_KEY = "enable_banking.private_key"
+
+
+class CredentialMissing(Conflict):
+    """No usable Application ID or private key is stored; `missing` says which, or both."""
+
+    def __init__(self, missing: Literal["app_id", "key", "both"], detail: str) -> None:
+        super().__init__(detail)
+        self.missing = missing
 
 
 def psu_headers_from(request: Request) -> dict[str, str]:
@@ -40,25 +49,28 @@ def psu_headers_from(request: Request) -> dict[str, str]:
 async def build_provider(
     svc: SettingsService, *, psu_headers: Mapping[str, str] | None = None
 ) -> BankProvider:
-    app_id = await svc.get(APP_ID)
+    app_id = str(await svc.get(APP_ID) or "").strip()
     private_key_pem = await svc.get(PRIVATE_KEY)
     # Said where it is fixed (Integrations) and wherever a sync reports it: name what is
     # missing, never "check the Integrations tab" to someone already on it.
     if not app_id and not private_key_pem:
-        raise Conflict(
-            "Enable Banking needs its Application ID and private key: add both, then save."
+        raise CredentialMissing(
+            "both",
+            "Enable Banking needs its Application ID and private key: add both, then save.",
         )
     if not app_id:
-        raise Conflict(
+        raise CredentialMissing(
+            "app_id",
             "Enable Banking's Application ID is empty: paste it from the Enable Banking "
-            "control panel, then save."
+            "control panel, then save.",
         )
     if not private_key_pem:
-        raise Conflict(
+        raise CredentialMissing(
+            "key",
             "Enable Banking has no private key yet: generate a key pair (or add your own), "
-            "then save."
+            "then save.",
         )
-    return EnableBankingProvider(str(app_id), str(private_key_pem), psu_headers=psu_headers)
+    return EnableBankingProvider(app_id, str(private_key_pem), psu_headers=psu_headers)
 
 
 async def get_provider(

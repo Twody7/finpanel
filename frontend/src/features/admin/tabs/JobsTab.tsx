@@ -342,9 +342,9 @@ export function JobsTab() {
                 key: "actions",
                 header: "",
                 render: (j) => (
-                  <div className="flex justify-end gap-1">
+                  <div className="flex justify-end gap-2">
                     <Button
-                      variant="ghost"
+                      variant="secondary"
                       size="sm"
                       icon={<Play aria-hidden="true" className="h-4 w-4" />}
                       loading={runJob.isPending && runJob.variables === j.name}
@@ -355,7 +355,7 @@ export function JobsTab() {
                       {t("jobs.runNow")}
                     </Button>
                     <Button
-                      variant="ghost"
+                      variant="secondary"
                       size="sm"
                       icon={<History aria-hidden="true" className="h-4 w-4" />}
                       onClick={() => setOpenJob(j)}

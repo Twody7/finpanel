@@ -1,8 +1,12 @@
 import { useTranslation } from "react-i18next";
+import { BookOpen } from "lucide-react";
 import { Alert } from "@/shared/ui/Alert";
+import { Button } from "@/shared/ui/Button";
 import { errorMessage } from "@/shared/api/errorMessage";
 import { AppLink } from "@/app/AppLink";
-import { CallbackUrl } from "@/features/settings/CallbackUrl";
+import { useGuide } from "@/app/guide";
+import { RedirectUrl } from "@/features/settings/RedirectUrl";
+import { EB_LABELS } from "@/features/settings/ebGuide/ebLabels";
 import {
   isProviderMisconfigured,
   isRedirectNotAllowed,
@@ -15,15 +19,40 @@ export const isProviderRefusal = (e: unknown): boolean =>
 /**
  * Enable Banking refused to start (or restart) a connection, and the fix lives in its control
  * panel or in Integrations, not here. Names the problem, shows the address to allow with a copy
- * button when that is the problem, and links to the guide. Any other error falls back to a
- * plain alert with the server's own sentence.
+ * button when that is the problem, and offers the setup guide (at "If something goes wrong")
+ * beside the link to Integrations. Any other error falls back to a plain alert with the
+ * server's own sentence.
  */
-export function ProviderErrorAlert({ error }: { error: unknown }) {
+export function ProviderErrorAlert({
+  error,
+  onOpenGuide,
+}: {
+  error: unknown;
+  /**
+   * Runs before the guide opens. A dialog around the alert closes itself here: a modal
+   * dialog leaves the page, and so the docked guide beside it, out of reach.
+   */
+  onOpenGuide?: () => void;
+}) {
   const { t } = useTranslation();
+  const { openGuide } = useGuide();
   const integrations = (
-    <AppLink to="/admin/integrations" className="link">
-      {t("accounts.sync.openIntegrations")}
-    </AppLink>
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+      <Button
+        variant="secondary"
+        size="sm"
+        icon={<BookOpen aria-hidden="true" className="h-4 w-4" />}
+        onClick={() => {
+          onOpenGuide?.();
+          openGuide("enable-banking", { step: "troubleshoot" });
+        }}
+      >
+        {t("settings.ebGuide.openGuide")}
+      </Button>
+      <AppLink to="/admin/integrations" className="link">
+        {t("accounts.sync.openIntegrations")}
+      </AppLink>
+    </div>
   );
 
   if (isRedirectNotAllowed(error)) {
@@ -34,9 +63,14 @@ export function ProviderErrorAlert({ error }: { error: unknown }) {
         title={t("accounts.error.redirectRefusedTitle")}
         action={integrations}
       >
-        <p>{t("accounts.error.redirectRefusedBody")}</p>
+        <p>
+          {t("accounts.error.redirectRefusedBody", {
+            field: EB_LABELS.fieldRedirect,
+            edit: EB_LABELS.edit,
+          })}
+        </p>
         <div className="mt-2">
-          <CallbackUrl />
+          <RedirectUrl />
         </div>
       </Alert>
     );

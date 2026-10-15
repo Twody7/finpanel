@@ -162,10 +162,22 @@ async def transaction_page(
     cursor: str | None,
     limit: int,
     order: Order = "desc",
+    year: int | None = None,
 ) -> TransactionPageOut:
+    if month is not None and year is not None:
+        raise BadRequest("Give a month or a year, not both")
     first = month_bounds(month)[0] if month else None
     f = tx.TxFilter(
-        household_id, None, None, view, category_id, account_id, rule_id, q, month=first
+        household_id,
+        None,
+        None,
+        view,
+        category_id,
+        account_id,
+        rule_id,
+        q,
+        month=first,
+        year=year,
     )
     older = newer = None
     if cursor:

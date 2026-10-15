@@ -1,7 +1,8 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { server } from "@/test/server";
-import { summary, year } from "../fixtures";
+import userEvent from "@testing-library/user-event";
+import { CATEGORIES, summary, year } from "../fixtures";
 import { renderExpenses } from "../testing";
 
 test("is about the month only: its bars and the comparison, no year charts", async () => {
@@ -213,4 +214,48 @@ test("versus your usual: this month's spending against the average of the months
   // The usual is printed beside the difference: the line has a value.
   expect(usual).toHaveTextContent(/vs €?300[.,]00\s?€? usual/);
   expect(usual).toHaveTextContent("Line: average of the 3 months before");
+});
+
+test("versus your usual: showing every category is a bordered button that says it is open", async () => {
+  // Ten spending categories: more than the eight the card shows at first.
+  const extra = Array.from({ length: 6 }, (_, i) => ({
+    ...CATEGORIES[0]!,
+    id: `c-extra-${i}`,
+    name: `Extra ${i}`,
+    sort_order: 10 + i,
+  }));
+  const spent = [...CATEGORIES, ...extra]
+    .filter((c) => c.kind === "expense" && !c.archived_at)
+    .map((c, i) => ({ category_id: c.id, total: `-${100 + i * 10}.0000` }));
+  const months = year().months.map((m, i) =>
+    i >= 5 && i <= 7 ? { ...m, source: "live" as const, categories: [] } : m,
+  );
+  server.use(
+    http.get("/api/v1/categories", () =>
+      HttpResponse.json([...CATEGORIES, ...extra]),
+    ),
+    http.get("/api/v1/expenses/year", ({ request }) =>
+      new URL(request.url).searchParams.get("year") === "2026"
+        ? HttpResponse.json(year({ months }))
+        : HttpResponse.json(year({ year: 2025, months: [] })),
+    ),
+    http.get("/api/v1/expenses/summary", () =>
+      HttpResponse.json(summary({ categories: spent })),
+    ),
+  );
+  renderExpenses("/expenses/overview?month=2026-09");
+  const usual = await screen.findByRole("region", {
+    name: "Versus your usual",
+  });
+  const toggle = await within(usual).findByRole("button", {
+    name: `Show all ${spent.length} categories`,
+  });
+  expect(toggle).toHaveClass("border-border-strong");
+  expect(toggle).toHaveAttribute("aria-expanded", "false");
+  // Food's change is the smallest, so it waits behind the button.
+  expect(within(usual).queryByText("Food")).toBeNull();
+  await userEvent.click(toggle);
+  expect(toggle).toHaveAttribute("aria-expanded", "true");
+  expect(toggle).toHaveAccessibleName("Show the biggest changes only");
+  expect(within(usual).getByText("Food")).toBeInTheDocument();
 });

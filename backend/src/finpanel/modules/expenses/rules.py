@@ -31,6 +31,7 @@ from finpanel.modules.expenses.schemas import (
     RulePatch,
     RulePreviewIn,
     RulePreviewOut,
+    RuleSavedYear,
     _check_options,
 )
 
@@ -89,6 +90,7 @@ def _out(
     options: list[uuid.UUID],
     archived: set[uuid.UUID],
     usage: dict[uuid.UUID, tuple[int, date]],
+    year: int,
 ) -> RuleOut:
     count, last = usage.get(r.id, (0, None))
     return RuleOut(
@@ -100,6 +102,7 @@ def _out(
         enabled=r.enabled,
         paused=any(c in archived for c in options),
         matched_this_year=count,
+        matched_year=year,
         last_match=last,
         created_at=r.created_at,
         month_shift=MonthShift(
@@ -117,8 +120,8 @@ async def rule_map(
     rs = await _rules(session, household_id)
     opts = await _options(session, [r.id for r in rs])
     archived = await _archived_ids(session)
-    usage = await tx.rule_usage(session, household_id, date(day.year, 1, 1))
-    return {r.id: _out(r, opts[r.id], archived, usage) for r in rs}
+    usage = await tx.rule_usage(session, household_id, day.year)
+    return {r.id: _out(r, opts[r.id], archived, usage, day.year) for r in rs}
 
 
 async def list_rules(
@@ -274,6 +277,24 @@ class AppliedIds(list[uuid.UUID]):
     @property
     def newly_sorted(self) -> int:
         return len(self) - len(self.adopted)
+
+
+async def saved_years(
+    session: AsyncSession, household_id: uuid.UUID, rule_id: uuid.UUID, applied: AppliedIds
+) -> list[RuleSavedYear]:
+    """What a save sorted and took over, by the year of the rule list that shows it, with
+    that list's own total (`listed`): on an edit it also holds what earlier saves sorted."""
+    adopted = set(applied.adopted)
+    years = await tx.rule_years(session, household_id, rule_id, applied)
+    return [
+        RuleSavedYear(
+            year=year,
+            applied=sum(1 for i in ids if i not in adopted),
+            adopted=sum(1 for i in ids if i in adopted),
+            listed=await tx.rule_year_listed(session, household_id, rule_id, year),
+        )
+        for year, ids in sorted(years.items(), reverse=True)
+    ]
 
 
 def _outcome(spec: RuleSpec) -> tuple[tx.Classification, uuid.UUID | None] | None:

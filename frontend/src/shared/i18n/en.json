@@ -305,7 +305,6 @@
     "addManual": "Add manually",
     "manageButton": "Manage",
     "manageNamed": "Settings for {{name}}",
-    "renameNamed": "Rename {{name}}",
     "syncNow": "Sync now",
     "syncNamed": "Sync {{name}} now",
     "includeNamed": "Include {{name}} in totals",
@@ -416,7 +415,12 @@
       "archiveWarning": "Its history is kept, and you can restore it later.",
       "archiveConfirm": "Archive account",
       "delete": "Delete",
-      "disconnectedHint": "Disconnected from {{bank}}. Reconnect from its card to sync again."
+      "disconnectedHint": "Disconnected from {{bank}}. Reconnect from its card to sync again.",
+      "name": "Name",
+      "nameHint": "Shown everywhere in finpanel.",
+      "nameHintBank": "Shown everywhere in finpanel. Your bank calls it “{{bankName}}”.",
+      "nameRequired": "Give the account a name.",
+      "useBankName": "Use the bank’s name"
     },
     "empty": {
       "notConfigured": {
@@ -438,7 +442,7 @@
     },
     "error": {
       "cancelled": "You cancelled at the bank. Nothing was connected.",
-      "redirectUrl": "Enable Banking refused this server's callback address",
+      "redirectUrl": "Enable Banking refused this server's redirect URL",
       "timedOut": "Your session with the bank timed out before you finished signing in. Try again.",
       "linkUsed": "That sign-in link has already been used. Try again.",
       "providerUnavailable": "The bank couldn't be reached. Try again in a few minutes.",
@@ -446,8 +450,8 @@
       "tryAgain": "Try again",
       "goToIntegrations": "Go to Integrations",
       "codeLabel": "Error code: {{code}}",
-      "redirectRefusedTitle": "Enable Banking refused this server's callback address",
-      "redirectRefusedBody": "Add this address to your application's Allowed redirect URLs in the Enable Banking control panel, then try again.",
+      "redirectRefusedTitle": "Enable Banking refused this server's redirect URL",
+      "redirectRefusedBody": "Add this address to your application's \"{{field}}\" in Enable Banking (⋮ menu, then \"{{edit}}\"), then try again.",
       "providerConfigTitle": "Enable Banking refused the request"
     },
     "description": "Bank connections and the accounts you update by hand.",
@@ -540,11 +544,12 @@
       "hint": "Its entries are listed in Expenses and counted in spending and To categorise. Its balance isn't affected."
     },
     "newRoles": {
-      "title_one": "Give your new account a role",
-      "title_other": "Give your new accounts a role",
-      "description": "A role tells the monthly plan what an account is for. Everyday accounts show in Expenses; Savings and Investing don’t, unless you turn Show in Expenses on. Buffers and shares are set in Admin → Monthly plan.",
+      "title_one": "Name your new account and give it a role",
+      "title_other": "Name your new accounts and give them a role",
+      "description": "The name is shown everywhere in finpanel; you can change it here, or later in the account’s settings. A role tells the monthly plan what an account is for. Everyday accounts show in Expenses; Savings and Investing don’t, unless you turn Show in Expenses on. Buffers and shares are set in Admin → Monthly plan.",
       "done": "Done"
     },
+    "bankName": "Bank’s name: {{name}}",
     "deepLinkMissing": "That account isn’t in the list: it may be archived. Restore it from Archived accounts to change its role."
   },
   "settings": {
@@ -554,29 +559,38 @@
       "generate": "Generate key pair",
       "manualEntry": "I already have a private key",
       "fingerprint": "Fingerprint",
-      "copy": "Copy",
-      "copied": "Certificate copied to clipboard.",
-      "callbackCopied": "Callback URL copied to clipboard.",
-      "callbackLoading": "Loading your callback URL…",
-      "callbackError": "We could not read your callback URL from the server. Try reloading the page.",
       "regenerate": "Regenerate",
       "regenerateTitle": "Regenerate key pair?",
       "regenerateWarning": "Regenerating invalidates the application registered with the old key. You will need to register a new application in the Enable Banking control panel with the new certificate.",
       "certificate": "Public certificate",
-      "alternative": "Prefer to let Enable Banking make the key? Choose \"Generate in the browser (using SubtleCrypto) and export private key\" in step 2 instead. Download the private key, then add it under \"Advanced: bring your own private key\" below.",
-      "keyStatus": "Signing key: configured (fingerprint {{fingerprint}})",
       "connected": "Connected to application {{id}}",
       "nextStep": "Next: connect your bank accounts",
-      "advancedTitle": "Advanced: bring your own private key",
       "advancedIntro": "finpanel signs Enable Banking requests with this private key. \"Generate key pair\" makes one for you. Use this section only if Enable Banking made the key (\"Generate in the browser (using SubtleCrypto) and export private key\") or you manage keys yourself.",
       "advancedReplaceHelp": "Store a different private key; the certificate above changes with it.",
       "advancedClearHelp": "Remove the stored key; Enable Banking calls stop working until a new one is set.",
-      "copyCallbackLabel": "Copy callback URL",
-      "copyCertificateLabel": "Copy public certificate",
-      "copyPrivacyLabel": "Copy privacy policy text",
-      "copyTermsLabel": "Copy terms text",
-      "privacyCopied": "Privacy policy text copied to clipboard.",
-      "termsCopied": "Terms text copied to clipboard."
+      "redirectLoading": "Loading your redirect URL",
+      "redirectError": "finpanel couldn't read its redirect URL from the server. Reload the page. If it still fails, check that the api container is running.",
+      "appIdInvalid": "That isn't an Application ID. Copy the code in brackets after your application's name, such as 0f8e2c1a-5b7d-4e3f-9a6b-2c4d8e1f0a3b.",
+      "copyLabel": {
+        "redirect": "Copy redirect URL",
+        "certificate": "Copy public certificate",
+        "privacyText": "Copy privacy policy text",
+        "termsText": "Copy terms text",
+        "privacyLink": "Copy privacy policy link",
+        "termsLink": "Copy terms link",
+        "name": "Copy application name",
+        "description": "Copy application description"
+      },
+      "signingKey": {
+        "title": "Signing key",
+        "set": "Set, fingerprint",
+        "notSet": "Not set yet",
+        "notSetBody": "finpanel has no signing key yet. Step {{n}} of the setup guide makes one.",
+        "ownKey": "Use your own private key",
+        "unknown": "Couldn't check"
+      },
+      "certificateError": "finpanel couldn't read its signing key from the server, so it can't tell whether one exists. Try again. If it still fails, check that the api container is running.",
+      "certificateRetry": "Try again"
     },
     "pricing": {
       "coingecko": "CoinGecko API key (optional)",
@@ -627,9 +641,22 @@
     "uploadPem": "Upload PEM file",
     "noFile": "No file selected",
     "probe": {
-      "ok": "Connected",
+      "ok": "Connected. Enable Banking accepted this Application ID and key.",
       "failed": "Failed: {{detail}}",
-      "notImplemented": "Not testable yet — this check arrives with bank sync"
+      "notImplemented": "Not testable yet — this check arrives with bank sync",
+      "reason": {
+        "missing_app_id": "The Application ID is empty. Paste it from your application's card in Enable Banking, then click Save.",
+        "missing_key": "finpanel has no signing key yet. Generate one in step {{n}} of the setup guide, then test again.",
+        "missing_both": "finpanel has no signing key and no Application ID yet. Start at step {{n}} of the setup guide: it makes the key, and the steps after it get the Application ID.",
+        "auth_rejected": "Enable Banking didn't accept this Application ID with this key. Check that the ID comes from the application you registered with this finpanel's certificate, then test again.",
+        "unreachable": "finpanel couldn't reach Enable Banking. Check this server's internet connection, then test again in a minute.",
+        "rate_limited": "Enable Banking asked finpanel to slow down. Test again in {{seconds}} seconds.",
+        "rate_limitedMinutes": "Enable Banking asked finpanel to slow down. Test again in about {{minutes}} minutes.",
+        "rate_limitedNoWait": "Enable Banking asked finpanel to slow down. Test again in a minute.",
+        "refused": "Enable Banking refused the test ({{code}}). See \"If something goes wrong\" in the setup guide.",
+        "refusedNoCode": "Enable Banking refused the test. See \"If something goes wrong\" in the setup guide."
+      },
+      "openGuideAt": "Open the setup guide at step {{n}}"
     },
     "errors": {
       "integer": "Enter a whole number.",
@@ -638,52 +665,6 @@
     "guide": {
       "title": "Set up step by step",
       "enable_banking": {
-        "intro": "Enable Banking connects finpanel to your banks, so balances and transactions update on their own. You register your own application with Enable Banking, then paste its Application ID here. finpanel signs every request with a private key that never leaves this server.",
-        "link": {
-          "text": "Open the Enable Banking control panel",
-          "href": "https://enablebanking.com/cp/applications"
-        },
-        "environment": {
-          "legend": "Which kind of application are you creating?",
-          "production": {
-            "label": "Production",
-            "hint": "Your real banks. Free for personal, non-commercial use. It needs an https address."
-          },
-          "sandbox": {
-            "label": "Sandbox",
-            "hint": "Test banks only, for trying finpanel out. Your own bank isn't there."
-          },
-          "note": "You can't move an application between the two. Production is a separate application."
-        },
-        "https": {
-          "title": "Production needs an https address",
-          "body": "This finpanel's address starts with http://, and Enable Banking refuses that for Production. Put finpanel behind an HTTPS proxy, set FINPANEL_PUBLIC_URL to its https:// address and run \"docker compose up -d\" again. \"Reverse proxy and TLS\" in finpanel's README shows how, including on a single computer. Or choose Sandbox for now."
-        },
-        "start": "In the control panel, open \"API applications\" and click \"Add a new application\". Its form has five numbered steps. The steps below use the same numbers.",
-        "listLabel": "Steps in the Enable Banking control panel",
-        "steps": {
-          "environment": {
-            "production": "Under \"1. Choose your application's environment.\", click \"Production\".",
-            "sandbox": "Under \"1. Choose your application's environment.\", click \"Sandbox\"."
-          },
-          "keySource": "Under step 2, choose \"Generate outside the browser and import public certificate\". finpanel makes its own key (see step 5).",
-          "appInfo": {
-            "text": "Under step 3, fill in \"Application name\". In \"Allowed redirect URLs (one per line)\", paste this callback URL (where Enable Banking sends you back). It must match exactly.",
-            "addressChange": "If finpanel's address changes later (for example from http to https), add the new callback URL to the application's \"Allowed redirect URLs\" too, or reconnecting a bank will fail. On the application's card, open the ⋮ menu and choose \"Edit\".",
-            "production": "Production also asks for \"Application description\", \"Email for data protection matters\" (where Enable Banking sends data-protection notices), \"Privacy URL of the application\" and \"Terms URL of the application\". finpanel has no public pages, so publish the two texts below somewhere public, such as a public GitHub gist or your own website. Then paste each link into its field."
-          },
-          "skipCommands": {
-            "text": "Skip step 4. Don't run the openssl commands it shows.",
-            "why": "They would make a different key, which finpanel can't use."
-          },
-          "certificate": {
-            "generate": "Click \"Generate key pair\" below, copy the public certificate, then paste it into the box under step 5 (\"Put your newly generated public certificate here\") and click \"Register\".",
-            "copy": "Copy the public certificate below. Paste it into the box under step 5 (\"Put your newly generated public certificate here\") and click \"Register\".",
-            "notBrowser": "This certificate is a block of text that proves requests come from this finpanel. It isn't the HTTPS certificate your browser checks."
-          },
-          "applicationId": "Your new application now appears as a card at the top of \"API applications\". Copy its ID, paste it into \"Application ID\" above and click \"Save\". Then click \"Test connection\".",
-          "activate": "On the new application's card, click \"Link accounts\" and link your own bank accounts (you sign in at your bank). Restricted production only reaches the accounts you link here, which is all a household needs; you don't need \"Request unrestriction\"."
-        },
         "policies": {
           "privacy": {
             "label": "Privacy policy",
@@ -692,8 +673,7 @@
           "terms": {
             "label": "Terms",
             "text": "finpanel is a private, non-commercial tool for its owner's household. It isn't offered to the public, and no one else may use it. Bank access through Enable Banking is used only to show the owner their own accounts, balances and transactions."
-          },
-          "edit": "Edit them if your setup differs."
+          }
         }
       },
       "pricing": {
@@ -735,6 +715,193 @@
             "Paste it into Brave Search API key here and Save."
           ]
         }
+      }
+    },
+    "ebGuide": {
+      "card": {
+        "intro": "Enable Banking connects finpanel to your banks, so balances and transactions update on their own. You register your own free application with Enable Banking, then paste its Application ID here."
+      },
+      "open": "Set up Enable Banking: step by step",
+      "openActive": "Guide open on the right",
+      "openGuide": "Open the setup guide",
+      "progress": {
+        "notStarted": "About 20 minutes. Keep this page open beside Enable Banking's site.",
+        "inProgress": "Step {{n}} of {{total}}: {{title}}",
+        "done": "Done on {{date}}."
+      },
+      "title": "Set up Enable Banking",
+      "env": {
+        "production": "Real banks (Production)",
+        "sandbox": "Test banks (Sandbox)"
+      },
+      "close": "Close the guide",
+      "loading": "Loading the setup guide",
+      "stepList": "Setup steps",
+      "stepOf": "Step {{n}} of {{total}}",
+      "showAll": "Show all steps",
+      "hideAll": "Hide the steps",
+      "announce": "Step {{n}} of {{total}}: {{title}}",
+      "youNeed": "You'll need",
+      "doThis": "Do this",
+      "copyFrom": "Copy from finpanel",
+      "doneWhen": "Done when",
+      "iDidThis": "I've done this",
+      "stateDone": "Done",
+      "stateNotYet": "Not yet",
+      "autoTick": "finpanel ticks this step when it sees the result.",
+      "back": "Back",
+      "next": "Next step",
+      "doneNext": "Done, next step",
+      "finish": "Finish",
+      "openEb": "Open Enable Banking beside this page",
+      "openEbHintWide": "It opens in its own window, on the left. Keep this guide on the right.",
+      "openEbHintNarrow": "It opens in a new tab. Come back to this tab to copy each value.",
+      "phoneTip": "Easier on a computer, with Enable Banking and finpanel side by side.",
+      "enlarge": "Enlarge screenshot: {{alt}}",
+      "shotMissing": "Screenshot not available yet. Look for the labels in quotes.",
+      "screensAsOf": "Enable Banking's screens as of {{month}}. If a screen looks different, look for the labels in quotes.",
+      "onGithub": "Read this guide on GitHub",
+      "finished": {
+        "title": "Enable Banking is set up",
+        "body": "finpanel now updates your accounts on its own. Connect more banks from the Accounts tab at any time.",
+        "addressChange": "If finpanel's address changes, add the new redirect URL to your application: on its card in Enable Banking, open the ⋮ menu and choose \"{{edit}}\".",
+        "close": "Close guide"
+      },
+      "steps": {
+        "choose": {
+          "title": "Choose real banks or test banks",
+          "legend": "Which banks will you use?",
+          "productionHint": "Your own bank accounts. Free for personal, non-commercial use. Needs an https:// address.",
+          "sandboxHint": "Made-up banks for trying finpanel out. Your own bank isn't there.",
+          "notSaved": "This only changes the steps below. Nothing is saved.",
+          "cantMove": "Enable Banking can't move an application from test banks to real banks later. To use your own bank, choose Production.",
+          "httpsOk": "This finpanel's address is {{url}}. That works for Production.",
+          "httpsBad": {
+            "title": "Production needs an https:// address",
+            "body": "This finpanel opens at {{url}}, and Enable Banking refuses http:// addresses for real banks. Set up HTTPS first, then come back to this step. Or choose test banks for now.",
+            "link": "Open the HTTPS guide"
+          },
+          "done": "A choice is picked and, for real banks, the address above starts with https://."
+        },
+        "policies": {
+          "title": "Check your privacy policy and terms pages",
+          "why": "Enable Banking asks real-bank applications for a link to a privacy policy and to terms. finpanel publishes both, at these addresses.",
+          "privacyUrl": "Privacy policy link",
+          "termsUrl": "Terms link",
+          "do1": "Open each link in a private browser window. Both should load without signing in.",
+          "do2": "You paste them into Enable Banking's form in step {{detailsStep}}.",
+          "fallback": "finpanel already serves both pages at the addresses above. Only if Enable Banking can't open them (finpanel isn't reachable from the internet), publish the texts yourself — a GitHub gist works — and use those links.",
+          "fallbackTitle": "Publish the texts yourself",
+          "edit": "Edit them if your setup differs.",
+          "privacyText": "Privacy policy text",
+          "termsText": "Terms text",
+          "do3": "Optional: paste the links to your own copies here, so step {{detailsStep}} offers them instead.",
+          "privacyLink": "Your privacy policy link",
+          "termsLink": "Your terms link",
+          "linksHint": "Kept in this browser only.",
+          "linkError": "Enter the full link, starting with https://.",
+          "done": "Both links open without signing in. Check them in a private browser window.",
+          "noAddress": "finpanel can't work out the addresses of its privacy and terms pages from its redirect URL. Publish the texts yourself instead, as below."
+        },
+        "start": {
+          "title": "Start a new application in Enable Banking",
+          "need": "An Enable Banking account. Creating one is free.",
+          "do1": "Click \"{{openEb}}\" and sign in, or create an account.",
+          "do2": "On \"{{apiApplications}}\", scroll down to the \"{{addNew}}\" form.",
+          "do3": "Under \"{{envHeading}}\", click \"{{envButton}}\".",
+          "done": "The \"{{envButton}}\" button is selected."
+        },
+        "key": {
+          "title": "Tell Enable Banking that finpanel makes the key",
+          "do1": "Under step 2 of the form, select \"{{outside}}\".",
+          "do1note": "The other option is selected at first, so change it.",
+          "why": "finpanel makes its own key and keeps the private half on this server.",
+          "done": "\"{{outside}}\" is selected."
+        },
+        "details": {
+          "title": "Fill in your application's details",
+          "do1": "Under \"{{detailsHeading}}\", fill in each box. Copy the values from here.",
+          "do2": "Don't click anything else yet.",
+          "colField": "Box in Enable Banking",
+          "colValue": "What to enter",
+          "name": "Any name you'll recognise, such as finpanel.",
+          "nameValue": "finpanel",
+          "redirect": "This finpanel's redirect URL. It must match exactly.",
+          "description": "A personal finance panel that shows my household its own bank balances and transactions.",
+          "email": "Your own email. Enable Banking sends data-protection notices there.",
+          "privacy": "Your privacy policy link from step {{policiesStep}}.",
+          "terms": "Your terms link from step {{policiesStep}}.",
+          "done": "Every box under step 3 of the form is filled in."
+        },
+        "certificate": {
+          "title": "Give Enable Banking finpanel's certificate",
+          "do0": "Click \"Generate key pair\". finpanel makes a key pair and shows its certificate.",
+          "do1": "In Enable Banking, skip step 4. Don't run the openssl commands it shows: they make a different key that finpanel can't use.",
+          "do2": "Copy the certificate below. Paste it into the box under step 5, \"{{certBox}}\".",
+          "do3": "Click \"{{register}}\".",
+          "note": "This certificate is a block of text that proves requests come from this finpanel. It isn't the https certificate your browser checks.",
+          "noKey": "finpanel has no key pair yet.",
+          "done": "Your new application appears as a card at the top of \"{{apiApplications}}\", marked \"{{active}}\"."
+        },
+        "appId": {
+          "title": "Bring the Application ID back to finpanel",
+          "do1": "On the new card, find the code in brackets after the application's name. Copy it without the brackets.",
+          "do2": "Paste it into \"Application ID\", click \"Save\", then click \"Test connection\".",
+          "goToField": "Go to the Application ID field",
+          "savedNotTested": "Saved. Click \"Test connection\" to finish this step.",
+          "done": "\"Test connection\" says \"Connected\"."
+        },
+        "link": {
+          "title": "Link your bank accounts in Enable Banking",
+          "why": "A free real-bank application can only read the accounts you link to it here.",
+          "do1": "On the new card, click \"{{linkAccounts}}\".",
+          "do2": "Choose your country and bank, sign in at your bank and approve.",
+          "do3": "Repeat for each bank you use.",
+          "skip": "You don't need \"{{unrestrict}}\".",
+          "done": "Your accounts are listed under \"{{linked}}\" on the card."
+        },
+        "connect": {
+          "title": "Connect your banks in finpanel",
+          "do1": "On the Accounts tab, click \"Connect a bank\" and choose the same bank.",
+          "do1sandbox": "On the Accounts tab, click \"Connect a bank\" and choose one of the test banks.",
+          "do2": "You sign in at your bank once more. This time finpanel gets read access.",
+          "do2sandbox": "You sign in at the test bank and approve. That gives finpanel read access.",
+          "goToAccounts": "Go to Accounts",
+          "done": "Your bank's accounts appear on the Accounts tab."
+        }
+      },
+      "troubleshoot": {
+        "title": "If something goes wrong",
+        "redirect": {
+          "q": "Connecting a bank fails with \"Enable Banking refused this server's redirect URL\"",
+          "a": "The address Enable Banking has on file differs from this finpanel's. On your application's card, open the ⋮ menu, choose \"{{edit}}\", and add this redirect URL on its own line. Then try again."
+        },
+        "auth": {
+          "q": "\"Test connection\" says Enable Banking didn't accept the Application ID",
+          "a": "The ID and the certificate must come from the same application. If you clicked \"Regenerate\" after registering, register a new application with the new certificate (steps {{startStep}} to {{appIdStep}})."
+        },
+        "noBank": {
+          "q": "My bank isn't in the list",
+          "a": "Test-bank applications only see test banks. Register a real-bank application (Production): Enable Banking can't switch an existing one."
+        },
+        "notLinked": {
+          "q": "Connecting works, but no accounts appear",
+          "a": "A free real-bank application only reads linked accounts. On its card, click \"{{linkAccounts}}\" and link them (step {{linkStep}}), then connect again."
+        }
+      },
+      "alt": {
+        "eb-01-api-applications": "Enable Banking's API applications page, with the Add a new application form further down.",
+        "eb-02-environment": "Step 1 of Enable Banking's form, with its Production and Sandbox buttons.",
+        "eb-03-key-option": "Step 2 of the form, with \"Generate outside the browser and import public certificate\" selected.",
+        "eb-04-details": "Step 3 of the form, with each box filled in: name, redirect URL, description, email, privacy link and terms link.",
+        "eb-04s-details-sandbox": "Step 3 for a test-bank application, with the name and redirect URL filled in.",
+        "eb-05-certificate-register": "Steps 4 and 5: step 4 is skipped, step 5's box holds finpanel's certificate, and Register is highlighted.",
+        "eb-06-new-card": "A new application's card. The Application ID is the code in brackets after the name.",
+        "eb-07-card-restricted": "A real-bank application's card, with the Link accounts button highlighted. Request unrestriction isn't needed.",
+        "eb-08-link-choose-bank": "Choosing a country and bank after clicking Link accounts.",
+        "eb-09-linked-accounts": "The card after linking, with your bank accounts listed under Linked accounts.",
+        "eb-10-card-menu-edit": "The card's menu opened, with Edit highlighted. Use it to add a new redirect URL.",
+        "app-accounts-connect": "finpanel's Accounts tab, with Connect a bank highlighted."
       }
     },
     "providers": {
@@ -1042,7 +1209,10 @@
     "skipStep": "Skip this step",
     "skipRest": "Skip the rest and review",
     "amountHidden": "hidden",
-    "newTab": "(opens in a new tab)"
+    "newTab": "(opens in a new tab)",
+    "copy": "Copy",
+    "copied": "Copied",
+    "copyFailed": "Couldn't copy. Select the text and copy it by hand."
   },
   "expenses": {
     "empty": {
@@ -1116,6 +1286,7 @@
     },
     "announce": {
       "assigned": "{{outcome}} assigned. {{count}} left.",
+      "assignedOnly": "{{outcome}} assigned.",
       "selected_one": "{{count}} selected",
       "selected_other": "{{count}} selected",
       "selectionCleared": "Selection cleared",
@@ -1147,11 +1318,20 @@
       "exclude": "Exclude",
       "toggle": "Enable rule {{pattern}}",
       "atAmount": "{{name}} at {{amount}}",
-      "filterChip": "Rule: “{{pattern}}”",
-      "filterChipAmount": "Rule: “{{pattern}}” at {{amount}}",
-      "clearFilter": "Show all entries",
+      "matchedLink_one": "Show the entry “{{name}}” matched in {{year}}",
+      "matchedLink_other": "Show the {{count}} entries “{{name}}” matched in {{year}}",
       "description": "Rules categorise matching entries as they arrive. Turning one off keeps what it already did.",
       "noMatch": "No rules match “{{query}}”."
+    },
+    "ruleMode": {
+      "title_one": "1 entry matched by “{{name}}” in {{year}}",
+      "title_other": "{{count}} entries matched by “{{name}}” in {{year}}",
+      "titleAmount_one": "1 entry matched by “{{name}}” at {{amount}} in {{year}}",
+      "titleAmount_other": "{{count}} entries matched by “{{name}}” at {{amount}} in {{year}}",
+      "back": "Back to {{month}}",
+      "emptyTitle": "No entries matched by “{{name}}” in {{year}}",
+      "emptyBody": "The entries this rule sorted in {{year}} show here. Any you categorise differently leave the list.",
+      "gone": "This rule no longer exists."
     },
     "menu": {
       "label": "More actions for {{description}}",
@@ -1203,7 +1383,9 @@
       "done": "Done",
       "search": "Search categories",
       "remember": "Create rule",
-      "editRule": "Also update rule “{{pattern}}”"
+      "editRule": "Also update rule “{{pattern}}”",
+      "bankText": "Bank’s text: {{text}}",
+      "chooseHint": "Choose a category"
     },
     "picker": {
       "choose": "Choose…",
@@ -1428,7 +1610,15 @@
       "save": "Save rule",
       "saved_one": "Rule saved · applied to {{count}} other entry",
       "saved_other": "Rule saved · applied to {{count}} other entries",
+      "savedOnly": "Rule saved",
+      "savedIn_one": "Rule saved · applied to {{count}} other entry in {{year}}",
+      "savedIn_other": "Rule saved · applied to {{count}} other entries in {{year}}",
+      "savedTookIn_one": "Rule saved · took over {{count}} entry you categorised by hand in {{year}}",
+      "savedTookIn_other": "Rule saved · took over {{count}} entries you categorised by hand in {{year}}",
+      "allIn": "all in {{year}}",
       "view": "View",
+      "viewListed_one": "View 1 entry in {{year}}",
+      "viewListed_other": "View all {{count}} in {{year}}",
       "remember": "Create rule",
       "editRule": "Edit rule",
       "adoptable_one": "{{count}} entry you categorised by hand also matches · you’ll choose whether the rule takes it",

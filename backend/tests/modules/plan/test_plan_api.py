@@ -101,3 +101,42 @@ async def test_closing_last_month_over_http(
         actions = [a for (a,) in await s.execute(select(AuditLog.action))]
     # "Update figures" in the UI; the audit key stays, so history isn't split.
     assert actions.count("plan.month_closed") == 1 and actions.count("plan.month_reclosed") == 1
+
+
+async def test_a_confirmed_plan_shows_an_accounts_current_name_and_its_frozen_figures(
+    app: FastAPI, household: Household, logged_in: httpx.AsyncClient
+) -> None:
+    await _setup(app, household)
+    h = await csrf(logged_in)
+    confirmed = (await logged_in.post(f"/api/v1/plan/{THIS}/confirm", headers=h, json={})).json()
+    (joint,) = confirmed["balances"]
+    async with committed(app) as s:
+        # Money moves after Confirm: the confirmed figures must not follow it.
+        await balance(s, (await list_accounts(s, household.id))[0].account, "9000")
+    renamed = await logged_in.patch(
+        f"/api/v1/accounts/{joint['account_id']}", headers=h, json={"display_name": "Our joint"}
+    )
+    assert renamed.status_code == 200, renamed.text
+    view = (await logged_in.get(f"/api/v1/plan/{THIS}")).json()
+    assert view["status"] == "planned"
+    assert view["balances"] == [{**joint, "display_name": "Our joint"}]
+    assert view["breakdown"] == confirmed["breakdown"]
+    assert [t["display_name"] for t in view["transfers"]] == ["Saving"]
+
+
+async def test_a_confirmed_plan_keeps_the_frozen_name_of_a_deleted_account(
+    app: FastAPI, household: Household, logged_in: httpx.AsyncClient
+) -> None:
+    await _setup(app, household)
+    async with committed(app) as s:
+        spare = await bank_account(household, s, name="Spare", uid="u3")
+        await role(s, household, spare, "everyday")
+    h = await csrf(logged_in)
+    confirmed = (await logged_in.post(f"/api/v1/plan/{THIS}/confirm", headers=h, json={})).json()
+    assert [b["display_name"] for b in confirmed["balances"]] == ["Joint", "Spare"]
+    deleted = await logged_in.delete(
+        f"/api/v1/accounts/{spare.id}", headers=h, params={"confirm_name": "Spare"}
+    )
+    assert deleted.status_code == 204, deleted.text
+    view = (await logged_in.get(f"/api/v1/plan/{THIS}")).json()
+    assert view["balances"] == confirmed["balances"]

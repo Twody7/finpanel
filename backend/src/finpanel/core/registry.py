@@ -28,10 +28,31 @@ class SettingDescriptor:
     choices: tuple[str, ...] | None = None
 
 
+ProbeReason = Literal[
+    "missing_app_id",
+    "missing_key",
+    "missing_both",
+    "auth_rejected",
+    "unreachable",
+    "rate_limited",
+    "refused",
+]
+
+
 @dataclass(frozen=True)
 class ProbeResult:
+    """Outcome of a connection test.
+
+    `reason` is a machine-readable code the UI maps to a message and a guide step, so it never
+    parses `detail`. `retry_after` (seconds) goes with `rate_limited`; `code` is the provider's
+    own error code and goes with `refused`. None of them carries key material.
+    """
+
     status: Literal["ok", "failed", "not_implemented"]
     detail: str = ""
+    reason: ProbeReason | None = None
+    retry_after: int | None = None
+    code: str | None = None
 
 
 ProbeFunc = Callable[["SettingsService"], Awaitable[ProbeResult]]

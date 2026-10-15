@@ -7,6 +7,13 @@ import { SettingField } from "./SettingField";
 import { SettingGuide } from "./SettingGuide";
 import { ProviderIcon, type ProviderId } from "./ProviderIcon";
 import { EnableBankingCard } from "./EnableBankingCard";
+import { APP_ID_KEY } from "./ebGuide/useEbGuideStatus";
+import { stepNumber } from "./ebGuide/steps";
+import {
+  progressActions,
+  useEbGuideProgress,
+} from "./ebGuide/useEbGuideProgress";
+import { useGuide } from "@/app/guide";
 import { Alert } from "@/shared/ui/Alert";
 import { Button } from "@/shared/ui/Button";
 import { CARD, CARD_PADDING } from "@/shared/ui/Card";
@@ -75,12 +82,74 @@ function probeTextTone(result: ProbeResult): string {
     : "text-danger";
 }
 
-function probeResultText(t: TFunction, result: ProbeResult): string {
+/**
+ * What a test found, in a sentence that names the next step. A failure with a reason code
+ * reads from the code, never from the provider's prose; one without (an older server, a
+ * network error) falls back to the detail. `guideStep` is the number of the guide's
+ * certificate step in the environment being followed.
+ */
+function probeResultText(
+  t: TFunction,
+  result: ProbeResult,
+  guideStep: number,
+): string {
   if (result.status === "ok") return t("settings.probe.ok");
   if (result.status === "not_implemented")
     return t("settings.probe.notImplemented");
-  return t("settings.probe.failed", { detail: result.detail });
+  switch (result.reason) {
+    case "missing_key":
+    case "missing_both":
+      return t(`settings.probe.reason.${result.reason}`, { n: guideStep });
+    case "rate_limited":
+      // Up to an hour: seconds read as a count down only while they are few.
+      return !result.retry_after
+        ? t("settings.probe.reason.rate_limitedNoWait")
+        : result.retry_after < 90
+          ? t("settings.probe.reason.rate_limited", {
+              seconds: result.retry_after,
+            })
+          : t("settings.probe.reason.rate_limitedMinutes", {
+              minutes: Math.ceil(result.retry_after / 60),
+            });
+    case "refused":
+      return result.code
+        ? t("settings.probe.reason.refused", { code: result.code })
+        : t("settings.probe.reason.refusedNoCode");
+    case "missing_app_id":
+    case "auth_rejected":
+    case "unreachable":
+      return t(`settings.probe.reason.${result.reason}`);
+    default:
+      return t("settings.probe.failed", { detail: result.detail });
+  }
 }
+
+/** A UUID: every Enable Banking Application ID seen so far is one. */
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * The Application ID as Enable Banking's card shows it, minus what comes along when it is
+ * copied from there: spaces and line breaks, and one pair of surrounding brackets.
+ */
+export function normaliseAppId(value: string): string {
+  const v = value.replace(/\s+/g, "");
+  const bracketed = /^\((.*)\)$/.exec(v) ?? /^\[(.*)\]$/.exec(v);
+  return bracketed ? bracketed[1]! : v;
+}
+
+/**
+ * Where in the Enable Banking setup guide a failed test is fixed. The other reasons (an
+ * empty Application ID, the network, a rate limit) are fixed here, not there.
+ */
+const GUIDE_STEP_FOR_REASON: Partial<
+  Record<NonNullable<ProbeResult["reason"]>, string>
+> = {
+  missing_key: "certificate",
+  // The key comes first in the guide, so a test with neither starts there.
+  missing_both: "certificate",
+  auth_rejected: "certificate",
+  refused: "troubleshoot",
+};
 
 type CoerceOutcome =
   { ok: true; value: unknown } | { ok: false; error: string };
@@ -111,8 +180,13 @@ function coerceDraft(
       } catch {
         return { ok: false, error: t("settings.errors.json") };
       }
-    default:
-      return { ok: true, value: draft };
+    default: {
+      if (item.key !== APP_ID_KEY) return { ok: true, value: draft };
+      const appId = normaliseAppId(draft);
+      return appId && !UUID.test(appId)
+        ? { ok: false, error: t("settings.eb.appIdInvalid") }
+        : { ok: true, value: appId };
+    }
   }
 }
 
@@ -128,6 +202,9 @@ export function IntegrationsForm({
 }: Props) {
   const { t } = useTranslation();
   const toast = useToast();
+  const { openGuide } = useGuide();
+  const guideEnv = useEbGuideProgress().env ?? "production";
+  const certificateStep = stepNumber(guideEnv, "certificate")!;
   const probeGroups = useProbeGroups();
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [replacing, setReplacing] = useState<Record<string, boolean>>({});
@@ -164,6 +241,16 @@ export function IntegrationsForm({
     });
   };
 
+  // Checked when the person leaves the field (and again on Save), never while typing.
+  function checkOnBlur(item: SettingView) {
+    if (item.key !== APP_ID_KEY) return;
+    const draft = drafts[item.key];
+    if (draft === undefined) return;
+    const outcome = coerceDraft(item, draft, t);
+    if (!outcome.ok)
+      setFieldErrors((e) => ({ ...e, [item.key]: outcome.error }));
+  }
+
   function renderField(item: SettingView) {
     return (
       <SettingField
@@ -173,6 +260,7 @@ export function IntegrationsForm({
         replacing={!!replacing[item.key]}
         error={fieldErrors[item.key]}
         onDraft={(v) => setDraft(item.key, v)}
+        onBlur={() => checkOnBlur(item)}
         onReplace={() => setReplacing((r) => ({ ...r, [item.key]: true }))}
         onCancelReplace={() => cancelReplace(item.key)}
         onClear={() => void clearKey(item.group, item.key)}
@@ -261,14 +349,26 @@ export function IntegrationsForm({
 
   async function probeGroup(group: string) {
     setProbing((p) => ({ ...p, [group]: true }));
+    // The guide's Application ID step is done once the latest test of this saved ID passed;
+    // any other outcome, a throw included, takes the tick away.
+    const recordForGuide = (ok: boolean) => {
+      if (group !== "enable_banking") return;
+      const saved = items.find((i) => i.key === APP_ID_KEY);
+      progressActions.recordProbe(
+        saved?.is_set && saved.value != null ? String(saved.value) : null,
+        ok,
+      );
+    };
     try {
       const result = await onProbe(group);
       setProbeResults((r) => ({ ...r, [group]: result }));
+      recordForGuide(result.status === "ok");
     } catch (err) {
       setProbeResults((r) => ({
         ...r,
         [group]: { status: "failed", detail: errorMessage(err, t) },
       }));
+      recordForGuide(false);
     } finally {
       setProbing((p) => ({ ...p, [group]: false }));
     }
@@ -294,6 +394,11 @@ export function IntegrationsForm({
           Object.prototype.hasOwnProperty.call(drafts, item.key),
         );
         const headingId = `${headingBase}-${group}`;
+        const result = probeResults[group];
+        const guideStep =
+          group === "enable_banking" && result?.reason
+            ? GUIDE_STEP_FOR_REASON[result.reason]
+            : undefined;
         // Pressing Save with nothing edited used to do nothing at all, silently. The probe
         // result reads first (it reports on what is saved); then the supporting Test
         // connection, then Save, the primary, rightmost.
@@ -305,8 +410,18 @@ export function IntegrationsForm({
                 role="status"
                 className={`mr-auto max-w-prose text-sm ${probeTextTone(probeResults[group]!)}`}
               >
-                {probeResultText(t, probeResults[group]!)}
+                {probeResultText(t, probeResults[group]!, certificateStep)}
               </p>
+            )}
+            {guideStep && (
+              <Button
+                variant="secondary"
+                onClick={() => openGuide("enable-banking", { step: guideStep })}
+              >
+                {guideStep === "certificate"
+                  ? t("settings.probe.openGuideAt", { n: certificateStep })
+                  : t("settings.ebGuide.openGuide")}
+              </Button>
             )}
             {canProbe && dirty && (
               <span className="text-xs text-text-muted">
