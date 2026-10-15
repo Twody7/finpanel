@@ -120,3 +120,75 @@ test("only the chosen build-in remains, and the svg may overflow while it animat
     "data-variant",
   );
 });
+
+test("loop adds animated-logo--loop; the default plays once", () => {
+  const { rerender } = render(<AnimatedLogo />);
+  expect(screen.getByRole("img", { name: "finpanel" })).not.toHaveClass(
+    "animated-logo--loop",
+  );
+  rerender(<AnimatedLogo loop />);
+  expect(screen.getByRole("img", { name: "finpanel" })).toHaveClass(
+    "animated-logo--loop",
+  );
+});
+
+/** The body of the no-preference media block. */
+function motionBlock() {
+  const m = css.match(/@media \(prefers-reduced-motion: no-preference\)\s*\{/)!;
+  const start = m.index! + m[0].length;
+  let depth = 1;
+  let end = start;
+  while (depth > 0 && end < css.length) {
+    if (css[end] === "{") depth++;
+    if (css[end] === "}") depth--;
+    end++;
+  }
+  return css.slice(start, end);
+}
+
+test("the loop is three builds on a 9s period (two fades), not infinite, all inside the no-preference block", () => {
+  const block = motionBlock();
+  for (const name of ["logo-bar-loop", "logo-roof-loop", "logo-wordmark-loop"])
+    expect(block).toContain(`@keyframes ${name}`);
+  // 2 full cycles plus the 700ms build of the third (7.78% of 9s): ends on the finished logo.
+  const loops = block.match(/animation:[^;]*9s[^;]*;/g) ?? [];
+  expect(loops).toHaveLength(3);
+  for (const l of loops) {
+    expect(l).toContain("2.0778");
+    expect(l).not.toContain("infinite");
+  }
+  expect(css).not.toContain("infinite");
+  // Nothing mentioning the loop sits outside the media block.
+  expect(
+    css.replace(block, "").match(/animated-logo--loop|logo-\w+-loop/g),
+  ).toBeNull();
+});
+
+test("the loop's 2.0778 iterations are two 9s periods plus the build, which ends at a 7.78% stop in every part", () => {
+  // Change the period, the build or the count alone and the run no longer ends on the
+  // finished logo (the base state): this ties the three numbers together.
+  const block = motionBlock();
+  for (const name of [
+    "logo-bar-loop",
+    "logo-roof-loop",
+    "logo-wordmark-loop",
+  ]) {
+    const rule = new RegExp(
+      `animation:\\s*${name}\\s+(\\d+(?:\\.\\d+)?)s[^;]*?\\s(\\d+\\.\\d+)\\s+backwards`,
+    ).exec(block);
+    expect(rule, name).not.toBeNull();
+    const period = Number(rule![1]) * 1000;
+    const iterations = Number(rule![2]);
+    const frames = new RegExp(
+      `@keyframes ${name} \\{([\\s\\S]*?)\\n  \\}`,
+    ).exec(block)![1]!;
+    const stops = [...frames.matchAll(/(\d+(?:\.\d+)?)% \{/g)].map((m) =>
+      Number(m[1]),
+    );
+    expect(period).toBe(9000);
+    // The build is the one-shot animation's 700ms: every part has a stop where it ends.
+    const built = Math.round((700 / period) * 10000) / 100;
+    expect(stops).toContain(built);
+    expect(iterations).toBeCloseTo(2 + built / 100, 4);
+  }
+});

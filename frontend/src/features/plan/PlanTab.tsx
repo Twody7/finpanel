@@ -20,19 +20,21 @@ import { Table } from "@/shared/ui/Table";
 import {
   planKeys,
   usePlanSettings,
-  type PlanAccount,
   type PlanSettings,
   type RoundingStep,
 } from "./api";
 import {
   draftTotal,
+  hasRole,
   isDirty,
   pct,
   savedDraft,
   shareGap,
   type Draft,
+  type RoledAccount,
 } from "./roleDraft";
-import { RoleFields } from "./RoleFields";
+import { RoleReadout } from "./RoleReadout";
+import { RoleValueFields } from "./RoleValueFields";
 import { useRoleDraftSave } from "./useRoleDraftSave";
 import { lineName } from "./lineName";
 
@@ -41,14 +43,12 @@ const STEPS: RoundingStep[] = ["none", "1", "10", "50", "100"];
 function AccountRow({
   account,
   draft,
-  base,
   locale,
   onChange,
   onReset,
 }: {
-  account: PlanAccount;
+  account: RoledAccount;
   draft: Draft;
-  base: string;
   locale: string;
   onChange: (d: Draft) => void;
   onReset: () => void;
@@ -91,10 +91,10 @@ function AccountRow({
             )}
           </span>
         </div>
-        <RoleFields
+        <RoleReadout account={account} />
+        <RoleValueFields
           account={account}
           draft={draft}
-          base={base}
           locale={locale}
           fieldError={fieldError}
           onChange={edit}
@@ -132,6 +132,17 @@ function AccountsCard({
   locale: string;
 }) {
   const { t } = useTranslation();
+  // Only accounts in the routine are edited here; roles are chosen on the Accounts tab. An
+  // account in another currency can't take part, so it counts as one of the others.
+  const listed = settings.accounts.filter(
+    (a): a is RoledAccount => hasRole(a) && a.eligible,
+  );
+  const others = settings.accounts.length - listed.length;
+  const goToAccounts = (
+    <AppLink to="/admin/accounts" className="link-action">
+      {t("admin.plan.accounts.goToAccounts")}
+    </AppLink>
+  );
   return (
     <Card as="section" aria-labelledby="plan-accounts-title">
       <div className="flex flex-col gap-4 [container-type:inline-size]">
@@ -142,36 +153,52 @@ function AccountsCard({
             currency: settings.currency,
           })}
         />
-        {settings.accounts.length === 0 ? (
+        {listed.length === 0 ? (
           <div className="flex flex-col items-start gap-2 text-sm text-text-muted">
-            <p>{t("admin.plan.accounts.empty")}</p>
-            <AppLink to="/admin/accounts" className="link-action">
-              {t("admin.plan.accounts.goToAccounts")}
-            </AppLink>
+            <p>
+              {settings.accounts.length === 0
+                ? t("admin.plan.accounts.empty")
+                : settings.accounts.some(hasRole)
+                  ? // Roles exist, but only on accounts in another currency.
+                    t("admin.plan.accounts.noRolesInCurrency", {
+                      currency: settings.currency,
+                    })
+                  : t("admin.plan.accounts.noRoles")}
+            </p>
+            {goToAccounts}
           </div>
         ) : (
-          <div className="divide-y divide-border">
-            {settings.accounts.map((a) => (
-              <AccountRow
-                key={a.account_id}
-                account={a}
-                draft={drafts[a.account_id] ?? savedDraft(a)}
-                base={settings.currency}
-                locale={locale}
-                onChange={(d) =>
-                  setDrafts((all) => ({ ...all, [a.account_id]: d }))
-                }
-                onReset={() =>
-                  setDrafts((all) => {
-                    if (!(a.account_id in all)) return all;
-                    return Object.fromEntries(
-                      Object.entries(all).filter(([id]) => id !== a.account_id),
-                    );
-                  })
-                }
-              />
-            ))}
-          </div>
+          <>
+            <div className="divide-y divide-border">
+              {listed.map((a) => (
+                <AccountRow
+                  key={a.account_id}
+                  account={a}
+                  draft={drafts[a.account_id] ?? savedDraft(a)}
+                  locale={locale}
+                  onChange={(d) =>
+                    setDrafts((all) => ({ ...all, [a.account_id]: d }))
+                  }
+                  onReset={() =>
+                    setDrafts((all) => {
+                      if (!(a.account_id in all)) return all;
+                      return Object.fromEntries(
+                        Object.entries(all).filter(
+                          ([id]) => id !== a.account_id,
+                        ),
+                      );
+                    })
+                  }
+                />
+              ))}
+            </div>
+            {others > 0 && (
+              <p className="border-t border-border pt-4 text-sm text-text-muted">
+                {t("admin.plan.accounts.notInRoutine", { count: others })}{" "}
+                {goToAccounts}
+              </p>
+            )}
+          </>
         )}
       </div>
     </Card>
@@ -186,11 +213,13 @@ function SharesCard({
   drafts: Record<string, Draft>;
 }) {
   const { t } = useTranslation();
-  const total = settings.shares_total;
-  const gap = shareGap(total);
+  // Only accounts in the plan's currency take part in the split, so only their shares count
+  // (the settings' own shares_total also counts the others).
   const destinations = settings.accounts.filter(
-    (a) => a.role === "savings" || a.role === "investing",
+    (a) => a.eligible && (a.role === "savings" || a.role === "investing"),
   );
+  const total = draftTotal(destinations, {});
+  const gap = shareGap(total);
   const unsaved = draftTotal(settings.accounts, drafts);
   const showUnsaved = compare(unsaved, total) !== 0;
   return (

@@ -236,6 +236,7 @@ test("shows the animated logo large, and the code step does not remount it", asy
   await user.click(screen.getByRole("button", { name: /sign in/i }));
   await screen.findByLabelText(/authentication code/i);
   expect(screen.getByRole("img", { name: "finpanel" })).toBe(logo);
+  expect(logo).toHaveClass("animated-logo--loop");
 });
 
 test("an error with no message still says which HTTP status came back", async () => {

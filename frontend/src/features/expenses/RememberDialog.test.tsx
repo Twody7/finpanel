@@ -122,7 +122,7 @@ test("offering another category turns the rule into a shortlist", async () => {
     </TestProviders>,
   );
   await user.click(
-    await screen.findByRole("button", { name: "+ Offer another category" }),
+    await screen.findByRole("button", { name: "Offer another category" }),
   );
   expect(screen.getAllByLabelText(/^Category/)).toHaveLength(2);
 });
@@ -279,7 +279,7 @@ test("another category can be offered up to nine times, then the button goes", a
     </TestProviders>,
   );
   const more = () =>
-    screen.queryByRole("button", { name: "+ Offer another category" });
+    screen.queryByRole("button", { name: "Offer another category" });
   for (let n = 1; n < 9; n++) {
     await user.click(await screen.findByRole("button", { name: /Offer/ }));
   }
@@ -433,6 +433,12 @@ test("editing a rule from a re-assigned row starts from the category just chosen
   );
 });
 
+const MONTHS_ERROR =
+  "Months earlier must be a whole number: enter one from 1 to 12.";
+const DAY_ERROR = "That isn’t a day this rule can use: enter one from 2 to 31.";
+const AMOUNT_ERROR =
+  "That isn’t an amount: enter it like 9.99, without a sign.";
+
 function renderShift(
   mode: Parameters<typeof RememberDialog>[0]["mode"] = createMode(),
 ) {
@@ -513,13 +519,13 @@ test("counting in the next month from a day sends that day", async () => {
 });
 
 test.each([
-  ["earlier", "Months earlier", "13", "Enter a whole number from 1 to 12."],
-  ["earlier", "Months earlier", "1.5", "Enter a whole number from 1 to 12."],
-  ["earlier", "Months earlier", "", "Enter a whole number from 1 to 12."],
-  ["next", "From day", "1", "Enter a day from 2 to 31."],
-  ["next", "From day", "32", "Enter a day from 2 to 31."],
+  ["earlier", "Months earlier", "13", MONTHS_ERROR],
+  ["earlier", "Months earlier", "1.5", MONTHS_ERROR],
+  ["earlier", "Months earlier", "", MONTHS_ERROR],
+  ["next", "From day", "1", DAY_ERROR],
+  ["next", "From day", "32", DAY_ERROR],
 ])(
-  "%s with %j is refused inline and Save is disabled",
+  "%s with %j is refused once the field is left, and Save stops with it in view",
   async (choice, label, typed, message) => {
     const user = userEvent.setup();
     server.use(
@@ -530,8 +536,11 @@ test.each([
     const field = screen.getByLabelText(label);
     await user.clear(field);
     if (typed) await user.type(field, typed);
+    expect(screen.queryByText(message)).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Save rule" }));
     expect(await screen.findByText(message)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Save rule" })).toBeDisabled();
+    expect(field).toHaveFocus();
+    expect(field).toHaveAttribute("aria-invalid", "true");
   },
 );
 
@@ -568,8 +577,8 @@ test.each([
 );
 
 test.each([
-  ["earlier", "Months earlier", "Enter a whole number from 1 to 12."],
-  ["next", "From day", "Enter a day from 2 to 31."],
+  ["earlier", "Months earlier", MONTHS_ERROR],
+  ["next", "From day", DAY_ERROR],
 ])("%s with 0 is refused", async (choice, label, message) => {
   const user = userEvent.setup();
   server.use(
@@ -580,8 +589,40 @@ test.each([
   const field = screen.getByLabelText(label);
   await user.clear(field);
   await user.type(field, "0");
+  await user.tab();
   expect(await screen.findByText(message)).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Save rule" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Save rule" })).toBeEnabled();
+});
+
+test("a shift error shown before the action flipped away waits for a blur again when it comes back", async () => {
+  server.use(
+    http.post("/api/v1/rules/preview", () => HttpResponse.json(preview)),
+  );
+  const user = userEvent.setup();
+  renderShift();
+  await user.selectOptions(
+    await screen.findByLabelText("Counts in"),
+    "earlier",
+  );
+  const months = screen.getByLabelText("Months earlier");
+  await user.clear(months);
+  await user.type(months, "0");
+  await user.tab();
+  expect(await screen.findByText(MONTHS_ERROR)).toBeInTheDocument();
+
+  const outcome = screen.getByLabelText("Category");
+  const category = (outcome as HTMLSelectElement).value;
+  await user.selectOptions(outcome, "exclude");
+  await user.selectOptions(outcome, category);
+
+  // Back with the same "0": no error until the person leaves the field (or saves).
+  const again = screen.getByLabelText("Months earlier");
+  expect(again).toHaveValue(0);
+  expect(screen.queryByText(MONTHS_ERROR)).not.toBeInTheDocument();
+  expect(again).toHaveAttribute("aria-invalid", "false");
+  again.focus();
+  await user.tab();
+  expect(await screen.findByText(MONTHS_ERROR)).toBeInTheDocument();
 });
 
 test("an invalid shift never reaches the preview: it asks with no shift", async () => {
@@ -601,8 +642,11 @@ test("an invalid shift never reaches the preview: it asks with no shift", async 
   const months = screen.getByLabelText("Months earlier");
   await user.clear(months);
   await user.type(months, "13");
+  await user.tab();
   expect(
-    await screen.findByText("Enter a whole number from 1 to 12."),
+    await screen.findByText(
+      "Months earlier must be a whole number: enter one from 1 to 12.",
+    ),
   ).toBeInTheDocument();
   await waitFor(() => expect(previews.length).toBeGreaterThan(0));
   await new Promise((r) => setTimeout(r, 400));
@@ -1353,26 +1397,97 @@ test("the amount's currency is the entry's", async () => {
   expect(screen.getByLabelText("Exact amount (USD)")).toBeInTheDocument();
 });
 
-test("an amount that isn't one, or carries a sign, stops the save and says why", async () => {
+test("an amount that isn't one, or carries a sign, says why once it is left and stops the save", async () => {
   const cap = captureRules();
   const user = renderDialog(streamlyMode);
   await user.selectOptions(await screen.findByLabelText("Amount"), "out");
   const exact = screen.getByLabelText("Exact amount (EUR)");
-  await user.type(exact, "9.999");
-  expect(
-    screen.getByText("Enter an amount like 9.99, without a sign."),
-  ).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Save rule" })).toBeDisabled();
+  const save = screen.getByRole("button", { name: "Save rule" });
+  // Mid-typing: "27." is on the way to "27.50", so nothing is said and Save stays enabled.
+  await user.type(exact, "27.");
+  expect(screen.queryByText(AMOUNT_ERROR)).not.toBeInTheDocument();
+  expect(exact).not.toHaveAttribute("aria-invalid", "true");
+  expect(save).toBeEnabled();
+  await user.tab();
+  expect(screen.getByText(AMOUNT_ERROR)).toBeInTheDocument();
+  expect(exact).toHaveAttribute("aria-invalid", "true");
+  expect(save).toBeEnabled();
+  // The keystroke that makes it valid clears the error at once.
+  await user.click(exact);
+  await user.type(exact, "5");
+  expect(screen.queryByText(AMOUNT_ERROR)).not.toBeInTheDocument();
+  // An invalid partial after that stays quiet until the next blur.
   await user.clear(exact);
-  await user.type(exact, "-9.99");
-  expect(
-    screen.getByText("Enter an amount like 9.99, without a sign."),
-  ).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Save rule" })).toBeDisabled();
-  await user.clear(exact);
-  await user.type(exact, "−9.99");
-  expect(screen.getByRole("button", { name: "Save rule" })).toBeDisabled();
+  await user.type(exact, "27.");
+  expect(screen.queryByText(AMOUNT_ERROR)).not.toBeInTheDocument();
+  for (const bad of ["9.999", "-9.99", "−9.99"]) {
+    await user.clear(exact);
+    await user.type(exact, bad);
+    await user.tab();
+    expect(screen.getByText(AMOUNT_ERROR)).toBeInTheDocument();
+    await user.click(exact);
+  }
   expect(cap.created).toBeUndefined();
+});
+
+test("Save with an invalid amount that was never left shows the error, focuses it and sends nothing", async () => {
+  const cap = captureRules();
+  const user = renderDialog(streamlyMode);
+  await user.selectOptions(await screen.findByLabelText("Amount"), "out");
+  const exact = screen.getByLabelText("Exact amount (EUR)");
+  await user.type(exact, "27.");
+  // Enter in the pattern field saves without any blur on the amount.
+  await user.type(screen.getByLabelText(/^Matches when/), "{Enter}");
+  expect(screen.getByText(AMOUNT_ERROR)).toBeInTheDocument();
+  expect(exact).toHaveFocus();
+  expect(cap.created).toBeUndefined();
+});
+
+test("the amount error is not shown for an empty field that was left", async () => {
+  const user = renderDialog(streamlyMode);
+  await user.selectOptions(await screen.findByLabelText("Amount"), "out");
+  await user.click(screen.getByLabelText("Exact amount (EUR)"));
+  await user.tab();
+  expect(screen.queryByText(AMOUNT_ERROR)).not.toBeInTheDocument();
+  expect(screen.queryByText(/Enter the amount/)).not.toBeInTheDocument();
+});
+
+test.each([
+  ["earlier", "Months earlier", MONTHS_ERROR, "12"],
+  ["next", "From day", DAY_ERROR, "25"],
+])(
+  "%s: clearing the field and typing shows no error on the way, and the error clears when valid",
+  async (choice, label, message, good) => {
+    const user = userEvent.setup();
+    server.use(
+      http.post("/api/v1/rules/preview", () => HttpResponse.json(preview)),
+    );
+    renderShift();
+    await user.selectOptions(await screen.findByLabelText("Counts in"), choice);
+    const field = screen.getByLabelText(label);
+    await user.clear(field);
+    expect(screen.queryByText(message)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save rule" })).toBeEnabled();
+    await user.type(field, "0");
+    await user.tab();
+    expect(screen.getByText(message)).toBeInTheDocument();
+    expect(field).toHaveAttribute("aria-invalid", "true");
+    await user.click(field);
+    await user.clear(field);
+    // Still wrong, so the error stays instead of flickering.
+    expect(screen.getByText(message)).toBeInTheDocument();
+    await user.type(field, good);
+    expect(screen.queryByText(message)).not.toBeInTheDocument();
+    expect(field).not.toHaveAttribute("aria-invalid", "true");
+  },
+);
+
+test("'Use this entry's amount' and 'Offer another category' are secondary buttons", async () => {
+  renderDialog(streamlyMode);
+  for (const name of [/Use this entry’s amount/, "Offer another category"]) {
+    const b = await screen.findByRole("button", { name });
+    expect(b.className).toContain("border-border-strong");
+  }
 });
 
 test("an exact mode with no amount says so on Save, sends nothing and focuses the amount", async () => {

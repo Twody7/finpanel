@@ -7,6 +7,12 @@ import { TestProviders } from "@/test/providers";
 import { txn, year } from "../fixtures";
 import { MonthDialog } from "./MonthDialog";
 
+/** The dialog's own status lines: while it is open, the toasts' live region sits inside it too. */
+const ownStatus = (dialog: HTMLElement) =>
+  within(dialog)
+    .queryAllByRole("status")
+    .filter((el) => !el.closest("[data-toasts]"));
+
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 9, 5) });
 });
@@ -87,9 +93,10 @@ test("Reset to booked month shows for a hand-set month and saves null", async ()
     counts_in_month: "2026-05",
     counts_in_source: "manual",
   });
-  await user.click(
-    screen.getByRole("button", { name: "Reset to booked month" }),
-  );
+  const reset = screen.getByRole("button", { name: "Reset to booked month" });
+  // A real button, not bare text.
+  expect(reset).toHaveClass("border-border-strong");
+  await user.click(reset);
   expect(onSave).toHaveBeenCalledWith(null);
 });
 
@@ -137,9 +144,10 @@ test("an imported month shows the notice under the select", async () => {
   );
   const { user } = setup();
   const dialog = screen.getByRole("dialog");
-  expect(within(dialog).queryByRole("status")).not.toBeInTheDocument();
+  expect(ownStatus(dialog)).toHaveLength(0);
   await user.selectOptions(screen.getByLabelText("Counts in"), "2026-05");
-  const note = await within(dialog).findByRole("status");
+  await waitFor(() => expect(ownStatus(dialog)).toHaveLength(1));
+  const note = ownStatus(dialog)[0]!;
   expect(note).toHaveTextContent(
     "May 2026 was imported from a spreadsheet, so its totals stay as they are.",
   );

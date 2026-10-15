@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { delay, http, HttpResponse } from "msw";
 import { server } from "@/test/server";
-import { counts, SYNCED_ACCOUNT, txn } from "./fixtures";
+import { counts, page, SYNCED_ACCOUNT, txn } from "./fixtures";
 import { renderExpenses } from "./testing";
 
 test("shows the heading, the month and four tabs", async () => {
@@ -77,10 +77,29 @@ test("the heading, tabs and a held place for the month show before anything load
   ).toBeInTheDocument();
 });
 
-test("Add transaction sits in the header of the Transactions tab only", async () => {
+test("Add transaction sits in the transactions table's header, not the page header", async () => {
+  server.use(
+    http.get("/api/v1/transactions", () =>
+      HttpResponse.json(
+        page([txn({ id: "t1", description: "Corner Bakery" })]),
+      ),
+    ),
+    http.get("/api/v1/transactions/counts", () =>
+      HttpResponse.json(counts({ triage: 1, all: 1 })),
+    ),
+  );
   const { user } = renderExpenses("/expenses?month=2026-09");
+  const add = await screen.findByRole("button", { name: "Add transaction" });
+  expect(screen.getByTestId("table-toolbar")).toContainElement(add);
+  // The month switcher is alone on the right of the page header.
+  const header = screen
+    .getByRole("heading", { name: "Expenses" })
+    .closest("header")!;
   expect(
-    await screen.findByRole("button", { name: "Add transaction" }),
+    within(header).queryByRole("button", { name: "Add transaction" }),
+  ).not.toBeInTheDocument();
+  expect(
+    within(header).getByRole("button", { name: "Previous month" }),
   ).toBeInTheDocument();
   await user.click(screen.getByRole("tab", { name: "Rules" }));
   await screen.findByRole("tab", { name: "Rules", selected: true });

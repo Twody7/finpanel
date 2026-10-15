@@ -1,11 +1,13 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useNavigate, useSearch } from "@tanstack/react-router";
 import { Landmark, Plus } from "lucide-react";
 import { Button } from "@/shared/ui/Button";
 import { SectionHeader } from "@/shared/ui/Card";
 import { Delayed } from "@/shared/ui/Delayed";
 import { EmptyState } from "@/shared/ui/EmptyState";
 import { Skeleton } from "@/shared/ui/Skeleton";
+import { useToast } from "@/shared/ui/Toast";
 import { useNavigateFn } from "@/app/navigate";
 import { useAccountRoles, usePlanSettings } from "@/features/plan/api";
 import { AccountsList } from "./AccountsList";
@@ -33,12 +35,50 @@ const withAdded = (prev: string[], ids: string[]) => [
   ...ids.filter((id) => !prev.includes(id)),
 ];
 
+/**
+ * `?account=<id>` (Admin → Monthly plan's "Change on Accounts") opens that account's settings
+ * once the list has loaded, then leaves the URL, as a bank return's params do. An id that isn't
+ * an active account (archived, deleted, mistyped) opens nothing and says so.
+ */
+function useAccountLink(
+  accounts: Account[] | undefined,
+  open: (account: Account) => void,
+) {
+  const { t } = useTranslation();
+  const toast = useToast();
+  const search = useSearch({ strict: false }) as { account?: string };
+  const navigate = useNavigate();
+  const handled = useRef<string | null>(null);
+  const id = search.account;
+  useEffect(() => {
+    if (!id) {
+      handled.current = null;
+      return;
+    }
+    if (!accounts || handled.current === id) return;
+    handled.current = id;
+    const target = accounts.find((a) => a.id === id && !a.archived_at);
+    if (target) open(target);
+    else toast.push({ kind: "info", message: t("accounts.deepLinkMissing") });
+    void navigate({
+      to: ".",
+      search: (old: Record<string, unknown>) => ({
+        ...old,
+        account: undefined,
+      }),
+      replace: true,
+    });
+  }, [id, accounts, open, toast, t, navigate]);
+}
+
 export function AccountsTab() {
   const { t } = useTranslation();
   const navigate = useNavigateFn();
   const [connectOpen, setConnectOpen] = useState(false);
   const [manualOpen, setManualOpen] = useState(false);
   const [managing, setManaging] = useState<Account | null>(null);
+  // Opened from a link: there is no opener on this tab to give focus back to.
+  const [linkedOpen, setLinkedOpen] = useState(false);
   // Owned here, above both the list and the Manage dialog, so a sync started from either
   // shows on the account's row in the same way.
   const tracking = useSyncTracking();
@@ -46,6 +86,11 @@ export function AccountsTab() {
   const { connectedId, errorCode, boostUntil } = useReturnFromBank();
   const accounts = useAccounts(boostUntil);
   const connections = useConnections();
+  const openLinked = useCallback((account: Account) => {
+    setManaging(account);
+    setLinkedOpen(true);
+  }, []);
+  useAccountLink(accounts.data, openLinked);
 
   // Accounts just added (by hand, or by the bank connection we just came back from) are
   // offered a role at once. Cleared by Done, and by leaving the tab; nothing is persisted.
@@ -207,7 +252,13 @@ export function AccountsTab() {
         <ManageAccountDialog
           key={managing.id}
           account={managing}
-          onClose={() => setManaging(null)}
+          onClose={() => {
+            setManaging(null);
+            if (linkedOpen) {
+              setLinkedOpen(false);
+              focusAccountsHeading();
+            }
+          }}
           onSyncStarted={tracking.start}
           syncState={tracking.state(managing.id)}
         />

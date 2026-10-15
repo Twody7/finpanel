@@ -2,22 +2,23 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { errorMessage } from "@/shared/api/errorMessage";
 import { useToast } from "@/shared/ui/Toast";
-import { useSaveRole, type PlanAccount } from "./api";
+import { useSaveRole } from "./api";
 import {
   draftErrors,
   toRoleBody,
   type Draft,
   type FieldErrors,
+  type RoledAccount,
 } from "./roleDraft";
 
 /**
- * Editing and saving one account's role draft, wherever the draft lives (Admin → Monthly
- * plan keeps every row's draft for the Shares card; the Accounts tab keeps its own). `edit`
- * clears the last errors and passes the draft on; `save` checks it, names a bad field under
- * that field, sends it, then says Saved or shows the server's refusal as `serverError`.
+ * Editing and saving the buffer or share of one account in the routine (Admin → Monthly plan
+ * keeps every row's draft for the Shares card). `edit` clears the last errors and passes the
+ * draft on; `save` checks it, names a bad field under that field, sends it with the stored
+ * role, then says Saved or shows the server's refusal as `serverError`.
  */
 export function useRoleDraftSave(
-  account: PlanAccount,
+  account: RoledAccount,
   draft: Draft,
   setDraft: (d: Draft) => void,
 ) {
@@ -34,7 +35,7 @@ export function useRoleDraftSave(
   };
 
   const save = async () => {
-    const keys = draftErrors(draft);
+    const keys = draftErrors(account, draft);
     const errors: FieldErrors = {
       buffer: keys.buffer && t(keys.buffer),
       share: keys.share && t(keys.share),

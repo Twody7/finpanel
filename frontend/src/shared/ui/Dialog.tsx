@@ -1,6 +1,6 @@
 import {
-  useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   type MouseEvent,
   type RefObject,
@@ -9,6 +9,7 @@ import {
 import { useTranslation } from "react-i18next";
 import { X } from "lucide-react";
 import { IconButton } from "./IconButton";
+import { useModalSlot } from "./modalLayer";
 
 type Props = {
   open: boolean;
@@ -39,7 +40,8 @@ export function Dialog({
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
 
-  useEffect(() => {
+  // A layout effect, so the dialog is open before the toasts move into it (below).
+  useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
     if (open && !el.open) {
@@ -50,6 +52,9 @@ export function Dialog({
     // initialFocus is read only at the moment of opening.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
+  // While open, this dialog's slot is where the toasts render (`modalLayer`): outside it the
+  // page is inert, and a toast's Undo could be neither clicked nor focused.
+  const { slot, release: releaseSlot } = useModalSlot(open);
 
   // The <dialog> box itself has no padding, so a click whose target is the dialog element
   // (rather than something inside the content wrapper) can only have landed on the backdrop.
@@ -60,7 +65,11 @@ export function Dialog({
   return (
     <dialog
       ref={ref}
-      onClose={onClose}
+      onClose={(e) => {
+        // React passes a nested dialog's close up to this one too: only our own frees the slot.
+        if (e.target === e.currentTarget) releaseSlot();
+        onClose();
+      }}
       onCancel={(e) => {
         if (closeDisabled) e.preventDefault();
         else onClose();
@@ -86,6 +95,9 @@ export function Dialog({
         </div>
         {children}
       </div>
+      {/* Filled by ToastProvider while this is the innermost open dialog; React never
+          renders into it. */}
+      <div ref={slot} />
     </dialog>
   );
 }

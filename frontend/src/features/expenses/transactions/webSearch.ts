@@ -1,7 +1,5 @@
 import { useTranslation } from "react-i18next";
 import { useSettingsSchema } from "@/features/settings/useSettings";
-import type { Txn } from "../api";
-import type { MenuItem } from "./RowMenu";
 
 /** The engines `expenses.search_engine` offers; each takes the text URL-encoded at the end.
  *  Their names are the setting's choice labels, `settings.choices.search.<engine>`. */
@@ -36,31 +34,5 @@ export function useWebSearch(): {
     engine,
     engineName: t(`settings.choices.search.${engine}`),
     inApp: !!brave?.is_set,
-  };
-}
-
-/** The row menu's search item: always there for keyboard users, and the only way to search
- *  where the Description cell is too narrow to show the icon. None without text to search. */
-export function useSearchMenuItem(
-  row: Txn,
-  onSearch: ((row: Txn) => void) | undefined,
-): MenuItem | null {
-  const { t } = useTranslation();
-  const { engine, engineName, inApp } = useWebSearch();
-  if (!row.search_text || !onSearch) return null;
-  if (inApp)
-    return {
-      label: t("expenses.search.menuInApp"),
-      onSelect: () => onSearch(row),
-    };
-  return {
-    label: t("expenses.search.menu", { engine: engineName }),
-    // Inside the click, so no popup blocker stops it.
-    onSelect: () =>
-      void window.open(
-        searchUrl(engine, row.search_text),
-        "_blank",
-        "noopener,noreferrer",
-      ),
   };
 }

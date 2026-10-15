@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Check, Zap } from "lucide-react";
 import type { Category } from "@/features/categories/useCategories";
@@ -18,7 +18,7 @@ import {
   optionsForRow,
   type PickerOption,
 } from "./pickerOptions";
-import { WebSearchSheetAction } from "./WebSearchControl";
+import { WebSearchControl } from "./WebSearchControl";
 
 type Props = {
   rows: Txn[];
@@ -32,6 +32,10 @@ type Props = {
   onCountMonth: (row: Txn) => void;
   /** Search this row on the web: the in-app results, when a Brave key is set. */
   onSearch?: (row: Txn) => void;
+  /** A row to put focus on once (an entry just added from the empty month); the first row
+   *  when it isn't on this page. */
+  focusRow?: string;
+  onRowFocused?: () => void;
   /** Entries added by hand only: they are the household's to edit or delete. */
   onEditEntry?: (row: Txn) => void;
   onDeleteEntry?: (row: Txn) => void;
@@ -57,6 +61,8 @@ export function MobileList({
   onClear,
   onCountMonth,
   onSearch,
+  focusRow,
+  onRowFocused,
   onEditEntry,
   onDeleteEntry,
   selectMode,
@@ -83,6 +89,15 @@ export function MobileList({
         : [],
     [sheetRow, categories, locale, t, query],
   );
+  const rowButtons = useRef(new Map<string, HTMLButtonElement>());
+  const rowFocused = useRef(onRowFocused);
+  rowFocused.current = onRowFocused;
+  useEffect(() => {
+    if (!focusRow) return;
+    rowFocused.current?.();
+    const first = rows[0] && rowButtons.current.get(rows[0].id);
+    (rowButtons.current.get(focusRow) ?? first)?.focus();
+  }, [focusRow, rows]);
   const close = () => setSheetId(undefined);
   const open = (row: Txn) => {
     setQuery("");
@@ -231,6 +246,10 @@ export function MobileList({
                 </label>
               ) : (
                 <button
+                  ref={(el) => {
+                    if (el) rowButtons.current.set(r.id, el);
+                    else rowButtons.current.delete(r.id);
+                  }}
                   type="button"
                   onClick={() => open(r)}
                   // The row is the scroll box's full width: the ring goes inside it.
@@ -262,6 +281,21 @@ export function MobileList({
         open={!!sheetRow}
         onClose={close}
         title={sheetRow?.description ?? ""}
+        // Left of the description, as in the table, never among the actions. The results
+        // open over the sheet, which stays: closing them comes back here to pick the
+        // category just looked up. A pending entry offers this alone.
+        leading={
+          sheetRow &&
+          onSearch && (
+            <WebSearchControl
+              row={sheetRow}
+              size="md"
+              className="h-11 w-11"
+              tabbable
+              onOpenResults={onSearch}
+            />
+          )
+        }
       >
         {sheetRow && sheetPending && (
           <p className="text-sm text-text">
@@ -352,20 +386,10 @@ export function MobileList({
           </>
         )}
         {/* The sheet's actions, in one compact group that leaves the category list the room:
-            two columns, search first across both (it only looks something up, and it is the
-            one thing a pending entry offers), then the rest in pairs, in order. An odd last
-            one keeps its column. Nothing to offer, no gap. */}
+            two columns, in pairs, in order. An odd last one keeps its column. Nothing to
+            offer, no gap. */}
         {sheetRow && (
           <div className="grid grid-cols-2 gap-2 empty:hidden">
-            {onSearch && (
-              // The results open over the sheet, which stays: closing them comes back here
-              // to pick the category just looked up.
-              <WebSearchSheetAction
-                row={sheetRow}
-                onOpenResults={onSearch}
-                className="col-span-2"
-              />
-            )}
             {!sheetPending && sheetRow.status === "booked" && (
               <Button
                 variant="secondary"

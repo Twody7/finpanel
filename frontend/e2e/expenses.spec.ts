@@ -21,6 +21,17 @@ const expenses = (page: Page) =>
   page.goto(`/expenses?month=${thisMonth()}&view=all`);
 const row = (page: Page) => page.getByRole("row", { name: new RegExp(SHOP) });
 
+// The web search is the row's own control, before its description: never a menu item.
+async function expectNoSearchInMenu(page: Page) {
+  await row(page)
+    .getByRole("button", { name: `More actions for ${SHOP}` })
+    .click();
+  await expect(page.getByRole("menu")).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: /^Search/ })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("menu")).toHaveCount(0);
+}
+
 async function rowAction(page: Page, item: string) {
   await row(page)
     .getByRole("button", { name: `More actions for ${SHOP}` })
@@ -42,6 +53,16 @@ test("adds a cash account to add entries to", async ({ page }) => {
 
 test("adds a transaction by hand, categorised", async ({ page }) => {
   await expenses(page);
+  // In the transactions table's header (or the empty month's state), not the page header.
+  const pageHeader = page
+    .locator("header")
+    .filter({ has: page.getByRole("heading", { level: 1, name: "Expenses" }) });
+  await expect(
+    pageHeader.getByRole("button", { name: "Previous month" }),
+  ).toBeVisible();
+  await expect(
+    pageHeader.getByRole("button", { name: "Add transaction" }),
+  ).toHaveCount(0);
   await page
     .getByRole("button", { name: "Add transaction", exact: true })
     .click();
@@ -78,6 +99,7 @@ test("searches it on the web with only its cleaned text", async ({ page }) => {
   );
   await expect(link).toHaveAttribute("target", "_blank");
   await expect(link).toHaveAttribute("rel", "noopener noreferrer");
+  await expectNoSearchInMenu(page);
 });
 
 test("edits it", async ({ page }) => {
@@ -134,4 +156,5 @@ test("uses the household's search engine", async ({ page }) => {
       name: `Search DuckDuckGo for “${SEARCHED}”`,
     }),
   ).toHaveAttribute("href", "https://duckduckgo.com/?q=Corner%20Bakery");
+  await expectNoSearchInMenu(page);
 });

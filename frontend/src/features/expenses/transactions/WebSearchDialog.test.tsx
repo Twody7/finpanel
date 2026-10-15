@@ -8,6 +8,12 @@ import { txn } from "../fixtures";
 import { searchSchema } from "../testing";
 import { WebSearchDialog } from "./WebSearchDialog";
 
+/** The dialog's own status lines: while it is open, the toasts' live region sits inside it too. */
+const ownStatus = (dialog: HTMLElement) =>
+  within(dialog)
+    .queryAllByRole("status")
+    .filter((el) => !el.closest("[data-toasts]"));
+
 const bakery = txn({ id: "t1", search_text: "Corner Bakery" });
 const URL_T1 = "/api/v1/transactions/t1/web-search";
 
@@ -57,7 +63,8 @@ test("lists the results as links that open in a new tab, with a way out to the e
   expect(screen.getByText("reviews.example")).toBeInTheDocument();
   expect(screen.getByText("Fresh bread daily")).toBeInTheDocument();
   const dialog = screen.getByRole("dialog");
-  expect(within(dialog).getByRole("status")).toHaveTextContent("2 results");
+  expect(ownStatus(dialog)).toHaveLength(1);
+  expect(ownStatus(dialog)[0]).toHaveTextContent("2 results");
   expect(
     screen.getByText(
       "Found by Brave Search from this entry’s cleaned-up description.",
@@ -302,9 +309,9 @@ test("while it searches, a status says so and no results show", async () => {
     }),
   );
   renderDialog();
-  expect(
-    await within(screen.getByRole("dialog")).findByRole("status"),
-  ).toHaveTextContent("Searching Brave");
+  const dialog = screen.getByRole("dialog");
+  await waitFor(() => expect(ownStatus(dialog)).toHaveLength(1));
+  expect(ownStatus(dialog)[0]).toHaveTextContent("Searching Brave");
   expect(
     screen.queryByRole("list", { name: "Results" }),
   ).not.toBeInTheDocument();

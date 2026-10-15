@@ -1,29 +1,30 @@
 import { useEffect, useId, useRef, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { usePlanSettings } from "@/features/plan/api";
-import { RoleEditor } from "@/features/plan/RoleEditor";
-import { othersShareTotal } from "@/features/plan/roleDraft";
 import { errorMessage } from "@/shared/api/errorMessage";
 import { Alert } from "@/shared/ui/Alert";
 import { Button } from "@/shared/ui/Button";
 import { Card, SectionHeader } from "@/shared/ui/Card";
 import { Skeleton } from "@/shared/ui/Skeleton";
-import { useAccounts, type Account } from "./useAccounts";
+import { Switch } from "@/shared/ui/Switch";
+import { AccountRoleSelect } from "./AccountRoleSelect";
+import { useRoleBusy } from "./roleWrites";
+import { useAccountMutations, useAccounts, type Account } from "./useAccounts";
 
-// One row's grid: name, Role, its fields (capped, so the controls cluster beside Save role on
-// wide screens), Save role. Stacked below 48rem of the panel's own width.
+// One row's grid: name, Role, Show in Expenses. Stacked below 40rem of the panel's own width.
 const ROW =
-  "grid grid-cols-1 items-start gap-x-4 gap-y-3 py-4 first:pt-0 last:pb-0 [@container(min-width:48rem)]:grid-cols-[minmax(0,1fr)_12rem_minmax(0,22rem)_auto]";
-const SAVE_CELL = "flex justify-end [@container(min-width:48rem)]:pt-6";
+  "grid grid-cols-1 items-start gap-x-4 gap-y-3 py-4 first:pt-0 last:pb-0 [@container(min-width:40rem)]:grid-cols-[minmax(0,1fr)_14rem_auto] [@container(min-width:40rem)]:items-center";
+const SWITCH_CELL =
+  "justify-self-start [@container(min-width:40rem)]:justify-self-end";
 
 type PlanSettingsQuery = ReturnType<typeof usePlanSettings>;
 
 /**
- * Right after accounts are added (by hand, or by a bank connection): each one's monthly-plan
- * role, without leaving the tab. Every account starts at "Not in the routine": nothing is
- * guessed. Never blocking: the list stays usable below, rows stay put once saved, and Done
- * (or leaving the tab) puts it away. Show in Expenses isn't here: the role sets it, and the
- * account's settings keep both for later.
+ * Right after accounts are added (by hand, or by a bank connection): each one's account-setup
+ * pair, its monthly-plan role and Show in Expenses, without leaving the tab. Both save on
+ * change; a buffer or share is set in Admin → Monthly plan. Every account starts at "Not in
+ * the routine": nothing is guessed. Never blocking: the list stays usable below, rows stay put
+ * once saved, and Done (or leaving the tab) puts it away.
  *
  * Its heading takes focus whenever `focusRequest` changes (a manual add), once the panel
  * shows; after a bank return the "Connected to …" message above keeps it.
@@ -107,35 +108,23 @@ function NewAccountRow({
   account: Account;
   settings: PlanSettingsQuery;
 }) {
+  const { t } = useTranslation();
   const nameId = useId();
+  const { update } = useAccountMutations();
   const plan = settings.data?.accounts.find((a) => a.account_id === account.id);
+  const roleBusy = useRoleBusy(account.id);
 
-  let editor: ReactNode = null;
-  if (plan && settings.data) {
-    editor = (
-      <RoleEditor
-        layout="row"
-        account={plan}
-        base={settings.data.currency}
-        othersTotal={othersShareTotal(settings.data.accounts, account.id)}
-      />
-    );
+  let role: ReactNode = null;
+  if (plan) {
+    role = <AccountRoleSelect layout="row" plan={plan} />;
   } else if (settings.isPending || (settings.isFetching && !settings.isError)) {
     // Still loading, or refetching to list an account that was just added.
-    editor = (
-      <>
-        <div aria-hidden="true" className="flex flex-col gap-1.5">
-          <Skeleton className="h-4 w-12" />
-          <Skeleton className="h-10 w-full" />
-        </div>
-        <div aria-hidden="true" />
-        <div aria-hidden="true" className={SAVE_CELL}>
-          <Skeleton className="h-8 w-24" />
-        </div>
-      </>
-    );
+    role = <Skeleton className="h-10 w-full" />;
+  } else {
+    // The plan can't be read (the panel says so once) or doesn't list it: no role to choose,
+    // but the cell keeps its place so the switch stays in its column.
+    role = <div aria-hidden="true" />;
   }
-  // Otherwise the plan can't be read (the panel says so once) or doesn't list it: name only.
 
   return (
     <div role="group" aria-labelledby={nameId} className={ROW}>
@@ -147,7 +136,20 @@ function NewAccountRow({
           {`${account.iban_tail ? `••••${account.iban_tail} · ` : ""}${account.currency}`}
         </span>
       </div>
-      {editor}
+      {role}
+      <div className={SWITCH_CELL}>
+        <Switch
+          // The panel's description says what it does; the row only names it.
+          checked={account.in_expenses}
+          label={t("accounts.inExpenses.label")}
+          disabled={update.isPending}
+          // Waits while the row's role saves: the role sets it too.
+          held={roleBusy}
+          onChange={(next) =>
+            update.mutate({ id: account.id, patch: { in_expenses: next } })
+          }
+        />
+      </div>
     </div>
   );
 }

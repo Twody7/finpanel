@@ -52,6 +52,7 @@ import { ruleAmount, ruleName } from "../rules/ruleName";
 import { TriageRow } from "./TriageRow";
 import { WebSearchDialog } from "./WebSearchDialog";
 import { ManualEntryDialog } from "./ManualEntryDialog";
+import { AddEntryButton } from "./AddEntryButton";
 import { useManualEntries } from "./useManualEntries";
 import { amountTone } from "./OutcomeTag";
 import {
@@ -68,6 +69,10 @@ type Props = {
   onOrderChange: (oldestFirst: boolean) => void;
   onViewChange: (view: ExpensesView) => void;
   accounts: { id: string; display_name: string }[];
+  /** An entry just added from the empty month: once the list holds it, focus goes to it. */
+  focusEntry?: string;
+  /** Called once that focus has been placed (or the entry wasn't in the list). */
+  onEntryFocused?: () => void;
 };
 
 /** The outcome a sorted row currently has, in the shape the Remember dialog starts from. */
@@ -85,6 +90,14 @@ const VIEWS: ExpensesView[] = ["triage", "rule", "all"];
 // (the checkbox, the picker, the menu button) rather than with plain text.
 const HEAD = "h-10 text-xs font-medium text-text-muted whitespace-nowrap";
 
+/**
+ * The table's columns as a grid template, so the filter row above it puts each control over
+ * its column: select, date, web search, description (the rest), amount, category, by rule,
+ * actions. Keep in step with the <th> widths below (a test checks it).
+ */
+export const TABLE_COLUMNS =
+  "grid-cols-[2.5rem_7rem_2.25rem_minmax(0,1fr)_11rem_16rem_5rem_2.75rem]";
+
 export function TriageTable({
   month,
   view,
@@ -93,6 +106,8 @@ export function TriageTable({
   onOrderChange,
   onViewChange,
   accounts,
+  focusEntry,
+  onEntryFocused,
 }: Props) {
   const { t, i18n } = useTranslation();
   const toast = useToast();
@@ -279,6 +294,24 @@ export function TriageTable({
     focusAfterMonth.current = false;
     (rows.length ? focusRefs.current[grid.row] : tableRef.current)?.focus();
   }, [monthRow, rows, grid.row]);
+
+  // The entry just added from the empty month: the button that opened its dialog left with
+  // that state, so the keys land on the new row's picker, or on the table when it isn't on
+  // this page. The phone list does the same for its row (below).
+  const listed = !!list.data && !list.isPlaceholderData;
+  const entryFocused = useRef(onEntryFocused);
+  entryFocused.current = onEntryFocused;
+  useEffect(() => {
+    if (!focusEntry || !wide || !listed) return;
+    entryFocused.current?.();
+    const at = rows.findIndex((r) => r.id === focusEntry);
+    if (at === -1) {
+      (tableRef.current ?? sortedRef.current)?.focus();
+      return;
+    }
+    setGrid((g) => ({ ...g, row: at }));
+    (focusRefs.current[at] ?? tableRef.current)?.focus();
+  }, [focusEntry, wide, listed, rows]);
 
   // Click away from an open picker closes it.
   useEffect(() => {
@@ -500,11 +533,10 @@ export function TriageTable({
       onClear={clearSelection}
     />
   );
-  // On the wide toolbar the fields sit on one line, so their labels are for assistive tech
-  // only and the empty options say what is shown; the phone's disclosure keeps its labels.
-  const fieldWidth = wide ? "w-48" : "w-full";
+  // Over their columns on the wide table, the labels are for assistive tech only and the
+  // placeholder and empty options say what is shown; the phone's disclosure keeps its labels.
   const categoryFilter = (
-    <div className={fieldWidth}>
+    <div className="w-full">
       <Select
         label={t("expenses.table.filters.category")}
         hideLabel={wide}
@@ -521,8 +553,14 @@ export function TriageTable({
       />
     </div>
   );
+  // Over Description on the wide table (an entry's account is part of its meta): beside the
+  // search where the column has room, under it where it hasn't.
   const accountFilter = accounts.length > 1 && (
-    <div className={fieldWidth}>
+    <div
+      className={
+        wide ? "w-full shrink-0 [@container(min-width:28rem)]:w-48" : "w-full"
+      }
+    >
       <Select
         label={t("expenses.table.filters.account")}
         hideLabel={wide}
@@ -537,7 +575,9 @@ export function TriageTable({
     </div>
   );
   const searchFilter = (
-    <div className={`relative ${wide ? "min-w-48 max-w-sm flex-1" : "w-full"}`}>
+    <div
+      className={`relative w-full ${wide ? "min-w-0 [@container(min-width:28rem)]:flex-1" : ""}`}
+    >
       <Input
         label={t("expenses.table.filters.search")}
         hideLabel={wide}
@@ -562,8 +602,9 @@ export function TriageTable({
   const sortedOnPage = rows.filter((r) => r.classification !== null).length;
   // The list keeps rows where they are once sorted; this is how a person lets them go.
   const hideSorted = view === "triage" && sortedOnPage > 0 && !allSorted && (
+    // Secondary, not ghost: anything clickable looks like a button.
     <Button
-      variant="ghost"
+      variant="secondary"
       className={wide ? "" : "min-h-11"}
       onClick={() =>
         void qc.invalidateQueries({ queryKey: expensesKeys.txns(params) })
@@ -812,6 +853,7 @@ export function TriageTable({
         )}
         {presets}
         {hideSorted && <div className="mt-2">{hideSorted}</div>}
+        {/* Not on the views' row: the three segments already take a phone's width. */}
         <div className="mt-3 flex items-center justify-between gap-2">
           <Button
             variant="secondary"
@@ -821,22 +863,26 @@ export function TriageTable({
           >
             {t("expenses.mobile.filters", { count: filterCount })}
           </Button>
-          <Button
-            variant={selectMode ? "primary" : "secondary"}
-            className="min-h-11"
-            aria-pressed={selectMode}
-            onClick={() => (selectMode ? leaveSelect() : setSelectMode(true))}
-          >
-            {selectMode
-              ? t("expenses.mobile.done")
-              : t("expenses.mobile.select")}
-          </Button>
+          <div className="flex gap-2">
+            <Button
+              variant={selectMode ? "primary" : "secondary"}
+              className="min-h-11"
+              aria-pressed={selectMode}
+              onClick={() => (selectMode ? leaveSelect() : setSelectMode(true))}
+            >
+              {selectMode
+                ? t("expenses.mobile.done")
+                : t("expenses.mobile.select")}
+            </Button>
+            <AddEntryButton month={month} touch />
+          </div>
         </div>
+        {/* In a row's reading order: its description, its account, then its category. */}
         {filtersOpen && (
           <div className="mt-3 flex flex-col gap-3">
-            {categoryFilter}
-            {accountFilter}
             {searchFilter}
+            {accountFilter}
+            {categoryFilter}
           </div>
         )}
         {sortedCard}
@@ -858,6 +904,8 @@ export function TriageTable({
             onClear={(row) => void actions.clear(row).catch(fail)}
             onCountMonth={setMonthRow}
             onSearch={setSearchRow}
+            focusRow={listed ? focusEntry : undefined}
+            onRowFocused={onEntryFocused}
             onEditEntry={setEditingEntry}
             onDeleteEntry={removeEntry}
             selectMode={selectMode}
@@ -901,29 +949,48 @@ export function TriageTable({
       {/* While rows are selected the header takes their tint and stays in view, so the bulk
           actions are at hand however far down the selection went. */}
       <div
-        className={`flex flex-col gap-3 border-b border-border px-4 py-3 ${bulk ? "sticky top-0 z-20 rounded-t-lg bg-primary-subtle" : ""}`}
+        className={`border-b border-border ${bulk ? "sticky top-0 z-20 rounded-t-lg bg-primary-subtle" : ""}`}
       >
-        {ruleId && <RuleFilterChip {...filterChip} />}
-        {/* One slot of one height for the filters and the bulk bar, so selecting moves nothing. */}
-        <div
-          data-testid="table-toolbar"
-          className="flex min-h-10 flex-col justify-center"
-        >
-          {bulk ? (
-            bulkBar
-          ) : (
-            <div className="flex flex-wrap items-end gap-3">
-              {presets}
-              {hideSorted}
-              {/* The filters gather on the right; on a narrow screen they wrap as a group. */}
-              <div className="flex flex-1 flex-wrap items-end justify-end gap-3">
-                {categoryFilter}
-                {accountFilter}
+        <div className="flex flex-col gap-3 px-4 py-3">
+          {ruleId && <RuleFilterChip {...filterChip} />}
+          {/* Row A: one slot of one height for the views and the bulk bar, so selecting
+              moves nothing. The bulk bar takes all of it, Add transaction included. */}
+          <div
+            data-testid="table-toolbar"
+            className="flex min-h-10 flex-col justify-center"
+          >
+            {bulk ? (
+              bulkBar
+            ) : (
+              <div className="flex flex-wrap items-center gap-3">
+                {presets}
+                {hideSorted}
+                <AddEntryButton month={month} className="ml-auto" />
+              </div>
+            )}
+          </div>
+        </div>
+        {/* Row B: the table's own columns, with no padding of its own (the table has none),
+            so each filter sits over the column it filters. It stays while rows are selected,
+            and leaves with the table when the sorted card stands in for it. */}
+        {!allSorted && (
+          <div
+            data-testid="table-filters"
+            className={`grid ${TABLE_COLUMNS} items-start pb-3`}
+          >
+            <div className="col-span-3" />
+            <div className="px-3 [container-type:inline-size]">
+              <div className="flex flex-col gap-3 [@container(min-width:28rem)]:flex-row">
                 {searchFilter}
+                {accountFilter}
               </div>
             </div>
-          )}
-        </div>
+            <div />
+            {/* px-2, like the Category header: level with the pickers' left edge. */}
+            <div className="px-2">{categoryFilter}</div>
+            <div className="col-span-2" />
+          </div>
+        )}
       </div>
       {sortedCard}
       {!allSorted && (
@@ -999,6 +1066,10 @@ export function TriageTable({
                     <ArrowDown aria-hidden="true" className="h-3.5 w-3.5" />
                   )}
                 </button>
+              </th>
+              {/* The rows' web search, before their description. */}
+              <th scope="col" className={`${HEAD} w-9 px-0.5`}>
+                <span className="sr-only">{t("expenses.table.webSearch")}</span>
               </th>
               <th scope="col" className={TH}>
                 {t("expenses.table.description")}

@@ -1,10 +1,11 @@
-import { useId, type ReactNode } from "react";
+import { useId } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { AppLink } from "@/app/AppLink";
 import type { Account } from "@/features/accounts/useAccounts";
 import type { Summary } from "@/features/expenses/api";
 import { addMonths, monthName } from "@/features/expenses/month";
 import type { EverydayCash } from "@/features/plan/api";
+import { PlanFigure } from "@/features/plan/PlanFigure";
 import { useLocale } from "@/features/household/useLocale";
 import { sign } from "@/shared/decimal";
 import { displayLocale, formatMoney } from "@/shared/format";
@@ -15,9 +16,47 @@ import { netTone } from "@/shared/tone";
 import { totalsByCurrency } from "./balances";
 
 /**
- * Home's headline figures, as one card divided into cells rather than four look-alike cards:
- * cash available now (the lead figure), then this month's spending, income and net, and the monthly plan's status when it is set up. Month
- * figures that still depend on unsorted entries say so in a badge, with a way to sort them.
+ * Each cell's grid classes, by which optional cells show: the everyday money and the plan
+ * ("both", "one" of them, or "neither"). Literal strings, so Tailwind finds every class.
+ * Phone and tablet: two columns. From lg, two rows of figures ("money now", then "this
+ * month"); from 3xl, one row with Cash available as the lead.
+ */
+const SPANS = {
+  both: {
+    grid: "lg:grid-cols-6 3xl:grid-cols-[1.4fr_repeat(5,minmax(0,1fr))]",
+    cash: "col-span-2 sm:col-span-1 lg:col-span-2 3xl:col-span-1",
+    everyday: "col-span-2 sm:col-span-1 lg:col-span-2 3xl:col-span-1",
+    plan: "col-span-2 lg:col-span-2 3xl:col-span-1",
+    spent: "col-span-2 lg:col-span-2 3xl:col-span-1",
+    pair: "lg:col-span-2 3xl:col-span-1",
+  },
+  one: {
+    grid: "lg:grid-cols-6 3xl:grid-cols-[1.4fr_repeat(4,minmax(0,1fr))]",
+    cash: "col-span-2 sm:col-span-1 lg:col-span-3 3xl:col-span-1",
+    everyday: "col-span-2 sm:col-span-1 lg:col-span-3 3xl:col-span-1",
+    plan: "col-span-2 sm:col-span-1 lg:col-span-3 3xl:col-span-1",
+    spent: "col-span-2 lg:col-span-2 3xl:col-span-1",
+    pair: "lg:col-span-2 3xl:col-span-1",
+  },
+  // Neither optional cell: the everyday and plan spans go unused (those cells don't render),
+  // and income and net keep the default single column.
+  neither: {
+    grid: "xl:grid-cols-[1.4fr_1fr_1fr_1fr]",
+    cash: "col-span-2 sm:col-span-1 xl:col-span-1",
+    everyday: "",
+    plan: "",
+    spent: "col-span-2 sm:col-span-1",
+    pair: "",
+  },
+} as const;
+
+const CELL = "bg-surface p-4 sm:p-5";
+
+/**
+ * Home's headline figures, as one card divided into cells rather than look-alike cards: the
+ * money there is now (cash available, the lead figure, then the everyday accounts' money and
+ * the monthly plan's status when those are set up), then this month's spending, income and
+ * net. Month figures that still depend on unsorted entries say so, with a way to sort them.
  */
 export function KpiBand({
   accounts,
@@ -34,11 +73,11 @@ export function KpiBand({
   summary?: Summary;
   /** Last month's figures, when there is a month to compare with. */
   previous?: { spent: string; income: string; net: string };
-  /** The monthly plan's cell (a `PlanFigure`), when that page is on and the plan is set up. */
-  plan?: ReactNode;
-  /** The everyday accounts' cash; the line shows when at least one account is everyday. */
+  /** Show the monthly plan's cell: that page is on and the plan is set up (or loading). */
+  plan?: boolean;
+  /** The everyday accounts' cash; its cell shows when at least one account is everyday. */
   everyday?: EverydayCash;
-  /** The Monthly plan page is on: the everyday line links to it. */
+  /** The Monthly plan page is on: the everyday label links to it. */
   planLink?: boolean;
 }) {
   const { t, i18n } = useTranslation();
@@ -57,6 +96,11 @@ export function KpiBand({
     !!summary && (summary.booked > 0 || summary.source === "imported");
   const hasUnsorted =
     !!summary && summary.source === "live" && summary.unsorted > 0;
+  const showEveryday = !!everyday && everyday.accounts > 0;
+  const spans =
+    SPANS[
+      showEveryday && plan ? "both" : showEveryday || plan ? "one" : "neither"
+    ];
 
   // Last month's figure as a reference, not a difference: early in a month a "less than
   // September" is true of every partial month and says nothing. Muted, net included: its
@@ -83,18 +127,9 @@ export function KpiBand({
         {t("home.kpi.title")}
       </h2>
       {/* gap-px over a border-coloured ground draws the dividers at every breakpoint. */}
-      {/* Phone: cash and spent full width, income and net share a row. */}
-      <dl
-        className={`grid grid-cols-2 gap-px bg-border ${
-          plan
-            ? "xl:grid-cols-[1.4fr_1fr_1fr_1fr_1fr]"
-            : "xl:grid-cols-[1.4fr_1fr_1fr_1fr]"
-        }`}
-      >
-        <div
-          data-testid="currency-totals"
-          className="col-span-2 bg-surface p-4 sm:col-span-1 sm:p-5 xl:col-span-1"
-        >
+      {/* Phone: every cell full width but income and net, which share a row. */}
+      <dl className={`grid grid-cols-2 gap-px bg-border ${spans.grid}`}>
+        <div data-testid="currency-totals" className={`${CELL} ${spans.cash}`}>
           <Stat
             emphasis
             label={t("home.kpi.cash")}
@@ -122,26 +157,27 @@ export function KpiBand({
                     ))}
               </span>
             }
+            // A permanent note about a problem the household does not have is noise, so it
+            // only appears once there is more than one currency to not add up.
             note={
-              <span className="flex flex-col gap-1">
-                <span>
-                  {/* A permanent note about a problem the household does not have is noise,
-                      so it only appears once there is more than one currency to not add up. */}
-                  {totals.length > 1
-                    ? t("home.balances.noConversion")
-                    : t("home.kpi.accounts", { count: counted.length })}
-                </span>
-                {everyday && everyday.accounts > 0 && (
-                  <EverydayLine everyday={everyday} link={planLink} />
-                )}
-              </span>
+              totals.length > 1
+                ? t("home.balances.noConversion")
+                : t("home.kpi.accounts", { count: counted.length })
             }
           />
         </div>
+        {showEveryday && (
+          <EverydayFigure
+            everyday={everyday}
+            link={planLink}
+            className={spans.everyday}
+          />
+        )}
+        {plan && <PlanFigure className={spans.plan} />}
         {(["spent", "income", "net"] as const).map((key) => (
           <div
             key={key}
-            className={`bg-surface p-4 sm:p-5 ${key === "spent" ? "col-span-2 sm:col-span-1" : ""}`}
+            className={`${CELL} ${key === "spent" ? spans.spent : spans.pair}`}
           >
             <Stat
               label={t(`home.kpi.${key}`, { month: name })}
@@ -174,7 +210,6 @@ export function KpiBand({
             />
           </div>
         ))}
-        {plan}
       </dl>
       {(hasUnsorted || (summary && summary.other_currency > 0)) && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-border px-4 py-2.5 text-sm text-text-muted sm:px-5">
@@ -202,64 +237,44 @@ export function KpiBand({
   );
 }
 
-/** An amount of the everyday line: signed, with the danger colour as the second cue when it
- *  is negative, and blurred (neutral) under Hide amounts. */
-function EverydayAmount({
-  value,
-  children,
-}: {
-  value: string;
-  children?: ReactNode;
-}) {
-  return (
-    <span className={sign(value) < 0 ? "text-danger" : undefined}>
-      <Sensitive>{children}</Sensitive>
-    </span>
-  );
-}
-
-/** The everyday accounts' part of Cash available, and what is left once their buffers stay
- *  put (only when there are buffers). In the household's currency, like the plan. Each
- *  segment keeps together, so a narrow cell wraps at the separator, never inside an amount. */
-function EverydayLine({
+/** The everyday accounts' money: exactly the sum of their balances (no buffer is taken off
+ *  on Home), in the household's currency like the plan. Signed, with the danger colour as
+ *  the second cue when it is negative. */
+function EverydayFigure({
   everyday,
   link,
+  className,
 }: {
   everyday: EverydayCash;
   link: boolean;
+  className: string;
 }) {
+  const { t } = useTranslation();
   const locale = useLocale();
-  const money = (v: string) => formatMoney(v, everyday.currency, locale);
-  const text = (
-    <>
-      <span className="whitespace-nowrap">
-        <Trans
-          i18nKey="home.kpi.everyday"
-          values={{ amount: money(everyday.total) }}
-          components={{ amount: <EverydayAmount value={everyday.total} /> }}
-        />
-      </span>
-      {sign(everyday.buffers) > 0 && (
-        <>
-          {" · "}
-          <span className="whitespace-nowrap">
-            <Trans
-              i18nKey="home.kpi.afterBuffers"
-              values={{ amount: money(everyday.after_buffers) }}
-              components={{
-                amount: <EverydayAmount value={everyday.after_buffers} />,
-              }}
-            />
+  const label = t("home.kpi.everydayLabel");
+  return (
+    <div className={`${CELL} ${className}`}>
+      <Stat
+        label={
+          link ? (
+            <AppLink to="/plan" className="link">
+              {label}
+            </AppLink>
+          ) : (
+            label
+          )
+        }
+        value={
+          <span
+            className={sign(everyday.total) < 0 ? "text-danger" : undefined}
+          >
+            <Sensitive>
+              {formatMoney(everyday.total, everyday.currency, locale)}
+            </Sensitive>
           </span>
-        </>
-      )}
-    </>
-  );
-  return link ? (
-    <AppLink to="/plan" className="link">
-      {text}
-    </AppLink>
-  ) : (
-    <span>{text}</span>
+        }
+        note={t("home.kpi.everydayAccounts", { count: everyday.accounts })}
+      />
+    </div>
   );
 }

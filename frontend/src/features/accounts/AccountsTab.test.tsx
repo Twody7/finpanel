@@ -10,6 +10,9 @@ import type { PlanAccount } from "@/features/plan/api";
 import { TestProviders } from "@/test/providers";
 import { server, http, HttpResponse } from "@/test/server";
 import { AccountsTab } from "./AccountsTab";
+import { resetRoleWrites } from "./roleWrites";
+
+afterEach(resetRoleWrites);
 
 const configured = [
   { key: "enable_banking.app_id", is_set: true, value: "app-123" },
@@ -314,6 +317,7 @@ function manualAdds() {
         ...activeManualAccount,
         id,
         display_name: body.display_name,
+        in_expenses: false,
       };
       accounts.push(fresh);
       roles.set(
@@ -329,20 +333,25 @@ function manualAdds() {
     http.put(
       "/api/v1/plan/settings/accounts/:id",
       async ({ params, request }) => {
-        const body = (await request.json()) as {
-          role: "everyday";
-          buffer: string;
-        };
+        const body = (await request.json()) as { role: "everyday" };
         const id = String(params.id);
         puts.push({ id, body });
-        roles.set(id, {
-          ...roles.get(id)!,
-          role: body.role,
-          buffer: body.buffer,
-        });
+        const before = roles.get(id)!;
+        roles.set(id, { ...before, role: body.role, buffer: "0.0000" });
+        // A role change sets Show in Expenses, as the server does.
+        if (before.role !== body.role) {
+          const i = accounts.findIndex((a) => a.id === id);
+          accounts[i] = { ...accounts[i]!, in_expenses: true };
+        }
         return new HttpResponse(null, { status: 204 });
       },
     ),
+    http.patch("/api/v1/accounts/:id", async ({ params, request }) => {
+      const body = (await request.json()) as { in_expenses: boolean };
+      const i = accounts.findIndex((a) => a.id === params.id);
+      accounts[i] = { ...accounts[i]!, ...body };
+      return HttpResponse.json(accounts[i]);
+    }),
   );
   return { puts };
 }
@@ -387,11 +396,19 @@ test("a new manual account is offered a role at once, above the list, and Done p
   );
 
   const row = within(offer).getByRole("group", { name: "Rainy day" });
-  // No guessing: it starts outside the routine, and Expenses stays in the account's settings.
+  // No guessing: it starts outside the routine. The row holds the account-setup pair, Role
+  // and Show in Expenses, and nothing of the plan's own (buffer, share).
   expect(
     await within(row).findByRole("combobox", { name: /^role$/i }),
   ).toHaveValue("none");
-  expect(within(offer).queryByRole("switch")).not.toBeInTheDocument();
+  expect(
+    within(row).getByRole("switch", { name: "Show in Expenses" }),
+  ).not.toBeChecked();
+  expect(within(row).getAllByRole("combobox")).toHaveLength(1);
+  expect(within(row).getAllByRole("switch")).toHaveLength(1);
+  expect(within(row).queryByLabelText(/^buffer$/i)).not.toBeInTheDocument();
+  expect(within(row).queryByLabelText(/^share$/i)).not.toBeInTheDocument();
+  expect(within(row).queryByRole("button")).not.toBeInTheDocument();
   expect(within(row).getByText("EUR")).toBeInTheDocument();
   // Only the account just added, not the one that was already there.
   expect(within(offer).getAllByRole("group")).toHaveLength(1);
@@ -412,36 +429,43 @@ test("a new manual account is offered a role at once, above the list, and Done p
   );
 });
 
-test("a role saved in the offer keeps its row in place, saved", async () => {
+test("a role chosen in the offer saves on leaving it, keeps its row in place, and flips its switch", async () => {
   const { puts } = manualAdds();
   show();
   const user = userEvent.setup();
   await addManually(user, "Rainy day");
   const offer = await screen.findByRole("region", { name: OFFER });
   const row = within(offer).getByRole("group", { name: "Rainy day" });
+  const shown = within(row).getByRole("switch", { name: "Show in Expenses" });
+  expect(shown).not.toBeChecked();
   await user.selectOptions(
     await within(row).findByRole("combobox", { name: /^role$/i }),
     "everyday",
   );
-  await user.type(within(row).getByLabelText(/^buffer$/i), "50");
-  await user.click(within(row).getByRole("button", { name: /^save role$/i }));
+  // The switch waits while the role saves: the role sets it too.
+  expect(shown).toHaveAttribute("aria-disabled", "true");
+  await user.tab();
 
   await waitFor(() =>
-    expect(puts).toEqual([
-      { id: "m-new-1", body: { role: "everyday", buffer: "50" } },
-    ]),
+    expect(puts).toEqual([{ id: "m-new-1", body: { role: "everyday" } }]),
   );
-  expect(await screen.findByText("Saved")).toBeInTheDocument();
-  // The row stays (nothing moves under the pointer), showing the saved role, not dirty.
-  await waitFor(() =>
-    expect(
-      within(row).getByRole("button", { name: /^save role$/i }),
-    ).toBeDisabled(),
-  );
+  expect(
+    await screen.findByText("Rainy day is now Everyday"),
+  ).toBeInTheDocument();
+  // The row stays (nothing moves under the pointer), showing the saved role.
+  await waitFor(() => expect(shown).toBeChecked());
   expect(within(row).getByRole("combobox", { name: /^role$/i })).toHaveValue(
     "everyday",
   );
+  expect(
+    within(row).getByRole("link", { name: "Set its buffer in Monthly plan" }),
+  ).toBeInTheDocument();
   expect(screen.getByRole("region", { name: OFFER })).toBeInTheDocument();
+
+  // The switch saves on its own, too, once the role has settled.
+  await waitFor(() => expect(shown).not.toHaveAttribute("aria-disabled"));
+  await user.click(shown);
+  await waitFor(() => expect(shown).not.toBeChecked());
 });
 
 test("a second manual add joins the offer after the first", async () => {
@@ -535,7 +559,7 @@ test("returning from the bank offers that connection's accounts without a role, 
   }
 });
 
-test("an account in another currency is offered with the reason it can't take part, and no Save role", async () => {
+test("an account in another currency is offered with the reason it can't take part", async () => {
   window.history.replaceState(null, "", "/?connected=c1");
   try {
     server.use(
@@ -570,9 +594,11 @@ test("an account in another currency is offered with the reason it can't take pa
       await within(row).findByRole("combobox", { name: /^role$/i }),
     ).toBeDisabled();
     expect(within(row).getByText(/in usd/i)).toBeInTheDocument();
+    expect(within(row).queryByRole("link")).not.toBeInTheDocument();
+    // Show in Expenses doesn't depend on the plan: it is still there.
     expect(
-      within(row).queryByRole("button", { name: /save role/i }),
-    ).not.toBeInTheDocument();
+      within(row).getByRole("switch", { name: "Show in Expenses" }),
+    ).toBeInTheDocument();
   } finally {
     window.history.replaceState(null, "", "/");
   }
@@ -618,3 +644,106 @@ test("when the plan's settings can't be read, the offer says so once, can try ag
   await user.click(within(offer).getByRole("button", { name: /^done$/i }));
   expect(screen.queryByRole("region", { name: OFFER })).not.toBeInTheDocument();
 });
+
+// --- Opening an account's settings from a link (Admin → Monthly plan) ----------------------
+
+function linked(active: unknown[], archived: unknown[] = []) {
+  server.use(
+    http.get("/api/v1/settings/schema", () => HttpResponse.json(configured)),
+    accountsHandler(active, archived),
+    http.get("/api/v1/banking/connections", () => HttpResponse.json([])),
+    http.get("/api/v1/plan/settings", () =>
+      HttpResponse.json(
+        settingsFixture({
+          accounts: [
+            planAccountFixture({
+              account_id: "m1",
+              display_name: "Everyday cash",
+              role: "everyday",
+              buffer: "20.0000",
+            }),
+          ],
+        }),
+      ),
+    ),
+  );
+}
+
+test("?account=<id> opens that account's settings, strips the link, and closing lands on the heading", async () => {
+  window.history.replaceState(null, "", "/?account=m1");
+  try {
+    linked([activeManualAccount]);
+    show();
+    const dialog = await screen.findByRole("dialog", { name: "Everyday cash" });
+    expect(
+      await within(dialog).findByRole("combobox", { name: /^role$/i }),
+    ).toHaveValue("everyday");
+    await waitFor(() => expect(window.location.search).toBe(""));
+
+    const user = userEvent.setup();
+    await user.click(
+      within(dialog).getAllByRole("button", { name: "Close" }).at(-1)!,
+    );
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+    );
+    await waitFor(() =>
+      expect(screen.getByRole("heading", { name: "Accounts" })).toHaveFocus(),
+    );
+  } finally {
+    window.history.replaceState(null, "", "/");
+  }
+});
+
+test("?account=<id> puts focus inside the dialog it opens", async () => {
+  // jsdom's showModal() stand-in moves no focus; a browser's focuses the dialog's first
+  // focusable control. Emulate that here, so the test sees whether anything takes focus
+  // away afterwards (the new-accounts offer, the heading).
+  const showModal = vi
+    .spyOn(HTMLDialogElement.prototype, "showModal")
+    .mockImplementation(function (this: HTMLDialogElement) {
+      this.setAttribute("open", "");
+      this.querySelector<HTMLElement>(
+        "button, select, input, a[href]",
+      )?.focus();
+    });
+  window.history.replaceState(null, "", "/?account=m1");
+  try {
+    linked([activeManualAccount]);
+    show();
+    const dialog = await screen.findByRole("dialog", { name: "Everyday cash" });
+    await waitFor(() => expect(window.location.search).toBe(""));
+    expect(showModal).toHaveBeenCalled();
+    expect(dialog).toContainElement(document.activeElement as HTMLElement);
+  } finally {
+    showModal.mockRestore();
+    window.history.replaceState(null, "", "/");
+  }
+});
+
+test.each([
+  ["an unknown account", "nope-404"],
+  ["an archived account", "arch-1"],
+])(
+  "?account= for %s opens nothing, says why, and strips the link",
+  async (_, id) => {
+    window.history.replaceState(null, "", `/?account=${id}`);
+    try {
+      linked([activeManualAccount], [archivedAccount]);
+      show();
+      expect(
+        await screen.findByText(
+          "That account isn’t in the list: it may be archived. Restore it from Archived accounts to change its role.",
+        ),
+      ).toBeInTheDocument();
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      await waitFor(() => expect(window.location.search).toBe(""));
+      // The tab is still usable.
+      expect(
+        screen.getByRole("button", { name: "Settings for Everyday cash" }),
+      ).toBeInTheDocument();
+    } finally {
+      window.history.replaceState(null, "", "/");
+    }
+  },
+);

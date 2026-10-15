@@ -18,7 +18,6 @@ import {
 import type { PickerOption } from "./pickerOptions";
 import { useCountsIn } from "./countsIn";
 import { RowMenu, type MenuItem } from "./RowMenu";
-import { useSearchMenuItem } from "./webSearch";
 import { WebSearchControl } from "./WebSearchControl";
 
 type Props = {
@@ -78,9 +77,8 @@ export const TriageRow = forwardRef<HTMLElement, Props>(
       amount,
       date,
     });
-    // Search comes first: it only looks something up and changes nothing.
-    const searchItem = useSearchMenuItem(r, p.onSearch);
-    const menuItems: MenuItem[] = searchItem ? [searchItem] : [];
+    // Web search is the row's own control, before the description: never a menu item.
+    const menuItems: MenuItem[] = [];
     if (r.rule && p.onEditRule)
       menuItems.push({
         // The rule's name in the item: keyboard users reach it here, not by hovering.
@@ -221,36 +219,37 @@ export const TriageRow = forwardRef<HTMLElement, Props>(
             {date}
           </td>
         )}
+        {/* Its own narrow column, so the icons form one line and every description starts
+            at the same place; a row with nothing to search keeps the empty cell. First of the
+            row's tab stops: search, then the picker, then the menu. */}
+        <td role="gridcell" className="px-0.5 align-middle">
+          {r.search_text && p.onSearch && (
+            <span className="flex">
+              <WebSearchControl
+                row={r}
+                tabbable={p.active}
+                onOpenResults={p.onSearch}
+              />
+            </span>
+          )}
+        </td>
         <td role="gridcell" className="px-3 align-middle">
           {/* The meta shares the line and gives way first: the description keeps up to
-              ~65% of the cell before it truncates too. The search sits at the end, capped
-              at 48rem so it lines up on every row; below a 15rem cell it hides (the row
-              menu still offers it) and the text keeps all the room. */}
-          <div className="[container-type:inline-size]">
-            <div
-              className="flex min-w-0 max-w-[48rem] items-center gap-2 leading-5"
-              title={meta ? `${r.description} · ${meta}` : r.description}
+              ~65% of the cell before it truncates too. */}
+          <div
+            className="flex min-w-0 max-w-[48rem] items-center gap-2 leading-5"
+            title={meta ? `${r.description} · ${meta}` : r.description}
+          >
+            <span
+              className={`truncate ${meta ? "max-w-[65%] shrink-0" : ""} ${sorted || pending || r.counted_elsewhere ? "" : "font-medium"} ${p.done ? "text-text" : ""}`}
             >
-              <span
-                className={`truncate ${meta ? "max-w-[65%] shrink-0" : ""} ${sorted || pending || r.counted_elsewhere ? "" : "font-medium"} ${p.done ? "text-text" : ""}`}
-              >
-                {r.description}
+              {r.description}
+            </span>
+            {meta && (
+              <span className={`min-w-0 truncate text-xs ${muted}`}>
+                {meta}
               </span>
-              {meta && (
-                <span className={`min-w-0 truncate text-xs ${muted}`}>
-                  {meta}
-                </span>
-              )}
-              {r.search_text && p.onSearch && (
-                <span className="ml-auto hidden shrink-0 [@container(min-width:15rem)]:flex">
-                  <WebSearchControl
-                    row={r}
-                    tabbable={p.active}
-                    onOpenResults={p.onSearch}
-                  />
-                </span>
-              )}
-            </div>
+            )}
           </div>
         </td>
         <td

@@ -58,8 +58,9 @@
     "kpi": {
       "title": "This month at a glance",
       "cash": "Cash available",
-      "everyday": "Everyday: <amount>{{amount}}</amount>",
-      "afterBuffers": "<amount>{{amount}}</amount> after buffers",
+      "everydayLabel": "Everyday money",
+      "everydayAccounts_one": "In {{count}} everyday account",
+      "everydayAccounts_other": "Across {{count}} everyday accounts",
       "accounts_one": "Across {{count}} account",
       "accounts_other": "Across {{count}} accounts",
       "spent": "Spent in {{month}}",
@@ -476,15 +477,15 @@
         "balances_other": "{{formatted}} balance records",
         "pairedTransfers_one": "{{formatted}} transfer paired with another account. The entry on the other side goes back to To categorise.",
         "pairedTransfers_other": "{{formatted}} transfers paired with other accounts. The entries on the other side go back to To categorise.",
-        "planRole": "Its role in the Monthly plan. Choose another account for it in Admin, and make sure the shares add up to 100% again.",
-        "planRole_named": "{{name}}'s role in the Monthly plan. Choose another account for it in Admin, and make sure the shares add up to 100% again.",
+        "planRole": "Its role in the Monthly plan. Give the role to another account on the Accounts tab, then set its buffer or share in Admin → Monthly plan so the shares add up to 100% again.",
+        "planRole_named": "{{name}}'s role in the Monthly plan. Give the role to another account on the Accounts tab, then set its buffer or share in Admin → Monthly plan so the shares add up to 100% again.",
         "planChecklistLines_one": "{{formatted}} line in Monthly plan checklists",
         "planChecklistLines_other": "{{formatted}} lines in Monthly plan checklists",
         "closedMonthBalances_one": "Its balance in {{formatted}} closed month",
         "closedMonthBalances_other": "Its balance in {{formatted}} closed months",
         "other": "{{formatted}} other records ({{key}})",
-        "groupPlanRole_one": "One of these accounts has a role in the Monthly plan. Choose another account for it in Admin, and make sure the shares add up to 100% again.",
-        "groupPlanRole_other": "{{formatted}} of these accounts have a role in the Monthly plan. Choose other accounts for them in Admin, and make sure the shares add up to 100% again.",
+        "groupPlanRole_one": "One of these accounts has a role in the Monthly plan. Give the role to another account on the Accounts tab, then set its buffer or share in Admin → Monthly plan so the shares add up to 100% again.",
+        "groupPlanRole_other": "{{formatted}} of these accounts have a role in the Monthly plan. Give their roles to other accounts on the Accounts tab, then set their buffers or shares in Admin → Monthly plan so the shares add up to 100% again.",
         "groupClosedMonthBalances_one": "{{formatted}} balance in closed months",
         "groupClosedMonthBalances_other": "{{formatted}} balances in closed months"
       },
@@ -521,7 +522,15 @@
     "notInExpenses": "Not in Expenses",
     "role": {
       "srPrefix": "Role: ",
-      "save": "Save role"
+      "expensesNote": "Changing the role also sets Show in Expenses: on for Everyday, off for Savings and Investing.",
+      "saved": "{{name}} is now {{role}}",
+      "removed": "{{name}} is no longer in the monthly plan",
+      "saveFailed": "The role wasn’t saved: {{reason}} Choose it again to retry.",
+      "saveFailedClosed": "{{name}}’s role wasn’t saved: {{reason}} Open the account and choose it again.",
+      "planLink": {
+        "everyday": "Set its buffer in Monthly plan",
+        "destination": "Set its share in Monthly plan"
+      }
     },
     "plan": {
       "title": "Monthly plan and Expenses"
@@ -533,9 +542,10 @@
     "newRoles": {
       "title_one": "Give your new account a role",
       "title_other": "Give your new accounts a role",
-      "description": "A role tells the monthly plan what an account is for, and whether its entries show in Expenses. You can change it later from the account’s settings.",
+      "description": "A role tells the monthly plan what an account is for. Everyday accounts show in Expenses; Savings and Investing don’t, unless you turn Show in Expenses on. Buffers and shares are set in Admin → Monthly plan.",
       "done": "Done"
-    }
+    },
+    "deepLinkMissing": "That account isn’t in the list: it may be archived. Restore it from Archived accounts to change its role."
   },
   "settings": {
     "eb": {
@@ -763,13 +773,15 @@
     },
     "plan": {
       "accounts": {
-        "title": "Accounts and roles",
-        "description": "Choose what each account does in the monthly plan. A new role also decides whether its entries show in Expenses. Only {{currency}} accounts can take part for now.",
+        "title": "Accounts",
+        "description": "Each account’s buffer, or its share of what’s available. Roles are chosen on the Accounts tab. Only {{currency}} accounts can take part for now.",
         "kind": {
           "bank": "Bank",
           "manual": "Tracked by hand"
         },
         "role": "Role",
+        "roleChange": "Change on Accounts",
+        "roleChangeNamed": "Change on Accounts: {{name}}",
         "roles": {
           "none": "Not in the routine",
           "everyday": "Everyday",
@@ -782,26 +794,22 @@
           "savings": "Receives a share of what’s available.",
           "investing": "Receives a share of what’s available."
         },
-        "expensesOnSave": {
-          "everyday": "Saving it shows its entries in Expenses.",
-          "hidden": "Saving it hides its entries from Expenses.",
-          "none": "Whether it shows in Expenses stays as it is."
-        },
         "buffer": "Buffer",
         "bufferHint": "Always left in this account, never split.",
         "share": "Share",
         "shareSlider": "Share in 5% steps",
         "shareSliderValue": "{{value}}%",
         "shareUnset": "Not set",
-        "shareLeft": "With this share, {{left}}% isn’t given to any account yet.",
-        "shareFull": "With this share, all shares add up to 100%.",
-        "shareOver": "With this share, shares are {{over}}% over 100%.",
         "matchText": "Transfers to it look like",
         "matchHint": "Text from the payee, the reference or the IBAN of the outgoing entry. Lets the checklist tick this line itself.",
         "otherCurrency": "In {{currency}}: only {{base}} accounts can take part until currency conversion arrives.",
         "amountInvalid": "Enter an amount like 100 or 100.50.",
         "shareInvalid": "Enter a share from 0 to 100.",
         "empty": "No accounts yet.",
+        "noRoles": "No account has a role yet. Give accounts the Everyday, Savings or Investing role on the Accounts tab, then set their buffers and shares here.",
+        "noRolesInCurrency": "No {{currency}} account has a role yet. Give one the Everyday, Savings or Investing role on the Accounts tab, then set its buffer or share here.",
+        "notInRoutine_one": "{{count}} other account isn’t in the monthly plan. To add it, give it a role on the Accounts tab.",
+        "notInRoutine_other": "{{count}} other accounts aren’t in the monthly plan. To add one, give it a role on the Accounts tab.",
         "goToAccounts": "Go to Accounts"
       },
       "shares": {
@@ -811,7 +819,7 @@
         "under": "Shares must add up to 100%: {{left}}% isn’t given to any account yet.",
         "over": "Shares must add up to 100%: they are {{over}}% over.",
         "unsaved": "With your unsaved changes: {{total}}%",
-        "none": "No savings or investing account yet. Give one a role in Accounts and roles."
+        "none": "No savings or investing account yet. Give one the Savings or Investing role on the Accounts tab."
       },
       "rounding": {
         "title": "Rounding",
@@ -1224,6 +1232,7 @@
       "label": "Transactions",
       "views": "Show",
       "date": "Date",
+      "webSearch": "Web search",
       "description": "Description",
       "amount": "Amount",
       "category": "Category",
@@ -1382,7 +1391,7 @@
       "patternHint": "Trim it to the words that always appear, like “corner grocer”.",
       "outcome": "Category",
       "outcomeN": "Category {{n}}",
-      "another": "+ Offer another category",
+      "another": "Offer another category",
       "recurring": "Recurring bill",
       "recurringHint": "Used to predict next month’s bills.",
       "countsIn": "Counts in",
@@ -1392,10 +1401,10 @@
       "countsNext": "The next month, from a day on",
       "monthsEarlier": "Months earlier",
       "monthsEarlierHint": "Counts in the month this many months before it’s booked.",
-      "monthsEarlierError": "Enter a whole number from 1 to 12.",
+      "monthsEarlierError": "Months earlier must be a whole number: enter one from 1 to 12.",
       "fromDay": "From day",
       "fromDayHint": "Booked on this day or later, it counts in the next month.",
-      "fromDayError": "Enter a day from 2 to 31.",
+      "fromDayError": "That isn’t a day this rule can use: enter one from 2 to 31.",
       "movesMonth_one": "{{count}} entry would count in a different month",
       "movesMonth_other": "{{count}} entries would count in a different month",
       "apply": "Also apply to matching entries still to categorise",
@@ -1413,7 +1422,7 @@
       "amountModeHint": "Choose an exact amount to tell apart entries with the same text, like two plans from one shop.",
       "exactAmount": "Exact amount ({{currency}})",
       "exactAmountHint": "Without a sign, like 9.99.",
-      "amountError": "Enter an amount like 9.99, without a sign.",
+      "amountError": "That isn’t an amount: enter it like 9.99, without a sign.",
       "amountMissing": "Enter the amount, or choose Any amount.",
       "useAmount": "Use this entry’s amount ({{amount}})",
       "save": "Save rule",
@@ -1446,8 +1455,6 @@
     "search": {
       "open": "Search {{engine}} for “{{text}}” (opens in a new tab)",
       "inApp": "Search the web for “{{text}}”",
-      "menu": "Search {{engine}}",
-      "menuInApp": "Search the web",
       "title": "Web results for “{{text}}”",
       "resultsLabel": "Results",
       "loading": "Searching Brave",
@@ -1533,8 +1540,8 @@
     "retry": "Try again",
     "empty": {
       "title": "No accounts in the routine yet",
-      "body": "Choose which accounts pay the bills and where the rest goes. finpanel then works out each month what you can move, and ticks the transfers off as they show up.",
-      "action": "Set up the monthly plan"
+      "body": "Give an account the Everyday role on the Accounts tab: it pays the bills. Then set buffers and shares in Admin → Monthly plan. finpanel works out each month what you can move, and ticks the transfers off as they show up.",
+      "action": "Go to Accounts"
     },
     "estimate_one": "Estimate, based on 1 month",
     "estimate_other": "Estimate, based on {{count}} months",
@@ -1622,7 +1629,7 @@
       "estimateNote": "Includes {{amount}} of income that hasn’t arrived yet. Make the transfers once it lands.",
       "nothing": "Nothing to split this month.",
       "noDestinations": "No savings or investing account yet.",
-      "setUp": "Set one up in Admin → Monthly plan",
+      "setUp": "Give an account the Savings or Investing role on the Accounts tab.",
       "confirm": "Confirm plan",
       "reason": {
         "noDestinations": "Add a savings or investing account to split into.",

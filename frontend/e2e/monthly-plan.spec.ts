@@ -1,7 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 
-// Drives the monthly plan against the real stack: roles in Admin (E2E Savings is first given its
-// role from the Accounts tab), then the plan itself.
+// Drives the monthly plan against the real stack: roles on the Accounts tab, buffer and share in
+// Admin → Monthly plan, then the plan itself.
 //
 // Like `accounts.spec.ts` this depends on `setup-and-login.spec.ts` (via the `setup` project)
 // for a session, and the `plan` project (playwright.config.ts) runs it after `accounts.spec.ts`
@@ -71,20 +71,27 @@ test("creates the two accounts the plan will use, and offers each a role", async
     page.getByRole("row", { name: accountRow(SAVINGS) }),
   ).toContainText("0.00");
 
-  // Each new account is offered a role at once; Savings takes it here and leaves Expenses.
+  // Each new account is offered a role at once, saved once settled on: Savings leaves
+  // Expenses, Everyday stays in. Buffers and shares are Admin → Monthly plan's.
   const offer = page.getByRole("region", {
     name: /give your new accounts? a role/i,
   });
-  const savings = offer.getByRole("group", { name: SAVINGS, exact: true });
-  await savings.getByLabel(/^role$/i).selectOption({ label: "Savings" });
-  await savings.getByLabel(/^share$/i).fill("100");
-  const saved = page.waitForResponse(
-    (r) =>
-      r.request().method() === "PUT" &&
-      /\/api\/v1\/plan\/settings\/accounts\//.test(r.url()),
-  );
-  await savings.getByRole("button", { name: /^save role$/i }).click();
-  expect((await saved).ok()).toBe(true);
+  const giveRole = async (name: string, label: string) => {
+    const group = offer.getByRole("group", { name, exact: true });
+    const saved = page.waitForResponse(
+      (r) =>
+        r.request().method() === "PUT" &&
+        /\/api\/v1\/plan\/settings\/accounts\//.test(r.url()),
+    );
+    await group.getByLabel(/^role$/i).selectOption({ label });
+    expect((await saved).ok()).toBe(true);
+    return group.getByRole("switch", { name: /show in expenses/i });
+  };
+  const savingsShown = await giveRole(SAVINGS, "Savings");
+  const everydayShown = await giveRole(EVERYDAY, "Everyday");
+  await expect(savingsShown).toHaveAttribute("aria-checked", "false");
+  await expect(everydayShown).toHaveAttribute("aria-checked", "true");
+  await expect(offer.getByLabel(/^share$/i)).toHaveCount(0);
   await expect(
     page.getByRole("row", { name: accountRow(SAVINGS) }),
   ).toContainText("Not in Expenses");
@@ -126,20 +133,32 @@ test("Accounts: Show in Expenses can be turned back on, and stays as set", async
   ).toContainText("Not in Expenses");
 });
 
-test("Admin > Monthly plan: roles, buffer, share and rounding", async ({
-  page,
-}) => {
+test("Admin > Monthly plan: buffer, share and rounding", async ({ page }) => {
   await page.goto("/admin/plan");
+
+  // The roles were chosen on the Accounts tab: here they are text, with a way back there.
+  const roleOf = (name: string) =>
+    accountGroup(page, name).getByRole("definition");
+  const changeLink = (name: string) =>
+    accountGroup(page, name).getByRole("link", {
+      name: `Change on Accounts: ${name}`,
+      exact: true,
+    });
 
   const everyday = accountGroup(page, EVERYDAY);
   await expect(everyday).toBeVisible();
-  await everyday.getByLabel(/^role$/i).selectOption({ label: "Everyday" });
+  await expect(roleOf(EVERYDAY)).toContainText("Everyday");
+  await expect(changeLink(EVERYDAY)).toHaveText("Change on Accounts");
+  await expect(everyday.getByRole("combobox")).toHaveCount(0);
   await everyday.getByLabel(/^buffer$/i).fill(BUFFER);
   await saveRow(page, EVERYDAY);
 
   const savings = accountGroup(page, SAVINGS);
-  await savings.getByLabel(/^role$/i).selectOption({ label: "Savings" });
+  await expect(roleOf(SAVINGS)).toContainText("Savings");
+  await expect(changeLink(SAVINGS)).toHaveText("Change on Accounts");
   const share = savings.getByLabel(/^share$/i);
+  // A new Savings account starts at a 0% share.
+  await expect(share).toHaveValue(/^0(\.0+)?$/);
   await share.fill("100");
   // The slider moves the share in 5% steps, from the keyboard too.
   await savings.getByRole("slider", { name: /share in 5% steps/i }).focus();
@@ -157,33 +176,31 @@ test("Admin > Monthly plan: roles, buffer, share and rounding", async ({
   await page.getByLabel(/^rounding$/i).selectOption({ label: "€10" });
   expect((await rounded).ok()).toBe(true);
 
-  // Everything survives a reload.
+  // Everything survives a reload, the roles included: saving never changed them.
   await page.reload();
-  await expect(accountGroup(page, EVERYDAY).getByLabel(/^role$/i)).toHaveValue(
-    "everyday",
-  );
+  await expect(roleOf(EVERYDAY)).toContainText("Everyday");
   await expect(
     accountGroup(page, EVERYDAY).getByLabel(/^buffer$/i),
   ).toHaveValue("100.00");
-  await expect(accountGroup(page, SAVINGS).getByLabel(/^role$/i)).toHaveValue(
-    "savings",
-  );
+  await expect(roleOf(SAVINGS)).toContainText("Savings");
   await expect(accountGroup(page, SAVINGS).getByLabel(/^share$/i)).toHaveValue(
     /^100(\.0+)?$/,
   );
   await expect(page.getByLabel(/^rounding$/i)).toHaveValue("10");
 });
 
-test("Home: Cash available details the everyday account, after its buffer", async ({
-  page,
-}) => {
+test("Home: Everyday money shows the everyday balance", async ({ page }) => {
   await page.goto("/");
-  const cash = page.getByTestId("currency-totals");
-  const line = cash.getByRole("link", { name: /everyday/i });
-  await expect(line).toHaveText(
-    /Everyday: .*1,000\.00 · .*900\.00 after buffers/,
-  );
-  await expect(line).toHaveAttribute("href", "/plan");
+  const band = page.getByRole("region", { name: /this month at a glance/i });
+  // A <dt> takes no accessible name from its text, so it is found by that text.
+  const term = band.getByRole("term").filter({ hasText: /^Everyday money$/ });
+  // The plain balance: the 100 buffer set above is never taken off on Home.
+  const value = term.locator("xpath=following-sibling::dd[1]");
+  // Any grouping and decimal separator: the household's number format decides them.
+  await expect(value).toContainText(/1\D?000\D00/);
+  await expect(value).not.toContainText(/900\D00/);
+  await expect(term.getByRole("link")).toHaveAttribute("href", "/plan");
+  await expect(page.getByText(/after buffers/i)).toHaveCount(0);
 });
 
 test("the plan is ready, confirms, and the checklist closes the loop", async ({

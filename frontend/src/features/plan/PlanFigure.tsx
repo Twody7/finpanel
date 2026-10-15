@@ -11,16 +11,16 @@ import { Skeleton } from "@/shared/ui/Skeleton";
 import { Stat } from "@/shared/ui/Stat";
 import { usePlanCurrent } from "./api";
 
-// Phone and sm-xl: the cell takes the whole row; at xl it is one of five columns.
-const CELL = "col-span-2 bg-surface p-4 sm:p-5 xl:col-span-1";
+// The grid span comes from the band (`className`), which knows which cells are beside it.
+const CELL = "bg-surface p-4 sm:p-5";
 
 /**
- * Where this month's plan stands, as the last cell of Home's KPI band: the month's plan as a
- * link, a figure, and a note by status. An unconfigured household gets nothing (the caller
- * leaves the grid at four columns); while loading, the cell is held with placeholders so the
- * band does not reflow.
+ * Where this month's plan stands, as a cell of Home's KPI band: the month's plan as a
+ * link, a figure, and a note by status. The band decides whether the cell shows (the plan
+ * page is on and the plan set up, or still loading) and its span; while loading, the cell is
+ * held with placeholders so the band does not reflow. An unconfigured plan renders nothing.
  */
-export function PlanFigure() {
+export function PlanFigure({ className = "" }: { className?: string }) {
   const { t, i18n } = useTranslation();
   const locale = useLocale();
   const currency = useHousehold().data?.base_currency ?? "EUR";
@@ -28,7 +28,7 @@ export function PlanFigure() {
 
   if (isPending) {
     return (
-      <div className={CELL} aria-hidden="true">
+      <div className={`${CELL} ${className}`} aria-hidden="true">
         <div className="flex flex-col gap-2">
           <Skeleton className="h-4 w-24" />
           <Skeleton className="h-7 w-28" />
@@ -78,7 +78,7 @@ export function PlanFigure() {
   }
 
   return (
-    <div className={CELL}>
+    <div className={`${CELL} ${className}`}>
       <Stat
         label={
           <AppLink to="/plan" className="link">

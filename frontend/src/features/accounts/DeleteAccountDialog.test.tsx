@@ -93,8 +93,11 @@ test("lists what goes with the account, hiding zero counts", async () => {
   });
   expect(within(list).getByText("1,284 transactions")).toBeInTheDocument();
   expect(within(list).getByText("37 balance records")).toBeInTheDocument();
+  // Where each part is set again: the role on the Accounts tab, the figures in Admin.
   expect(
-    within(list).getByText(/role in the monthly plan/i),
+    within(list).getByText(
+      "Its role in the Monthly plan. Give the role to another account on the Accounts tab, then set its buffer or share in Admin → Monthly plan so the shares add up to 100% again.",
+    ),
   ).toBeInTheDocument();
   expect(
     within(list).getByText("6 lines in Monthly plan checklists"),

@@ -5,7 +5,7 @@ import { http, HttpResponse, server } from "@/test/server";
 import { TestProviders } from "@/test/providers";
 import { txn } from "../fixtures";
 import { searchSchema } from "../testing";
-import { WebSearchControl, WebSearchSheetAction } from "./WebSearchControl";
+import { WebSearchControl } from "./WebSearchControl";
 
 const bakery = txn({
   id: "t1",
@@ -79,10 +79,6 @@ test("nothing to search, no control", () => {
         tabbable
         onOpenResults={() => {}}
       />
-      <WebSearchSheetAction
-        row={{ ...bakery, search_text: "" }}
-        onOpenResults={() => {}}
-      />
     </TestProviders>,
   );
   expect(screen.queryByRole("link")).not.toBeInTheDocument();
@@ -106,36 +102,53 @@ test("with a Brave key, the button opens the in-app results", async () => {
   expect(screen.queryByRole("link")).not.toBeInTheDocument();
 });
 
-test("the phone sheet's action links out at full width", async () => {
-  server.use(searchSchema({ engine: "bing" }));
-  render(
+test("size md, with the phone sheet's 44px box, for the link and the button alike", async () => {
+  const view = render(
     <TestProviders>
-      <WebSearchSheetAction row={bakery} onOpenResults={() => {}} />
+      <WebSearchControl
+        row={bakery}
+        size="md"
+        className="h-11 w-11"
+        tabbable
+        onOpenResults={() => {}}
+      />
     </TestProviders>,
   );
   const link = await screen.findByRole("link", {
-    name: "Search Bing (opens in a new tab)",
+    name: "Search Google for “Corner Bakery” (opens in a new tab)",
   });
-  expect(link).toHaveAttribute(
-    "href",
-    "https://www.bing.com/search?q=Corner%20Bakery",
-  );
-  expect(link).toHaveAttribute("target", "_blank");
-  expect(link).toHaveAttribute("rel", "noopener noreferrer");
-});
+  expect(link).toHaveClass("h-11", "w-11");
+  expect(link.querySelector("svg")).toHaveClass("h-4", "w-4");
+  view.unmount();
 
-test("with a Brave key, the phone sheet's action opens the in-app results", async () => {
   server.use(searchSchema({ brave: true }));
-  const open = vi.fn();
   render(
     <TestProviders>
-      <WebSearchSheetAction row={bakery} onOpenResults={open} />
+      <WebSearchControl
+        row={bakery}
+        size="md"
+        className="h-11 w-11"
+        tabbable
+        onOpenResults={() => {}}
+      />
     </TestProviders>,
   );
-  await userEvent
-    .setup()
-    .click(await screen.findByRole("button", { name: "Search the web" }));
-  expect(open).toHaveBeenCalledWith(bakery);
+  const button = await screen.findByRole("button", {
+    name: "Search the web for “Corner Bakery”",
+  });
+  expect(button).toHaveClass("h-11", "w-11");
+  expect(button.querySelector("svg")).toHaveClass("h-4", "w-4");
+});
+
+test("small by default: a 32px control with a 14px icon", async () => {
+  render(
+    <TestProviders>
+      <WebSearchControl row={bakery} tabbable onOpenResults={() => {}} />
+    </TestProviders>,
+  );
+  const link = await screen.findByRole("link", { name: /search google/i });
+  expect(link).toHaveClass("h-8", "w-8");
+  expect(link.querySelector("svg")).toHaveClass("h-3.5", "w-3.5");
 });
 
 test("Space on the link does nothing: a link has no Space action, and the page stays put", async () => {

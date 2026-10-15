@@ -32,6 +32,17 @@ async def test_roles_round_trip_and_shares_add_up(
     put = lambda a, body: logged_in.put(  # noqa: E731
         f"/api/v1/plan/settings/accounts/{a.id}", headers=h, json=body
     )
+    actions = ("plan.account_set", "plan.account_removed")
+
+    async def role_logs() -> list[AuditLog]:
+        async with committed(app) as s:
+            return list(
+                (await s.execute(select(AuditLog).where(AuditLog.action.in_(actions))))
+                .scalars()
+                .all()
+            )
+
+    logged_before = len(await role_logs())
     assert (await put(joint, {"role": "everyday", "buffer": "100"})).status_code == 204
     assert (await put(saving, {"role": "savings", "share": "50"})).status_code == 204
     assert (
@@ -42,6 +53,10 @@ async def test_roles_round_trip_and_shares_add_up(
     assert (
         await put(saving, {"role": "savings", "share": "50", "match_text": "x"})
     ).status_code == 422
+    # A destination without a share keeps what is stored (none yet: 0); a buffer is still refused.
+    assert (await put(saving, {"role": "investing"})).status_code == 204
+    assert (await put(saving, {"role": "savings", "buffer": "5"})).status_code == 422
+    assert (await put(saving, {"role": "savings", "share": "50"})).status_code == 204
     # A field that belongs to another role is refused before it reaches the database.
     assert (await put(joint, {"role": "everyday", "share": "10"})).status_code == 422
 
@@ -60,20 +75,119 @@ async def test_roles_round_trip_and_shares_add_up(
     body = (await logged_in.get("/api/v1/plan/settings")).json()
     assert Decimal(body["shares_total"]) == Decimal("50")
 
-    async with committed(app) as s:
-        logs = (
-            (
-                await s.execute(
-                    select(AuditLog).where(
-                        AuditLog.action.in_(("plan.account_set", "plan.account_removed"))
-                    )
-                )
-            )
-            .scalars()
-            .all()
-        )
-    assert len(logs) == 4
+    # One entry per write that went through (six), none with the match text.
+    logs = await role_logs()
+    assert len(logs) - logged_before == 6
     assert all("match_text" not in log.metadata_ for log in logs)
+
+
+async def test_a_role_alone_keeps_what_can_be_kept(
+    app: FastAPI, household: Household, logged_in: httpx.AsyncClient
+) -> None:
+    async with committed(app) as s:
+        fund = await manual_account(household, s, name="Fund")
+        joint = await bank_account(household, s, name="Joint")
+    h = await csrf(logged_in)
+
+    async def put(account: Account, body: dict[str, str | None]) -> None:
+        r = await logged_in.put(
+            f"/api/v1/plan/settings/accounts/{account.id}", headers=h, json=body
+        )
+        assert r.status_code == 204, r.text
+
+    async def stored(account: Account) -> tuple[str | None, str | None, str | None, str | None]:
+        listed = (await logged_in.get("/api/v1/plan/settings")).json()["accounts"]
+        a = next(x for x in listed if x["account_id"] == str(account.id))
+        num = lambda v: None if v is None else str(Decimal(v).quantize(Decimal(1)))  # noqa: E731
+        return a["role"], num(a["buffer"]), num(a["share"]), a["match_text"]
+
+    await put(fund, {"role": "savings", "share": "40", "match_text": "Fund top-up"})
+    await put(fund, {"role": "investing"})
+    assert await stored(fund) == ("investing", None, "40", "Fund top-up")
+    await put(fund, {"role": "savings"})
+    assert await stored(fund) == ("savings", None, "40", "Fund top-up")
+
+    # Leaving for everyday drops the destination fields; coming back starts from 0.
+    await put(fund, {"role": "everyday"})
+    assert await stored(fund) == ("everyday", "0", None, None)
+    await put(fund, {"role": "savings"})
+    assert await stored(fund) == ("savings", None, "0", None)
+
+    await put(joint, {"role": "everyday", "buffer": "100"})
+    await put(joint, {"role": "everyday"})
+    assert await stored(joint) == ("everyday", "100", None, None)
+    await put(joint, {"role": "savings"})
+    assert await stored(joint) == ("savings", None, "0", None)
+    await put(joint, {"role": "everyday"})
+    assert await stored(joint) == ("everyday", "0", None, None)
+
+    # The Undo sends everything it had, and gets it back as it was.
+    await put(fund, {"role": "savings", "share": "40", "match_text": "Fund top-up"})
+    assert await stored(fund) == ("savings", None, "40", "Fund top-up")
+    await put(joint, {"role": "everyday", "buffer": "100"})
+    assert await stored(joint) == ("everyday", "100", None, None)
+
+    # An explicit buffer or share still wins over what is stored.
+    await put(joint, {"role": "everyday", "buffer": "0"})
+    assert await stored(joint) == ("everyday", "0", None, None)
+    await put(fund, {"role": "investing", "share": "10"})
+    assert await stored(fund) == ("investing", None, "10", "Fund top-up")
+
+
+async def test_an_explicit_null_buffer_or_share_means_not_given(
+    app: FastAPI, household: Household, logged_in: httpx.AsyncClient
+) -> None:
+    async with committed(app) as s:
+        fund = await manual_account(household, s, name="Fund")
+        joint = await bank_account(household, s, name="Joint")
+    h = await csrf(logged_in)
+
+    async def put(account: Account, body: dict[str, str | None]) -> None:
+        r = await logged_in.put(
+            f"/api/v1/plan/settings/accounts/{account.id}", headers=h, json=body
+        )
+        assert r.status_code == 204, r.text
+
+    async def stored(account: Account) -> tuple[str | None, str | None]:
+        listed = (await logged_in.get("/api/v1/plan/settings")).json()["accounts"]
+        a = next(x for x in listed if x["account_id"] == str(account.id))
+        num = lambda v: None if v is None else str(Decimal(v).quantize(Decimal(1)))  # noqa: E731
+        return num(a["buffer"]), num(a["share"])
+
+    await put(joint, {"role": "everyday", "buffer": "100"})
+    await put(joint, {"role": "everyday", "buffer": None})
+    assert await stored(joint) == ("100", None)
+    await put(fund, {"role": "savings", "share": "40"})
+    await put(fund, {"role": "savings", "share": None})
+    assert await stored(fund) == (None, "40")
+    # Across roles the role's default applies.
+    await put(joint, {"role": "savings", "share": None})
+    assert await stored(joint) == (None, "0")
+    await put(fund, {"role": "everyday", "buffer": None})
+    assert await stored(fund) == ("0", None)
+
+
+async def test_an_explicit_null_match_text_still_clears_it(
+    app: FastAPI, household: Household, logged_in: httpx.AsyncClient
+) -> None:
+    async with committed(app) as s:
+        fund = await manual_account(household, s, name="Fund")
+    h = await csrf(logged_in)
+    url = f"/api/v1/plan/settings/accounts/{fund.id}"
+    body = {"role": "savings", "share": "40", "match_text": "Fund top-up"}
+    assert (await logged_in.put(url, headers=h, json=body)).status_code == 204
+    cleared = {"role": "savings", "match_text": None}
+    assert (await logged_in.put(url, headers=h, json=cleared)).status_code == 204
+    listed = (await logged_in.get("/api/v1/plan/settings")).json()["accounts"]
+    a = next(x for x in listed if x["account_id"] == str(fund.id))
+    assert a["match_text"] is None
+    assert Decimal(a["share"]) == Decimal("40")
+    # Blank text is the same as none.
+    assert (await logged_in.put(url, headers=h, json=body)).status_code == 204
+    blank = {"role": "savings", "match_text": "   "}
+    assert (await logged_in.put(url, headers=h, json=blank)).status_code == 204
+    listed = (await logged_in.get("/api/v1/plan/settings")).json()["accounts"]
+    assert next(x for x in listed if x["account_id"] == str(fund.id))["match_text"] is None
 
 
 async def test_the_rounding_step_is_a_validated_setting(
@@ -117,9 +231,11 @@ async def test_a_new_role_decides_whether_the_account_shows_in_expenses(
     assert r.status_code == 200
     await put(saving, {"role": "savings", "share": "60"})
     assert (await shown())["Saving"] is True
+    await put(saving, {"role": "savings"})
+    assert (await shown())["Saving"] is True
 
     # Another role decides again; leaving the routine keeps whatever it was.
-    await put(saving, {"role": "investing", "share": "60"})
+    await put(saving, {"role": "investing"})
     assert (await shown())["Saving"] is False
     await put(saving, {"role": "everyday"})
     assert (await shown())["Saving"] is True
@@ -157,6 +273,7 @@ async def test_a_new_role_decides_whether_the_account_shows_in_expenses(
     assert [log.metadata_["in_expenses"] for log in logs] == [
         True,
         False,
+        None,
         None,
         False,
         True,
@@ -204,3 +321,16 @@ async def test_everyday_cash_with_no_everyday_account_is_empty_and_can_go_negati
         await role(s, household, joint, "everyday", buffer="100")
     body = (await logged_in.get("/api/v1/plan/everyday")).json()
     assert Decimal(body["after_buffers"]) == Decimal("-20")
+
+
+async def test_shares_total_counts_only_the_plans_currency(
+    app: FastAPI, household: Household, logged_in: httpx.AsyncClient
+) -> None:
+    async with committed(app) as s:
+        saving = await bank_account(household, s, name="Saving")
+        travel = await manual_account(household, s, name="Travel", currency="USD")
+        await role(s, household, saving, "savings", share="60")
+        # Written directly: the API refuses another currency, so must the total.
+        await role(s, household, travel, "savings", share="40")
+    body = (await logged_in.get("/api/v1/plan/settings")).json()
+    assert Decimal(body["shares_total"]) == Decimal("60")

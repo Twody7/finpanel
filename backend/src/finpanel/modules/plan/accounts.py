@@ -76,7 +76,10 @@ async def settings(
     return PlanSettingsOut(
         currency=currency,
         accounts=[_out(r, rs.get(r.account.id), currency) for r in rows],
-        shares_total=shares_total(rs, (r.account.id for r in rows)),
+        # Only the accounts the plan splits into: listed and in its currency, as Confirm counts.
+        shares_total=shares_total(
+            rs, (r.account.id for r in rows if r.account.currency == currency)
+        ),
         rounding_step=rounding,
         expectations=[
             ExpectationOut(
@@ -147,12 +150,19 @@ async def set_role(
     # investing out. Saving the same role with another buffer or share leaves the person's own
     # choice from the Accounts tab alone.
     shown = body.role == "everyday" if existing is None or existing.role != body.role else None
-    row.role, row.buffer, row.share, row.match_text = (
-        body.role,
-        body.buffer,
-        body.share,
-        body.match_text,
-    )
+    # A field left out keeps what is stored where the new role can still hold it (the database
+    # ties a buffer to everyday and a share to the others); otherwise it starts empty.
+    buffer, share, match_text = body.buffer, body.share, body.match_text
+    if body.role == "everyday":
+        if buffer is None:
+            buffer = existing.buffer if existing and existing.role == "everyday" else ZERO
+    else:
+        kept = existing is not None and existing.role != "everyday"
+        if share is None:
+            share = existing.share if existing and kept else ZERO
+        if "match_text" not in body.model_fields_set:
+            match_text = existing.match_text if existing and kept else None
+    row.role, row.buffer, row.share, row.match_text = body.role, buffer, share, match_text
     session.add(row)
     await session.flush()
     if shown is not None:
@@ -165,8 +175,8 @@ async def set_role(
         target_id=str(account_id),
         metadata={
             "role": body.role,
-            "buffer": str(body.buffer) if body.buffer is not None else None,
-            "share": str(body.share) if body.share is not None else None,
+            "buffer": str(buffer) if buffer is not None else None,
+            "share": str(share) if share is not None else None,
             "in_expenses": shown,
         },
     )

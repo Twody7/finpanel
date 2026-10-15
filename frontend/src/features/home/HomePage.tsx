@@ -11,7 +11,6 @@ import { YearTable } from "@/features/expenses/overview/YearTable";
 import { useHousehold } from "@/features/household/useHousehold";
 import { useLocale } from "@/features/household/useLocale";
 import { useAccounts } from "@/features/accounts/useAccounts";
-import { PlanFigure } from "@/features/plan/PlanFigure";
 import { useEverydayCash, usePlanCurrent } from "@/features/plan/api";
 import { useSetting } from "@/features/settings/useSettings";
 import { displayLocale } from "@/shared/format";
@@ -59,8 +58,8 @@ export function HomePage() {
   // read as "no accounts" for a render.
   const accountList = accounts.data ?? [];
   const hasAccounts = !accounts.isPending && accountList.length > 0;
-  // The everyday line is part of the Cash cell, so the band waits for this read to settle
-  // (success or failure) and appears once, in its final shape. A failure just drops the line.
+  // The everyday money is a cell of the band, so the band waits for this read to settle
+  // (success or failure) and appears once, in its final shape. A failure just drops the cell.
   // It runs beside /accounts (it answers `accounts: 0` when there is nothing), not after it.
   const everyday = useEverydayCash();
 
@@ -98,7 +97,7 @@ export function HomePage() {
           previous={previousFigures}
           everyday={everyday.data}
           planLink={planPage}
-          plan={showPlan ? <PlanFigure /> : undefined}
+          plan={showPlan}
         />
       )}
       {/* Cards in a row stretch to the taller one, and each card's footer sits at its

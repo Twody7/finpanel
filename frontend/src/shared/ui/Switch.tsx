@@ -5,6 +5,9 @@ type Props = {
   onChange: (checked: boolean) => void;
   label: string;
   disabled?: boolean;
+  /** Unavailable for now (something it depends on is saving): `aria-disabled`, ignoring
+   *  presses, but still focusable. A control that becomes `disabled` under the focus drops it. */
+  held?: boolean;
   /** For a switch in a table cell, where the column header already names it. */
   hideLabel?: boolean;
   /** A line under the label saying what the switch does, announced with it. */
@@ -16,6 +19,7 @@ export function Switch({
   onChange,
   label,
   disabled,
+  held,
   hideLabel,
   description,
 }: Props) {
@@ -33,8 +37,11 @@ export function Switch({
         : { "aria-labelledby": labelId })}
       aria-describedby={described ? descId : undefined}
       disabled={disabled}
-      onClick={() => onChange(!checked)}
-      className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-55 ${
+      aria-disabled={held || undefined}
+      onClick={() => {
+        if (!held) onChange(!checked);
+      }}
+      className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-55 aria-disabled:cursor-not-allowed aria-disabled:opacity-55 ${
         // The off track is the 3:1 control outline colour: it has to read as a control on a
         // white card and on the page, which a tint of the card colour never did.
         checked ? "bg-primary" : "bg-input"

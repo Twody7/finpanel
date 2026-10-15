@@ -323,7 +323,7 @@ export function PlanPage() {
           title={t("plan.empty.title")}
           body={t("plan.empty.body")}
           action={
-            <AppLink to="/admin/plan" className={buttonClass("primary")}>
+            <AppLink to="/admin/accounts" className={buttonClass("primary")}>
               {t("plan.empty.action")}
             </AppLink>
           }

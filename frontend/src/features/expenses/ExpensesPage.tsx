@@ -20,7 +20,6 @@ import { MONTH_SWITCHER_BOX, MonthSwitcher } from "./MonthSwitcher";
 import { RulesTab } from "./rules/RulesTab";
 import { OverviewTab } from "./overview/OverviewTab";
 import { currentMonth, maxMonth } from "./month";
-import { AddEntryButton } from "./transactions/AddEntryButton";
 import { TransactionsTab } from "./transactions/TransactionsTab";
 import {
   EXPENSES_TABS,
@@ -81,27 +80,19 @@ export function ExpensesPage() {
       <PageHeader
         title={t("expenses.title")}
         actions={
-          // The switcher stays rightmost, so Add transaction coming or going never moves it.
-          <>
-            {/* A page action, not a table filter: the bulk bar replaces the toolbar while
-                rows are selected. Only where a new entry would show. */}
-            {active === "transactions" && month && (
-              <AddEntryButton month={month} />
-            )}
-            {month ? (
-              <MonthSwitcher
-                month={month}
-                max={max}
-                onChange={(m) => go({ month: m })}
-              />
-            ) : (
-              // Holds the switcher's place while the landing month loads, so nothing shifts.
-              <div
-                data-testid="month-placeholder"
-                className={MONTH_SWITCHER_BOX}
-              />
-            )}
-          </>
+          month ? (
+            <MonthSwitcher
+              month={month}
+              max={max}
+              onChange={(m) => go({ month: m })}
+            />
+          ) : (
+            // Holds the switcher's place while the landing month loads, so nothing shifts.
+            <div
+              data-testid="month-placeholder"
+              className={MONTH_SWITCHER_BOX}
+            />
+          )
         }
       />
       {/* Tabs and their panel stay together: the page's blocks are gap-6 apart, these are

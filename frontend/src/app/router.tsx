@@ -132,6 +132,8 @@ const adminRoute = protectedRoute("/admin/{-$tab}", AdminPage, {
       typeof search.banking_error === "string"
         ? search.banking_error
         : undefined,
+    // An account whose settings the Accounts tab opens (Admin → Monthly plan links to it).
+    account: typeof search.account === "string" ? search.account : undefined,
   }),
 });
 

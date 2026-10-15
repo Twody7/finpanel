@@ -3,13 +3,17 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type ReactNode,
 } from "react";
+import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { AlertCircle, CheckCircle2, Info, X } from "lucide-react";
+import { subscribeModalSlots, topModalSlot } from "./modalLayer";
 
 type ToastKind = "success" | "error" | "info";
 /** An optional single action, e.g. the Undo that restores a category just archived. */
@@ -63,6 +67,41 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     );
   }, []);
   const api = useMemo(() => ({ push }), [push]);
+  // The stack renders into one element of its own, moved into the innermost open modal
+  // dialog while there is one (outside it the page is inert) and back to the end of the page
+  // after. Moving that element, rather than portalling somewhere else, keeps every toast
+  // mounted: a toast still showing when its dialog closes stays, with its time left.
+  const [host] = useState(() => {
+    const el = document.createElement("div");
+    // Lets a test tell a dialog's own status line from the toasts' live region inside it.
+    el.dataset.toasts = "";
+    return el;
+  });
+  const modal = useSyncExternalStore(subscribeModalSlots, topModalSlot);
+  // A control inside the stack that had the focus when the slots changed. Moving the stack
+  // (or removing the dialog around it) takes the focus away without a blur, so it is put back
+  // on that control after the move, and each toast checks again whether it holds the focus.
+  const refocus = useRef<HTMLElement | null>(null);
+  const [moves, setMoves] = useState(0);
+  useLayoutEffect(
+    () =>
+      // Called as a slot is released, before React removes its dialog from the page.
+      subscribeModalSlots(() => {
+        const el = document.activeElement;
+        if (el instanceof HTMLElement && host.contains(el))
+          refocus.current = el;
+      }),
+    [host],
+  );
+  useLayoutEffect(() => {
+    (modal ?? document.body).appendChild(host);
+    const el = refocus.current;
+    refocus.current = null;
+    if (el && host.contains(el) && document.activeElement !== el)
+      el.focus({ preventScroll: true });
+    setMoves((n) => n + 1);
+  }, [modal, host]);
+  useLayoutEffect(() => () => host.remove(), [host]);
   const errors = toasts.filter((t) => t.kind === "error");
   const polite = toasts
     .filter((t) => t.kind !== "error")
@@ -72,21 +111,34 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       {children}
       {/* pointer-events-none on the stack, auto on each toast: the live regions sit over the
           bottom-right corner permanently and must not swallow clicks meant for the page. */}
-      <div className="pointer-events-none fixed inset-x-4 bottom-4 z-50 flex flex-col items-center gap-2 sm:inset-x-auto sm:right-6 sm:bottom-6 sm:items-end">
-        {/* Errors interrupt; everything else waits its turn. */}
-        <div role="status" aria-live="polite" className="flex flex-col gap-2">
-          {polite.map((t) => (
-            <ToastItem key={t.id} toast={t} onDismiss={dismiss} />
-          ))}
-        </div>
-        {/* aria-live rather than role="alert": an always-mounted alert region would claim
+      {createPortal(
+        <div className="pointer-events-none fixed inset-x-4 bottom-4 z-50 flex flex-col items-center gap-2 sm:inset-x-auto sm:right-6 sm:bottom-6 sm:items-end">
+          {/* Errors interrupt; everything else waits its turn. */}
+          <div role="status" aria-live="polite" className="flex flex-col gap-2">
+            {polite.map((t) => (
+              <ToastItem
+                key={t.id}
+                toast={t}
+                onDismiss={dismiss}
+                moves={moves}
+              />
+            ))}
+          </div>
+          {/* aria-live rather than role="alert": an always-mounted alert region would claim
             the "alert" role in every page's accessibility tree even while empty. */}
-        <div aria-live="assertive" className="flex flex-col gap-2">
-          {errors.map((t) => (
-            <ToastItem key={t.id} toast={t} onDismiss={dismiss} />
-          ))}
-        </div>
-      </div>
+          <div aria-live="assertive" className="flex flex-col gap-2">
+            {errors.map((t) => (
+              <ToastItem
+                key={t.id}
+                toast={t}
+                onDismiss={dismiss}
+                moves={moves}
+              />
+            ))}
+          </div>
+        </div>,
+        host,
+      )}
     </ToastContext.Provider>
   );
 }
@@ -94,12 +146,22 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 function ToastItem({
   toast,
   onDismiss,
+  moves,
 }: {
   toast: Toast;
   onDismiss: (id: number) => void;
+  /** Counts the stack's moves: after each, whether the toast holds the focus is read again. */
+  moves: number;
 }) {
   const { t } = useTranslation();
-  const [paused, setPaused] = useState(false);
+  const [hovered, setHovered] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const paused = hovered || focused;
+  const self = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    // A move can take the focus without a blur: never stay paused for focus it lost.
+    setFocused(!!self.current?.contains(document.activeElement));
+  }, [moves]);
   // Hovering or focusing a toast holds it open, and what is left of the five seconds
   // resumes afterwards rather than starting again. An error stays until it is dismissed:
   // something that went wrong must not vanish while the person is still reading it.
@@ -117,14 +179,21 @@ function ToastItem({
     };
   }, [paused, sticky, toast.id]);
   const { Icon, icon } = tone[toast.kind];
+  // The entrance plays once: moving the stack into or out of a dialog re-inserts it, which
+  // would otherwise replay the animation on every toast.
+  const [entered, setEntered] = useState(false);
 
   return (
     <div
-      onMouseEnter={() => setPaused(true)}
-      onMouseLeave={() => setPaused(false)}
-      onFocusCapture={() => setPaused(true)}
-      onBlurCapture={() => setPaused(false)}
-      className="pointer-events-auto flex w-full max-w-sm animate-toast-in items-start gap-3 rounded-lg border border-border bg-surface py-3 pl-4 pr-2 text-sm text-text shadow-md sm:w-96"
+      ref={self}
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
+      onFocusCapture={() => setFocused(true)}
+      onBlurCapture={() => setFocused(false)}
+      onAnimationEnd={(e) => {
+        if (e.target === e.currentTarget) setEntered(true);
+      }}
+      className={`pointer-events-auto flex w-full max-w-sm ${entered ? "" : "animate-toast-in "}items-start gap-3 rounded-lg border border-border bg-surface py-3 pl-4 pr-2 text-sm text-text shadow-md sm:w-96`}
     >
       <Icon aria-hidden="true" className={`mt-0.5 h-4 w-4 shrink-0 ${icon}`} />
       <span className="min-w-0 flex-1 pt-px">{toast.message}</span>

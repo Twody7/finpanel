@@ -1,7 +1,6 @@
 import type { KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { ExternalLink, Search } from "lucide-react";
-import { Button, buttonClass } from "@/shared/ui/Button";
+import { Search } from "lucide-react";
 import { IconButton, iconButtonClass } from "@/shared/ui/IconButton";
 import type { Txn } from "../api";
 import { searchUrl, useWebSearch } from "./webSearch";
@@ -28,24 +27,38 @@ type Props = {
   tabbable: boolean;
   /** A Brave key is set: show this row's results inside finpanel. */
   onOpenResults: (row: Txn) => void;
+  /** 32px in the table; the phone sheet takes md and sizes it to a 44px target. */
+  size?: "sm" | "md";
+  className?: string;
 };
 
-/** The small search at the end of a row's description. Only the cleaned text ever leaves. */
-export function WebSearchControl({ row, tabbable, onOpenResults }: Props) {
+/** The small search before a row's description. Only the cleaned text ever leaves. */
+export function WebSearchControl({
+  row,
+  tabbable,
+  onOpenResults,
+  size = "sm",
+  className = "",
+}: Props) {
   const { t } = useTranslation();
   const { engine, engineName, inApp } = useWebSearch();
   if (!row.search_text) return null;
-  const icon = <Search aria-hidden="true" className="h-3.5 w-3.5" />;
+  const icon = (
+    <Search
+      aria-hidden="true"
+      className={size === "md" ? "h-4 w-4" : "h-3.5 w-3.5"}
+    />
+  );
   if (inApp)
     return (
       <IconButton
-        size="sm"
+        size={size}
         tabIndex={tabbable ? 0 : -1}
         label={t("expenses.search.inApp", { text: row.search_text })}
         icon={icon}
         onKeyDown={ownKeys}
         onClick={() => onOpenResults(row)}
-        className={ON_SELECTED}
+        className={`${ON_SELECTED} ${className}`}
       />
     );
   const label = t("expenses.search.open", {
@@ -61,7 +74,7 @@ export function WebSearchControl({ row, tabbable, onOpenResults }: Props) {
       aria-label={label}
       title={label}
       onKeyDown={linkKeys}
-      className={`${iconButtonClass("sm")} ${ON_SELECTED}`}
+      className={`${iconButtonClass(size)} ${ON_SELECTED} ${className}`}
     >
       {icon}
     </a>
@@ -77,44 +90,5 @@ export function NewTab() {
       {" "}
       <span className="sr-only">{t("common.newTab")}</span>
     </>
-  );
-}
-
-/** The phone sheet's full-width version of the same action. */
-export function WebSearchSheetAction({
-  row,
-  onOpenResults,
-  className = "",
-}: Pick<Props, "row" | "onOpenResults"> & {
-  /** Its place in the sheet's layout. */
-  className?: string;
-}) {
-  const { t } = useTranslation();
-  const { engine, engineName, inApp } = useWebSearch();
-  if (!row.search_text) return null;
-  const icon = <Search aria-hidden="true" className="h-4 w-4" />;
-  if (inApp)
-    return (
-      <Button
-        variant="secondary"
-        icon={icon}
-        className={`w-full ${className}`}
-        onClick={() => onOpenResults(row)}
-      >
-        {t("expenses.search.menuInApp")}
-      </Button>
-    );
-  return (
-    <a
-      href={searchUrl(engine, row.search_text)}
-      target="_blank"
-      rel="noopener noreferrer"
-      className={`${buttonClass("secondary")} w-full ${className}`}
-    >
-      {icon}
-      {t("expenses.search.menu", { engine: engineName })}
-      <ExternalLink aria-hidden="true" className="h-3.5 w-3.5" />
-      <NewTab />
-    </a>
   );
 }

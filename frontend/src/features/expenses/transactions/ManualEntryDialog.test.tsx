@@ -230,6 +230,24 @@ test("says what is missing, and refuses a typed sign, before sending anything", 
   expect(sent).toBe(0);
 });
 
+test("typing an invalid amount shows no error until Add transaction", async () => {
+  // The owner's rule: errors show on blur or submit, never mid-typing ("27." on the way to
+  // "27.50", or a sign typed by habit).
+  const { user } = renderDialog();
+  await screen.findByLabelText("Account");
+  const amount = screen.getByLabelText("Amount (EUR)");
+  await user.type(amount, "-27.");
+  expect(
+    screen.queryByText("Enter an amount like 12.50, without a sign."),
+  ).not.toBeInTheDocument();
+  expect(amount).toHaveAttribute("aria-invalid", "false");
+  await user.click(screen.getByRole("button", { name: "Add transaction" }));
+  expect(
+    screen.getByText("Enter an amount like 12.50, without a sign."),
+  ).toBeInTheDocument();
+  expect(amount).toHaveAttribute("aria-invalid", "true");
+});
+
 test("a refusal from the server shows in the dialog, which keeps what was typed", async () => {
   server.use(
     http.post("/api/v1/transactions", () =>

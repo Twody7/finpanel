@@ -90,7 +90,10 @@ export function LoginPage() {
       <div className="flex w-full max-w-sm flex-col items-center">
         {/* The artwork carries its own clear space. Sized to be the page's anchor, not an
             afterthought; the wrapper reserves its box so the build-in animation shifts nothing. */}
-        <AnimatedLogo className="mb-8 h-24 sm:mb-10 sm:h-28 lg:h-36 3xl:mb-12 3xl:h-44" />
+        <AnimatedLogo
+          loop
+          className="mb-8 h-24 sm:mb-10 sm:h-28 lg:h-36 3xl:mb-12 3xl:h-44"
+        />
         <Card padded={false} className="w-full p-6 sm:p-8">
           <div className="flex flex-col gap-1">
             <h1 className="text-2xl font-semibold tracking-tight text-text">

@@ -1,24 +1,23 @@
 import { settingsFixture } from "./fixtures";
 import {
   draftErrors,
+  draftTotal,
+  hasRole,
   isDirty,
-  othersShareTotal,
   pct,
   savedDraft,
   shareGap,
   shareSliderValue,
-  shareTotalHint,
   toRoleBody,
 } from "./roleDraft";
 
 const accounts = settingsFixture().accounts;
 const byId = (id: string) => accounts.find((a) => a.account_id === id)!;
-
-test("the other destinations' saved shares add up without the account itself", () => {
-  // Saving 50, Broker 25, Crypto 25.
-  expect(othersShareTotal(accounts, "a-saving")).toBe("50.0000");
-  expect(othersShareTotal(accounts, "a-joint")).toBe("100.0000");
-});
+const roled = (id: string) => {
+  const a = byId(id);
+  if (!hasRole(a)) throw new Error(`${id} has no role`);
+  return a;
+};
 
 test("what is left of 100% is one rule: under, exactly full, over", () => {
   expect(shareGap("85.0000")).toEqual({ kind: "left", value: "15" });
@@ -26,21 +25,6 @@ test("what is left of 100% is one rule: under, exactly full, over", () => {
   expect(shareGap("112.5000")).toEqual({ kind: "over", value: "12.5" });
   // Off the 5% grid, nothing is rounded.
   expect(shareGap("66.67")).toEqual({ kind: "left", value: "33.33" });
-});
-
-test("the share hint says what is left, full, or over", () => {
-  expect(shareTotalHint("85.0000")).toEqual({
-    key: "admin.plan.accounts.shareLeft",
-    values: { left: "15" },
-  });
-  expect(shareTotalHint("100")).toEqual({
-    key: "admin.plan.accounts.shareFull",
-    values: {},
-  });
-  expect(shareTotalHint("112.5000")).toEqual({
-    key: "admin.plan.accounts.shareOver",
-    values: { over: "12.5" },
-  });
 });
 
 test("the slider sits at the share rounded to the nearest 5, half up, or at 0", () => {
@@ -55,32 +39,35 @@ test("the slider sits at the share rounded to the nearest 5, half up, or at 0", 
   expect(shareSliderValue("120")).toBe("0");
 });
 
-test("a draft becomes the body the API takes, and Not in the routine removes the role", () => {
-  const joint = byId("a-joint");
+test("a draft becomes the body the API takes, with the account's stored role", () => {
+  const joint = roled("a-joint");
   expect(
     toRoleBody(joint, { ...savedDraft(joint), buffer: " 150.50 " }),
   ).toEqual({ role: "everyday", buffer: "150.50" });
-  const crypto = byId("a-crypto");
+  const crypto = roled("a-crypto");
   expect(toRoleBody(crypto, savedDraft(crypto))).toEqual({
     role: "investing",
     share: "25.00",
     match_text: "CRYPTO X",
   });
-  const saving = byId("a-saving");
-  expect(
-    toRoleBody(saving, { ...savedDraft(saving), role: "none" }),
-  ).toBeNull();
+  // A draft holds only the fields: the role always comes from what is stored.
+  expect(Object.keys(savedDraft(crypto)).sort()).toEqual([
+    "buffer",
+    "match",
+    "share",
+  ]);
 });
 
 test("bad amounts and shares are named by field; a share from the slider is fine", () => {
-  const broker = savedDraft(byId("a-broker"));
-  expect(draftErrors({ ...broker, share: "120" })).toEqual({
+  const broker = byId("a-broker");
+  expect(draftErrors(broker, { ...savedDraft(broker), share: "120" })).toEqual({
     share: "admin.plan.accounts.shareInvalid",
   });
-  expect(draftErrors({ ...broker, share: "55" })).toEqual({});
-  expect(
-    draftErrors({ ...savedDraft(byId("a-joint")), buffer: "1e3" }),
-  ).toEqual({
+  expect(draftErrors(broker, { ...savedDraft(broker), share: "55" })).toEqual(
+    {},
+  );
+  const joint = byId("a-joint");
+  expect(draftErrors(joint, { ...savedDraft(joint), buffer: "1e3" })).toEqual({
     buffer: "admin.plan.accounts.amountInvalid",
   });
 });
@@ -89,4 +76,29 @@ test("a stored share off the 5% grid is not an unsaved change", () => {
   const odd = { ...byId("a-broker"), share: "33.33" };
   expect(isDirty(odd, savedDraft(odd))).toBe(false);
   expect(pct("33.30")).toBe("33.3");
+});
+
+test("a draft is unsaved only when the role's own fields change", () => {
+  const joint = byId("a-joint");
+  expect(isDirty(joint, savedDraft(joint))).toBe(false);
+  // A share typed for an everyday account is not one of its fields.
+  expect(isDirty(joint, { ...savedDraft(joint), share: "40" })).toBe(false);
+  expect(isDirty(joint, { ...savedDraft(joint), buffer: "120" })).toBe(true);
+  const broker = byId("a-broker");
+  expect(isDirty(broker, { ...savedDraft(broker), buffer: "5" })).toBe(false);
+  expect(isDirty(broker, { ...savedDraft(broker), share: "30" })).toBe(true);
+});
+
+test("the shares total counts only destinations in the plan's currency", () => {
+  const withTravel = accounts.map((a) =>
+    a.account_id === "a-travel"
+      ? { ...a, role: "savings" as const, share: "40.00" }
+      : a,
+  );
+  expect(draftTotal(withTravel, {})).toBe("100.0000");
+  expect(
+    draftTotal(withTravel, {
+      "a-broker": { ...savedDraft(byId("a-broker")), share: "10" },
+    }),
+  ).toBe("85.0000");
 });
