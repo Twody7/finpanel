@@ -1,11 +1,18 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import { focusManager } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { server } from "@/test/server";
 import { counts, page, summary, SYNCED_ACCOUNT, txn } from "../fixtures";
 import { renderExpenses } from "../testing";
-import { TABLE_COLUMNS } from "./TriageTable";
+import { ONE_ROW, TABLE_COLUMNS } from "./TriageTable";
+
+// jsdom lays nothing out: the toolbar's measured width is set here, wide by default.
+const toolbarWidth = vi.hoisted(() => ({ px: 4000 }));
+vi.mock("./useElementWidth", async (original) => ({
+  ...(await original<typeof import("./useElementWidth")>()),
+  useElementWidth: () => [() => {}, toolbarWidth.px] as const,
+}));
 
 const rows = [
   txn({ id: "t1", description: "Corner Grocer", amount: "-42.1000" }),
@@ -34,6 +41,7 @@ const rows = [
 
 afterEach(() => {
   vi.useRealTimers();
+  toolbarWidth.px = 4000;
 });
 
 beforeEach(() => {
@@ -1004,10 +1012,28 @@ describe("a still table", () => {
     { ...SYNCED_ACCOUNT, id: "a1" },
     { ...SYNCED_ACCOUNT, id: "a2", display_name: "Revolut" },
   ];
-  const follows = (a: Element, b: Element) =>
-    !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+  // The toolbar's controls in DOM order, which is their tab order.
+  async function tabOrder(toolbar: HTMLElement) {
+    await within(toolbar).findByRole("button", { name: "Add transaction" });
+    await within(toolbar).findByRole("button", { name: /Hide categorised/ });
+    const named = (el: Element) =>
+      el.getAttribute("role") === "group"
+        ? "views"
+        : el.matches("[type=search]")
+          ? "search"
+          : el.tagName === "SELECT"
+            ? (el.getAttribute("aria-label") ??
+              document.querySelector(`label[for="${el.id}"]`)?.textContent ??
+              el.id)
+            : el.textContent!.replace(/\s*\(\d+\)$/, "");
+    return Array.from(
+      toolbar.querySelectorAll(
+        "[role=group], button:not([role=group] *), input, select",
+      ),
+    ).map(named);
+  }
 
-  test("one toolbar row on the table's columns: views, search, account and Hide categorised, then the category filter and Add transaction", async () => {
+  test("one toolbar row on the table's columns: views, Hide categorised, search and account, then the category filter and Add transaction", async () => {
     oneSorted();
     renderExpenses("/expenses?month=2026-09&view=triage", {
       accounts: twoAccounts,
@@ -1032,13 +1058,16 @@ describe("a still table", () => {
     const add = await within(toolbar).findByRole("button", {
       name: "Add transaction",
     });
-    // Views, search, category filter, Add. Hide categorised follows the views in the DOM
-    // (on two rows it shares their row) and is shown last on one row (order-last).
-    expect(follows(views, hide)).toBe(true);
-    expect(follows(hide, search)).toBe(true);
-    expect(follows(search, account)).toBe(true);
-    expect(follows(account, category)).toBe(true);
-    expect(follows(category, add)).toBe(true);
+    // Tab order is reading order: Hide sits right after the views, Add ends the row.
+    expect(hide.previousElementSibling).toBe(views);
+    expect(await tabOrder(toolbar)).toEqual([
+      "views",
+      "Hide categorised",
+      "search",
+      "Account",
+      "Category",
+      "Add transaction",
+    ]);
 
     // Select, date, web search and Description; Amount, empty; Category, By rule and actions.
     const cells = Array.from(toolbar.children) as HTMLElement[];
@@ -1055,10 +1084,10 @@ describe("a still table", () => {
       "pl-4",
       "pr-3",
       "min-w-0",
-      "[@container(min-width:87rem)]:flex",
+      "[@container(min-width:95rem)]:flex",
     );
     expect(amount).toBeEmptyDOMElement();
-    expect(amount).toHaveClass("[@container(min-width:87rem)]:block");
+    expect(amount).toHaveClass("[@container(min-width:95rem)]:block");
     expect(right).toHaveClass(
       "col-span-3",
       "items-center",
@@ -1066,42 +1095,35 @@ describe("a still table", () => {
       "pl-2",
       "pr-3",
       "min-w-0",
-      "[@container(min-width:87rem)]:flex",
+      "[@container(min-width:95rem)]:flex",
     );
     expect(left).toContainElement(views);
     expect(left).toContainElement(hide);
     expect(right).toContainElement(category);
     expect(right).toContainElement(add);
 
-    // The search is capped, never stretched across a wide column.
+    // The search is capped, never stretched across a wide column, and never narrower
+    // than its placeholder.
     const searchBox = search.closest("div.relative")!;
     expect(searchBox).toHaveClass(
       "flex-1",
       "max-w-[22rem]",
-      "[@container(min-width:87rem)]:min-w-[9rem]",
+      "[@container(min-width:95rem)]:min-w-[11.5rem]",
     );
     expect(account.closest("div.shrink-0")).toHaveClass(
+      "max-w-[22rem]",
       "[@container(min-width:74.5rem)]:w-44",
     );
-    // Hide categorised comes last, pushed right: its arrival moves nothing before it.
-    expect(hide).toHaveClass(
-      "order-last",
-      "shrink-0",
-      "[@container(min-width:87rem)]:ml-auto",
-    );
-    expect(hide).toHaveClass("border-border-strong", "min-h-10");
+    expect(hide).toHaveClass("shrink-0", "border-border-strong", "min-h-10");
+    expect(hide).not.toHaveClass("order-last");
+    expect(hide.className).not.toMatch(/ml-auto/);
     expect(hide).not.toHaveClass("min-h-11");
     // The category filter fills its cell, from the Category column's left edge.
     expect(category.closest("div.flex-1")).toHaveClass(
       "min-w-0",
-      "[@container(min-width:87rem)]:px-0",
+      "[@container(min-width:95rem)]:px-0",
     );
-    expect(add).toHaveClass(
-      "shrink-0",
-      "border-border-strong",
-      "min-h-10",
-      "[@container(min-width:87rem)]:mr-0",
-    );
+    expect(add).toHaveClass("shrink-0", "border-border-strong", "min-h-10");
     expect(add).not.toHaveClass("ml-auto");
     // The placeholder and the first options say what they are; the labels are for
     // assistive tech only.
@@ -1110,7 +1132,7 @@ describe("a still table", () => {
     expect(category).toHaveDisplayValue("All categories");
     expect(document.querySelector("label")).toBeNull();
     // With two accounts the row needs more room: no class of the one-account threshold.
-    expect(toolbar.outerHTML).not.toContain("80rem");
+    expect(toolbar.outerHTML).not.toContain("83rem");
   });
 
   test("with one account there is no account filter, and one row comes sooner", async () => {
@@ -1124,18 +1146,19 @@ describe("a still table", () => {
       within(toolbar).queryByRole("combobox", { name: "Account" }),
     ).not.toBeInTheDocument();
     const [left, , right] = Array.from(toolbar.children);
-    expect(left).toHaveClass("[@container(min-width:80rem)]:flex");
-    expect(right).toHaveClass("[@container(min-width:80rem)]:flex");
+    expect(left).toHaveClass("[@container(min-width:83rem)]:flex");
+    expect(right).toHaveClass("[@container(min-width:83rem)]:flex");
     expect(
       within(toolbar).getByRole("searchbox").closest("div.relative"),
     ).toHaveClass(
       "max-w-[22rem]",
-      "[@container(min-width:80rem)]:min-w-[9rem]",
+      "[@container(min-width:83rem)]:min-w-[11.5rem]",
     );
-    expect(toolbar.outerHTML).not.toContain("87rem");
+    expect(toolbar.outerHTML).not.toContain("95rem");
   });
 
   test("below the threshold it falls back to two rows: views, Hide categorised and Add, then the filters over their columns", async () => {
+    toolbarWidth.px = 1000;
     oneSorted();
     renderExpenses("/expenses?month=2026-09&view=triage", {
       accounts: twoAccounts,
@@ -1145,36 +1168,39 @@ describe("a still table", () => {
       name: "Hide categorised (1)",
     });
     const views = within(toolbar).getByRole("group", { name: "Show" });
+    const add = await within(toolbar).findByRole("button", {
+      name: "Add transaction",
+    });
+    // Tab order is reading order: row 1, then row 2.
+    expect(await tabOrder(toolbar)).toEqual([
+      "views",
+      "Hide categorised",
+      "Add transaction",
+      "search",
+      "Account",
+      "Category",
+    ]);
     const [left, amount, right] = Array.from(toolbar.children);
     // The cells give their controls to the toolbar's own grid...
     expect(left).toHaveClass("contents");
     expect(right).toHaveClass("contents");
     expect(amount).toHaveClass("hidden");
-    // ...row 1: the views with Hide categorised beside them, Add at the right end...
+    // ...row 1, the whole width: the views, Hide categorised beside them, Add at the end...
     const first = views.parentElement!;
-    expect(first).toBe(hide.parentElement);
+    expect(hide.previousElementSibling).toBe(views);
+    expect(add.parentElement).toBe(first);
     expect(first).toHaveClass(
-      "col-start-1",
-      "col-span-5",
+      "col-span-full",
       "row-start-1",
       "flex",
       "flex-wrap",
-      "pl-4",
-      "[@container(min-width:87rem)]:contents",
+      "px-4",
+      "[@container(min-width:95rem)]:contents",
     );
-    expect(hide).not.toHaveClass("ml-auto");
-    const add = await within(toolbar).findByRole("button", {
-      name: "Add transaction",
-    });
-    expect(add).toHaveClass(
-      "col-start-6",
-      "col-span-3",
-      "row-start-1",
-      "justify-self-end",
-      "mr-4",
-    );
+    expect(add).toHaveClass("ml-auto");
+    expect(hide.className).not.toMatch(/ml-auto/);
     // ...row 2: search and account over Description (stacked while that column is
-    // narrow), the category filter over Category, level with the pickers.
+    // narrow, at the search's width), the category filter over Category.
     const search = within(toolbar).getByRole("searchbox", { name: "Search" });
     const description = search.closest("div.relative")!.parentElement!;
     expect(description).toHaveClass(
@@ -1183,12 +1209,18 @@ describe("a still table", () => {
       "flex-col",
       "px-3",
       "[@container(min-width:74.5rem)]:flex-row",
-      "[@container(min-width:87rem)]:contents",
+      "[@container(min-width:95rem)]:contents",
     );
-    expect(description).toContainElement(
-      within(toolbar).getByRole("combobox", { name: "Account" }),
+    const account = within(toolbar).getByRole("combobox", { name: "Account" });
+    expect(description).toContainElement(account);
+    expect(account.closest("div.shrink-0")).toHaveClass(
+      "w-full",
+      "max-w-[22rem]",
     );
-    expect(search.closest("div.relative")).toHaveClass("min-w-0");
+    expect(search.closest("div.relative")).toHaveClass(
+      "min-w-0",
+      "max-w-[22rem]",
+    );
     const category = within(toolbar).getByRole("combobox", {
       name: "Category",
     });
@@ -1198,6 +1230,42 @@ describe("a still table", () => {
       "self-start",
       "px-2",
     );
+  });
+
+  test("Add's place in the DOM switches at the same width as the classes", async () => {
+    // 95rem with two accounts; jsdom's rem is 16px.
+    toolbarWidth.px = 95 * 16 - 1;
+    oneSorted();
+    renderExpenses("/expenses?month=2026-09&view=triage", {
+      accounts: twoAccounts,
+    });
+    let toolbar = await screen.findByTestId("table-toolbar");
+    let add = await within(toolbar).findByRole("button", {
+      name: "Add transaction",
+    });
+    expect(toolbar.children[0]).toContainElement(add);
+    cleanup();
+
+    toolbarWidth.px = 95 * 16;
+    renderExpenses("/expenses?month=2026-09&view=triage", {
+      accounts: twoAccounts,
+    });
+    toolbar = await screen.findByTestId("table-toolbar");
+    add = await within(toolbar).findByRole("button", {
+      name: "Add transaction",
+    });
+    expect(toolbar.children[2]).toContainElement(add);
+    expect(toolbar.children[2]).toHaveClass(
+      "[@container(min-width:95rem)]:flex",
+    );
+  });
+
+  test("every one-row class carries the threshold it is filed under", () => {
+    for (const [rem, classes] of Object.entries(ONE_ROW))
+      for (const cls of Object.values(classes))
+        expect(cls).toMatch(
+          new RegExp(`^\\[@container\\(min-width:${rem}rem\\)\\]:`),
+        );
   });
 
   test("the toolbar's grid is built from the table's own column widths", async () => {

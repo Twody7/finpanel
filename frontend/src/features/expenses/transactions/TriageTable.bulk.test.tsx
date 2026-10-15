@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { server } from "@/test/server";
-import { counts, page, txn } from "../fixtures";
+import { counts, page, SYNCED_ACCOUNT, txn } from "../fixtures";
 import { renderExpenses } from "../testing";
 
 const rows = [
@@ -214,77 +214,109 @@ describe("row menu keyboard", () => {
   });
 });
 
-test("selecting rows swaps the toolbar's row for the bulk bar; clearing brings the filters back with their values", async () => {
-  const asked: URLSearchParams[] = [];
-  server.use(
-    http.get("/api/v1/transactions", ({ request }) => {
-      asked.push(new URL(request.url).searchParams);
-      return HttpResponse.json(page(rows));
-    }),
-  );
-  const { user } = renderExpenses("/expenses?month=2026-09&view=triage");
-  const slot = await screen.findByTestId("table-toolbar");
-  await user.type(
-    within(slot).getByRole("searchbox", { name: "Search" }),
-    "On",
-  );
-  await user.selectOptions(
-    within(slot).getByRole("combobox", { name: "Category" }),
-    "c-food",
-  );
-  await waitFor(() =>
-    expect(
-      asked.some(
-        (q) => q.get("q") === "On" && q.get("category_id") === "c-food",
-      ),
-    ).toBe(true),
-  );
-  const [left, , right] = Array.from(slot.children);
-  expect(left).toHaveClass("[@container(min-width:80rem)]:flex");
-
-  (await screen.findByRole("combobox", { name: /Category for One/ })).focus();
-  await user.keyboard(" ");
-  expect(screen.getByTestId("table-toolbar")).toBe(slot);
-  const bar = within(slot).getByRole("toolbar");
-  expect(bar).toHaveTextContent("1 selected");
-  // One row: the bar takes all of it, in the same 40px slot, Add transaction included.
-  const cell = bar.parentElement!;
-  expect(cell).toHaveClass("col-span-full", "row-start-1", "min-h-10", "px-4");
-  expect(within(slot).queryByRole("group")).not.toBeInTheDocument();
-  expect(
-    within(slot).queryByRole("button", { name: "Add transaction" }),
-  ).not.toBeInTheDocument();
-  // The filters stay applied: out of the one row, still under the bar on two.
-  for (const filters of [left, right]) {
-    expect(filters).toHaveClass(
-      "contents",
-      "[@container(min-width:80rem)]:hidden",
+test.each([
+  { set: "one account", accounts: undefined, rem: 83 },
+  {
+    set: "two accounts",
+    accounts: [
+      { ...SYNCED_ACCOUNT, id: "a1" },
+      { ...SYNCED_ACCOUNT, id: "a2", display_name: "Revolut" },
+    ],
+    rem: 95,
+  },
+])(
+  "$set: selecting rows swaps the toolbar's row for the bulk bar; clearing brings the filters back with their values",
+  async ({ accounts, rem }) => {
+    const at = (cls: string) => `[@container(min-width:${rem}rem)]:${cls}`;
+    const asked: URLSearchParams[] = [];
+    server.use(
+      http.get("/api/v1/transactions", ({ request }) => {
+        asked.push(new URL(request.url).searchParams);
+        return HttpResponse.json(page(rows));
+      }),
     );
-    expect(filters).not.toHaveClass("[@container(min-width:80rem)]:flex");
-  }
-  // One line: the assign select is labelled for assistive tech only.
-  expect(
-    within(bar).getByRole("combobox", { name: "Assign" }),
-  ).toBeInTheDocument();
-  expect(slot.querySelector("label")).toBeNull();
+    const { user } = renderExpenses("/expenses?month=2026-09&view=triage", {
+      accounts,
+    });
+    const slot = await screen.findByTestId("table-toolbar");
+    await user.type(
+      within(slot).getByRole("searchbox", { name: "Search" }),
+      "On",
+    );
+    await user.selectOptions(
+      within(slot).getByRole("combobox", { name: "Category" }),
+      "c-food",
+    );
+    if (accounts)
+      await user.selectOptions(
+        within(slot).getByRole("combobox", { name: "Account" }),
+        "a2",
+      );
+    await waitFor(() =>
+      expect(
+        asked.some(
+          (q) =>
+            q.get("q") === "On" &&
+            q.get("category_id") === "c-food" &&
+            q.get("account_id") === (accounts ? "a2" : null),
+        ),
+      ).toBe(true),
+    );
+    const [left, , right] = Array.from(slot.children);
+    expect(left).toHaveClass(at("flex"));
 
-  await user.click(
-    within(bar).getByRole("button", { name: "Clear selection" }),
-  );
-  expect(within(slot).queryByRole("toolbar")).not.toBeInTheDocument();
-  expect(within(slot).getByRole("group", { name: "Show" })).toBeInTheDocument();
-  expect(
-    await within(slot).findByRole("button", { name: "Add transaction" }),
-  ).toBeInTheDocument();
-  expect(left).toHaveClass("[@container(min-width:80rem)]:flex");
-  expect(right).toHaveClass("[@container(min-width:80rem)]:flex");
-  expect(within(slot).getByRole("searchbox", { name: "Search" })).toHaveValue(
-    "On",
-  );
-  expect(within(slot).getByRole("combobox", { name: "Category" })).toHaveValue(
-    "c-food",
-  );
-});
+    (await screen.findByRole("combobox", { name: /Category for One/ })).focus();
+    await user.keyboard(" ");
+    expect(screen.getByTestId("table-toolbar")).toBe(slot);
+    const bar = within(slot).getByRole("toolbar");
+    expect(bar).toHaveTextContent("1 selected");
+    // One row: the bar takes all of it, in the same 40px slot, Add transaction included.
+    const cell = bar.parentElement!;
+    expect(cell).toHaveClass(
+      "col-span-full",
+      "row-start-1",
+      "min-h-10",
+      "px-4",
+    );
+    expect(within(slot).queryByRole("group")).not.toBeInTheDocument();
+    expect(
+      within(slot).queryByRole("button", { name: "Add transaction" }),
+    ).not.toBeInTheDocument();
+    // The filters stay applied: out of the one row, still under the bar on two.
+    for (const filters of [left, right]) {
+      expect(filters).toHaveClass("contents", at("hidden"));
+      expect(filters).not.toHaveClass(at("flex"));
+    }
+    // One line: the assign select is labelled for assistive tech only.
+    expect(
+      within(bar).getByRole("combobox", { name: "Assign" }),
+    ).toBeInTheDocument();
+    expect(slot.querySelector("label")).toBeNull();
+
+    await user.click(
+      within(bar).getByRole("button", { name: "Clear selection" }),
+    );
+    expect(within(slot).queryByRole("toolbar")).not.toBeInTheDocument();
+    expect(
+      within(slot).getByRole("group", { name: "Show" }),
+    ).toBeInTheDocument();
+    expect(
+      await within(slot).findByRole("button", { name: "Add transaction" }),
+    ).toBeInTheDocument();
+    expect(left).toHaveClass(at("flex"));
+    expect(right).toHaveClass(at("flex"));
+    expect(within(slot).getByRole("searchbox", { name: "Search" })).toHaveValue(
+      "On",
+    );
+    expect(
+      within(slot).getByRole("combobox", { name: "Category" }),
+    ).toHaveValue("c-food");
+    if (accounts)
+      expect(
+        within(slot).getByRole("combobox", { name: "Account" }),
+      ).toHaveValue("a2");
+  },
+);
 
 describe("date order", () => {
   test("the Date header flips newest first to oldest first, in the URL and the request", async () => {

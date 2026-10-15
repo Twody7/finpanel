@@ -54,6 +54,7 @@ import { WebSearchDialog } from "./WebSearchDialog";
 import { ManualEntryDialog } from "./ManualEntryDialog";
 import { AddEntryButton } from "./AddEntryButton";
 import { useManualEntries } from "./useManualEntries";
+import { remPx, useElementWidth } from "./useElementWidth";
 import { amountTone } from "./OutcomeTag";
 import {
   monthChangeDrops,
@@ -104,33 +105,34 @@ export const TABLE_COLUMNS =
   "grid-cols-[2.5rem_7rem_2.25rem_minmax(0,1fr)_11rem_16rem_5rem_2.75rem]";
 
 /**
- * The toolbar is one row once its card is wide enough, and two rows below that. The account
- * filter needs more room, so the width depends on it. Tailwind only emits classes it finds
- * written out, so each threshold's classes are spelled in full and the component picks a set.
+ * The card width (rem) from which the toolbar is one row; below it, two rows. Measured with
+ * Hide categorised showing, in Inter at 14px:
+ *   pl-4 16 + views 344 + gap 12 + Hide 180 + gap 12 + search 184 (its placeholder whole)
+ *   + pr-3 12 = 760px in the left cell; plus the Amount to actions columns' 556px (34.75rem)
+ *   = 1316px, so 83rem (1328px). The account filter adds gap 12 + 176 = 1504px, so 95rem
+ *   (1520px).
+ * Each key is the threshold both ways: the container queries below, which Tailwind only
+ * emits when written out in full, and the measured width that places Add transaction.
  */
-const ONE_ROW = {
+export const ONE_ROW = {
   // One account shown: no account filter.
-  "80rem": {
-    flex: "[@container(min-width:80rem)]:flex",
-    block: "[@container(min-width:80rem)]:block",
-    contents: "[@container(min-width:80rem)]:contents",
-    hidden: "[@container(min-width:80rem)]:hidden",
-    mlAuto: "[@container(min-width:80rem)]:ml-auto",
-    mr0: "[@container(min-width:80rem)]:mr-0",
-    px0: "[@container(min-width:80rem)]:px-0",
-    searchMin: "[@container(min-width:80rem)]:min-w-[9rem]",
+  83: {
+    flex: "[@container(min-width:83rem)]:flex",
+    block: "[@container(min-width:83rem)]:block",
+    contents: "[@container(min-width:83rem)]:contents",
+    hidden: "[@container(min-width:83rem)]:hidden",
+    px0: "[@container(min-width:83rem)]:px-0",
+    searchMin: "[@container(min-width:83rem)]:min-w-[11.5rem]",
   },
-  "87rem": {
-    flex: "[@container(min-width:87rem)]:flex",
-    block: "[@container(min-width:87rem)]:block",
-    contents: "[@container(min-width:87rem)]:contents",
-    hidden: "[@container(min-width:87rem)]:hidden",
-    mlAuto: "[@container(min-width:87rem)]:ml-auto",
-    mr0: "[@container(min-width:87rem)]:mr-0",
-    px0: "[@container(min-width:87rem)]:px-0",
-    searchMin: "[@container(min-width:87rem)]:min-w-[9rem]",
+  95: {
+    flex: "[@container(min-width:95rem)]:flex",
+    block: "[@container(min-width:95rem)]:block",
+    contents: "[@container(min-width:95rem)]:contents",
+    hidden: "[@container(min-width:95rem)]:hidden",
+    px0: "[@container(min-width:95rem)]:px-0",
+    searchMin: "[@container(min-width:95rem)]:min-w-[11.5rem]",
   },
-};
+} as const;
 
 export function TriageTable({
   month,
@@ -154,7 +156,16 @@ export function TriageTable({
   // The table's fixed columns need ~550px; beside the 248px sidebar that only fits from
   // 1024px. Narrower screens, tablets included, get the touch list.
   const wide = useMediaQuery("(min-width: 1024px)");
-  const one = ONE_ROW[accounts.length > 1 ? "87rem" : "80rem"];
+  const oneRowAt = accounts.length > 1 ? 95 : 83;
+  const one = ONE_ROW[oneRowAt];
+  // The same threshold, measured: Add transaction's place in the DOM follows its place on
+  // screen, so the tab order is the reading order in both layouts.
+  const [toolbarRef, toolbarWidth] = useElementWidth<HTMLDivElement>();
+  const oneRow =
+    toolbarWidth !== undefined && toolbarWidth >= oneRowAt * remPx();
+  // Held here, not in the button: the button moves between the layouts, and a dialog it
+  // owned would close, typed entry and all, when the width crossed the threshold.
+  const [adding, setAdding] = useState(false);
   const [selectMode, setSelectMode] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const categoryData = useCategories(true).data;
@@ -599,7 +610,9 @@ export function TriageTable({
   const accountFilter = accounts.length > 1 && (
     <div
       className={
-        wide ? "w-full shrink-0 [@container(min-width:74.5rem)]:w-44" : "w-full"
+        wide
+          ? "w-full max-w-[22rem] shrink-0 [@container(min-width:74.5rem)]:w-44"
+          : "w-full"
       }
     >
       <Select
@@ -643,13 +656,12 @@ export function TriageTable({
     view === "triage" && !!counted && counted.triage === 0 && counted.all > 0;
   const sortedOnPage = rows.filter((r) => r.classification !== null).length;
   // The list keeps rows where they are once sorted; this is how a person lets them go.
-  // It follows the views in the DOM, because on two rows it shares their row; on one row it is
-  // shown last (order-last) and pushed right, so its arrival moves nothing on screen.
+  // Right after the views in both layouts; its arrival moves the filters after it.
   const hideSorted = view === "triage" && sortedOnPage > 0 && !allSorted && (
     // Secondary, not ghost: anything clickable looks like a button.
     <Button
       variant="secondary"
-      className={wide ? `order-last shrink-0 ${one.mlAuto}` : "min-h-11"}
+      className={wide ? "shrink-0" : "min-h-11"}
       onClick={() =>
         void qc.invalidateQueries({ queryKey: expensesKeys.txns(params) })
       }
@@ -904,6 +916,9 @@ export function TriageTable({
           onClose={() => setSearchRow(undefined)}
         />
       )}
+      {adding && (
+        <ManualEntryDialog month={month} onClose={() => setAdding(false)} />
+      )}
       {editingEntry && (
         <ManualEntryDialog
           key={editingEntry.id}
@@ -1035,6 +1050,14 @@ export function TriageTable({
   }
 
   const bulk = grid.selected.size > 0;
+  // Last on the views' row on two rows, last of all on one; the bulk bar stands in for it.
+  const addEntry = !bulk && !ruleMode && (
+    <AddEntryButton
+      month={month}
+      className={oneRow ? "shrink-0" : "ml-auto"}
+      onOpen={() => setAdding(true)}
+    />
+  );
   return (
     <div className={CARD}>
       {/* While rows are selected the header takes their tint and stays in view, so the bulk
@@ -1043,16 +1066,18 @@ export function TriageTable({
         className={`border-b border-border ${bulk ? "sticky top-0 z-20 rounded-t-lg bg-primary-subtle" : ""}`}
       >
         {/* The card's width picks the layout (see ONE_ROW). Each control is rendered once
-            and only its classes change, so focus and typed text survive a resize. */}
-        <div className="[container-type:inline-size]">
+            and only its classes change, so focus and typed text survive a resize; only Add
+            transaction, which holds nothing typed, moves to keep the tab order. */}
+        <div ref={toolbarRef} className="[container-type:inline-size]">
           {/* The table's own columns, with no padding of its own (the table has none), so
               each filter sits over the column it filters.
-              - One row: views, search, account and Hide categorised over select to
+              - One row: views, Hide categorised, search and account over select to
                 Description; Amount empty; the category filter and Add over Category to the
                 actions. The bulk bar takes the whole row, Add included.
               - Two rows (the cells are `contents`, their controls placed on this grid):
-                views, Hide categorised and Add; then search and account over Description,
-                the category filter over Category. The bulk bar takes the first row.
+                views, Hide categorised and Add across the first; then search and account
+                over Description, the category filter over Category. The bulk bar takes the
+                first row.
               The filters leave with the table when the sorted card stands in for it. */}
           <div
             data-testid="table-toolbar"
@@ -1068,12 +1093,14 @@ export function TriageTable({
             >
               {!bulk && (
                 <div
-                  className={`col-span-5 col-start-1 row-start-1 flex flex-wrap items-center gap-3 pl-4 ${one.contents}`}
+                  className={`col-span-full row-start-1 flex flex-wrap items-center gap-3 px-4 ${one.contents}`}
                 >
                   {ruleHeading || presets}
                   {hideSorted}
+                  {!oneRow && addEntry}
                 </div>
               )}
+              {/* col-start-4 is TABLE_COLUMNS' Description column. */}
               {!allSorted && (
                 <div
                   className={`col-start-4 row-start-2 flex min-w-0 flex-col gap-3 px-3 [@container(min-width:74.5rem)]:flex-row ${one.contents}`}
@@ -1088,20 +1115,16 @@ export function TriageTable({
               className={`contents col-span-3 min-w-0 items-center justify-end gap-2 pl-2 pr-3 ${bulk ? one.hidden : one.flex}`}
             >
               {!allSorted && (
-                // px-2 on two rows, like the Category header; on one row the cell's pl-2.
-                // Either way level with the pickers' left edge.
+                // col-start-6 is TABLE_COLUMNS' Category column. px-2 on two rows, like the
+                // Category header; on one row the cell's pl-2. Either way level with the
+                // pickers' left edge.
                 <div
                   className={`col-start-6 row-start-2 min-w-0 flex-1 self-start px-2 ${one.px0}`}
                 >
                   {categoryFilter}
                 </div>
               )}
-              {!bulk && !ruleMode && (
-                <AddEntryButton
-                  month={month}
-                  className={`col-span-3 col-start-6 row-start-1 mr-4 shrink-0 justify-self-end ${one.mr0}`}
-                />
-              )}
+              {oneRow && addEntry}
             </div>
           </div>
         </div>
