@@ -4,10 +4,11 @@
 #   1. A compose project of its own (finpanel-demo), with its own image tags, port, env file
 #      and backups folder: a running finpanel on this machine is never touched.
 #   2. scripts/demo/seed.py setup: the household, as the setup wizard leaves it.
-#   3. e2e/shots/guide.spec.ts: Enable Banking's card and guide, before any bank is connected.
+#   3. e2e/shots/guide.spec.ts: Enable Banking's guide, before any bank is connected.
 #   4. scripts/demo/seed.py bank --no-confirm: the Demo Bank's accounts, twelve months of
 #      entries, rules, roles, last month closed, a backup.
-#   5. e2e/shots/app.spec.ts: the README's screens and GIFs (it confirms this month's plan).
+#   5. e2e/shots/app.spec.ts: the README's screens and GIFs, dark (it confirms this month's
+#      plan).
 #   6. e2e/shots/encode.mjs: PNG -> WebP and WebM -> GIF, into docs/images/ and
 #      frontend/public/guide/enable-banking/.
 # Then the stack, its volumes and its images are removed. Needs Docker, pnpm (with the

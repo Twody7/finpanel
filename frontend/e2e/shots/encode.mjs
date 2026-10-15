@@ -47,14 +47,9 @@ const FFMPEG = process.env.FFMPEG ?? "ffmpeg";
 // shot here when a spec captures a new one; when a spec drops one, move it to RETIRED.
 const SHOTS = [
   "docs/images/readme/hero-home.webp",
-  "docs/images/readme/hero-home-dark.webp",
   "docs/images/app/accounts.webp",
   "docs/images/app/backups.webp",
-  "docs/images/app/eb-card.webp",
-  "docs/images/app/eb-connected.webp",
   "docs/images/app/eb-guide-docked.webp",
-  "docs/images/app/eb-guide-docked-dark.webp",
-  "docs/images/app/eb-guide-phone.webp",
   "docs/images/app/expenses-triage.gif",
   "docs/images/app/home.webp",
   "docs/images/app/import.webp",
@@ -63,7 +58,15 @@ const SHOTS = [
   "frontend/public/guide/enable-banking/app-accounts-connect.webp",
 ];
 // Files earlier specs produced and the current ones don't: removed when present.
-const RETIRED = [];
+const RETIRED = [
+  // The README shows every image dark, under the plain name: no light twin, no -dark file.
+  "docs/images/readme/hero-home-dark.webp",
+  "docs/images/app/eb-guide-docked-dark.webp",
+  // Nothing showed these.
+  "docs/images/app/eb-card.webp",
+  "docs/images/app/eb-connected.webp",
+  "docs/images/app/eb-guide-phone.webp",
+];
 const posix = (path) => path.split(sep).join("/");
 
 function walk(dir) {
