@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, datetime, timedelta
+from dataclasses import replace
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
 import httpx
@@ -405,3 +406,146 @@ async def test_expiring_a_connection_also_stamps_its_accounts_as_consent_expired
         await s.commit()
         account = (await s.execute(select(Account))).scalar_one()
         assert account.last_sync_status == "consent_expired"
+
+
+async def _reconnect(
+    app: FastAPI,
+    client: httpx.AsyncClient,
+    csrf: str,
+    provider: FakeBankProvider,
+    connection_id: str,
+    *,
+    name: str | None,
+    product: str | None,
+) -> Account:
+    """Reconnect the one account under a bank that now reports `name` and `product`."""
+    provider.session = ProviderSession(
+        session_id="sess-2",
+        accounts=(
+            ProviderAccount(
+                uid="uid-1-new",
+                identification_hash=ACCOUNT_ONE.identification_hash,
+                iban=ACCOUNT_ONE.iban,
+                name=name,
+                product=product,
+                currency="EUR",
+            ),
+        ),
+        valid_until=None,
+    )
+    r = await client.post(
+        f"/api/v1/banking/connections/{connection_id}/reconnect", headers={"X-CSRF-Token": csrf}
+    )
+    state = str(r.json()["url"]).split("state=")[1]
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="https://testserver"
+    ) as anonymous:
+        await anonymous.get("/api/v1/banking/callback", params={"code": "c", "state": state})
+    async with app.state.session_factory() as s:
+        return (await s.execute(select(Account))).scalar_one()
+
+
+async def test_a_reconnect_keeps_an_alias_when_the_bank_renames_the_account(
+    app: FastAPI, banking_client: httpx.AsyncClient, csrf_token: str, provider: FakeBankProvider
+) -> None:
+    connection_id = await _connect(app, banking_client, csrf_token)
+    (listed,) = (await banking_client.get("/api/v1/accounts")).json()
+    await banking_client.patch(
+        f"/api/v1/accounts/{listed['id']}",
+        headers={"X-CSRF-Token": csrf_token},
+        json={"display_name": "Joint"},
+    )
+    account = await _reconnect(
+        app, banking_client, csrf_token, provider, connection_id, name="Conta Mais", product="Plus"
+    )
+    assert account.display_name == "Joint"
+    # The bank's own words are refreshed all the same: the UI shows them beside the alias.
+    assert (account.provider_name, account.product) == ("Conta Mais", "Plus")
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "expected"),
+    [
+        # The name the bank gave it, never changed: it follows the bank's new name.
+        (("Conta a ordem", "Current"), ("Conta Mais", "Plus"), "Conta Mais"),
+        # No account name, so the product named it, and still does.
+        ((None, "Current"), (None, "Everyday"), "Everyday"),
+        # The bank starts naming an account its product used to name.
+        ((None, "Current"), ("Conta Mais", "Current"), "Conta Mais"),
+        # The bank stops naming it: the product takes over, as on a first connect.
+        (("Conta a ordem", "Current"), (None, "Current"), "Current"),
+        (("Conta a ordem", None), (None, None), "Account"),
+    ],
+)
+async def test_a_reconnect_follows_the_banks_new_name_when_there_is_no_alias(
+    app: FastAPI,
+    banking_client: httpx.AsyncClient,
+    csrf_token: str,
+    provider: FakeBankProvider,
+    before: tuple[str | None, str | None],
+    after: tuple[str | None, str | None],
+    expected: str,
+) -> None:
+    provider.session = ProviderSession(
+        session_id="sess-1",
+        accounts=(replace(ACCOUNT_ONE, name=before[0], product=before[1]),),
+        valid_until=None,
+    )
+    connection_id = await _connect(app, banking_client, csrf_token)
+    account = await _reconnect(
+        app, banking_client, csrf_token, provider, connection_id, name=after[0], product=after[1]
+    )
+    assert account.display_name == expected
+    assert (account.provider_name, account.product) == after
+
+
+async def test_a_bank_name_longer_than_an_account_name_is_cut_to_fit(
+    app: FastAPI, banking_client: httpx.AsyncClient, csrf_token: str, provider: FakeBankProvider
+) -> None:
+    """The bank may send up to 140 characters; finpanel's own name holds 120."""
+    long = "N" * 140
+    provider.session = ProviderSession(
+        session_id="sess-1", accounts=(replace(ACCOUNT_ONE, name=long),), valid_until=None
+    )
+    connection_id = await _connect(app, banking_client, csrf_token)
+    (listed,) = (await banking_client.get("/api/v1/accounts")).json()
+    assert listed["display_name"] == "N" * 120 and listed["provider_name"] == long
+    # Still the bank's name, so a reconnect still follows the bank.
+    account = await _reconnect(
+        app, banking_client, csrf_token, provider, connection_id, name="Conta Mais", product=None
+    )
+    assert account.display_name == "Conta Mais"
+
+
+async def test_renaming_a_bank_account_names_its_entries(
+    app: FastAPI, banking_client: httpx.AsyncClient, csrf_token: str
+) -> None:
+    await _connect(app, banking_client, csrf_token)
+    async with app.state.session_factory() as s:
+        account = (await s.execute(select(Account))).scalar_one()
+        s.add(
+            BankTransaction(
+                household_id=account.household_id,
+                account_id=account.id,
+                dedupe_key="tx-1",
+                amount=Decimal("-5.0000"),
+                currency="EUR",
+                status="booked",
+                effective_date=date(2026, 9, 1),
+                last_seen_at=datetime.now(UTC),
+                raw={},
+            )
+        )
+        await s.commit()
+    r = await banking_client.patch(
+        f"/api/v1/accounts/{account.id}",
+        headers={"X-CSRF-Token": csrf_token},
+        json={"display_name": "  Joint  "},
+    )
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["display_name"] == "Joint"
+    # The bank's own name stays beside the alias.
+    assert (body["provider_name"], body["product"]) == ("Conta a ordem", "Current")
+    page = (await banking_client.get("/api/v1/transactions", params={"month": "2026-09"})).json()
+    assert [i["account_name"] for i in page["items"]] == ["Joint"]

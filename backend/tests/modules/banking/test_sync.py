@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import uuid
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
@@ -23,11 +24,12 @@ from finpanel.modules.banking.provider import (
     ProviderBalance,
     ProviderConsentError,
     ProviderRateLimited,
+    ProviderSession,
     ProviderTransactionPage,
     ProviderUnavailable,
 )
 from finpanel.modules.household.models import Household
-from tests.modules.banking.conftest import FakeBankProvider, make_transaction
+from tests.modules.banking.conftest import ACCOUNT_ONE, FakeBankProvider, make_transaction
 
 NOW = datetime(2026, 9, 14, 9, 0, tzinfo=UTC)
 
@@ -133,6 +135,29 @@ async def test_a_sync_writes_balances_and_transactions(
     assert row.amount == Decimal("-12.34") and row.status == "booked"
     assert row.effective_date == date(2026, 9, 1) and row.last_seen_at == NOW
     assert account.last_synced_at == NOW and account.last_sync_status == "ok"
+
+
+async def test_a_sync_never_renames_an_account(
+    household: Household, db: AsyncSession, provider: FakeBankProvider
+) -> None:
+    """Only a (re)connect reads the bank's account names; a sync leaves all three alone, so
+    an alias survives every sync whatever the bank now calls the account."""
+    account = await _bank_account(
+        household, db, display_name="Joint", provider_name="Conta a ordem", product="Current"
+    )
+    provider.session = ProviderSession(
+        session_id="sess-1",
+        accounts=(replace(ACCOUNT_ONE, name="Conta Mais", product="Plus"),),
+        valid_until=None,
+    )
+    result = await sync.sync_account(db, provider, account, now=NOW)
+    assert result.status == "ok"
+    await db.refresh(account)
+    assert (account.display_name, account.provider_name, account.product) == (
+        "Joint",
+        "Conta a ordem",
+        "Current",
+    )
 
 
 async def test_running_the_same_sync_twice_is_idempotent(

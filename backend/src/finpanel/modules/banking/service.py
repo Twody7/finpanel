@@ -20,6 +20,7 @@ from finpanel.core.registry import account_dependents
 from finpanel.modules.banking import transaction_service as tx
 from finpanel.modules.banking.errors import check_confirm_name, provider_error_to_app_error
 from finpanel.modules.banking.models import (
+    DISPLAY_NAME_LENGTH,
     Account,
     AccountBalance,
     BankAuthorization,
@@ -245,6 +246,11 @@ async def complete_authorization(
     return connection
 
 
+def _bank_given_name(name: str | None, product: str | None) -> str:
+    """The name a connect gives an account: the bank's name for it, else its product."""
+    return (name or product or "Account")[:DISPLAY_NAME_LENGTH]
+
+
 async def _bind_accounts(
     session: AsyncSession,
     connection: BankConnection,
@@ -298,13 +304,17 @@ async def _bind_accounts(
                     iban=account.iban,
                     provider_name=account.name,
                     product=account.product,
-                    display_name=account.name or account.product or "Account",
+                    display_name=_bank_given_name(account.name, account.product),
                     currency=account.currency,
                 )
             )
             continue
-        # A reconnect: keep the display name the household chose and all of its history,
-        # and point it at the new consent.
+        # A reconnect: keep all of its history and point it at the new consent. Its name
+        # follows the bank's only while it is still the one the bank gave it; a name the
+        # household chose (an alias) is kept. Choosing the bank's own name again counts as
+        # following the bank, which is what "Use the bank's name" means.
+        if existing.display_name == _bank_given_name(existing.provider_name, existing.product):
+            existing.display_name = _bank_given_name(account.name, account.product)
         existing.connection_id = connection.id
         existing.provider_uid = account.uid
         existing.iban = account.iban
@@ -665,6 +675,14 @@ class BalanceAsOf:
     amount: Decimal
     currency: str
     captured_at: datetime
+
+
+async def account_names(session: AsyncSession, household_id: uuid.UUID) -> dict[uuid.UUID, str]:
+    """Every account's current name, archived ones included, by id."""
+    rows = await session.execute(
+        select(Account.id, Account.display_name).where(Account.household_id == household_id)
+    )
+    return {account_id: name for account_id, name in rows.tuples()}
 
 
 async def balances_as_of(
