@@ -40,7 +40,7 @@ test("totals carry a note while entries are uncategorised", async () => {
     pending_total: "-84.2000",
   });
   expect(await screen.findByText("1842,30 €*")).toBeInTheDocument();
-  expect(screen.getByText("+\u20601107,70 €*")).toBeInTheDocument();
+  expect(screen.getByText("+1107,70 €*")).toBeInTheDocument();
   expect(
     screen.getByRole("progressbar", { name: "46 of 58 categorised" }),
   ).toHaveAttribute("aria-valuenow", "46");
@@ -88,14 +88,10 @@ test("nothing waiting, no not-yet-sorted line", async () => {
 
 test("net reads green above zero and red below, alongside its sign", async () => {
   const { unmount } = show({ net: "120.0000", booked: 3, sorted: 3 });
-  expect(await screen.findByText("+\u2060120,00 €")).toHaveClass(
-    "text-success",
-  );
+  expect(await screen.findByText("+120,00 €")).toHaveClass("text-success");
   unmount();
   show({ net: "-35.5000", booked: 3, sorted: 3 });
-  expect(await screen.findByText("\u2212\u206035,50 €")).toHaveClass(
-    "text-danger",
-  );
+  expect(await screen.findByText("\u221235,50 €")).toHaveClass("text-danger");
 });
 
 describe("with Hide amounts on", () => {
@@ -127,24 +123,31 @@ describe("with Hide amounts on", () => {
   });
 });
 
-test("on a phone Net keeps its sign with the number, and a figure too wide wraps rather than clips", async () => {
+test("a figure never breaks inside itself; a cell too narrow for it takes its own row", async () => {
   show({ spent: "1842.3000", income: "2950.0000", net: "1107.7000" });
-  // jsdom has no layout, so this pins the means. A word joiner after the sign removes the one
-  // break opportunity in a figure ("+" then "€"); the half-width cells (Income, Net) are one
-  // step smaller below sm and may break inside a figure only when it can't fit at all
-  // (overflow-wrap: anywhere), instead of being clipped by the card.
-  const net = (await screen.findByText(/^\+\u20601107,70 €$/)).closest("dd")!;
+  // jsdom has no layout, so this pins the means (checked in a browser at 320-390px).
+  const spent = (await screen.findByText("1842,30 €")).closest("dd")!;
   const income = screen.getByText("2950,00 €").closest("dd")!;
-  for (const half of [net, income]) {
-    expect(half).toHaveClass(
-      "text-xl",
-      "sm:text-2xl",
-      "[overflow-wrap:anywhere]",
-    );
-    expect(half).not.toHaveClass("whitespace-nowrap");
-  }
-  // Spent spans the card's width on a phone: the lead figure keeps its full size.
-  const spent = screen.getByText("1842,30 €").closest("dd")!;
+  const net = screen.getByText("+1107,70 €").closest("dd")!;
+  // Sign, currency, digits and the "*" are one unbreakable run, so "+" stays with its amount.
+  for (const figure of [spent, income, net])
+    expect(figure).toHaveClass("whitespace-nowrap");
+  // Spent spans the band on a phone and keeps its full size; Income and Net are a step smaller.
   expect(spent).toHaveClass("text-2xl");
   expect(spent).not.toHaveClass("text-xl");
+  expect(income).toHaveClass("text-xl", "sm:text-2xl");
+  expect(net).toHaveClass("text-xl", "sm:text-2xl");
+  // The band wraps: Income and Net start as halves, and a flex item never shrinks below its
+  // unbreakable figure, so one that can't fit beside the other moves to a row of its own.
+  const band = spent.closest("dl")!;
+  expect(band).toHaveClass("flex", "flex-wrap");
+  const cell = (dd: HTMLElement) => dd.closest("dl > div")!;
+  expect(cell(spent)).toHaveClass("basis-full", "sm:basis-0");
+  for (const half of [income, net])
+    expect(cell(half)).toHaveClass(
+      "grow",
+      "basis-[calc(50%-0.5px)]",
+      "sm:basis-0",
+    );
+  expect(screen.queryByText(/\u2060/)).not.toBeInTheDocument();
 });

@@ -118,10 +118,3 @@ export function formatRelative(iso: string, locale: string, now = new Date()) {
   }
   return format.format(0, "second");
 }
-
-/**
- * A figure whose leading sign never wraps away from its number: a word joiner (U+2060) after
- * "+", "-" or "−". Line breaking may otherwise split "+€1,107.70" after the "+".
- */
-export const keepSign = (figure: string): string =>
-  figure.replace(/^([+\-\u2212])/, "$1\u2060");

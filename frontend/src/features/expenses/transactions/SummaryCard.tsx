@@ -1,7 +1,7 @@
 import { Trans, useTranslation } from "react-i18next";
 import { useLocale } from "@/features/household/useLocale";
 import { sign } from "@/shared/decimal";
-import { formatMoney, keepSign } from "@/shared/format";
+import { formatMoney } from "@/shared/format";
 import { netTone } from "@/shared/tone";
 import { Badge } from "@/shared/ui/Badge";
 import { CARD } from "@/shared/ui/Card";
@@ -29,13 +29,16 @@ export function SummaryCard({ summary: s }: { summary: Summary }) {
   const notes = hasUnsorted || s.other_currency > 0;
   return (
     <div className={`${CARD} overflow-hidden`}>
-      {/* gap-px over a border-coloured ground draws the dividers at every breakpoint. On a
-          phone Spent takes the full width and Income and Net share a row, where `shrink`
-          sets them a step smaller and lets a figure that still doesn't fit wrap rather than
-          clip; `keepSign` keeps Net's "+" with its amount. */}
-      <dl className="grid grid-cols-2 gap-px bg-border sm:grid-cols-3">
-        <div className="col-span-2 bg-surface p-4 sm:col-span-1 sm:p-5">
+      {/* gap-px over a border-coloured ground draws the dividers at every breakpoint. Every
+          figure is one unbreakable run (sign, currency, digits and "*"). On a phone Spent
+          takes the full width at its full size; Income and Net, a step smaller, start as
+          halves of one row. A flex item never shrinks below its unbreakable figure, so when
+          one can't fit beside the other it wraps onto a row of its own and grows to fill it:
+          the layout gives way, never the number. From sm the three share one row. */}
+      <dl className="flex flex-wrap gap-px bg-border">
+        <div className="grow basis-full bg-surface p-4 sm:basis-0 sm:p-5">
           <Stat
+            nowrap
             label={t("expenses.summary.spent")}
             value={
               <>
@@ -55,9 +58,9 @@ export function SummaryCard({ summary: s }: { summary: Summary }) {
             }
           />
         </div>
-        <div className="bg-surface p-4 sm:p-5">
+        <div className="grow basis-[calc(50%-0.5px)] bg-surface p-4 sm:basis-0 sm:p-5">
           <Stat
-            shrink
+            fit
             label={t("expenses.summary.income")}
             value={
               <>
@@ -67,14 +70,14 @@ export function SummaryCard({ summary: s }: { summary: Summary }) {
             }
           />
         </div>
-        <div className="bg-surface p-4 sm:p-5">
+        <div className="grow basis-[calc(50%-0.5px)] bg-surface p-4 sm:basis-0 sm:p-5">
           <Stat
-            shrink
+            fit
             label={t("expenses.summary.net")}
             // Green above zero, red below; the sign says it too.
             value={
               <span className={netTone(s.net)}>
-                <Sensitive>{keepSign(money(s.net, "exceptZero"))}</Sensitive>
+                <Sensitive>{money(s.net, "exceptZero")}</Sensitive>
                 {star}
               </span>
             }
