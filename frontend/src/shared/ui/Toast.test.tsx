@@ -1,4 +1,5 @@
-import { render, screen, within } from "@testing-library/react";
+import { StrictMode, useState } from "react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Dialog } from "./Dialog";
 import { ToastProvider, useToast } from "./Toast";
@@ -137,4 +138,86 @@ test("a dialog that unmounts while open hands the toasts back to the page", asyn
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   expect(toastOf("Brief change")).toBe(toast);
   expect(document.body).toContainElement(toast);
+});
+
+// --- Under StrictMode, as the app runs in development -------------------------------------
+// StrictMode mounts, unmounts and re-mounts every effect once: a dialog that mounts open must
+// still hand its slot to the toasts after that.
+
+test("under StrictMode, a dialog mounted open holds the toasts", async () => {
+  render(
+    <StrictMode>
+      <Screen outer inner={false} />
+    </StrictMode>,
+  );
+  await userEvent.click(
+    screen.getByRole("button", { name: "raise Outer change" }),
+  );
+  expect(screen.getByRole("dialog", { name: "Outer" })).toContainElement(
+    toastOf("Outer change"),
+  );
+});
+
+test("under StrictMode, a dialog opened later holds the toasts, and gives them back on close", async () => {
+  const { rerender } = render(
+    <StrictMode>
+      <Screen outer={false} inner={false} />
+    </StrictMode>,
+  );
+  rerender(
+    <StrictMode>
+      <Screen outer inner={false} />
+    </StrictMode>,
+  );
+  await userEvent.click(
+    screen.getByRole("button", { name: "raise Outer change" }),
+  );
+  const toast = toastOf("Outer change");
+  expect(screen.getByRole("dialog", { name: "Outer" })).toContainElement(toast);
+  rerender(
+    <StrictMode>
+      <Screen outer={false} inner={false} />
+    </StrictMode>,
+  );
+  expect(toast.closest("dialog")).toBeNull();
+  expect(document.body).toContainElement(toast);
+});
+
+test("closing a dialog with Escape gives the toasts back to the page", async () => {
+  function Escapable() {
+    const [open, setOpen] = useState(true);
+    return (
+      <ToastProvider>
+        <Dialog open={open} onClose={() => setOpen(false)} title="Esc">
+          <Raise message="Esc change" />
+        </Dialog>
+      </ToastProvider>
+    );
+  }
+  render(
+    <StrictMode>
+      <Escapable />
+    </StrictMode>,
+  );
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "raise Esc change" }));
+  const toast = toastOf("Esc change");
+  expect(toast.closest("dialog")).not.toBeNull();
+  fireEvent(screen.getByRole("dialog"), new Event("cancel"));
+  expect(toast.closest("dialog")).toBeNull();
+  expect(document.body).toContainElement(toast);
+});
+
+test("a toast's entrance plays once, not again when the stack moves", async () => {
+  const { rerender } = render(<Screen outer inner={false} />);
+  await userEvent.click(
+    screen.getByRole("button", { name: "raise Outer change" }),
+  );
+  const toast = toastOf("Outer change");
+  expect(toast).toHaveClass("animate-toast-in");
+  // jsdom has no AnimationEvent, so React listens for the prefixed name there.
+  fireEvent(toast, new Event("webkitAnimationEnd", { bubbles: true }));
+  expect(toast).not.toHaveClass("animate-toast-in");
+  rerender(<Screen outer={false} inner={false} />);
+  expect(toastOf("Outer change")).not.toHaveClass("animate-toast-in");
 });

@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, type MouseEvent } from "react";
+import { useId, useLayoutEffect, useRef, type MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
 import {
   AlertTriangle,
@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { AppLink } from "@/app/AppLink";
 import { IconButton } from "@/shared/ui/IconButton";
+import { useModalSlot } from "@/shared/ui/modalLayer";
 import { Tooltip } from "@/shared/ui/Tooltip";
 import type { Notification, NotificationTone } from "./useNotifications";
 
@@ -47,7 +48,8 @@ export function NotificationsPanel({
   const titleId = useId();
   const anyDismissable = notifications.some((n) => n.dismissable);
 
-  useEffect(() => {
+  // A layout effect, so the drawer is open before the toasts move into its slot.
+  useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
     if (open && !el.open) {
@@ -56,6 +58,8 @@ export function NotificationsPanel({
     }
     if (!open && el.open) el.close();
   }, [open]);
+  // Outside the drawer the page is inert: the toasts render in its slot while it is open.
+  const { slot, release } = useModalSlot(open);
 
   // A click on the dialog element itself can only be on its backdrop.
   const onBackdrop = (e: MouseEvent<HTMLDialogElement>) => {
@@ -66,7 +70,10 @@ export function NotificationsPanel({
     <dialog
       ref={ref}
       aria-labelledby={titleId}
-      onClose={onClose}
+      onClose={(e) => {
+        if (e.target === e.currentTarget) release();
+        onClose();
+      }}
       onCancel={onClose}
       onClick={onBackdrop}
       className="fixed inset-y-0 left-auto right-0 m-0 h-dvh max-h-none w-[min(400px,100vw)] max-w-none border-0 border-l border-border bg-surface p-0 text-text shadow-lg backdrop:bg-brand-navy/30 open:animate-drawer-in-right"
@@ -153,6 +160,8 @@ export function NotificationsPanel({
           </ul>
         )}
       </div>
+      {/* Filled by ToastProvider while this is the innermost open modal. */}
+      <div ref={slot} />
     </dialog>
   );
 }

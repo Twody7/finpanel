@@ -1,6 +1,6 @@
 import {
-  useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   type MouseEvent,
   type RefObject,
@@ -9,7 +9,7 @@ import {
 import { useTranslation } from "react-i18next";
 import { X } from "lucide-react";
 import { IconButton } from "./IconButton";
-import { registerModalSlot } from "./modalLayer";
+import { useModalSlot } from "./modalLayer";
 
 type Props = {
   open: boolean;
@@ -38,33 +38,23 @@ export function Dialog({
 }: Props) {
   const { t } = useTranslation();
   const ref = useRef<HTMLDialogElement>(null);
-  const slot = useRef<HTMLDivElement>(null);
   const titleId = useId();
-  // While open, this dialog's slot is where the toasts render (`modalLayer`): outside it the
-  // page is inert, and a toast's Undo could be neither clicked nor focused.
-  const release = useRef<(() => void) | null>(null);
-  const releaseSlot = () => {
-    release.current?.();
-    release.current = null;
-  };
 
-  useEffect(() => {
+  // A layout effect, so the dialog is open before the toasts move into it (below).
+  useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
     if (open && !el.open) {
       el.showModal();
-      if (slot.current) release.current = registerModalSlot(slot.current);
       initialFocus?.current?.focus();
     }
-    if (!open) {
-      if (el.open) el.close();
-      releaseSlot();
-    }
+    if (!open && el.open) el.close();
     // initialFocus is read only at the moment of opening.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
-  // Unmounted while open: the toasts go back to the page.
-  useEffect(() => releaseSlot, []);
+  // While open, this dialog's slot is where the toasts render (`modalLayer`): outside it the
+  // page is inert, and a toast's Undo could be neither clicked nor focused.
+  const { slot, release: releaseSlot } = useModalSlot(open);
 
   // The <dialog> box itself has no padding, so a click whose target is the dialog element
   // (rather than something inside the content wrapper) can only have landed on the backdrop.

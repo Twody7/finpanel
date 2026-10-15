@@ -139,6 +139,9 @@ function ToastItem({
     };
   }, [paused, sticky, toast.id]);
   const { Icon, icon } = tone[toast.kind];
+  // The entrance plays once: moving the stack into or out of a dialog re-inserts it, which
+  // would otherwise replay the animation on every toast.
+  const [entered, setEntered] = useState(false);
 
   return (
     <div
@@ -146,7 +149,10 @@ function ToastItem({
       onMouseLeave={() => setPaused(false)}
       onFocusCapture={() => setPaused(true)}
       onBlurCapture={() => setPaused(false)}
-      className="pointer-events-auto flex w-full max-w-sm animate-toast-in items-start gap-3 rounded-lg border border-border bg-surface py-3 pl-4 pr-2 text-sm text-text shadow-md sm:w-96"
+      onAnimationEnd={(e) => {
+        if (e.target === e.currentTarget) setEntered(true);
+      }}
+      className={`pointer-events-auto flex w-full max-w-sm ${entered ? "" : "animate-toast-in "}items-start gap-3 rounded-lg border border-border bg-surface py-3 pl-4 pr-2 text-sm text-text shadow-md sm:w-96`}
     >
       <Icon aria-hidden="true" className={`mt-0.5 h-4 w-4 shrink-0 ${icon}`} />
       <span className="min-w-0 flex-1 pt-px">{toast.message}</span>

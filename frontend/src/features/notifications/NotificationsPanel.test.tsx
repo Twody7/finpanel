@@ -67,3 +67,11 @@ test("the empty drawer names backups among what it reports", () => {
     ),
   ).toBeInTheDocument();
 });
+
+test("while the drawer is open the toasts sit inside it, where they can be reached", () => {
+  // A modal drawer makes the rest of the page inert, like a Dialog.
+  const drawer = show([warning]);
+  expect(drawer).toContainElement(
+    document.querySelector<HTMLElement>("[data-toasts]"),
+  );
+});
