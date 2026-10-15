@@ -208,6 +208,27 @@ test("closing a dialog with Escape gives the toasts back to the page", async () 
   expect(document.body).toContainElement(toast);
 });
 
+test("the dialog's own close event gives the toasts back, before its owner closes it", async () => {
+  // The owner here ignores onClose, so the dialog stays open as far as React knows: only the
+  // close event's release can move the stack (as the browser's Escape close does, before
+  // the owner's re-render).
+  render(
+    <ToastProvider>
+      <Dialog open onClose={() => {}} title="Stays">
+        <Raise message="Stays change" />
+      </Dialog>
+    </ToastProvider>,
+  );
+  await userEvent.click(
+    screen.getByRole("button", { name: "raise Stays change" }),
+  );
+  const toast = toastOf("Stays change");
+  expect(toast.closest("dialog")).not.toBeNull();
+  fireEvent(screen.getByRole("dialog"), new Event("close"));
+  expect(toast.closest("dialog")).toBeNull();
+  expect(document.body).toContainElement(toast);
+});
+
 test("a toast's entrance plays once, not again when the stack moves", async () => {
   const { rerender } = render(<Screen outer inner={false} />);
   await userEvent.click(

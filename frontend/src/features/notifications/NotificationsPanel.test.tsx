@@ -1,3 +1,4 @@
+import { StrictMode } from "react";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { TestProviders } from "@/test/providers";
@@ -74,4 +75,23 @@ test("while the drawer is open the toasts sit inside it, where they can be reach
   expect(drawer).toContainElement(
     document.querySelector<HTMLElement>("[data-toasts]"),
   );
+});
+
+test("under StrictMode, as the app runs in development, the open drawer still holds the toasts", () => {
+  render(
+    <StrictMode>
+      <TestProviders>
+        <NotificationsPanel
+          open
+          onClose={() => {}}
+          notifications={[warning]}
+          onDismiss={() => {}}
+          onDismissAll={() => {}}
+        />
+      </TestProviders>
+    </StrictMode>,
+  );
+  expect(
+    screen.getByRole("dialog", { name: /notifications/i }),
+  ).toContainElement(document.querySelector<HTMLElement>("[data-toasts]"));
 });
