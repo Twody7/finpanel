@@ -594,6 +594,37 @@ test.each([
   expect(screen.getByRole("button", { name: "Save rule" })).toBeEnabled();
 });
 
+test("a shift error shown before the action flipped away waits for a blur again when it comes back", async () => {
+  server.use(
+    http.post("/api/v1/rules/preview", () => HttpResponse.json(preview)),
+  );
+  const user = userEvent.setup();
+  renderShift();
+  await user.selectOptions(
+    await screen.findByLabelText("Counts in"),
+    "earlier",
+  );
+  const months = screen.getByLabelText("Months earlier");
+  await user.clear(months);
+  await user.type(months, "0");
+  await user.tab();
+  expect(await screen.findByText(MONTHS_ERROR)).toBeInTheDocument();
+
+  const outcome = screen.getByLabelText("Category");
+  const category = (outcome as HTMLSelectElement).value;
+  await user.selectOptions(outcome, "exclude");
+  await user.selectOptions(outcome, category);
+
+  // Back with the same "0": no error until the person leaves the field (or saves).
+  const again = screen.getByLabelText("Months earlier");
+  expect(again).toHaveValue(0);
+  expect(screen.queryByText(MONTHS_ERROR)).not.toBeInTheDocument();
+  expect(again).toHaveAttribute("aria-invalid", "false");
+  again.focus();
+  await user.tab();
+  expect(await screen.findByText(MONTHS_ERROR)).toBeInTheDocument();
+});
+
 test("an invalid shift never reaches the preview: it asks with no shift", async () => {
   const previews: { month_shift?: unknown }[] = [];
   server.use(

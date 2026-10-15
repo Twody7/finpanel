@@ -344,6 +344,10 @@ export function RememberDialog({ open, onClose, month, mode }: Props) {
     action === "categorise" ? `c:${categoryIds[0] ?? ""}` : action;
 
   function setFirst(value: string) {
+    // The shift fields go with a category and come back with it: an error they showed
+    // before waits for a blur or Save again.
+    if (value.startsWith("c:") !== (action === "categorise"))
+      setShiftChecked(false);
     if (value.startsWith("c:")) {
       setAction("categorise");
       setCategoryIds([value.slice(2), ...categoryIds.slice(1)]);
