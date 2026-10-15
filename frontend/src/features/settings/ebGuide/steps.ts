@@ -164,7 +164,7 @@ export const STEPS: StepDef[] = [
         width: 1104,
         height: 930,
       }),
-      shot("eb-08-link-choose-bank.webp", []),
+      shot("eb-08-link-choose-bank.webp", [], { width: 880, height: 296 }),
       shot("eb-09-linked-accounts.webp", ["linked"], {
         width: 1087,
         height: 1120,

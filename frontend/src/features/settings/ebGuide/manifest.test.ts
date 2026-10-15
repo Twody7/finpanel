@@ -186,7 +186,7 @@ const present = new Map(
  * Not captured yet: the guide shows a placeholder for these. Each capture task takes its files
  * off this list, and the test below fails while a listed file exists, so it can only shrink.
  */
-const AWAITING_CAPTURE = ["eb-08-link-choose-bank.webp"];
+const AWAITING_CAPTURE: string[] = [];
 
 test("every screenshot exists (or is awaiting capture) and is at most 250 KB", () => {
   for (const shot of ALL_SHOTS) {

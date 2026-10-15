@@ -280,6 +280,8 @@ You don't need **"Request unrestriction"**.
 
 ![A real-bank application's card, with the Link accounts button highlighted. Request unrestriction isn't needed.](../../frontend/public/guide/enable-banking/eb-07-card-restricted.webp)
 
+![Choosing a country and bank after clicking Link accounts.](../../frontend/public/guide/enable-banking/eb-08-link-choose-bank.webp)
+
 ![The card after linking, with your bank accounts listed under Linked accounts.](../../frontend/public/guide/enable-banking/eb-09-linked-accounts.webp)
 
 **Done when:** Your accounts are listed under **"Linked accounts"** on the card.
