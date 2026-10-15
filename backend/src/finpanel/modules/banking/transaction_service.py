@@ -228,6 +228,14 @@ async def rule_years(
     return out
 
 
+async def rule_year_listed(
+    session: AsyncSession, household_id: uuid.UUID, rule_id: uuid.UUID, year: int
+) -> int:
+    """The total of the rule's list for `year`: what `GET /transactions?rule_id=&year=` lists
+    (`_conditions` of that very filter), whatever save put each entry there."""
+    return await _count(session, _conditions(TxFilter(household_id, rule_id=rule_id, year=year)))
+
+
 def _escape_like(text: str) -> str:
     return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 

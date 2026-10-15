@@ -2920,7 +2920,8 @@ export interface components {
      * RuleSavedYear
      * @description Of what a save sorted (`applied`) and took over (`adopted`), the entries the rule's
      *     list for `year` holds (`GET /transactions?rule_id=…&year=…`): accounts hidden from
-     *     Expenses are left out, as that list leaves them out.
+     *     Expenses are left out, as that list leaves them out. `listed` is that list's total, which
+     *     also counts what the rule sorted before this save: the figure beside the toast's View.
      */
     RuleSavedYear: {
       /** Year */
@@ -2929,6 +2930,8 @@ export interface components {
       applied: number;
       /** Adopted */
       adopted: number;
+      /** Listed */
+      listed: number;
     };
     /** SessionInfo */
     SessionInfo: {

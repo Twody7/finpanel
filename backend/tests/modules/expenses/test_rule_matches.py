@@ -104,14 +104,14 @@ async def test_a_saved_rule_reports_per_year_what_each_years_list_holds(
     # Every account's entries were sorted; only the shown ones are reported by year.
     assert body["applied"] == 5
     assert body["years"] == [
-        {"year": 2025, "applied": 2, "adopted": 0},
-        {"year": 2024, "applied": 1, "adopted": 0},
+        {"year": 2025, "applied": 2, "adopted": 0, "listed": 2},
+        {"year": 2024, "applied": 1, "adopted": 0, "listed": 1},
     ]
     for y in body["years"]:
         page = await logged_in.get(
             "/api/v1/transactions", params={"rule_id": body["rule"]["id"], "year": y["year"]}
         )
-        assert page.json()["total"] == y["applied"] + y["adopted"]
+        assert page.json()["total"] == y["listed"] == y["applied"] + y["adopted"]
     # The hidden account's year has no list, so it is not reported.
     assert 2023 not in [y["year"] for y in body["years"]]
 
@@ -132,3 +132,36 @@ async def test_a_rule_applying_only_to_a_hidden_account_reports_no_year(
     )
     assert created.status_code == 201
     assert (created.json()["applied"], created.json()["years"]) == (1, [])
+
+
+async def test_an_edit_reports_the_whole_year_list_its_view_opens(
+    app: FastAPI, household: Household, logged_in: httpx.AsyncClient
+) -> None:
+    """An edit sorts a few more entries; the year's list also holds what the rule sorted
+    before. `listed` is that list's total, the figure the toast sets beside View."""
+    async with committed(app) as s:
+        current = await bank_account(household, s, name="Current", uid="u1")
+        bakery = await category(s, household, "Bakery")
+        for m in (1, 2, 3):
+            await add_tx(s, current, "-2.10", date(2025, m, 9), counterparty="Corner Bakery")
+        later = [
+            await add_tx(s, current, "-2.20", date(2025, m, 9), counterparty="Bakery Corner Ltd")
+            for m in (4, 5)
+        ]
+    h = await csrf(logged_in)
+    created = await logged_in.post(
+        "/api/v1/rules",
+        headers=h,
+        json={"pattern": "Corner Bakery", "action": "categorise", "category_ids": [str(bakery)]},
+    )
+    rule_id = created.json()["rule"]["id"]
+    assert created.json()["years"] == [{"year": 2025, "applied": 3, "adopted": 0, "listed": 3}]
+    edited = await logged_in.patch(
+        f"/api/v1/rules/{rule_id}", headers=h, json={"pattern": "Corner", "apply": True}
+    )
+    assert edited.status_code == 200
+    body = edited.json()
+    assert sorted(body["applied_ids"]) == sorted(str(t.id) for t in later)
+    assert body["years"] == [{"year": 2025, "applied": 2, "adopted": 0, "listed": 5}]
+    page = await logged_in.get("/api/v1/transactions", params={"rule_id": rule_id, "year": 2025})
+    assert page.json()["total"] == 5

@@ -134,19 +134,25 @@ function initial(mode: RememberMode): {
   };
 }
 
-/** Callers remount this per open (a `key`), so its state starts from `mode` each time. */
 /**
- * What a saved rule's toast says, and the year its View opens. It counts only what the rule's
- * list for a year shows (`saved.years`: no accounts hidden from Expenses), so the figure and
- * the list View opens are the same entries. The year is the dialog's own when the save
- * sorted any there, else the year holding most. Over several years it says how many that
- * year holds, never that one year's list holds them all. Nothing shown, no count and no View.
+ * What a saved rule's toast says, and the year its View opens.
+ *
+ * Every figure counts only entries in accounts shown in Expenses (`saved.years`). View opens
+ * the rule's list for one year: the dialog's own when the save sorted any there, else the
+ * year holding most (the latest on a tie). The figure beside View is always that list's own
+ * total (`listed`, the server's count of `GET /transactions?rule_id=&year=`):
+ * - when that list is exactly what this save sorted, in a single year, the message's figure
+ *   is that number and names the year, and the action reads "View";
+ * - otherwise (an edit, which leaves the rule's earlier entries in the list; an amount rule
+ *   that took another rule's entries; several years) the message says what the save did, and
+ *   the action names the list it opens, "View all 40 in 2026".
+ * A save that sorted nothing shown gets no figure and no View.
  */
 export function savedToast(
   saved: RuleSaved,
   ownYear: number,
   t: TFunction,
-): { message: string; year?: number } {
+): { message: string; year?: number; view?: string } {
   const size = (y: RuleSaved["years"][number]) => y.applied + y.adopted;
   const shown = saved.years.filter((y) => size(y) > 0);
   const pick =
@@ -160,29 +166,30 @@ export function savedToast(
   const applied = shown.reduce((n, y) => n + y.applied, 0);
   const adopted = shown.reduce((n, y) => n + y.adopted, 0);
   const year = pick.year;
-  if (shown.length > 1) {
-    const main =
+  if (shown.length === 1 && pick.listed === size(pick))
+    return {
+      message:
+        adopted === 0
+          ? t("expenses.remember.savedIn", { count: applied, year })
+          : applied === 0
+            ? t("expenses.remember.savedTookIn", { count: adopted, year })
+            : `${t("expenses.remember.saved", { count: applied })} · ${t("expenses.remember.tookOver", { count: adopted })} · ${t("expenses.remember.allIn", { year })}`,
+      year,
+      view: t("expenses.remember.view"),
+    };
+  return {
+    message:
       adopted === 0
         ? t("expenses.remember.saved", { count: applied })
         : applied === 0
           ? t("expenses.remember.savedTook", { count: adopted })
-          : `${t("expenses.remember.saved", { count: applied })} · ${t("expenses.remember.tookOver", { count: adopted })}`;
-    return {
-      message: `${main} · ${t("expenses.remember.someIn", { count: size(pick), year })}`,
-      year,
-    };
-  }
-  return {
-    message:
-      adopted === 0
-        ? t("expenses.remember.savedIn", { count: applied, year })
-        : applied === 0
-          ? t("expenses.remember.savedTookIn", { count: adopted, year })
-          : `${t("expenses.remember.saved", { count: applied })} · ${t("expenses.remember.tookOver", { count: adopted })} · ${t("expenses.remember.allIn", { year })}`,
+          : `${t("expenses.remember.saved", { count: applied })} · ${t("expenses.remember.tookOver", { count: adopted })}`,
     year,
+    view: t("expenses.remember.viewListed", { count: pick.listed, year }),
   };
 }
 
+/** Callers remount this per open (a `key`), so its state starts from `mode` each time. */
 export function RememberDialog({ open, onClose, month, mode }: Props) {
   const { t, i18n } = useTranslation();
   const toast = useToast();
@@ -479,7 +486,7 @@ export function RememberDialog({ open, onClose, month, mode }: Props) {
         message: told.message,
         ...(told.year !== undefined && {
           action: {
-            label: t("expenses.remember.view"),
+            label: told.view ?? t("expenses.remember.view"),
             onClick: () =>
               // The Transactions tab by name: a rule is also saved from the Rules tab. Rule
               // mode for the year the toast counted, the list the Rules tab's count opens.

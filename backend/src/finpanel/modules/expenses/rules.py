@@ -282,7 +282,8 @@ class AppliedIds(list[uuid.UUID]):
 async def saved_years(
     session: AsyncSession, household_id: uuid.UUID, rule_id: uuid.UUID, applied: AppliedIds
 ) -> list[RuleSavedYear]:
-    """What a save sorted and took over, by the year of the rule list that shows it."""
+    """What a save sorted and took over, by the year of the rule list that shows it, with
+    that list's own total (`listed`): on an edit it also holds what earlier saves sorted."""
     adopted = set(applied.adopted)
     years = await tx.rule_years(session, household_id, rule_id, applied)
     return [
@@ -290,6 +291,7 @@ async def saved_years(
             year=year,
             applied=sum(1 for i in ids if i not in adopted),
             adopted=sum(1 for i in ids if i in adopted),
+            listed=await tx.rule_year_listed(session, household_id, rule_id, year),
         )
         for year, ids in sorted(years.items(), reverse=True)
     ]

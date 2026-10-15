@@ -122,7 +122,7 @@ const shiftingSaved = {
   applied: 1,
   adopted: 0,
   applied_ids: ["j1"],
-  years: [{ year: 2026, applied: 1, adopted: 0 }],
+  years: [{ year: 2026, applied: 1, adopted: 0, listed: 1 }],
 };
 const julyBill = txn({
   id: "j1",
