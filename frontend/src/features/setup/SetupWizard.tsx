@@ -201,7 +201,13 @@ export function SetupWizard() {
             </div>
           </div>
         </header>
-        <main className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 py-8 md:py-10">
+        {/* `#content`, focusable as Layout's is: where focus goes when the guide closes
+            and the button that opened it is gone. */}
+        <main
+          id="content"
+          tabIndex={-1}
+          className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 py-8 outline-none md:py-10"
+        >
           <PageHeader
             title={t("setup.title")}
             // Carries the progress on its own below sm, where the stepper is hidden.

@@ -29,7 +29,13 @@ class SettingDescriptor:
 
 
 ProbeReason = Literal[
-    "missing_app_id", "missing_key", "auth_rejected", "unreachable", "rate_limited", "refused"
+    "missing_app_id",
+    "missing_key",
+    "missing_both",
+    "auth_rejected",
+    "unreachable",
+    "rate_limited",
+    "refused",
 ]
 
 

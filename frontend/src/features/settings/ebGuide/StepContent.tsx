@@ -322,6 +322,9 @@ function PolicyLinkInput({
     const value = draft.trim();
     if (value && !isHttpsLink(value)) {
       setError(ebt("steps.policies.linkError"));
+      // The link stored before this edit isn't the person's link any more: step 5 offers
+      // finpanel's own page until they enter a valid one.
+      progressActions.setPolicyLink(which, "");
       return;
     }
     progressActions.setPolicyLink(which, value);
@@ -544,10 +547,39 @@ function focusAppIdField(): boolean {
   return true;
 }
 
+/** The card's page, where the field is outside the setup wizard. */
+const INTEGRATIONS = "/admin/integrations";
+
+/** Inside the setup wizard, where the app's pages are out of reach until it is finished. */
+const inSetup = () => /^\/setup(\/|$)/.test(window.location.pathname);
+
+/**
+ * Whether the Application ID field is on the page, kept up to date: the setup wizard shows
+ * it only on its Integrations step, which the person may reach while the guide is open.
+ */
+function useAppIdFieldShown(watch: boolean): boolean {
+  const [shown, setShown] = useState(
+    () => !!document.getElementById(APP_ID_FIELD_ID),
+  );
+  useEffect(() => {
+    if (!watch) return;
+    const check = () => setShown(!!document.getElementById(APP_ID_FIELD_ID));
+    check();
+    const observer = new MutationObserver(check);
+    observer.observe(document.body, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, [watch]);
+  return shown;
+}
+
 function AppIdStep({ status }: StepProps) {
   const ebt = useEbCopy(status.env);
   const { docked, closeGuide } = useGuide();
   const navigate = useNavigateFn();
+  // In the wizard the button can only reach the wizard's own field (AuthGuard sends an
+  // unfinished setup back from the app's pages), so it is offered only while that is shown.
+  const wizard = inSetup();
+  const fieldShown = useAppIdFieldShown(wizard);
   // The search for a field that isn't on the page yet. Leaving the step stops it, unless the
   // step left because its own button closed the sheet: then finding the field is the point.
   const search = useRef<{
@@ -563,13 +595,18 @@ function AppIdStep({ status }: StepProps) {
 
   function goToField() {
     const focusOrNavigate = () => {
-      if (focusAppIdField()) return;
-      // Not on this page (the guide followed the person elsewhere): go to the card first.
-      navigate({ to: "/admin/integrations" });
+      if (focusAppIdField() || inSetup()) return;
+      // Not on this page (the guide followed the person elsewhere): go to the card first,
+      // then look for the field there while the card loads.
+      const from = window.location.pathname;
+      navigate({ to: INTEGRATIONS });
       let tries = 0;
       clearInterval(search.current.timer);
       const timer = setInterval(() => {
-        if (focusAppIdField() || ++tries > 30) clearInterval(timer);
+        const here = window.location.pathname;
+        // Another page since (the person moved on): the search ends, and focus is theirs.
+        const moved = here !== from && !here.endsWith(INTEGRATIONS);
+        if (moved || focusAppIdField() || ++tries > 30) clearInterval(timer);
       }, 100);
       search.current.timer = timer;
     };
@@ -589,9 +626,15 @@ function AppIdStep({ status }: StepProps) {
       title={ebt("steps.appId.title")}
       doItems={[ebt("steps.appId.do1"), ebt("steps.appId.do2")]}
       afterDo={
-        <Button variant="secondary" className="self-start" onClick={goToField}>
-          {ebt("steps.appId.goToField")}
-        </Button>
+        (!wizard || fieldShown) && (
+          <Button
+            variant="secondary"
+            className="self-start"
+            onClick={goToField}
+          >
+            {ebt("steps.appId.goToField")}
+          </Button>
+        )
       }
       shots={shotsOf("appId", status.env)}
       doneWhen={
@@ -637,7 +680,11 @@ function ConnectStep({ status }: StepProps) {
             ? "steps.connect.do1sandbox"
             : "steps.connect.do1",
         ),
-        ebt("steps.connect.do2"),
+        ebt(
+          status.env === "sandbox"
+            ? "steps.connect.do2sandbox"
+            : "steps.connect.do2",
+        ),
       ]}
       afterDo={
         // A move to another page: a link, in a button's look. The guide stays open.

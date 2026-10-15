@@ -647,9 +647,11 @@
       "reason": {
         "missing_app_id": "The Application ID is empty. Paste it from your application's card in Enable Banking, then click Save.",
         "missing_key": "finpanel has no signing key yet. Generate one in step {{n}} of the setup guide, then test again.",
+        "missing_both": "finpanel has no signing key and no Application ID yet. Start at step {{n}} of the setup guide: it makes the key, and the steps after it get the Application ID.",
         "auth_rejected": "Enable Banking didn't accept this Application ID with this key. Check that the ID comes from the application you registered with this finpanel's certificate, then test again.",
         "unreachable": "finpanel couldn't reach Enable Banking. Check this server's internet connection, then test again in a minute.",
         "rate_limited": "Enable Banking asked finpanel to slow down. Test again in {{seconds}} seconds.",
+        "rate_limitedMinutes": "Enable Banking asked finpanel to slow down. Test again in about {{minutes}} minutes.",
         "rate_limitedNoWait": "Enable Banking asked finpanel to slow down. Test again in a minute.",
         "refused": "Enable Banking refused the test ({{code}}). See \"If something goes wrong\" in the setup guide.",
         "refusedNoCode": "Enable Banking refused the test. See \"If something goes wrong\" in the setup guide."
@@ -788,7 +790,7 @@
           "termsUrl": "Terms link",
           "do1": "Open each link in a private browser window. Both should load without signing in.",
           "do2": "You paste them into Enable Banking's form in step {{detailsStep}}.",
-          "fallback": "If Enable Banking can't open these addresses (finpanel isn't reachable from the internet), publish the texts yourself — a GitHub gist works — and use those links.",
+          "fallback": "finpanel already serves both pages at the addresses above. Only if Enable Banking can't open them (finpanel isn't reachable from the internet), publish the texts yourself — a GitHub gist works — and use those links.",
           "fallbackTitle": "Publish the texts yourself",
           "edit": "Edit them if your setup differs.",
           "privacyText": "Privacy policy text",
@@ -863,6 +865,7 @@
           "do1": "On the Accounts tab, click \"Connect a bank\" and choose the same bank.",
           "do1sandbox": "On the Accounts tab, click \"Connect a bank\" and choose one of the test banks.",
           "do2": "You sign in at your bank once more. This time finpanel gets read access.",
+          "do2sandbox": "You sign in at the test bank and approve. That gives finpanel read access.",
           "goToAccounts": "Go to Accounts",
           "done": "Your bank's accounts appear on the Accounts tab."
         }
@@ -888,7 +891,7 @@
       },
       "alt": {
         "eb-01-api-applications": "Enable Banking's API applications page, with the Add a new application form further down.",
-        "eb-02-environment": "Step 1 of Enable Banking's form, with the Production button selected.",
+        "eb-02-environment": "Step 1 of Enable Banking's form, with its Production and Sandbox buttons.",
         "eb-03-key-option": "Step 2 of the form, with \"Generate outside the browser and import public certificate\" selected.",
         "eb-04-details": "Step 3 of the form, with each box filled in: name, redirect URL, description, email, privacy link and terms link.",
         "eb-04s-details-sandbox": "Step 3 for a test-bank application, with the name and redirect URL filled in.",

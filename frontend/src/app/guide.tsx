@@ -15,6 +15,7 @@ import { useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
 import { SIDE_PANEL_DOCKED, type SidePanelHandle } from "@/shared/ui/SidePanel";
 import { useMediaQuery } from "@/shared/useMediaQuery";
 import { EbGuidePanel } from "@/features/settings/ebGuide/EbGuidePanel";
+import { GUIDE_SIGN_OUT_EVENT } from "./guideSignOut";
 
 /** The guides that open in the side panel. */
 export type GuideId = "enable-banking";
@@ -65,28 +66,59 @@ export type GuideApi = GuideState & {
 type Internal = GuideApi & {
   panelRef: RefObject<SidePanelHandle>;
   returnFocus: RefObject<boolean>;
+  /** The page being shown, stored with the state (GuideRouteSync reports it). */
+  setPathname: (path: string) => void;
 };
 
 const GuideContext = createContext<Internal | null>(null);
 
-/** Per tab, so a reload keeps the panel open on the same step but a new tab starts clean. */
+/**
+ * Per tab, so a reload keeps the panel open on the same step but a new tab starts clean. It
+ * also holds the page the panel was last open on (`path`).
+ */
 const STORAGE_KEY = "finpanel.guide.v1";
 const CLOSED: GuideState = { open: false, guideId: null, stepId: null };
 
-function readState(): GuideState {
+function readState(): GuideState & { path: string | null } {
   try {
     const raw = sessionStorage.getItem(STORAGE_KEY);
-    if (!raw) return CLOSED;
-    const v = JSON.parse(raw) as Partial<GuideState> | null;
-    if (!v || !isGuideId(v.guideId)) return CLOSED;
+    if (!raw) return { ...CLOSED, path: null };
+    const v = JSON.parse(raw) as
+      (Partial<GuideState> & { path?: unknown }) | null;
+    if (!v || !isGuideId(v.guideId)) return { ...CLOSED, path: null };
     return {
       open: v.open === true,
       guideId: v.guideId,
       stepId: typeof v.stepId === "string" ? v.stepId : null,
+      path: typeof v.path === "string" ? v.path : null,
     };
   } catch {
-    return CLOSED;
+    return { ...CLOSED, path: null };
   }
+}
+
+function isDocked(): boolean {
+  try {
+    return window.matchMedia(SIDE_PANEL_DOCKED).matches;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The stored state, as it comes back on `pathname`. Docked, the panel comes back open beside
+ * any page. Below 1024px it is a full-screen sheet, so it comes back open only on the page it
+ * was open on: elsewhere it would cover the page the person came to see. It comes back closed
+ * there, at its step, and the entry point offers to continue.
+ */
+function restoreState(pathname: string | null): GuideState & {
+  path: string | null;
+} {
+  const stored = readState();
+  // Outside a router (a test's providers) the page is unknown: nothing to compare.
+  if (stored.open && pathname && stored.path !== pathname && !isDocked())
+    return { ...stored, open: false };
+  return stored;
 }
 
 /**
@@ -95,7 +127,20 @@ function readState(): GuideState {
  * panel stays open from one page to the next. Mirrored to sessionStorage (best effort).
  */
 export function GuideProvider({ children }: { children: ReactNode }) {
-  const [state, setState] = useState<GuideState>(readState);
+  // The page the panel is on, for the stored state. Read from the router when the provider
+  // sits inside one (the app's root route), then kept up to date by GuideRouteSync.
+  const router = useRouter({ warn: false }) as {
+    state: { location: { pathname: string } };
+  } | null;
+  const [pathname, setPathname] = useState<string | null>(
+    () => router?.state.location.pathname ?? null,
+  );
+  const [restored] = useState(() => restoreState(pathname));
+  const [state, setState] = useState<GuideState>(() => ({
+    open: restored.open,
+    guideId: restored.guideId,
+    stepId: restored.stepId,
+  }));
   const docked = useMediaQuery(SIDE_PANEL_DOCKED);
   const panelRef = useRef<SidePanelHandle>(null);
   const returnFocus = useRef(true);
@@ -103,11 +148,24 @@ export function GuideProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     try {
-      sessionStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      sessionStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify({ ...state, path: pathname ?? restored.path }),
+      );
     } catch {
       /* storage unavailable: the panel just won't survive a reload */
     }
-  }, [state]);
+  }, [state, pathname, restored.path]);
+
+  useEffect(() => {
+    const signedOut = () => {
+      // Nothing of the signed-in page is left to take focus back to.
+      returnFocus.current = false;
+      setState((prev) => (prev.open ? { ...prev, open: false } : prev));
+    };
+    window.addEventListener(GUIDE_SIGN_OUT_EVENT, signedOut);
+    return () => window.removeEventListener(GUIDE_SIGN_OUT_EVENT, signedOut);
+  }, []);
 
   // After the render that opened or moved the panel, so the element exists.
   useLayoutEffect(() => {
@@ -147,6 +205,7 @@ export function GuideProvider({ children }: { children: ReactNode }) {
       focusGuide,
       panelRef,
       returnFocus,
+      setPathname,
     }),
     [state, docked, openGuide, closeGuide, setStep, focusGuide],
   );
@@ -173,11 +232,15 @@ export function GuidePanelHost() {
   const ctx = useInternal();
   const { guideId, open, stepId, closeGuide, setStep, panelRef } = ctx;
   const onClose = useCallback(() => closeGuide(), [closeGuide]);
+  // Where focus goes when the opener is gone: the guide's entry point on this page, else the
+  // page's main content (Layout's and the wizard's `#content`), never the body.
   const returnFocusTo = useCallback(
     () =>
-      guideId
+      (guideId
         ? document.querySelector<HTMLElement>(`[data-guide-entry="${guideId}"]`)
-        : null,
+        : null) ??
+      document.getElementById("content") ??
+      document.querySelector<HTMLElement>("main"),
     [guideId],
   );
   // Rendered while closed too (once a guide has been opened), so the panel sees itself close
@@ -211,10 +274,12 @@ const SHEET_MARK = "guideSheet";
  *   away again.
  */
 export function GuideRouteSync() {
-  const { open, docked, openGuide, closeGuide } = useInternal();
+  const { open, docked, openGuide, closeGuide, setPathname } = useInternal();
   const router = useRouter();
   const navigate = useNavigate();
   const location = useRouterState({ select: (s) => s.location });
+  const pathname = location.pathname;
+  useEffect(() => setPathname(pathname), [pathname, setPathname]);
   const search = location.search as Record<string, unknown>;
   const entry = search.guide;
   const entryStep = search.step;

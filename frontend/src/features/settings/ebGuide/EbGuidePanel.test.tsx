@@ -271,7 +271,7 @@ describe("the privacy and terms step", () => {
     const { user } = renderGuide("policies");
     expect(
       await screen.findByText(
-        "If Enable Banking can't open these addresses (finpanel isn't reachable from the internet), publish the texts yourself — a GitHub gist works — and use those links.",
+        "finpanel already serves both pages at the addresses above. Only if Enable Banking can't open them (finpanel isn't reachable from the internet), publish the texts yourself — a GitHub gist works — and use those links.",
       ),
     ).toBeInTheDocument();
     await user.click(screen.getByText("Publish the texts yourself"));
@@ -320,6 +320,31 @@ describe("the privacy and terms step", () => {
       "https://finpanel.example/legal/terms",
     );
   });
+});
+
+test("an own link edited into an invalid one is no longer offered in step 5", async () => {
+  const { user } = renderGuide("policies");
+  await user.click(await screen.findByText("Publish the texts yourself"));
+  const privacy = screen.getByLabelText("Your privacy policy link");
+  await user.type(privacy, "https://gist.github.com/me/privacy");
+  await user.tab();
+  await user.clear(privacy);
+  await user.type(privacy, "gist.github.com/me/privacy-v2");
+  await user.tab();
+  expect(
+    await screen.findByText("Enter the full link, starting with https://."),
+  ).toBeInTheDocument();
+
+  await user.click((await rows())[4]!);
+  await heading("Fill in your application's details");
+  const writeText = vi.spyOn(navigator.clipboard, "writeText");
+  await user.click(
+    screen.getByRole("button", { name: "Copy privacy policy link" }),
+  );
+  // The old link isn't current any more: finpanel's own page is offered until a valid one.
+  expect(writeText).toHaveBeenLastCalledWith(
+    "https://finpanel.example/legal/privacy",
+  );
 });
 
 describe("the privacy and terms step's address states", () => {
@@ -403,6 +428,96 @@ test("leaving the step stops looking for the Application ID field", async () => 
   await new Promise((r) => setTimeout(r, 300));
   expect(late).not.toHaveFocus();
   late.remove();
+});
+
+describe("Go to the Application ID field", () => {
+  const BUTTON = { name: "Go to the Application ID field" };
+  afterEach(() => {
+    window.history.replaceState({}, "", "/");
+    document.getElementById("setting-enable_banking.app_id")?.remove();
+  });
+  function addField() {
+    const field = document.createElement("input");
+    field.id = "setting-enable_banking.app_id";
+    document.body.appendChild(field);
+    return field;
+  }
+  /** The guide open at step 7 as a sheet, on `path`, with a navigate that moves the address. */
+  function sheetAt(path: string) {
+    viewport(false);
+    window.history.replaceState({}, "", path);
+    sessionStorage.setItem(
+      "finpanel.guide.v1",
+      JSON.stringify({
+        open: true,
+        guideId: "enable-banking",
+        stepId: "appId",
+      }),
+    );
+    const navigate = vi.fn(({ to }: { to: string }) =>
+      window.history.pushState({}, "", to),
+    );
+    render(
+      <TestProviders navigate={navigate}>
+        <GuideState />
+        <GuidePanelHost />
+      </TestProviders>,
+    );
+    return { navigate, user: userEvent.setup() };
+  }
+
+  test("in the setup wizard away from its Integrations step, the button isn't offered", async () => {
+    window.history.replaceState({}, "", "/setup");
+    renderGuide("appId");
+    await heading("Bring the Application ID back to finpanel");
+    expect(screen.queryByRole("button", BUTTON)).not.toBeInTheDocument();
+  });
+
+  test("in the setup wizard on its Integrations step, it focuses the wizard's own field", async () => {
+    window.history.replaceState({}, "", "/setup");
+    const navigate = vi.fn();
+    sessionStorage.setItem(
+      "finpanel.guide.v1",
+      JSON.stringify({
+        open: true,
+        guideId: "enable-banking",
+        stepId: "appId",
+      }),
+    );
+    render(
+      <TestProviders navigate={navigate}>
+        <GuidePanelHost />
+      </TestProviders>,
+    );
+    await heading("Bring the Application ID back to finpanel");
+    // The wizard reaches its Integrations step while the guide is open.
+    const field = addField();
+    await userEvent.setup().click(await screen.findByRole("button", BUTTON));
+    expect(field).toHaveFocus();
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  test("from the sheet on another page: goes to Integrations and focuses the field there", async () => {
+    const { navigate, user } = sheetAt("/expenses");
+    await user.click(await screen.findByRole("button", BUTTON));
+    await waitFor(() =>
+      expect(navigate).toHaveBeenCalledWith({ to: "/admin/integrations" }),
+    );
+    const field = addField();
+    await waitFor(() => expect(field).toHaveFocus());
+  });
+
+  test("a page change while it looks stops the search: the field on that page keeps its hands off", async () => {
+    const { navigate, user } = sheetAt("/expenses");
+    await user.click(await screen.findByRole("button", BUTTON));
+    await waitFor(() => expect(navigate).toHaveBeenCalled());
+    // The person moves on before the card shows up.
+    window.history.pushState({}, "", "/accounts");
+    await new Promise((r) => setTimeout(r, 150));
+    const field = addField();
+    await new Promise((r) => setTimeout(r, 300));
+    expect(field).not.toHaveFocus();
+  });
 });
 
 test("step 5 lists Enable Banking's boxes in its order, with the redirect URL to copy", async () => {
@@ -579,6 +694,18 @@ test("step 9 ticks once a bank is connected", async () => {
     "/admin/accounts",
   );
   expect(screen.getByRole("button", { name: "Finish" })).toBeInTheDocument();
+});
+
+test("Sandbox's last step signs in at the test bank, not at the bank once more", async () => {
+  progressActions.setEnv("sandbox");
+  renderGuide("connect");
+  await heading("Connect your banks in finpanel");
+  expect(
+    screen.getByText(
+      "You sign in at the test bank and approve. That gives finpanel read access.",
+    ),
+  ).toBeInTheDocument();
+  expect(screen.queryByText(/once more/)).not.toBeInTheDocument();
 });
 
 test("Finish shows that it is set up, and Close guide closes it", async () => {

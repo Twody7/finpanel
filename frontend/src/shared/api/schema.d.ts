@@ -2694,6 +2694,7 @@ export interface components {
         | (
             | "missing_app_id"
             | "missing_key"
+            | "missing_both"
             | "auth_rejected"
             | "unreachable"
             | "rate_limited"

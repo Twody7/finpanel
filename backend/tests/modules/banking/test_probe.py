@@ -121,7 +121,9 @@ async def _probe_with(
 @pytest.mark.parametrize(
     ("values", "reason"),
     [
-        ({}, "missing_app_id"),
+        # Neither: both are named, and the guide starts at the key, which comes first.
+        ({}, "missing_both"),
+        ({"enable_banking.app_id": " ", "enable_banking.private_key": ""}, "missing_both"),
         ({"enable_banking.private_key": "pem"}, "missing_app_id"),
         ({"enable_banking.app_id": "  ", "enable_banking.private_key": "pem"}, "missing_app_id"),
         ({"enable_banking.app_id": "app-1"}, "missing_key"),
@@ -186,7 +188,7 @@ async def test_probe_out_serialises_the_reason_fields(
         "/api/v1/settings/probe/enable_banking", headers={"X-CSRF-Token": csrf_token}
     )
     body = r.json()
-    assert body["reason"] == "missing_app_id"
+    assert body["reason"] == "missing_both"
     assert body["retry_after"] is None and body["code"] is None
 
 

@@ -323,6 +323,10 @@ describe("an Enable Banking test reads from its reason, and opens the guide wher
       "finpanel has no signing key yet. Generate one in step 6 of the setup guide, then test again.",
     ],
     [
+      { reason: "missing_both" },
+      "finpanel has no signing key and no Application ID yet. Start at step 6 of the setup guide: it makes the key, and the steps after it get the Application ID.",
+    ],
+    [
       { reason: "auth_rejected" },
       "Enable Banking didn't accept this Application ID with this key. Check that the ID comes from the application you registered with this finpanel's certificate, then test again.",
     ],
@@ -333,6 +337,22 @@ describe("an Enable Banking test reads from its reason, and opens the guide wher
     [
       { reason: "rate_limited", retry_after: 30 },
       "Enable Banking asked finpanel to slow down. Test again in 30 seconds.",
+    ],
+    [
+      { reason: "rate_limited", retry_after: 89 },
+      "Enable Banking asked finpanel to slow down. Test again in 89 seconds.",
+    ],
+    [
+      { reason: "rate_limited", retry_after: 90 },
+      "Enable Banking asked finpanel to slow down. Test again in about 2 minutes.",
+    ],
+    [
+      { reason: "rate_limited", retry_after: 300 },
+      "Enable Banking asked finpanel to slow down. Test again in about 5 minutes.",
+    ],
+    [
+      { reason: "rate_limited", retry_after: 3600 },
+      "Enable Banking asked finpanel to slow down. Test again in about 60 minutes.",
     ],
     [
       { reason: "rate_limited", retry_after: null },
@@ -362,6 +382,7 @@ describe("an Enable Banking test reads from its reason, and opens the guide wher
   test.each([
     ["auth_rejected", "certificate", "Open the setup guide at step 6"],
     ["missing_key", "certificate", "Open the setup guide at step 6"],
+    ["missing_both", "certificate", "Open the setup guide at step 6"],
     ["refused", "troubleshoot", "Open the setup guide"],
   ])("%s opens it at %s", async (reason, step, label) => {
     const user = await probeWith({ status: "failed", detail: "No.", reason });

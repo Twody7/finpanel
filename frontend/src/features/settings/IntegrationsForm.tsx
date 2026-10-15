@@ -98,13 +98,19 @@ function probeResultText(
     return t("settings.probe.notImplemented");
   switch (result.reason) {
     case "missing_key":
-      return t("settings.probe.reason.missing_key", { n: guideStep });
+    case "missing_both":
+      return t(`settings.probe.reason.${result.reason}`, { n: guideStep });
     case "rate_limited":
-      return result.retry_after
-        ? t("settings.probe.reason.rate_limited", {
-            seconds: result.retry_after,
-          })
-        : t("settings.probe.reason.rate_limitedNoWait");
+      // Up to an hour: seconds read as a count down only while they are few.
+      return !result.retry_after
+        ? t("settings.probe.reason.rate_limitedNoWait")
+        : result.retry_after < 90
+          ? t("settings.probe.reason.rate_limited", {
+              seconds: result.retry_after,
+            })
+          : t("settings.probe.reason.rate_limitedMinutes", {
+              minutes: Math.ceil(result.retry_after / 60),
+            });
     case "refused":
       return result.code
         ? t("settings.probe.reason.refused", { code: result.code })
@@ -139,6 +145,8 @@ const GUIDE_STEP_FOR_REASON: Partial<
   Record<NonNullable<ProbeResult["reason"]>, string>
 > = {
   missing_key: "certificate",
+  // The key comes first in the guide, so a test with neither starts there.
+  missing_both: "certificate",
   auth_rejected: "certificate",
   refused: "troubleshoot",
 };

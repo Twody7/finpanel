@@ -23,9 +23,9 @@ PRIVATE_KEY = "enable_banking.private_key"
 
 
 class CredentialMissing(Conflict):
-    """No usable Application ID or private key is stored; `missing` says which comes first."""
+    """No usable Application ID or private key is stored; `missing` says which, or both."""
 
-    def __init__(self, missing: Literal["app_id", "key"], detail: str) -> None:
+    def __init__(self, missing: Literal["app_id", "key", "both"], detail: str) -> None:
         super().__init__(detail)
         self.missing = missing
 
@@ -55,7 +55,7 @@ async def build_provider(
     # missing, never "check the Integrations tab" to someone already on it.
     if not app_id and not private_key_pem:
         raise CredentialMissing(
-            "app_id",
+            "both",
             "Enable Banking needs its Application ID and private key: add both, then save.",
         )
     if not app_id:

@@ -30,7 +30,12 @@ async def probe_enable_banking(svc: SettingsService) -> ProbeResult:
         provider = await build_provider(svc)
     except CredentialMissing as exc:
         # Nothing was built, so there is nothing to close.
-        reason: ProbeReason = "missing_app_id" if exc.missing == "app_id" else "missing_key"
+        reasons: dict[str, ProbeReason] = {
+            "app_id": "missing_app_id",
+            "key": "missing_key",
+            "both": "missing_both",
+        }
+        reason = reasons[exc.missing]
         return ProbeResult(status="failed", detail=str(exc.detail), reason=reason)
     except AppError as exc:
         return ProbeResult(status="failed", detail=str(exc.detail))

@@ -11,6 +11,7 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { TestProviders } from "@/test/providers";
+import { closeGuideOnSignOut } from "./guideSignOut";
 import {
   GuidePanelHost,
   GuideProvider,
@@ -39,12 +40,12 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-/** What a page shows of the guide's state, and the card's entry button. */
-function Page({ name }: { name: string }) {
+/** What a page shows of the guide's state, and the card's entry button (unless `entry` is false). */
+function Page({ name, entry = true }: { name: string; entry?: boolean }) {
   const guide = useGuide();
   return (
     <div className="flex">
-      <main>
+      <main id="content" tabIndex={-1}>
         <h1>{name}</h1>
         <p>
           state: {guide.open ? "open" : "closed"} {guide.guideId ?? "-"}{" "}
@@ -52,7 +53,7 @@ function Page({ name }: { name: string }) {
         </p>
         <button
           type="button"
-          data-guide-entry="enable-banking"
+          {...(entry && { "data-guide-entry": "enable-banking" })}
           onClick={() => guide.openGuide("enable-banking")}
         >
           Set up step by step
@@ -84,8 +85,14 @@ function setup(path: string, { strict = false } = {}) {
     path: "/b",
     component: () => <Page name="Accounts" />,
   });
+  // A page the guide can be open on with no entry point of its own (Accounts' provider error).
+  const c = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/c",
+    component: () => <Page name="Expenses" entry={false} />,
+  });
   const router = createRouter({
-    routeTree: rootRoute.addChildren([a, b]),
+    routeTree: rootRoute.addChildren([a, b, c]),
     history: createMemoryHistory({ initialEntries: [path] }),
   });
   const tree = (
@@ -149,6 +156,45 @@ describe("docked", () => {
     ).toHaveFocus();
     // Closing keeps the guide and its step for next time.
     expect(screen.getByText("state: closed enable-banking -")).toBeVisible();
+  });
+
+  test("closing on a page with no entry point puts focus on the page's main content", async () => {
+    const user = userEvent.setup();
+    setup("/c?guide=enable-banking");
+    await screen.findByText("state: open enable-banking -");
+    await user.click(screen.getByRole("button", { name: "Close the guide" }));
+    expect(panel()).not.toBeInTheDocument();
+    expect(screen.getByRole("main")).toHaveFocus();
+  });
+
+  test("an open guide stored on another page comes back docked there too", async () => {
+    sessionStorage.setItem(
+      "finpanel.guide.v1",
+      JSON.stringify({
+        open: true,
+        guideId: "enable-banking",
+        stepId: "details",
+        path: "/a",
+      }),
+    );
+    setup("/c");
+    expect(
+      await screen.findByText("state: open enable-banking details"),
+    ).toBeInTheDocument();
+    expect(panel()).toBeInTheDocument();
+  });
+
+  test("signing out closes the guide and keeps its step", async () => {
+    setup("/a?guide=enable-banking&step=details");
+    await screen.findByText("state: open enable-banking details");
+    act(() => closeGuideOnSignOut());
+    expect(
+      await screen.findByText("state: closed enable-banking details"),
+    ).toBeInTheDocument();
+    expect(panel()).not.toBeInTheDocument();
+    expect(
+      JSON.parse(sessionStorage.getItem("finpanel.guide.v1")!),
+    ).toMatchObject({ open: false, stepId: "details" });
   });
 
   test("the open state survives a remount through sessionStorage", async () => {
@@ -233,12 +279,50 @@ describe("as a sheet", () => {
   test("under StrictMode, a sheet mounted open (a reload) adds one history entry, not two", async () => {
     sessionStorage.setItem(
       "finpanel.guide.v1",
-      JSON.stringify({ open: true, guideId: "enable-banking", stepId: null }),
+      JSON.stringify({
+        open: true,
+        guideId: "enable-banking",
+        stepId: null,
+        path: "/a",
+      }),
     );
     const { router } = setup("/a", { strict: true });
     await waitFor(() => expect(sheetMark(router)).toBe(true));
     expect(router.history.length).toBe(2);
     expect(screen.getByRole("dialog")).toBeInTheDocument();
+  });
+
+  test("an open sheet stored on another page comes back closed, at its step", async () => {
+    sessionStorage.setItem(
+      "finpanel.guide.v1",
+      JSON.stringify({
+        open: true,
+        guideId: "enable-banking",
+        stepId: "details",
+        path: "/a",
+      }),
+    );
+    setup("/c");
+    expect(
+      await screen.findByText("state: closed enable-banking details"),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  test("the page the sheet is open on is stored with it, and follows a link", async () => {
+    const user = userEvent.setup();
+    const { router } = setup("/a");
+    await user.click(
+      await screen.findByRole("button", { name: "Set up step by step" }),
+    );
+    act(() => {
+      void router.navigate({ to: "/b" as "/" });
+    });
+    await waitFor(() =>
+      expect(
+        JSON.parse(sessionStorage.getItem("finpanel.guide.v1")!),
+      ).toMatchObject({ open: true, path: "/b" }),
+    );
   });
 
   test("after a link followed inside it and a close, a reopened sheet still closes on Back", async () => {
