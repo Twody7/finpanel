@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
+import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { AlertTriangle, Plus } from "lucide-react";
 import { useNavigateFn } from "@/app/navigate";
@@ -21,7 +22,13 @@ import {
   signedAmount,
   type Direction,
 } from "./amountInput";
-import { useRulePreview, type Outcome, type Rule, type Txn } from "./api";
+import {
+  useRulePreview,
+  type Outcome,
+  type Rule,
+  type RuleSaved,
+  type Txn,
+} from "./api";
 import { matchText } from "./normalise";
 import { ruleAmount, ruleName } from "./rules/ruleName";
 import { useRuleMutations } from "./rules/useRuleMutations";
@@ -128,6 +135,54 @@ function initial(mode: RememberMode): {
 }
 
 /** Callers remount this per open (a `key`), so its state starts from `mode` each time. */
+/**
+ * What a saved rule's toast says, and the year its View opens. It counts only what the rule's
+ * list for a year shows (`saved.years`: no accounts hidden from Expenses), so the figure and
+ * the list View opens are the same entries. The year is the dialog's own when the save
+ * sorted any there, else the year holding most. Over several years it says how many that
+ * year holds, never that one year's list holds them all. Nothing shown, no count and no View.
+ */
+export function savedToast(
+  saved: RuleSaved,
+  ownYear: number,
+  t: TFunction,
+): { message: string; year?: number } {
+  const size = (y: RuleSaved["years"][number]) => y.applied + y.adopted;
+  const shown = saved.years.filter((y) => size(y) > 0);
+  const pick =
+    shown.find((y) => y.year === ownYear) ??
+    // Newest first from the server, so a tie goes to the latest year.
+    shown.reduce<(typeof shown)[number] | undefined>(
+      (best, y) => (best && size(best) >= size(y) ? best : y),
+      undefined,
+    );
+  if (!pick) return { message: t("expenses.remember.savedOnly") };
+  const applied = shown.reduce((n, y) => n + y.applied, 0);
+  const adopted = shown.reduce((n, y) => n + y.adopted, 0);
+  const year = pick.year;
+  if (shown.length > 1) {
+    const main =
+      adopted === 0
+        ? t("expenses.remember.saved", { count: applied })
+        : applied === 0
+          ? t("expenses.remember.savedTook", { count: adopted })
+          : `${t("expenses.remember.saved", { count: applied })} · ${t("expenses.remember.tookOver", { count: adopted })}`;
+    return {
+      message: `${main} · ${t("expenses.remember.someIn", { count: size(pick), year })}`,
+      year,
+    };
+  }
+  return {
+    message:
+      adopted === 0
+        ? t("expenses.remember.savedIn", { count: applied, year })
+        : applied === 0
+          ? t("expenses.remember.savedTookIn", { count: adopted, year })
+          : `${t("expenses.remember.saved", { count: applied })} · ${t("expenses.remember.tookOver", { count: adopted })} · ${t("expenses.remember.allIn", { year })}`,
+    year,
+  };
+}
+
 export function RememberDialog({ open, onClose, month, mode }: Props) {
   const { t, i18n } = useTranslation();
   const toast = useToast();
@@ -418,29 +473,27 @@ export function RememberDialog({ open, onClose, month, mode }: Props) {
         mode.kind === "edit"
           ? await update.mutateAsync({ id: mode.rule.id, patch: body })
           : await create.mutateAsync({ ...body, enabled: true });
+      const told = savedToast(saved, Number(month.slice(0, 4)), t);
       toast.push({
         kind: "success",
-        message:
-          saved.adopted > 0
-            ? saved.applied === 0
-              ? t("expenses.remember.savedTook", { count: saved.adopted })
-              : `${t("expenses.remember.saved", { count: saved.applied })} · ${t("expenses.remember.tookOver", { count: saved.adopted })}`
-            : t("expenses.remember.saved", { count: saved.applied }),
-        action: {
-          label: t("expenses.remember.view"),
-          onClick: () =>
-            // The Transactions tab by name: a rule is also saved from the Rules tab. Rule
-            // mode for this year, the list the Rules tab's count opens.
-            navigate({
-              to: "/expenses",
-              search: (prev) => ({
-                ...prev,
-                view: undefined,
-                rule: saved.rule.id,
-                year: undefined,
+        message: told.message,
+        ...(told.year !== undefined && {
+          action: {
+            label: t("expenses.remember.view"),
+            onClick: () =>
+              // The Transactions tab by name: a rule is also saved from the Rules tab. Rule
+              // mode for the year the toast counted, the list the Rules tab's count opens.
+              navigate({
+                to: "/expenses",
+                search: (prev) => ({
+                  ...prev,
+                  view: undefined,
+                  rule: saved.rule.id,
+                  year: told.year,
+                }),
               }),
-            }),
-        },
+          },
+        }),
       });
       close();
     } catch (e) {

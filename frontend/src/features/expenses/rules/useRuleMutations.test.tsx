@@ -29,6 +29,7 @@ const saved = {
   },
   applied: 0,
   applied_ids: [],
+  years: [],
 };
 
 test("an update refetches the transactions list and the other expenses queries", async () => {
@@ -121,6 +122,7 @@ const shiftingSaved = {
   applied: 1,
   adopted: 0,
   applied_ids: ["j1"],
+  years: [{ year: 2026, applied: 1, adopted: 0 }],
 };
 const julyBill = txn({
   id: "j1",

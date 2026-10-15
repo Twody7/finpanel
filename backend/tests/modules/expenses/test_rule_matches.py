@@ -73,3 +73,62 @@ async def test_a_year_out_of_range_is_refused(logged_in: httpx.AsyncClient) -> N
     for bad in (1999, 2101):
         r = await logged_in.get("/api/v1/transactions", params={"year": bad})
         assert r.status_code == 422
+
+
+async def test_a_saved_rule_reports_per_year_what_each_years_list_holds(
+    app: FastAPI, household: Household, logged_in: httpx.AsyncClient
+) -> None:
+    """The toast's figure for a year is the rule-mode list for that year: hidden accounts and
+    pending entries are left out, and entries of another year are counted under it."""
+    async with committed(app) as s:
+        current = await bank_account(household, s, name="Current", uid="u1")
+        hidden = await bank_account(household, s, name="Saving", uid="u2")
+        hidden.in_expenses = False
+        bakery = await category(s, household, "Bakery")
+        await add_tx(s, current, "-2.10", date(2024, 12, 31), counterparty="Corner Bakery")
+        await add_tx(s, current, "-2.20", date(2025, 1, 1), counterparty="Corner Bakery")
+        await add_tx(s, current, "-2.30", date(2025, 6, 2), counterparty="Corner Bakery")
+        await add_tx(s, hidden, "-2.40", date(2025, 2, 20), counterparty="Corner Bakery")
+        await add_tx(s, hidden, "-2.50", date(2023, 2, 20), counterparty="Corner Bakery")
+        await add_tx(
+            s, current, "-2.60", date(2025, 7, 1), counterparty="Corner Bakery", status="pending"
+        )
+    h = await csrf(logged_in)
+    created = await logged_in.post(
+        "/api/v1/rules",
+        headers=h,
+        json={"pattern": "Corner Bakery", "action": "categorise", "category_ids": [str(bakery)]},
+    )
+    assert created.status_code == 201
+    body = created.json()
+    # Every account's entries were sorted; only the shown ones are reported by year.
+    assert body["applied"] == 5
+    assert body["years"] == [
+        {"year": 2025, "applied": 2, "adopted": 0},
+        {"year": 2024, "applied": 1, "adopted": 0},
+    ]
+    for y in body["years"]:
+        page = await logged_in.get(
+            "/api/v1/transactions", params={"rule_id": body["rule"]["id"], "year": y["year"]}
+        )
+        assert page.json()["total"] == y["applied"] + y["adopted"]
+    # The hidden account's year has no list, so it is not reported.
+    assert 2023 not in [y["year"] for y in body["years"]]
+
+
+async def test_a_rule_applying_only_to_a_hidden_account_reports_no_year(
+    app: FastAPI, household: Household, logged_in: httpx.AsyncClient
+) -> None:
+    async with committed(app) as s:
+        hidden = await bank_account(household, s, name="Saving", uid="u2")
+        hidden.in_expenses = False
+        bakery = await category(s, household, "Bakery")
+        await add_tx(s, hidden, "-2.40", date(2025, 2, 20), counterparty="Corner Bakery")
+    h = await csrf(logged_in)
+    created = await logged_in.post(
+        "/api/v1/rules",
+        headers=h,
+        json={"pattern": "Corner Bakery", "action": "categorise", "category_ids": [str(bakery)]},
+    )
+    assert created.status_code == 201
+    assert (created.json()["applied"], created.json()["years"]) == (1, [])

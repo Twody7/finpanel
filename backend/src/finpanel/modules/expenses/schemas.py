@@ -128,13 +128,27 @@ class RuleOut(BaseModel):
     label: str | None = None
 
 
+class RuleSavedYear(BaseModel):
+    """Of what a save sorted (`applied`) and took over (`adopted`), the entries the rule's
+    list for `year` holds (`GET /transactions?rule_id=…&year=…`): accounts hidden from
+    Expenses are left out, as that list leaves them out."""
+
+    year: int
+    applied: int
+    adopted: int
+
+
 class RuleSavedOut(BaseModel):
     rule: RuleOut
+    # Every entry the save sorted, in any account and any year.
     applied: int
     # How many hand-sorted entries the rule took (they are also counted in `applied_ids`).
     adopted: int = 0
     # The rows this save newly sorted or adopted, so the list can show them where they stand.
     applied_ids: list[uuid.UUID]
+    # The same rows by the year whose rule list shows them, newest year first: what the
+    # toast counts and the year its View opens.
+    years: list[RuleSavedYear]
 
 
 class RulePreviewIn(BaseModel):

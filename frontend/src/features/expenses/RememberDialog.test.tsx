@@ -55,6 +55,9 @@ test("prefills the pattern, previews it live and saves a rule", async () => {
             month_shift: { months_earlier: 0, next_month_from_day: null },
           },
           applied: 4,
+          adopted: 0,
+          applied_ids: ["a1", "a2", "a3", "a4"],
+          years: [{ year: 2026, applied: 4, adopted: 0 }],
         },
         { status: 201 },
       );
@@ -102,7 +105,7 @@ test("prefills the pattern, previews it live and saves a rule", async () => {
     }),
   );
   expect(
-    await screen.findByText(/Rule saved · applied to 4 other entries/),
+    await screen.findByText("Rule saved · applied to 4 other entries in 2026"),
   ).toBeInTheDocument();
 });
 
@@ -234,11 +237,14 @@ test("editing a rule patches it and previews without counting the rule itself", 
   );
 });
 
-test("the toast's View action goes to the rule's entries", async () => {
+function savedWith(body: object) {
   server.use(
     http.post("/api/v1/rules/preview", () => HttpResponse.json(preview)),
     http.post("/api/v1/rules", () =>
-      HttpResponse.json({ rule: savedRule, applied: 4 }, { status: 201 }),
+      HttpResponse.json(
+        { rule: savedRule, adopted: 0, applied_ids: [], ...body },
+        { status: 201 },
+      ),
     ),
   );
   const navigate = vi.fn();
@@ -253,21 +259,101 @@ test("the toast's View action goes to the rule's entries", async () => {
       />
     </TestProviders>,
   );
-  await user.click(await screen.findByRole("button", { name: "Save rule" }));
-  await user.click(await screen.findByRole("button", { name: "View" }));
+  return { navigate, user };
+}
+
+function viewed(navigate: ReturnType<typeof vi.fn>) {
   const call = navigate.mock.calls[0]?.[0] as {
     to: string;
     search: (p: Record<string, unknown>) => unknown;
   };
-  // The rule's entries are on the Transactions tab, wherever the rule was saved from: rule
-  // mode for this year, the same list the Rules tab's count opens.
   expect(call.to).toBe("/expenses");
-  expect(call.search({ month: "2026-09", view: "triage", year: 2024 })).toEqual(
-    {
-      month: "2026-09",
-      rule: "r1",
-    },
-  );
+  return call.search({ month: "2026-09", view: "triage", year: 2024 });
+}
+
+test("the toast's View action goes to the rule's entries", async () => {
+  const { navigate, user } = savedWith({
+    applied: 4,
+    years: [{ year: 2026, applied: 4, adopted: 0 }],
+  });
+  await user.click(await screen.findByRole("button", { name: "Save rule" }));
+  expect(
+    await screen.findByText("Rule saved · applied to 4 other entries in 2026"),
+  ).toBeInTheDocument();
+  await user.click(await screen.findByRole("button", { name: "View" }));
+  // The rule's entries are on the Transactions tab, wherever the rule was saved from: rule
+  // mode for the year the toast names, the same list the Rules tab's count opens.
+  expect(viewed(navigate)).toEqual({
+    month: "2026-09",
+    rule: "r1",
+    year: 2026,
+  });
+});
+
+test("a rule that sorted only last year's entries says so, and View opens that year", async () => {
+  const { navigate, user } = savedWith({
+    applied: 3,
+    years: [{ year: 2025, applied: 3, adopted: 0 }],
+  });
+  await user.click(await screen.findByRole("button", { name: "Save rule" }));
+  expect(
+    await screen.findByText("Rule saved · applied to 3 other entries in 2025"),
+  ).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "View" }));
+  expect(viewed(navigate)).toEqual({
+    month: "2026-09",
+    rule: "r1",
+    year: 2025,
+  });
+});
+
+test("entries over several years: the toast says how many the opened year holds", async () => {
+  const { navigate, user } = savedWith({
+    applied: 7,
+    years: [
+      { year: 2026, applied: 2, adopted: 0 },
+      { year: 2025, applied: 5, adopted: 0 },
+    ],
+  });
+  await user.click(await screen.findByRole("button", { name: "Save rule" }));
+  // The dialog's own year, though another year holds more.
+  expect(
+    await screen.findByText(
+      "Rule saved · applied to 7 other entries · 2 of them in 2026",
+    ),
+  ).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "View" }));
+  expect(viewed(navigate)).toMatchObject({ year: 2026 });
+});
+
+test("several years without the dialog's own: View opens the year holding most", async () => {
+  const { navigate, user } = savedWith({
+    applied: 6,
+    years: [
+      { year: 2024, applied: 2, adopted: 0 },
+      { year: 2023, applied: 4, adopted: 0 },
+    ],
+  });
+  await user.click(await screen.findByRole("button", { name: "Save rule" }));
+  expect(
+    await screen.findByText(
+      "Rule saved · applied to 6 other entries · 4 of them in 2023",
+    ),
+  ).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "View" }));
+  expect(viewed(navigate)).toMatchObject({ year: 2023 });
+});
+
+test("entries sorted only in accounts hidden from Expenses: no count and no View", async () => {
+  savedWith({ applied: 2, years: [] });
+  await userEvent
+    .setup()
+    .click(await screen.findByRole("button", { name: "Save rule" }));
+  expect(await screen.findByText("Rule saved")).toBeInTheDocument();
+  expect(screen.queryByText(/applied to/)).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: "View" }),
+  ).not.toBeInTheDocument();
 });
 
 test("another category can be offered up to nine times, then the button goes", async () => {
@@ -811,6 +897,7 @@ function adoptServer(prev: object, applied = 0) {
           applied,
           adopted: 2,
           applied_ids: ["a1", "a2"],
+          years: [{ year: 2026, applied, adopted: 2 }],
         },
         { status: 201 },
       );
@@ -947,7 +1034,7 @@ describe("letting the rule take entries categorised by hand", () => {
     expect(body.adopt_ids[61]).toBe("a62");
     expect(
       await screen.findByText(
-        "Rule saved · took over 2 entries you categorised by hand",
+        "Rule saved · took over 2 entries you categorised by hand in 2026",
       ),
     ).toBeInTheDocument();
     expect(onClose).toHaveBeenCalled();
@@ -963,7 +1050,7 @@ describe("letting the rule take entries categorised by hand", () => {
     );
     expect(
       await screen.findByText(
-        "Rule saved · applied to 4 other entries · took over 2 entries you categorised by hand",
+        "Rule saved · applied to 4 other entries · took over 2 entries you categorised by hand · all in 2026",
       ),
     ).toBeInTheDocument();
   });
@@ -1048,7 +1135,13 @@ describe("letting the rule take entries categorised by hand", () => {
       http.post("/api/v1/rules", async ({ request }) => {
         cap.saved.push(await request.json());
         return HttpResponse.json(
-          { rule: savedRule, applied: 0, adopted: 0, applied_ids: [] },
+          {
+            rule: savedRule,
+            applied: 0,
+            adopted: 0,
+            applied_ids: [],
+            years: [],
+          },
           { status: 201 },
         );
       }),
@@ -1074,7 +1167,13 @@ describe("letting the rule take entries categorised by hand", () => {
       http.post("/api/v1/rules", async ({ request }) => {
         cap.saved.push(await request.json());
         return HttpResponse.json(
-          { rule: savedRule, applied: 0, adopted: 0, applied_ids: [] },
+          {
+            rule: savedRule,
+            applied: 0,
+            adopted: 0,
+            applied_ids: [],
+            years: [],
+          },
           { status: 201 },
         );
       }),
@@ -1124,7 +1223,13 @@ describe("a save waiting for the preview", () => {
       http.post("/api/v1/rules", async ({ request }) => {
         cap.saved.push(await request.json());
         return HttpResponse.json(
-          { rule: savedRule, applied: 0, adopted: 0, applied_ids: [] },
+          {
+            rule: savedRule,
+            applied: 0,
+            adopted: 0,
+            applied_ids: [],
+            years: [],
+          },
           { status: 201 },
         );
       }),
@@ -1177,7 +1282,7 @@ test("while a save is in flight the dialog cannot be closed, and it closes once 
     http.post("/api/v1/rules", async () => {
       await gate;
       return HttpResponse.json(
-        { rule: savedRule, applied: 0, adopted: 0, applied_ids: [] },
+        { rule: savedRule, applied: 0, adopted: 0, applied_ids: [], years: [] },
         { status: 201 },
       );
     }),
@@ -1270,7 +1375,7 @@ function captureRules() {
     http.post("/api/v1/rules", async ({ request }) => {
       cap.created = (await request.json()) as Record<string, unknown>;
       return HttpResponse.json(
-        { rule: namedRule, applied: 0, adopted: 0, applied_ids: [] },
+        { rule: namedRule, applied: 0, adopted: 0, applied_ids: [], years: [] },
         { status: 201 },
       );
     }),
@@ -1281,6 +1386,7 @@ function captureRules() {
         applied: 0,
         adopted: 0,
         applied_ids: [],
+        years: [],
       });
     }),
   );

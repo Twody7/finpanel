@@ -810,8 +810,8 @@ export function TriageTable({
       <BackToMonth month={month} size={wide ? "sm" : "touch"} />
     </div>
   );
-  // Every entry the rule set that year has been categorised differently since (a filter
-  // narrowing to nothing keeps the toolbar, so it can be undone).
+  // No entry the rule set that year is left: every one was categorised differently since, or
+  // none was ever shown (a filter narrowing to nothing keeps the toolbar, so it can be undone).
   const ruleEmpty =
     !!ruleMode &&
     !!data &&
@@ -951,7 +951,7 @@ export function TriageTable({
             name: ruleName(ruleMode.rule),
             year: ruleMode.year,
           })}
-          body={t("expenses.ruleMode.emptyBody")}
+          body={t("expenses.ruleMode.emptyBody", { year: ruleMode.year })}
           action={<BackToMonth month={month} size={wide ? "md" : "touch"} />}
         />
         {dialogs}

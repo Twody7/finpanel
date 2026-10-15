@@ -2912,6 +2912,22 @@ export interface components {
       adopted: number;
       /** Applied Ids */
       applied_ids: string[];
+      /** Years */
+      years: components["schemas"]["RuleSavedYear"][];
+    };
+    /**
+     * RuleSavedYear
+     * @description Of what a save sorted (`applied`) and took over (`adopted`), the entries the rule's
+     *     list for `year` holds (`GET /transactions?rule_id=…&year=…`): accounts hidden from
+     *     Expenses are left out, as that list leaves them out.
+     */
+    RuleSavedYear: {
+      /** Year */
+      year: number;
+      /** Applied */
+      applied: number;
+      /** Adopted */
+      adopted: number;
     };
     /** SessionInfo */
     SessionInfo: {

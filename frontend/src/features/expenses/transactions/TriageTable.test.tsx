@@ -802,6 +802,7 @@ test("rows a new rule sorts stay in place, shown sorted by it, without refetchin
           },
           applied: 1,
           applied_ids: ["t5"],
+          years: [{ year: 2026, applied: 1, adopted: 0 }],
         },
         { status: 201 },
       ),

@@ -31,6 +31,7 @@ from finpanel.modules.expenses.schemas import (
     RulePatch,
     RulePreviewIn,
     RulePreviewOut,
+    RuleSavedYear,
     _check_options,
 )
 
@@ -276,6 +277,22 @@ class AppliedIds(list[uuid.UUID]):
     @property
     def newly_sorted(self) -> int:
         return len(self) - len(self.adopted)
+
+
+async def saved_years(
+    session: AsyncSession, household_id: uuid.UUID, rule_id: uuid.UUID, applied: AppliedIds
+) -> list[RuleSavedYear]:
+    """What a save sorted and took over, by the year of the rule list that shows it."""
+    adopted = set(applied.adopted)
+    years = await tx.rule_years(session, household_id, rule_id, applied)
+    return [
+        RuleSavedYear(
+            year=year,
+            applied=sum(1 for i in ids if i not in adopted),
+            adopted=sum(1 for i in ids if i in adopted),
+        )
+        for year, ids in sorted(years.items(), reverse=True)
+    ]
 
 
 def _outcome(spec: RuleSpec) -> tuple[tx.Classification, uuid.UUID | None] | None:

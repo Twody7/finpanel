@@ -707,18 +707,20 @@ describe("rule mode: the entries a rule's year count counted", () => {
     expect(query.get("year")).toBe("2026");
   });
 
-  test("every match categorised differently since: says so, with the way back", async () => {
+  test("no entry left in the rule's list: says what the list holds, with the way back", async () => {
     entries = () => page([]);
     const { router, user } = renderExpenses(
       "/expenses?month=2026-09&rule=r1&year=2026",
     );
     expect(
       await screen.findByRole("heading", {
-        name: "Nothing “corner grocer” matched in 2026 is left",
+        name: "No entries matched by “corner grocer” in 2026",
       }),
     ).toBeInTheDocument();
     expect(
-      screen.getByText("Entries you categorise differently leave this list."),
+      screen.getByText(
+        "The entries this rule sorted in 2026 show here. Any you categorise differently leave the list.",
+      ),
     ).toBeInTheDocument();
     expect(screen.queryByRole("grid")).not.toBeInTheDocument();
     // One way back, not one in the toolbar and another in the empty state.

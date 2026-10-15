@@ -186,19 +186,46 @@ def in_year(year: int) -> ColumnElement[bool]:
     return T.effective_date.between(date(year, 1, 1), date(year, 12, 31))
 
 
-def rule_year_conditions(household_id: uuid.UUID, year: int) -> list[ColumnElement[bool]]:
-    """The entries any rule matched in `year`: what the Rules tab counts per rule.
-
-    The list its link opens (`TxFilter(rule_id=R, year=year)`) applies the same conditions
-    plus `rule_id == R`, so the figure and the list cannot disagree. Like every Expenses list,
-    it leaves out accounts hidden from Expenses.
-    """
+def _rule_conditions(household_id: uuid.UUID) -> list[ColumnElement[bool]]:
+    """The entries any rule matched, in the accounts Expenses shows: every rule list's base."""
     return [
         T.household_id == household_id,
         shown_in_expenses(household_id),
         T.rule_id.is_not(None),
-        in_year(year),
     ]
+
+
+def rule_year_conditions(household_id: uuid.UUID, year: int) -> list[ColumnElement[bool]]:
+    """The entries any rule matched in `year`: what the Rules tab counts per rule.
+
+    The list its link opens (`TxFilter(rule_id=R, year=year)`) is built from these very
+    conditions plus `rule_id == R` (see `_conditions`), so the figure and the list cannot
+    disagree. Like every Expenses list, it leaves out accounts hidden from Expenses.
+    """
+    return [*_rule_conditions(household_id), in_year(year)]
+
+
+async def rule_years(
+    session: AsyncSession,
+    household_id: uuid.UUID,
+    rule_id: uuid.UUID,
+    ids: Sequence[uuid.UUID],
+) -> dict[int, list[uuid.UUID]]:
+    """Of `ids`, the ones the rule's list for each year holds (`TxFilter(rule_id, year)`).
+
+    The year of an entry's effective date is the year `in_year` puts it in, so each id lands
+    in exactly the list for its year; an id in a hidden account, or not the rule's, in none.
+    """
+    if not ids:
+        return {}
+    year = extract("year", T.effective_date)
+    stmt = select(year, T.id).where(
+        *_rule_conditions(household_id), T.rule_id == rule_id, T.id.in_(list(ids))
+    )
+    out: dict[int, list[uuid.UUID]] = {}
+    for y, tid in (await session.execute(stmt)).all():
+        out.setdefault(int(y), []).append(tid)
+    return out
 
 
 def _escape_like(text: str) -> str:
@@ -206,10 +233,18 @@ def _escape_like(text: str) -> str:
 
 
 def _conditions(f: TxFilter) -> list[ColumnElement[bool]]:
-    c: list[ColumnElement[bool]] = [
-        T.household_id == f.household_id,
-        shown_in_expenses(f.household_id),
-    ]
+    if f.rule_id is not None and f.year is not None:
+        # The Rules tab's count link: the very conditions `rule_usage` counts with.
+        c: list[ColumnElement[bool]] = [
+            *rule_year_conditions(f.household_id, f.year),
+            T.rule_id == f.rule_id,
+        ]
+    else:
+        c = [T.household_id == f.household_id, shown_in_expenses(f.household_id)]
+        if f.year is not None:
+            c.append(in_year(f.year))
+        if f.rule_id is not None:
+            c.append(T.rule_id == f.rule_id)
     if f.date_from is not None:
         c.append(T.effective_date >= f.date_from)
     if f.date_to is not None:
@@ -222,8 +257,6 @@ def _conditions(f: TxFilter) -> list[ColumnElement[bool]]:
             if f.include_booked_elsewhere
             else counts_here
         )
-    if f.year is not None:
-        c.append(in_year(f.year))
     if f.view == "triage":
         c.append(_UNSORTED)
     elif f.view == "rule":
@@ -232,8 +265,6 @@ def _conditions(f: TxFilter) -> list[ColumnElement[bool]]:
         c.append(T.category_id == f.category_id)
     if f.account_id is not None:
         c.append(T.account_id == f.account_id)
-    if f.rule_id is not None:
-        c.append(T.rule_id == f.rule_id)
     if f.q and f.q.strip():
         needle = f"%{_escape_like(f.q.strip())}%"
         c.append(
