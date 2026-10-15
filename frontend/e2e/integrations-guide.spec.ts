@@ -55,6 +55,9 @@ test("the guide docks beside the card, keeps its place over a reload, and gives 
   await expect(panel).toBeVisible();
   await expect(details).toBeVisible();
   await expect(panel).toContainText("Test banks (Sandbox)");
+  // The panel comes back before the page's card does. Once the card is in, its button says
+  // the guide is beside it; until then there is no way in to give focus back to.
+  await expect(entry).toHaveText("Guide open on the right");
 
   // Closing puts focus back on the way in.
   await panel.getByRole("button", { name: "Close the guide" }).click();
