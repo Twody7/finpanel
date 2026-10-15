@@ -243,12 +243,15 @@ export function GuideRouteSync() {
   const marked = state[SHEET_MARK] === true;
   const index = state.__TSR_index;
   const href = location.href;
-  // The history index of the entry the sheet added.
+  // The history index of the entry the sheet added, and whether that push has yet to show
+  // up in the router's location (until it does, the location still reads the old entry).
   const mark = useRef<number | null>(null);
+  const pending = useRef(false);
   useEffect(() => {
     // Wait for the entry parameters to be gone, or the added entry would carry them.
     if (entry !== undefined) return;
     if (marked) {
+      pending.current = false;
       mark.current = index;
       // Closed (or docked) while on its own entry: take it away. It has the same address,
       // so this changes nothing on screen.
@@ -258,8 +261,18 @@ export function GuideRouteSync() {
       }
       return;
     }
-    if (!sheet) return;
+    if (!sheet) {
+      // Closed away from its entry (a link was followed inside it): that entry is history
+      // now, and the next sheet adds its own.
+      mark.current = null;
+      pending.current = false;
+      return;
+    }
+    // StrictMode's second run, or a render before the push lands: never push twice.
+    if (pending.current) return;
     if (mark.current === null) {
+      pending.current = true;
+      mark.current = index + 1;
       router.history.push(href, { [SHEET_MARK]: true });
     } else if (index < mark.current) {
       // Back went past the sheet's entry.

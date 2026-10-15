@@ -1,3 +1,4 @@
+import { StrictMode } from "react";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {
@@ -64,7 +65,7 @@ function Page({ name }: { name: string }) {
   );
 }
 
-function setup(path: string) {
+function setup(path: string, { strict = false } = {}) {
   const rootRoute = createRootRoute({
     component: () => (
       <GuideProvider>
@@ -87,13 +88,18 @@ function setup(path: string) {
     routeTree: rootRoute.addChildren([a, b]),
     history: createMemoryHistory({ initialEntries: [path] }),
   });
-  const view = render(
+  const tree = (
     <TestProviders>
       <RouterProvider router={router} />
-    </TestProviders>,
+    </TestProviders>
   );
+  const view = render(strict ? <StrictMode>{tree}</StrictMode> : tree);
   return { router, ...view };
 }
+
+/** Whether the current history entry is the one the sheet added. */
+const sheetMark = (router: { state: { location: { state: object } } }) =>
+  (router.state.location.state as { guideSheet?: boolean }).guideSheet;
 
 const panel = () =>
   screen.queryByRole("complementary", { name: "Set up Enable Banking" });
@@ -222,5 +228,43 @@ describe("as a sheet", () => {
       expect(router.state.location.state.__TSR_index).toBe(0),
     );
     expect(router.state.location.pathname).toBe("/a");
+  });
+
+  test("under StrictMode, a sheet mounted open (a reload) adds one history entry, not two", async () => {
+    sessionStorage.setItem(
+      "finpanel.guide.v1",
+      JSON.stringify({ open: true, guideId: "enable-banking", stepId: null }),
+    );
+    const { router } = setup("/a", { strict: true });
+    await waitFor(() => expect(sheetMark(router)).toBe(true));
+    expect(router.history.length).toBe(2);
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+  });
+
+  test("after a link followed inside it and a close, a reopened sheet still closes on Back", async () => {
+    const user = userEvent.setup();
+    const { router } = setup("/a");
+    await user.click(
+      await screen.findByRole("button", { name: "Set up step by step" }),
+    );
+    await waitFor(() => expect(sheetMark(router)).toBe(true));
+    // Step 9's "Go to Accounts": the sheet stays open on the next page.
+    act(() => {
+      void router.navigate({ to: "/b" as "/" });
+    });
+    await waitFor(() => expect(router.state.location.pathname).toBe("/b"));
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Close the guide" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole("button", { name: "Set up step by step" }),
+    );
+    await waitFor(() => expect(sheetMark(router)).toBe(true));
+    act(() => router.history.back());
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+    );
+    expect(router.state.location.pathname).toBe("/b");
   });
 });
