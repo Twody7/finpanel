@@ -76,14 +76,22 @@ export const STEPS: StepDef[] = [
     id: "start",
     done: "manual",
     shots: [
-      shot("eb-01-api-applications.webp", ["apiApplications", "addNew"]),
-      shot("eb-02-environment.webp", ["envHeading", "envProduction"]),
+      shot("eb-01-api-applications.webp", ["apiApplications", "addNew"], {
+        width: 1568,
+        height: 357,
+      }),
+      shot("eb-02-environment.webp", ["envHeading", "envProduction"], {
+        width: 1028,
+        height: 188,
+      }),
     ],
   },
   {
     id: "key",
     done: "manual",
-    shots: [shot("eb-03-key-option.webp", ["outside"])],
+    shots: [
+      shot("eb-03-key-option.webp", ["outside"], { width: 1126, height: 286 }),
+    ],
   },
   {
     id: "details",
@@ -100,33 +108,46 @@ export const STEPS: StepDef[] = [
           "fieldPrivacy",
           "fieldTerms",
         ],
-        { only: "production" },
+        { width: 1162, height: 846, only: "production" },
       ),
       shot(
         "eb-04s-details-sandbox.webp",
         ["detailsHeading", "fieldName", "fieldRedirect"],
-        { only: "sandbox" },
+        { width: 1162, height: 830, only: "sandbox" },
       ),
     ],
   },
   {
     id: "certificate",
     done: "certificate",
-    shots: [shot("eb-05-certificate-register.webp", ["certBox", "register"])],
+    shots: [
+      shot("eb-05-certificate-register.webp", ["certBox", "register"], {
+        width: 1296,
+        height: 924,
+      }),
+    ],
   },
   {
     id: "appId",
     done: "derived",
-    shots: [shot("eb-06-new-card.webp", ["active"])],
+    shots: [
+      shot("eb-06-new-card.webp", ["active"], { width: 1086, height: 526 }),
+    ],
   },
   {
     id: "link",
     only: "production",
     done: "manual",
     shots: [
-      shot("eb-07-card-restricted.webp", ["linkAccounts", "unrestrict"]),
+      shot("eb-07-card-restricted.webp", ["linkAccounts", "unrestrict"], {
+        width: 1104,
+        height: 930,
+      }),
       shot("eb-08-link-choose-bank.webp", []),
-      shot("eb-09-linked-accounts.webp", ["linked"]),
+      shot("eb-09-linked-accounts.webp", ["linked"], {
+        width: 1087,
+        height: 1120,
+      }),
     ],
   },
   {
@@ -141,7 +162,7 @@ export const STEPS: StepDef[] = [
 
 /** The troubleshooting section's own screenshot. */
 export const TROUBLESHOOT_SHOTS: Shot[] = [
-  shot("eb-10-card-menu-edit.webp", ["edit"]),
+  shot("eb-10-card-menu-edit.webp", ["edit"], { width: 1086, height: 526 }),
 ];
 
 /** Where the screenshots are served from (`public/`), and the docs read them too. */
