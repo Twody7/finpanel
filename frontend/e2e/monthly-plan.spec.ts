@@ -1,7 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 
-// Drives the monthly plan against the real stack: roles in Admin (E2E Savings is first given its
-// role from the Accounts tab), then the plan itself.
+// Drives the monthly plan against the real stack: roles on the Accounts tab, buffer and share in
+// Admin → Monthly plan, then the plan itself.
 //
 // Like `accounts.spec.ts` this depends on `setup-and-login.spec.ts` (via the `setup` project)
 // for a session, and the `plan` project (playwright.config.ts) runs it after `accounts.spec.ts`
@@ -71,20 +71,27 @@ test("creates the two accounts the plan will use, and offers each a role", async
     page.getByRole("row", { name: accountRow(SAVINGS) }),
   ).toContainText("0.00");
 
-  // Each new account is offered a role at once; Savings takes it here and leaves Expenses.
+  // Each new account is offered a role at once, saved as it is chosen: Savings leaves
+  // Expenses, Everyday stays in. Buffers and shares are Admin → Monthly plan's.
   const offer = page.getByRole("region", {
     name: /give your new accounts? a role/i,
   });
-  const savings = offer.getByRole("group", { name: SAVINGS, exact: true });
-  await savings.getByLabel(/^role$/i).selectOption({ label: "Savings" });
-  await savings.getByLabel(/^share$/i).fill("100");
-  const saved = page.waitForResponse(
-    (r) =>
-      r.request().method() === "PUT" &&
-      /\/api\/v1\/plan\/settings\/accounts\//.test(r.url()),
-  );
-  await savings.getByRole("button", { name: /^save role$/i }).click();
-  expect((await saved).ok()).toBe(true);
+  const giveRole = async (name: string, label: string) => {
+    const group = offer.getByRole("group", { name, exact: true });
+    const saved = page.waitForResponse(
+      (r) =>
+        r.request().method() === "PUT" &&
+        /\/api\/v1\/plan\/settings\/accounts\//.test(r.url()),
+    );
+    await group.getByLabel(/^role$/i).selectOption({ label });
+    expect((await saved).ok()).toBe(true);
+    return group.getByRole("switch", { name: /show in expenses/i });
+  };
+  const savingsShown = await giveRole(SAVINGS, "Savings");
+  const everydayShown = await giveRole(EVERYDAY, "Everyday");
+  await expect(savingsShown).toHaveAttribute("aria-checked", "false");
+  await expect(everydayShown).toHaveAttribute("aria-checked", "true");
+  await expect(offer.getByLabel(/^share$/i)).toHaveCount(0);
   await expect(
     page.getByRole("row", { name: accountRow(SAVINGS) }),
   ).toContainText("Not in Expenses");
