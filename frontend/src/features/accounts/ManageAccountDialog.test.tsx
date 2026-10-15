@@ -7,6 +7,9 @@ import { server, http, HttpResponse } from "@/test/server";
 import type { PlanAccount } from "@/features/plan/api";
 import { planAccountFixture, settingsFixture } from "@/features/plan/fixtures";
 import { ManageAccountDialog } from "./ManageAccountDialog";
+import { resetRoleWrites } from "./roleWrites";
+
+afterEach(resetRoleWrites);
 
 const manual = {
   id: "m1",
@@ -316,7 +319,7 @@ function planLists(accounts: PlanAccount[]) {
   return reads;
 }
 
-test("choosing a role saves it at once, and the switch below follows what the server did", async () => {
+test("a role chosen is saved on leaving the select, and the switch below follows what the server did", async () => {
   let shown = false;
   let role: PlanAccount = planAccountFixture({
     account_id: "a1",
@@ -362,7 +365,8 @@ test("choosing a role saves it at once, and the switch below follows what the se
     await screen.findByRole("combobox", { name: /^role$/i }),
     "everyday",
   );
-  expect(puts).toEqual([{ role: "everyday" }]);
+  await user.tab();
+  await waitFor(() => expect(puts).toEqual([{ role: "everyday" }]));
   expect(
     await screen.findByText("Current account is now Everyday"),
   ).toBeInTheDocument();

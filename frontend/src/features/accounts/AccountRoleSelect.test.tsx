@@ -5,6 +5,9 @@ import { server, http, HttpResponse } from "@/test/server";
 import { usePlanSettings, type PlanAccount } from "@/features/plan/api";
 import { planAccountFixture, settingsFixture } from "@/features/plan/fixtures";
 import { AccountRoleSelect } from "./AccountRoleSelect";
+import { resetRoleWrites } from "./roleWrites";
+
+afterEach(resetRoleWrites);
 
 // Invented names and figures only.
 const ID = "acc-rainy";
@@ -54,6 +57,16 @@ function backend(start: PlanAccount, inExpenses: boolean) {
       release();
     };
   };
+  // While set, a role write (PUT or DELETE) is recorded, then answers only once released.
+  let writesHeld: Promise<void> | null = null;
+  const holdWrites = () => {
+    let release!: () => void;
+    writesHeld = new Promise<void>((r) => (release = r));
+    return () => {
+      writesHeld = null;
+      release();
+    };
+  };
   server.use(
     http.get("/api/v1/plan/settings", async () => {
       if (held) await held;
@@ -65,6 +78,7 @@ function backend(start: PlanAccount, inExpenses: boolean) {
         role: NonNullable<PlanAccount["role"]>;
       };
       calls.push({ method: "PUT", body });
+      if (writesHeld) await writesHeld;
       const changed = plan.role !== body.role;
       if (body.role === "everyday") {
         plan = {
@@ -93,8 +107,9 @@ function backend(start: PlanAccount, inExpenses: boolean) {
       if (changed) shown = body.role === "everyday";
       return new HttpResponse(null, { status: 204 });
     }),
-    http.delete("/api/v1/plan/settings/accounts/:id", () => {
+    http.delete("/api/v1/plan/settings/accounts/:id", async () => {
       calls.push({ method: "DELETE" });
+      if (writesHeld) await writesHeld;
       plan = { ...plan, role: null, buffer: null, share: null };
       return new HttpResponse(null, { status: 204 });
     }),
@@ -105,7 +120,7 @@ function backend(start: PlanAccount, inExpenses: boolean) {
       return HttpResponse.json(account(shown));
     }),
   );
-  return { calls, hold };
+  return { calls, hold, holdWrites };
 }
 
 /** Reads the plan's settings the way the dialog does, and hands the account to the select. */
@@ -291,25 +306,152 @@ test("a refused role puts the select back and says why under it", async () => {
   expect(screen.queryByText(/is now/)).not.toBeInTheDocument();
 });
 
-test("the select is disabled while it saves, showing the role chosen", async () => {
-  let release!: () => void;
-  const held = new Promise<void>((r) => (release = r));
-  backend(manual(), true);
-  server.use(
-    http.put("/api/v1/plan/settings/accounts/:id", async () => {
-      await held;
-      return new HttpResponse(null, { status: 204 });
-    }),
+test("the select stays enabled and keeps the focus while it saves, busy until read back", async () => {
+  // A disabled control drops the keyboard focus, so a save only marks it busy.
+  const { calls, holdWrites } = backend(manual(), true);
+  const user = userEvent.setup();
+  const role = await show();
+  role.focus();
+  const release = holdWrites();
+
+  await user.selectOptions(role, "investing");
+  expect(role).toHaveAttribute("aria-busy", "true");
+  await waitFor(
+    () =>
+      expect(calls).toEqual([{ method: "PUT", body: { role: "investing" } }]),
+    { timeout: 2000 },
   );
+  expect(role).toBeEnabled();
+  expect(role).toHaveFocus();
+  expect(role).toHaveValue("investing");
+  expect(role).toHaveAttribute("aria-busy", "true");
+
+  release();
+  await screen.findByText(`${NAME} is now Investing`);
+  await waitFor(() => expect(role).toHaveAttribute("aria-busy", "false"));
+  expect(role).toHaveFocus();
+  expect(role).toHaveValue("investing");
+});
+
+test("quick changes save only the role settled on, once", async () => {
+  // Windows and Linux: ArrowDown on a closed select fires a change at every step.
+  const { calls } = backend(manual({ role: "savings", share: "40.00" }), false);
+  const user = userEvent.setup();
+  const role = await show();
+
+  await user.selectOptions(role, "everyday");
+  await user.selectOptions(role, "investing");
+
+  await waitFor(
+    () =>
+      expect(calls).toEqual([{ method: "PUT", body: { role: "investing" } }]),
+    { timeout: 2000 },
+  );
+  await screen.findByText(`${NAME} is now Investing`);
+  await waitFor(() => expect(role).toHaveAttribute("aria-busy", "false"));
+  expect(calls).toHaveLength(1);
+  expect(screen.queryByText(`${NAME} is now Everyday`)).not.toBeInTheDocument();
+});
+
+test("leaving the select saves the role chosen at once", async () => {
+  const { calls } = backend(manual(), true);
+  const user = userEvent.setup();
+  const role = await show();
+
+  await user.selectOptions(role, "everyday");
+  expect(calls).toEqual([]);
+  await user.tab();
+
+  // Well inside the wait the select gives a change of mind.
+  await waitFor(
+    () =>
+      expect(calls).toEqual([{ method: "PUT", body: { role: "everyday" } }]),
+    { timeout: 300 },
+  );
+});
+
+test("settling back on the stored role saves nothing", async () => {
+  const { calls } = backend(manual({ role: "savings", share: "40.00" }), false);
   const user = userEvent.setup();
   const role = await show();
 
   await user.selectOptions(role, "investing");
+  await user.selectOptions(role, "savings");
+  await user.tab();
 
-  await waitFor(() => expect(role).toBeDisabled());
-  expect(role).toHaveValue("investing");
+  await waitFor(() => expect(role).toHaveAttribute("aria-busy", "false"));
+  expect(calls).toEqual([]);
+  expect(role).toHaveValue("savings");
+  expect(screen.queryByText(/is now/)).not.toBeInTheDocument();
+});
+
+test("a role chosen while a save runs is saved after it, and its Undo restores what that save left", async () => {
+  // Not in the routine and shown in Expenses; Savings is saved (and hides it), then Everyday.
+  const { calls, holdWrites } = backend(manual(), true);
+  const user = userEvent.setup();
+  const role = await show();
+  const release = holdWrites();
+
+  await user.selectOptions(role, "savings");
+  await user.tab();
+  await waitFor(() =>
+    expect(calls).toEqual([{ method: "PUT", body: { role: "savings" } }]),
+  );
+  await user.selectOptions(role, "everyday");
+  await user.tab();
+  // The first save is still running: the second waits for it.
+  await new Promise((r) => setTimeout(r, 100));
+  expect(calls).toHaveLength(1);
+  expect(role).toHaveValue("everyday");
+
   release();
-  await waitFor(() => expect(role).toBeEnabled());
+  await waitFor(() =>
+    expect(calls).toEqual([
+      { method: "PUT", body: { role: "savings" } },
+      { method: "PUT", body: { role: "everyday" } },
+    ]),
+  );
+  await screen.findByText(`${NAME} is now Savings`);
+  const second = (await screen.findByText(`${NAME} is now Everyday`))
+    .parentElement as HTMLElement;
+  await waitFor(() => expect(role).toHaveAttribute("aria-busy", "false"));
+  expect(role).toHaveValue("everyday");
+
+  await user.click(within(second).getByRole("button", { name: "Undo" }));
+
+  // Back to Savings as the first save left it (share 0, hidden): not to the start.
+  await waitFor(() =>
+    expect(calls.slice(2)).toEqual([
+      {
+        method: "PUT",
+        body: { role: "savings", share: "0.00", match_text: null },
+      },
+    ]),
+  );
+  await waitFor(() => expect(role).toHaveValue("savings"));
+  await waitFor(() => expect(role).toHaveAttribute("aria-busy", "false"));
+  expect(calls).toHaveLength(3);
+});
+
+test("a role chosen and not yet saved is saved when the select goes, as when its dialog closed", async () => {
+  const { calls } = backend(manual(), true);
+  const user = userEvent.setup();
+  const { rerender } = render(<Harness />, { wrapper: TestProviders });
+  await user.selectOptions(
+    await screen.findByRole("combobox", { name: /^role$/i }),
+    "everyday",
+  );
+
+  rerender(<Harness visible={false} />);
+
+  await waitFor(
+    () =>
+      expect(calls).toEqual([{ method: "PUT", body: { role: "everyday" } }]),
+    { timeout: 300 },
+  );
+  expect(
+    await screen.findByText(`${NAME} is now Everyday`),
+  ).toBeInTheDocument();
 });
 
 test("only the role: no buffer, share or match text field, and no Save role", async () => {
@@ -379,8 +521,8 @@ test("in a row of the new-accounts panel, the hint leaves Show in Expenses to th
   );
 });
 
-test("after a change, the select stays disabled until the plan is read back", async () => {
-  // A second change made before then would snapshot the old values for its Undo.
+test("after a save, the select stays busy until the plan is read back", async () => {
+  // A change made before then is saved after it, from the values read back.
   const { calls, hold } = backend(
     manual({ role: "savings", share: "40.00" }),
     false,
@@ -390,19 +532,21 @@ test("after a change, the select stays disabled until the plan is read back", as
   const release = hold();
 
   await user.selectOptions(role, "investing");
+  await user.tab();
   await waitFor(() =>
     expect(calls).toEqual([{ method: "PUT", body: { role: "investing" } }]),
   );
   await screen.findByText(`${NAME} is now Investing`);
-  expect(role).toBeDisabled();
+  expect(role).toHaveAttribute("aria-busy", "true");
+  expect(role).toBeEnabled();
   expect(role).toHaveValue("investing");
 
   release();
-  await waitFor(() => expect(role).toBeEnabled());
+  await waitFor(() => expect(role).toHaveAttribute("aria-busy", "false"));
   expect(role).toHaveValue("investing");
 });
 
-test("Undo holds the select until the restored role is read back", async () => {
+test("Undo keeps the select busy, never disabled, until the restored role is read back", async () => {
   const { calls, hold } = backend(
     manual({ role: "savings", share: "40.00" }),
     false,
@@ -410,16 +554,18 @@ test("Undo holds the select until the restored role is read back", async () => {
   const user = userEvent.setup();
   const role = await show();
   await user.selectOptions(role, "none");
+  await user.tab();
   await screen.findByText(`${NAME} is no longer in the monthly plan`);
-  await waitFor(() => expect(role).toBeEnabled());
+  await waitFor(() => expect(role).toHaveAttribute("aria-busy", "false"));
   const release = hold();
 
   await user.click(screen.getByRole("button", { name: "Undo" }));
   await waitFor(() => expect(calls).toHaveLength(2));
-  expect(role).toBeDisabled();
+  expect(role).toHaveAttribute("aria-busy", "true");
+  expect(role).toBeEnabled();
 
   release();
-  await waitFor(() => expect(role).toBeEnabled());
+  await waitFor(() => expect(role).toHaveAttribute("aria-busy", "false"));
   expect(role).toHaveValue("savings");
 });
 
