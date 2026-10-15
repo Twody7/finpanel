@@ -306,7 +306,7 @@
     "manageButton": "Manage",
     "manageNamed": "Settings for {{name}}",
     "syncNow": "Sync now",
-    "syncNamed": "Sync {{name}} now",
+    "syncNamed": "Sync now: {{name}}",
     "includeNamed": "Include {{name}} in totals",
     "restore": "Restore",
     "restoreNamed": "Restore {{name}}",
@@ -334,7 +334,7 @@
       "rateLimitedHint": "The bank is rate-limiting this connection. Retrying now would only make it worse.",
       "failed": "Failed",
       "staleSince": "Stale since <time>{{relative}}</time>",
-      "details": "Details",
+      "details": "Error details",
       "paused": "Paused",
       "waiting": "Waiting for first sync",
       "waitingStatus": "No sync yet",
@@ -459,7 +459,8 @@
     "balanceType": {
       "booked": "Booked balance",
       "available": "Available balance",
-      "expected": "Expected balance"
+      "expected": "Expected balance",
+      "asSent": "Balance type as the bank sent it: {{code}}"
     },
     "deleteNamed": "Delete {{name}}",
     "archived": "{{name}} archived",

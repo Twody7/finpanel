@@ -430,7 +430,7 @@ test("the Monthly plan and Expenses section sits between the sync block and the 
     name: "Monthly plan and Expenses",
   });
   const sync = screen.getByRole("button", {
-    name: /sync current account now/i,
+    name: /sync now: current account/i,
   });
   const archive = screen.getByRole("button", { name: /^archive$/i });
   expect(
