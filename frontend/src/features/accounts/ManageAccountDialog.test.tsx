@@ -173,45 +173,14 @@ test("archiving confirms first and says what survives", async () => {
   await vi.waitFor(() => expect(archived).toBe(true));
 });
 
-test("Sync now in the dialog hands its run to the same tracking as the row's button", async () => {
-  server.use(
-    http.post("/api/v1/accounts/:id/sync", () =>
-      HttpResponse.json(
-        {
-          id: "run9",
-          job_name: "banking.sync_accounts",
-          status: "queued",
-          created_at: "2026-09-14T12:00:00Z",
-          started_at: null,
-          finished_at: null,
-          error: null,
-          metadata: {},
-          payload: { account_id: bank.id },
-        },
-        { status: 202 },
-      ),
-    ),
-  );
-  const onSyncStarted = vi.fn();
-  render(
-    <ManageAccountDialog
-      account={bank}
-      onClose={() => {}}
-      onSyncStarted={onSyncStarted}
-    />,
-    { wrapper: TestProviders },
-  );
-  // Without this the row never showed "Syncing…" or a result for a dialog-started sync.
-  await userEvent
-    .setup()
-    .click(screen.getByRole("button", { name: /sync .*now|sync now/i }));
-  await vi.waitFor(() =>
-    expect(onSyncStarted).toHaveBeenCalledWith(
-      bank.id,
-      "run9",
-      bank.display_name,
-    ),
-  );
+test("a bank account's dialog has no Sync now: syncing is the page's Sync all", () => {
+  render(<ManageAccountDialog account={bank} onClose={() => {}} />, {
+    wrapper: TestProviders,
+  });
+  expect(screen.getByLabelText(/how often/i)).toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: /sync/i }),
+  ).not.toBeInTheDocument();
 });
 
 test("with Hide amounts on, the balance being replaced says hidden instead", () => {
@@ -419,7 +388,7 @@ test("the section holds exactly a Role select and the Show in Expenses switch", 
   expect(within(section).queryByText(/TO BROKER/)).not.toBeInTheDocument();
 });
 
-test("the Monthly plan and Expenses section sits between the sync block and the footer", async () => {
+test("the Monthly plan and Expenses section sits between the sync settings and the footer", async () => {
   planLists([planAccountFixture({ account_id: "a1", kind: "bank" })]);
   render(<ManageAccountDialog account={bank} onClose={() => {}} />, {
     wrapper: TestProviders,
@@ -428,9 +397,7 @@ test("the Monthly plan and Expenses section sits between the sync block and the 
     level: 3,
     name: "Monthly plan and Expenses",
   });
-  const sync = screen.getByRole("button", {
-    name: /sync now: current account/i,
-  });
+  const sync = screen.getByLabelText(/how far back/i);
   const archive = screen.getByRole("button", { name: /^archive$/i });
   expect(
     sync.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING,

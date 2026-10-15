@@ -306,7 +306,7 @@ async def test_set_in_expenses_writes_the_flag(household: Household, db: AsyncSe
 async def test_every_account_counts_in_totals_so_none_says_otherwise(
     banking_client: httpx.AsyncClient, csrf_token: str
 ) -> None:
-    """ "In totals" is gone: every account counts, so the API carries no such flag."""
+    """The In totals switch is gone: every account counts, so the API has no such flag."""
     account = await _create_manual(banking_client, csrf_token)
     assert "include_in_totals" not in account
     (listed,) = (await banking_client.get("/api/v1/accounts")).json()

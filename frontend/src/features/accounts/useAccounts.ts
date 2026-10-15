@@ -22,6 +22,7 @@ export type Bank = components["schemas"]["BankOut"];
 export type ManualAccountIn = components["schemas"]["ManualAccountIn"];
 export type AccountPatch = components["schemas"]["AccountPatch"];
 export type AuthorizationIn = components["schemas"]["AuthorizationIn"];
+export type SyncAllOut = components["schemas"]["SyncAllOut"];
 
 const IDLE_POLL_MS = 60000;
 const BUSY_POLL_MS = 5000;
@@ -253,17 +254,11 @@ export function useAccountMutations() {
       },
       onError,
     }),
-    // No start toast: the row itself carries the state from here (see useSyncTracking),
-    // and a corner toast for "queued" plus a row for "done" was two announcements for one
-    // click. `name` isn't used by this mutation itself; the caller's own onSuccess (which
-    // starts the row's run-tracking) is what needs it.
-    syncNow: useMutation({
-      mutationFn: async ({ id }: { id: string; name: string }) =>
-        unwrap(
-          await api.POST("/accounts/{account_id}/sync", {
-            params: { path: { account_id: id } },
-          }),
-        ),
+    // Queues one sync per bank account that can sync now. No start toast: each row carries
+    // its own state from here and one toast sums the batch up once every run has finished
+    // (see useSyncTracking).
+    syncAll: useMutation({
+      mutationFn: async () => unwrap(await api.POST("/accounts/sync")),
       onSuccess: refresh,
       onError,
     }),

@@ -1,14 +1,8 @@
 import { useId, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
-import {
-  CheckCircle2,
-  ChevronUp,
-  Info,
-  RefreshCw,
-  Settings2,
-} from "lucide-react";
+import { CheckCircle2, ChevronUp, Info, Settings2 } from "lucide-react";
 import { Badge } from "@/shared/ui/Badge";
-import { Button, Spinner } from "@/shared/ui/Button";
+import { Spinner } from "@/shared/ui/Button";
 import { IconButton } from "@/shared/ui/IconButton";
 import { sign } from "@/shared/decimal";
 import { formatDate, formatMoney, formatRelative } from "@/shared/format";
@@ -23,12 +17,8 @@ import type { SyncRowState } from "./useSyncTracking";
 
 export type AccountRowHandlers = {
   onManage: (account: Account) => void;
-  onSyncNow: (account: Account) => void;
-  /** The in-flight (or just-finished) "Sync now" run for this account, if any. */
+  /** The in-flight (or just-finished) Sync all run for this account, if any. */
   syncState: (account: Account) => SyncRowState | undefined;
-  /** Set when the connection cannot sync at all (expired consent): the id of the text that
-   *  says why, which the disabled Sync now points at. */
-  syncBlockedBy?: string;
 };
 
 /**
@@ -104,17 +94,13 @@ const CELL =
 function AccountRow({
   account: a,
   onManage,
-  onSyncNow,
   syncState,
-  syncBlockedBy,
 }: { account: Account } & AccountRowHandlers) {
   const { t, i18n } = useTranslation();
   const locale = useLocale();
   const syncRow = syncState(a);
   // Absent while the plan's settings load or fail: the account's dialog says why.
   const role = useAccountRoles().get(a.id)?.role;
-  const rateLimited = syncTone(a) === "warning";
-  const polling = syncRow?.phase === "polling";
   const renamed = isRenamed(a);
   const bankNameText = renamed
     ? t("accounts.bankName", { name: bankName(a) })
@@ -194,29 +180,11 @@ function AccountRow({
         />
       </div>
 
-      {/* Sync now right after the status it changes; the settings keep the outer slot on
-          every row, with or without Sync now. */}
+      {/* The account's settings, the row's one control. Syncing is the page's Sync all. */}
       <div
         role="cell"
-        className={`${CELL} justify-end gap-2 justify-self-end [grid-area:actions]`}
+        className={`${CELL} justify-end justify-self-end [grid-area:actions]`}
       >
-        {a.kind !== "manual" && a.connection_status !== "revoked" && (
-          <Button
-            variant="secondary"
-            size="sm"
-            icon={<RefreshCw aria-hidden="true" className="h-4 w-4" />}
-            aria-label={t("accounts.syncNamed", { name: a.display_name })}
-            disabled={rateLimited || polling || !!syncBlockedBy}
-            aria-describedby={syncBlockedBy}
-            loading={polling}
-            // Retrying while rate-limited is exactly what makes it worse; say so on hover
-            // even though the button itself already refuses the click.
-            title={rateLimited ? t("accounts.sync.rateLimitedHint") : undefined}
-            onClick={() => onSyncNow(a)}
-          >
-            {t("accounts.syncNow")}
-          </Button>
-        )}
         <IconButton
           size="sm"
           label={t("accounts.manageNamed", { name: a.display_name })}
@@ -359,7 +327,7 @@ function StatusCell({
   /** `i18n.language`: relative-time phrases are interface words, not formatting, so they
    * follow the UI language rather than the household's locale (dates/money still do). */
   uiLanguage: string;
-  /** The in-flight (or just-finished) "Sync now" run for this row, if any; takes over the
+  /** The in-flight (or just-finished) Sync all run for this row, if any; takes over the
    * line while it applies, ahead of the usual tone-based rendering below. */
   syncRow: SyncRowState | undefined;
 }) {
@@ -534,7 +502,7 @@ function FailedStatus({
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const errorId = useId();
-  // Named per account, like Sync now and Settings beside it.
+  // Named per account, like the Settings button at the end of the row.
   const label = t("accounts.sync.details", { name: account.display_name });
   return (
     <div className="flex min-w-0 flex-col gap-1">

@@ -1,6 +1,6 @@
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Archive, RefreshCw, Trash2 } from "lucide-react";
+import { Archive, Trash2 } from "lucide-react";
 import { Dialog } from "@/shared/ui/Dialog";
 import { ConfirmDialog } from "@/shared/ui/ConfirmDialog";
 import { Button } from "@/shared/ui/Button";
@@ -16,16 +16,10 @@ import { amountForInput } from "./amount";
 import { DeleteAccountDialog } from "./DeleteAccountDialog";
 import { focusAccountsHeading } from "./focus";
 import { useAccountMutations, useAccounts, type Account } from "./useAccounts";
-import type { SyncRowState } from "./useSyncTracking";
 
 type Props = {
   account: Account;
   onClose: () => void;
-  /** Hands a started sync to the accounts list's tracking, so the row shows it as it would
-   *  for its own Sync now button. */
-  onSyncStarted?: (accountId: string, runId: string, name: string) => void;
-  /** The account's sync as the list tracks it: the button spins until its run is done. */
-  syncState?: SyncRowState;
 };
 
 /**
@@ -40,19 +34,14 @@ export const SYNC_INTERVAL_OPTIONS = [6, 12, 24] as const;
  * and history depth for a bank account, the manual balance for a manual one, then (for both)
  * the account's monthly-plan role and whether it shows in Expenses, and Archive and Delete.
  */
-export function ManageAccountDialog({
-  account: opened,
-  onClose,
-  onSyncStarted,
-  syncState,
-}: Props) {
+export function ManageAccountDialog({ account: opened, onClose }: Props) {
   const { t } = useTranslation();
   // The account as the list has it now, so the title follows a rename and the sync interval a
   // change; the one it was opened with until the list has it (or once it no longer does).
   const account = useAccounts().data?.find((a) => a.id === opened.id) ?? opened;
   const locale = useLocale();
   const [amountsHidden] = useHideAmounts();
-  const { update, setBalance, archive, syncNow } = useAccountMutations();
+  const { update, setBalance, archive } = useAccountMutations();
 
   const [historyDays, setHistoryDays] = useState(String(account.history_days));
   // Kept as the raw decimal string the API gave us: this never goes through a float, and the
@@ -158,37 +147,11 @@ export function ManageAccountDialog({
                 onChange={(e) => setHistoryDays(e.target.value)}
                 onBlur={saveHistoryDays}
               />
-              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
-                <p className="text-sm text-text-muted">
-                  {t("accounts.manage.transactionCount", {
-                    count: account.transaction_count,
-                  })}
-                </p>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  icon={<RefreshCw aria-hidden="true" className="h-4 w-4" />}
-                  aria-label={t("accounts.syncNamed", {
-                    name: account.display_name,
-                  })}
-                  loading={syncNow.isPending || syncState?.phase === "polling"}
-                  onClick={() =>
-                    syncNow.mutate(
-                      { id: account.id, name: account.display_name },
-                      {
-                        onSuccess: (run) =>
-                          onSyncStarted?.(
-                            account.id,
-                            run.id,
-                            account.display_name,
-                          ),
-                      },
-                    )
-                  }
-                >
-                  {t("accounts.syncNow")}
-                </Button>
-              </div>
+              <p className="border-t border-border pt-4 text-sm text-text-muted">
+                {t("accounts.manage.transactionCount", {
+                  count: account.transaction_count,
+                })}
+              </p>
             </div>
           )}
 

@@ -1047,3 +1047,45 @@ async def ensure_syncable(session: AsyncSession, account: Account) -> None:
     if status == "revoked":
         raise Conflict("This bank is disconnected. Reconnect it to sync again.")
     raise Conflict("This bank connection has expired. Reconnect the bank to sync again.")
+
+
+@dataclass(frozen=True)
+class SyncAllTargets:
+    """What Sync all would do: the accounts to sync now, and the ones that wait, with why."""
+
+    accounts: list[Account]
+    # (account, "rate_limited" | "reconnect")
+    skipped: list[tuple[Account, str]]
+
+
+async def sync_all_targets(session: AsyncSession, household_id: uuid.UUID) -> SyncAllTargets:
+    """The household's bank accounts that Sync all asks the bank about, oldest first.
+
+    Manual and archived accounts have nothing to sync, and a disconnected bank's accounts are
+    synced by nobody: none of them is mentioned. An account behind an expired or failed
+    consent waits for a reconnect, and one the bank last rate-limited waits for the next
+    automatic sync (asking again now only prolongs the limit); both are named, with why.
+    """
+    rows = (
+        await session.execute(
+            select(Account, BankConnection.status)
+            .join(BankConnection, Account.connection_id == BankConnection.id)
+            .where(
+                Account.household_id == household_id,
+                Account.kind == "bank",
+                Account.archived_at.is_(None),
+                BankConnection.status != "revoked",
+            )
+            .order_by(Account.created_at, Account.id)
+        )
+    ).tuples()
+    accounts: list[Account] = []
+    skipped: list[tuple[Account, str]] = []
+    for account, status in rows:
+        if status != "active":
+            skipped.append((account, "reconnect"))
+        elif account.last_sync_status == "rate_limited":
+            skipped.append((account, "rate_limited"))
+        else:
+            accounts.append(account)
+    return SyncAllTargets(accounts, skipped)

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { Landmark, Plus } from "lucide-react";
@@ -22,6 +22,8 @@ import { ManualAccountDialog } from "./ManualAccountDialog";
 import { ReturnPanel } from "./ReturnPanel";
 import { useReturnFromBank } from "./useReturnFromBank";
 import { useSyncTracking } from "./useSyncTracking";
+import { SyncAllButton, useSyncAllBlockedReason } from "./SyncAllButton";
+import { syncableAccounts } from "./syncSummary";
 import {
   useAccounts,
   useConnections,
@@ -78,12 +80,13 @@ export function AccountsTab() {
   const [managing, setManaging] = useState<Account | null>(null);
   // Opened from a link: there is no opener on this tab to give focus back to.
   const [linkedOpen, setLinkedOpen] = useState(false);
-  // Owned here, above both the list and the Manage dialog, so a sync started from either
-  // shows on the account's row in the same way.
+  // Owned here, above both the Sync all button and the list, so the button stays busy while
+  // the rows say what each sync is doing.
   const tracking = useSyncTracking();
+  const blockedReasonId = useId();
   const { configured, isPending: configPending } = useEnableBankingConfigured();
   const { connectedId, errorCode, boostUntil } = useReturnFromBank();
-  const accounts = useAccounts(boostUntil);
+  const accounts = useAccounts(Math.max(boostUntil, tracking.boostUntil));
   const connections = useConnections();
   const openLinked = useCallback((account: Account) => {
     setManaging(account);
@@ -121,6 +124,10 @@ export function AccountsTab() {
   const connectedConnection = connections.data?.find(
     (c) => c.id === connectedId,
   );
+  // Sync all is about bank accounts: none (only manual ones, or a disconnected bank's), no
+  // button. While none of them can sync now, the button stays, disabled, with the reason.
+  const canEverSync = syncableAccounts(accounts.data ?? []).length > 0;
+  const blockedReason = useSyncAllBlockedReason(accounts.data ?? []);
 
   return (
     <div className="flex flex-col gap-6">
@@ -128,11 +135,27 @@ export function AccountsTab() {
         title={t("accounts.title")}
         titleId={ACCOUNTS_HEADING_ID}
         headingTabIndex={-1}
-        description={t("accounts.description")}
+        description={
+          <>
+            {t("accounts.description")}
+            {!loading && canEverSync && blockedReason && (
+              <span id={blockedReasonId} className="mt-1 block text-xs">
+                {blockedReason}
+              </span>
+            )}
+          </>
+        }
         actions={
           !loading &&
           hasAnything && (
             <>
+              {canEverSync && (
+                <SyncAllButton
+                  accounts={accounts.data ?? []}
+                  tracking={tracking}
+                  reasonId={blockedReason ? blockedReasonId : undefined}
+                />
+              )}
               <Button
                 variant="secondary"
                 icon={<Plus aria-hidden="true" className="h-4 w-4" />}
@@ -261,8 +284,6 @@ export function AccountsTab() {
               focusAccountsHeading();
             }
           }}
-          onSyncStarted={tracking.start}
-          syncState={tracking.state(managing.id)}
         />
       )}
     </div>

@@ -899,6 +899,31 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/accounts/sync": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Sync All
+     * @description Queue a sync for every bank account that can sync now: one targeted run each.
+     *
+     *     An account whose sync is already queued or running gets that run back rather than a
+     *     second one, so a second click (another tab, a reload) follows it instead of asking the
+     *     bank twice. Accounts left waiting are listed with why (`rate_limited`, `reconnect`);
+     *     manual, archived and disconnected accounts are not mentioned.
+     */
+    post: operations["sync_all_api_v1_accounts_sync_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/accounts/{account_id}/sync": {
     parameters: {
       query?: never;
@@ -1530,6 +1555,28 @@ export interface components {
       sync_interval_hours?: number | null;
       /** History Days */
       history_days?: number | null;
+    };
+    /** AccountSyncRunOut */
+    AccountSyncRunOut: {
+      /**
+       * Account Id
+       * Format: uuid
+       */
+      account_id: string;
+      run: components["schemas"]["JobRunOut"];
+    };
+    /** AccountSyncSkippedOut */
+    AccountSyncSkippedOut: {
+      /**
+       * Account Id
+       * Format: uuid
+       */
+      account_id: string;
+      /**
+       * Reason
+       * @enum {string}
+       */
+      reason: "rate_limited" | "reconnect";
     };
     /** AuditOut */
     AuditOut: {
@@ -3003,6 +3050,16 @@ export interface components {
       setup_completed: boolean;
       /** Bootstrap Token Required */
       bootstrap_token_required: boolean;
+    };
+    /**
+     * SyncAllOut
+     * @description One run per account Sync all asked about, and the accounts it left waiting.
+     */
+    SyncAllOut: {
+      /** Runs */
+      runs: components["schemas"]["AccountSyncRunOut"][];
+      /** Skipped */
+      skipped: components["schemas"]["AccountSyncSkippedOut"][];
     };
     /** TotpCode */
     TotpCode: {
@@ -4837,6 +4894,26 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  sync_all_api_v1_accounts_sync_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SyncAllOut"];
         };
       };
     };

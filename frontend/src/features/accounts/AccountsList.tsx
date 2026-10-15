@@ -6,19 +6,14 @@ import { ConnectionGroup } from "./ConnectionGroup";
 import { AccountRows, type AccountRowHandlers } from "./AccountRow";
 import { visibleConnections } from "./status";
 import { useSyncTracking, type SyncTracking } from "./useSyncTracking";
-import {
-  useAccountMutations,
-  useAccounts,
-  useConnections,
-  type Account,
-} from "./useAccounts";
+import { useAccounts, useConnections, type Account } from "./useAccounts";
 
 type Props = {
   onManage: (account: Account) => void;
   /** Set by the return-from-redirect panel once a connection was just authorized. */
   highlightConnectionId: string | null;
-  /** The host's tracking, when something outside the list (the Manage dialog) also starts
-   *  syncs; without one the list tracks its own. */
+  /** The host's tracking, shared with its Sync all button; without one the list tracks its
+   *  own. */
   tracking?: SyncTracking;
 };
 
@@ -36,9 +31,9 @@ export function AccountsList({
   highlightConnectionId,
   tracking: hosted,
 }: Props) {
-  // Shared by every group below (bank connections and the manual group) so a "Sync now"
-  // click tracked here shows up wherever that account's row happens to live, and its boost
-  // speeds up this same list's own poll rather than one only some of the groups see.
+  // Shared by every group below (bank connections and the manual group) so a sync tracked
+  // here shows up wherever that account's row happens to live, and its boost speeds up this
+  // same list's own poll rather than one only some of the groups see.
   const ownTracking = useSyncTracking();
   const tracking = hosted ?? ownTracking;
   const accounts = useAccounts(tracking.boostUntil);
@@ -105,14 +100,8 @@ function ManualGroup({
   tracking: SyncTracking;
 }) {
   const { t } = useTranslation();
-  const { syncNow } = useAccountMutations();
   const handlers: AccountRowHandlers = {
     onManage,
-    onSyncNow: (a) =>
-      syncNow.mutate(
-        { id: a.id, name: a.display_name },
-        { onSuccess: (run) => tracking.start(a.id, run.id, a.display_name) },
-      ),
     syncState: (a) => tracking.state(a.id),
   };
 

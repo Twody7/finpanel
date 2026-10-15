@@ -16,10 +16,13 @@ from finpanel.modules.banking.schemas import (
     AccountDeletionOut,
     AccountOut,
     AccountPatch,
+    AccountSyncRunOut,
+    AccountSyncSkippedOut,
     BalanceIn,
     BalanceOut,
     DeletionItemOut,
     ManualAccountIn,
+    SyncAllOut,
 )
 from finpanel.modules.jobs import service as jobs_service
 from finpanel.modules.jobs.schemas import JobRunOut
@@ -204,6 +207,41 @@ async def restore(
 
 
 @router.post(
+    "/sync",
+    response_model=SyncAllOut,
+    status_code=status.HTTP_202_ACCEPTED,
+    dependencies=[Depends(require_csrf)],
+)
+async def sync_all(
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_session),
+) -> SyncAllOut:
+    """Queue a sync for every bank account that can sync now: one targeted run each.
+
+    An account whose sync is already queued or running gets that run back rather than a
+    second one, so a second click (another tab, a reload) follows it instead of asking the
+    bank twice. Accounts left waiting are listed with why (`rate_limited`, `reconnect`);
+    manual, archived and disconnected accounts are not mentioned.
+    """
+    targets = await service.sync_all_targets(db, user.household_id)
+    active = await jobs_service.active_runs_by(db, JOB_NAME, "account_id")
+    runs: list[AccountSyncRunOut] = []
+    for account in targets.accounts:
+        run = active.get(str(account.id))
+        if run is None:
+            run = await jobs_service.enqueue(db, JOB_NAME, {"account_id": str(account.id)})
+        runs.append(AccountSyncRunOut(account_id=account.id, run=jobs_service.run_out(run)))
+    await db.commit()
+    return SyncAllOut(
+        runs=runs,
+        skipped=[
+            AccountSyncSkippedOut(account_id=account.id, reason=reason)
+            for account, reason in targets.skipped
+        ],
+    )
+
+
+@router.post(
     "/{account_id}/sync",
     response_model=JobRunOut,
     status_code=status.HTTP_202_ACCEPTED,
@@ -224,14 +262,4 @@ async def sync_now(
     await service.ensure_syncable(db, account)
     run = await jobs_service.enqueue(db, JOB_NAME, {"account_id": str(account_id)})
     await db.commit()
-    return JobRunOut(
-        id=run.id,
-        job_name=run.job_name,
-        status=run.status,
-        created_at=run.created_at,
-        started_at=run.started_at,
-        finished_at=run.finished_at,
-        error=run.error,
-        metadata=run.metadata_,
-        payload=run.payload,
-    )
+    return jobs_service.run_out(run)

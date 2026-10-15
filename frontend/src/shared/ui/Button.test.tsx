@@ -20,7 +20,7 @@ test("filled variants take their foreground from the on-* tokens", () => {
 
 // A `loading` button used to be visually identical to a disabled one: `aria-busy` and
 // `disabled:opacity-50` fired, but nothing on screen actually said "working". Every async
-// action in the app (Save, Revoke, Reconnect, Continue, Run now, Sync now) depends on this.
+// action in the app (Save, Revoke, Reconnect, Continue, Run now, Sync all) depends on this.
 test("a loading button renders a spinner ahead of its label and keeps aria-busy", () => {
   render(<Button loading>Save</Button>);
   const button = screen.getByRole("button", { name: "Save" });
