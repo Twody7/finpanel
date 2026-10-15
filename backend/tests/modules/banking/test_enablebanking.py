@@ -474,3 +474,18 @@ async def test_context_manager_yields_the_provider_and_closes_on_exit(
         assert isinstance(provider, EnableBankingProvider)
         client = provider._client  # type: ignore[attr-defined]
     assert client.is_closed
+
+
+@pytest.mark.parametrize(
+    ("header", "expected"),
+    [("30", 30), ("99999999999", 3600), ("\u00b2", 60), ("soon", 60), ("", 60)],
+)
+async def test_retry_after_is_always_a_bounded_integer(
+    private_key_pem: str, header: str, expected: int
+) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(429, headers=[(b"Retry-After", header.encode())])
+
+    with pytest.raises(ProviderRateLimited) as exc:
+        await _provider(private_key_pem, handler).list_banks(None)
+    assert exc.value.retry_after == expected

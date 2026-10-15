@@ -121,6 +121,7 @@ async def _probe_with(
     [
         ({}, "missing_app_id"),
         ({"enable_banking.private_key": "pem"}, "missing_app_id"),
+        ({"enable_banking.app_id": "  ", "enable_banking.private_key": "pem"}, "missing_app_id"),
         ({"enable_banking.app_id": "app-1"}, "missing_key"),
     ],
 )
@@ -182,5 +183,66 @@ async def test_probe_out_serialises_the_reason_fields(
     body = r.json()
     assert body["reason"] == "missing_app_id"
     assert body["retry_after"] is None and body["code"] is None
-    assert set(body) >= {"status", "detail", "reason", "retry_after", "code"}
-    assert "BEGIN" not in r.text
+
+
+@pytest.mark.parametrize(
+    ("error", "reason", "retry_after", "code"),
+    [
+        (ProviderRateLimited(42), "rate_limited", 42, None),
+        (
+            ProviderMisconfigured("WRONG_REQUEST_PARAMETERS"),
+            "refused",
+            None,
+            "WRONG_REQUEST_PARAMETERS",
+        ),
+    ],
+)
+async def test_retry_after_and_code_survive_the_http_response(
+    banking_client: httpx.AsyncClient,
+    csrf_token: str,
+    provider: FakeBankProvider,
+    monkeypatch: pytest.MonkeyPatch,
+    error: Exception,
+    reason: str,
+    retry_after: int | None,
+    code: str | None,
+) -> None:
+    provider.raise_on["list_banks"] = error
+
+    async def _fake_build_provider(*_a: object, **_k: object) -> FakeBankProvider:
+        return provider
+
+    monkeypatch.setattr("finpanel.modules.banking.descriptors.build_provider", _fake_build_provider)
+    r = await banking_client.post(
+        "/api/v1/settings/probe/enable_banking", headers={"X-CSRF-Token": csrf_token}
+    )
+    body = r.json()
+    assert (body["reason"], body["retry_after"], body["code"]) == (reason, retry_after, code)
+
+
+async def test_the_response_never_contains_a_stored_private_key(
+    banking_client: httpx.AsyncClient, csrf_token: str
+) -> None:
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import rsa
+
+    pem = (
+        rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        .private_bytes(
+            serialization.Encoding.PEM,
+            serialization.PrivateFormat.PKCS8,
+            serialization.NoEncryption(),
+        )
+        .decode()
+    )
+    headers = {"X-CSRF-Token": csrf_token}
+    stored = await banking_client.put(
+        "/api/v1/settings/enable_banking.private_key", json={"value": pem}, headers=headers
+    )
+    assert stored.status_code == 200
+    r = await banking_client.post("/api/v1/settings/probe/enable_banking", headers=headers)
+    body = r.json()
+    # The key is stored, so this is the "no Application ID" case with a real secret on hand.
+    assert body["reason"] == "missing_app_id"
+    body_key = pem.split("-----")[2].strip().replace("\n", "")[:40]
+    assert "BEGIN" not in r.text and body_key not in r.text.replace("\\n", "")

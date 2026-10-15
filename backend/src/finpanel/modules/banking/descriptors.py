@@ -6,7 +6,7 @@ import contextlib
 
 from finpanel.core.errors import AppError
 from finpanel.core.registry import ProbeReason, ProbeResult, SettingsRegistry
-from finpanel.modules.banking.deps import APP_ID, build_provider
+from finpanel.modules.banking.deps import CredentialMissing, build_provider
 from finpanel.modules.banking.provider import (
     ProviderAuthError,
     ProviderError,
@@ -28,12 +28,12 @@ async def probe_enable_banking(svc: SettingsService) -> ProbeResult:
     """
     try:
         provider = await build_provider(svc)
-    except AppError as exc:
-        # Nothing was built (no application id or private key stored), so there is nothing
-        # to close. Told apart so the UI gets a code rather than prose to parse.
-        app_id = await svc.get(APP_ID)
-        reason: ProbeReason = "missing_key" if app_id else "missing_app_id"
+    except CredentialMissing as exc:
+        # Nothing was built, so there is nothing to close.
+        reason: ProbeReason = "missing_app_id" if exc.missing == "app_id" else "missing_key"
         return ProbeResult(status="failed", detail=str(exc.detail), reason=reason)
+    except AppError as exc:
+        return ProbeResult(status="failed", detail=str(exc.detail))
     try:
         async with contextlib.aclosing(provider):
             banks = await provider.list_banks(None)

@@ -147,6 +147,9 @@ def _entries(body: Mapping[str, Any], key: str) -> list[dict[str, Any]]:
     return [entry for entry in raw if isinstance(entry, dict)] if isinstance(raw, list) else []
 
 
+_MAX_RETRY_AFTER_SECONDS = 3600
+
+
 def _error_code(response: httpx.Response) -> str | None:
     """The `error` code of an error response, if it is one; never any other part of the body."""
     try:
@@ -229,7 +232,10 @@ class EnableBankingProvider:
             raise ProviderRedirectNotAllowed("Enable Banking does not allow this redirect URL")
         if code == 429:
             retry_after = response.headers.get("Retry-After", "")
-            raise ProviderRateLimited(int(retry_after) if retry_after.isdigit() else 60)
+            # ASCII digits only (`'²'.isdigit()` is True but `int('²')` raises) and capped, so a
+            # hostile or broken header never crashes a call or reaches the screen unbounded.
+            seconds = int(retry_after) if retry_after.isascii() and retry_after.isdigit() else 60
+            raise ProviderRateLimited(min(seconds, _MAX_RETRY_AFTER_SECONDS))
         if code in (401, 403) or (code == 404 and consent_scope):
             if consent_scope:
                 raise ProviderConsentError("The bank no longer accepts this consent")
