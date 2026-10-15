@@ -31,7 +31,7 @@ test("the month arrows stop at next month", async () => {
   ).toBeEnabled();
 });
 
-test("without an everyday account the page points to Admin", async () => {
+test("without an everyday account the page points to the Accounts tab, where roles are set", async () => {
   server.use(
     http.get("/api/v1/plan/:month", () =>
       HttpResponse.json(
@@ -40,13 +40,19 @@ test("without an everyday account the page points to Admin", async () => {
     ),
   );
   renderPlan();
-  const link = await screen.findByRole("link", {
-    name: /set up the monthly plan/i,
-  });
-  expect(link).toHaveAttribute("href", "/admin/plan");
+  const link = await screen.findByRole("link", { name: /go to accounts/i });
+  expect(link).toHaveAttribute("href", "/admin/accounts");
   expect(
     screen.getByText(/no accounts in the routine yet/i),
   ).toBeInTheDocument();
+  expect(
+    screen.getByText(/give an account the everyday role on the accounts tab/i),
+  ).toBeInTheDocument();
+  // Buffers and shares still live in Admin → Monthly plan.
+  expect(screen.getByText(/admin → monthly plan/i)).toBeInTheDocument();
+  expect(
+    screen.queryByRole("link", { name: /set up the monthly plan/i }),
+  ).not.toBeInTheDocument();
 });
 
 test("a closed past month is read-only", async () => {

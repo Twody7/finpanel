@@ -174,8 +174,10 @@ test("no destinations blocks confirming with its own reason", async () => {
     screen.getByText(/add a savings or investing account to split into/i),
   ).toBeInTheDocument();
   expect(
-    screen.getByRole("link", { name: /set one up in admin/i }),
-  ).toHaveAttribute("href", "/admin/plan");
+    screen.getByRole("link", {
+      name: /give an account the savings or investing role on the accounts tab/i,
+    }),
+  ).toHaveAttribute("href", "/admin/accounts");
 });
 
 test("short still lets you confirm, and says there is nothing to split", async () => {

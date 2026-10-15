@@ -1539,8 +1539,8 @@
     "retry": "Try again",
     "empty": {
       "title": "No accounts in the routine yet",
-      "body": "Choose which accounts pay the bills and where the rest goes. finpanel then works out each month what you can move, and ticks the transfers off as they show up.",
-      "action": "Set up the monthly plan"
+      "body": "Give an account the Everyday role on the Accounts tab: it pays the bills. Then set buffers and shares in Admin → Monthly plan. finpanel works out each month what you can move, and ticks the transfers off as they show up.",
+      "action": "Go to Accounts"
     },
     "estimate_one": "Estimate, based on 1 month",
     "estimate_other": "Estimate, based on {{count}} months",
@@ -1628,7 +1628,7 @@
       "estimateNote": "Includes {{amount}} of income that hasn’t arrived yet. Make the transfers once it lands.",
       "nothing": "Nothing to split this month.",
       "noDestinations": "No savings or investing account yet.",
-      "setUp": "Set one up in Admin → Monthly plan",
+      "setUp": "Give an account the Savings or Investing role on the Accounts tab.",
       "confirm": "Confirm plan",
       "reason": {
         "noDestinations": "Add a savings or investing account to split into.",
