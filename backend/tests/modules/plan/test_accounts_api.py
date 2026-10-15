@@ -133,6 +133,39 @@ async def test_a_role_alone_keeps_what_can_be_kept(
     assert await stored(fund) == ("investing", None, "10", "Fund top-up")
 
 
+async def test_an_explicit_null_buffer_or_share_means_not_given(
+    app: FastAPI, household: Household, logged_in: httpx.AsyncClient
+) -> None:
+    async with committed(app) as s:
+        fund = await manual_account(household, s, name="Fund")
+        joint = await bank_account(household, s, name="Joint")
+    h = await csrf(logged_in)
+
+    async def put(account: Account, body: dict[str, str | None]) -> None:
+        r = await logged_in.put(
+            f"/api/v1/plan/settings/accounts/{account.id}", headers=h, json=body
+        )
+        assert r.status_code == 204, r.text
+
+    async def stored(account: Account) -> tuple[str | None, str | None]:
+        listed = (await logged_in.get("/api/v1/plan/settings")).json()["accounts"]
+        a = next(x for x in listed if x["account_id"] == str(account.id))
+        num = lambda v: None if v is None else str(Decimal(v).quantize(Decimal(1)))  # noqa: E731
+        return num(a["buffer"]), num(a["share"])
+
+    await put(joint, {"role": "everyday", "buffer": "100"})
+    await put(joint, {"role": "everyday", "buffer": None})
+    assert await stored(joint) == ("100", None)
+    await put(fund, {"role": "savings", "share": "40"})
+    await put(fund, {"role": "savings", "share": None})
+    assert await stored(fund) == (None, "40")
+    # Across roles the role's default applies.
+    await put(joint, {"role": "savings", "share": None})
+    assert await stored(joint) == (None, "0")
+    await put(fund, {"role": "everyday", "buffer": None})
+    assert await stored(fund) == ("0", None)
+
+
 async def test_an_explicit_null_match_text_still_clears_it(
     app: FastAPI, household: Household, logged_in: httpx.AsyncClient
 ) -> None:
