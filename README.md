@@ -33,45 +33,47 @@ If you run a similar routine every month and want it on your own computer, finpa
 
 ## Features
 
-<table>
-  <tr>
-    <td width="50%" valign="top">
-      <img src="docs/images/app/accounts.webp" alt="The Accounts tab: accounts with their roles, last sync and consent expiry.">
-      <p><strong>Bank sync.</strong> Accounts with roles, last sync and consent expiry.</p>
-    </td>
-    <td width="50%" valign="top">
-      <img src="docs/images/app/expenses-triage.gif" alt="Picking a category, creating a rule, the entry leaving To categorise, then Undo.">
-      <p><strong>Expenses triage.</strong> Pick a category, Create rule, and the entry leaves "To categorise". Undo is one click.</p>
-    </td>
-  </tr>
-  <tr>
-    <td valign="top">
-      <img src="docs/images/app/rules.webp" alt="The Rules tab, with a rule for an exact amount and one that moves entries to the next month.">
-      <p><strong>Rules.</strong> Match on text, or on text and an exact amount; shift an entry into another month.</p>
-    </td>
-    <td valign="top">
-      <img src="docs/images/app/monthly-plan.gif" alt="Confirming the month's plan, then the transfer checklist ticking off as transfers match.">
-      <p><strong>Monthly plan.</strong> Confirm the month, then watch the transfer checklist tick off as transfers arrive.</p>
-    </td>
-  </tr>
-  <tr>
-    <td valign="top">
-      <img src="docs/images/app/home.webp" alt="Home: the key figures, with everyday money, and charts.">
-      <p><strong>Home.</strong> Everyday money and the month at a glance, with charts.</p>
-    </td>
-    <td valign="top">
-      <img src="docs/images/app/import.webp" alt="Importing a spreadsheet: mapping the sheet's columns to months.">
-      <p><strong>Spreadsheet import.</strong> Bring in past years by mapping a sheet's columns.</p>
-    </td>
-  </tr>
-  <tr>
-    <td valign="top">
-      <img src="docs/images/app/backups.webp" alt="Admin, Backups: the last and the next automatic backup.">
-      <p><strong>Backups.</strong> Automatic, encrypted, with the last and next run in Admin → Backups.</p>
-    </td>
-    <td></td>
-  </tr>
-</table>
+### Bank sync
+
+Connect your banks through Enable Banking and your accounts, balances and transactions arrive on their own. Each account shows its role, when it last synced and when the bank's consent expires, and one **Sync all** brings everything up to date.
+
+![The Accounts tab: accounts with their roles, last sync and consent expiry.](docs/images/app/accounts.webp)
+
+### Expenses triage
+
+Rules sort most entries as they arrive. For the rest, pick a category, and with **Create rule** the next ones like it sort themselves. The entry leaves "To categorise", and Undo is one click away.
+
+![Picking a category, creating a rule, the entry leaving To categorise, then Undo.](docs/images/app/expenses-triage.gif)
+
+### Rules
+
+Match on a description's text, or on text and an exact amount when one shop needs two categories. A rule can also count an entry in another month, for bills charged late or salaries paid early.
+
+![The Rules tab, with a rule for an exact amount and one that moves entries to the next month.](docs/images/app/rules.webp)
+
+### Monthly plan
+
+Once the month's incomes have landed, finpanel works out what's left after the bills still to come and splits it by your shares. Confirm the month, then watch the transfer checklist tick off as the transfers show up in your bank.
+
+![Confirming the month's plan, then the transfer checklist ticking off as transfers match.](docs/images/app/monthly-plan.gif)
+
+### Home
+
+Your cash, your everyday money and the month's spending and income at a glance, with the last twelve months charted.
+
+![Home: the key figures, with everyday money, and charts.](docs/images/app/home.webp)
+
+### Spreadsheet import
+
+Bring in the year you tracked in a spreadsheet by mapping its columns to months, so your history starts in January.
+
+![Importing a spreadsheet: mapping the sheet's columns to months.](docs/images/app/import.webp)
+
+### Backups
+
+Automatic, encrypted backups on a schedule you choose, with the last and the next run shown in Admin → Backups.
+
+![Admin, Backups: the last and the next automatic backup.](docs/images/app/backups.webp)
 
 ## Your data stays with you
 
