@@ -3,7 +3,14 @@ from __future__ import annotations
 import httpx
 import pytest
 
-from finpanel.modules.banking.provider import ProviderRateLimited
+from finpanel.core.registry import ProbeResult
+from finpanel.modules.banking.descriptors import probe_enable_banking
+from finpanel.modules.banking.provider import (
+    ProviderAuthError,
+    ProviderMisconfigured,
+    ProviderRateLimited,
+    ProviderUnavailable,
+)
 from tests.modules.banking.conftest import FakeBankProvider
 
 
@@ -97,3 +104,83 @@ async def test_an_incomplete_setup_names_exactly_what_is_missing(
     assert names in detail
     # Said on the Integrations tab itself, so it never sends the person there.
     assert "Check the Integrations tab" not in detail
+
+
+async def _probe_with(
+    svc: object, provider: FakeBankProvider, monkeypatch: pytest.MonkeyPatch
+) -> ProbeResult:
+    async def _fake_build_provider(*_args: object, **_kwargs: object) -> FakeBankProvider:
+        return provider
+
+    monkeypatch.setattr("finpanel.modules.banking.descriptors.build_provider", _fake_build_provider)
+    return await probe_enable_banking(svc)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(
+    ("values", "reason"),
+    [
+        ({}, "missing_app_id"),
+        ({"enable_banking.private_key": "pem"}, "missing_app_id"),
+        ({"enable_banking.app_id": "app-1"}, "missing_key"),
+    ],
+)
+async def test_a_missing_credential_has_its_own_reason(values: dict[str, str], reason: str) -> None:
+    res = await probe_enable_banking(_Settings(values))  # type: ignore[arg-type]
+    assert res.status == "failed"
+    assert res.reason == reason
+
+
+@pytest.mark.parametrize(
+    ("error", "reason", "retry_after", "code"),
+    [
+        (ProviderAuthError("rejected"), "auth_rejected", None, None),
+        (ProviderUnavailable("down"), "unreachable", None, None),
+        (ProviderRateLimited(42), "rate_limited", 42, None),
+        (
+            ProviderMisconfigured("WRONG_REQUEST_PARAMETERS"),
+            "refused",
+            None,
+            "WRONG_REQUEST_PARAMETERS",
+        ),
+    ],
+)
+async def test_a_provider_failure_maps_to_a_reason(
+    error: Exception,
+    reason: str,
+    retry_after: int | None,
+    code: str | None,
+    provider: FakeBankProvider,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    provider.raise_on["list_banks"] = error
+    svc = _Settings({"enable_banking.app_id": "app-1", "enable_banking.private_key": "pem"})
+    res = await _probe_with(svc, provider, monkeypatch)
+    assert (res.status, res.reason, res.retry_after, res.code) == (
+        "failed",
+        reason,
+        retry_after,
+        code,
+    )
+    assert provider.closed is True
+
+
+async def test_a_successful_probe_has_no_reason(
+    provider: FakeBankProvider, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    svc = _Settings({"enable_banking.app_id": "app-1", "enable_banking.private_key": "pem"})
+    res = await _probe_with(svc, provider, monkeypatch)
+    assert res.status == "ok"
+    assert res.reason is None and res.retry_after is None and res.code is None
+
+
+async def test_probe_out_serialises_the_reason_fields(
+    banking_client: httpx.AsyncClient, csrf_token: str
+) -> None:
+    r = await banking_client.post(
+        "/api/v1/settings/probe/enable_banking", headers={"X-CSRF-Token": csrf_token}
+    )
+    body = r.json()
+    assert body["reason"] == "missing_app_id"
+    assert body["retry_after"] is None and body["code"] is None
+    assert set(body) >= {"status", "detail", "reason", "retry_after", "code"}
+    assert "BEGIN" not in r.text

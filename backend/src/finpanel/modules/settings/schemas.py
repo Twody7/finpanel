@@ -4,6 +4,8 @@ from typing import Any
 
 from pydantic import BaseModel
 
+from finpanel.core.registry import ProbeReason
+
 
 class SettingViewOut(BaseModel):
     key: str
@@ -24,6 +26,9 @@ class SettingValueIn(BaseModel):
 class ProbeOut(BaseModel):
     status: str
     detail: str
+    reason: ProbeReason | None = None
+    retry_after: int | None = None
+    code: str | None = None
 
 
 class ProbeGroupsOut(BaseModel):

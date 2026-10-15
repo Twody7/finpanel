@@ -2689,6 +2689,21 @@ export interface components {
       status: string;
       /** Detail */
       detail: string;
+      /** Reason */
+      reason?:
+        | (
+            | "missing_app_id"
+            | "missing_key"
+            | "auth_rejected"
+            | "unreachable"
+            | "rate_limited"
+            | "refused"
+          )
+        | null;
+      /** Retry After */
+      retry_after?: number | null;
+      /** Code */
+      code?: string | null;
     };
     /** RecoveryCodes */
     RecoveryCodes: {
