@@ -189,7 +189,7 @@ async function authorizeWith(response: () => Response) {
   );
 }
 
-test("a refused callback address names the address to allow, with a copy button and the Integrations guide", async () => {
+test("a refused redirect URL names the address to allow, with a copy button and the Integrations guide", async () => {
   await authorizeWith(() =>
     HttpResponse.json(
       {
@@ -204,7 +204,7 @@ test("a refused callback address names the address to allow, with a copy button 
   );
   const alert = await screen.findByRole("alert");
   expect(alert).toHaveTextContent(
-    "Enable Banking refused this server's callback address",
+    "Enable Banking refused this server's redirect URL",
   );
   expect(
     await within(alert).findByText(
@@ -219,7 +219,7 @@ test("a refused callback address names the address to allow, with a copy button 
   ).toHaveAttribute("href", "/admin/integrations");
 });
 
-test("another provider configuration refusal shows the server's detail without a callback address", async () => {
+test("another provider configuration refusal shows the server's detail without a redirect URL", async () => {
   await authorizeWith(() =>
     HttpResponse.json(
       {

@@ -1,6 +1,7 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { IntegrationsStep } from "./IntegrationsStep";
+import { GuidePanelHost } from "@/app/guide";
 import { TestProviders } from "@/test/providers";
 import { server, http, HttpResponse } from "@/test/server";
 
@@ -27,7 +28,7 @@ const schema = [
   },
 ];
 
-test("the wizard's Enable Banking guide opens on the environment choice", async () => {
+test("the wizard's Enable Banking guide opens in the side panel, on the environment choice", async () => {
   server.use(
     http.get("/api/v1/settings/schema", () => HttpResponse.json(schema)),
   );
@@ -38,17 +39,24 @@ test("the wizard's Enable Banking guide opens on the environment choice", async 
         onSkip={() => {}}
         onFinishLater={() => {}}
       />
+      <GuidePanelHost />
     </TestProviders>,
   );
   const user = userEvent.setup();
-  await user.click(await screen.findByText(/set up step by step/i));
-  expect(
-    screen.getByRole("group", {
-      name: "Which kind of application are you creating?",
+  await user.click(
+    await screen.findByRole("button", {
+      name: "Set up Enable Banking: step by step",
     }),
-  ).toBeInTheDocument();
-  expect(screen.getByRole("radio", { name: "Production" })).toBeChecked();
-  expect(screen.getByRole("radio", { name: "Sandbox" })).not.toBeChecked();
+  );
+  const panel = screen.getByRole("complementary", {
+    name: "Set up Enable Banking",
+  });
+  const group = await within(panel).findByRole("group", {
+    name: "Which banks will you use?",
+  });
+  // A choice the person makes: nothing is picked for them.
+  for (const radio of within(group).getAllByRole("radio"))
+    expect(radio).not.toBeChecked();
 });
 
 test("the wizard leaves Web search out, even when the schema has its settings", async () => {
@@ -90,7 +98,9 @@ test("the wizard leaves Web search out, even when the schema has its settings", 
       />
     </TestProviders>,
   );
-  await screen.findByText(/set up step by step/i);
+  await screen.findByRole("button", {
+    name: "Set up Enable Banking: step by step",
+  });
   expect(screen.queryByText("Web search")).not.toBeInTheDocument();
   expect(screen.queryByLabelText(/search engine/i)).not.toBeInTheDocument();
   expect(screen.queryByLabelText(/Brave/i)).not.toBeInTheDocument();

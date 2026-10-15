@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Alert } from "@/shared/ui/Alert";
 import { Button, buttonClass } from "@/shared/ui/Button";
 import { AppLink } from "@/app/AppLink";
-import { CallbackUrl } from "@/features/settings/CallbackUrl";
+import { RedirectUrl } from "@/features/settings/RedirectUrl";
 
 type Props = {
   connectedId: string | null;
@@ -122,7 +122,7 @@ export function ReturnPanel({
 
       {isRedirectMismatch && (
         <div className="mt-2">
-          <CallbackUrl />
+          <RedirectUrl />
         </div>
       )}
 

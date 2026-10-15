@@ -5,7 +5,8 @@ import { Button } from "@/shared/ui/Button";
 import { errorMessage } from "@/shared/api/errorMessage";
 import { AppLink } from "@/app/AppLink";
 import { useGuide } from "@/app/guide";
-import { CallbackUrl } from "@/features/settings/CallbackUrl";
+import { RedirectUrl } from "@/features/settings/RedirectUrl";
+import { EB_LABELS } from "@/features/settings/ebGuide/ebLabels";
 import {
   isProviderMisconfigured,
   isRedirectNotAllowed,
@@ -62,9 +63,14 @@ export function ProviderErrorAlert({
         title={t("accounts.error.redirectRefusedTitle")}
         action={integrations}
       >
-        <p>{t("accounts.error.redirectRefusedBody")}</p>
+        <p>
+          {t("accounts.error.redirectRefusedBody", {
+            field: EB_LABELS.fieldRedirect,
+            edit: EB_LABELS.edit,
+          })}
+        </p>
         <div className="mt-2">
-          <CallbackUrl />
+          <RedirectUrl />
         </div>
       </Alert>
     );

@@ -22,6 +22,8 @@ type Props = {
   replacing: boolean;
   error?: string;
   onDraft: (v: string) => void;
+  /** When the person leaves a text field: where its value is checked. */
+  onBlur?: () => void;
   onReplace: () => void;
   onCancelReplace: () => void;
   onClear: () => void;
@@ -33,6 +35,7 @@ export function SettingField({
   replacing,
   error,
   onDraft,
+  onBlur,
   onReplace,
   onCancelReplace,
   onClear,
@@ -214,12 +217,15 @@ export function SettingField({
 
   return (
     <Input
+      // A known id, so a guide can send focus here.
+      id={fieldId}
       className="w-full max-w-xl"
       autoComplete="off"
       name={`setting-${item.key}`}
       label={label}
       value={draft ?? String(item.value ?? "")}
       onChange={(e) => onDraft(e.target.value)}
+      onBlur={onBlur}
       error={error}
     />
   );

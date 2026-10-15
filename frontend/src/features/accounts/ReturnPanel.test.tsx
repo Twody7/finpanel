@@ -105,7 +105,7 @@ test("an unreachable provider gets its own sentence and is styled as an alert", 
   expect(panel).toHaveTextContent(/bank couldn't be reached/i);
 });
 
-test("a redirect-url mismatch shows the callback URL to copy, rather than linking away", async () => {
+test("a redirect-url mismatch shows the redirect URL to copy, rather than linking away", async () => {
   render(
     <ReturnPanel
       connectedId={null}
@@ -117,7 +117,7 @@ test("a redirect-url mismatch shows the callback URL to copy, rather than linkin
     { wrapper: TestProviders },
   );
   expect(await screen.findByRole("alert")).toHaveTextContent(
-    /refused this server's callback address/i,
+    /refused this server's redirect URL/i,
   );
   // Registering that URL happens outside finpanel and is the likeliest first-run failure,
   // so the URL and its copy button are inlined here.

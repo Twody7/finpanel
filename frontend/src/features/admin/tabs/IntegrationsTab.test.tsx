@@ -97,22 +97,21 @@ test("the two price providers' fields sit in a grid container, not a stacked fle
   expect(coingeckoInput.closest(".xl\\:grid-cols-2")).toBe(fieldsContainer);
 });
 
-// The report requires the Enable Banking card itself to be prose-left / (App ID + actions)
-// right, with the "Set up step by step" guide moved below, spanning the card - not sitting
-// between the prose and the field as it did before this change.
-test("Enable Banking card is a two-column grid with the guide spanning both columns below the fields", async () => {
+// The Enable Banking card is prose and the guide's button left, App ID and actions right, with
+// the "Signing key" section below, spanning the card.
+test("Enable Banking card is a two-column grid with Signing key spanning both columns below the fields", async () => {
   setUp();
   const appIdInput = await screen.findByLabelText(/application id/i);
   const ebGrid = appIdInput.closest(".xl\\:grid-cols-2") as HTMLElement;
   expect(ebGrid.className).toContain("grid");
   expect(ebGrid.className).toContain("xl:grid-cols-2");
 
-  const guide = within(ebGrid)
-    .getByText(/set up step by step/i)
+  const signingKey = within(ebGrid)
+    .getByText("Signing key")
     .closest("details")!;
-  expect(guide.className).toContain("xl:col-span-2");
-  // The guide is a direct child of the same grid as the App ID field, not nested elsewhere.
-  expect(guide.parentElement).toBe(ebGrid);
+  expect(signingKey.className).toContain("xl:col-span-2");
+  // A direct child of the same grid as the App ID field, not nested elsewhere.
+  expect(signingKey.parentElement).toBe(ebGrid);
 });
 
 // The search items come first here on purpose: the cards must follow the tab's own group

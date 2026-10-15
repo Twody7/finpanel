@@ -7,6 +7,12 @@ import { SettingField } from "./SettingField";
 import { SettingGuide } from "./SettingGuide";
 import { ProviderIcon, type ProviderId } from "./ProviderIcon";
 import { EnableBankingCard } from "./EnableBankingCard";
+import { APP_ID_KEY } from "./ebGuide/useEbGuideStatus";
+import { stepNumber } from "./ebGuide/steps";
+import {
+  progressActions,
+  useEbGuideProgress,
+} from "./ebGuide/useEbGuideProgress";
 import { useGuide } from "@/app/guide";
 import { Alert } from "@/shared/ui/Alert";
 import { Button } from "@/shared/ui/Button";
@@ -76,11 +82,53 @@ function probeTextTone(result: ProbeResult): string {
     : "text-danger";
 }
 
-function probeResultText(t: TFunction, result: ProbeResult): string {
+/**
+ * What a test found, in a sentence that names the next step. A failure with a reason code
+ * reads from the code, never from the provider's prose; one without (an older server, a
+ * network error) falls back to the detail. `guideStep` is the number of the guide's
+ * certificate step in the environment being followed.
+ */
+function probeResultText(
+  t: TFunction,
+  result: ProbeResult,
+  guideStep: number,
+): string {
   if (result.status === "ok") return t("settings.probe.ok");
   if (result.status === "not_implemented")
     return t("settings.probe.notImplemented");
-  return t("settings.probe.failed", { detail: result.detail });
+  switch (result.reason) {
+    case "missing_key":
+      return t("settings.probe.reason.missing_key", { n: guideStep });
+    case "rate_limited":
+      return result.retry_after
+        ? t("settings.probe.reason.rate_limited", {
+            seconds: result.retry_after,
+          })
+        : t("settings.probe.reason.rate_limitedNoWait");
+    case "refused":
+      return result.code
+        ? t("settings.probe.reason.refused", { code: result.code })
+        : t("settings.probe.reason.refusedNoCode");
+    case "missing_app_id":
+    case "auth_rejected":
+    case "unreachable":
+      return t(`settings.probe.reason.${result.reason}`);
+    default:
+      return t("settings.probe.failed", { detail: result.detail });
+  }
+}
+
+/** A UUID: every Enable Banking Application ID seen so far is one. */
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * The Application ID as Enable Banking's card shows it, minus what comes along when it is
+ * copied from there: spaces and line breaks, and one pair of surrounding brackets.
+ */
+export function normaliseAppId(value: string): string {
+  const v = value.replace(/\s+/g, "");
+  const bracketed = /^\((.*)\)$/.exec(v) ?? /^\[(.*)\]$/.exec(v);
+  return bracketed ? bracketed[1]! : v;
 }
 
 /**
@@ -124,8 +172,13 @@ function coerceDraft(
       } catch {
         return { ok: false, error: t("settings.errors.json") };
       }
-    default:
-      return { ok: true, value: draft };
+    default: {
+      if (item.key !== APP_ID_KEY) return { ok: true, value: draft };
+      const appId = normaliseAppId(draft);
+      return appId && !UUID.test(appId)
+        ? { ok: false, error: t("settings.eb.appIdInvalid") }
+        : { ok: true, value: appId };
+    }
   }
 }
 
@@ -142,6 +195,8 @@ export function IntegrationsForm({
   const { t } = useTranslation();
   const toast = useToast();
   const { openGuide } = useGuide();
+  const guideEnv = useEbGuideProgress().env ?? "production";
+  const certificateStep = stepNumber(guideEnv, "certificate")!;
   const probeGroups = useProbeGroups();
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [replacing, setReplacing] = useState<Record<string, boolean>>({});
@@ -178,6 +233,16 @@ export function IntegrationsForm({
     });
   };
 
+  // Checked when the person leaves the field (and again on Save), never while typing.
+  function checkOnBlur(item: SettingView) {
+    if (item.key !== APP_ID_KEY) return;
+    const draft = drafts[item.key];
+    if (draft === undefined) return;
+    const outcome = coerceDraft(item, draft, t);
+    if (!outcome.ok)
+      setFieldErrors((e) => ({ ...e, [item.key]: outcome.error }));
+  }
+
   function renderField(item: SettingView) {
     return (
       <SettingField
@@ -187,6 +252,7 @@ export function IntegrationsForm({
         replacing={!!replacing[item.key]}
         error={fieldErrors[item.key]}
         onDraft={(v) => setDraft(item.key, v)}
+        onBlur={() => checkOnBlur(item)}
         onReplace={() => setReplacing((r) => ({ ...r, [item.key]: true }))}
         onCancelReplace={() => cancelReplace(item.key)}
         onClear={() => void clearKey(item.group, item.key)}
@@ -278,6 +344,14 @@ export function IntegrationsForm({
     try {
       const result = await onProbe(group);
       setProbeResults((r) => ({ ...r, [group]: result }));
+      if (group === "enable_banking") {
+        // The guide's Application ID step is done once a test of this saved ID passes.
+        const saved = items.find((i) => i.key === APP_ID_KEY);
+        progressActions.recordProbe(
+          saved?.is_set && saved.value != null ? String(saved.value) : null,
+          result.status === "ok",
+        );
+      }
     } catch (err) {
       setProbeResults((r) => ({
         ...r,
@@ -324,7 +398,7 @@ export function IntegrationsForm({
                 role="status"
                 className={`mr-auto max-w-prose text-sm ${probeTextTone(probeResults[group]!)}`}
               >
-                {probeResultText(t, probeResults[group]!)}
+                {probeResultText(t, probeResults[group]!, certificateStep)}
               </p>
             )}
             {guideStep && (
@@ -332,7 +406,9 @@ export function IntegrationsForm({
                 variant="secondary"
                 onClick={() => openGuide("enable-banking", { step: guideStep })}
               >
-                {t("settings.ebGuide.openGuide")}
+                {guideStep === "certificate"
+                  ? t("settings.probe.openGuideAt", { n: certificateStep })
+                  : t("settings.ebGuide.openGuide")}
               </Button>
             )}
             {canProbe && dirty && (

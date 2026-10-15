@@ -66,10 +66,10 @@ export function useProbe() {
 }
 
 /**
- * This install's Enable Banking callback URL, built by the server from FINPANEL_PUBLIC_URL.
- * Shared by the callback step and the guide's https warning, so both read one request.
+ * This install's Enable Banking redirect URL, built by the server from FINPANEL_PUBLIC_URL.
+ * Everything that shows it, or this finpanel's public address, reads this one request.
  */
-export const useCallbackUrl = () =>
+export const useRedirectUrl = () =>
   useQuery({
     queryKey: ["banking", "callback-url"],
     queryFn: async () => unwrap(await api.GET("/banking/callback-url")),
