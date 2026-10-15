@@ -1,6 +1,7 @@
 import { render, screen, within } from "@testing-library/react";
 import { delay } from "msw";
 import userEvent from "@testing-library/user-event";
+import { GuidePanelHost } from "@/app/guide";
 import { EnableBankingCard } from "./EnableBankingCard";
 import { TestProviders } from "@/test/providers";
 import { server, http, HttpResponse, problem } from "@/test/server";
@@ -415,4 +416,45 @@ test("step 5 quotes the panel's label without a doubled full stop", async () => 
     'under step 5 ("Put your newly generated public certificate here")',
   );
   expect(step5.textContent).not.toMatch(/here\.["”]\./);
+});
+
+describe("the setup guide panel", () => {
+  function renderWithPanel() {
+    render(
+      <TestProviders>
+        <EnableBankingCard
+          appId={appId}
+          appIdField={<div>app-id-field</div>}
+          privateKeyField={<div>private-key-field</div>}
+          actions={<button type="button">Save</button>}
+        />
+        <GuidePanelHost />
+      </TestProviders>,
+    );
+  }
+
+  test("the entry button opens it; while open it moves focus into it; closing comes back", async () => {
+    renderWithPanel();
+    const user = userEvent.setup();
+    const entry = screen.getByRole("button", {
+      name: "Set up Enable Banking: step by step",
+    });
+    await user.click(entry);
+    const close = screen.getByRole("button", { name: "Close the guide" });
+    expect(
+      screen.getByRole("complementary", { name: "Set up Enable Banking" }),
+    ).toContainElement(close);
+    expect(close).toHaveFocus();
+
+    // Docked beside the card, the button says where the guide is and goes there.
+    expect(entry).toHaveAccessibleName("Guide open on the right");
+    entry.focus();
+    await user.click(entry);
+    expect(close).toHaveFocus();
+
+    await user.click(close);
+    expect(screen.queryByRole("complementary")).not.toBeInTheDocument();
+    expect(entry).toHaveFocus();
+    expect(entry).toHaveAccessibleName("Set up Enable Banking: step by step");
+  });
 });

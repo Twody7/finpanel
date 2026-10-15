@@ -13,6 +13,7 @@ import {
   useSession,
   useLogout,
 } from "@/features/auth/useSession";
+import { GuidePanelHost } from "@/app/guide";
 import { useNavigateFn } from "@/app/navigate";
 import {
   useHousehold,
@@ -169,78 +170,83 @@ export function SetupWizard() {
   };
 
   return (
-    <div className="min-h-screen bg-background">
-      {/* The wizard renders outside Layout, so it carries its own way out and its own
+    // The guide panel docks as this row's last child from 1024px, beside the header too: a
+    // full-height panel under the tall header would start with its footer off screen.
+    <div className="flex min-h-screen bg-background">
+      <div className="min-w-0 flex-1">
+        {/* The wizard renders outside Layout, so it carries its own way out and its own
           theme toggle: stopping halfway used to leave closing the tab as the only exit. */}
-      <header className="border-b border-border bg-surface">
-        <div className="mx-auto flex min-h-16 max-w-content items-center py-3 justify-between gap-3 px-4 md:px-6">
-          {/* The artwork carries its own clear space, so it sits nearly flush. */}
-          <AnimatedLogo className="h-24 sm:h-28 lg:h-36 3xl:h-44" />
-          <div className="flex items-center gap-2">
-            <ThemeToggle compact />
-            {session.data && (
-              <Button
-                variant="secondary"
-                size="sm"
-                className="max-sm:w-8 max-sm:px-0"
-                icon={<LogOut aria-hidden="true" className="h-4 w-4" />}
-                title={t("nav.logout")}
-                onClick={() => logout.mutate()}
-              >
-                {/* Icon only on a phone, where the logo and theme control fill the bar; the
+        <header className="border-b border-border bg-surface">
+          <div className="mx-auto flex min-h-16 max-w-content items-center py-3 justify-between gap-3 px-4 md:px-6">
+            {/* The artwork carries its own clear space, so it sits nearly flush. */}
+            <AnimatedLogo className="h-24 sm:h-28 lg:h-36 3xl:h-44" />
+            <div className="flex items-center gap-2">
+              <ThemeToggle compact />
+              {session.data && (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  className="max-sm:w-8 max-sm:px-0"
+                  icon={<LogOut aria-hidden="true" className="h-4 w-4" />}
+                  title={t("nav.logout")}
+                  onClick={() => logout.mutate()}
+                >
+                  {/* Icon only on a phone, where the logo and theme control fill the bar; the
                     hidden text still names the button. */}
-                <span className="sr-only sm:not-sr-only">
-                  {t("nav.logout")}
-                </span>
-              </Button>
-            )}
+                  <span className="sr-only sm:not-sr-only">
+                    {t("nav.logout")}
+                  </span>
+                </Button>
+              )}
+            </div>
           </div>
-        </div>
-      </header>
-      <main className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 py-8 md:py-10">
-        <PageHeader
-          title={t("setup.title")}
-          // Carries the progress on its own below sm, where the stepper is hidden.
-          description={t("common.stepOf", {
-            current: index + 1,
-            total: steps.length,
-            step: t(`setup.steps.${current}`),
-          })}
-        />
-        {reusedExisting && (
-          <Alert tone="info" role="status">
-            {t("setup.accountReset")}
-          </Alert>
-        )}
-        <Stepper
-          steps={stepperItems}
-          label={t("setup.progress")}
-          onSelect={(key) => goTo(steps.indexOf(key as StepKey))}
-        />
-        <Card as="section" padded={false} className="p-4 sm:p-8">
-          {current === "account" && (
-            <Suspense fallback={<TableSkeleton rows={4} />}>
-              <AccountStep onDone={() => advance("done")} />
-            </Suspense>
+        </header>
+        <main className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 py-8 md:py-10">
+          <PageHeader
+            title={t("setup.title")}
+            // Carries the progress on its own below sm, where the stepper is hidden.
+            description={t("common.stepOf", {
+              current: index + 1,
+              total: steps.length,
+              step: t(`setup.steps.${current}`),
+            })}
+          />
+          {reusedExisting && (
+            <Alert tone="info" role="status">
+              {t("setup.accountReset")}
+            </Alert>
           )}
-          {current === "encryption" && (
-            <EncryptionKeyStep onDone={() => advance("done")} />
-          )}
-          {current === "household" && <HouseholdStep {...common} />}
-          {current === "integrations" && <IntegrationsStep {...common} />}
-          {current === "categories" && <CategoriesStep {...common} />}
-          {current === "review" && (
-            <ReviewStep
-              steps={steps.filter((s) => s !== "review")}
-              outcome={outcome}
-              // Neither can be redone: the account exists, and the key was shown once.
-              locked={FINAL_STEPS}
-              onEdit={(s) => goTo(steps.indexOf(s))}
-              onBack={onBack}
-            />
-          )}
-        </Card>
-      </main>
+          <Stepper
+            steps={stepperItems}
+            label={t("setup.progress")}
+            onSelect={(key) => goTo(steps.indexOf(key as StepKey))}
+          />
+          <Card as="section" padded={false} className="p-4 sm:p-8">
+            {current === "account" && (
+              <Suspense fallback={<TableSkeleton rows={4} />}>
+                <AccountStep onDone={() => advance("done")} />
+              </Suspense>
+            )}
+            {current === "encryption" && (
+              <EncryptionKeyStep onDone={() => advance("done")} />
+            )}
+            {current === "household" && <HouseholdStep {...common} />}
+            {current === "integrations" && <IntegrationsStep {...common} />}
+            {current === "categories" && <CategoriesStep {...common} />}
+            {current === "review" && (
+              <ReviewStep
+                steps={steps.filter((s) => s !== "review")}
+                outcome={outcome}
+                // Neither can be redone: the account exists, and the key was shown once.
+                locked={FINAL_STEPS}
+                onEdit={(s) => goTo(steps.indexOf(s))}
+                onBack={onBack}
+              />
+            )}
+          </Card>
+        </main>
+      </div>
+      <GuidePanelHost />
     </div>
   );
 }

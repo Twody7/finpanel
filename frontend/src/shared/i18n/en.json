@@ -742,6 +742,16 @@
         }
       }
     },
+    "ebGuide": {
+      "card": {
+        "intro": "Enable Banking connects finpanel to your banks, so balances and transactions update on their own. You register your own free application with Enable Banking, then paste its Application ID here."
+      },
+      "open": "Set up Enable Banking: step by step",
+      "openActive": "Guide open on the right",
+      "openGuide": "Open the setup guide",
+      "title": "Set up Enable Banking",
+      "close": "Close the guide"
+    },
     "providers": {
       "enable_banking": "Enable Banking",
       "alpha_vantage": "Alpha Vantage",

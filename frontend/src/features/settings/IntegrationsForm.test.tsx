@@ -1,5 +1,6 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { GuidePanelHost, useGuide } from "@/app/guide";
 import { IntegrationsForm } from "./IntegrationsForm";
 import { TestProviders } from "@/test/providers";
 import { ApiError } from "@/shared/api/errors";
@@ -263,5 +264,63 @@ test('cardLayout "stack" (the default) draws no card chrome; "grid" does', () =>
     "rounded-lg",
     "border",
     "bg-surface",
+  );
+});
+
+describe("a failed Enable Banking test opens the setup guide where the fix is", () => {
+  function GuideStep() {
+    const { open, stepId } = useGuide();
+    return <p>guide: {open ? stepId : "closed"}</p>;
+  }
+
+  async function probeWith(result: Record<string, unknown>) {
+    server.use(
+      http.get("/api/v1/settings/probes", () =>
+        HttpResponse.json({ groups: ["enable_banking"] }),
+      ),
+    );
+    render(
+      <TestProviders>
+        <IntegrationsForm
+          items={items}
+          onSave={vi.fn()}
+          onClear={vi.fn().mockResolvedValue(undefined)}
+          onProbe={vi.fn().mockResolvedValue(result)}
+        />
+        <GuideStep />
+        <GuidePanelHost />
+      </TestProviders>,
+    );
+    const user = userEvent.setup();
+    await user.click(
+      await screen.findByRole("button", { name: /test connection/i }),
+    );
+    return user;
+  }
+
+  test.each([
+    ["auth_rejected", "certificate"],
+    ["missing_key", "certificate"],
+    ["refused", "troubleshoot"],
+  ])("%s opens it at %s", async (reason, step) => {
+    const user = await probeWith({ status: "failed", detail: "No.", reason });
+    await user.click(
+      await screen.findByRole("button", { name: "Open the setup guide" }),
+    );
+    expect(screen.getByText(`guide: ${step}`)).toBeInTheDocument();
+    expect(
+      screen.getByRole("complementary", { name: "Set up Enable Banking" }),
+    ).toBeInTheDocument();
+  });
+
+  test.each(["unreachable", "rate_limited", "missing_app_id"])(
+    "%s has nothing in the guide to point at",
+    async (reason) => {
+      await probeWith({ status: "failed", detail: "No.", reason });
+      await screen.findByText(/failed/i);
+      expect(
+        screen.queryByRole("button", { name: "Open the setup guide" }),
+      ).not.toBeInTheDocument();
+    },
   );
 });

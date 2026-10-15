@@ -1,9 +1,11 @@
 import { useId, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { AppLink } from "@/app/AppLink";
-import { ArrowRight, CheckCircle2 } from "lucide-react";
+import { ArrowRight, BookOpen, CheckCircle2 } from "lucide-react";
+import { useGuide } from "@/app/guide";
 import { Alert } from "@/shared/ui/Alert";
 import { Badge } from "@/shared/ui/Badge";
+import { Button } from "@/shared/ui/Button";
 import type { SettingView } from "./useSettings";
 import { useCallbackUrl, useEnableBankingCertificate } from "./useSettings";
 import { CertificateSection } from "./CertificateSection";
@@ -53,11 +55,32 @@ export function EnableBankingCard({
 }: Props) {
   const { t } = useTranslation();
   const [guideOpen, setGuideOpen] = useState(false);
+  const guide = useGuide();
+  // Docked, the open guide is right beside the card: the button says so and goes there.
+  // As a sheet it covers the page, so the button is only seen while the guide is closed.
+  const guideBeside =
+    guide.open && guide.guideId === "enable-banking" && guide.docked;
 
   return (
     <div className="grid gap-x-8 gap-y-5 text-sm xl:grid-cols-2">
       <div className="flex flex-col gap-3">
         <p className="max-w-prose text-text-muted">{t(`${GUIDE_KEY}.intro`)}</p>
+        <Button
+          variant="secondary"
+          className="self-start"
+          // Where focus lands when the guide closes and whatever opened it is gone.
+          data-guide-entry="enable-banking"
+          icon={<BookOpen aria-hidden="true" className="h-4 w-4" />}
+          onClick={() =>
+            guideBeside ? guide.focusGuide() : guide.openGuide("enable-banking")
+          }
+        >
+          {t(
+            guideBeside
+              ? "settings.ebGuide.openActive"
+              : "settings.ebGuide.open",
+          )}
+        </Button>
         <ExternalGuideLink href={t(`${GUIDE_KEY}.link.href`)}>
           {t(`${GUIDE_KEY}.link.text`)}
         </ExternalGuideLink>

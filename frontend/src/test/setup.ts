@@ -2,7 +2,11 @@ import "@testing-library/jest-dom/vitest";
 import { server } from "./server";
 
 beforeAll(() => server.listen({ onUnhandledRequest: "error" }));
-afterEach(() => server.resetHandlers());
+afterEach(() => {
+  server.resetHandlers();
+  // The guide panel's open state lives here; one test's open guide must not open the next's.
+  sessionStorage.clear();
+});
 afterAll(() => server.close());
 
 // jsdom implements <dialog>'s `open` attribute reflection but not the imperative

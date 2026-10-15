@@ -231,7 +231,10 @@ export function ConnectDialog({ open, onClose }: Props) {
               })}
             </Alert>
             {authorize.isError && (
-              <ProviderErrorAlert error={authorize.error} />
+              <ProviderErrorAlert
+                error={authorize.error}
+                onOpenGuide={handleClose}
+              />
             )}
             {leaving && (
               <p role="status" className="text-sm text-text-muted">

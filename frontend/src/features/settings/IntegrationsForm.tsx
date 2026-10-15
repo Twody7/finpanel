@@ -7,6 +7,7 @@ import { SettingField } from "./SettingField";
 import { SettingGuide } from "./SettingGuide";
 import { ProviderIcon, type ProviderId } from "./ProviderIcon";
 import { EnableBankingCard } from "./EnableBankingCard";
+import { useGuide } from "@/app/guide";
 import { Alert } from "@/shared/ui/Alert";
 import { Button } from "@/shared/ui/Button";
 import { CARD, CARD_PADDING } from "@/shared/ui/Card";
@@ -82,6 +83,18 @@ function probeResultText(t: TFunction, result: ProbeResult): string {
   return t("settings.probe.failed", { detail: result.detail });
 }
 
+/**
+ * Where in the Enable Banking setup guide a failed test is fixed. The other reasons (an
+ * empty Application ID, the network, a rate limit) are fixed here, not there.
+ */
+const GUIDE_STEP_FOR_REASON: Partial<
+  Record<NonNullable<ProbeResult["reason"]>, string>
+> = {
+  missing_key: "certificate",
+  auth_rejected: "certificate",
+  refused: "troubleshoot",
+};
+
 type CoerceOutcome =
   { ok: true; value: unknown } | { ok: false; error: string };
 
@@ -128,6 +141,7 @@ export function IntegrationsForm({
 }: Props) {
   const { t } = useTranslation();
   const toast = useToast();
+  const { openGuide } = useGuide();
   const probeGroups = useProbeGroups();
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [replacing, setReplacing] = useState<Record<string, boolean>>({});
@@ -294,6 +308,11 @@ export function IntegrationsForm({
           Object.prototype.hasOwnProperty.call(drafts, item.key),
         );
         const headingId = `${headingBase}-${group}`;
+        const result = probeResults[group];
+        const guideStep =
+          group === "enable_banking" && result?.reason
+            ? GUIDE_STEP_FOR_REASON[result.reason]
+            : undefined;
         // Pressing Save with nothing edited used to do nothing at all, silently. The probe
         // result reads first (it reports on what is saved); then the supporting Test
         // connection, then Save, the primary, rightmost.
@@ -307,6 +326,14 @@ export function IntegrationsForm({
               >
                 {probeResultText(t, probeResults[group]!)}
               </p>
+            )}
+            {guideStep && (
+              <Button
+                variant="secondary"
+                onClick={() => openGuide("enable-banking", { step: guideStep })}
+              >
+                {t("settings.ebGuide.openGuide")}
+              </Button>
             )}
             {canProbe && dirty && (
               <span className="text-xs text-text-muted">
