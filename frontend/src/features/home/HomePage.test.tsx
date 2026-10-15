@@ -649,7 +649,7 @@ describe("the monthly plan's figure", () => {
   });
 });
 
-describe("the everyday detail under Cash available", () => {
+describe("the everyday money figure", () => {
   const everyday = (over: Parameters<typeof everydayFixture>[0] = {}) =>
     server.use(
       http.get("/api/v1/plan/everyday", () =>
@@ -664,38 +664,92 @@ describe("the everyday detail under Cash available", () => {
         ]),
       ),
     );
-  const LINE = "Everyday: €1,000.00 · €900.00 after buffers";
+  const band = () =>
+    screen.findByRole("region", { name: /this month at a glance/i });
+  /** The band's <dt> labels named "Everyday money" (a <dt> takes no name from its text). */
+  const terms = (b: HTMLElement) =>
+    within(b)
+      .queryAllByRole("term")
+      .filter((t) => t.textContent === "Everyday money");
+  /** The figure's cell: the <div> holding its <dt> label and <dd> value and note. */
+  const cell = async () => {
+    const b = await band();
+    await waitFor(() => expect(terms(b)).toHaveLength(1));
+    return terms(b)[0]!.parentElement!;
+  };
+  const value = (figure: HTMLElement) =>
+    within(figure).getAllByRole("definition")[0];
+  const note = (figure: HTMLElement) =>
+    within(figure).getAllByRole("definition")[1];
 
-  test("gives the everyday balance and what is left after buffers, as one link to the plan", async () => {
+  test("is its own figure: the plain everyday total, no buffer taken off", async () => {
+    // An invented buffer above zero: Home must not subtract it.
+    everyday({
+      total: "1000.0000",
+      buffers: "250.0000",
+      after_buffers: "750.0000",
+    });
+    show();
+    const figure = await cell();
+    expect(value(figure)).toHaveTextContent(/^€1,000\.00$/);
+    // The same size as Spent, Income and Net; only Cash available leads.
+    expect(value(figure)).toHaveClass("text-2xl");
+    expect(note(figure)).toHaveTextContent(/^In 1 everyday account$/);
+    const page = document.body;
+    expect(page).not.toHaveTextContent(/after buffers/i);
+    expect(page).not.toHaveTextContent("€750.00");
+    // Cash available's note is back to its account count alone.
+    const cash = screen.getByTestId("currency-totals");
+    expect(cash).toHaveTextContent(/across 1 account/i);
+    expect(cash).not.toHaveTextContent(/everyday/i);
+  });
+
+  test("its label links to the plan when the plan page is on", async () => {
     everyday();
     show();
-    const cash = await screen.findByTestId("currency-totals");
-    const link = await within(cash).findByRole("link", { name: /everyday/i });
-    expect(link).toHaveTextContent(LINE);
+    const figure = await cell();
+    const link = within(figure).getByRole("link", { name: "Everyday money" });
     expect(link).toHaveAttribute("href", "/plan");
   });
 
-  test("leaves out 'after buffers' when there are none", async () => {
-    everyday({ buffers: "0", after_buffers: "1000.0000" });
+  test("its label is plain text when the plan page is turned off", async () => {
+    everyday();
+    planOff();
     show();
-    const cash = await screen.findByTestId("currency-totals");
-    const link = await within(cash).findByRole("link", { name: /everyday/i });
-    expect(link).toHaveTextContent(/^Everyday: €1,000\.00$/);
+    const b = await band();
+    // The band appears before the setting loads; wait for the plan link to settle away.
+    await waitFor(() =>
+      expect(
+        within(b).queryByRole("link", { name: "Everyday money" }),
+      ).not.toBeInTheDocument(),
+    );
+    expect(terms(b)).toHaveLength(1);
   });
 
-  test("shows a shortfall signed and in the danger colour", async () => {
-    everyday({
-      total: "80.0000",
-      buffers: "100.0000",
-      after_buffers: "-20.0000",
-    });
+  test("sums several everyday accounts into one figure, with the count in its note", async () => {
+    everyday({ accounts: 2, total: "1500.0000" });
     show();
-    const cash = await screen.findByTestId("currency-totals");
-    const link = await within(cash).findByRole("link", { name: /everyday/i });
+    const figure = await cell();
+    expect(value(figure)).toHaveTextContent(/^€1,500\.00$/);
+    expect(note(figure)).toHaveTextContent(/^Across 2 everyday accounts$/);
+    expect(terms(await band())).toHaveLength(1);
+  });
+
+  test("a negative total keeps its minus sign and is red", async () => {
+    everyday({ total: "-20.0000", buffers: "0", after_buffers: "-20.0000" });
+    show();
+    const figure = await cell();
     // formatMoney writes the true minus sign (U+2212), never the hyphen.
-    expect(link).toHaveTextContent("−€20.00 after buffers");
-    expect(within(link).getByText("−€20.00")).toHaveClass("text-danger");
-    expect(within(link).getByText("€80.00")).not.toHaveClass("text-danger");
+    expect(within(figure).getByText("−€20.00")).toHaveClass("text-danger");
+  });
+
+  test("a positive total is not red", async () => {
+    everyday();
+    show();
+    const figure = await cell();
+    expect(within(figure).getByText("€1,000.00")).not.toHaveClass(
+      "text-danger",
+    );
   });
 
   test("is absent when no account is everyday", async () => {
@@ -713,52 +767,65 @@ describe("the everyday detail under Cash available", () => {
         );
       }),
     );
-    show();
-    const cash = await screen.findByTestId("currency-totals");
+    const { container } = show();
+    const b = await band();
     await waitFor(() => expect(asked).toBe(true));
-    expect(cash).toHaveTextContent(/across 1 account/i);
-    expect(cash).not.toHaveTextContent(/everyday/i);
+    expect(terms(b)).toHaveLength(0);
+    expect(b).not.toHaveTextContent(/everyday/i);
+    expect(container.querySelectorAll("dl > div")).toHaveLength(4);
   });
 
-  test("is plain text when the plan page is turned off", async () => {
-    everyday();
-    planOff();
-    show();
-    const cash = await screen.findByTestId("currency-totals");
-    await waitFor(() => expect(cash).toHaveTextContent(LINE));
-    expect(
-      within(cash).queryByRole("link", { name: /everyday/i }),
-    ).not.toBeInTheDocument();
-  });
-
-  test("hides the amounts when Hide amounts is on", async () => {
+  test("Hide amounts blurs its value", async () => {
     localStorage.setItem("finpanel.hideAmounts", "true");
     everyday();
     show();
-    const cash = await screen.findByTestId("currency-totals");
-    const link = await within(cash).findByRole("link", { name: /everyday/i });
-    expect(link).toHaveTextContent(/Everyday: .*hidden.*after buffers/i);
-    // The figures stay in the DOM but blurred and aria-hidden; screen readers get "hidden".
-    expect(within(link).getByText("€1,000.00")).toHaveAttribute(
+    const figure = await cell();
+    // The figure stays in the DOM but blurred and aria-hidden; screen readers get "hidden".
+    expect(within(figure).getByText("€1,000.00")).toHaveAttribute(
       "aria-hidden",
       "true",
     );
-    expect(within(link).getAllByText(/hidden/i)).toHaveLength(2);
+    expect(value(figure)).toHaveTextContent(/hidden/i);
+    expect(note(figure)).toHaveTextContent(/^In 1 everyday account$/);
   });
 
-  test("the band still shows, without the line, when the everyday request fails", async () => {
+  test("reads Cash, Everyday, Plan, Spent, Income, Net, in that order", async () => {
+    everyday();
+    server.use(
+      http.get("/api/v1/plan/current", () =>
+        HttpResponse.json(currentFixture({ status: "ready" })),
+      ),
+    );
+    show();
+    const b = await band();
+    await within(b).findByRole("link", { name: /october plan/i });
+    await within(b).findByText(/spent in/i);
+    const labels = within(b)
+      .getAllByRole("term")
+      .map((t) => t.textContent);
+    expect(labels).toEqual([
+      "Cash available",
+      "Everyday money",
+      expect.stringMatching(/plan$/i),
+      expect.stringMatching(/^spent in/i),
+      expect.stringMatching(/^income in/i),
+      expect.stringMatching(/^net in/i),
+    ]);
+  });
+
+  test("the band still shows, without the figure, when the everyday request fails", async () => {
     server.use(
       http.get("/api/v1/plan/everyday", () =>
         HttpResponse.json({ detail: "boom" }, { status: 500 }),
       ),
     );
     show();
-    const cash = await screen.findByTestId("currency-totals");
-    expect(cash).toHaveTextContent("Cash available");
-    expect(cash).not.toHaveTextContent(/everyday/i);
+    const b = await band();
+    expect(b).toHaveTextContent("Cash available");
+    expect(b).not.toHaveTextContent(/everyday/i);
   });
 
-  test("a 500 is not retried: the band shows promptly, without the line", async () => {
+  test("a 500 is not retried: the band shows promptly, without the figure", async () => {
     let calls = 0;
     server.use(
       http.get("/api/v1/plan/everyday", () => {
@@ -778,10 +845,12 @@ describe("the everyday detail under Cash available", () => {
       </TestProviders>,
     );
     // Well inside the default retry back-off (about 1 s for the first retry).
-    const cash = await screen.findByTestId("currency-totals", undefined, {
-      timeout: 700,
-    });
-    expect(cash).not.toHaveTextContent(/everyday/i);
+    const b = await screen.findByRole(
+      "region",
+      { name: /this month at a glance/i },
+      { timeout: 700 },
+    );
+    expect(b).not.toHaveTextContent(/everyday/i);
     expect(calls).toBe(1);
   });
 
@@ -805,7 +874,7 @@ describe("the everyday detail under Cash available", () => {
     await waitFor(() => expect(everydayAsked).toBe(true));
   });
 
-  test("the band waits for the everyday request, so the line never pops in", async () => {
+  test("the band waits for the everyday request, so the figure never pops in", async () => {
     let release!: () => void;
     const gate = new Promise<void>((r) => (release = r));
     server.use(
@@ -819,7 +888,7 @@ describe("the everyday detail under Cash available", () => {
     await new Promise((r) => setTimeout(r, 150));
     expect(screen.queryByTestId("currency-totals")).not.toBeInTheDocument();
     release();
-    const cash = await screen.findByTestId("currency-totals");
-    expect(cash).toHaveTextContent(LINE);
+    const figure = await cell();
+    expect(value(figure)).toHaveTextContent("€1,000.00");
   });
 });

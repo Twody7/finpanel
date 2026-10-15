@@ -189,16 +189,17 @@ test("Admin > Monthly plan: buffer, share and rounding", async ({ page }) => {
   await expect(page.getByLabel(/^rounding$/i)).toHaveValue("10");
 });
 
-test("Home: Cash available details the everyday account, after its buffer", async ({
-  page,
-}) => {
+test("Home: Everyday money shows the everyday balance", async ({ page }) => {
   await page.goto("/");
-  const cash = page.getByTestId("currency-totals");
-  const line = cash.getByRole("link", { name: /everyday/i });
-  await expect(line).toHaveText(
-    /Everyday: .*1,000\.00 · .*900\.00 after buffers/,
-  );
-  await expect(line).toHaveAttribute("href", "/plan");
+  const band = page.getByRole("region", { name: /this month at a glance/i });
+  // A <dt> takes no accessible name from its text, so it is found by that text.
+  const term = band.getByRole("term").filter({ hasText: /^Everyday money$/ });
+  // The plain balance: the 100 buffer set above is never taken off on Home.
+  const value = term.locator("xpath=following-sibling::dd[1]");
+  await expect(value).toContainText("1,000.00");
+  await expect(value).not.toContainText("900.00");
+  await expect(term.getByRole("link")).toHaveAttribute("href", "/plan");
+  await expect(page.getByText(/after buffers/i)).toHaveCount(0);
 });
 
 test("the plan is ready, confirms, and the checklist closes the loop", async ({
