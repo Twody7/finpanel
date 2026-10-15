@@ -521,7 +521,14 @@
     "notInExpenses": "Not in Expenses",
     "role": {
       "srPrefix": "Role: ",
-      "save": "Save role"
+      "expensesNote": "Changing the role also sets Show in Expenses: on for Everyday, off for Savings and Investing.",
+      "saved": "{{name}} is now {{role}}",
+      "removed": "{{name}} is no longer in the monthly plan",
+      "saveFailed": "The role wasn’t saved: {{reason}} Choose it again to retry.",
+      "planLink": {
+        "everyday": "Set its buffer in Monthly plan",
+        "destination": "Set its share in Monthly plan"
+      }
     },
     "plan": {
       "title": "Monthly plan and Expenses"
@@ -533,9 +540,10 @@
     "newRoles": {
       "title_one": "Give your new account a role",
       "title_other": "Give your new accounts a role",
-      "description": "A role tells the monthly plan what an account is for, and whether its entries show in Expenses. You can change it later from the account’s settings.",
+      "description": "A role tells the monthly plan what an account is for. Everyday accounts show in Expenses; Savings and Investing don’t, unless you turn Show in Expenses on. Buffers and shares are set in Admin → Monthly plan.",
       "done": "Done"
-    }
+    },
+    "deepLinkMissing": "That account isn’t in the list: it may be archived. Restore it from Archived accounts to change its role."
   },
   "settings": {
     "eb": {

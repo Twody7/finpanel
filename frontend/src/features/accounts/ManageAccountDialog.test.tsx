@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient } from "@tanstack/react-query";
 import type { ReactNode } from "react";
@@ -316,32 +316,29 @@ function planLists(accounts: PlanAccount[]) {
   return reads;
 }
 
-// "Saving", at 50% (the others share total for every account below).
-const saving = settingsFixture().accounts[1]!;
-
-test("Save role sends the new role, and the switch below follows what the server did", async () => {
-  let shown = true;
+test("choosing a role saves it at once, and the switch below follows what the server did", async () => {
+  let shown = false;
   let role: PlanAccount = planAccountFixture({
     account_id: "a1",
     display_name: "Current account",
     kind: "bank",
-    role: "everyday",
-    buffer: "100.0000",
+    role: "savings",
+    share: "30.00",
   });
   const puts: unknown[] = [];
   const patches: unknown[] = [];
   server.use(
     http.get("/api/v1/plan/settings", () =>
-      HttpResponse.json(settingsFixture({ accounts: [role, saving] })),
+      HttpResponse.json(settingsFixture({ accounts: [role] })),
     ),
     http.get("/api/v1/accounts", () =>
       HttpResponse.json([{ ...bank, in_expenses: shown }]),
     ),
     http.put("/api/v1/plan/settings/accounts/:id", async ({ request }) => {
-      const body = (await request.json()) as { role: "savings"; share: string };
+      const body = (await request.json()) as { role: "everyday" };
       puts.push(body);
-      role = { ...role, role: body.role, share: body.share, buffer: null };
-      shown = false; // what the server does when a savings role is set
+      role = { ...role, role: body.role, buffer: "0.0000", share: null };
+      shown = true; // what the server does when an everyday role is set
       return new HttpResponse(null, { status: 204 });
     }),
     http.patch("/api/v1/accounts/:id", async ({ request }) => {
@@ -352,62 +349,68 @@ test("Save role sends the new role, and the switch below follows what the server
     }),
   );
   const user = userEvent.setup();
-  render(<ManageAccountDialog account={bank} onClose={() => {}} />, {
-    wrapper: TestProviders,
-  });
-  await user.selectOptions(
-    await screen.findByRole("combobox", { name: /^role$/i }),
-    "savings",
+  render(
+    <ManageAccountDialog
+      account={{ ...bank, in_expenses: false }}
+      onClose={() => {}}
+    />,
+    { wrapper: TestProviders },
   );
-  await user.type(screen.getByLabelText(/^share$/i), "40");
-  expect(
-    screen.getByText(/10% isn.t given to any account yet/i),
-  ).toBeInTheDocument();
-  await user.click(screen.getByRole("button", { name: /^save role$/i }));
-  expect(puts).toEqual([{ role: "savings", share: "40" }]);
-  expect(await screen.findByText("Saved")).toBeInTheDocument();
   const toggle = screen.getByRole("switch", { name: /show in expenses/i });
   await waitFor(() => expect(toggle).not.toBeChecked());
-  // Saved, so nothing is left to save.
-  await waitFor(() =>
-    expect(screen.getByRole("button", { name: /^save role$/i })).toBeDisabled(),
-  );
-  await user.click(toggle);
-  expect(patches).toEqual([{ in_expenses: true }]);
-  await waitFor(() => expect(toggle).toBeChecked());
-});
-
-test("the share hint says what all shares come to with this one, typed or dragged", async () => {
-  planLists([planAccountFixture({ account_id: "a1", kind: "bank" }), saving]);
-  const user = userEvent.setup();
-  render(<ManageAccountDialog account={bank} onClose={() => {}} />, {
-    wrapper: TestProviders,
-  });
   await user.selectOptions(
     await screen.findByRole("combobox", { name: /^role$/i }),
-    "savings",
+    "everyday",
   );
-  const share = screen.getByLabelText(/^share$/i);
-  await user.type(share, "30");
-  expect(share).toHaveAccessibleDescription(
-    "With this share, 20% isn’t given to any account yet.",
+  expect(puts).toEqual([{ role: "everyday" }]);
+  expect(
+    await screen.findByText("Current account is now Everyday"),
+  ).toBeInTheDocument();
+  await waitFor(() => expect(toggle).toBeChecked());
+  expect(
+    screen.getByRole("link", { name: "Set its buffer in Monthly plan" }),
+  ).toHaveAttribute("href", "/admin/plan");
+  await user.click(toggle);
+  expect(patches).toEqual([{ in_expenses: false }]);
+  await waitFor(() => expect(toggle).not.toBeChecked());
+});
+
+test("the section holds exactly a Role select and the Show in Expenses switch", async () => {
+  planLists([
+    planAccountFixture({
+      account_id: "m1",
+      role: "savings",
+      share: "40.00",
+      match_text: "TO BROKER",
+    }),
+  ]);
+  render(
+    <ManageAccountDialog
+      account={{ ...manual, currency: "EUR" }}
+      onClose={() => {}}
+    />,
+    { wrapper: TestProviders },
   );
-  expect(screen.getByText(/20% isn.t given to any account yet/i)).toBeVisible();
-  await user.clear(share);
-  await user.type(share, "50");
-  expect(
-    screen.getByText("With this share, all shares add up to 100%."),
-  ).toBeInTheDocument();
-  await user.clear(share);
-  await user.type(share, "70");
-  expect(
-    screen.getByText("With this share, shares are 20% over 100%."),
-  ).toBeInTheDocument();
-  fireEvent.change(screen.getByRole("slider", { name: /share in 5% steps/i }), {
-    target: { value: "40" },
+  const section = screen.getByRole("region", {
+    name: "Monthly plan and Expenses",
   });
-  expect(share).toHaveValue("40");
-  expect(screen.getByText(/10% isn.t given to any account yet/i)).toBeVisible();
+  await within(section).findByRole("combobox", { name: /^role$/i });
+  expect(within(section).getAllByRole("combobox")).toHaveLength(1);
+  expect(within(section).getAllByRole("switch")).toHaveLength(1);
+  expect(
+    within(section).getByRole("switch", { name: "Show in Expenses" }),
+  ).toBeInTheDocument();
+  expect(within(section).queryByRole("textbox")).not.toBeInTheDocument();
+  expect(within(section).queryByRole("slider")).not.toBeInTheDocument();
+  expect(within(section).queryByRole("button")).not.toBeInTheDocument();
+  // Wayfinding only: the share itself isn't shown here.
+  expect(
+    within(section).getByRole("link", {
+      name: "Set its share in Monthly plan",
+    }),
+  ).toBeInTheDocument();
+  expect(within(section).queryByText(/40/)).not.toBeInTheDocument();
+  expect(within(section).queryByText(/TO BROKER/)).not.toBeInTheDocument();
 });
 
 test("the Monthly plan and Expenses section sits between the sync block and the footer", async () => {
@@ -431,12 +434,10 @@ test("the Monthly plan and Expenses section sits between the sync block and the 
   ).toBeTruthy();
   expect(
     screen.getByRole("region", { name: "Monthly plan and Expenses" }),
-  ).toContainElement(
-    await screen.findByRole("button", { name: /^save role$/i }),
-  );
+  ).toContainElement(await screen.findByRole("combobox", { name: /^role$/i }));
 });
 
-test("a manual account's dialog keeps one primary Save, beside a secondary Save role", async () => {
+test("a manual account's dialog keeps its one Save, for the balance", async () => {
   planLists([planAccountFixture({ account_id: "m1" })]);
   render(
     <ManageAccountDialog
@@ -445,9 +446,8 @@ test("a manual account's dialog keeps one primary Save, beside a secondary Save 
     />,
     { wrapper: TestProviders },
   );
-  const saveRole = await screen.findByRole("button", { name: /^save role$/i });
-  expect(saveRole).toBeDisabled();
-  expect(screen.getAllByRole("button", { name: /^save$/i })).toHaveLength(1);
+  await screen.findByRole("combobox", { name: /^role$/i });
+  expect(screen.getAllByRole("button", { name: /save/i })).toHaveLength(1);
 });
 
 test("an account in another currency can't take a role, but still has the switch", async () => {
@@ -461,7 +461,7 @@ test("an account in another currency can't take a role, but still has the switch
   expect(role).toBeDisabled();
   expect(role).toHaveAccessibleDescription(/USD.*EUR/);
   expect(
-    screen.queryByRole("button", { name: /save role/i }),
+    screen.queryByRole("link", { name: /monthly plan/i }),
   ).not.toBeInTheDocument();
   expect(
     screen.getByRole("switch", { name: "Show in Expenses" }),
