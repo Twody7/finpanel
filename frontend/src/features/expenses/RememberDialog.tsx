@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { AlertTriangle } from "lucide-react";
+import { AlertTriangle, Plus } from "lucide-react";
 import { useNavigateFn } from "@/app/navigate";
 import { useCategories } from "@/features/categories/useCategories";
 import { useHousehold } from "@/features/household/useHousehold";
@@ -151,13 +151,18 @@ export function RememberDialog({ open, onClose, month, mode }: Props) {
   const [amountMissing, setAmountMissing] = useState(false);
   // Bumped to move focus to the exact amount once it has rendered.
   const [focusAmount, setFocusAmount] = useState(0);
+  // Same for the months-earlier / from-day field.
+  const [focusShift, setFocusShift] = useState(0);
   // The entry's currency, else the rule's, else the household's.
   const baseCurrency = useHousehold().data?.base_currency;
   const amountCurrency = start.currency ?? baseCurrency ?? null;
   const typedAmount = amountMode === "any" ? "" : amountText.trim();
   const amountValue = typedAmount ? parseUnsigned(typedAmount) : null;
+  // The error shows once the field has been left or Save was pressed, never mid-typing.
+  const [amountChecked, setAmountChecked] = useState(false);
+  const amountInvalid = !!typedAmount && !amountValue;
   const amountError =
-    typedAmount && !amountValue
+    amountChecked && amountInvalid
       ? t("expenses.remember.amountError")
       : undefined;
   const amount =
@@ -188,6 +193,8 @@ export function RememberDialog({ open, onClose, month, mode }: Props) {
         : shiftKind === "next" && !(n >= 2 && n <= 31)
           ? t("expenses.remember.fromDayError")
           : undefined;
+  // Like the amount, the shift's error waits for a blur or Save.
+  const [shiftChecked, setShiftChecked] = useState(false);
   const month_shift =
     action !== "categorise"
       ? NO_SHIFT
@@ -218,6 +225,7 @@ export function RememberDialog({ open, onClose, month, mode }: Props) {
   const saveRef = useRef<HTMLButtonElement>(null);
   const takeRef = useRef<HTMLButtonElement>(null);
   const amountRef = useRef<HTMLInputElement>(null);
+  const shiftRef = useRef<HTMLInputElement>(null);
   const cameBack = useRef(false);
   const bodyId = useId();
   const [step, setStep] = useState<"form" | "adopt">("form");
@@ -270,6 +278,10 @@ export function RememberDialog({ open, onClose, month, mode }: Props) {
   }, [focusAmount]);
 
   useEffect(() => {
+    if (focusShift) shiftRef.current?.focus();
+  }, [focusShift]);
+
+  useEffect(() => {
     if (step === "adopt") takeRef.current?.focus();
     else if (cameBack.current) {
       cameBack.current = false;
@@ -295,10 +307,20 @@ export function RememberDialog({ open, onClose, month, mode }: Props) {
   }
 
   function onSave() {
-    if (busy || waiting || !pattern.trim() || shiftError || amountError) return;
+    if (busy || waiting || !pattern.trim()) return;
     if (amountMode !== "any" && !typedAmount) {
       setAmountMissing(true);
       setFocusAmount((n) => n + 1);
+      return;
+    }
+    if (amountInvalid) {
+      setAmountChecked(true);
+      setFocusAmount((n) => n + 1);
+      return;
+    }
+    if (shiftError) {
+      setShiftChecked(true);
+      setFocusShift((n) => n + 1);
       return;
     }
     setError(undefined);
@@ -344,13 +366,28 @@ export function RememberDialog({ open, onClose, month, mode }: Props) {
   function chooseAmountMode(next: AmountMode) {
     edit(setAmountMode)(next);
     setAmountMissing(false);
+    setAmountChecked(false);
     if (next !== "any") setFocusAmount((n) => n + 1);
   }
 
   function typeAmount(text: string) {
     edit(setAmountText)(text);
     setAmountMissing(false);
+    // An error already showing stays while the value is still wrong, so it doesn't flicker.
+    if (parseUnsigned(text.trim())) setAmountChecked(false);
   }
+
+  const shiftValid = (kind: ShiftKind, text: string) => {
+    const v = /^\d+$/.test(text) ? Number.parseInt(text, 10) : NaN;
+    return kind === "earlier" ? v >= 1 && v <= 12 : v >= 2 && v <= 31;
+  };
+  const typeShift = (set: (v: string) => void) => (text: string) => {
+    edit(set)(text);
+    if (shiftValid(shiftKind, text)) setShiftChecked(false);
+  };
+  const leaveShift = () => {
+    if (typed.trim()) setShiftChecked(true);
+  };
 
   function takeEntryAmount(value: string) {
     const parts = amountParts(value);
@@ -595,13 +632,17 @@ export function RememberDialog({ open, onClose, month, mode }: Props) {
                     autoComplete="off"
                     value={amountText}
                     onChange={(e) => typeAmount(e.target.value)}
+                    onBlur={() => {
+                      if (amountText.trim()) setAmountChecked(true);
+                    }}
                   />
                 </div>
               )}
             </div>
             {mode.kind === "create" && sign(mode.row.amount) !== 0 && (
               <Button
-                variant="ghost"
+                variant="secondary"
+                size="sm"
                 onClick={() => takeEntryAmount(mode.row.amount)}
               >
                 {t("expenses.remember.useAmount", {
@@ -647,7 +688,9 @@ export function RememberDialog({ open, onClose, month, mode }: Props) {
             ))}
             {action === "categorise" && categoryIds.length < 9 && (
               <Button
-                variant="ghost"
+                variant="secondary"
+                size="sm"
+                icon={<Plus aria-hidden className="h-4 w-4" />}
                 className="self-start"
                 onClick={() => edit(setCategoryIds)([...categoryIds, ""])}
               >
@@ -662,9 +705,10 @@ export function RememberDialog({ open, onClose, month, mode }: Props) {
                   label={t("expenses.remember.countsIn")}
                   hint={t("expenses.remember.countsInHint")}
                   value={shiftKind}
-                  onChange={(e) =>
-                    edit(setShiftKind)(e.target.value as ShiftKind)
-                  }
+                  onChange={(e) => {
+                    edit(setShiftKind)(e.target.value as ShiftKind);
+                    setShiftChecked(false);
+                  }}
                   options={[
                     { value: "own", label: t("expenses.remember.countsOwn") },
                     {
@@ -686,9 +730,11 @@ export function RememberDialog({ open, onClose, month, mode }: Props) {
                     step={1}
                     label={t("expenses.remember.monthsEarlier")}
                     hint={t("expenses.remember.monthsEarlierHint")}
-                    error={shiftError}
+                    ref={shiftRef}
+                    error={shiftChecked ? shiftError : undefined}
                     value={earlier}
-                    onChange={(e) => edit(setEarlier)(e.target.value)}
+                    onChange={(e) => typeShift(setEarlier)(e.target.value)}
+                    onBlur={leaveShift}
                     className="w-32"
                   />
                 </div>
@@ -703,9 +749,11 @@ export function RememberDialog({ open, onClose, month, mode }: Props) {
                     step={1}
                     label={t("expenses.remember.fromDay")}
                     hint={t("expenses.remember.fromDayHint")}
-                    error={shiftError}
+                    ref={shiftRef}
+                    error={shiftChecked ? shiftError : undefined}
                     value={day}
-                    onChange={(e) => edit(setDay)(e.target.value)}
+                    onChange={(e) => typeShift(setDay)(e.target.value)}
+                    onBlur={leaveShift}
                     className="w-32"
                   />
                 </div>
@@ -813,7 +861,7 @@ export function RememberDialog({ open, onClose, month, mode }: Props) {
               ref={saveRef}
               onClick={onSave}
               loading={busy || waiting}
-              disabled={!pattern.trim() || !!shiftError || !!amountError}
+              disabled={!pattern.trim()}
             >
               {t("expenses.remember.save")}
             </Button>
