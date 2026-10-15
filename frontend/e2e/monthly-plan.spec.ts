@@ -141,7 +141,8 @@ test("Admin > Monthly plan: buffer, share and rounding", async ({ page }) => {
     accountGroup(page, name).getByRole("definition");
   const changeLink = (name: string) =>
     accountGroup(page, name).getByRole("link", {
-      name: `Change the role of ${name} on the Accounts tab`,
+      name: `Change on Accounts: ${name}`,
+      exact: true,
     });
 
   const everyday = accountGroup(page, EVERYDAY);

@@ -71,14 +71,15 @@ export function shareSliderValue(share: string): string {
 }
 
 /** What the shares would total with every unsaved edit applied. An unreadable share counts
- *  as zero until it is fixed. */
+ *  as zero until it is fixed. Only accounts in the plan's currency count: the plan splits
+ *  between those alone. */
 export function draftTotal(
   accounts: PlanAccount[],
   drafts: Record<string, Draft>,
 ) {
   let total = 0n;
   for (const a of accounts) {
-    if (!isDestination(a.role ?? "none")) continue;
+    if (!a.eligible || !isDestination(a.role ?? "none")) continue;
     const d = drafts[a.account_id] ?? savedDraft(a);
     total += validShare(d.share) ? toUnits(d.share.trim()) : 0n;
   }

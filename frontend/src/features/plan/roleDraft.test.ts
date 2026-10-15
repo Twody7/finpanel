@@ -1,6 +1,7 @@
 import { settingsFixture } from "./fixtures";
 import {
   draftErrors,
+  draftTotal,
   hasRole,
   isDirty,
   pct,
@@ -86,4 +87,18 @@ test("a draft is unsaved only when the role's own fields change", () => {
   const broker = byId("a-broker");
   expect(isDirty(broker, { ...savedDraft(broker), buffer: "5" })).toBe(false);
   expect(isDirty(broker, { ...savedDraft(broker), share: "30" })).toBe(true);
+});
+
+test("the shares total counts only destinations in the plan's currency", () => {
+  const withTravel = accounts.map((a) =>
+    a.account_id === "a-travel"
+      ? { ...a, role: "savings" as const, share: "40.00" }
+      : a,
+  );
+  expect(draftTotal(withTravel, {})).toBe("100.0000");
+  expect(
+    draftTotal(withTravel, {
+      "a-broker": { ...savedDraft(byId("a-broker")), share: "10" },
+    }),
+  ).toBe("85.0000");
 });

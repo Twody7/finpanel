@@ -156,11 +156,14 @@ function AccountsCard({
         {listed.length === 0 ? (
           <div className="flex flex-col items-start gap-2 text-sm text-text-muted">
             <p>
-              {t(
-                settings.accounts.length === 0
-                  ? "admin.plan.accounts.empty"
-                  : "admin.plan.accounts.noRoles",
-              )}
+              {settings.accounts.length === 0
+                ? t("admin.plan.accounts.empty")
+                : settings.accounts.some(hasRole)
+                  ? // Roles exist, but only on accounts in another currency.
+                    t("admin.plan.accounts.noRolesInCurrency", {
+                      currency: settings.currency,
+                    })
+                  : t("admin.plan.accounts.noRoles")}
             </p>
             {goToAccounts}
           </div>
@@ -210,11 +213,13 @@ function SharesCard({
   drafts: Record<string, Draft>;
 }) {
   const { t } = useTranslation();
-  const total = settings.shares_total;
-  const gap = shareGap(total);
+  // Only accounts in the plan's currency take part in the split, so only their shares count
+  // (the settings' own shares_total also counts the others).
   const destinations = settings.accounts.filter(
-    (a) => a.role === "savings" || a.role === "investing",
+    (a) => a.eligible && (a.role === "savings" || a.role === "investing"),
   );
+  const total = draftTotal(destinations, {});
+  const gap = shareGap(total);
   const unsaved = draftTotal(settings.accounts, drafts);
   const showUnsaved = compare(unsaved, total) !== 0;
   return (

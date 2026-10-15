@@ -123,11 +123,8 @@ test("a server refusal shows in the row that failed", async () => {
 });
 
 test("shares that don't reach 100% say so", async () => {
-  server.use(
-    http.get("/api/v1/plan/settings", () =>
-      HttpResponse.json(settingsFixture({ shares_total: "90.00" })),
-    ),
-  );
+  // Saving 50 + Broker 15 + Crypto 25.
+  withBrokerShare("15.00");
   renderTab();
   expect(await screen.findByText(/90%/)).toBeInTheDocument();
   expect(screen.getByText(/must add up to 100%/i)).toBeInTheDocument();
@@ -150,11 +147,8 @@ test("shares that add up say so, and unsaved edits show their effect", async () 
 });
 
 test("shares over 100% say by how much", async () => {
-  server.use(
-    http.get("/api/v1/plan/settings", () =>
-      HttpResponse.json(settingsFixture({ shares_total: "110.00" })),
-    ),
-  );
+  // Saving 50 + Broker 35 + Crypto 25.
+  withBrokerShare("35.00");
   renderTab();
   expect(await screen.findByText(/they are 10% over/i)).toBeInTheDocument();
 });
@@ -262,7 +256,7 @@ test("the role is shown as text with a link to change it on the Accounts tab", a
   const value = within(joint).getByRole("definition");
   expect(value).toHaveTextContent(/^Everyday/);
   const change = within(value).getByRole("link", {
-    name: "Change the role of Joint on the Accounts tab",
+    name: "Change on Accounts: Joint",
   });
   expect(change).toHaveTextContent("Change on Accounts");
   expect(change).toHaveAttribute("href", "/admin/accounts?account=a-joint");
@@ -277,7 +271,7 @@ test("the role is shown as text with a link to change it on the Accounts tab", a
     /^Investing/,
   );
   expect(
-    within(broker).getByRole("link", { name: /change the role of broker/i }),
+    within(broker).getByRole("link", { name: "Change on Accounts: Broker" }),
   ).toHaveAttribute("href", "/admin/accounts?account=a-broker");
 });
 
@@ -504,6 +498,12 @@ test("after a failed Save the number points at its error; the slider is never in
 test("the accounts card says roles are chosen on the Accounts tab", async () => {
   renderTab();
   expect(
+    await screen.findByRole("region", { name: "Accounts" }),
+  ).toBeInTheDocument();
+  expect(
+    screen.queryByRole("heading", { name: /accounts and roles/i }),
+  ).not.toBeInTheDocument();
+  expect(
     await screen.findByText(
       "Each account’s buffer, or its share of what’s available. Roles are chosen on the Accounts tab. Only EUR accounts can take part for now.",
     ),
@@ -539,6 +539,76 @@ test("with accounts but no role yet, the card says where roles are given", async
   const go = screen.getByRole("link", { name: "Go to Accounts" });
   expect(go).toHaveAttribute("href", "/admin/accounts");
   expect(go).toHaveClass("link-action");
+});
+
+test("when the only roles are in another currency, the card says no account in the plan's currency has one", async () => {
+  server.use(
+    http.get("/api/v1/plan/settings", () =>
+      HttpResponse.json(
+        settingsFixture({
+          accounts: settingsFixture().accounts.map((a) =>
+            a.account_id === "a-travel"
+              ? { ...a, role: "savings", share: "40.00" }
+              : {
+                  ...a,
+                  role: null,
+                  buffer: null,
+                  share: null,
+                  match_text: null,
+                },
+          ),
+        }),
+      ),
+    ),
+  );
+  renderTab();
+  expect(
+    await screen.findByText(
+      "No EUR account has a role yet. Give one the Everyday, Savings or Investing role on the Accounts tab, then set its buffer or share here.",
+    ),
+  ).toBeInTheDocument();
+  expect(
+    screen.queryByText(/no account has a role yet/i),
+  ).not.toBeInTheDocument();
+  expect(screen.queryByRole("group")).not.toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Go to Accounts" })).toHaveAttribute(
+    "href",
+    "/admin/accounts",
+  );
+});
+
+test("a destination in another currency takes no part in the Shares card's total", async () => {
+  // The plan splits only between accounts in its own currency, whatever the settings'
+  // shares_total says.
+  server.use(
+    http.get("/api/v1/plan/settings", () =>
+      HttpResponse.json(
+        settingsFixture({
+          accounts: settingsFixture().accounts.map((a) =>
+            a.account_id === "a-travel"
+              ? { ...a, role: "savings", share: "40.00" }
+              : a,
+          ),
+          shares_total: "140.00",
+        }),
+      ),
+    ),
+  );
+  renderTab();
+  const shares = await screen.findByRole("region", { name: "Shares" });
+  expect(within(shares).getByText("100%")).toBeInTheDocument();
+  expect(
+    within(shares).getByText(/shares add up to 100%/i),
+  ).toBeInTheDocument();
+  expect(within(shares).queryByText(/travel/i)).not.toBeInTheDocument();
+  // An unsaved edit adds to the same total: Saving 50 + Broker 10 + Crypto 25.
+  const user = userEvent.setup();
+  const broker = screen.getByRole("group", { name: /broker/i });
+  await user.clear(within(broker).getByLabelText(/^share$/i));
+  await user.type(within(broker).getByLabelText(/^share$/i), "10");
+  expect(
+    screen.getByText(/with your unsaved changes: 85%/i),
+  ).toBeInTheDocument();
 });
 
 test("an unnamed rule with an amount is listed with it", async () => {

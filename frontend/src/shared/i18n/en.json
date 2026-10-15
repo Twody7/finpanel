@@ -771,7 +771,7 @@
     },
     "plan": {
       "accounts": {
-        "title": "Accounts and roles",
+        "title": "Accounts",
         "description": "Each account’s buffer, or its share of what’s available. Roles are chosen on the Accounts tab. Only {{currency}} accounts can take part for now.",
         "kind": {
           "bank": "Bank",
@@ -779,7 +779,7 @@
         },
         "role": "Role",
         "roleChange": "Change on Accounts",
-        "roleChangeNamed": "Change the role of {{name}} on the Accounts tab",
+        "roleChangeNamed": "Change on Accounts: {{name}}",
         "roles": {
           "none": "Not in the routine",
           "everyday": "Everyday",
@@ -805,6 +805,7 @@
         "shareInvalid": "Enter a share from 0 to 100.",
         "empty": "No accounts yet.",
         "noRoles": "No account has a role yet. Give accounts the Everyday, Savings or Investing role on the Accounts tab, then set their buffers and shares here.",
+        "noRolesInCurrency": "No {{currency}} account has a role yet. Give one the Everyday, Savings or Investing role on the Accounts tab, then set its buffer or share here.",
         "notInRoutine_one": "{{count}} other account isn’t in the monthly plan. To add it, give it a role on the Accounts tab.",
         "notInRoutine_other": "{{count}} other accounts aren’t in the monthly plan. To add one, give it a role on the Accounts tab.",
         "goToAccounts": "Go to Accounts"
