@@ -895,7 +895,9 @@ describe("rule mode: the entries a rule's year count counted", () => {
     test("the title and Back stand where the views were; Filters and Select stay, Add goes", async () => {
       renderExpenses("/expenses?month=2026-09&rule=r1&year=2026");
       expect(
-        await screen.findByText("14 entries matched by “corner grocer” in 2026"),
+        await screen.findByText(
+          "14 entries matched by “corner grocer” in 2026",
+        ),
       ).toBeInTheDocument();
       expect(
         screen.getByRole("button", { name: "Back to September 2026" }),

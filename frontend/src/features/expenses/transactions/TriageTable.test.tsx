@@ -725,7 +725,9 @@ describe("opening the Remember dialog", () => {
     );
     const { user } = renderExpenses("/expenses?month=2026-09&view=triage");
     (
-      await screen.findByRole("combobox", { name: /Category for Corner Grocer/ })
+      await screen.findByRole("combobox", {
+        name: /Category for Corner Grocer/,
+      })
     ).focus();
     await user.keyboard("{Enter}fo{Enter}");
     await user.click(
@@ -1377,13 +1379,17 @@ describe("sorting the last row on the default landing", () => {
     lastRow();
     const { user } = renderExpenses("/expenses?month=2026-09");
     (
-      await screen.findByRole("combobox", { name: /Category for Corner Grocer/ })
+      await screen.findByRole("combobox", {
+        name: /Category for Corner Grocer/,
+      })
     ).focus();
     await user.keyboard("{Enter}fo{Enter}");
     await screen.findByText(/September is fully categorised/);
     await user.keyboard("{Meta>}z{/Meta}");
     expect(
-      await screen.findByRole("combobox", { name: /Category for Corner Grocer/ }),
+      await screen.findByRole("combobox", {
+        name: /Category for Corner Grocer/,
+      }),
     ).toBeInTheDocument();
   });
 
@@ -1416,7 +1422,9 @@ describe("sorting the last row on the default landing", () => {
     );
     const { user } = renderExpenses("/expenses?month=2026-09&view=triage");
     (
-      await screen.findByRole("combobox", { name: /Category for Corner Grocer/ })
+      await screen.findByRole("combobox", {
+        name: /Category for Corner Grocer/,
+      })
     ).focus();
     await user.keyboard("{Enter}fo{Enter}");
     await waitFor(() =>
