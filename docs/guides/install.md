@@ -89,7 +89,7 @@ To choose the token yourself instead, set `FINPANEL_BOOTSTRAP_TOKEN` in `.env` b
 
 ## 5. Save your encryption key
 
-The wizard shows finpanel's **encryption key** once and asks you to save it, for example in your password manager. Do it: if the key is ever lost, your backups can no longer be decrypted, and the secrets finpanel stores (the bank key, provider API keys, two-factor secrets and recovery codes) become unreadable. See [Backups and your encryption key](backups.md#your-encryption-key).
+The wizard shows finpanel's **encryption key** once and asks you to save it, for example in your password manager. Do it: if the key is ever lost, your backups can no longer be decrypted, and the secrets finpanel stores (the bank key, provider API keys and two-factor secrets) become unreadable. Two-factor sign-in then stops working, recovery codes included, and you [start over with a new login](reset-login.md). See [Backups and your encryption key](backups.md#your-encryption-key).
 
 ## Next steps
 

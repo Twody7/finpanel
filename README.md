@@ -93,7 +93,7 @@ Follow the [Enable Banking guide](docs/guides/enable-banking.md), or the same gu
 - finpanel backs up its database every day on its own, encrypted, and keeps the newest 14 (change it in Admin → Backups).
 - The files go to the `backups` folder beside finpanel. Copy them somewhere else too.
 - Keep your encryption key (shown once by the setup wizard) apart from the backups: without it they can't be decrypted.
-- To restore, stop the api and worker and run `docker compose run --rm --build restore backups/<file>.sql.enc`.
+- To restore, stop the api and worker (`docker compose stop api worker`), run `docker compose run --rm --build restore --replace backups/<file>.sql.enc`, then start everything again with `docker compose up -d`. `--replace` swaps the current data for the backup's; leave it out only on a new, empty install. The [backups guide](docs/guides/backups.md#restore) has the details.
 
 The [backups guide](docs/guides/backups.md) has the details, restoring on a new machine, and the Linux notes. Lost your login? See [Start over with a new login](docs/guides/reset-login.md).
 

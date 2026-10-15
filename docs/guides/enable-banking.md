@@ -26,7 +26,7 @@ Enable Banking can't move an application from test banks to real banks later. To
 
 > **Production needs an https:// address.** [Open the HTTPS guide](https.md)
 
-**Done when:** A choice is picked and, for real banks, the address above starts with https://.
+**Done when:** You've chosen real banks, and your finpanel's address starts with https://.
 
 <a id="production-2"></a>
 ### Step 2 of 9: Check your privacy policy and terms pages
@@ -43,7 +43,7 @@ Enable Banking asks real-bank applications for a link to a privacy policy and to
 - Privacy policy link: Your finpanel's address followed by `/legal/privacy`, for example `https://finpanel.example.com/legal/privacy`.
 - Terms link: Your finpanel's address followed by `/legal/terms`, for example `https://finpanel.example.com/legal/terms`.
 
-If Enable Banking can't open these addresses (finpanel isn't reachable from the internet), publish the texts yourself — a GitHub gist works — and use those links.
+finpanel already serves both pages at the addresses above. Only if Enable Banking can't open them (finpanel isn't reachable from the internet), publish the texts yourself — a GitHub gist works — and use those links.
 
 **Publish the texts yourself.** Edit them if your setup differs. The texts, to publish yourself:
 
@@ -59,13 +59,13 @@ If Enable Banking can't open these addresses (finpanel isn't reachable from the 
 
 **Do this**
 
-1. Click **"[Enable Banking's control panel](https://enablebanking.com/cp/applications)"** and sign in, or create an account.
+1. Open [Enable Banking's control panel](https://enablebanking.com/cp/applications) and sign in, or create an account.
 2. On **"API applications"**, scroll down to the **"Add a new application"** form.
 3. Under **"1. Choose your application's environment."**, click **"Production"**.
 
 ![Enable Banking's API applications page, with the Add a new application form further down.](../../frontend/public/guide/enable-banking/eb-01-api-applications.webp)
 
-![Step 1 of Enable Banking's form, with the Production button selected.](../../frontend/public/guide/enable-banking/eb-02-environment.webp)
+![Step 1 of Enable Banking's form, with its Production and Sandbox buttons.](../../frontend/public/guide/enable-banking/eb-02-environment.webp)
 
 **Done when:** The **"Production"** button is selected.
 
@@ -203,7 +203,7 @@ Made-up banks for trying finpanel out. Your own bank isn't there.
 
 Enable Banking can't move an application from test banks to real banks later. To use your own bank, choose Production.
 
-**Done when:** A choice is picked and, for real banks, the address above starts with https://.
+**Done when:** You've chosen test banks.
 
 <a id="sandbox-2"></a>
 ### Step 2 of 7: Start a new application in Enable Banking
@@ -212,13 +212,13 @@ Enable Banking can't move an application from test banks to real banks later. To
 
 **Do this**
 
-1. Click **"[Enable Banking's control panel](https://enablebanking.com/cp/applications)"** and sign in, or create an account.
+1. Open [Enable Banking's control panel](https://enablebanking.com/cp/applications) and sign in, or create an account.
 2. On **"API applications"**, scroll down to the **"Add a new application"** form.
 3. Under **"1. Choose your application's environment."**, click **"Sandbox"**.
 
 ![Enable Banking's API applications page, with the Add a new application form further down.](../../frontend/public/guide/enable-banking/eb-01-api-applications.webp)
 
-![Step 1 of Enable Banking's form, with the Production button selected.](../../frontend/public/guide/enable-banking/eb-02-environment.webp)
+![Step 1 of Enable Banking's form, with its Production and Sandbox buttons.](../../frontend/public/guide/enable-banking/eb-02-environment.webp)
 
 **Done when:** The **"Sandbox"** button is selected.
 
@@ -294,7 +294,7 @@ This certificate is a block of text that proves requests come from this finpanel
 **Do this**
 
 1. On the Accounts tab, click **"Connect a bank"** and choose one of the test banks.
-2. You sign in at your bank once more. This time finpanel gets read access.
+2. You sign in at the test bank and approve. That gives finpanel read access.
 
 ![finpanel's Accounts tab, with Connect a bank highlighted.](../../frontend/public/guide/enable-banking/app-accounts-connect.webp)
 

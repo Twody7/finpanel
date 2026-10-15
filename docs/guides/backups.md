@@ -64,7 +64,7 @@ Its files are then yours to read (mode 640, your group). Docker Desktop on macOS
 
 ## Your encryption key
 
-finpanel encrypts every secret it stores (the bank private key, provider API keys, two-factor secrets and recovery codes) with an **encryption key**, also called the master key.
+finpanel encrypts every secret it stores (the bank private key, provider API keys and two-factor secrets) with an **encryption key**, also called the master key. Recovery codes aren't encrypted: finpanel keeps only a one-way hash of each, which can't be turned back into the code.
 
 - On first start, finpanel generates one and keeps it in `/data/master.key` on the `key-data` volume, separate from the database volume, so a copy of the database alone reveals nothing.
 - The setup wizard shows the key once and asks you to save it, for example in a password manager. It is shown only during setup, and for at most 24 hours after the login was created. Every display is recorded in the audit log.
@@ -73,7 +73,7 @@ finpanel encrypts every secret it stores (the bank private key, provider API key
 
 A backup is a `pg_dump` encrypted with `openssl enc` (AES-256-CBC, PBKDF2) using a password derived from that key, plus the `.hmac` sidecar that restore verifies before any SQL reaches the database. Backup and restore use `FINPANEL_MASTER_KEY` from `.env` when it is set, else the generated key on the `key-data` volume. They don't read `FINPANEL_MASTER_KEY_FILE`: if you use that, also set the same key as `FINPANEL_MASTER_KEY`.
 
-**Losing the key** keeps your transactions, categories and settings, but every stored secret (two-factor secrets and recovery codes, the bank private key, provider API keys) becomes permanently unreadable, and existing backups can no longer be decrypted. Keep the key backed up somewhere other than the database backups themselves.
+**Losing the key** keeps your transactions, categories and settings, but every stored secret (two-factor secrets, the bank private key, provider API keys) becomes permanently unreadable, and existing backups can no longer be decrypted. Two-factor sign-in stops working too, recovery codes included: finpanel reads the two-factor secret before it checks a recovery code. To get back in, [start over with a new login](reset-login.md). Keep the key backed up somewhere other than the database backups themselves.
 
 ## Restore on a new machine
 

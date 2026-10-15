@@ -46,6 +46,21 @@ function str(key: string): string {
   return value;
 }
 
+/**
+ * The app's copy as Markdown text: every character Markdown (or the HTML GitHub renders
+ * inside it) would read as markup is escaped. Applied to en.json's strings and Enable
+ * Banking's labels before the generator adds its own markup (bold labels, links, tables).
+ */
+export const markdownText = (text: string) =>
+  text.replace(/[\\`*_<>[\]]/g, "\\$&");
+
+/** The app's copy as HTML text. */
+export const htmlText = (text: string) =>
+  text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+/** An i18n string by dotted key, as Markdown text. */
+const mdStr = (key: string) => markdownText(str(key));
+
 /** i18next's `{{name}}` interpolation, failing on a name it has no value for. */
 export function fill(text: string, vars: Vars): string {
   return text.replace(/\{\{(\w+)\}\}/g, (_, name: string) => {
@@ -83,19 +98,28 @@ const DOC = {
   policyTexts: "The texts, to publish yourself:",
   certificate:
     "finpanel's public certificate, shown in this step of its guide under Admin → Integrations.",
-  openEb: `[Enable Banking's control panel](${EB_URL})`,
+  // The app's "Click \"Open Enable Banking\"" is a button there; here it is a link.
+  startDo1: `Open [Enable Banking's control panel](${EB_URL}) and sign in, or create an account.`,
+  // The app's sentence points at the address it shows above it, which the docs don't have.
+  chooseDone: {
+    production:
+      "You've chosen real banks, and your finpanel's address starts with https://.",
+    sandbox: "You've chosen test banks.",
+  } satisfies Record<Env, string>,
 };
 
 /** The guide's copy for one environment, with Enable Banking's labels filled in (`useEbCopy`). */
 function ebCopy(env: Env) {
-  const vars: Vars = {
-    ...EB_LABELS,
-    envButton:
-      env === "sandbox" ? EB_LABELS.envSandbox : EB_LABELS.envProduction,
-    openEb: DOC.openEb,
-  };
+  const vars: Vars = Object.fromEntries(
+    Object.entries({
+      ...EB_LABELS,
+      envButton:
+        env === "sandbox" ? EB_LABELS.envSandbox : EB_LABELS.envProduction,
+    }).map(([k, v]) => [k, markdownText(v)]),
+  );
+  // `extra` holds the generator's own Markdown (links to other steps), never copy.
   return (key: string, extra: Vars = {}) =>
-    fill(str(`settings.ebGuide.${key}`), { ...vars, ...extra });
+    fill(mdStr(`settings.ebGuide.${key}`), { ...vars, ...extra });
 }
 
 /** Quoted labels in bold, as the app sets them apart (`withQuotedLabels`). */
@@ -113,7 +137,7 @@ function stepLinks(env: Env): Record<string, string> {
 }
 
 function image(shot: Shot): string {
-  return `![${str(altKey(shot))}](${SHOTS_FROM_DOCS}${shot.file})`;
+  return `![${mdStr(altKey(shot))}](${SHOTS_FROM_DOCS}${shot.file})`;
 }
 
 type Block = {
@@ -167,7 +191,7 @@ function stepBlock(id: StepId, env: Env, steps: Record<string, string>): Block {
               ]
             : []),
         ],
-        done: s("done"),
+        done: DOC.chooseDone[env],
       };
     case "policies":
       return {
@@ -192,7 +216,7 @@ function stepBlock(id: StepId, env: Env, steps: Record<string, string>): Block {
     case "start":
       return {
         need: s("need"),
-        doItems: [s("do1"), s("do2"), s("do3")],
+        doItems: [DOC.startDo1, s("do2"), s("do3")],
         shots,
         done: s("done"),
       };
@@ -230,7 +254,10 @@ function stepBlock(id: StepId, env: Env, steps: Record<string, string>): Block {
       };
     case "connect":
       return {
-        doItems: [s(env === "sandbox" ? "do1sandbox" : "do1"), s("do2")],
+        doItems: [
+          s(env === "sandbox" ? "do1sandbox" : "do1"),
+          s(env === "sandbox" ? "do2sandbox" : "do2"),
+        ],
         shots,
         done: s("done"),
       };
@@ -257,7 +284,9 @@ function detailsTable(env: Env, steps: Record<string, string>): string {
   return [
     `| ${s("colField")} | ${s("colValue")} |`,
     "| --- | --- |",
-    ...rows.map(([box, what]) => `| **"${cell(box)}"** | ${cell(what)} |`),
+    ...rows.map(
+      ([box, what]) => `| **"${cell(markdownText(box))}"** | ${cell(what)} |`,
+    ),
   ].join("\n");
 }
 
@@ -291,7 +320,7 @@ function walkthrough(env: Env, has: (f: string) => boolean): string[] {
   const all = stepsFor(env);
   return [
     `<a id="${anchor(env)}"></a>`,
-    `## ${str(`settings.ebGuide.env.${env}`)}`,
+    `## ${mdStr(`settings.ebGuide.env.${env}`)}`,
     ...all.flatMap((step, i) => [
       `<a id="${anchor(env, i + 1)}"></a>\n### ${t("stepOf", { n: i + 1, total: all.length })}: ${t(`steps.${step.id}.title`)}`,
       ...stepBody(stepBlock(step.id, env, steps), t, has),
@@ -311,7 +340,7 @@ function renderGuide(has: (f: string) => boolean): string {
     timeZone: "UTC",
   }).format(new Date(`${newest}-01T12:00:00Z`));
   const choice = (env: Env) =>
-    `- [${str(`settings.ebGuide.env.${env}`)}](#${anchor(env)}): ${t(`steps.choose.${env}Hint`)}`;
+    `- [${mdStr(`settings.ebGuide.env.${env}`)}](#${anchor(env)}): ${t(`steps.choose.${env}Hint`)}`;
   const parts = [
     GUIDE_HEADER,
     `# ${t("title")}`,
@@ -341,11 +370,10 @@ const LEGAL_SOURCE = (page: LegalPage) =>
   `Generated from the app's policy texts; edit \`frontend/src/shared/i18n/en.json\` (\`settings.guide.enable_banking.policies.${page}\`). Run \`make gen-docs\` after a change; do not edit this file by hand. finpanel serves this text at /legal/${page}.`;
 
 function renderLegalMarkdown(page: LegalPage): string {
-  return `<!-- ${LEGAL_SOURCE(page)} -->\n\n# ${policy(page, "label")}\n\n${policy(page, "text")}\n`;
+  return `<!-- ${LEGAL_SOURCE(page)} -->\n\n# ${markdownText(policy(page, "label"))}\n\n${markdownText(policy(page, "text"))}\n`;
 }
 
-const html = (text: string) =>
-  text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const html = htmlText;
 
 /**
  * A page finpanel serves to anyone, signed in or not: plain HTML under the app's CSP. No
