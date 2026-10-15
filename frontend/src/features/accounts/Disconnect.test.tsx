@@ -489,7 +489,7 @@ test("the group dialog says how many of the accounts hold a Monthly plan role", 
   );
   expect(
     await within(dialog).findByText(
-      /^2 of these accounts have a role in the Monthly plan\. Choose other accounts for them in Admin/,
+      /^2 of these accounts have a role in the Monthly plan\. Give their roles to other accounts on the Accounts tab, then set their buffers or shares in Admin → Monthly plan/,
     ),
   ).toBeInTheDocument();
   expect(
