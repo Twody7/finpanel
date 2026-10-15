@@ -40,6 +40,30 @@ test("the month survives a tab change and the switcher moves it", async () => {
   expect(router.state.location.search).toMatchObject({ month: "2026-08" });
 });
 
+test("rule mode spans a year: no month switcher, and its box keeps the header's height", async () => {
+  renderExpenses("/expenses?month=2026-09&rule=r1&year=2026");
+  expect(
+    await screen.findByRole("heading", { name: "Expenses" }),
+  ).toBeInTheDocument();
+  await screen.findByRole("tab", { name: "Transactions", selected: true });
+  expect(
+    screen.queryByRole("button", { name: "Previous month" }),
+  ).not.toBeInTheDocument();
+  expect(screen.queryByText("September 2026")).not.toBeInTheDocument();
+  const slot = screen.getByTestId("month-slot-empty");
+  expect(slot).toHaveClass("h-10", "w-60");
+  expect(slot).toHaveAttribute("aria-hidden", "true");
+});
+
+test("switching tabs leaves rule mode and keeps the month", async () => {
+  const { router, user } = renderExpenses(
+    "/expenses?month=2026-09&rule=r1&year=2026",
+  );
+  await user.click(await screen.findByRole("tab", { name: "Overview" }));
+  expect(router.state.location.pathname).toBe("/expenses/overview");
+  expect(router.state.location.search).toEqual({ month: "2026-09" });
+});
+
 test("the switcher reaches a later month that still has entries to sort", async () => {
   vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 9, 2) });
   server.use(

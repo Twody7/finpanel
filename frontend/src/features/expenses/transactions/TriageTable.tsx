@@ -8,7 +8,7 @@ import {
 import { Link } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { ArrowDown, ArrowUp, CheckCircle2, Search } from "lucide-react";
+import { ArrowDown, ArrowUp, CheckCircle2, Search, Zap } from "lucide-react";
 import { errorMessage } from "@/shared/api/errorMessage";
 import { useToast } from "@/shared/ui/Toast";
 import { useCategories } from "@/features/categories/useCategories";
@@ -47,8 +47,8 @@ import {
   type PickerOption,
 } from "./pickerOptions";
 import { MobileList } from "./MobileList";
-import { RuleFilterChip } from "./RuleFilterChip";
-import { ruleAmount, ruleName } from "../rules/ruleName";
+import { BackToMonth, ruleModeTitle, type RuleMode } from "./RuleMode";
+import { ruleName } from "../rules/ruleName";
 import { TriageRow } from "./TriageRow";
 import { WebSearchDialog } from "./WebSearchDialog";
 import { ManualEntryDialog } from "./ManualEntryDialog";
@@ -62,9 +62,14 @@ import {
 } from "./useTriageActions";
 
 type Props = {
+  /** The month the page is on. In rule mode, the month its Back returns to. */
   month: string;
   view: ExpensesView;
-  ruleId?: string;
+  /**
+   * The rule's entries for a year instead of the month's: its title and Back take the views'
+   * place, and Add transaction (which adds to a month) is left out.
+   */
+  ruleMode?: RuleMode;
   oldestFirst: boolean;
   onOrderChange: (oldestFirst: boolean) => void;
   onViewChange: (view: ExpensesView) => void;
@@ -130,7 +135,7 @@ const ONE_ROW = {
 export function TriageTable({
   month,
   view,
-  ruleId,
+  ruleMode,
   oldestFirst,
   onOrderChange,
   onViewChange,
@@ -143,7 +148,9 @@ export function TriageTable({
   const qc = useQueryClient();
   const locale = useLocale();
   const words = displayLocale(i18n.language, locale);
-  const summaryQuery = useSummary(month);
+  // What the list shows the month for; nothing in rule mode, which spans a year.
+  const listMonth = ruleMode ? undefined : month;
+  const summaryQuery = useSummary(month, !ruleMode);
   // The table's fixed columns need ~550px; beside the 248px sidebar that only fits from
   // 1024px. Narrower screens, tablets included, get the touch list.
   const wide = useMediaQuery("(min-width: 1024px)");
@@ -171,15 +178,6 @@ export function TriageTable({
   // The row whose in-app web results are open (only when a Brave key is set).
   const [searchRow, setSearchRow] = useState<Txn>();
   const rules = useRules().data;
-  const filterRule = rules?.find((r) => r.id === ruleId);
-  // The chip names the rule; an unnamed one with an amount carries it, as the Rules tab does.
-  const filterChip = filterRule && {
-    name: ruleName(filterRule),
-    amount:
-      !filterRule.label?.trim() && filterRule.amount
-        ? ruleAmount(filterRule.amount, locale)
-        : undefined,
-  };
   const openRemember = (mode: RememberMode) =>
     setRemember((r) => ({ mode, n: (r?.n ?? 0) + 1 }));
   const tableRef = useRef<HTMLTableElement>(null);
@@ -192,7 +190,16 @@ export function TriageTable({
   useEffect(() => {
     setCursor(undefined);
     setGrid(initialGrid);
-  }, [month, view, categoryId, accountId, ruleId, q, oldestFirst]);
+  }, [
+    month,
+    view,
+    categoryId,
+    accountId,
+    ruleMode?.rule.id,
+    ruleMode?.year,
+    q,
+    oldestFirst,
+  ]);
 
   // A page is a new list: land on its first row with nothing selected.
   const goPage = (next: string | undefined) => {
@@ -209,11 +216,12 @@ export function TriageTable({
   };
 
   const params: TxnParams = {
-    month,
+    month: listMonth,
+    year: ruleMode?.year,
     view,
     categoryId,
     accountId,
-    ruleId,
+    ruleId: ruleMode?.rule.id,
     q,
     cursor,
     order: oldestFirst ? "asc" : undefined,
@@ -250,7 +258,11 @@ export function TriageTable({
       : outcome.kind === "transfer"
         ? t("expenses.picker.transfer")
         : t("expenses.picker.exclude");
-  const actions = useTriageActions(expensesKeys.txns(params), labelFor, month);
+  const actions = useTriageActions(
+    expensesKeys.txns(params),
+    labelFor,
+    listMonth,
+  );
   const rows = useMemo(() => list.data?.items ?? [], [list.data]);
   const manual = useManualEntries(month);
   const [editingEntry, setEditingEntry] = useState<Txn>();
@@ -754,6 +766,39 @@ export function TriageTable({
       ))}
     </div>
   );
+  // Rule mode: what the list holds, and the way back, where the views stand otherwise. The
+  // count is the list's total, so with no filter it is the Rules tab's figure. On the table
+  // the title truncates (its full text in `title`); on the phone it wraps over Back.
+  const ruleTitle =
+    ruleMode && data ? ruleModeTitle(ruleMode, data.total, locale, t) : "";
+  const ruleHeading = ruleMode && (
+    <div
+      className={
+        wide
+          ? "flex min-w-0 flex-1 items-center gap-3"
+          : "flex flex-col items-start gap-2"
+      }
+    >
+      <p
+        className={`min-h-5 text-sm font-medium text-text ${wide ? "min-w-0 truncate" : "break-words"}`}
+        title={ruleTitle}
+      >
+        {ruleTitle}
+      </p>
+      <BackToMonth month={month} size={wide ? "sm" : "touch"} />
+    </div>
+  );
+  // Every entry the rule set that year has been categorised differently since (a filter
+  // narrowing to nothing keeps the toolbar, so it can be undone).
+  const ruleEmpty =
+    !!ruleMode &&
+    !!data &&
+    !list.isPlaceholderData &&
+    data.total === 0 &&
+    !search &&
+    !q &&
+    !categoryId &&
+    !accountId;
   // The phone has no key hint, so with nothing to page through it has no footer at all.
   const footer = (wide || (!!data && data.total > 0)) && (
     <div
@@ -816,7 +861,7 @@ export function TriageTable({
           onClose={() => setMonthRow(undefined)}
           onSave={async (m) => {
             const at = rows.findIndex((r) => r.id === monthRow.id);
-            const leaves = monthChangeDrops(monthRow, m, month, rules);
+            const leaves = monthChangeDrops(monthRow, m, listMonth, rules);
             await actions.setMonth(monthRow, m);
             setMonthRow(undefined);
             if (leaves && at !== -1) {
@@ -870,6 +915,25 @@ export function TriageTable({
     </>
   );
 
+  if (ruleMode && ruleEmpty) {
+    return (
+      <div className={CARD}>
+        <EmptyState
+          variant="inline"
+          titleAs="h2"
+          icon={<Zap />}
+          title={t("expenses.ruleMode.emptyTitle", {
+            name: ruleName(ruleMode.rule),
+            year: ruleMode.year,
+          })}
+          body={t("expenses.ruleMode.emptyBody")}
+          action={<BackToMonth month={month} size={wide ? "md" : "touch"} />}
+        />
+        {dialogs}
+      </div>
+    );
+  }
+
   if (!wide) {
     const filterCount = [categoryId, accountId, q].filter(Boolean).length;
     const leaveSelect = () => {
@@ -878,12 +942,7 @@ export function TriageTable({
     };
     return (
       <div className={`${CARD} p-4`}>
-        {ruleId && (
-          <div className="mb-3">
-            <RuleFilterChip {...filterChip} />
-          </div>
-        )}
-        {presets}
+        {ruleHeading || presets}
         {hideSorted && <div className="mt-2">{hideSorted}</div>}
         {/* Not on the views' row: the three segments already take a phone's width. */}
         <div className="mt-3 flex items-center justify-between gap-2">
@@ -906,7 +965,7 @@ export function TriageTable({
                 ? t("expenses.mobile.done")
                 : t("expenses.mobile.select")}
             </Button>
-            <AddEntryButton month={month} touch />
+            {!ruleMode && <AddEntryButton month={month} touch />}
           </div>
         </div>
         {/* In a row's reading order: its description, its account, then its category. */}
@@ -983,11 +1042,6 @@ export function TriageTable({
       <div
         className={`border-b border-border ${bulk ? "sticky top-0 z-20 rounded-t-lg bg-primary-subtle" : ""}`}
       >
-        {ruleId && (
-          <div className="px-4 pt-3">
-            <RuleFilterChip {...filterChip} />
-          </div>
-        )}
         {/* The card's width picks the layout (see ONE_ROW). Each control is rendered once
             and only its classes change, so focus and typed text survive a resize. */}
         <div className="[container-type:inline-size]">
@@ -1016,7 +1070,7 @@ export function TriageTable({
                 <div
                   className={`col-span-5 col-start-1 row-start-1 flex flex-wrap items-center gap-3 pl-4 ${one.contents}`}
                 >
-                  {presets}
+                  {ruleHeading || presets}
                   {hideSorted}
                 </div>
               )}
@@ -1042,7 +1096,7 @@ export function TriageTable({
                   {categoryFilter}
                 </div>
               )}
-              {!bulk && (
+              {!bulk && !ruleMode && (
                 <AddEntryButton
                   month={month}
                   className={`col-span-3 col-start-6 row-start-1 mr-4 shrink-0 justify-self-end ${one.mr0}`}

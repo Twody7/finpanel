@@ -66,6 +66,10 @@ export function ExpensesPage() {
     search.month,
   );
 
+  // Rule mode lists a rule's entries for a year: no month to switch. The URL keeps `month`
+  // so its Back returns there.
+  const usesMonth = !(active === "transactions" && search.rule);
+
   function go(next: Partial<ExpensesSearch>, nextTab: ExpensesTab = active) {
     void navigate({
       to: "/expenses/{-$tab}",
@@ -80,7 +84,14 @@ export function ExpensesPage() {
       <PageHeader
         title={t("expenses.title")}
         actions={
-          month ? (
+          !usesMonth ? (
+            // Holds the header's height, so leaving rule mode moves nothing.
+            <div
+              aria-hidden="true"
+              data-testid="month-slot-empty"
+              className={MONTH_SWITCHER_BOX}
+            />
+          ) : month ? (
             <MonthSwitcher
               month={month}
               max={max}
@@ -110,7 +121,10 @@ export function ExpensesPage() {
             })(),
           }))}
           value={active}
-          onChange={(key) => go({}, key as ExpensesTab)}
+          // A tab is a place of its own: rule mode is left behind, the month kept.
+          onChange={(key) =>
+            go({ rule: undefined, year: undefined }, key as ExpensesTab)
+          }
         />
         <div
           role="tabpanel"

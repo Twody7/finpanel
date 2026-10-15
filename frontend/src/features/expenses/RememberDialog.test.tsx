@@ -259,13 +259,15 @@ test("the toast's View action goes to the rule's entries", async () => {
     to: string;
     search: (p: Record<string, unknown>) => unknown;
   };
-  // The rule's entries are on the Transactions tab, wherever the rule was saved from.
+  // The rule's entries are on the Transactions tab, wherever the rule was saved from: rule
+  // mode for this year, the same list the Rules tab's count opens.
   expect(call.to).toBe("/expenses");
-  expect(call.search({ month: "2026-09" })).toEqual({
-    month: "2026-09",
-    view: "rule",
-    rule: "r1",
-  });
+  expect(call.search({ month: "2026-09", view: "triage", year: 2024 })).toEqual(
+    {
+      month: "2026-09",
+      rule: "r1",
+    },
+  );
 });
 
 test("another category can be offered up to nine times, then the button goes", async () => {

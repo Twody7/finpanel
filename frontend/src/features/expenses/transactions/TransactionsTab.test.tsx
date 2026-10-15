@@ -2,6 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import { delay, http, HttpResponse } from "msw";
 import { server } from "@/test/server";
 import { counts, page, summary, SYNCED_ACCOUNT, txn } from "../fixtures";
+import type { TxnPage } from "../api";
 import { renderExpenses } from "../testing";
 
 const account = (o: Record<string, unknown> = {}) => ({
@@ -560,4 +561,226 @@ test("a never-synced shown bank waits for its first sync, even if a hidden one h
   expect(
     await screen.findByRole("heading", { name: "Waiting for the first sync" }),
   ).toBeInTheDocument();
+});
+
+describe("rule mode: the entries a rule's year count counted", () => {
+  const RULE = {
+    id: "r1",
+    pattern: "corner grocer",
+    label: null,
+    amount: null,
+    action: "categorise",
+    category_ids: ["c-food"],
+    month_shift: { months_earlier: 0, next_month_from_day: null },
+    is_recurring: false,
+    enabled: true,
+    paused: false,
+    matched_this_year: 14,
+    matched_year: 2026,
+    last_match: "2026-09-27",
+    created_at: "2026-01-01T00:00:00Z",
+  };
+  const byRule = (o: Parameters<typeof txn>[0] = {}) =>
+    txn({
+      classification: "categorised",
+      category_id: "c-food",
+      triage_source: "rule",
+      rule: { id: "r1", pattern: "corner grocer", label: null },
+      ...o,
+    });
+  let seen: URLSearchParams[];
+  let entries: () => TxnPage;
+  beforeEach(() => {
+    seen = [];
+    entries = () =>
+      page(
+        [
+          byRule({ id: "t1" }),
+          byRule({
+            id: "t2",
+            effective_date: "2026-03-02",
+            booking_date: "2026-03-02",
+            counts_in_month: "2026-03",
+          }),
+        ],
+        { total: 14, next_cursor: "c2" },
+      );
+    server.use(
+      http.get("/api/v1/rules", () => HttpResponse.json([RULE])),
+      http.get("/api/v1/transactions", ({ request }) => {
+        seen.push(new URL(request.url).searchParams);
+        return HttpResponse.json(entries());
+      }),
+      http.get("/api/v1/transactions/counts", () =>
+        HttpResponse.json(counts({ triage: 3, rule: 5, all: 9 })),
+      ),
+      http.get("/api/v1/expenses/summary", () =>
+        HttpResponse.json(summary({ spent: "100.0000", booked: 9, sorted: 6 })),
+      ),
+    );
+  });
+
+  test("lists the rule's year, with no month, views, summary or Add", async () => {
+    const { router } = renderExpenses(
+      "/expenses?month=2026-09&rule=r1&year=2026",
+    );
+    expect(
+      await screen.findByText("14 entries matched by “corner grocer” in 2026"),
+    ).toBeInTheDocument();
+    const query = seen.at(-1)!;
+    expect(query.get("rule_id")).toBe("r1");
+    expect(query.get("year")).toBe("2026");
+    expect(query.get("view")).toBe("all");
+    expect(query.has("month")).toBe(false);
+    // Entries from several months, in one list.
+    const grid = screen.getByRole("grid", { name: "Transactions" });
+    expect(within(grid).getAllByRole("row")).toHaveLength(3);
+    expect(screen.getByText("1–2 of 14")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("group", { name: "Show" }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText("Spent")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("summary-skeleton")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Add transaction" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Previous month" }),
+    ).not.toBeInTheDocument();
+    // The filters stay: they narrow within the rule's entries.
+    expect(
+      screen.getByRole("searchbox", { name: "Search" }),
+    ).toBeInTheDocument();
+    // The landing view is never written while the rule is set.
+    await new Promise((r) => setTimeout(r, 50));
+    expect(router.state.location.search).not.toHaveProperty("view");
+  });
+
+  test("Back to September 2026 returns to the kept month's usual view", async () => {
+    const { router, user } = renderExpenses(
+      "/expenses?month=2026-09&rule=r1&year=2026",
+    );
+    await user.click(
+      await screen.findByRole("button", { name: "Back to September 2026" }),
+    );
+    await waitFor(() =>
+      expect(router.state.location.search).toEqual({
+        month: "2026-09",
+        // The landing view, picked as usual from the month's counts.
+        view: "triage",
+      }),
+    );
+    expect(
+      await screen.findByRole("button", { name: "Previous month" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "Show" })).toBeInTheDocument();
+    expect(screen.getByText("Spent")).toBeInTheDocument();
+    expect(seen.at(-1)!.get("month")).toBe("2026-09");
+    expect(seen.at(-1)!.has("rule_id")).toBe(false);
+  });
+
+  test("a link without a year means this year", async () => {
+    const thisYear = new Date().getFullYear();
+    renderExpenses("/expenses?month=2026-09&rule=r1");
+    expect(
+      await screen.findByText(
+        `14 entries matched by “corner grocer” in ${thisYear}`,
+      ),
+    ).toBeInTheDocument();
+    expect(seen.at(-1)!.get("year")).toBe(String(thisYear));
+  });
+
+  test("a filter narrows within the rule's entries", async () => {
+    const { user } = renderExpenses(
+      "/expenses?month=2026-09&rule=r1&year=2026",
+    );
+    await user.type(
+      await screen.findByRole("searchbox", { name: "Search" }),
+      "braga",
+    );
+    await waitFor(() => expect(seen.at(-1)!.get("q")).toBe("braga"));
+    const query = seen.at(-1)!;
+    expect(query.get("rule_id")).toBe("r1");
+    expect(query.get("year")).toBe("2026");
+  });
+
+  test("every match categorised differently since: says so, with the way back", async () => {
+    entries = () => page([]);
+    const { router, user } = renderExpenses(
+      "/expenses?month=2026-09&rule=r1&year=2026",
+    );
+    expect(
+      await screen.findByRole("heading", {
+        name: "Nothing “corner grocer” matched in 2026 is left",
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("Entries you categorise differently leave this list."),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("grid")).not.toBeInTheDocument();
+    // One way back, not one in the toolbar and another in the empty state.
+    expect(
+      screen.getAllByRole("button", { name: "Back to September 2026" }),
+    ).toHaveLength(1);
+    await user.click(
+      screen.getByRole("button", { name: "Back to September 2026" }),
+    );
+    await waitFor(() =>
+      expect(router.state.location.search).not.toHaveProperty("rule"),
+    );
+  });
+
+  test("a rule that no longer exists says so, with the way back", async () => {
+    const { router, user } = renderExpenses(
+      "/expenses?month=2026-09&rule=gone&year=2026",
+    );
+    expect(
+      await screen.findByRole("heading", {
+        name: "This rule no longer exists.",
+      }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("grid")).not.toBeInTheDocument();
+    await user.click(
+      screen.getByRole("button", { name: "Back to September 2026" }),
+    );
+    await waitFor(() =>
+      expect(router.state.location.search).not.toHaveProperty("year"),
+    );
+  });
+
+  describe("on a phone", () => {
+    beforeEach(() => {
+      vi.spyOn(window, "matchMedia").mockImplementation(
+        (q: string) =>
+          ({
+            matches: false,
+            media: q,
+            addEventListener() {},
+            removeEventListener() {},
+          }) as never,
+      );
+    });
+
+    test("the title and Back stand where the views were; Filters and Select stay, Add goes", async () => {
+      renderExpenses("/expenses?month=2026-09&rule=r1&year=2026");
+      expect(
+        await screen.findByText("14 entries matched by “corner grocer” in 2026"),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: "Back to September 2026" }),
+      ).toHaveClass("min-h-11");
+      expect(
+        screen.queryByRole("group", { name: "Show" }),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: /^Filters/ }),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: "Select" }),
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByRole("button", { name: /Add transaction/ }),
+      ).not.toBeInTheDocument();
+    });
+  });
 });

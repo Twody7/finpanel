@@ -1152,11 +1152,20 @@
       "exclude": "Exclude",
       "toggle": "Enable rule {{pattern}}",
       "atAmount": "{{name}} at {{amount}}",
-      "filterChip": "Rule: “{{pattern}}”",
-      "filterChipAmount": "Rule: “{{pattern}}” at {{amount}}",
-      "clearFilter": "Show all entries",
+      "matchedLink_one": "Show the entry “{{name}}” matched in {{year}}",
+      "matchedLink_other": "Show the {{count}} entries “{{name}}” matched in {{year}}",
       "description": "Rules categorise matching entries as they arrive. Turning one off keeps what it already did.",
       "noMatch": "No rules match “{{query}}”."
+    },
+    "ruleMode": {
+      "title_one": "1 entry matched by “{{name}}” in {{year}}",
+      "title_other": "{{count}} entries matched by “{{name}}” in {{year}}",
+      "titleAmount_one": "1 entry matched by “{{name}}” at {{amount}} in {{year}}",
+      "titleAmount_other": "{{count}} entries matched by “{{name}}” at {{amount}} in {{year}}",
+      "back": "Back to {{month}}",
+      "emptyTitle": "Nothing “{{name}}” matched in {{year}} is left",
+      "emptyBody": "Entries you categorise differently leave this list.",
+      "gone": "This rule no longer exists."
     },
     "menu": {
       "label": "More actions for {{description}}",

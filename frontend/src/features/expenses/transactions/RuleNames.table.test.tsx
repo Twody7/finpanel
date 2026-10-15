@@ -81,17 +81,21 @@ test("a rule's name stands in for its pattern where a row names it", async () =>
   ).toBeInTheDocument();
 });
 
-test("the rule filter chip names the rule", async () => {
-  renderExpenses("/expenses?month=2026-09&view=all&rule=r1");
-  expect(await screen.findByText("Rule: “Flat rent”")).toBeInTheDocument();
+test("rule mode's title names the rule", async () => {
+  renderExpenses("/expenses?month=2026-09&rule=r1&year=2026");
+  expect(
+    await screen.findByText("1 entry matched by “Flat rent” in 2026"),
+  ).toBeInTheDocument();
 });
 
-test("the filter chip of an unnamed rule with an amount carries the amount", async () => {
-  renderExpenses("/expenses?month=2026-09&view=all&rule=r2");
+test("rule mode's title of an unnamed rule with an amount carries the amount", async () => {
+  renderExpenses("/expenses?month=2026-09&rule=r2&year=2026");
   const amount = formatMoney("-9.9900", "EUR", "en-GB", {
     signDisplay: "exceptZero",
   });
   expect(
-    await screen.findByText(`Rule: “streamly” at ${amount}`),
+    await screen.findByText(
+      `1 entry matched by “streamly” at ${amount} in 2026`,
+    ),
   ).toBeInTheDocument();
 });

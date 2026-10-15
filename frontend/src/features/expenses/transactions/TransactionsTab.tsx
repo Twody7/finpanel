@@ -8,6 +8,7 @@ import {
   Landmark,
   RefreshCw,
   Tags,
+  ZapOff,
 } from "lucide-react";
 import { useAccounts } from "@/features/accounts/useAccounts";
 import { useCategories } from "@/features/categories/useCategories";
@@ -20,10 +21,11 @@ import { Card } from "@/shared/ui/Card";
 import { Delayed } from "@/shared/ui/Delayed";
 import { EmptyState } from "@/shared/ui/EmptyState";
 import { TableSkeleton } from "@/shared/ui/TableSkeleton";
-import { useCounts, useSummary } from "../api";
+import { useCounts, useRules, useSummary } from "../api";
 import { monthName } from "../month";
 import type { ExpensesSearch, ExpensesView } from "../search";
 import { AddEntryButton } from "./AddEntryButton";
+import { BackToMonth } from "./RuleMode";
 import { SummaryCard } from "./SummaryCard";
 import { TriageTable } from "./TriageTable";
 
@@ -32,7 +34,103 @@ const secondaryLink = "text-sm link";
 /** An empty state's actions side by side, wrapping on a phone. */
 const ACTIONS = "flex flex-wrap justify-center gap-2";
 
+/** The month's entries, or a rule's for a year (rule mode) while the URL names a rule. */
 export function TransactionsTab({ month }: { month: string }) {
+  const search = useSearch({ strict: false }) as ExpensesSearch;
+  return search.rule ? (
+    <RuleEntries
+      month={month}
+      ruleId={search.rule}
+      year={search.year ?? new Date().getFullYear()}
+    />
+  ) : (
+    <MonthEntries month={month} />
+  );
+}
+
+/** Newest first unless the URL says otherwise, flipped in place. */
+function useOrder() {
+  const navigate = useNavigate();
+  const search = useSearch({ strict: false }) as ExpensesSearch;
+  return {
+    oldestFirst: search.order === "asc",
+    onOrderChange: (oldest: boolean) =>
+      void navigate({
+        to: ".",
+        // A way of looking, not a place: no history entry per flip.
+        replace: true,
+        search: (prev: ExpensesSearch) => ({
+          ...prev,
+          order: oldest ? "asc" : undefined,
+        }),
+      }),
+  };
+}
+
+/**
+ * Rule mode: every entry the rule set in `year`, whatever month it counts in, the list its
+ * "Matched this year" count counted. Nothing here describes a month: no summary, no views,
+ * no Add transaction. Its Back (or the browser's) returns to `month`.
+ */
+function RuleEntries({
+  month,
+  ruleId,
+  year,
+}: {
+  month: string;
+  ruleId: string;
+  year: number;
+}) {
+  const { t } = useTranslation();
+  const rulesQuery = useRules();
+  const accountsQuery = useAccounts();
+  const categoriesQuery = useCategories();
+  const order = useOrder();
+  const rule = rulesQuery.data?.find((r) => r.id === ruleId);
+  if (rulesQuery.isError)
+    return (
+      <Alert tone="danger" role="alert">
+        {errorMessage(rulesQuery.error, t)}
+      </Alert>
+    );
+  // Deleted since the link was made, or a hand-edited URL.
+  if (rulesQuery.data && !rule)
+    return (
+      <EmptyState
+        titleAs="h2"
+        icon={<ZapOff />}
+        title={t("expenses.ruleMode.gone")}
+        action={<BackToMonth month={month} size="md" />}
+      />
+    );
+  if (!rule || accountsQuery.isPending || categoriesQuery.isPending)
+    return (
+      <Delayed>
+        <Card>
+          <TableSkeleton rows={6} />
+        </Card>
+      </Delayed>
+    );
+  const shown = (accountsQuery.data ?? []).filter(
+    (a) => !a.archived_at && a.in_expenses,
+  );
+  return (
+    <TriageTable
+      month={month}
+      ruleMode={{ rule, year }}
+      view="all"
+      {...order}
+      accounts={shown.map((a) => ({
+        id: a.id,
+        display_name: a.display_name,
+      }))}
+      // No views in rule mode: every entry a rule set is categorised.
+      onViewChange={() => {}}
+    />
+  );
+}
+
+function MonthEntries({ month }: { month: string }) {
   const { t, i18n } = useTranslation();
   const locale = useLocale();
   const summary = useSummary(month);
@@ -60,6 +158,7 @@ export function TransactionsTab({ month }: { month: string }) {
   );
   const navigate = useNavigate();
   const search = useSearch({ strict: false }) as ExpensesSearch;
+  const order = useOrder();
   // Land on what needs doing: the To sort view while anything is left, else everything.
   // Decided once, when the counts arrive, and written to the URL: sorting the last row must
   // not flip the view out from under the person.
@@ -263,19 +362,7 @@ export function TransactionsTab({ month }: { month: string }) {
           focusEntry={added?.month === month ? added.id : undefined}
           onEntryFocused={() => setAdded(undefined)}
           view={view}
-          ruleId={search.rule}
-          oldestFirst={search.order === "asc"}
-          onOrderChange={(oldest) =>
-            void navigate({
-              to: ".",
-              // A way of looking, not a place: no history entry per flip.
-              replace: true,
-              search: (prev: ExpensesSearch) => ({
-                ...prev,
-                order: oldest ? "asc" : undefined,
-              }),
-            })
-          }
+          {...order}
           accounts={shown.map((a) => ({
             id: a.id,
             display_name: a.display_name,
