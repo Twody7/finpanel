@@ -363,7 +363,8 @@ test("cards show placeholders after a beat while the month loads, not a blank pa
     "h-36",
     "animate-pulse",
   );
-  expect(screen.getByText("Loading…")).toBeInTheDocument();
+  // The table's placeholder keeps its own beat, which may start a render later: wait for it.
+  expect(await screen.findByText("Loading…")).toBeInTheDocument();
 });
 
 test("the table body shows a placeholder while its first page loads", async () => {
