@@ -128,6 +128,15 @@ test("names a rule and limits it to the entry's amount", async ({ page }) => {
   await dialog.getByRole("button", { name: "Save rule" }).click();
   await expect(dialog).not.toBeVisible();
   await page.goto(`/expenses/rules?month=${thisMonth()}`);
+  // Rules use no month: the page header has no switcher there.
+  await expect(
+    page
+      .locator("header")
+      .filter({
+        has: page.getByRole("heading", { level: 1, name: "Expenses" }),
+      })
+      .getByRole("button", { name: "Previous month" }),
+  ).toHaveCount(0);
   const rule = page.getByRole("row", { name: /E2E Bakery/ });
   await expect(rule).toContainText("corner bakery");
   await expect(rule).toContainText("4.20");

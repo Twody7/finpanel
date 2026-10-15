@@ -11,7 +11,7 @@ type Props = { month: string; max: string; onChange: (month: string) => void };
  * The switcher's outer box. Fixed, so a long month name never moves the arrows, and shared
  * with ExpensesPage's placeholder so nothing shifts when the landing month arrives.
  */
-export const MONTH_SWITCHER_BOX = "h-10 w-60";
+export const MONTH_SWITCHER_BOX = "h-10 w-52 sm:w-60";
 
 /** ‹ September 2026 ›. Later months are reachable only up to `max` (see ExpensesPage). */
 export function MonthSwitcher({ month, max, onChange }: Props) {

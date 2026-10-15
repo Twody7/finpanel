@@ -66,9 +66,11 @@ export function ExpensesPage() {
     search.month,
   );
 
-  // Rule mode lists a rule's entries for a year: no month to switch. The URL keeps `month`
-  // so its Back returns there.
-  const usesMonth = !(active === "transactions" && search.rule);
+  // Only Transactions and Overview read the month. Rule mode lists a rule's entries for a
+  // year, so it has none either. The URL keeps `month` on every tab: coming back, or Back
+  // from rule mode, returns there.
+  const usesMonth =
+    active === "transactions" ? !search.rule : active === "overview";
 
   function go(next: Partial<ExpensesSearch>, nextTab: ExpensesTab = active) {
     void navigate({
