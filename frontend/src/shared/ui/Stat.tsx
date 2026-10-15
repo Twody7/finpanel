@@ -10,6 +10,7 @@ export function Stat({
   note,
   emphasis = false,
   fit = false,
+  shrink = false,
 }: {
   label: ReactNode;
   value: ReactNode;
@@ -21,6 +22,12 @@ export function Stat({
    * step smaller below `sm`. The band itself wraps (fewer columns) when it still doesn't fit.
    */
   fit?: boolean;
+  /**
+   * For a figure in a half-width cell on a phone: one step smaller below `sm`, and when it
+   * still can't fit, it wraps inside the cell rather than overflowing or being clipped. Glue
+   * a sign to its number with `keepSign`, or the sign is where it would wrap first.
+   */
+  shrink?: boolean;
 }) {
   return (
     <div className="flex min-w-0 flex-col gap-1">
@@ -31,7 +38,9 @@ export function Stat({
             ? "text-3xl"
             : fit
               ? "whitespace-nowrap text-xl sm:text-2xl"
-              : "text-2xl"
+              : shrink
+                ? "text-xl [overflow-wrap:anywhere] sm:text-2xl"
+                : "text-2xl"
         }`}
       >
         {value}

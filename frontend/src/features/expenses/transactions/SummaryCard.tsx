@@ -1,7 +1,7 @@
 import { Trans, useTranslation } from "react-i18next";
 import { useLocale } from "@/features/household/useLocale";
 import { sign } from "@/shared/decimal";
-import { formatMoney } from "@/shared/format";
+import { formatMoney, keepSign } from "@/shared/format";
 import { netTone } from "@/shared/tone";
 import { Badge } from "@/shared/ui/Badge";
 import { CARD } from "@/shared/ui/Card";
@@ -30,12 +30,12 @@ export function SummaryCard({ summary: s }: { summary: Summary }) {
   return (
     <div className={`${CARD} overflow-hidden`}>
       {/* gap-px over a border-coloured ground draws the dividers at every breakpoint. On a
-          phone Spent takes the full width and Income and Net share a row, where `fit` keeps
-          each figure on one line (a "+" never wraps away from its amount). */}
+          phone Spent takes the full width and Income and Net share a row, where `shrink`
+          sets them a step smaller and lets a figure that still doesn't fit wrap rather than
+          clip; `keepSign` keeps Net's "+" with its amount. */}
       <dl className="grid grid-cols-2 gap-px bg-border sm:grid-cols-3">
         <div className="col-span-2 bg-surface p-4 sm:col-span-1 sm:p-5">
           <Stat
-            fit
             label={t("expenses.summary.spent")}
             value={
               <>
@@ -57,7 +57,7 @@ export function SummaryCard({ summary: s }: { summary: Summary }) {
         </div>
         <div className="bg-surface p-4 sm:p-5">
           <Stat
-            fit
+            shrink
             label={t("expenses.summary.income")}
             value={
               <>
@@ -69,12 +69,12 @@ export function SummaryCard({ summary: s }: { summary: Summary }) {
         </div>
         <div className="bg-surface p-4 sm:p-5">
           <Stat
-            fit
+            shrink
             label={t("expenses.summary.net")}
             // Green above zero, red below; the sign says it too.
             value={
               <span className={netTone(s.net)}>
-                <Sensitive>{money(s.net, "exceptZero")}</Sensitive>
+                <Sensitive>{keepSign(money(s.net, "exceptZero"))}</Sensitive>
                 {star}
               </span>
             }
