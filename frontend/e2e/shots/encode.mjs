@@ -7,10 +7,13 @@
 // - <path>@<start>.webm -> <path>.gif: ffmpeg, from <start> seconds in (the specs name the
 //   moment the page was ready), 12 fps, one palette for the clip, narrowed until it is 3 MB at
 //   most where it can be, and never above 4 MB.
-// Everything is encoded into a staging folder first. Only when every file is within its limit
-// are they copied over the committed ones; otherwise nothing in the repository changes and it
-// exits non-zero. Then the images it owns (OWNED) that this run no longer produced are
-// removed: the guide's Enable Banking screenshots, taken by hand, are never touched.
+// It writes exactly the files in SHOTS, the ones the shots specs capture. A capture that is
+// missing one of them (or holds one SHOTS doesn't name) stops it before anything is encoded,
+// so an empty or partial run never touches the repository. Everything is encoded into a
+// staging folder first. Only when every file is within its limit are they copied over the
+// committed ones; otherwise nothing in the repository changes and it exits non-zero. Then the
+// files in RETIRED (shots a spec no longer takes) are removed. Nothing else is ever deleted:
+// a hand-made image beside these, or the guide's Enable Banking screenshots, stays.
 // Prints what it wrote and what it removed.
 import { chromium } from "@playwright/test";
 import { spawnSync } from "node:child_process";
@@ -40,14 +43,28 @@ const GIF_MAX = 4 * 1024 * 1024;
 // only above GIF_MAX.
 const GIF_AIM = 3 * 1024 * 1024;
 const FFMPEG = process.env.FFMPEG ?? "ffmpeg";
-// The committed files this script writes, by their path from the repository root: every image
-// under docs/images/, and finpanel's own shots in the guide's folder (app-*), never the
-// Enable Banking ones (eb-*) beside them.
-const OWNED = (path) =>
-  /^docs\/images\/.+\.(webp|gif)$/.test(path) ||
-  /^frontend\/public\/guide\/enable-banking\/app-[^/]+\.webp$/.test(path);
-const STAGE = mkdtempSync(join(tmpdir(), "finpanel-shots-"));
-const repoPath = (abs) => relative(REPO, abs).split(sep).join("/");
+// Every committed file the shots specs produce, by its path from the repository root. Add a
+// shot here when a spec captures a new one; when a spec drops one, move it to RETIRED.
+const SHOTS = [
+  "docs/images/readme/hero-home.webp",
+  "docs/images/readme/hero-home-dark.webp",
+  "docs/images/app/accounts.webp",
+  "docs/images/app/backups.webp",
+  "docs/images/app/eb-card.webp",
+  "docs/images/app/eb-connected.webp",
+  "docs/images/app/eb-guide-docked.webp",
+  "docs/images/app/eb-guide-docked-dark.webp",
+  "docs/images/app/eb-guide-phone.webp",
+  "docs/images/app/expenses-triage.gif",
+  "docs/images/app/home.webp",
+  "docs/images/app/import.webp",
+  "docs/images/app/monthly-plan.gif",
+  "docs/images/app/rules.webp",
+  "frontend/public/guide/enable-banking/app-accounts-connect.webp",
+];
+// Files earlier specs produced and the current ones don't: removed when present.
+const RETIRED = [];
+const posix = (path) => path.split(sep).join("/");
 
 function walk(dir) {
   return readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
@@ -57,7 +74,25 @@ function walk(dir) {
   });
 }
 
-const files = walk(OUT);
+const files = existsSync(OUT) ? walk(OUT) : [];
+// The committed path each captured file becomes.
+const produced = files
+  .map((f) => posix(relative(OUT, f)))
+  .map((p) => p.replace(/\.png$/, ".webp").replace(/@[\d.]+\.webm$/, ".gif"));
+const missing = SHOTS.filter((p) => !produced.includes(p));
+const unknown = produced.filter((p) => !SHOTS.includes(p));
+if (missing.length || unknown.length) {
+  if (missing.length)
+    console.error(
+      `The capture is incomplete, so nothing was written or removed. Missing: ${missing.join(", ")}`,
+    );
+  if (unknown.length)
+    console.error(
+      `Captured files SHOTS doesn't name, so nothing was written: ${unknown.join(", ")}. Add them to SHOTS in encode.mjs.`,
+    );
+  process.exit(1);
+}
+const STAGE = mkdtempSync(join(tmpdir(), "finpanel-shots-"));
 /** [path from the repository root, size, dimensions], each staged under STAGE at that path. */
 const written = [];
 let failed = false;
@@ -157,14 +192,6 @@ if (failed) {
   );
   process.exit(1);
 }
-const unowned = written.filter(([path]) => !OWNED(path.split(sep).join("/")));
-if (unowned.length) {
-  console.error(
-    `Not a path this script owns, so nothing was written: ${unowned.map(([p]) => p).join(", ")}`,
-  );
-  process.exit(1);
-}
-
 for (const [path] of written) {
   const target = join(REPO, path);
   mkdirSync(dirname(target), { recursive: true });
@@ -172,15 +199,7 @@ for (const [path] of written) {
 }
 rmSync(STAGE, { recursive: true, force: true });
 
-// What an earlier run made and this one didn't: a shot renamed or dropped from the specs.
-const made = new Set(written.map(([path]) => path.split(sep).join("/")));
-const committed = [
-  ...walk(join(REPO, "docs", "images")),
-  ...(existsSync(join(REPO, "frontend/public/guide/enable-banking"))
-    ? walk(join(REPO, "frontend/public/guide/enable-banking"))
-    : []),
-].map(repoPath);
-for (const path of committed.filter((p) => OWNED(p) && !made.has(p))) {
+for (const path of RETIRED.filter((p) => existsSync(join(REPO, p)))) {
   unlinkSync(join(REPO, path));
-  console.log(`${path.padEnd(64)} removed: no longer captured`);
+  console.log(`${path.padEnd(64)} removed: retired`);
 }

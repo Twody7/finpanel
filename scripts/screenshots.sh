@@ -5,8 +5,8 @@
 #      and backups folder: a running finpanel on this machine is never touched.
 #   2. scripts/demo/seed.py setup: the household, as the setup wizard leaves it.
 #   3. e2e/shots/guide.spec.ts: Enable Banking's card and guide, before any bank is connected.
-#   4. scripts/demo/seed.py bank --no-confirm: the Demo Bank's accounts, six months of entries,
-#      rules, roles, last month closed, a backup.
+#   4. scripts/demo/seed.py bank --no-confirm: the Demo Bank's accounts, twelve months of
+#      entries, rules, roles, last month closed, a backup.
 #   5. e2e/shots/app.spec.ts: the README's screens and GIFs (it confirms this month's plan).
 #   6. e2e/shots/encode.mjs: PNG -> WebP and WebM -> GIF, into docs/images/ and
 #      frontend/public/guide/enable-banking/.
@@ -28,8 +28,20 @@ export FFMPEG
 export FINPANEL_HTTP_PORT="${FINPANEL_DEMO_PORT:-8082}"
 export FINPANEL_IMAGE_PREFIX=finpanel-demo
 
-# Before anything is built or torn down. One run at a time: a second would `down -v` the
-# first one's stack, which shares the project name.
+# One run at a time: a second would `down -v` the first one's stack, which shares the project
+# name. The lock is taken before anything is built (mkdir is atomic, on macOS and Linux alike)
+# and only the run that made it removes it; the container check below catches a demo stack
+# started by hand.
+LOCK="${TMPDIR:-/tmp}"
+LOCK="${LOCK%/}/finpanel-screenshots.lock"
+if ! mkdir "$LOCK" 2>/dev/null; then
+  echo "screenshots: another make screenshots is running (it holds $LOCK)." >&2
+  echo "If none is, a run was killed before it could clean up: rmdir \"$LOCK\" and try again." >&2
+  exit 1
+fi
+trap 'rmdir "$LOCK"' EXIT
+
+# Before anything is built or torn down.
 if [ -n "$(docker ps -q --filter label=com.docker.compose.project=finpanel-demo)" ]; then
   echo "screenshots: a finpanel-demo stack is already running (another make screenshots?)." >&2
   echo "Wait for it to finish, or stop it with: docker compose -p finpanel-demo down -v" >&2
@@ -58,6 +70,7 @@ cleanup() {
   elif [ -d frontend/e2e/shots/.out ]; then
     echo "screenshots: failed. What it captured is kept in frontend/e2e/shots/.out" >&2
   fi
+  rmdir "$LOCK"
 }
 trap cleanup EXIT
 
