@@ -278,3 +278,19 @@ test("existing account: reopens on the first unfinished step and saves progress 
     ]),
   );
 });
+
+test("the setup wizard's logo plays once: no loop", async () => {
+  server.use(
+    http.get("/api/v1/setup/status", () =>
+      HttpResponse.json({ needs_bootstrap: true, setup_completed: false }),
+    ),
+  );
+  render(
+    <TestProviders>
+      <SetupWizard />
+    </TestProviders>,
+  );
+  expect(await screen.findByRole("img", { name: "finpanel" })).not.toHaveClass(
+    "animated-logo--loop",
+  );
+});

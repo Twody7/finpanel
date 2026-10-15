@@ -60,20 +60,23 @@ const LIGHT = prepare(lightRaw, "-l");
 const DARK = prepare(darkRaw, "-d");
 
 /**
- * The horizontal logo that builds itself once on mount (see styles/logo.css). Both theme
+ * The horizontal logo that builds itself once on mount (see styles/logo.css); with `loop` it
+ * repeats for three builds and then stays still (the sign-in page). Both theme
  * copies are rendered and CSS shows the active one. The wrapper reserves the artwork's
  * 1702.1:544.8 box so nothing shifts, and carries the size via `className` (height).
  */
 export const AnimatedLogo = memo(function AnimatedLogo({
   className = "h-20",
+  loop = false,
 }: {
   className?: string;
+  loop?: boolean;
 }) {
   return (
     <span
       role="img"
       aria-label="finpanel"
-      className={`animated-logo block aspect-[1702.1/544.8] [&>span]:h-full [&_svg]:overflow-visible [&_svg]:h-full [&_svg]:w-auto ${className}`}
+      className={`animated-logo${loop ? " animated-logo--loop" : ""} block aspect-[1702.1/544.8] [&>span]:h-full [&_svg]:overflow-visible [&_svg]:h-full [&_svg]:w-auto ${className}`}
     >
       <span
         className="block dark:hidden"

@@ -120,3 +120,46 @@ test("only the chosen build-in remains, and the svg may overflow while it animat
     "data-variant",
   );
 });
+
+test("loop adds animated-logo--loop; the default plays once", () => {
+  const { rerender } = render(<AnimatedLogo />);
+  expect(screen.getByRole("img", { name: "finpanel" })).not.toHaveClass(
+    "animated-logo--loop",
+  );
+  rerender(<AnimatedLogo loop />);
+  expect(screen.getByRole("img", { name: "finpanel" })).toHaveClass(
+    "animated-logo--loop",
+  );
+});
+
+/** The body of the no-preference media block. */
+function motionBlock() {
+  const m = css.match(/@media \(prefers-reduced-motion: no-preference\)\s*\{/)!;
+  const start = m.index! + m[0].length;
+  let depth = 1;
+  let end = start;
+  while (depth > 0 && end < css.length) {
+    if (css[end] === "{") depth++;
+    if (css[end] === "}") depth--;
+    end++;
+  }
+  return css.slice(start, end);
+}
+
+test("the loop is three builds on a 9s period (two fades), not infinite, all inside the no-preference block", () => {
+  const block = motionBlock();
+  for (const name of ["logo-bar-loop", "logo-roof-loop", "logo-wordmark-loop"])
+    expect(block).toContain(`@keyframes ${name}`);
+  // 2 full cycles plus the 700ms build of the third (7.78% of 9s): ends on the finished logo.
+  const loops = block.match(/animation:[^;]*9s[^;]*;/g) ?? [];
+  expect(loops).toHaveLength(3);
+  for (const l of loops) {
+    expect(l).toContain("2.0778");
+    expect(l).not.toContain("infinite");
+  }
+  expect(css).not.toContain("infinite");
+  // Nothing mentioning the loop sits outside the media block.
+  expect(
+    css.replace(block, "").match(/animated-logo--loop|logo-\w+-loop/g),
+  ).toBeNull();
+});
