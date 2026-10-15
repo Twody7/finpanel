@@ -260,6 +260,22 @@ describe("a full-screen sheet below 1024px", () => {
 });
 
 describe("crossing 1024px while open", () => {
+  // As Chromium does: showModal() focuses the dialog itself when it holds nothing focusable
+  // yet (the contents move in after it opens). jsdom's polyfill moves no focus at all.
+  const polyfill = HTMLDialogElement.prototype.showModal;
+  beforeEach(() => {
+    HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) {
+      polyfill.call(this);
+      if (!this.querySelector("button, input")) {
+        this.tabIndex = -1;
+        this.focus();
+      }
+    };
+  });
+  afterEach(() => {
+    HTMLDialogElement.prototype.showModal = polyfill;
+  });
+
   test("the panel's contents keep their state and the focus, both ways", async () => {
     viewport(true);
     const user = userEvent.setup();
@@ -285,6 +301,56 @@ describe("crossing 1024px while open", () => {
     expect(field).toHaveFocus();
     expect(document.body).toContainElement(toasts());
     expect(panel).not.toContainElement(toasts());
+  });
+
+  test("the panel's body keeps its scroll position, both ways", async () => {
+    // jsdom keeps no scroll: model a browser's, which a node loses when it is moved.
+    const scrolled = new WeakMap<Element, number>();
+    const desc = Object.getOwnPropertyDescriptor(
+      Element.prototype,
+      "scrollTop",
+    );
+    Object.defineProperty(Element.prototype, "scrollTop", {
+      configurable: true,
+      get(this: Element) {
+        return scrolled.get(this) ?? 0;
+      },
+      set(this: Element, v: number) {
+        scrolled.set(this, v);
+      },
+    });
+    const append = Node.prototype.appendChild;
+    Node.prototype.appendChild = function <T extends Node>(
+      this: Node,
+      node: T,
+    ) {
+      if (node instanceof Element)
+        [node, ...node.querySelectorAll("*")].forEach((el) =>
+          scrolled.delete(el),
+        );
+      return append.call(this, node) as T;
+    };
+    try {
+      viewport(true);
+      const user = userEvent.setup();
+      renderPage();
+      await user.click(screen.getByRole("button", { name: "Open the guide" }));
+      const body = screen.getByText("Step one").parentElement!;
+      body.scrollTop = 200;
+      fireEvent.scroll(body);
+
+      resizeTo(false);
+      expect(screen.getByRole("dialog")).toContainElement(body);
+      expect(body.scrollTop).toBe(200);
+
+      resizeTo(true);
+      expect(screen.getByRole("complementary")).toContainElement(body);
+      expect(body.scrollTop).toBe(200);
+    } finally {
+      Node.prototype.appendChild = append;
+      if (desc) Object.defineProperty(Element.prototype, "scrollTop", desc);
+      else delete (Element.prototype as { scrollTop?: number }).scrollTop;
+    }
   });
 });
 

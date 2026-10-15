@@ -110,18 +110,21 @@ export const SidePanel = forwardRef<SidePanelHandle, Props>(function SidePanel(
       host.removeEventListener("focusout", onOut);
     };
   }, [host]);
+  // The scrolling body and its last scroll position: a moved element starts at the top, and
+  // by the time this component's effects run the old frame (and the scroll) is already gone.
+  const body = useRef<HTMLDivElement>(null);
+  const scrollTop = useRef(0);
   // Declared before the focus effects below, so the contents are in place when they run.
   useLayoutEffect(() => {
     if (!open || !frame.current) return;
     frame.current.appendChild(host);
-    const active = document.activeElement;
+    if (body.current && scrollTop.current)
+      body.current.scrollTop = scrollTop.current;
+    // Wherever focus went meanwhile (the page's body as the old frame left, or the new
+    // <dialog> itself, which showModal() focuses while the frame is still empty), it goes
+    // back to the control inside that had it.
     const was = lastFocus.current;
-    if (
-      was &&
-      host.contains(was) &&
-      (!active || active === document.body) &&
-      document.activeElement !== was
-    )
+    if (was && host.contains(was) && !host.contains(document.activeElement))
       was.focus({ preventScroll: true });
   }, [open, docked, host]);
 
@@ -154,6 +157,7 @@ export const SidePanel = forwardRef<SidePanelHandle, Props>(function SidePanel(
       }
       opener.current = null;
       lastFocus.current = null;
+      scrollTop.current = 0;
     }
     wasOpen.current = open;
   }, [open]);
@@ -186,7 +190,13 @@ export const SidePanel = forwardRef<SidePanelHandle, Props>(function SidePanel(
           icon={<X aria-hidden="true" className="h-5 w-5" />}
         />
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-5">
+      <div
+        ref={body}
+        onScroll={(e) => {
+          scrollTop.current = e.currentTarget.scrollTop;
+        }}
+        className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-5"
+      >
         {children}
       </div>
       {footer && (
