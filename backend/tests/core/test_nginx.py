@@ -92,3 +92,11 @@ def test_the_legal_pages_are_static_files_with_the_security_headers() -> None:
     assert re.search(r"^\s*try_files \$uri \$uri\.html =404;$", body, flags=re.M), body
     assert "proxy_pass" not in body and "index.html" not in body
     assert "include /etc/nginx/security-headers.inc;" in body
+
+
+def test_bare_legal_is_a_404_with_the_security_headers() -> None:
+    # Without it, /legal (no slash) falls through to `location /` and serves the SPA's shell:
+    # through the optional Funnel recipe (docs/guides/https.md) that would reach the internet.
+    body = _location(TEMPLATE.read_text(), "= /legal")
+    assert re.search(r"^\s*return 404;$", body, flags=re.M), body
+    assert "include /etc/nginx/security-headers.inc;" in body

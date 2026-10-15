@@ -95,6 +95,16 @@ server {
         add_header Cache-Control "no-cache" always;
     }
 
+    # /legal with no slash is no page either. Without this it would fall through to
+    # `location /` and serve the SPA's shell, which the optional Funnel recipe for these pages
+    # (docs/guides/https.md) would put on the internet.
+    location = /legal {
+        # A location without add_header inherits the server's; included anyway, so an
+        # add_header added here later can't drop them.
+        include /etc/nginx/security-headers.inc;
+        return 404;
+    }
+
     location / {
         try_files $uri /index.html;
         # See the /assets/ location above: add_header is not inherited once a location

@@ -90,7 +90,7 @@ Enable Banking's form for a real-bank application also asks for links to a priva
   tailscale funnel --bg --https=8443 --set-path=/legal http://127.0.0.1:8080/legal
   ```
 
-  Your links are then `https://<machine>.<tailnet>.ts.net:8443/legal/privacy` and `https://<machine>.<tailnet>.ts.net:8443/legal/terms`. Funnel opens a whole port to the internet, so keep it on 8443, never on 443 where finpanel itself is served. Check from a device that is not on your tailnet (a phone on mobile data): both links should load, and `https://<machine>.<tailnet>.ts.net:8443/` should not show finpanel. Funnel must be allowed in your tailnet's policy; the command says how if it isn't. `tailscale funnel --https=8443 --set-path=/legal off` closes it again.
+  Your links are then `https://<machine>.<tailnet>.ts.net:8443/legal/privacy` and `https://<machine>.<tailnet>.ts.net:8443/legal/terms`. Funnel opens a whole port to the internet, so keep it on 8443, never on 443 where finpanel itself is served. Check from a device that is not on your tailnet (a phone on mobile data): both links should load, and neither `https://<machine>.<tailnet>.ts.net:8443/` nor `https://<machine>.<tailnet>.ts.net:8443/legal` should show finpanel. Funnel must be allowed in your tailnet's policy; the command says how if it isn't. `tailscale funnel --https=8443 --set-path=/legal off` closes it again.
 - **Publish the texts somewhere else** that anyone can open, and use those links. The texts are in [docs/legal/](../legal/), and finpanel's guide has them under "Publish the texts yourself", where you can also paste your own links so the guide offers them.
 
 Either way, enter the links in Enable Banking's form as the [Enable Banking guide](enable-banking.md) describes.

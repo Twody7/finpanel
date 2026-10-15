@@ -91,6 +91,13 @@ curl -fsS -D "$legal_dir/headers" -o /dev/null "$web/legal/legal.css" \
   || { echo "smoke failed: /legal/legal.css is not served as text/css" >&2; exit 1; }
 [ "$(curl -sS -o /dev/null -w '%{http_code}' "$web/legal/nope")" = "404" ] \
   || { echo "smoke failed: an unknown /legal/ page is not a 404" >&2; exit 1; }
+# /legal itself is no page: a 404 with the security headers, never the SPA's shell.
+[ "$(curl -sS -D "$legal_dir/headers" -o "$legal_dir/body" -w '%{http_code}' "$web/legal")" = "404" ] \
+  || { echo "smoke failed: /legal is not a 404" >&2; exit 1; }
+grep -qi '^content-security-policy:' "$legal_dir/headers" \
+  || { echo "smoke failed: /legal's 404 has no content-security-policy header" >&2; exit 1; }
+! grep -q 'id="root"' "$legal_dir/body" \
+  || { echo "smoke failed: /legal serves the SPA's shell" >&2; exit 1; }
 rm -rf "$legal_dir"
 
 curl -fsS "http://localhost:${FINPANEL_HTTP_PORT:-8080}/api/v1/setup/status" \
