@@ -771,14 +771,14 @@ export function TriageTable({
           type="button"
           aria-pressed={v === view}
           onClick={() => onViewChange(v)}
-          className={`flex items-center justify-center whitespace-nowrap rounded-[calc(var(--radius-md)-3px)] px-3 text-sm text-text transition-colors ${wide ? "" : "min-h-11 flex-1 px-2"} ${v === view ? "bg-surface font-medium shadow-sm ring-1 ring-border" : "hover:bg-surface/60"}`}
+          className={`flex items-center justify-center whitespace-nowrap rounded-[calc(var(--radius-md)-3px)] text-sm text-text transition-colors ${wide ? "px-3" : "min-h-11 min-w-0 flex-auto flex-wrap gap-x-1 px-1.5"} ${v === view ? "bg-surface font-medium shadow-sm ring-1 ring-border" : "hover:bg-surface/60"}`}
         >
           {t(`expenses.views.${v}`)}
           {/* A pill, so "By rule 46" never reads as a rule called 46. White off the
               selected segment, where muted text on the grey would miss AA. */}
           <span
             aria-hidden="true"
-            className={`ml-1.5 rounded-full px-1.5 text-xs tabular-nums ${v === view ? "bg-primary-subtle text-primary-subtle-text" : "bg-surface text-text-muted"}`}
+            className={`${wide ? "ml-1.5" : ""} rounded-full px-1.5 text-xs tabular-nums ${v === view ? "bg-primary-subtle text-primary-subtle-text" : "bg-surface text-text-muted"}`}
           >
             {viewCount(v)}
           </span>
