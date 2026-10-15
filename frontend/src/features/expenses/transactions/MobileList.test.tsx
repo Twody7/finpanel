@@ -580,6 +580,18 @@ describe("searching an entry on the web", () => {
     ).toBeTruthy();
   });
 
+  test("the sheet opens with focus on Close, not on the web search", async () => {
+    serve(bakery());
+    const { user } = renderExpenses("/expenses?month=2026-09&view=all");
+    await user.click(
+      await screen.findByRole("button", { name: /Corner Bakery/ }),
+    );
+    const sheet = await screen.findByRole("dialog", { name: "Corner Bakery" });
+    const link = await within(sheet).findByRole("link", { name: LINK });
+    expect(within(sheet).getByRole("button", { name: "Close" })).toHaveFocus();
+    expect(link).not.toHaveFocus();
+  });
+
   test("the sheet's actions are a compact two-column grid, with no search among them", async () => {
     serve(
       bakery({

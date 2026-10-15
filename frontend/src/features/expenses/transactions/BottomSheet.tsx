@@ -23,12 +23,18 @@ export function BottomSheet({
 }: Props) {
   const { t } = useTranslation();
   const ref = useRef<HTMLDialogElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
   const titleId = useId();
   // A layout effect, so the sheet is open before the toasts move into its slot.
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    if (open && !el.open) el.showModal();
+    if (open && !el.open) {
+      el.showModal();
+      // showModal focuses the first control, which may be the web search before the title:
+      // Enter straight away must not search. Close is the safe place to start.
+      closeRef.current?.focus();
+    }
     if (!open && el.open) el.close();
   }, [open]);
   // Outside the sheet the page is inert: the toasts render in its slot while it is open.
@@ -58,6 +64,7 @@ export function BottomSheet({
             </h2>
           </div>
           <IconButton
+            ref={closeRef}
             label={t("common.close")}
             onClick={onClose}
             className="-mr-2 h-11 w-11"
