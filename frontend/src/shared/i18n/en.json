@@ -305,7 +305,6 @@
     "addManual": "Add manually",
     "manageButton": "Manage",
     "manageNamed": "Settings for {{name}}",
-    "renameNamed": "Rename {{name}}",
     "syncNow": "Sync now",
     "syncNamed": "Sync {{name}} now",
     "includeNamed": "Include {{name}} in totals",
@@ -416,7 +415,12 @@
       "archiveWarning": "Its history is kept, and you can restore it later.",
       "archiveConfirm": "Archive account",
       "delete": "Delete",
-      "disconnectedHint": "Disconnected from {{bank}}. Reconnect from its card to sync again."
+      "disconnectedHint": "Disconnected from {{bank}}. Reconnect from its card to sync again.",
+      "name": "Name",
+      "nameHint": "Shown everywhere in finpanel.",
+      "nameHintBank": "Shown everywhere in finpanel. Your bank calls it “{{bankName}}”.",
+      "nameRequired": "Give the account a name.",
+      "useBankName": "Use the bank’s name"
     },
     "empty": {
       "notConfigured": {
@@ -545,6 +549,7 @@
       "description": "A role tells the monthly plan what an account is for. Everyday accounts show in Expenses; Savings and Investing don’t, unless you turn Show in Expenses on. Buffers and shares are set in Admin → Monthly plan.",
       "done": "Done"
     },
+    "bankName": "Bank’s name: {{name}}",
     "deepLinkMissing": "That account isn’t in the list: it may be archived. Restore it from Archived accounts to change its role."
   },
   "settings": {

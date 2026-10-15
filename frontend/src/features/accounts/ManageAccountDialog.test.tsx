@@ -654,3 +654,175 @@ test("while a role saves, Show in Expenses waits for it, then shows what the ser
   await waitFor(() => expect(patches).toEqual([{ in_expenses: false }]));
   await waitFor(() => expect(toggle).not.toBeChecked());
 });
+
+// --- The account's name ----------------------------------------------------------------------
+
+/** The list and PATCH for one account, renamed as the server would; records each patch. */
+function renamable(start: object) {
+  const patches: unknown[] = [];
+  let current = { ...start };
+  server.use(
+    http.get("/api/v1/accounts", () => HttpResponse.json([current])),
+    http.patch("/api/v1/accounts/:id", async ({ request }) => {
+      const body = (await request.json()) as { display_name?: string };
+      patches.push(body);
+      current = { ...current, ...body };
+      return HttpResponse.json(current);
+    }),
+  );
+  return patches;
+}
+
+test("the Name field comes first and saves on blur and on Enter, only when it changed", async () => {
+  const patches = renamable(bank);
+  const user = userEvent.setup();
+  render(<ManageAccountDialog account={bank} onClose={() => {}} />, {
+    wrapper: TestProviders,
+  });
+  const field = screen.getByRole("textbox", { name: "Name" });
+  expect(field).toHaveValue("Current account");
+  expect(field).toHaveAttribute("maxLength", "120");
+  // The first control, above the sync settings.
+  expect(
+    field.compareDocumentPosition(screen.getByLabelText(/how often/i)) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  expect(field).toHaveAccessibleDescription("Shown everywhere in finpanel.");
+
+  // Leaving it untouched, or changed only by spaces, sends nothing.
+  await user.click(field);
+  await user.tab();
+  await user.clear(field);
+  await user.type(field, "  Current account ");
+  await user.tab();
+  expect(patches).toEqual([]);
+
+  await user.clear(field);
+  await user.type(field, "Joint");
+  await user.tab();
+  await waitFor(() => expect(patches).toEqual([{ display_name: "Joint" }]));
+  expect(await screen.findByText("Saved")).toBeInTheDocument();
+  // The title is the account's current name.
+  expect(
+    await screen.findByRole("dialog", { name: "Joint" }),
+  ).toBeInTheDocument();
+  expect(field).toHaveValue("Joint");
+
+  await user.clear(field);
+  await user.type(field, "Household bills{Enter}");
+  await waitFor(() =>
+    expect(patches).toEqual([
+      { display_name: "Joint" },
+      { display_name: "Household bills" },
+    ]),
+  );
+  expect(field).toHaveFocus();
+  expect(
+    await screen.findByRole("dialog", { name: "Household bills" }),
+  ).toBeInTheDocument();
+});
+
+test("Escape in the Name field puts the saved name back, sends nothing and keeps the dialog open", async () => {
+  const patches = renamable(bank);
+  const onClose = vi.fn();
+  const user = userEvent.setup();
+  render(<ManageAccountDialog account={bank} onClose={onClose} />, {
+    wrapper: TestProviders,
+  });
+  const field = screen.getByRole("textbox", { name: "Name" });
+  await user.clear(field);
+  await user.type(field, "Something else");
+  await user.keyboard("{Escape}");
+  expect(field).toHaveValue("Current account");
+  await user.tab();
+  expect(patches).toEqual([]);
+  expect(onClose).not.toHaveBeenCalled();
+});
+
+test("an empty name says so on leaving the field, never while typing, and sends nothing", async () => {
+  const patches = renamable(bank);
+  const user = userEvent.setup();
+  render(<ManageAccountDialog account={bank} onClose={() => {}} />, {
+    wrapper: TestProviders,
+  });
+  const field = screen.getByRole("textbox", { name: "Name" });
+  await user.clear(field);
+  await user.type(field, "   ");
+  expect(
+    screen.queryByText("Give the account a name."),
+  ).not.toBeInTheDocument();
+  expect(field).not.toHaveAttribute("aria-invalid", "true");
+
+  await user.tab();
+  expect(field).toHaveAccessibleDescription("Give the account a name.");
+  expect(field).toHaveAttribute("aria-invalid", "true");
+  expect(patches).toEqual([]);
+
+  // It goes as soon as there is a name again.
+  await user.type(field, "J");
+  expect(
+    screen.queryByText("Give the account a name."),
+  ).not.toBeInTheDocument();
+});
+
+test("a renamed bank account names the bank's own name, and Use the bank’s name puts it back", async () => {
+  const aliased = {
+    ...bank,
+    provider_name: "Conta a ordem",
+    product: "Current",
+  };
+  const patches = renamable(aliased);
+  const user = userEvent.setup();
+  render(<ManageAccountDialog account={aliased} onClose={() => {}} />, {
+    wrapper: TestProviders,
+  });
+  const field = screen.getByRole("textbox", { name: "Name" });
+  expect(field).toHaveAccessibleDescription(
+    "Shown everywhere in finpanel. Your bank calls it “Conta a ordem”.",
+  );
+  const restore = screen.getByRole("button", { name: "Use the bank’s name" });
+  // A real button, not bare text.
+  expect(restore).toHaveClass("border-border-strong");
+
+  await user.click(restore);
+  await waitFor(() =>
+    expect(patches).toEqual([{ display_name: "Conta a ordem" }]),
+  );
+  await waitFor(() => expect(field).toHaveValue("Conta a ordem"));
+  expect(
+    await screen.findByRole("dialog", { name: "Conta a ordem" }),
+  ).toBeInTheDocument();
+  // Now it is the bank's name: nothing to put back, and the plain hint.
+  await waitFor(() =>
+    expect(
+      screen.queryByRole("button", { name: "Use the bank’s name" }),
+    ).not.toBeInTheDocument(),
+  );
+  expect(field).toHaveAccessibleDescription("Shown everywhere in finpanel.");
+});
+
+test("without a provider name the bank's name is the product, cut to the 120 characters a name can hold", async () => {
+  const long = "Conta ".repeat(30).trim(); // 179 characters
+  const aliased = { ...bank, provider_name: null, product: long };
+  const patches = renamable(aliased);
+  const user = userEvent.setup();
+  render(<ManageAccountDialog account={aliased} onClose={() => {}} />, {
+    wrapper: TestProviders,
+  });
+  await user.click(screen.getByRole("button", { name: "Use the bank’s name" }));
+  await waitFor(() =>
+    expect(patches).toEqual([{ display_name: long.slice(0, 120).trim() }]),
+  );
+});
+
+test("a manual account has the Name field with the plain hint and no bank button", () => {
+  render(<ManageAccountDialog account={manual} onClose={() => {}} />, {
+    wrapper: TestProviders,
+  });
+  const field = screen.getByRole("textbox", { name: "Name" });
+  expect(field).toHaveValue("Cash at a broker");
+  expect(field).toHaveAccessibleDescription("Shown everywhere in finpanel.");
+  expect(
+    screen.queryByRole("button", { name: "Use the bank’s name" }),
+  ).not.toBeInTheDocument();
+});

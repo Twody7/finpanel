@@ -1,4 +1,3 @@
-import { useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { CheckCircle2, RefreshCw, Settings2 } from "lucide-react";
 import { Badge } from "@/shared/ui/Badge";
@@ -11,6 +10,7 @@ import { Sensitive } from "@/shared/ui/Sensitive";
 import { useLocale } from "@/features/household/useLocale";
 import { useAccountRoles } from "@/features/plan/api";
 import { AppLink } from "@/app/AppLink";
+import { bankName, isRenamed } from "./names";
 import { balanceDisplayedAt, syncTone } from "./status";
 import { useAccounts, type Account } from "./useAccounts";
 import type { SyncRowState } from "./useSyncTracking";
@@ -19,7 +19,6 @@ export type AccountRowHandlers = {
   onManage: (account: Account) => void;
   onSyncNow: (account: Account) => void;
   onToggleTotals: (account: Account, included: boolean) => void;
-  onRename: (account: Account, name: string) => void;
   /** The in-flight (or just-finished) "Sync now" run for this account, if any. */
   syncState: (account: Account) => SyncRowState | undefined;
   /** Set when the connection cannot sync at all (expired consent): the id of the text that
@@ -83,7 +82,6 @@ function AccountRow({
   onManage,
   onSyncNow,
   onToggleTotals,
-  onRename,
   syncState,
   syncBlockedBy,
 }: { account: Account } & AccountRowHandlers) {
@@ -94,6 +92,7 @@ function AccountRow({
   const role = useAccountRoles().get(a.id)?.role;
   const rateLimited = syncTone(a) === "warning";
   const polling = syncRow?.phase === "polling";
+  const renamed = isRenamed(a);
 
   return (
     <div
@@ -104,10 +103,22 @@ function AccountRow({
         role="cell"
         className="flex min-w-0 flex-col gap-0.5 self-start [grid-area:id]"
       >
-        <NameCell account={a} onCommit={(name) => onRename(a, name)} />
+        {/* Renamed in the account's settings (the button at the end of the row). */}
+        <span className="truncate text-sm font-medium text-text">
+          {a.display_name}
+        </span>
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-text-muted">
+          {/* A renamed account still says what the bank calls it: its statements and app
+              use that name. */}
+          {renamed && (
+            <span>{t("accounts.bankName", { name: bankName(a) })}</span>
+          )}
           {/* Two "Current account" rows at the same bank are otherwise indistinguishable. */}
-          {a.iban_tail && <span>••••{a.iban_tail}</span>}
+          {a.iban_tail && (
+            <span>
+              {renamed ? "· " : ""}••••{a.iban_tail}
+            </span>
+          )}
           {a.kind === "manual" && a.manual_kind && (
             <span>
               {a.iban_tail ? "· " : ""}
@@ -274,51 +285,6 @@ function balanceTypeLabel(code: string, t: (key: string) => string) {
  */
 function relativeTimeElement(iso: string, locale: string) {
   return <time dateTime={iso} title={formatDate(iso, locale)} />;
-}
-
-/**
- * The display name, editable in place: the same pattern as `CategoryEditor`'s `NameCell`
- * (commit on blur and on Enter, a transparent border that only shows on hover/focus), with
- * Escape added to revert the field without issuing a request - useful here specifically
- * because a mistyped account name is easy to reach for and easy to want to undo.
- */
-function NameCell({
-  account,
-  onCommit,
-}: {
-  account: Account;
-  onCommit: (name: string) => void;
-}) {
-  const { t } = useTranslation();
-  const [v, setV] = useState(account.display_name);
-
-  function commit() {
-    const trimmed = v.trim();
-    // Never commit an empty name: silently reverting is safer than a blank row in the list.
-    if (trimmed && trimmed !== account.display_name) onCommit(trimmed);
-  }
-
-  return (
-    <input
-      aria-label={t("accounts.renameNamed", { name: account.display_name })}
-      value={v}
-      onChange={(e) => setV(e.target.value)}
-      onBlur={commit}
-      onKeyDown={(e) => {
-        if (e.key === "Enter") {
-          e.preventDefault();
-          commit();
-        } else if (e.key === "Escape") {
-          e.preventDefault();
-          setV(account.display_name);
-        }
-      }}
-      // Reads as plain text until pointed at or focused, then becomes the shared control
-      // (outline, primary border on focus). The negative margin keeps the text itself flush
-      // with the line of metadata below it.
-      className="-ml-2 min-h-8 w-full max-w-xs rounded-md border border-transparent bg-transparent px-2 text-sm font-medium text-text transition-colors hover:border-input focus-visible:border-primary focus-visible:bg-surface"
-    />
-  );
 }
 
 function StatusCell({

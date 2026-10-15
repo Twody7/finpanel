@@ -7,24 +7,29 @@ import { Button } from "@/shared/ui/Button";
 import { Card, SectionHeader } from "@/shared/ui/Card";
 import { Skeleton } from "@/shared/ui/Skeleton";
 import { Switch } from "@/shared/ui/Switch";
+import { AccountNameField } from "./AccountNameField";
 import { AccountRoleSelect } from "./AccountRoleSelect";
+import { bankName, isRenamed } from "./names";
 import { useRoleBusy } from "./roleWrites";
 import { useAccountMutations, useAccounts, type Account } from "./useAccounts";
 
-// One row's grid: name, Role, Show in Expenses. Stacked below 40rem of the panel's own width.
+// One row's grid: Name, Role, Show in Expenses. Stacked below 40rem of the panel's own width.
+// Side by side, the cells line up by their top: Name and Role each have a label above and a
+// hint below, and the switch drops by a label's height (20px line + 6px gap) plus half the
+// 40px control less half its own 24px, so it sits level with the two fields.
 const ROW =
-  "grid grid-cols-1 items-start gap-x-4 gap-y-3 py-4 first:pt-0 last:pb-0 [@container(min-width:40rem)]:grid-cols-[minmax(0,1fr)_14rem_auto] [@container(min-width:40rem)]:items-center";
+  "grid grid-cols-1 items-start gap-x-4 gap-y-3 py-4 first:pt-0 last:pb-0 [@container(min-width:40rem)]:grid-cols-[minmax(0,1fr)_14rem_auto]";
 const SWITCH_CELL =
-  "justify-self-start [@container(min-width:40rem)]:justify-self-end";
+  "justify-self-start [@container(min-width:40rem)]:justify-self-end [@container(min-width:40rem)]:pt-[2.125rem]";
 
 type PlanSettingsQuery = ReturnType<typeof usePlanSettings>;
 
 /**
- * Right after accounts are added (by hand, or by a bank connection): each one's account-setup
- * pair, its monthly-plan role and Show in Expenses, without leaving the tab. Both save on
- * change; a buffer or share is set in Admin → Monthly plan. Every account starts at "Not in
- * the routine": nothing is guessed. Never blocking: the list stays usable below, rows stay put
- * once saved, and Done (or leaving the tab) puts it away.
+ * Right after accounts are added (by hand, or by a bank connection): each one's name, its
+ * monthly-plan role and Show in Expenses, without leaving the tab. The name saves on leaving
+ * its field, the other two on change; a buffer or share is set in Admin → Monthly plan. Every
+ * account starts at "Not in the routine": nothing is guessed. Never blocking: the list stays
+ * usable below, rows stay put once saved, and Done (or leaving the tab) puts it away.
  *
  * Its heading takes focus whenever `focusRequest` changes (a manual add), once the panel
  * shows; after a bank return the "Connected to …" message above keeps it.
@@ -109,7 +114,6 @@ function NewAccountRow({
   settings: PlanSettingsQuery;
 }) {
   const { t } = useTranslation();
-  const nameId = useId();
   const { update } = useAccountMutations();
   const plan = settings.data?.accounts.find((a) => a.account_id === account.id);
   const roleBusy = useRoleBusy(account.id);
@@ -127,15 +131,23 @@ function NewAccountRow({
   }
 
   return (
-    <div role="group" aria-labelledby={nameId} className={ROW}>
-      <div className="flex min-w-0 flex-col gap-0.5">
-        <span id={nameId} className="truncate font-medium text-text">
-          {account.display_name}
-        </span>
-        <span className="text-sm text-text-muted">
-          {`${account.iban_tail ? `••••${account.iban_tail} · ` : ""}${account.currency}`}
-        </span>
-      </div>
+    // Named by the saved name: the field below holds what is being typed.
+    <div role="group" aria-label={account.display_name} className={ROW}>
+      {/* Which account this is goes in the field's hint. "Use the bank’s name" stays in the
+          account's settings: here a new account still has the bank's name. */}
+      <AccountNameField
+        account={account}
+        offerBankName={false}
+        hint={[
+          isRenamed(account)
+            ? t("accounts.bankName", { name: bankName(account) })
+            : null,
+          account.iban_tail ? `••••${account.iban_tail}` : null,
+          account.currency,
+        ]
+          .filter(Boolean)
+          .join(" · ")}
+      />
       {role}
       <div className={SWITCH_CELL}>
         <Switch

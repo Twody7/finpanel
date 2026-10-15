@@ -124,9 +124,10 @@ export function useEnableBankingConfigured() {
 }
 
 /**
- * Refreshes every query after a delete, except the deletion counts (account or connection): the dialog that asked for
- * them is still mounted, and refetching the counts of an account that no longer exists would
- * 404 and flash "Couldn't check" just before the dialog closes.
+ * Refreshes every query after a delete or a rename, except the deletion counts (account or
+ * connection): the dialog that asked for them is still mounted, and refetching the counts of
+ * an account that no longer exists would 404 and flash "Couldn't check" just before the
+ * dialog closes.
  */
 function invalidateEverything(qc: QueryClient) {
   return qc.invalidateQueries({
@@ -170,6 +171,9 @@ export function useAccountMutations() {
         ),
       onSuccess: (_data, { patch }) => {
         saved();
+        // A name shows on every page (Expenses' entries, filter and transfer labels, Home, the
+        // plan and its checklist, notifications), so a rename refreshes them all.
+        if (patch.display_name != null) void invalidateAll();
         // Showing or hiding an account changes every Expenses list and total, and the
         // plan's close card, which counts what is left to categorise.
         if (patch.in_expenses != null) {

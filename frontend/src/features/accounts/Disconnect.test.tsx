@@ -269,9 +269,9 @@ test("a disconnected connection reads as disconnected: no sync, no tick, Reconne
   expect(
     screen.queryByRole("button", { name: /sync current account now/i }),
   ).not.toBeInTheDocument();
-  const row = (
-    await screen.findByDisplayValue("Current account")
-  ).closest<HTMLElement>('[role="row"]')!;
+  const row = (await screen.findByText("Current account")).closest<HTMLElement>(
+    '[role="row"]',
+  )!;
   expect(within(row).getByText("Disconnected")).toBeInTheDocument();
   expect(within(row).getByText(/last synced/i)).toBeInTheDocument();
   expect(within(row).queryByText(/^synced /i)).not.toBeInTheDocument();

@@ -161,7 +161,7 @@ test("the archived disclosure still appears when active accounts exist", async (
   );
   show();
 
-  expect(await screen.findByDisplayValue("Everyday cash")).toBeInTheDocument();
+  expect(await screen.findByText("Everyday cash")).toBeInTheDocument();
   expect(await screen.findByText(/1 archived account/i)).toBeInTheDocument();
 });
 
@@ -300,6 +300,7 @@ function manualAdds() {
     ],
   ]);
   const puts: { id: string; body: unknown }[] = [];
+  const patches: unknown[] = [];
   server.use(
     http.get("/api/v1/settings/schema", () => HttpResponse.json(configured)),
     http.get("/api/v1/accounts", ({ request }) =>
@@ -347,13 +348,15 @@ function manualAdds() {
       },
     ),
     http.patch("/api/v1/accounts/:id", async ({ params, request }) => {
-      const body = (await request.json()) as { in_expenses: boolean };
+      const body = (await request.json()) as
+        { in_expenses: boolean } | { display_name: string };
+      patches.push(body);
       const i = accounts.findIndex((a) => a.id === params.id);
       accounts[i] = { ...accounts[i]!, ...body };
       return HttpResponse.json(accounts[i]);
     }),
   );
-  return { puts };
+  return { puts, patches };
 }
 
 async function addManually(
@@ -429,6 +432,48 @@ test("a new manual account is offered a role at once, above the list, and Done p
   );
 });
 
+test("each new account's row has a Name field beside its role, saved on leaving it", async () => {
+  const { patches } = manualAdds();
+  show();
+  const user = userEvent.setup();
+  await addManually(user, "Rainy day");
+  const offer = await screen.findByRole("region", { name: OFFER });
+  const row = within(offer).getByRole("group", { name: "Rainy day" });
+  const field = within(row).getByRole("textbox", { name: "Name" });
+  expect(field).toHaveValue("Rainy day");
+  expect(field).toHaveAttribute("maxLength", "120");
+  // Name, then Role, then Show in Expenses.
+  const role = await within(row).findByRole("combobox", { name: /^role$/i });
+  expect(
+    field.compareDocumentPosition(role) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+
+  await user.clear(field);
+  expect(
+    within(row).queryByText("Give the account a name."),
+  ).not.toBeInTheDocument();
+  await user.tab();
+  expect(within(row).getByText("Give the account a name.")).toBeInTheDocument();
+  expect(patches).toEqual([]);
+
+  await user.type(field, "Holiday fund");
+  await user.tab();
+  await waitFor(() =>
+    expect(patches).toEqual([{ display_name: "Holiday fund" }]),
+  );
+  // The row, and the list below, follow the new name.
+  expect(
+    await within(offer).findByRole("group", { name: "Holiday fund" }),
+  ).toBeInTheDocument();
+  expect(
+    await screen.findByRole("button", { name: "Settings for Holiday fund" }),
+  ).toBeInTheDocument();
+  // Saving the name never holds the row's switch.
+  expect(
+    within(row).getByRole("switch", { name: "Show in Expenses" }),
+  ).not.toHaveAttribute("aria-disabled");
+});
+
 test("a role chosen in the offer saves on leaving it, keeps its row in place, and flips its switch", async () => {
   const { puts } = manualAdds();
   show();
@@ -483,7 +528,7 @@ test("a second manual add joins the offer after the first", async () => {
   expect(
     within(offer)
       .getAllByRole("group")
-      .map((g) => g.querySelector("span")?.textContent),
+      .map((g) => g.getAttribute("aria-label")),
   ).toEqual(["Rainy day", "Holiday pot"]);
 });
 
@@ -539,7 +584,7 @@ test("returning from the bank offers that connection's accounts without a role, 
     expect(
       within(offer)
         .getAllByRole("group")
-        .map((g) => g.querySelector("span")?.textContent),
+        .map((g) => g.getAttribute("aria-label")),
     ).toEqual(["Joint current", "Second current"]);
     expect(
       within(
