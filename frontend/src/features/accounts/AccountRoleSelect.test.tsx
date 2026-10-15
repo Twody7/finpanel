@@ -1,4 +1,11 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import {
+  configure,
+  getConfig,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { TestProviders } from "@/test/providers";
 import { server, http, HttpResponse } from "@/test/server";
@@ -8,6 +15,12 @@ import { AccountRoleSelect } from "./AccountRoleSelect";
 import { resetRoleWrites } from "./roleWrites";
 
 afterEach(resetRoleWrites);
+
+// A role is saved 700 ms after the last change: give the waits room beyond the default 1 s on a
+// loaded machine.
+const defaultTimeout = getConfig().asyncUtilTimeout;
+beforeAll(() => configure({ asyncUtilTimeout: 3000 }));
+afterAll(() => configure({ asyncUtilTimeout: defaultTimeout }));
 
 // Invented names and figures only.
 const ID = "acc-rainy";
@@ -147,7 +160,7 @@ function show(layout?: "stack" | "row") {
 const manual = (overrides: Partial<PlanAccount> = {}) =>
   planAccountFixture({ account_id: ID, display_name: NAME, ...overrides });
 
-test("choosing Savings saves the role alone, at once, with Undo in the toast", async () => {
+test("choosing Savings saves the role alone once settled, with Undo in the toast", async () => {
   const { calls } = backend(manual(), true);
   const user = userEvent.setup();
   const role = await show();
@@ -451,6 +464,37 @@ test("a role chosen and not yet saved is saved when the select goes, as when its
   );
   expect(
     await screen.findByText(`${NAME} is now Everyday`),
+  ).toBeInTheDocument();
+});
+
+test("a save refused after its select has gone says so in a toast", async () => {
+  backend(manual(), true);
+  server.use(
+    http.put("/api/v1/plan/settings/accounts/:id", () =>
+      HttpResponse.json(
+        {
+          type: "https://finpanel.dev/problems/conflict",
+          title: "Conflict",
+          status: 409,
+          detail: "That account can't take part.",
+        },
+        { status: 409 },
+      ),
+    ),
+  );
+  const user = userEvent.setup();
+  const { rerender } = render(<Harness />, { wrapper: TestProviders });
+  await user.selectOptions(
+    await screen.findByRole("combobox", { name: /^role$/i }),
+    "everyday",
+  );
+
+  rerender(<Harness visible={false} />);
+
+  expect(
+    await screen.findByText(
+      `${NAME}’s role wasn’t saved: That account can't take part. Open the account and choose it again.`,
+    ),
   ).toBeInTheDocument();
 });
 

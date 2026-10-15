@@ -526,6 +526,7 @@
       "saved": "{{name}} is now {{role}}",
       "removed": "{{name}} is no longer in the monthly plan",
       "saveFailed": "The role wasn’t saved: {{reason}} Choose it again to retry.",
+      "saveFailedClosed": "{{name}}’s role wasn’t saved: {{reason}} Open the account and choose it again.",
       "planLink": {
         "everyday": "Set its buffer in Monthly plan",
         "destination": "Set its share in Monthly plan"

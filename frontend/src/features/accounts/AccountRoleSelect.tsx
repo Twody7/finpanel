@@ -104,6 +104,14 @@ export function AccountRoleSelect({
   // next one runs. The props can lag a render behind.
   const latest = useRef({ plan, inExpenses: live?.in_expenses });
   latest.current = { plan, inExpenses: live?.in_expenses };
+  // A save often finishes after its dialog has closed: its failure then goes to a toast.
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const stored = (): Before => ({
     plan:
       qc
@@ -174,8 +182,16 @@ export function AccountRoleSelect({
     } catch (e) {
       // The select goes back to the stored role; a role chosen meanwhile goes with it.
       dropChosenRole(id);
-      setShown(null);
-      setError(t("accounts.role.saveFailed", { reason: errorMessage(e, t) }));
+      const reason = errorMessage(e, t);
+      if (mounted.current) {
+        setShown(null);
+        setError(t("accounts.role.saveFailed", { reason }));
+      } else {
+        toast.push({
+          kind: "error",
+          message: t("accounts.role.saveFailedClosed", { name, reason }),
+        });
+      }
       return;
     }
     let undone = false;
