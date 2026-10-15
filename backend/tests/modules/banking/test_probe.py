@@ -7,8 +7,10 @@ from finpanel.core.registry import ProbeResult
 from finpanel.modules.banking.descriptors import probe_enable_banking
 from finpanel.modules.banking.provider import (
     ProviderAuthError,
+    ProviderError,
     ProviderMisconfigured,
     ProviderRateLimited,
+    ProviderRedirectNotAllowed,
     ProviderUnavailable,
 )
 from tests.modules.banking.conftest import FakeBankProvider
@@ -143,6 +145,9 @@ async def test_a_missing_credential_has_its_own_reason(values: dict[str, str], r
             None,
             "WRONG_REQUEST_PARAMETERS",
         ),
+        # Anything else the provider refuses lands on the safe default, with no code to show.
+        (ProviderRedirectNotAllowed("redirect not allowed"), "refused", None, None),
+        (ProviderError("something else"), "refused", None, None),
     ],
 )
 async def test_a_provider_failure_maps_to_a_reason(
