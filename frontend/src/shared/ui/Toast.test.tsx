@@ -1,5 +1,5 @@
 import { StrictMode, useState } from "react";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Dialog } from "./Dialog";
 import { ToastProvider, useToast } from "./Toast";
@@ -220,4 +220,38 @@ test("a toast's entrance plays once, not again when the stack moves", async () =
   expect(toast).not.toHaveClass("animate-toast-in");
   rerender(<Screen outer={false} inner={false} />);
   expect(toastOf("Outer change")).not.toHaveClass("animate-toast-in");
+});
+
+test("a toast that has the focus keeps it when its dialog closes, and still times out once left", async () => {
+  vi.useFakeTimers();
+  try {
+    const { rerender } = render(<Screen outer inner={false} />);
+    rerender(<Screen outer inner />);
+    // Raised from the outer dialog while the inner one is open: it shows in the inner one.
+    fireEvent.click(screen.getByRole("button", { name: "raise Outer change" }));
+    const undo = within(toastOf("Outer change")).getByRole("button", {
+      name: "Undo",
+    });
+    expect(screen.getByRole("dialog", { name: "Inner" })).toContainElement(
+      undo,
+    );
+    undo.focus();
+
+    rerender(<Screen outer inner={false} />);
+    // Moved into the outer dialog with the stack, the same control still has the focus,
+    // and the toast stays while it does.
+    expect(screen.getByRole("dialog", { name: "Outer" })).toContainElement(
+      undo,
+    );
+    expect(undo).toHaveFocus();
+    act(() => vi.advanceTimersByTime(6000));
+    expect(screen.getByText("Outer change")).toBeInTheDocument();
+
+    // Leaving it lets the rest of its time run out.
+    act(() => screen.getByRole("button", { name: "raise Outside" }).focus());
+    act(() => vi.advanceTimersByTime(6000));
+    expect(screen.queryByText("Outer change")).not.toBeInTheDocument();
+  } finally {
+    vi.useRealTimers();
+  }
 });

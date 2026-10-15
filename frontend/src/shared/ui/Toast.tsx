@@ -78,8 +78,28 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     return el;
   });
   const modal = useSyncExternalStore(subscribeModalSlots, topModalSlot);
+  // A control inside the stack that had the focus when the slots changed. Moving the stack
+  // (or removing the dialog around it) takes the focus away without a blur, so it is put back
+  // on that control after the move, and each toast checks again whether it holds the focus.
+  const refocus = useRef<HTMLElement | null>(null);
+  const [moves, setMoves] = useState(0);
+  useLayoutEffect(
+    () =>
+      // Called as a slot is released, before React removes its dialog from the page.
+      subscribeModalSlots(() => {
+        const el = document.activeElement;
+        if (el instanceof HTMLElement && host.contains(el))
+          refocus.current = el;
+      }),
+    [host],
+  );
   useLayoutEffect(() => {
     (modal ?? document.body).appendChild(host);
+    const el = refocus.current;
+    refocus.current = null;
+    if (el && host.contains(el) && document.activeElement !== el)
+      el.focus({ preventScroll: true });
+    setMoves((n) => n + 1);
   }, [modal, host]);
   useLayoutEffect(() => () => host.remove(), [host]);
   const errors = toasts.filter((t) => t.kind === "error");
@@ -96,14 +116,24 @@ export function ToastProvider({ children }: { children: ReactNode }) {
           {/* Errors interrupt; everything else waits its turn. */}
           <div role="status" aria-live="polite" className="flex flex-col gap-2">
             {polite.map((t) => (
-              <ToastItem key={t.id} toast={t} onDismiss={dismiss} />
+              <ToastItem
+                key={t.id}
+                toast={t}
+                onDismiss={dismiss}
+                moves={moves}
+              />
             ))}
           </div>
           {/* aria-live rather than role="alert": an always-mounted alert region would claim
             the "alert" role in every page's accessibility tree even while empty. */}
           <div aria-live="assertive" className="flex flex-col gap-2">
             {errors.map((t) => (
-              <ToastItem key={t.id} toast={t} onDismiss={dismiss} />
+              <ToastItem
+                key={t.id}
+                toast={t}
+                onDismiss={dismiss}
+                moves={moves}
+              />
             ))}
           </div>
         </div>,
@@ -116,12 +146,22 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 function ToastItem({
   toast,
   onDismiss,
+  moves,
 }: {
   toast: Toast;
   onDismiss: (id: number) => void;
+  /** Counts the stack's moves: after each, whether the toast holds the focus is read again. */
+  moves: number;
 }) {
   const { t } = useTranslation();
-  const [paused, setPaused] = useState(false);
+  const [hovered, setHovered] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const paused = hovered || focused;
+  const self = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    // A move can take the focus without a blur: never stay paused for focus it lost.
+    setFocused(!!self.current?.contains(document.activeElement));
+  }, [moves]);
   // Hovering or focusing a toast holds it open, and what is left of the five seconds
   // resumes afterwards rather than starting again. An error stays until it is dismissed:
   // something that went wrong must not vanish while the person is still reading it.
@@ -145,10 +185,11 @@ function ToastItem({
 
   return (
     <div
-      onMouseEnter={() => setPaused(true)}
-      onMouseLeave={() => setPaused(false)}
-      onFocusCapture={() => setPaused(true)}
-      onBlurCapture={() => setPaused(false)}
+      ref={self}
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
+      onFocusCapture={() => setFocused(true)}
+      onBlurCapture={() => setFocused(false)}
       onAnimationEnd={(e) => {
         if (e.target === e.currentTarget) setEntered(true);
       }}
