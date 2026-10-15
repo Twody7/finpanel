@@ -363,8 +363,11 @@ test("a refused redirect URL shows inside the card that asked, with no toast, an
     await screen.findByText("https://finpanel.example/api/v1/banking/callback"),
   ).toBeInTheDocument();
   expect(
-    screen.getByRole("link", { name: /open integrations/i }),
-  ).toHaveAttribute("href", "/admin/integrations");
+    screen.getByRole("button", { name: "Open the setup guide" }),
+  ).toBeInTheDocument();
+  expect(
+    screen.queryByRole("link", { name: /open integrations/i }),
+  ).not.toBeInTheDocument();
   // The alert is the only announcement: no toast repeats the detail.
   expect(
     screen.queryByText(/doesn't allow finpanel's callback/i),

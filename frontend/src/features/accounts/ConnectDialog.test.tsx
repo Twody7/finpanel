@@ -189,7 +189,7 @@ async function authorizeWith(response: () => Response) {
   );
 }
 
-test("a refused redirect URL names the address to allow, with a copy button and the Integrations guide", async () => {
+test("a refused redirect URL names the address to allow, with a copy button and the setup guide", async () => {
   await authorizeWith(() =>
     HttpResponse.json(
       {
@@ -215,8 +215,9 @@ test("a refused redirect URL names the address to allow, with a copy button and 
     within(alert).getByRole("button", { name: /copy/i }),
   ).toBeInTheDocument();
   expect(
-    within(alert).getByRole("link", { name: /open integrations/i }),
-  ).toHaveAttribute("href", "/admin/integrations");
+    within(alert).getByRole("button", { name: "Open the setup guide" }),
+  ).toBeInTheDocument();
+  expect(within(alert).queryByRole("link")).not.toBeInTheDocument();
 });
 
 test("another provider configuration refusal shows the server's detail without a redirect URL", async () => {
@@ -235,7 +236,7 @@ test("another provider configuration refusal shows the server's detail without a
   expect(alert).toHaveTextContent("Enable Banking refused the request");
   expect(alert).toHaveTextContent("WRONG_REQUEST_PARAMETERS");
   expect(
-    within(alert).getByRole("link", { name: /open integrations/i }),
+    within(alert).getByRole("button", { name: "Open the setup guide" }),
   ).toBeInTheDocument();
   expect(
     screen.queryByText("https://finpanel.example/api/v1/banking/callback"),
