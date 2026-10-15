@@ -10,8 +10,134 @@ finpanel shows this same guide under Admin → Integrations, with this finpanel'
 
 **Which banks will you use?**
 
-- [Real banks (Production)](#production): Your own bank accounts. Free for personal, non-commercial use. Needs an https:// address.
 - [Test banks (Sandbox)](#sandbox): Made-up banks for trying finpanel out. Your own bank isn't there.
+- [Real banks (Production)](#production): Your own bank accounts. Free for personal, non-commercial use. Needs an https:// address.
+
+<a id="sandbox"></a>
+
+## Test banks (Sandbox)
+
+<a id="sandbox-1"></a>
+### Step 1 of 7: Choose real banks or test banks
+
+Made-up banks for trying finpanel out. Your own bank isn't there.
+
+Enable Banking can't move an application from test banks to real banks later. To use your own bank, choose Production.
+
+**Done when:** You've chosen test banks.
+
+<a id="sandbox-2"></a>
+### Step 2 of 7: Start a new application in Enable Banking
+
+**You'll need:** An Enable Banking account. Creating one is free.
+
+**Do this**
+
+1. Open [Enable Banking's control panel](https://enablebanking.com/cp/applications) and sign in, or create an account.
+2. On **"API applications"**, scroll down to the **"Add a new application"** form.
+3. Under **"1. Choose your application's environment."**, click **"Sandbox"**.
+
+![Enable Banking's API applications page, with the Add a new application form further down.](../../frontend/public/guide/enable-banking/eb-01-api-applications.webp)
+
+![Step 1 of Enable Banking's form, with the Sandbox button selected.](../../frontend/public/guide/enable-banking/eb-02s-environment-sandbox.webp)
+
+**Done when:** The **"Sandbox"** button is selected.
+
+<a id="sandbox-3"></a>
+### Step 3 of 7: Tell Enable Banking that finpanel makes the key
+
+**Do this**
+
+1. Under step 2 of the form, select **"Generate outside the browser and import public certificate"**.
+
+**The other option is selected at first, so change it.**
+
+finpanel makes its own key and keeps the private half on this server.
+
+![Step 2 of the form, with "Generate outside the browser and import public certificate" selected.](../../frontend/public/guide/enable-banking/eb-03-key-option.webp)
+
+**Done when:** **"Generate outside the browser and import public certificate"** is selected.
+
+<a id="sandbox-4"></a>
+### Step 4 of 7: Fill in your application's details
+
+**Do this**
+
+1. Under **"3. Fill out information about your application."**, fill in each box. Copy the values from here.
+2. Don't click anything else yet.
+
+**Copy from finpanel**
+
+| Box in Enable Banking | What to enter |
+| --- | --- |
+| **"Application name"** | Any name you'll recognise, such as finpanel. |
+| **"Allowed redirect URLs (one per line)"** | This finpanel's redirect URL. It must match exactly. Your finpanel's address followed by `/api/v1/banking/callback`, for example `https://finpanel.example.com/api/v1/banking/callback`. finpanel's guide shows the exact one to copy. |
+
+![Step 3 for a test-bank application, with the name and redirect URL filled in.](../../frontend/public/guide/enable-banking/eb-04s-details-sandbox.webp)
+
+**Done when:** Every box under step 3 of the form is filled in.
+
+<a id="sandbox-5"></a>
+### Step 5 of 7: Give Enable Banking finpanel's certificate
+
+**Do this**
+
+1. Click **"Generate key pair"**. finpanel makes a key pair and shows its certificate.
+2. In Enable Banking, skip step 4. Don't run the openssl commands it shows: they make a different key that finpanel can't use.
+3. Copy the certificate below. Paste it into the box under step 5, **"Put your newly generated public certificate here"**.
+4. Click **"Register"**.
+
+**Copy from finpanel**
+
+finpanel's public certificate, shown in this step of its guide under Admin → Integrations.
+
+This certificate is a block of text that proves requests come from this finpanel. It isn't the https certificate your browser checks.
+
+![Steps 4 and 5 for a test-bank application: step 4 is skipped, step 5's box holds finpanel's certificate, and Register is highlighted.](../../frontend/public/guide/enable-banking/eb-05s-certificate-register-sandbox.webp)
+
+**Done when:** Your new application appears as a card at the top of **"API applications"**, marked **"Active"**.
+
+<a id="sandbox-6"></a>
+### Step 6 of 7: Bring the Application ID back to finpanel
+
+**Do this**
+
+1. On the new card, find the code in brackets after the application's name. Copy it without the brackets.
+2. Paste it into **"Application ID"**, click **"Save"**, then click **"Test connection"**.
+
+![A new test-bank application's card. The Application ID is the code in brackets after the name.](../../frontend/public/guide/enable-banking/eb-06s-new-card-sandbox.webp)
+
+**Done when:** **"Test connection"** says **"Connected"**.
+
+<a id="sandbox-7"></a>
+### Step 7 of 7: Connect your banks in finpanel
+
+**Do this**
+
+1. On the Accounts tab, click **"Connect a bank"** and choose one of the test banks.
+2. You sign in at the test bank and approve. That gives finpanel read access.
+
+![finpanel's Accounts tab, with Connect a bank highlighted.](../../frontend/public/guide/enable-banking/app-accounts-connect.webp)
+
+**Done when:** Your bank's accounts appear on the Accounts tab.
+
+### If something goes wrong
+
+#### Connecting a bank fails with "Enable Banking refused this server's redirect URL"
+
+The address Enable Banking has on file differs from this finpanel's. On your application's card, open the ⋮ menu, choose **"Edit"**, and add this redirect URL on its own line. Then try again.
+
+Your finpanel's address followed by `/api/v1/banking/callback`, for example `https://finpanel.example.com/api/v1/banking/callback`. finpanel's guide shows the exact one to copy.
+
+![The card's menu opened, with Edit highlighted. Use it to add a new redirect URL.](../../frontend/public/guide/enable-banking/eb-10-card-menu-edit.webp)
+
+#### "Test connection" says Enable Banking didn't accept the Application ID
+
+The ID and the certificate must come from the same application. If you clicked **"Regenerate"** after registering, register a new application with the new certificate (steps [2](#sandbox-2) to [6](#sandbox-6)).
+
+#### My bank isn't in the list
+
+Test-bank applications only see test banks. Register a real-bank application (Production): Enable Banking can't switch an existing one.
 
 <a id="production"></a>
 
@@ -191,132 +317,6 @@ Test-bank applications only see test banks. Register a real-bank application (Pr
 #### Connecting works, but no accounts appear
 
 A free real-bank application only reads linked accounts. On its card, click **"Link accounts"** and link them (step [8](#production-8)), then connect again.
-
-<a id="sandbox"></a>
-
-## Test banks (Sandbox)
-
-<a id="sandbox-1"></a>
-### Step 1 of 7: Choose real banks or test banks
-
-Made-up banks for trying finpanel out. Your own bank isn't there.
-
-Enable Banking can't move an application from test banks to real banks later. To use your own bank, choose Production.
-
-**Done when:** You've chosen test banks.
-
-<a id="sandbox-2"></a>
-### Step 2 of 7: Start a new application in Enable Banking
-
-**You'll need:** An Enable Banking account. Creating one is free.
-
-**Do this**
-
-1. Open [Enable Banking's control panel](https://enablebanking.com/cp/applications) and sign in, or create an account.
-2. On **"API applications"**, scroll down to the **"Add a new application"** form.
-3. Under **"1. Choose your application's environment."**, click **"Sandbox"**.
-
-![Enable Banking's API applications page, with the Add a new application form further down.](../../frontend/public/guide/enable-banking/eb-01-api-applications.webp)
-
-![Step 1 of Enable Banking's form, with the Sandbox button selected.](../../frontend/public/guide/enable-banking/eb-02s-environment-sandbox.webp)
-
-**Done when:** The **"Sandbox"** button is selected.
-
-<a id="sandbox-3"></a>
-### Step 3 of 7: Tell Enable Banking that finpanel makes the key
-
-**Do this**
-
-1. Under step 2 of the form, select **"Generate outside the browser and import public certificate"**.
-
-**The other option is selected at first, so change it.**
-
-finpanel makes its own key and keeps the private half on this server.
-
-![Step 2 of the form, with "Generate outside the browser and import public certificate" selected.](../../frontend/public/guide/enable-banking/eb-03-key-option.webp)
-
-**Done when:** **"Generate outside the browser and import public certificate"** is selected.
-
-<a id="sandbox-4"></a>
-### Step 4 of 7: Fill in your application's details
-
-**Do this**
-
-1. Under **"3. Fill out information about your application."**, fill in each box. Copy the values from here.
-2. Don't click anything else yet.
-
-**Copy from finpanel**
-
-| Box in Enable Banking | What to enter |
-| --- | --- |
-| **"Application name"** | Any name you'll recognise, such as finpanel. |
-| **"Allowed redirect URLs (one per line)"** | This finpanel's redirect URL. It must match exactly. Your finpanel's address followed by `/api/v1/banking/callback`, for example `https://finpanel.example.com/api/v1/banking/callback`. finpanel's guide shows the exact one to copy. |
-
-![Step 3 for a test-bank application, with the name and redirect URL filled in.](../../frontend/public/guide/enable-banking/eb-04s-details-sandbox.webp)
-
-**Done when:** Every box under step 3 of the form is filled in.
-
-<a id="sandbox-5"></a>
-### Step 5 of 7: Give Enable Banking finpanel's certificate
-
-**Do this**
-
-1. Click **"Generate key pair"**. finpanel makes a key pair and shows its certificate.
-2. In Enable Banking, skip step 4. Don't run the openssl commands it shows: they make a different key that finpanel can't use.
-3. Copy the certificate below. Paste it into the box under step 5, **"Put your newly generated public certificate here"**.
-4. Click **"Register"**.
-
-**Copy from finpanel**
-
-finpanel's public certificate, shown in this step of its guide under Admin → Integrations.
-
-This certificate is a block of text that proves requests come from this finpanel. It isn't the https certificate your browser checks.
-
-![Steps 4 and 5 for a test-bank application: step 4 is skipped, step 5's box holds finpanel's certificate, and Register is highlighted.](../../frontend/public/guide/enable-banking/eb-05s-certificate-register-sandbox.webp)
-
-**Done when:** Your new application appears as a card at the top of **"API applications"**, marked **"Active"**.
-
-<a id="sandbox-6"></a>
-### Step 6 of 7: Bring the Application ID back to finpanel
-
-**Do this**
-
-1. On the new card, find the code in brackets after the application's name. Copy it without the brackets.
-2. Paste it into **"Application ID"**, click **"Save"**, then click **"Test connection"**.
-
-![A new test-bank application's card. The Application ID is the code in brackets after the name.](../../frontend/public/guide/enable-banking/eb-06s-new-card-sandbox.webp)
-
-**Done when:** **"Test connection"** says **"Connected"**.
-
-<a id="sandbox-7"></a>
-### Step 7 of 7: Connect your banks in finpanel
-
-**Do this**
-
-1. On the Accounts tab, click **"Connect a bank"** and choose one of the test banks.
-2. You sign in at the test bank and approve. That gives finpanel read access.
-
-![finpanel's Accounts tab, with Connect a bank highlighted.](../../frontend/public/guide/enable-banking/app-accounts-connect.webp)
-
-**Done when:** Your bank's accounts appear on the Accounts tab.
-
-### If something goes wrong
-
-#### Connecting a bank fails with "Enable Banking refused this server's redirect URL"
-
-The address Enable Banking has on file differs from this finpanel's. On your application's card, open the ⋮ menu, choose **"Edit"**, and add this redirect URL on its own line. Then try again.
-
-Your finpanel's address followed by `/api/v1/banking/callback`, for example `https://finpanel.example.com/api/v1/banking/callback`. finpanel's guide shows the exact one to copy.
-
-![The card's menu opened, with Edit highlighted. Use it to add a new redirect URL.](../../frontend/public/guide/enable-banking/eb-10-card-menu-edit.webp)
-
-#### "Test connection" says Enable Banking didn't accept the Application ID
-
-The ID and the certificate must come from the same application. If you clicked **"Regenerate"** after registering, register a new application with the new certificate (steps [2](#sandbox-2) to [6](#sandbox-6)).
-
-#### My bank isn't in the list
-
-Test-bank applications only see test banks. Register a real-bank application (Production): Enable Banking can't switch an existing one.
 
 ## Enable Banking is set up
 

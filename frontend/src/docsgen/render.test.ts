@@ -3,8 +3,11 @@ import { EB_LABELS, EB_URL } from "@/features/settings/ebGuide/ebLabels";
 import {
   ALL_SHOTS,
   altKey,
+  shotsFor,
   STEPS,
   stepsFor,
+  TROUBLESHOOT_SHOTS,
+  type Env,
 } from "@/features/settings/ebGuide/steps";
 import {
   fill,
@@ -60,10 +63,45 @@ describe("escaping the app's copy", () => {
   });
 });
 
+/** One environment's walkthrough: from its anchor to the next walkthrough or the closing part. */
+function section(env: Env): string {
+  const start = guide.indexOf(`<a id="${env}"></a>`);
+  const ends = [
+    `<a id="${env === "sandbox" ? "production" : "sandbox"}"></a>`,
+    `## ${at("settings.ebGuide.finished.title")}`,
+  ]
+    .map((marker) => guide.indexOf(marker, start))
+    .filter((i) => i > start);
+  return guide.slice(start, Math.min(...ends));
+}
+
 describe("the Enable Banking guide", () => {
-  const [production, sandbox] = guide.split(
-    `## ${at("settings.ebGuide.env.sandbox")}`,
-  );
+  const production = section("production");
+  const sandbox = section("sandbox");
+
+  test("walks through test banks first, then real banks", () => {
+    const at_ = (env: Env) =>
+      guide.indexOf(`## ${at(`settings.ebGuide.env.${env}`)}`);
+    expect(at_("sandbox")).toBeGreaterThan(0);
+    expect(at_("sandbox")).toBeLessThan(at_("production"));
+    // The list of choices at the top follows the same order.
+    expect(guide.indexOf("](#sandbox)")).toBeGreaterThan(0);
+    expect(guide.indexOf("](#sandbox)")).toBeLessThan(
+      guide.indexOf("](#production)"),
+    );
+  });
+
+  test("each walkthrough shows only its own environment's screenshots", () => {
+    const shown = (text: string) =>
+      [...text.matchAll(/enable-banking\/([\w-]+\.webp)\)/g)].map((m) => m[1]);
+    for (const env of ["sandbox", "production"] as const) {
+      const own = [
+        ...stepsFor(env).flatMap((s) => shotsFor(s, env)),
+        ...TROUBLESHOOT_SHOTS,
+      ].map((s) => s.file);
+      expect(shown(section(env)).sort(), env).toEqual([...new Set(own)].sort());
+    }
+  });
 
   test("the first step's Done when doesn't point at an address only the app shows", () => {
     expect(guide).not.toContain("the address above");
@@ -123,10 +161,7 @@ describe("the Enable Banking guide", () => {
   });
 
   test("the Sandbox section clicks Sandbox, the Production one Production", () => {
-    const [prod, sandbox] = guide.split(
-      `## ${at("settings.ebGuide.env.sandbox")}`,
-    );
-    expect(prod).toContain(`**"${EB_LABELS.envProduction}"**`);
+    expect(production).toContain(`**"${EB_LABELS.envProduction}"**`);
     expect(sandbox).toContain(`**"${EB_LABELS.envSandbox}"**`);
     expect(sandbox).not.toContain(at("settings.ebGuide.steps.link.title"));
   });
