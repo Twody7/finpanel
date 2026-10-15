@@ -5,7 +5,7 @@
   </picture>
 </p>
 
-<p align="center"><strong>Your household's money, on your own server: bank sync, expenses, a monthly plan and net worth.</strong></p>
+<p align="center"><strong>Your household's money, on your own computer: bank sync, expenses, a monthly plan and net worth.</strong></p>
 
 <p align="center">
   <a href="https://github.com/Twody7/finpanel/actions/workflows/ci.yml"><img src="https://github.com/Twody7/finpanel/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
@@ -29,7 +29,7 @@ finpanel follows that routine, step by step:
 5. **Buy assets and record trades.** Not yet: an investments ledger with automatic prices is planned.
 6. **Update net worth.** Home shows your accounts' balances, manual accounts included, and closing a month keeps its spending, income, balances and category totals. A full net-worth view with investments is planned.
 
-If you run a similar routine every month and want it on your own server, finpanel was built for you.
+If you run a similar routine every month and want it on your own computer, finpanel was built for you.
 
 ## Features
 
@@ -77,7 +77,7 @@ If you run a similar routine every month and want it on your own server, finpane
 
 Your financial data is stored only in finpanel's own PostgreSQL database, on the machine you run it on. There is no finpanel cloud, no finpanel account, and no telemetry, analytics or crash reporting. finpanel never sends your data anywhere except through the connections you set up yourself:
 
-- **Enable Banking**, to reach your banks. finpanel asks it for your accounts, balances and transactions, through the application you register and requests signed with a private key that stays on your server. You authorise each bank by signing in at the bank, in your browser.
+- **Enable Banking**, to reach your banks. finpanel asks it for your accounts, balances and transactions, through the application you register and requests signed with a private key that stays on your computer. You authorise each bank by signing in at the bank, in your browser.
 - **Brave Search**, only if you add an API key in Admin → Integrations and open an entry's web search. finpanel sends Brave the first few words of that entry's description, with every word that holds a digit removed (card numbers, IBANs, dates, amounts, references). finpanel never logs the query.
 - **The web-search link.** Without a key, the same cleaned words open a Google, DuckDuckGo or Bing search in a new tab. Your browser makes that request, not finpanel, and finpanel's pages send no referrer.
 
@@ -91,7 +91,7 @@ finpanel holds bank data, so it is built with security first. Each of these is i
 - **Sessions.** Cookies are `HttpOnly`, `Secure` and `SameSite=Strict`, with no tokens kept in the browser's storage, and every change needs a CSRF token.
 - **Browser.** A strict Content Security Policy (no outside scripts, styles, fonts or connections) and security headers: HSTS, no framing, no referrer.
 - **HTTPS.** In production mode finpanel won't start without an `https://` address, served by your own reverse proxy: see the [HTTPS guide](docs/guides/https.md).
-- **Secrets at rest.** The bank private key, provider API keys and two-factor secrets are encrypted (AES-256-GCM) with your encryption key. The private key that signs finpanel's requests to Enable Banking never leaves your server.
+- **Secrets at rest.** The bank private key, provider API keys and two-factor secrets are encrypted (AES-256-GCM) with your encryption key. The private key that signs finpanel's requests to Enable Banking never leaves your computer.
 - **Bank connections.** The bank's redirect back to finpanel is checked against a single-use state token, stored only as a hash, and rate-limited.
 - **Backups.** Encrypted (AES-256) and authenticated (HMAC-SHA256) with a key derived from your encryption key, so a changed file won't restore: see the [backups guide](docs/guides/backups.md).
 - **Logs.** Card numbers, IBANs, passwords, tokens and keys are redacted from every log line.
