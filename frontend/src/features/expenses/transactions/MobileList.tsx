@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Check, Zap } from "lucide-react";
 import type { Category } from "@/features/categories/useCategories";
@@ -32,6 +32,10 @@ type Props = {
   onCountMonth: (row: Txn) => void;
   /** Search this row on the web: the in-app results, when a Brave key is set. */
   onSearch?: (row: Txn) => void;
+  /** A row to put focus on once (an entry just added from the empty month); the first row
+   *  when it isn't on this page. */
+  focusRow?: string;
+  onRowFocused?: () => void;
   /** Entries added by hand only: they are the household's to edit or delete. */
   onEditEntry?: (row: Txn) => void;
   onDeleteEntry?: (row: Txn) => void;
@@ -57,6 +61,8 @@ export function MobileList({
   onClear,
   onCountMonth,
   onSearch,
+  focusRow,
+  onRowFocused,
   onEditEntry,
   onDeleteEntry,
   selectMode,
@@ -83,6 +89,15 @@ export function MobileList({
         : [],
     [sheetRow, categories, locale, t, query],
   );
+  const rowButtons = useRef(new Map<string, HTMLButtonElement>());
+  const rowFocused = useRef(onRowFocused);
+  rowFocused.current = onRowFocused;
+  useEffect(() => {
+    if (!focusRow) return;
+    rowFocused.current?.();
+    const first = rows[0] && rowButtons.current.get(rows[0].id);
+    (rowButtons.current.get(focusRow) ?? first)?.focus();
+  }, [focusRow, rows]);
   const close = () => setSheetId(undefined);
   const open = (row: Txn) => {
     setQuery("");
@@ -231,6 +246,10 @@ export function MobileList({
                 </label>
               ) : (
                 <button
+                  ref={(el) => {
+                    if (el) rowButtons.current.set(r.id, el);
+                    else rowButtons.current.delete(r.id);
+                  }}
                   type="button"
                   onClick={() => open(r)}
                   // The row is the scroll box's full width: the ring goes inside it.

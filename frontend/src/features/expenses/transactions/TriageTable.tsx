@@ -69,6 +69,10 @@ type Props = {
   onOrderChange: (oldestFirst: boolean) => void;
   onViewChange: (view: ExpensesView) => void;
   accounts: { id: string; display_name: string }[];
+  /** An entry just added from the empty month: once the list holds it, focus goes to it. */
+  focusEntry?: string;
+  /** Called once that focus has been placed (or the entry wasn't in the list). */
+  onEntryFocused?: () => void;
 };
 
 /** The outcome a sorted row currently has, in the shape the Remember dialog starts from. */
@@ -102,6 +106,8 @@ export function TriageTable({
   onOrderChange,
   onViewChange,
   accounts,
+  focusEntry,
+  onEntryFocused,
 }: Props) {
   const { t, i18n } = useTranslation();
   const toast = useToast();
@@ -288,6 +294,24 @@ export function TriageTable({
     focusAfterMonth.current = false;
     (rows.length ? focusRefs.current[grid.row] : tableRef.current)?.focus();
   }, [monthRow, rows, grid.row]);
+
+  // The entry just added from the empty month: the button that opened its dialog left with
+  // that state, so the keys land on the new row's picker, or on the table when it isn't on
+  // this page. The phone list does the same for its row (below).
+  const listed = !!list.data && !list.isPlaceholderData;
+  const entryFocused = useRef(onEntryFocused);
+  entryFocused.current = onEntryFocused;
+  useEffect(() => {
+    if (!focusEntry || !wide || !listed) return;
+    entryFocused.current?.();
+    const at = rows.findIndex((r) => r.id === focusEntry);
+    if (at === -1) {
+      (tableRef.current ?? sortedRef.current)?.focus();
+      return;
+    }
+    setGrid((g) => ({ ...g, row: at }));
+    (focusRefs.current[at] ?? tableRef.current)?.focus();
+  }, [focusEntry, wide, listed, rows]);
 
   // Click away from an open picker closes it.
   useEffect(() => {
@@ -880,6 +904,8 @@ export function TriageTable({
             onClear={(row) => void actions.clear(row).catch(fail)}
             onCountMonth={setMonthRow}
             onSearch={setSearchRow}
+            focusRow={listed ? focusEntry : undefined}
+            onRowFocused={onEntryFocused}
             onEditEntry={setEditingEntry}
             onDeleteEntry={removeEntry}
             selectMode={selectMode}
@@ -945,23 +971,26 @@ export function TriageTable({
           </div>
         </div>
         {/* Row B: the table's own columns, with no padding of its own (the table has none),
-            so each filter sits over the column it filters. It stays while rows are selected. */}
-        <div
-          data-testid="table-filters"
-          className={`grid ${TABLE_COLUMNS} items-start pb-3`}
-        >
-          <div className="col-span-3" />
-          <div className="px-3 [container-type:inline-size]">
-            <div className="flex flex-col gap-3 [@container(min-width:28rem)]:flex-row">
-              {searchFilter}
-              {accountFilter}
+            so each filter sits over the column it filters. It stays while rows are selected,
+            and leaves with the table when the sorted card stands in for it. */}
+        {!allSorted && (
+          <div
+            data-testid="table-filters"
+            className={`grid ${TABLE_COLUMNS} items-start pb-3`}
+          >
+            <div className="col-span-3" />
+            <div className="px-3 [container-type:inline-size]">
+              <div className="flex flex-col gap-3 [@container(min-width:28rem)]:flex-row">
+                {searchFilter}
+                {accountFilter}
+              </div>
             </div>
+            <div />
+            {/* px-2, like the Category header: level with the pickers' left edge. */}
+            <div className="px-2">{categoryFilter}</div>
+            <div className="col-span-2" />
           </div>
-          <div />
-          {/* px-2, like the Category header: level with the pickers' left edge. */}
-          <div className="px-2">{categoryFilter}</div>
-          <div className="col-span-2" />
-        </div>
+        )}
       </div>
       {sortedCard}
       {!allSorted && (

@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import {
@@ -44,9 +44,20 @@ export function TransactionsTab({ month }: { month: string }) {
   // server leaves the others' entries out of every list and total; this keeps them out of
   // the account filter and the first-sync check too.
   const shown = accounts.filter((a) => a.in_expenses);
+  // An entry added from an empty state: the button that opened the dialog leaves with that
+  // state, so the table (or list) that replaces it puts the keyboard on the new entry. One
+  // that counts in another month stays out of this one; its toast says where it went.
+  const [added, setAdded] = useState<{ id: string; month: string }>();
   // With no table to hold it, a month that could take an entry offers Add transaction in the
   // state that stands in for the table. Secondary there: nothing in these states is primary.
-  const add = shown.length > 0 && <AddEntryButton month={month} />;
+  const add = shown.length > 0 && (
+    <AddEntryButton
+      month={month}
+      onAdded={(entry) => {
+        if (entry.counts_in_month === month) setAdded({ id: entry.id, month });
+      }}
+    />
+  );
   const navigate = useNavigate();
   const search = useSearch({ strict: false }) as ExpensesSearch;
   // Land on what needs doing: the To sort view while anything is left, else everything.
@@ -249,6 +260,8 @@ export function TransactionsTab({ month }: { month: string }) {
       {counts.data && !empty && !loading && (
         <TriageTable
           month={month}
+          focusEntry={added?.month === month ? added.id : undefined}
+          onEntryFocused={() => setAdded(undefined)}
           view={view}
           ruleId={search.rule}
           oldestFirst={search.order === "asc"}

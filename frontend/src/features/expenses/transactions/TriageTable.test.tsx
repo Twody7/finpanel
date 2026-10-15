@@ -1088,6 +1088,20 @@ describe("sorting the last row on the default landing", () => {
     expect(router.state.location.search).toMatchObject({ view: "triage" });
   });
 
+  test("the filter row leaves with the table: no columns under it", async () => {
+    server.use(
+      http.get("/api/v1/transactions/counts", () =>
+        HttpResponse.json(counts({ triage: 0, all: 3 })),
+      ),
+    );
+    renderExpenses("/expenses?month=2026-09&view=triage");
+    expect(
+      await screen.findByText(/September is fully categorised/),
+    ).toBeInTheDocument();
+    expect(screen.getByTestId("table-toolbar")).toBeInTheDocument();
+    expect(screen.queryByTestId("table-filters")).not.toBeInTheDocument();
+  });
+
   test("Cmd+Z still undoes after the sorted card replaced the table", async () => {
     lastRow();
     const { user } = renderExpenses("/expenses?month=2026-09");

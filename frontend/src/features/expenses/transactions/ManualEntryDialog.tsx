@@ -27,6 +27,8 @@ type Props = {
   /** The month being viewed: where a new entry's date starts, and what its toast compares. */
   month: string;
   onClose: () => void;
+  /** Add mode: the entry just added, before the dialog closes. */
+  onAdded?: (entry: Txn) => void;
 };
 
 /**
@@ -52,6 +54,7 @@ function EntryForm({
   entry,
   month,
   onClose,
+  onAdded,
   accounts,
 }: Props & { accounts: Account[] }) {
   const { t } = useTranslation();
@@ -148,12 +151,15 @@ function EntryForm({
     setFailure(undefined);
     try {
       if (entry) await edit.mutateAsync({ id: entry.id, body: fields });
-      else if (account)
-        await add.mutateAsync({
+      else if (account) {
+        // Awaited first: inside `onAdded?.(…)` the save would be skipped without a callback.
+        const added = await add.mutateAsync({
           account_id: account.id,
           ...fields,
           category_id: categoryId || null,
         });
+        onAdded?.(added);
+      }
       onClose();
     } catch (err) {
       setFailure(errorMessage(err, t));

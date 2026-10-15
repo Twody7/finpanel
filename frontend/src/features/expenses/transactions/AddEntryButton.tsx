@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Plus } from "lucide-react";
 import { Button } from "@/shared/ui/Button";
+import type { Txn } from "../api";
 import { ManualEntryDialog } from "./ManualEntryDialog";
 import { useShownAccounts } from "./useManualEntries";
 
@@ -13,12 +14,15 @@ import { useShownAccounts } from "./useManualEntries";
 export function AddEntryButton({
   month,
   touch = false,
-  className = "",
+  className,
+  onAdded,
 }: {
   month: string;
   /** The phone and tablet list: a 44px target, and a square holding only the + below 640px. */
   touch?: boolean;
   className?: string;
+  /** The entry the dialog just added. */
+  onAdded?: (entry: Txn) => void;
 }) {
   const { t } = useTranslation();
   const accounts = useShownAccounts();
@@ -33,12 +37,20 @@ export function AddEntryButton({
         icon={<Plus aria-hidden="true" className="h-4 w-4 shrink-0" />}
         title={label}
         onClick={() => setOpen(true)}
-        className={`${touch ? "min-h-11 max-sm:w-11 max-sm:px-0" : ""} ${className}`}
+        className={[touch && "min-h-11 max-sm:w-11 max-sm:px-0", className]
+          .filter(Boolean)
+          .join(" ")}
       >
-        <span className={touch ? "sr-only sm:not-sr-only" : ""}>{label}</span>
+        <span className={touch ? "sr-only sm:not-sr-only" : undefined}>
+          {label}
+        </span>
       </Button>
       {open && (
-        <ManualEntryDialog month={month} onClose={() => setOpen(false)} />
+        <ManualEntryDialog
+          month={month}
+          onAdded={onAdded}
+          onClose={() => setOpen(false)}
+        />
       )}
     </>
   );

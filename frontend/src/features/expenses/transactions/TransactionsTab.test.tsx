@@ -97,6 +97,103 @@ test("no categories points at Categories", async () => {
   ).not.toBeInTheDocument();
 });
 
+describe("adding the first entry of an empty month", () => {
+  // The month is empty until the POST lands; then it holds an older entry and the new one,
+  // so landing on the first row by chance would not pass.
+  const serveMonth = () => {
+    let added = false;
+    server.use(
+      http.post("/api/v1/transactions", () => {
+        added = true;
+        return HttpResponse.json(
+          txn({
+            id: "m1",
+            description: "Corner Bakery",
+            source: "manual",
+            search_text: "Corner Bakery",
+          }),
+          { status: 201 },
+        );
+      }),
+      http.get("/api/v1/transactions/counts", () =>
+        HttpResponse.json(
+          added ? counts({ triage: 2, all: 2 }) : counts({ triage: 0, all: 0 }),
+        ),
+      ),
+      http.get("/api/v1/transactions", () =>
+        HttpResponse.json(
+          page(
+            added
+              ? [
+                  txn({ id: "t1", description: "Village Butcher" }),
+                  txn({
+                    id: "m1",
+                    description: "Corner Bakery",
+                    source: "manual",
+                    search_text: "Corner Bakery",
+                  }),
+                ]
+              : [],
+          ),
+        ),
+      ),
+    );
+  };
+  const addOne = async (user: ReturnType<typeof renderExpenses>["user"]) => {
+    await screen.findByRole("heading", { name: "No entries in September" });
+    await user.click(
+      await screen.findByRole("button", { name: "Add transaction" }),
+    );
+    const dialog = await screen.findByRole("dialog", {
+      name: "Add a transaction",
+    });
+    await user.type(
+      within(dialog).getByLabelText("Description"),
+      "Corner Bakery",
+    );
+    await user.type(within(dialog).getByLabelText("Amount (EUR)"), "3.50");
+    await user.click(
+      within(dialog).getByRole("button", { name: "Add transaction" }),
+    );
+  };
+
+  test("the table that replaces the empty state puts the keyboard on the new entry", async () => {
+    serveMonth();
+    const { user } = renderExpenses("/expenses?month=2026-09", {
+      accounts: [account({ currency: "EUR" })],
+    });
+    await addOne(user);
+    const picker = await screen.findByRole("combobox", {
+      name: /Category for Corner Bakery/,
+    });
+    await waitFor(() => expect(picker).toHaveFocus());
+  });
+
+  describe("on a phone", () => {
+    beforeEach(() => {
+      vi.spyOn(window, "matchMedia").mockImplementation(
+        (q: string) =>
+          ({
+            matches: false,
+            media: q,
+            addEventListener() {},
+            removeEventListener() {},
+          }) as never,
+      );
+    });
+
+    test("the list that replaces the empty state puts focus on the new entry's row", async () => {
+      serveMonth();
+      const { user } = renderExpenses("/expenses?month=2026-09", {
+        accounts: [account({ currency: "EUR" })],
+      });
+      await addOne(user);
+      const row = await screen.findByRole("button", { name: /Corner Bakery/ });
+      await waitFor(() => expect(row).toHaveFocus());
+    });
+  });
+});
+
 describe("a month imported as totals", () => {
   beforeEach(() =>
     server.use(
