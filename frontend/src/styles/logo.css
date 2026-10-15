@@ -65,7 +65,10 @@
 
   /* Loop (sign-in): a 9s cycle, shared by all three parts so each delay only shifts the phase
      and the stagger holds. 2.0778 iterations = two full cycles plus the 700ms build (7.78%)
-     of the third, so the run ends on the finished logo, which is the base state: no pop. */
+     of the third, so the run ends on the finished logo, which is the base state: no pop.
+     The bars' shorthand below resets animation-delay to 0, but the per-bar delays above
+     still apply: `rect:nth-of-type(n)` adds a pseudo-class, so those rules are more specific
+     (0,3,3 against 0,2,3) whatever their order. Keep them so if either selector changes. */
   .animated-logo--loop svg > g:first-of-type > rect {
     animation: logo-bar-loop 9s cubic-bezier(0.22, 1, 0.36, 1) 2.0778 backwards;
   }

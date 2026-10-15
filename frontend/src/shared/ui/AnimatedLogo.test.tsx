@@ -163,3 +163,32 @@ test("the loop is three builds on a 9s period (two fades), not infinite, all ins
     css.replace(block, "").match(/animated-logo--loop|logo-\w+-loop/g),
   ).toBeNull();
 });
+
+test("the loop's 2.0778 iterations are two 9s periods plus the build, which ends at a 7.78% stop in every part", () => {
+  // Change the period, the build or the count alone and the run no longer ends on the
+  // finished logo (the base state): this ties the three numbers together.
+  const block = motionBlock();
+  for (const name of [
+    "logo-bar-loop",
+    "logo-roof-loop",
+    "logo-wordmark-loop",
+  ]) {
+    const rule = new RegExp(
+      `animation:\\s*${name}\\s+(\\d+(?:\\.\\d+)?)s[^;]*?\\s(\\d+\\.\\d+)\\s+backwards`,
+    ).exec(block);
+    expect(rule, name).not.toBeNull();
+    const period = Number(rule![1]) * 1000;
+    const iterations = Number(rule![2]);
+    const frames = new RegExp(
+      `@keyframes ${name} \\{([\\s\\S]*?)\\n  \\}`,
+    ).exec(block)![1]!;
+    const stops = [...frames.matchAll(/(\d+(?:\.\d+)?)% \{/g)].map((m) =>
+      Number(m[1]),
+    );
+    expect(period).toBe(9000);
+    // The build is the one-shot animation's 700ms: every part has a stop where it ends.
+    const built = Math.round((700 / period) * 10000) / 100;
+    expect(stops).toContain(built);
+    expect(iterations).toBeCloseTo(2 + built / 100, 4);
+  }
+});
