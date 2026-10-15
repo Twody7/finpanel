@@ -1,8 +1,8 @@
 import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Alert } from "@/shared/ui/Alert";
-import { Button } from "@/shared/ui/Button";
-import { useNavigateFn } from "@/app/navigate";
+import { Button, buttonClass } from "@/shared/ui/Button";
+import { AppLink } from "@/app/AppLink";
 import { CallbackUrl } from "@/features/settings/CallbackUrl";
 
 type Props = {
@@ -57,7 +57,6 @@ export function ReturnPanel({
   onRetry,
 }: Props) {
   const { t } = useTranslation();
-  const navigate = useNavigateFn();
   const headingRef = useRef<HTMLHeadingElement | null>(null);
 
   useEffect(() => {
@@ -100,12 +99,12 @@ export function ReturnPanel({
       role={tone}
       action={
         isRedirectMismatch ? (
-          <Button
-            size="sm"
-            onClick={() => navigate({ to: "/admin/integrations" })}
+          <AppLink
+            to="/admin/integrations"
+            className={buttonClass("primary", "sm")}
           >
             {t("accounts.error.goToIntegrations")}
-          </Button>
+          </AppLink>
         ) : (
           <Button size="sm" onClick={onRetry}>
             {t("accounts.error.tryAgain")}

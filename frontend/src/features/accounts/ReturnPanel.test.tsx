@@ -124,6 +124,10 @@ test("a redirect-url mismatch shows the callback URL to copy, rather than linkin
   expect(
     await screen.findByText("https://finpanel.example/api/v1/banking/callback"),
   ).toBeInTheDocument();
+  // The way to Integrations is a real link, in the small primary button's look.
+  const go = screen.getByRole("link", { name: "Go to Integrations" });
+  expect(go).toHaveAttribute("href", "/admin/integrations");
+  expect(go).toHaveClass("bg-primary", "min-h-8");
 });
 
 test("an unmapped code still gets a sentence, with the code only as small print", async () => {

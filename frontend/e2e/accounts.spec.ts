@@ -79,7 +79,7 @@ test("the unconfigured prerequisite state: no dead 'Connect a bank' button", asy
     page.getByRole("button", { name: /^connect a bank$/i }),
   ).toHaveCount(0);
 
-  const toIntegrations = page.getByRole("button", {
+  const toIntegrations = page.getByRole("link", {
     name: /set up enable banking/i,
   });
   await expect(toIntegrations).toBeVisible();

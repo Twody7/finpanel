@@ -159,6 +159,10 @@ test("a household with no accounts sees BalancesCard's own empty state, not a ge
   show([]);
   expect(await screen.findByText(/no accounts yet/i)).toBeInTheDocument();
   expect(screen.queryByText(/welcome to finpanel/i)).not.toBeInTheDocument();
+  // Its way to Accounts is a real link, in the primary button's look.
+  const go = screen.getByRole("link", { name: "Go to Accounts" });
+  expect(go).toHaveAttribute("href", "/admin/accounts");
+  expect(go).toHaveClass("bg-primary");
 });
 
 test("net is green above zero and red below; spent stays neutral", async () => {

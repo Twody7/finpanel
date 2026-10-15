@@ -86,9 +86,10 @@ test("tells the operator to set up Enable Banking before anything else", async (
   expect(
     await screen.findByRole("heading", { name: /connect your bank accounts/i }),
   ).toBeInTheDocument();
-  expect(
-    screen.getByRole("button", { name: /set up enable banking/i }),
-  ).toBeInTheDocument();
+  // A move to Integrations: a real link, in the primary button's look.
+  const setUp = screen.getByRole("link", { name: /set up enable banking/i });
+  expect(setUp).toHaveAttribute("href", "/admin/integrations");
+  expect(setUp).toHaveClass("bg-primary");
   // Offering a bank picker that cannot work is worse than not offering it.
   expect(
     screen.queryByRole("button", { name: /^connect a bank$/i }),

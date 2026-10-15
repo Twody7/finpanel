@@ -2,14 +2,13 @@ import { useId } from "react";
 import { useTranslation } from "react-i18next";
 import { Landmark } from "lucide-react";
 import { AppLink } from "@/app/AppLink";
-import { useNavigateFn } from "@/app/navigate";
 import { useLocale } from "@/features/household/useLocale";
 import { sign } from "@/shared/decimal";
 import { formatMoney, formatRelative } from "@/shared/format";
 import { balanceDisplayedAt } from "@/features/accounts/status";
 import { useAccounts } from "@/features/accounts/useAccounts";
 import { Badge } from "@/shared/ui/Badge";
-import { Button } from "@/shared/ui/Button";
+import { buttonClass } from "@/shared/ui/Button";
 import { CARD, SectionHeader } from "@/shared/ui/Card";
 import { EmptyState } from "@/shared/ui/EmptyState";
 import { Sensitive } from "@/shared/ui/Sensitive";
@@ -25,7 +24,6 @@ const SHOWN = 5;
 export function BalancesCard() {
   const { t, i18n } = useTranslation();
   const locale = useLocale();
-  const navigate = useNavigateFn();
   const headingId = useId();
   const accountsQuery = useAccounts();
 
@@ -45,9 +43,10 @@ export function BalancesCard() {
           title={t("home.balances.empty.title")}
           body={t("home.balances.empty.body")}
           action={
-            <Button onClick={() => navigate({ to: ACCOUNTS_ROUTE })}>
+            // A move to the Accounts tab: a real link, in the primary button's look.
+            <AppLink to={ACCOUNTS_ROUTE} className={buttonClass("primary")}>
               {t("home.balances.empty.action")}
-            </Button>
+            </AppLink>
           }
         />
       </div>
