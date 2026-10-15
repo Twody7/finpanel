@@ -3,13 +3,17 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type ReactNode,
 } from "react";
+import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { AlertCircle, CheckCircle2, Info, X } from "lucide-react";
+import { subscribeModalSlots, topModalSlot } from "./modalLayer";
 
 type ToastKind = "success" | "error" | "info";
 /** An optional single action, e.g. the Undo that restores a category just archived. */
@@ -63,6 +67,21 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     );
   }, []);
   const api = useMemo(() => ({ push }), [push]);
+  // The stack renders into one element of its own, moved into the innermost open modal
+  // dialog while there is one (outside it the page is inert) and back to the end of the page
+  // after. Moving that element, rather than portalling somewhere else, keeps every toast
+  // mounted: a toast still showing when its dialog closes stays, with its time left.
+  const [host] = useState(() => {
+    const el = document.createElement("div");
+    // Lets a test tell a dialog's own status line from the toasts' live region inside it.
+    el.dataset.toasts = "";
+    return el;
+  });
+  const modal = useSyncExternalStore(subscribeModalSlots, topModalSlot);
+  useLayoutEffect(() => {
+    (modal ?? document.body).appendChild(host);
+  }, [modal, host]);
+  useLayoutEffect(() => () => host.remove(), [host]);
   const errors = toasts.filter((t) => t.kind === "error");
   const polite = toasts
     .filter((t) => t.kind !== "error")
@@ -72,21 +91,24 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       {children}
       {/* pointer-events-none on the stack, auto on each toast: the live regions sit over the
           bottom-right corner permanently and must not swallow clicks meant for the page. */}
-      <div className="pointer-events-none fixed inset-x-4 bottom-4 z-50 flex flex-col items-center gap-2 sm:inset-x-auto sm:right-6 sm:bottom-6 sm:items-end">
-        {/* Errors interrupt; everything else waits its turn. */}
-        <div role="status" aria-live="polite" className="flex flex-col gap-2">
-          {polite.map((t) => (
-            <ToastItem key={t.id} toast={t} onDismiss={dismiss} />
-          ))}
-        </div>
-        {/* aria-live rather than role="alert": an always-mounted alert region would claim
+      {createPortal(
+        <div className="pointer-events-none fixed inset-x-4 bottom-4 z-50 flex flex-col items-center gap-2 sm:inset-x-auto sm:right-6 sm:bottom-6 sm:items-end">
+          {/* Errors interrupt; everything else waits its turn. */}
+          <div role="status" aria-live="polite" className="flex flex-col gap-2">
+            {polite.map((t) => (
+              <ToastItem key={t.id} toast={t} onDismiss={dismiss} />
+            ))}
+          </div>
+          {/* aria-live rather than role="alert": an always-mounted alert region would claim
             the "alert" role in every page's accessibility tree even while empty. */}
-        <div aria-live="assertive" className="flex flex-col gap-2">
-          {errors.map((t) => (
-            <ToastItem key={t.id} toast={t} onDismiss={dismiss} />
-          ))}
-        </div>
-      </div>
+          <div aria-live="assertive" className="flex flex-col gap-2">
+            {errors.map((t) => (
+              <ToastItem key={t.id} toast={t} onDismiss={dismiss} />
+            ))}
+          </div>
+        </div>,
+        host,
+      )}
     </ToastContext.Provider>
   );
 }
