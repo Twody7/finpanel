@@ -7,7 +7,6 @@ import { sign } from "@/shared/decimal";
 import { formatMoney, formatRelative } from "@/shared/format";
 import { balanceDisplayedAt } from "@/features/accounts/status";
 import { useAccounts } from "@/features/accounts/useAccounts";
-import { Badge } from "@/shared/ui/Badge";
 import { buttonClass } from "@/shared/ui/Button";
 import { CARD, SectionHeader } from "@/shared/ui/Card";
 import { EmptyState } from "@/shared/ui/EmptyState";
@@ -85,12 +84,6 @@ export function BalancesCard() {
                 {a.aspsp_name}
                 {a.iban_tail && <span> ••••{a.iban_tail}</span>}
               </span>
-              {/* Hiding this row would make the total look broken instead of correct. */}
-              {!a.include_in_totals && (
-                <span className="mt-1">
-                  <Badge>{t("home.balances.notInTotals")}</Badge>
-                </span>
-              )}
             </div>
             <div className="flex shrink-0 flex-col items-end gap-0.5 text-right">
               {a.balance ? (

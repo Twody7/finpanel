@@ -7,6 +7,8 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, StringConstraints
 
+from finpanel.modules.jobs.schemas import JobRunOut
+
 
 class BankOut(BaseModel):
     name: str
@@ -66,7 +68,6 @@ class AccountOut(BaseModel):
     iban_tail: str | None
     currency: str
     manual_kind: str | None
-    include_in_totals: bool
     in_expenses: bool
     sync_interval_hours: int
     history_days: int
@@ -91,7 +92,6 @@ class ManualAccountIn(BaseModel):
 
 class AccountPatch(BaseModel):
     display_name: AccountName | None = None
-    include_in_totals: bool | None = None
     in_expenses: bool | None = None
     sync_interval_hours: int | None = Field(default=None, ge=1, le=168)
     history_days: int | None = Field(default=None, ge=1, le=730)
@@ -127,3 +127,22 @@ class ConnectionDeletionOut(BaseModel):
     accounts: list[ConnectionDeletionAccountOut]
     # Same keys as AccountDeletionOut, counted over the accounts as one set.
     items: list[DeletionItemOut]
+
+
+class AccountSyncRunOut(BaseModel):
+    account_id: uuid.UUID
+    run: JobRunOut
+
+
+class AccountSyncSkippedOut(BaseModel):
+    account_id: uuid.UUID
+    # rate_limited: the bank last limited it, so the next automatic sync retries it.
+    # reconnect: its bank's consent has ended; the bank's card holds the Reconnect.
+    reason: Literal["rate_limited", "reconnect"]
+
+
+class SyncAllOut(BaseModel):
+    """One run per account Sync all asked about, and the accounts it left waiting."""
+
+    runs: list[AccountSyncRunOut]
+    skipped: list[AccountSyncSkippedOut]

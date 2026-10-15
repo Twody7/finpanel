@@ -583,9 +583,7 @@ async def expire_due_connections(session: AsyncSession) -> int:
 # `AccountPatch`: the function is safe today only because that schema happens not to expose
 # `kind`, `currency`, `connection_id` or `provider_uid` — this makes that a property of the
 # function itself, not an accident of its one call site.
-_PATCHABLE = frozenset(
-    {"display_name", "include_in_totals", "in_expenses", "sync_interval_hours", "history_days"}
-)
+_PATCHABLE = frozenset({"display_name", "in_expenses", "sync_interval_hours", "history_days"})
 
 
 @dataclass(frozen=True)
@@ -688,12 +686,11 @@ async def account_names(session: AsyncSession, household_id: uuid.UUID) -> dict[
 async def balances_as_of(
     session: AsyncSession, household_id: uuid.UUID, day: date
 ) -> list[BalanceAsOf]:
-    """Each counted account's newest snapshot captured on or before `day` (UTC), for a month
-    close. An account archived after that day still counts: it held money then."""
+    """Each account's newest snapshot captured on or before `day` (UTC), for a month close.
+    Every account counts; one archived after that day too: it held money then."""
     end = datetime.combine(day + timedelta(days=1), time.min, tzinfo=UTC)
     counted = select(Account.id).where(
         Account.household_id == household_id,
-        Account.include_in_totals.is_(True),
         or_(Account.archived_at.is_(None), Account.archived_at >= end),
     )
     rows = (
@@ -1037,16 +1034,51 @@ async def is_connected(session: AsyncSession, account: Account) -> bool:
     return await _connection_status(session, account) == "active"
 
 
-async def ensure_syncable(session: AsyncSession, account: Account) -> None:
-    """Refuse a sync of a bank account whose connection isn't active, as `due_accounts` does.
+@dataclass(frozen=True)
+class SyncAllTargets:
+    """What Sync all would do: the accounts to sync now, and the ones that wait, with why."""
 
-    After a disconnect the provider session may still be alive (closing it can fail), so the
-    local status is what must stop every pull of bank data, one-off ones included. A manual
-    account has no connection and is left to the job, which ignores it.
+    accounts: list[Account]
+    # (account, "rate_limited" | "reconnect")
+    skipped: list[tuple[Account, str]]
+
+
+async def lock_sync_all(session: AsyncSession, household_id: uuid.UUID) -> None:
+    """Holds the household's Sync all lock until the transaction ends, so looking for runs
+    already queued and queueing new ones happen as one step for each request."""
+    await session.execute(
+        select(func.pg_advisory_xact_lock(func.hashtext(f"banking.sync_all:{household_id}")))
+    )
+
+
+async def sync_all_targets(session: AsyncSession, household_id: uuid.UUID) -> SyncAllTargets:
+    """The household's bank accounts that Sync all asks the bank about, oldest first.
+
+    Manual and archived accounts have nothing to sync, and a disconnected bank's accounts are
+    synced by nobody: none of them is mentioned. An account behind an expired or failed
+    consent waits for a reconnect, and one the bank last rate-limited waits for the next
+    automatic sync (asking again now only prolongs the limit); both are named, with why.
     """
-    status = await _connection_status(session, account)
-    if status is None or status == "active":
-        return
-    if status == "revoked":
-        raise Conflict("This bank is disconnected. Reconnect it to sync again.")
-    raise Conflict("This bank connection has expired. Reconnect the bank to sync again.")
+    rows = (
+        await session.execute(
+            select(Account, BankConnection.status)
+            .join(BankConnection, Account.connection_id == BankConnection.id)
+            .where(
+                Account.household_id == household_id,
+                Account.kind == "bank",
+                Account.archived_at.is_(None),
+                BankConnection.status != "revoked",
+            )
+            .order_by(Account.created_at, Account.id)
+        )
+    ).tuples()
+    accounts: list[Account] = []
+    skipped: list[tuple[Account, str]] = []
+    for account, status in rows:
+        if status != "active":
+            skipped.append((account, "reconnect"))
+        elif account.last_sync_status == "rate_limited":
+            skipped.append((account, "rate_limited"))
+        else:
+            accounts.append(account)
+    return SyncAllTargets(accounts, skipped)

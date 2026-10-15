@@ -1,15 +1,8 @@
 import { useId, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
-import {
-  CheckCircle2,
-  ChevronUp,
-  Info,
-  RefreshCw,
-  Settings2,
-} from "lucide-react";
+import { CheckCircle2, ChevronUp, Info, Settings2 } from "lucide-react";
 import { Badge } from "@/shared/ui/Badge";
-import { Switch } from "@/shared/ui/Switch";
-import { Button, Spinner } from "@/shared/ui/Button";
+import { Spinner } from "@/shared/ui/Button";
 import { IconButton } from "@/shared/ui/IconButton";
 import { sign } from "@/shared/decimal";
 import { formatDate, formatMoney, formatRelative } from "@/shared/format";
@@ -24,13 +17,8 @@ import type { SyncRowState } from "./useSyncTracking";
 
 export type AccountRowHandlers = {
   onManage: (account: Account) => void;
-  onSyncNow: (account: Account) => void;
-  onToggleTotals: (account: Account, included: boolean) => void;
-  /** The in-flight (or just-finished) "Sync now" run for this account, if any. */
+  /** The in-flight (or just-finished) Sync all run for this account, if any. */
   syncState: (account: Account) => SyncRowState | undefined;
-  /** Set when the connection cannot sync at all (expired consent): the id of the text that
-   *  says why, which the disabled Sync now points at. */
-  syncBlockedBy?: string;
 };
 
 /**
@@ -40,12 +28,10 @@ export type AccountRowHandlers = {
  *
  * One DOM at every width; only CSS changes, through container queries on the table's own
  * width (the card's), so focus, an open error and a running spinner survive a layout switch:
- * - below 44rem: identity on the left over two lines, balance and switch on the right, then
- *   status and actions;
- * - from 44rem: identity, balance and switch, then status and actions;
+ * - below 70rem: identity on the left and the balance on the right, then status and actions;
  * - from 70rem: one line per account, its columns lined up across the card's rows (subgrid).
- * Cells run account, balance, in totals, status, actions in the DOM and on screen, so each
- * control follows what it acts on.
+ * Cells run account, balance, status, actions in the DOM and on screen, so each control
+ * follows what it acts on.
  */
 export function AccountRows({
   label,
@@ -61,7 +47,6 @@ export function AccountRows({
   const headers = [
     t("accounts.columns.account"),
     t("accounts.columns.balance"),
-    t("accounts.columns.totals"),
     t("accounts.columns.status"),
     t("accounts.columns.actions"),
   ];
@@ -80,12 +65,12 @@ export function AccountRows({
           ))}
         </div>
       </div>
-      {/* From 70rem: identity, badges, balance, in totals, status, actions. The badges' track
-          takes the slack; status has a fixed width so a sync starting or finishing never moves
-          the columns. */}
+      {/* From 70rem: identity, badges, balance, status, actions. The badges' track takes the
+          slack; status has a fixed width so a sync starting or finishing never moves the
+          columns. */}
       <div
         role="rowgroup"
-        className="divide-y divide-border [@container(min-width:70rem)]:grid [@container(min-width:70rem)]:grid-cols-[minmax(12rem,28rem)_minmax(min-content,1fr)_auto_auto_15rem_auto] [@container(min-width:70rem)]:gap-x-4"
+        className="divide-y divide-border [@container(min-width:70rem)]:grid [@container(min-width:70rem)]:grid-cols-[minmax(12rem,28rem)_minmax(min-content,1fr)_auto_15rem_auto] [@container(min-width:70rem)]:gap-x-4"
       >
         {accounts.map((a) => (
           <AccountRow key={a.id} account={a} {...handlers} />
@@ -95,13 +80,12 @@ export function AccountRows({
   );
 }
 
-// Below 44rem: identity spans two lines on the left, balance then the switch on the right,
-// then status and actions. From 44rem: identity, balance, switch; then status and actions.
+// Below 70rem: identity on the left, the balance on the right; then status and actions.
 // From 70rem: one line, on the table's columns. Every cell holds its content on a 32px line,
 // and the row aligns cells to the top, so whatever grows (a wrapped message, an open error)
 // grows downward without moving its neighbours.
 const ROW_GRID =
-  "grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-4 gap-y-2 px-4 py-3 [grid-template-areas:'id_bal'_'id_totals'_'status_actions'] sm:px-5 [@container(min-width:44rem)]:grid-cols-[minmax(0,1fr)_auto_auto] [@container(min-width:44rem)]:[grid-template-areas:'id_bal_totals'_'status_status_actions'] [@container(min-width:70rem)]:col-span-full [@container(min-width:70rem)]:grid-cols-subgrid [@container(min-width:70rem)]:py-2.5 [@container(min-width:70rem)]:[grid-template-areas:none]";
+  "grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-4 gap-y-2 px-4 py-3 [grid-template-areas:'id_bal'_'status_actions'] sm:px-5 [@container(min-width:70rem)]:col-span-full [@container(min-width:70rem)]:grid-cols-subgrid [@container(min-width:70rem)]:py-2.5 [@container(min-width:70rem)]:[grid-template-areas:none]";
 
 // Each cell's place in the stacked layouts; on one line they take the table's columns in order.
 const CELL =
@@ -110,18 +94,13 @@ const CELL =
 function AccountRow({
   account: a,
   onManage,
-  onSyncNow,
-  onToggleTotals,
   syncState,
-  syncBlockedBy,
 }: { account: Account } & AccountRowHandlers) {
   const { t, i18n } = useTranslation();
   const locale = useLocale();
   const syncRow = syncState(a);
   // Absent while the plan's settings load or fail: the account's dialog says why.
   const role = useAccountRoles().get(a.id)?.role;
-  const rateLimited = syncTone(a) === "warning";
-  const polling = syncRow?.phase === "polling";
   const renamed = isRenamed(a);
   const bankNameText = renamed
     ? t("accounts.bankName", { name: bankName(a) })
@@ -182,34 +161,12 @@ function AccountRow({
               {t(`admin.plan.accounts.roles.${role}`)}
             </Badge>
           )}
-          {/* Not the same as "Not in totals": that is balances, this is Expenses. */}
           {!a.in_expenses && <Badge>{t("accounts.notInExpenses")}</Badge>}
-          {/* Said in words as well as by the switch: scanning a list for what the totals
-              leave out should not mean reading every switch. */}
-          {!a.include_in_totals && <Badge>{t("accounts.notInTotals")}</Badge>}
         </div>
       </div>
 
       <div role="cell" className={`${CELL} justify-self-end [grid-area:bal]`}>
         <BalanceCell account={a} locale={locale} />
-      </div>
-
-      {/* Right after the balance it counts. */}
-      <div
-        role="cell"
-        className={`${CELL} justify-self-end whitespace-nowrap [grid-area:totals]`}
-      >
-        {/* A <label> around the switch makes the words clickable too; the switch keeps its
-            own per-account accessible name, which outranks the label's text. */}
-        <label className="flex w-fit cursor-pointer items-center gap-2 text-xs text-text-muted">
-          <Switch
-            hideLabel
-            checked={a.include_in_totals}
-            label={t("accounts.includeNamed", { name: a.display_name })}
-            onChange={(next) => onToggleTotals(a, next)}
-          />
-          <span aria-hidden="true">{t("accounts.columns.totals")}</span>
-        </label>
       </div>
 
       {/* The one place the row says how fresh it is. A badge replacing a line of text (or
@@ -223,31 +180,16 @@ function AccountRow({
         />
       </div>
 
-      {/* Sync now right after the status it changes; the settings keep the outer slot on
-          every row, with or without Sync now. */}
+      {/* The account's settings, the row's one control. Syncing is the page's Sync all. */}
       <div
         role="cell"
-        className={`${CELL} justify-end gap-2 justify-self-end [grid-area:actions]`}
+        className={`${CELL} justify-end justify-self-end [grid-area:actions]`}
       >
-        {a.kind !== "manual" && a.connection_status !== "revoked" && (
-          <Button
-            variant="secondary"
-            size="sm"
-            icon={<RefreshCw aria-hidden="true" className="h-4 w-4" />}
-            aria-label={t("accounts.syncNamed", { name: a.display_name })}
-            disabled={rateLimited || polling || !!syncBlockedBy}
-            aria-describedby={syncBlockedBy}
-            loading={polling}
-            // Retrying while rate-limited is exactly what makes it worse; say so on hover
-            // even though the button itself already refuses the click.
-            title={rateLimited ? t("accounts.sync.rateLimitedHint") : undefined}
-            onClick={() => onSyncNow(a)}
-          >
-            {t("accounts.syncNow")}
-          </Button>
-        )}
+        {/* Bordered and as tall as the card's Reconnect and Disconnect: borderless, it read
+            as smaller than the buttons around it. */}
         <IconButton
           size="sm"
+          variant="secondary"
           label={t("accounts.manageNamed", { name: a.display_name })}
           icon={<Settings2 aria-hidden="true" className="h-4 w-4" />}
           onClick={() => onManage(a)}
@@ -388,7 +330,7 @@ function StatusCell({
   /** `i18n.language`: relative-time phrases are interface words, not formatting, so they
    * follow the UI language rather than the household's locale (dates/money still do). */
   uiLanguage: string;
-  /** The in-flight (or just-finished) "Sync now" run for this row, if any; takes over the
+  /** The in-flight (or just-finished) Sync all run for this row, if any; takes over the
    * line while it applies, ahead of the usual tone-based rendering below. */
   syncRow: SyncRowState | undefined;
 }) {
@@ -563,7 +505,7 @@ function FailedStatus({
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const errorId = useId();
-  // Named per account, like Sync now and Settings beside it.
+  // Named per account, like the Settings button at the end of the row.
   const label = t("accounts.sync.details", { name: account.display_name });
   return (
     <div className="flex min-w-0 flex-col gap-1">

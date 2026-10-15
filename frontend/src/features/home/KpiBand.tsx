@@ -85,7 +85,7 @@ export function KpiBand({
   const vocab = displayLocale(i18n.language, locale);
   const headingId = useId();
   const totals = totalsByCurrency(accounts);
-  const counted = accounts.filter((a) => a.include_in_totals && a.balance);
+  const counted = accounts.filter((a) => a.balance);
   const name = monthName(month, vocab);
   const previousName = monthName(addMonths(month, -1), vocab);
   const money = (v: string, signDisplay?: "exceptZero") =>

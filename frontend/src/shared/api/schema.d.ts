@@ -899,7 +899,7 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  "/accounts/{account_id}/sync": {
+  "/accounts/sync": {
     parameters: {
       query?: never;
       header?: never;
@@ -909,14 +909,17 @@ export interface paths {
     get?: never;
     put?: never;
     /**
-     * Sync Now
-     * @description Queue a sync for one account.
+     * Sync All
+     * @description Queue a sync for every bank account that can sync now: one targeted run each.
      *
-     *     Enqueueing rather than syncing inline keeps a slow bank off the request path, and reuses
-     *     the job machinery the Jobs tab already renders. The worker picks queued runs up within
-     *     ten seconds.
+     *     An account whose sync is already queued or running gets that run back rather than a
+     *     second one, so a second click (another tab, a reload) follows it instead of asking the
+     *     bank twice. Two requests at once queue nothing twice: the second waits for the first's
+     *     commit (a transaction lock per household) and then finds its runs. Accounts left
+     *     waiting are listed with why (`rate_limited`, `reconnect`); manual, archived and
+     *     disconnected accounts are not mentioned.
      */
-    post: operations["sync_now_api_v1_accounts__account_id__sync_post"];
+    post: operations["sync_all_api_v1_accounts_sync_post"];
     delete?: never;
     options?: never;
     head?: never;
@@ -1500,8 +1503,6 @@ export interface components {
       currency: string;
       /** Manual Kind */
       manual_kind: string | null;
-      /** Include In Totals */
-      include_in_totals: boolean;
       /** In Expenses */
       in_expenses: boolean;
       /** Sync Interval Hours */
@@ -1526,14 +1527,34 @@ export interface components {
     AccountPatch: {
       /** Display Name */
       display_name?: string | null;
-      /** Include In Totals */
-      include_in_totals?: boolean | null;
       /** In Expenses */
       in_expenses?: boolean | null;
       /** Sync Interval Hours */
       sync_interval_hours?: number | null;
       /** History Days */
       history_days?: number | null;
+    };
+    /** AccountSyncRunOut */
+    AccountSyncRunOut: {
+      /**
+       * Account Id
+       * Format: uuid
+       */
+      account_id: string;
+      run: components["schemas"]["JobRunOut"];
+    };
+    /** AccountSyncSkippedOut */
+    AccountSyncSkippedOut: {
+      /**
+       * Account Id
+       * Format: uuid
+       */
+      account_id: string;
+      /**
+       * Reason
+       * @enum {string}
+       */
+      reason: "rate_limited" | "reconnect";
     };
     /** AuditOut */
     AuditOut: {
@@ -3007,6 +3028,16 @@ export interface components {
       setup_completed: boolean;
       /** Bootstrap Token Required */
       bootstrap_token_required: boolean;
+    };
+    /**
+     * SyncAllOut
+     * @description One run per account Sync all asked about, and the accounts it left waiting.
+     */
+    SyncAllOut: {
+      /** Runs */
+      runs: components["schemas"]["AccountSyncRunOut"][];
+      /** Skipped */
+      skipped: components["schemas"]["AccountSyncSkippedOut"][];
     };
     /** TotpCode */
     TotpCode: {
@@ -4845,13 +4876,11 @@ export interface operations {
       };
     };
   };
-  sync_now_api_v1_accounts__account_id__sync_post: {
+  sync_all_api_v1_accounts_sync_post: {
     parameters: {
       query?: never;
       header?: never;
-      path: {
-        account_id: string;
-      };
+      path?: never;
       cookie?: never;
     };
     requestBody?: never;
@@ -4862,16 +4891,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["JobRunOut"];
-        };
-      };
-      /** @description Validation Error */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["HTTPValidationError"];
+          "application/json": components["schemas"]["SyncAllOut"];
         };
       };
     };

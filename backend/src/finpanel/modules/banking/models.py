@@ -82,11 +82,10 @@ class Account(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     currency: Mapped[str] = mapped_column(String(3), nullable=False)
     # broker_cash | exchange_cash | cash | other, for manual accounts only
     manual_kind: Mapped[str | None] = mapped_column(String(20))
-    include_in_totals: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
-    # Whether its entries show in Expenses (lists, counts, totals). Not the same as
-    # include_in_totals, which is about balances and net worth. The monthly plan sets it when
-    # the account's role changes (savings and investing off, everyday on); a person can
-    # override it on the Accounts tab.
+    # Whether its entries show in Expenses (lists, counts, totals). Balances and net worth
+    # count every account whatever this says. The monthly plan sets it when the account's
+    # role changes (savings and investing off, everyday on); a person can override it on the
+    # Accounts tab.
     in_expenses: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=True, server_default=text("true")
     )

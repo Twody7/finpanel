@@ -70,11 +70,11 @@ async def test_patching_an_account_changes_only_what_was_sent(
     r = await banking_client.patch(
         f"/api/v1/accounts/{account['id']}",
         headers={"X-CSRF-Token": csrf_token},
-        json={"display_name": "IBKR cash", "include_in_totals": False},
+        json={"display_name": "IBKR cash"},
     )
     assert r.status_code == 200
     patched = r.json()
-    assert patched["display_name"] == "IBKR cash" and patched["include_in_totals"] is False
+    assert patched["display_name"] == "IBKR cash"
     assert patched["sync_interval_hours"] == 6 and patched["history_days"] == 90
 
 
@@ -288,8 +288,7 @@ async def test_an_account_shows_in_expenses_until_switched_off(
         json={"in_expenses": False},
     )
     assert r.status_code == 200
-    # Expenses and totals are two different things: leaving one keeps the other.
-    assert r.json()["in_expenses"] is False and r.json()["include_in_totals"] is True
+    assert r.json()["in_expenses"] is False
     (listed,) = (await banking_client.get("/api/v1/accounts")).json()
     assert listed["in_expenses"] is False
 
@@ -302,3 +301,13 @@ async def test_set_in_expenses_writes_the_flag(household: Household, db: AsyncSe
         await db.execute(select(Account.in_expenses).where(Account.id == account.id))
     ).scalar_one()
     assert stored is False
+
+
+async def test_every_account_counts_in_totals_so_none_says_otherwise(
+    banking_client: httpx.AsyncClient, csrf_token: str
+) -> None:
+    """The In totals switch is gone: every account counts, so the API has no such flag."""
+    account = await _create_manual(banking_client, csrf_token)
+    assert "include_in_totals" not in account
+    (listed,) = (await banking_client.get("/api/v1/accounts")).json()
+    assert "include_in_totals" not in listed

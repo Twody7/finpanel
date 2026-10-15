@@ -53,8 +53,8 @@ function PageLoading() {
   );
 }
 
-// The guide panel's state sits above every shell, so the panel stays open from the setup
-// wizard to the app and from page to page, and `?guide=` works on any route.
+// The guide panel's state sits above every shell (the app's and the setup wizard's), and
+// GuideRouteSync closes the panel when the person leaves the guide's own pages.
 const rootRoute = createRootRoute({
   component: () => (
     <GuideProvider>

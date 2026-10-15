@@ -16,13 +16,15 @@ from finpanel.modules.banking.schemas import (
     AccountDeletionOut,
     AccountOut,
     AccountPatch,
+    AccountSyncRunOut,
+    AccountSyncSkippedOut,
     BalanceIn,
     BalanceOut,
     DeletionItemOut,
     ManualAccountIn,
+    SyncAllOut,
 )
 from finpanel.modules.jobs import service as jobs_service
-from finpanel.modules.jobs.schemas import JobRunOut
 
 router = APIRouter(prefix="/accounts", tags=["accounts"])
 
@@ -55,7 +57,6 @@ def _account_out(row: service.AccountRow) -> AccountOut:
         iban_tail=a.iban[-4:] if a.iban else None,
         currency=a.currency,
         manual_kind=a.manual_kind,
-        include_in_totals=a.include_in_totals,
         in_expenses=a.in_expenses,
         sync_interval_hours=a.sync_interval_hours,
         history_days=a.history_days,
@@ -205,34 +206,38 @@ async def restore(
 
 
 @router.post(
-    "/{account_id}/sync",
-    response_model=JobRunOut,
+    "/sync",
+    response_model=SyncAllOut,
     status_code=status.HTTP_202_ACCEPTED,
     dependencies=[Depends(require_csrf)],
 )
-async def sync_now(
-    account_id: uuid.UUID,
+async def sync_all(
     user: User = Depends(current_user),
     db: AsyncSession = Depends(get_session),
-) -> JobRunOut:
-    """Queue a sync for one account.
+) -> SyncAllOut:
+    """Queue a sync for every bank account that can sync now: one targeted run each.
 
-    Enqueueing rather than syncing inline keeps a slow bank off the request path, and reuses
-    the job machinery the Jobs tab already renders. The worker picks queued runs up within
-    ten seconds.
+    An account whose sync is already queued or running gets that run back rather than a
+    second one, so a second click (another tab, a reload) follows it instead of asking the
+    bank twice. Two requests at once queue nothing twice: the second waits for the first's
+    commit (a transaction lock per household) and then finds its runs. Accounts left
+    waiting are listed with why (`rate_limited`, `reconnect`); manual, archived and
+    disconnected accounts are not mentioned.
     """
-    account = await service.get_account(db, account_id, user.household_id)
-    await service.ensure_syncable(db, account)
-    run = await jobs_service.enqueue(db, JOB_NAME, {"account_id": str(account_id)})
+    await service.lock_sync_all(db, user.household_id)
+    targets = await service.sync_all_targets(db, user.household_id)
+    active = await jobs_service.active_runs_by(db, JOB_NAME, "account_id")
+    runs: list[AccountSyncRunOut] = []
+    for account in targets.accounts:
+        run = active.get(str(account.id))
+        if run is None:
+            run = await jobs_service.enqueue(db, JOB_NAME, {"account_id": str(account.id)})
+        runs.append(AccountSyncRunOut(account_id=account.id, run=jobs_service.run_out(run)))
     await db.commit()
-    return JobRunOut(
-        id=run.id,
-        job_name=run.job_name,
-        status=run.status,
-        created_at=run.created_at,
-        started_at=run.started_at,
-        finished_at=run.finished_at,
-        error=run.error,
-        metadata=run.metadata_,
-        payload=run.payload,
+    return SyncAllOut(
+        runs=runs,
+        skipped=[
+            AccountSyncSkippedOut(account_id=account.id, reason=reason)
+            for account, reason in targets.skipped
+        ],
     )

@@ -24,13 +24,12 @@ test.each([
   ["a refused redirect URL", "redirect-not-allowed"],
   ["a misconfigured application", "provider-misconfigured"],
 ])(
-  "%s offers the setup guide at its troubleshooting part, beside the Integrations link",
+  "%s offers one way on: the setup guide, at its troubleshooting part",
   async (_case, type) => {
     const onOpenGuide = vi.fn();
     renderAlert(new ApiError(409, type, "Refused", "Refused."), onOpenGuide);
-    expect(
-      screen.getByRole("link", { name: /integrations/i }),
-    ).toBeInTheDocument();
+    // The guide opens on Integrations: a second link there would go to the same place.
+    expect(screen.queryByRole("link")).not.toBeInTheDocument();
 
     await userEvent
       .setup()

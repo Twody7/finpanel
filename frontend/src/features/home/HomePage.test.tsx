@@ -34,7 +34,6 @@ const base = {
   iban_tail: "4821",
   currency: "EUR",
   manual_kind: null,
-  include_in_totals: true,
   in_expenses: true,
   sync_interval_hours: 6,
   history_days: 90,

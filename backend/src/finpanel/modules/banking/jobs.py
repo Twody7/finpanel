@@ -1,7 +1,8 @@
-"""The scheduled sync, and the targeted run behind "Sync now".
+"""The scheduled sync, and the targeted runs behind Sync all.
 
 One job serves both: the scheduler calls it with an empty payload and it walks every due
-account; "Sync now" enqueues it with `{"account_id": ...}` and it walks exactly one.
+account; Sync all (`POST /accounts/sync`) enqueues one run per account with
+`{"account_id": ...}`, and each walks exactly that one.
 """
 
 from __future__ import annotations

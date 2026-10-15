@@ -38,7 +38,6 @@ const account = (in_expenses: boolean) => ({
   iban_tail: null,
   currency: "EUR",
   manual_kind: "cash",
-  include_in_totals: true,
   in_expenses,
   sync_interval_hours: 6,
   history_days: 90,

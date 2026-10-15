@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from finpanel.core.errors import NotFound
 from finpanel.core.registry import JobRegistry, job_registry
 from finpanel.modules.jobs.models import JobRun
+from finpanel.modules.jobs.schemas import JobRunOut
 
 
 def _ensure_registered(job_name: str, registry: JobRegistry) -> None:
@@ -17,6 +18,21 @@ def _ensure_registered(job_name: str, registry: JobRegistry) -> None:
         registry.get(job_name)
     except KeyError:
         raise NotFound("Unknown job") from None
+
+
+def run_out(run: JobRun) -> JobRunOut:
+    """A run as the API shows it, for other modules' routes that enqueue one."""
+    return JobRunOut(
+        id=run.id,
+        job_name=run.job_name,
+        status=run.status,
+        created_at=run.created_at,
+        started_at=run.started_at,
+        finished_at=run.finished_at,
+        error=run.error,
+        metadata=run.metadata_,
+        payload=run.payload,
+    )
 
 
 async def enqueue(
@@ -30,6 +46,24 @@ async def enqueue(
     session.add(run)
     await session.flush()
     return run
+
+
+async def active_runs_by(
+    session: AsyncSession, job_name: str, key: str, registry: JobRegistry = job_registry
+) -> dict[str, JobRun]:
+    """A job's queued or running runs, by the value of one payload key (runs without it are
+    left out). The oldest wins when two share a value."""
+    _ensure_registered(job_name, registry)
+    q = (
+        select(JobRun)
+        .where(
+            JobRun.job_name == job_name,
+            JobRun.status.in_(("queued", "running")),
+            JobRun.payload.has_key(key),
+        )
+        .order_by(JobRun.created_at.desc(), JobRun.id.desc())
+    )
+    return {str(run.payload[key]): run for run in (await session.execute(q)).scalars()}
 
 
 async def list_runs(session: AsyncSession, job_name: str, limit: int = 20) -> list[JobRun]:

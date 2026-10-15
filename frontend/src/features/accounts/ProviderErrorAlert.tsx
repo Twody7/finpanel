@@ -3,7 +3,6 @@ import { BookOpen } from "lucide-react";
 import { Alert } from "@/shared/ui/Alert";
 import { Button } from "@/shared/ui/Button";
 import { errorMessage } from "@/shared/api/errorMessage";
-import { AppLink } from "@/app/AppLink";
 import { useGuide } from "@/app/guide";
 import { RedirectUrl } from "@/features/settings/RedirectUrl";
 import { EB_LABELS } from "@/features/settings/ebGuide/ebLabels";
@@ -19,9 +18,9 @@ export const isProviderRefusal = (e: unknown): boolean =>
 /**
  * Enable Banking refused to start (or restart) a connection, and the fix lives in its control
  * panel or in Integrations, not here. Names the problem, shows the address to allow with a copy
- * button when that is the problem, and offers the setup guide (at "If something goes wrong")
- * beside the link to Integrations. Any other error falls back to a plain alert with the
- * server's own sentence.
+ * button when that is the problem, and offers the setup guide (at "If something goes wrong"),
+ * which opens on Integrations: its button goes there first (`openGuide`). Any other error
+ * falls back to a plain alert with the server's own sentence.
  */
 export function ProviderErrorAlert({
   error,
@@ -29,30 +28,26 @@ export function ProviderErrorAlert({
 }: {
   error: unknown;
   /**
-   * Runs before the guide opens. A dialog around the alert closes itself here: a modal
-   * dialog leaves the page, and so the docked guide beside it, out of reach.
+   * Runs before the guide opens. A dialog around the alert closes itself here, before the
+   * move to Integrations.
    */
   onOpenGuide?: () => void;
 }) {
   const { t } = useTranslation();
   const { openGuide } = useGuide();
+  // The one way on: the guide opens on Integrations, where the fix is made.
   const integrations = (
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-      <Button
-        variant="secondary"
-        size="sm"
-        icon={<BookOpen aria-hidden="true" className="h-4 w-4" />}
-        onClick={() => {
-          onOpenGuide?.();
-          openGuide("enable-banking", { step: "troubleshoot" });
-        }}
-      >
-        {t("settings.ebGuide.openGuide")}
-      </Button>
-      <AppLink to="/admin/integrations" className="link">
-        {t("accounts.sync.openIntegrations")}
-      </AppLink>
-    </div>
+    <Button
+      variant="secondary"
+      size="sm"
+      icon={<BookOpen aria-hidden="true" className="h-4 w-4" />}
+      onClick={() => {
+        onOpenGuide?.();
+        openGuide("enable-banking", { step: "troubleshoot" });
+      }}
+    >
+      {t("settings.ebGuide.openGuide")}
+    </Button>
   );
 
   if (isRedirectNotAllowed(error)) {

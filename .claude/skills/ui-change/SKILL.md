@@ -59,7 +59,7 @@ cards never nested) still apply on top of this.
 
 ## 3. Feedback and states
 
-- **A spinner lasts as long as the work, not the HTTP call.** "Sync now" or "Run now" only
+- **A spinner lasts as long as the work, not the HTTP call.** "Sync all" or "Run now" only
   enqueues; keep the spinner until the job run finishes (poll it). Each item of a batch action
   gets its own spinner.
 - **Looping a TanStack mutation:** the per-call `mutate(x, { onSuccess })` callback only fires for

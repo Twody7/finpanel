@@ -252,7 +252,9 @@ export function SetupWizard() {
           </Card>
         </main>
       </div>
-      <GuidePanelHost />
+      {/* The guide belongs to the Integrations step, which hosts the Enable Banking card:
+          moving to another step closes it, as leaving Admin → Integrations does. */}
+      <GuidePanelHost allowed={current === "integrations"} />
     </div>
   );
 }

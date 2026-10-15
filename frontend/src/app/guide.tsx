@@ -7,6 +7,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type ComponentType,
   type ReactNode,
   type RefObject,
@@ -42,6 +43,26 @@ const GUIDES: Record<GuideId, ComponentType<GuideContentProps>> = {
 const isGuideId = (v: unknown): v is GuideId =>
   typeof v === "string" && Object.prototype.hasOwnProperty.call(GUIDES, v);
 
+/**
+ * The pages each guide may be open on; leaving them closes it. `home` is where an entry point
+ * anywhere else takes the person to open it. The setup wizard hosts the Enable Banking card on
+ * one of its steps, and closes the guide on the others (`GuidePanelHost`'s `allowed`).
+ */
+const GUIDE_PAGES: Record<GuideId, { home: string; pages: readonly string[] }> =
+  {
+    "enable-banking": {
+      home: "/admin/integrations",
+      pages: ["/admin/integrations", "/setup"],
+    },
+  };
+
+const trimSlash = (path: string) =>
+  path.length > 1 ? path.replace(/\/+$/, "") : path;
+
+/** Whether `guide` may be open on `pathname`. */
+export const guideAllowedOn = (guide: GuideId, pathname: string): boolean =>
+  GUIDE_PAGES[guide].pages.includes(trimSlash(pathname));
+
 type GuideState = {
   open: boolean;
   guideId: GuideId | null;
@@ -68,6 +89,11 @@ type Internal = GuideApi & {
   returnFocus: RefObject<boolean>;
   /** The page being shown, stored with the state (GuideRouteSync reports it). */
   setPathname: (path: string) => void;
+  /**
+   * The address bar's page, the moment it changes (the router renders the new page after):
+   * the panel hides on it before GuideRouteSync's close lands. Null outside a router.
+   */
+  here: string | null;
 };
 
 const GuideContext = createContext<Internal | null>(null);
@@ -106,32 +132,51 @@ function isDocked(): boolean {
 }
 
 /**
- * The stored state, as it comes back on `pathname`. Docked, the panel comes back open beside
- * any page. Below 1024px it is a full-screen sheet, so it comes back open only on the page it
- * was open on: elsewhere it would cover the page the person came to see. It comes back closed
- * there, at its step, and the entry point offers to continue.
+ * The stored state, as it comes back on `pathname`. The panel comes back open only on one of
+ * its guide's pages, and, as a full-screen sheet (below 1024px), only on the page it was open
+ * on: elsewhere it would cover the page the person came to see. Anywhere else it comes back
+ * closed, at its step, and the entry point offers to continue.
  */
 function restoreState(pathname: string | null): GuideState & {
   path: string | null;
 } {
   const stored = readState();
   // Outside a router (a test's providers) the page is unknown: nothing to compare.
-  if (stored.open && pathname && stored.path !== pathname && !isDocked())
+  if (!stored.open || !stored.guideId || !pathname) return stored;
+  if (
+    !guideAllowedOn(stored.guideId, pathname) ||
+    (stored.path !== pathname && !isDocked())
+  )
     return { ...stored, open: false };
   return stored;
 }
 
 /**
  * Which guide is in the side panel, whether it is open and at which step. Mounted once at the
- * router root, so it covers the app shell and the setup wizard's own shell alike, and the
- * panel stays open from one page to the next. Mirrored to sessionStorage (best effort).
+ * router root, so it covers the app shell and the setup wizard's own shell alike. A guide is
+ * open only on its own pages (`GUIDE_PAGES`): GuideRouteSync closes it when the person leaves
+ * them, and opening it from anywhere else goes to its page first. Mirrored to sessionStorage
+ * (best effort).
  */
 export function GuideProvider({ children }: { children: ReactNode }) {
   // The page the panel is on, for the stored state. Read from the router when the provider
   // sits inside one (the app's root route), then kept up to date by GuideRouteSync.
   const router = useRouter({ warn: false }) as {
     state: { location: { pathname: string } };
+    navigate: (opts: { href: string }) => Promise<void>;
+    history: {
+      location: { pathname: string };
+      subscribe: (cb: () => void) => () => void;
+    };
   } | null;
+  const subscribe = useCallback(
+    (cb: () => void) => (router ? router.history.subscribe(cb) : () => {}),
+    [router],
+  );
+  const here = useSyncExternalStore(
+    subscribe,
+    () => router?.history.location.pathname ?? null,
+  );
   const [pathname, setPathname] = useState<string | null>(
     () => router?.state.location.pathname ?? null,
   );
@@ -174,17 +219,28 @@ export function GuideProvider({ children }: { children: ReactNode }) {
 
   const current = useRef(state);
   current.current = state;
-  const openGuide = useCallback<GuideApi["openGuide"]>((id, opts) => {
-    returnFocus.current = true;
-    const prev = current.current;
-    if (prev.open && prev.guideId === id) {
-      // Already open: the panel took focus when it opened; this time ask for it.
-      setFocusRequest((n) => n + 1);
-      if (opts?.step) setState({ ...prev, stepId: opts.step });
-      return;
-    }
-    setState({ open: true, guideId: id, stepId: opts?.step ?? null });
-  }, []);
+  const openGuide = useCallback<GuideApi["openGuide"]>(
+    (id, opts) => {
+      // Away from the guide's pages (Accounts' provider error, say): go to its page, where
+      // GuideRouteSync opens it from the address. Outside a router it opens in place.
+      if (router && !guideAllowedOn(id, router.state.location.pathname)) {
+        const search = new URLSearchParams({ guide: id });
+        if (opts?.step) search.set("step", opts.step);
+        void router.navigate({ href: `${GUIDE_PAGES[id].home}?${search}` });
+        return;
+      }
+      returnFocus.current = true;
+      const prev = current.current;
+      if (prev.open && prev.guideId === id) {
+        // Already open: the panel took focus when it opened; this time ask for it.
+        setFocusRequest((n) => n + 1);
+        if (opts?.step) setState({ ...prev, stepId: opts.step });
+        return;
+      }
+      setState({ open: true, guideId: id, stepId: opts?.step ?? null });
+    },
+    [router],
+  );
   const closeGuide = useCallback<GuideApi["closeGuide"]>((opts) => {
     returnFocus.current = opts?.returnFocus ?? true;
     setState((prev) => (prev.open ? { ...prev, open: false } : prev));
@@ -206,8 +262,9 @@ export function GuideProvider({ children }: { children: ReactNode }) {
       panelRef,
       returnFocus,
       setPathname,
+      here,
     }),
-    [state, docked, openGuide, closeGuide, setStep, focusGuide],
+    [state, docked, openGuide, closeGuide, setStep, focusGuide, here],
   );
   return (
     <GuideContext.Provider value={value}>{children}</GuideContext.Provider>
@@ -227,10 +284,21 @@ export function useGuide(): GuideApi {
 /**
  * The side panel with the active guide. Shells (Layout, the setup wizard) render it as the
  * last child of a flex row beside their content: docked, it takes its width from there.
+ * It shows only on the guide's pages, and only while `allowed` (a shell hosting the guide on
+ * part of itself: the wizard, on its Integrations step). Where it may not show, it closes,
+ * leaving the focus where it is.
  */
-export function GuidePanelHost() {
+export function GuidePanelHost({ allowed = true }: { allowed?: boolean }) {
   const ctx = useInternal();
-  const { guideId, open, stepId, closeGuide, setStep, panelRef } = ctx;
+  const { guideId, stepId, closeGuide, setStep, panelRef, here } = ctx;
+  // Derived, not waiting for the close below: never a frame on a page it doesn't belong to.
+  const onPage =
+    allowed && (!guideId || here === null || guideAllowedOn(guideId, here));
+  const open = ctx.open && onPage;
+  const leaving = ctx.open && !onPage;
+  useEffect(() => {
+    if (ctx.open && !allowed) closeGuide({ returnFocus: false });
+  }, [ctx.open, allowed, closeGuide]);
   const onClose = useCallback(() => closeGuide(), [closeGuide]);
   // Where focus goes when the opener is gone: the guide's entry point on this page, else the
   // page's main content (Layout's and the wizard's `#content`), never the body.
@@ -254,7 +322,7 @@ export function GuidePanelHost() {
         open,
         onClose,
         returnFocusTo,
-        returnFocus: ctx.returnFocus.current ?? true,
+        returnFocus: leaving ? false : (ctx.returnFocus.current ?? true),
       }}
       stepId={stepId}
       setStep={setStep}
@@ -267,14 +335,18 @@ const SHEET_MARK = "guideSheet";
 
 /**
  * The guide's ties to the address bar, rendered once inside the router root:
- * - `?guide=<id>[&step=<id>]` on any route opens that guide, then a replacing navigation
- *   removes the parameters (no route has to declare them);
+ * - leaving the guide's pages (a link, the browser's Back or Forward) closes it, as its close
+ *   button does but leaving the focus to the new page. Its step is kept;
+ * - `?guide=<id>[&step=<id>]` on one of that guide's pages opens it, then a replacing
+ *   navigation removes the parameters (no route has to declare them). Elsewhere they are
+ *   only removed;
  * - while it is a full-screen sheet, the panel adds a history entry, so the browser's Back
  *   closes the sheet instead of leaving the page. Closing it any other way takes that entry
  *   away again.
  */
 export function GuideRouteSync() {
-  const { open, docked, openGuide, closeGuide, setPathname } = useInternal();
+  const { open, guideId, docked, openGuide, closeGuide, setPathname } =
+    useInternal();
   const router = useRouter();
   const navigate = useNavigate();
   const location = useRouterState({ select: (s) => s.location });
@@ -285,8 +357,13 @@ export function GuideRouteSync() {
   const entryStep = search.step;
 
   useEffect(() => {
+    if (open && guideId && !guideAllowedOn(guideId, pathname))
+      closeGuide({ returnFocus: false });
+  }, [open, guideId, pathname, closeGuide]);
+
+  useEffect(() => {
     if (entry === undefined) return;
-    if (isGuideId(entry))
+    if (isGuideId(entry) && guideAllowedOn(entry, pathname))
       openGuide(entry, {
         step: typeof entryStep === "string" ? entryStep : undefined,
       });
@@ -299,7 +376,7 @@ export function GuideRouteSync() {
       }),
       replace: true,
     });
-  }, [entry, entryStep, openGuide, navigate]);
+  }, [entry, entryStep, pathname, openGuide, navigate]);
 
   const sheet = open && !docked;
   const state = location.state as Record<string, unknown> & {
@@ -327,8 +404,8 @@ export function GuideRouteSync() {
       return;
     }
     if (!sheet) {
-      // Closed away from its entry (a link was followed inside it): that entry is history
-      // now, and the next sheet adds its own.
+      // Closed away from its entry (a link followed inside it left the page and closed it):
+      // that entry is history now, and the next sheet adds its own.
       mark.current = null;
       pending.current = false;
       return;
@@ -344,7 +421,7 @@ export function GuideRouteSync() {
       mark.current = null;
       closeGuide();
     }
-    // A link followed inside the sheet (index above the mark) keeps it open.
+    // Above the mark: a move that stayed on the guide's page.
   }, [entry, marked, sheet, index, href, router, closeGuide]);
 
   return null;

@@ -1,6 +1,6 @@
-import { useId, useRef, useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { RefreshCw, Trash2, Unplug } from "lucide-react";
+import { Trash2, Unplug } from "lucide-react";
 import { Alert } from "@/shared/ui/Alert";
 import { Badge } from "@/shared/ui/Badge";
 import { Button } from "@/shared/ui/Button";
@@ -14,7 +14,6 @@ import { consentState } from "./status";
 import { AccountRows, type AccountRowHandlers } from "./AccountRow";
 import type { SyncTracking } from "./useSyncTracking";
 import {
-  useAccountMutations,
   useConnectionMutations,
   type Account,
   type Connection,
@@ -30,9 +29,10 @@ type Props = {
 };
 
 /**
- * One connection as one card: the bank, its consent state and `Sync all`/`Reconnect`/`Disconnect`
- * on the header, with its accounts in a divided list (a table to assistive tech) beneath. Consent expiry sits directly
- * above the accounts it will stop, and the bank name is said once instead of on every row.
+ * One connection as one card: the bank, its consent state and `Reconnect`/`Disconnect` on the
+ * header, with its accounts in a divided list (a table to assistive tech) beneath. Consent
+ * expiry sits directly above the accounts it will stop, and the bank name is said once instead
+ * of on every row. Syncing is the page's one Sync all, beside Add manually.
  */
 export function ConnectionGroup({
   connection,
@@ -43,32 +43,14 @@ export function ConnectionGroup({
 }: Props) {
   const { t } = useTranslation();
   const locale = useLocale();
-  const { update, syncNow } = useAccountMutations();
   const { reconnect } = useConnectionMutations();
   const [disconnecting, setDisconnecting] = useState(false);
-  const blockedId = useId();
   const headingRef = useRef<HTMLHeadingElement>(null);
 
-  // mutateAsync, not mutate with an onSuccess: a mutation's per-call callbacks only fire for
-  // its latest call, so "Sync all" used to track (and spin for) the last account only.
-  function sync(a: Account) {
-    syncNow
-      .mutateAsync({ id: a.id, name: a.display_name })
-      .then((run) => tracking.start(a.id, run.id, a.display_name))
-      .catch(() => undefined); // the mutation's own onError already says what went wrong
-  }
-
   const state = consentState(connection);
-  // Expired or failed consent: every sync would fail, so syncing is switched off; the
-  // disabled buttons point at the alert's sentence, which already says to reconnect.
-  const syncBlocked = state.tone === "negative";
 
   const handlers: AccountRowHandlers = {
     onManage,
-    onSyncNow: sync,
-    syncBlockedBy: syncBlocked ? blockedId : undefined,
-    onToggleTotals: (a, next) =>
-      update.mutate({ id: a.id, patch: { include_in_totals: next } }),
     syncState: (a) => tracking.state(a.id),
   };
 
@@ -84,10 +66,6 @@ export function ConnectionGroup({
     reconnect.mutate(connection.id, {
       onSuccess: (result) => window.location.assign(result.url),
     });
-  }
-
-  function doSyncAll() {
-    for (const a of accounts) sync(a);
   }
 
   // Keeping the accounts leaves the card in place, so focus goes to it; deleting them can
@@ -177,7 +155,7 @@ export function ConnectionGroup({
           : t("accounts.connection.ended", { bank });
       alert = (
         <Alert tone="danger" role="alert" action={reconnectButton("primary")}>
-          <span id={blockedId}>{message}</span>
+          {message}
           {lastError}
         </Alert>
       );
@@ -233,20 +211,6 @@ export function ConnectionGroup({
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            {/* Nothing to sync on a disconnected connection: a disabled button with nothing
-                to fix is noise. */}
-            {!revoked && (
-              <Button
-                variant="secondary"
-                size="sm"
-                icon={<RefreshCw aria-hidden="true" className="h-4 w-4" />}
-                disabled={syncBlocked}
-                aria-describedby={syncBlocked ? blockedId : undefined}
-                onClick={doSyncAll}
-              >
-                {t("accounts.connection.syncAll")}
-              </Button>
-            )}
             {/* While an alert below holds the Reconnect, the header doesn't repeat it: one
                 button for one fix. */}
             {!alerting && reconnectButton("secondary")}

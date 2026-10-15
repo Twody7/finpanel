@@ -14,7 +14,6 @@ const base = {
   iban_tail: "4821",
   currency: "EUR",
   manual_kind: null,
-  include_in_totals: true,
   in_expenses: true,
   sync_interval_hours: 6,
   history_days: 90,
@@ -118,23 +117,19 @@ test("a single-currency household gets one number and no disclaimer", async () =
   expect(screen.queryByText(/doesn't convert/i)).not.toBeInTheDocument();
 });
 
-test("accounts excluded from totals stay visible and say so", async () => {
+test("every account counts in the total, and none is labelled as left out", async () => {
   show([
     account({}),
     account({
       id: "a2",
       display_name: "Joint account",
-      include_in_totals: false,
       balance: { ...base.balance, amount: "500.0000" },
     }),
   ]);
-  // Listed, labelled, and not counted — so the list reconciles against the total instead of
-  // looking like a bug.
   expect(await screen.findByText("Joint account")).toBeInTheDocument();
-  expect(screen.getByText(/not in totals/i)).toBeInTheDocument();
   const totals = screen.getByTestId("currency-totals");
-  expect(within(totals).getByText("€2,480.15")).toBeInTheDocument();
-  expect(screen.queryByText("€2,980.15")).not.toBeInTheDocument();
+  expect(within(totals).getByText("€2,980.15")).toBeInTheDocument();
+  expect(screen.queryByText(/not in totals/i)).not.toBeInTheDocument();
 });
 
 test("a stale account surfaces on the Dashboard, not only in Admin", async () => {
