@@ -60,7 +60,7 @@ export async function open(browser: Browser, o: ContextOptions) {
     isMobile: !!o.phone,
     hasTouch: !!o.phone,
     colorScheme: theme,
-    locale: "en-US",
+    locale: "en-GB",
     // Never the capturing machine's own time zone.
     timezoneId: "UTC",
     // The overlays below (outline, marker, pointer) are injected by the capture.
@@ -117,6 +117,29 @@ export async function around(page: Page, targets: Locator[], pad = 24) {
     Math.max(...boxes.map((b) => b.y + b.height)) + pad,
   );
   return { x, y, width: right - x, height: bottom - y };
+}
+
+/**
+ * The window from the top, ending under the last card that fits whole (cards are the
+ * `rounded-lg border bg-surface` boxes, never nested), so no sliver of the next card shows at
+ * the foot. The whole window when nothing is cut.
+ */
+export async function aboveTheFold(page: Page, pad = 24) {
+  const size = page.viewportSize()!;
+  const height = await page.evaluate((pad) => {
+    const vh = window.innerHeight;
+    const cards = [
+      ...document.querySelectorAll("main .rounded-lg.border.bg-surface"),
+    ]
+      .map((e) => e.getBoundingClientRect())
+      .filter((r) => r.height > 0);
+    const cut = cards.filter((r) => r.top < vh && r.bottom > vh);
+    if (!cut.length) return vh;
+    const top = Math.min(...cut.map((r) => r.top));
+    const whole = cards.filter((r) => r.bottom <= top).map((r) => r.bottom);
+    return whole.length ? Math.min(vh, Math.max(...whole) + pad) : vh;
+  }, pad);
+  return { x: 0, y: 0, width: size.width, height: Math.round(height) };
 }
 
 /**

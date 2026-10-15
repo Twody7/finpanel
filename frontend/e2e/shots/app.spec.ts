@@ -1,5 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import {
+  aboveTheFold,
   around,
   glide,
   keepVideo,
@@ -125,6 +126,10 @@ test("Import: a sheet's columns mapped to months", async ({ browser }) => {
   await first.selectOption({ label: "Jan" });
   await page.getByRole("button", { name: /^Fill C–G as Feb–Jun/ }).click();
   await expect(page.getByText(/Filled 5 columns/)).toBeVisible();
+  // No focus ring left on the last control used.
+  await page.evaluate(() =>
+    (document.activeElement as HTMLElement | null)?.blur(),
+  );
   await settle(page);
   // Down to the wizard's Back / Next row, under the sheet.
   const next = page.getByRole("button", { name: "Next", exact: true });
@@ -196,6 +201,9 @@ test("Monthly plan: confirm, and the checklist ticks off what arrived", async ({
   const confirm = page.getByRole("button", { name: "Confirm plan" });
   await expect(confirm).toBeVisible();
   await settle(page);
+  // The pointer starts a short way from Confirm, not where settle() parked it at the top.
+  const start = await confirm.boundingBox();
+  if (start) await page.mouse.move(start.x - 140, start.y - 90, { steps: 1 });
   const from = Date.now();
   await page.waitForTimeout(2600);
   await glide(confirm);
@@ -223,7 +231,7 @@ for (const theme of ["light", "dark"] as Theme[]) {
     await expect(page.getByText("Everyday money")).toBeVisible();
     await settle(page);
     const dark = theme === "dark" ? "-dark" : "";
-    await still(page, `${README}/hero-home${dark}`);
+    await still(page, `${README}/hero-home${dark}`, await aboveTheFold(page));
     if (theme === "light") {
       // The KPI band and the charts under it, without the nav rail.
       const main = await around(page, [page.getByRole("main")], 0);

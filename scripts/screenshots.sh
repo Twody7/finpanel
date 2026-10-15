@@ -12,6 +12,9 @@
 #      frontend/public/guide/enable-banking/.
 # Then the stack, its volumes and its images are removed. Needs Docker, pnpm (with the
 # frontend's dependencies and Playwright's Chromium installed) and ffmpeg.
+# The months follow the day it runs, so every run changes every image: run it on purpose.
+# A failed run keeps what it captured in frontend/e2e/shots/.out (and Playwright's traces in
+# frontend/test-results/shots); a run that succeeds removes it.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -24,6 +27,19 @@ export FFMPEG
 
 export FINPANEL_HTTP_PORT="${FINPANEL_DEMO_PORT:-8082}"
 export FINPANEL_IMAGE_PREFIX=finpanel-demo
+
+# Before anything is built or torn down. One run at a time: a second would `down -v` the
+# first one's stack, which shares the project name.
+if [ -n "$(docker ps -q --filter label=com.docker.compose.project=finpanel-demo)" ]; then
+  echo "screenshots: a finpanel-demo stack is already running (another make screenshots?)." >&2
+  echo "Wait for it to finish, or stop it with: docker compose -p finpanel-demo down -v" >&2
+  exit 1
+fi
+if (exec 3<>"/dev/tcp/127.0.0.1/$FINPANEL_HTTP_PORT") 2>/dev/null; then
+  echo "screenshots: port $FINPANEL_HTTP_PORT is taken. Free it, or pick another with FINPANEL_DEMO_PORT=<port>." >&2
+  exit 1
+fi
+
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/finpanel-demo.XXXXXX")
 export FINPANEL_ENV_FILE="$WORK/demo.env"
 export FINPANEL_BACKUP_DIR="$WORK/backups"
@@ -32,10 +48,16 @@ mkdir -p "$FINPANEL_BACKUP_DIR"
 chmod a+rwx "$FINPANEL_BACKUP_DIR"
 compose() { docker compose -p finpanel-demo --env-file "$FINPANEL_ENV_FILE" "$@"; }
 
+finished=0
 cleanup() {
   compose down -v --remove-orphans >/dev/null 2>&1 || true
   docker image rm "$FINPANEL_IMAGE_PREFIX-api" "$FINPANEL_IMAGE_PREFIX-web" >/dev/null 2>&1 || true
-  rm -rf "$WORK" frontend/e2e/shots/.out
+  rm -rf "$WORK"
+  if [ "$finished" -eq 1 ]; then
+    rm -rf frontend/e2e/shots/.out
+  elif [ -d frontend/e2e/shots/.out ]; then
+    echo "screenshots: failed. What it captured is kept in frontend/e2e/shots/.out" >&2
+  fi
 }
 trap cleanup EXIT
 
@@ -90,3 +112,4 @@ shots guide.spec.ts
 seed bank --no-confirm
 shots app.spec.ts
 node frontend/e2e/shots/encode.mjs
+finished=1

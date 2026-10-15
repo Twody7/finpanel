@@ -13,10 +13,10 @@ the manual account, plan roles, rules (applied), hand-sorted entries, the month 
 plan's Confirm. Only what a real bank would bring is written straight to the database: the
 "Demo Bank" connection, its four accounts, their balances and their entries, as a sync would.
 
-Every figure, name and merchant is invented. Dates follow the day it runs: six months of
-entries up to today, last month closed, this month's plan confirmed with the Rainy-day savings
-transfer (half of the money) matched. `--no-confirm` stops just before that Confirm, for a
-capture that confirms on camera.
+Every figure, name and merchant is invented. Dates follow the day it runs: twelve months of
+entries up to today (so Home's 12-month chart is full), last month closed, this month's plan
+confirmed with the Rainy-day savings transfer (half of the money) matched. `--no-confirm`
+stops just before that Confirm, for a capture that confirms on camera.
 """
 
 # ruff: noqa: S311  (invented fixtures; the seeded RNG is deliberate)
@@ -79,8 +79,17 @@ RENT = ("OAKVIEW LETTINGS", "RENT FLAT 2B", Decimal("-950.00"), 2)
 POWER = ("CITY POWER CO.", "DIRECT DEBIT CITY POWER CO.", 12)
 WATER = ("AQUAWORKS", "DIRECT DEBIT AQUAWORKS", 18)
 STREAM = ("STREAMBOX", "STREAMBOX MONTHLY", Decimal("-12.99"), 9)
-POWER_BILLS = ["-71.35", "-64.80", "-58.20", "-52.90", "-61.45", "-68.10", "-73.60"]
-WATER_BILLS = ["-23.40", "-25.10", "-24.75", "-27.15", "-22.90", "-26.30", "-24.05"]
+# How many months of entries, before this one.
+MONTHS = 12
+# One bill per month, this month's first: MONTHS + 1 of them.
+POWER_BILLS = [
+    "-71.35", "-64.80", "-58.20", "-52.90", "-61.45", "-68.10", "-73.60",
+    "-79.25", "-84.40", "-81.15", "-75.30", "-66.85", "-60.70",
+]  # fmt: skip
+WATER_BILLS = [
+    "-23.40", "-25.10", "-24.75", "-27.15", "-22.90", "-26.30", "-24.05",
+    "-21.85", "-23.95", "-26.80", "-25.45", "-22.60", "-24.30",
+]  # fmt: skip
 
 
 def log(msg: str) -> None:
@@ -148,11 +157,9 @@ class Row:
 
 
 def months_back(today: date, n: int) -> date:
-    """The first day of the month `n` months before today's."""
-    y, m = today.year, today.month - n
-    while m <= 0:
-        y, m = y - 1, m + 12
-    return date(y, m, 1)
+    """The first day of the month `n` months before today's (after it, for a negative `n`)."""
+    y, m = divmod(today.year * 12 + today.month - 1 - n, 12)
+    return date(y, m + 1, 1)
 
 
 def at(month: date, day: int) -> date:
@@ -166,8 +173,8 @@ def amount(lo: str, hi: str) -> Decimal:
 
 
 def bank_rows(today: date) -> list[Row]:
-    """Six months of the household's bank entries, up to today. Seeded: the same day gives the
-    same entries."""
+    """MONTHS months of the household's bank entries, up to today. Seeded: the same day gives
+    the same entries."""
     random.seed(2026)
     rows: list[Row] = []
     this_month = months_back(today, 0)
@@ -182,13 +189,13 @@ def bank_rows(today: date) -> list[Row]:
         last = today.day if month == this_month else 28
         return at(month, random.randint(min(first, last), last))
 
-    # The month before the six too, for the salary that counts in the first of them.
-    for back in range(6, -1, -1):
+    # The month before them too, for the salary that counts in the first of them.
+    for back in range(MONTHS, -1, -1):
         month = months_back(today, back)
         current = month == this_month
         name, text, value, day = SALARY_A
         add(Row(EVERYDAY, at(month, day), value, name, f"{text} {month:%b %Y}".upper()))
-        if back == 6:
+        if back == MONTHS:
             continue
         name, text, value, day = SALARY_B
         add(Row(EVERYDAY, at(month, day), value, name, f"{text} {month:%b %Y}".upper()))
@@ -291,7 +298,7 @@ def bank_rows(today: date) -> list[Row]:
 
 
 OPENING = {
-    EVERYDAY: Decimal("400.00"),
+    EVERYDAY: Decimal("1130.00"),
     SAVINGS: Decimal("6800.00"),
     BROKER: Decimal("3150.00"),
     HOLIDAY: Decimal("420.00"),
