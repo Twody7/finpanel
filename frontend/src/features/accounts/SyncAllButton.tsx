@@ -1,7 +1,12 @@
 import { useTranslation } from "react-i18next";
 import { RefreshCw } from "lucide-react";
 import { Button } from "@/shared/ui/Button";
-import { syncAllBlock, type SyncAllBlock } from "./syncSummary";
+import {
+  bankCount,
+  syncAllBlock,
+  waitingAccounts,
+  type SyncAllBlock,
+} from "./syncSummary";
 import { useAccountMutations, type Account } from "./useAccounts";
 import type { SyncTracking } from "./useSyncTracking";
 
@@ -15,7 +20,16 @@ const BLOCK_KEYS: Record<Exclude<SyncAllBlock, null>, string> = {
 export function useSyncAllBlockedReason(accounts: Account[]): string | null {
   const { t } = useTranslation();
   const block = syncAllBlock(accounts);
-  return block ? t(BLOCK_KEYS[block]) : null;
+  if (!block) return null;
+  // Said of one bank or of several, as there are; the mixed case is worded for either.
+  const waiting = waitingAccounts(accounts);
+  const count =
+    block === "reconnect"
+      ? bankCount(waiting.reconnect)
+      : block === "rateLimited"
+        ? bankCount(waiting.rateLimited)
+        : undefined;
+  return t(BLOCK_KEYS[block], count === undefined ? {} : { count });
 }
 
 /**

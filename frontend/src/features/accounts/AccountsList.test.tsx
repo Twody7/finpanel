@@ -829,6 +829,58 @@ test("a sync taking longer than usual still says when the account last synced", 
   }
 });
 
+test("a slow sync that finishes after all puts its row back to Synced, without a second toast", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    let poll = 0;
+    let finished = false;
+    showSyncable(() =>
+      finished
+        ? jobRun({
+            metadata: {
+              status: "ok",
+              expired: 0,
+              synced: 1,
+              created: 3,
+              updated: 0,
+              removed: 0,
+              failures: [],
+              account_id: "a1",
+            },
+          })
+        : jobRun({ status: "running", metadata: { poll: (poll += 1) } }),
+    );
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    await startSync(user);
+    for (let i = 0; i < 48; i += 1) {
+      await act(() => vi.advanceTimersByTime(2_000));
+    }
+    expect(
+      await within(trackedRow()).findByText(/taking longer than usual/i),
+    ).toBeInTheDocument();
+    // (The batch's one toast, which says the row follows the run, is summarise()'s, tested in
+    // syncSummary.test.ts: an info toast is gone again by now.)
+
+    finished = true;
+    // Polled more slowly now; step until the row has the result, then look at once, before
+    // any toast could have timed out.
+    for (let i = 0; i < 10; i += 1) {
+      await act(() => vi.advanceTimersByTime(2_000));
+      if (within(trackedRow()).queryByText(/3 new transactions/i)) break;
+    }
+    expect(
+      await within(trackedRow()).findByText(/3 new transactions/i),
+    ).toBeInTheDocument();
+    expect(
+      within(trackedRow()).queryByText(/taking longer than usual/i),
+    ).not.toBeInTheDocument();
+    // Resolved quietly: no second toast for a batch already summed up.
+    expect(screen.queryByText(/^Synced 1 account/)).not.toBeInTheDocument();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 // --- Monthly-plan role and Expenses badges -------------------------------------------------
 
 function planLists(accounts: PlanAccount[]) {

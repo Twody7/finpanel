@@ -10,8 +10,11 @@ type JobRun = components["schemas"]["JobRunOut"];
 
 const POLL_MS = 2000;
 /** The worker polls queued rows every 10s and a bank fetch takes tens of seconds; past this
- * the row stops waiting and points at Jobs instead. */
+ * the row says it is taking longer and points at Jobs, and the batch's toast says so. */
 const TIMEOUT_MS = 90_000;
+/** A run past that point is still followed, more slowly, so its row turns to the real result
+ * (quietly: the batch's toast has been given) instead of saying "taking longer" for ever. */
+const SLOW_POLL_MS = 10_000;
 /** How long the "done" line keeps its count before decaying to the normal relative time. */
 const DONE_DISPLAY_MS = 20_000;
 /** How long after Sync all the accounts list polls quickly (see useAccounts). */
@@ -109,7 +112,7 @@ export function useSyncTracking() {
   const [boostUntil, setBoostUntil] = useState(0);
 
   const active = Object.entries(records).filter(
-    ([, r]) => r.outcome.kind === "pending",
+    ([, r]) => r.outcome.kind === "pending" || r.outcome.kind === "timeout",
   );
 
   const results = useQueries({
@@ -121,7 +124,7 @@ export function useSyncTracking() {
             params: { path: { run_id: r.runId } },
           }),
         ),
-      refetchInterval: POLL_MS,
+      refetchInterval: r.outcome.kind === "timeout" ? SLOW_POLL_MS : POLL_MS,
     })),
   });
 
@@ -142,7 +145,10 @@ export function useSyncTracking() {
           outcome: outcomeOf(run, accountId, now),
         };
         changed = true;
-      } else if (now - record.startedAt > TIMEOUT_MS) {
+      } else if (
+        record.outcome.kind === "pending" &&
+        now - record.startedAt > TIMEOUT_MS
+      ) {
         next[accountId] = { ...record, outcome: { kind: "timeout" } };
         changed = true;
       }

@@ -31,13 +31,28 @@ export function syncableAccounts(accounts: Account[]): Account[] {
   );
 }
 
+/** How many banks (connections) the accounts sit behind. */
+export function bankCount(accounts: Account[]): number {
+  return new Set(accounts.map((a) => a.connection_id)).size;
+}
+
+const waitsForReconnect = (a: Account) => a.connection_status !== "active";
+const rateLimited = (a: Account) =>
+  !waitsForReconnect(a) && a.last_sync_status === "rate_limited";
+
+/** The bank accounts waiting for a reconnect, and the ones a bank is limiting. */
+export function waitingAccounts(accounts: Account[]) {
+  const bank = syncableAccounts(accounts);
+  return {
+    reconnect: bank.filter(waitsForReconnect),
+    rateLimited: bank.filter(rateLimited),
+  };
+}
+
 /** The same test the server makes (`sync_all_targets`): an active consent and no rate limit
  * the bank last reported. */
 export function syncAllBlock(accounts: Account[]): SyncAllBlock {
   const bank = syncableAccounts(accounts);
-  const waitsForReconnect = (a: Account) => a.connection_status !== "active";
-  const rateLimited = (a: Account) =>
-    !waitsForReconnect(a) && a.last_sync_status === "rate_limited";
   if (bank.some((a) => !waitsForReconnect(a) && !rateLimited(a))) return null;
   const reconnect = bank.some(waitsForReconnect);
   const limited = bank.some(rateLimited);
@@ -120,9 +135,18 @@ export function summarise(
   );
   if (problem)
     parts.push(
-      t("accounts.syncAll.notConfigured", {
-        detail: sentence(problem.detail),
-      }),
+      // "Nothing synced" only when that is true: another run may have synced.
+      done.length > 0
+        ? t("accounts.syncAll.notConfiguredSome", {
+            names: names(
+              results.filter((r) => r.kind === "problem"),
+              language,
+            ),
+            detail: sentence(problem.detail),
+          })
+        : t("accounts.syncAll.notConfigured", {
+            detail: sentence(problem.detail),
+          }),
     );
 
   const slow = results.filter((r) => r.kind === "slow");

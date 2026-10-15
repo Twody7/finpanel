@@ -65,3 +65,29 @@ test("only waiting, nothing failed: information, not an error", () => {
     /^Synced 1 account · nothing new\. Skipped Savings: /,
   );
 });
+
+test("Enable Banking not set up, while another run synced, isn't called 'Nothing synced'", () => {
+  const out = summarise(
+    [
+      { kind: "done", name: "Joint", created: 0 },
+      { kind: "problem", name: "Savings", detail: "No application ID" },
+    ],
+    [],
+    t,
+    "en",
+  );
+  expect(out.message).not.toMatch(/Nothing synced/);
+  expect(out.message).toBe(
+    "Synced 1 account · nothing new. Savings couldn't sync: No application ID. Finish setting up Enable Banking in Admin → Integrations, then Sync all again.",
+  );
+});
+
+test("with nothing else synced, Enable Banking not set up still says nothing synced", () => {
+  const out = summarise(
+    [{ kind: "problem", name: "Savings", detail: "No application ID" }],
+    [],
+    t,
+    "en",
+  );
+  expect(out.message).toMatch(/^Nothing synced: No application ID\. /);
+});

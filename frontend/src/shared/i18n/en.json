@@ -353,12 +353,15 @@
       "credentials_other": "{{names}}: Enable Banking refused this installation's credentials. Check them in Admin → Integrations, then Sync all again.",
       "crashed": "{{names}}: the sync stopped with an error ({{error}}). Admin → Jobs has the run; Sync all again to retry.",
       "notConfigured": "Nothing synced: {{detail}} Finish setting up Enable Banking in Admin → Integrations, then Sync all again.",
+      "notConfiguredSome": "{{names}} couldn't sync: {{detail}} Finish setting up Enable Banking in Admin → Integrations, then Sync all again.",
       "slow": "{{names}}: still syncing after 90 seconds. The row updates when it finishes, and Admin → Jobs shows the run.",
       "skippedRateLimited": "Skipped {{names}}: the bank is limiting requests, so the next automatic sync tries again.",
       "skippedReconnect": "Skipped {{names}}: the bank's consent has ended. Reconnect it on its card, then Sync all again.",
-      "blockedReconnect": "Nothing can sync until you reconnect: use Reconnect on the bank's card.",
-      "blockedRateLimited": "Nothing can sync right now: the banks are limiting requests. The next automatic sync tries again.",
-      "blockedMixed": "Nothing can sync right now: reconnect the banks whose access ended, on their cards. Rate-limited accounts retry at the next automatic sync."
+      "blockedReconnect_one": "Nothing can sync until you reconnect: use Reconnect on the bank's card.",
+      "blockedReconnect_other": "Nothing can sync until you reconnect: use Reconnect on each bank's card.",
+      "blockedRateLimited_one": "Nothing can sync right now: the bank is limiting requests. The next automatic sync tries again.",
+      "blockedRateLimited_other": "Nothing can sync right now: the banks are limiting requests. The next automatic sync tries again.",
+      "blockedMixed": "Nothing can sync right now: where a bank's access has ended, reconnect it on its card. Accounts a bank is limiting retry at the next automatic sync."
     },
     "connectDialog": {
       "country": "Country",
