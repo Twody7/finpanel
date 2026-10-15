@@ -133,20 +133,31 @@ test("Accounts: Show in Expenses can be turned back on, and stays as set", async
   ).toContainText("Not in Expenses");
 });
 
-test("Admin > Monthly plan: roles, buffer, share and rounding", async ({
-  page,
-}) => {
+test("Admin > Monthly plan: buffer, share and rounding", async ({ page }) => {
   await page.goto("/admin/plan");
+
+  // The roles were chosen on the Accounts tab: here they are text, with a way back there.
+  const roleOf = (name: string) =>
+    accountGroup(page, name).getByRole("definition");
+  const changeLink = (name: string) =>
+    accountGroup(page, name).getByRole("link", {
+      name: `Change the role of ${name} on the Accounts tab`,
+    });
 
   const everyday = accountGroup(page, EVERYDAY);
   await expect(everyday).toBeVisible();
-  await everyday.getByLabel(/^role$/i).selectOption({ label: "Everyday" });
+  await expect(roleOf(EVERYDAY)).toContainText("Everyday");
+  await expect(changeLink(EVERYDAY)).toHaveText("Change on Accounts");
+  await expect(everyday.getByRole("combobox")).toHaveCount(0);
   await everyday.getByLabel(/^buffer$/i).fill(BUFFER);
   await saveRow(page, EVERYDAY);
 
   const savings = accountGroup(page, SAVINGS);
-  await savings.getByLabel(/^role$/i).selectOption({ label: "Savings" });
+  await expect(roleOf(SAVINGS)).toContainText("Savings");
+  await expect(changeLink(SAVINGS)).toHaveText("Change on Accounts");
   const share = savings.getByLabel(/^share$/i);
+  // A new Savings account starts at a 0% share.
+  await expect(share).toHaveValue(/^0(\.0+)?$/);
   await share.fill("100");
   // The slider moves the share in 5% steps, from the keyboard too.
   await savings.getByRole("slider", { name: /share in 5% steps/i }).focus();
@@ -164,17 +175,13 @@ test("Admin > Monthly plan: roles, buffer, share and rounding", async ({
   await page.getByLabel(/^rounding$/i).selectOption({ label: "€10" });
   expect((await rounded).ok()).toBe(true);
 
-  // Everything survives a reload.
+  // Everything survives a reload, the roles included: saving never changed them.
   await page.reload();
-  await expect(accountGroup(page, EVERYDAY).getByLabel(/^role$/i)).toHaveValue(
-    "everyday",
-  );
+  await expect(roleOf(EVERYDAY)).toContainText("Everyday");
   await expect(
     accountGroup(page, EVERYDAY).getByLabel(/^buffer$/i),
   ).toHaveValue("100.00");
-  await expect(accountGroup(page, SAVINGS).getByLabel(/^role$/i)).toHaveValue(
-    "savings",
-  );
+  await expect(roleOf(SAVINGS)).toContainText("Savings");
   await expect(accountGroup(page, SAVINGS).getByLabel(/^share$/i)).toHaveValue(
     /^100(\.0+)?$/,
   );
