@@ -64,6 +64,17 @@ test("rows are tappable and open a bottom sheet with search", async () => {
   expect(sheet).not.toBeVisible();
 });
 
+test("an uncategorised row says so in muted text: the row is the control, not the hint", async () => {
+  renderExpenses("/expenses?month=2026-09&view=triage");
+  const row = await screen.findByRole("button", { name: /Corner Grocer/ });
+  const hint = within(row).getByText("Choose a category");
+  // Not link-blue, and no control of its own inside the row's button.
+  expect(hint).not.toHaveClass("text-primary");
+  expect(hint.closest("a, [role=link]")).toBeNull();
+  expect(row).toHaveTextContent(/Choose a category/);
+  expect(row).not.toHaveTextContent("Choose…");
+});
+
 test("shortlist options are one tap away on the row", async () => {
   let body: unknown;
   server.use(

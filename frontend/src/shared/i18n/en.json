@@ -1384,7 +1384,8 @@
       "search": "Search categories",
       "remember": "Create rule",
       "editRule": "Also update rule “{{pattern}}”",
-      "bankText": "Bank’s text: {{text}}"
+      "bankText": "Bank’s text: {{text}}",
+      "chooseHint": "Choose a category"
     },
     "picker": {
       "choose": "Choose…",

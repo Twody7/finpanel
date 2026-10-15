@@ -122,3 +122,12 @@ describe("with Hide amounts on", () => {
     ).toBeInTheDocument();
   });
 });
+
+test("on a phone a figure never breaks, so Net keeps its sign with the number", async () => {
+  show({ spent: "1842.3000", income: "2950.0000", net: "1107.7000" });
+  // jsdom has no layout: the class is what keeps "+" and the amount on one line.
+  for (const text of ["1842,30 €", "2950,00 €", "+1107,70 €"]) {
+    const figure = (await screen.findByText(text)).closest("dd")!;
+    expect(figure).toHaveClass("whitespace-nowrap");
+  }
+});

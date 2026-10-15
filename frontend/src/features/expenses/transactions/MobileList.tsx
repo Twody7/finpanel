@@ -200,8 +200,11 @@ export function MobileList({
                       <OutcomeLabel row={r} categories={categories} />
                     </>
                   ) : (
-                    <span className="font-medium text-primary">
-                      {`${t("expenses.picker.choose")} ›`}
+                    // A hint, in the line's own muted colour: the whole row is the
+                    // button that opens the sheet, so nothing here looks like a link.
+                    <span>
+                      {t("expenses.mobile.chooseHint")}
+                      <span aria-hidden="true"> ›</span>
                     </span>
                   )}
                 </span>

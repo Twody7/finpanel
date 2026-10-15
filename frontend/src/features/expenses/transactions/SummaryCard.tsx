@@ -30,10 +30,12 @@ export function SummaryCard({ summary: s }: { summary: Summary }) {
   return (
     <div className={`${CARD} overflow-hidden`}>
       {/* gap-px over a border-coloured ground draws the dividers at every breakpoint. On a
-          phone Spent takes the full width and Income and Net share a row. */}
+          phone Spent takes the full width and Income and Net share a row, where `fit` keeps
+          each figure on one line (a "+" never wraps away from its amount). */}
       <dl className="grid grid-cols-2 gap-px bg-border sm:grid-cols-3">
         <div className="col-span-2 bg-surface p-4 sm:col-span-1 sm:p-5">
           <Stat
+            fit
             label={t("expenses.summary.spent")}
             value={
               <>
@@ -55,6 +57,7 @@ export function SummaryCard({ summary: s }: { summary: Summary }) {
         </div>
         <div className="bg-surface p-4 sm:p-5">
           <Stat
+            fit
             label={t("expenses.summary.income")}
             value={
               <>
@@ -66,6 +69,7 @@ export function SummaryCard({ summary: s }: { summary: Summary }) {
         </div>
         <div className="bg-surface p-4 sm:p-5">
           <Stat
+            fit
             label={t("expenses.summary.net")}
             // Green above zero, red below; the sign says it too.
             value={
