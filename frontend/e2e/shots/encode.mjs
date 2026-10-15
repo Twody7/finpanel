@@ -5,7 +5,8 @@
 //   test holds the guide's to that): the quality steps down until it fits. A canvas writes no
 //   metadata, so nothing about the capturing machine travels with the image.
 // - <path>@<start>.webm -> <path>.gif: ffmpeg, from <start> seconds in (the specs name the
-//   moment the page was ready), 12 fps, one palette for the clip, at most 4 MB.
+//   moment the page was ready), 12 fps, one palette for the clip, narrowed until it is 3 MB at
+//   most where it can be, and never above 4 MB.
 // Everything is encoded into a staging folder first. Only when every file is within its limit
 // are they copied over the committed ones; otherwise nothing in the repository changes and it
 // exits non-zero. Then the images it owns (OWNED) that this run no longer produced are
@@ -35,6 +36,9 @@ const REPO = join(here, "..", "..", "..");
 const MAX_WIDTH = 1600;
 const WEBP_MAX = 250 * 1024;
 const GIF_MAX = 4 * 1024 * 1024;
+// What a GIF aims for: the README loads them all. It narrows until it gets there, and fails
+// only above GIF_MAX.
+const GIF_AIM = 3 * 1024 * 1024;
 const FFMPEG = process.env.FFMPEG ?? "ffmpeg";
 // The committed files this script writes, by their path from the repository root: every image
 // under docs/images/, and finpanel's own shots in the guide's folder (app-*), never the
@@ -137,7 +141,7 @@ for (const file of files.filter((f) => f.endsWith(".webm"))) {
     );
     if (run.status !== 0) throw new Error(`ffmpeg failed on ${file}`);
     size = statSync(target).size;
-    if (size <= GIF_MAX) break;
+    if (size <= GIF_AIM) break;
   }
   if (size > GIF_MAX) failed = true;
   written.push([relative(STAGE, target), size, `${width} wide`]);

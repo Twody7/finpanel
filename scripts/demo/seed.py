@@ -438,7 +438,8 @@ def setup() -> None:
     api = Api()
     api.sign_in(bootstrap=True)
     api.post("/setup/encryption-key/ack")
-    api.patch("/household", {"name": HOUSEHOLD, "base_currency": "EUR", "locale": "en"})
+    # en-GB: day-first dates, which read plainly to a European household (a EUR demo).
+    api.patch("/household", {"name": HOUSEHOLD, "base_currency": "EUR", "locale": "en-GB"})
     api.post("/categories/seed")
     api.post("/categories", {"name": "Subscriptions", "emoji": "📺", "kind": "expense"})
     api.post("/setup/complete")

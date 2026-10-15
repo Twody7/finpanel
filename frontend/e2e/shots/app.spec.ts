@@ -2,6 +2,7 @@ import { test, expect, type Page } from "@playwright/test";
 import {
   aboveTheFold,
   around,
+  DESKTOP,
   glide,
   keepVideo,
   open,
@@ -231,7 +232,14 @@ for (const theme of ["light", "dark"] as Theme[]) {
     await expect(page.getByText("Everyday money")).toBeVisible();
     await settle(page);
     const dark = theme === "dark" ? "-dark" : "";
-    await still(page, `${README}/hero-home${dark}`, await aboveTheFold(page));
+    // A window that ends under the last whole card, so the nav rail ends there too (a clip
+    // would cut its foot instead of the next card).
+    const fold = await aboveTheFold(page);
+    if (fold.height < DESKTOP.height) {
+      await page.setViewportSize({ width: DESKTOP.width, height: fold.height });
+      await settle(page);
+    }
+    await still(page, `${README}/hero-home${dark}`);
     if (theme === "light") {
       // The KPI band and the charts under it, without the nav rail.
       const main = await around(page, [page.getByRole("main")], 0);
