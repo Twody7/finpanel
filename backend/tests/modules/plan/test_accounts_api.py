@@ -32,6 +32,17 @@ async def test_roles_round_trip_and_shares_add_up(
     put = lambda a, body: logged_in.put(  # noqa: E731
         f"/api/v1/plan/settings/accounts/{a.id}", headers=h, json=body
     )
+    actions = ("plan.account_set", "plan.account_removed")
+
+    async def role_logs() -> list[AuditLog]:
+        async with committed(app) as s:
+            return list(
+                (await s.execute(select(AuditLog).where(AuditLog.action.in_(actions))))
+                .scalars()
+                .all()
+            )
+
+    logged_before = len(await role_logs())
     assert (await put(joint, {"role": "everyday", "buffer": "100"})).status_code == 204
     assert (await put(saving, {"role": "savings", "share": "50"})).status_code == 204
     assert (
@@ -64,19 +75,9 @@ async def test_roles_round_trip_and_shares_add_up(
     body = (await logged_in.get("/api/v1/plan/settings")).json()
     assert Decimal(body["shares_total"]) == Decimal("50")
 
-    async with committed(app) as s:
-        logs = (
-            (
-                await s.execute(
-                    select(AuditLog).where(
-                        AuditLog.action.in_(("plan.account_set", "plan.account_removed"))
-                    )
-                )
-            )
-            .scalars()
-            .all()
-        )
-    assert len(logs) == 6
+    # One entry per write that went through (six), none with the match text.
+    logs = await role_logs()
+    assert len(logs) - logged_before == 6
     assert all("match_text" not in log.metadata_ for log in logs)
 
 
@@ -320,3 +321,16 @@ async def test_everyday_cash_with_no_everyday_account_is_empty_and_can_go_negati
         await role(s, household, joint, "everyday", buffer="100")
     body = (await logged_in.get("/api/v1/plan/everyday")).json()
     assert Decimal(body["after_buffers"]) == Decimal("-20")
+
+
+async def test_shares_total_counts_only_the_plans_currency(
+    app: FastAPI, household: Household, logged_in: httpx.AsyncClient
+) -> None:
+    async with committed(app) as s:
+        saving = await bank_account(household, s, name="Saving")
+        travel = await manual_account(household, s, name="Travel", currency="USD")
+        await role(s, household, saving, "savings", share="60")
+        # Written directly: the API refuses another currency, so must the total.
+        await role(s, household, travel, "savings", share="40")
+    body = (await logged_in.get("/api/v1/plan/settings")).json()
+    assert Decimal(body["shares_total"]) == Decimal("60")

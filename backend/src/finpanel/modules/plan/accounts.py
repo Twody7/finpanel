@@ -76,7 +76,10 @@ async def settings(
     return PlanSettingsOut(
         currency=currency,
         accounts=[_out(r, rs.get(r.account.id), currency) for r in rows],
-        shares_total=shares_total(rs, (r.account.id for r in rows)),
+        # Only the accounts the plan splits into: listed and in its currency, as Confirm counts.
+        shares_total=shares_total(
+            rs, (r.account.id for r in rows if r.account.currency == currency)
+        ),
         rounding_step=rounding,
         expectations=[
             ExpectationOut(
