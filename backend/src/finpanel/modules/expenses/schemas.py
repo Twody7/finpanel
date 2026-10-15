@@ -117,6 +117,10 @@ class RuleOut(BaseModel):
     enabled: bool
     paused: bool
     matched_this_year: int
+    # The year `matched_this_year` covers, by effective date and Expenses accounts only: the
+    # Rules tab's link lists `GET /transactions?rule_id=…&year=…` with it, so the server's
+    # New Year and the browser's can never disagree.
+    matched_year: int
     last_match: date | None
     created_at: datetime
     month_shift: MonthShift

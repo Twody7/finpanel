@@ -39,6 +39,8 @@ router = APIRouter(prefix="/transactions", tags=["transactions"])
 @router.get("", response_model=TransactionPageOut)
 async def list_(
     month: str | None = Query(None, pattern=MONTH_PATTERN),
+    # Every entry booked in a year (by effective date), e.g. a rule's matches; not with month.
+    year: int | None = Query(None, ge=2000, le=2100),
     view: View = "all",
     category_id: uuid.UUID | None = None,
     account_id: uuid.UUID | None = None,
@@ -62,6 +64,7 @@ async def list_(
         cursor=cursor,
         limit=limit,
         order=order,
+        year=year,
     )
 
 

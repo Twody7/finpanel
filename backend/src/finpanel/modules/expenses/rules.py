@@ -89,6 +89,7 @@ def _out(
     options: list[uuid.UUID],
     archived: set[uuid.UUID],
     usage: dict[uuid.UUID, tuple[int, date]],
+    year: int,
 ) -> RuleOut:
     count, last = usage.get(r.id, (0, None))
     return RuleOut(
@@ -100,6 +101,7 @@ def _out(
         enabled=r.enabled,
         paused=any(c in archived for c in options),
         matched_this_year=count,
+        matched_year=year,
         last_match=last,
         created_at=r.created_at,
         month_shift=MonthShift(
@@ -117,8 +119,8 @@ async def rule_map(
     rs = await _rules(session, household_id)
     opts = await _options(session, [r.id for r in rs])
     archived = await _archived_ids(session)
-    usage = await tx.rule_usage(session, household_id, date(day.year, 1, 1))
-    return {r.id: _out(r, opts[r.id], archived, usage) for r in rs}
+    usage = await tx.rule_usage(session, household_id, day.year)
+    return {r.id: _out(r, opts[r.id], archived, usage, day.year) for r in rs}
 
 
 async def list_rules(

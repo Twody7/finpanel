@@ -5,9 +5,10 @@ categories are income, or how totals are presented. That meaning lives in module
 which reaches this table only through these functions.
 
 Every Expenses-scoped query (lists, view counts, the latest unsorted month, category totals,
-month stats, sorted counts) sees only the accounts shown in Expenses (`account.in_expenses`).
-Everything else here (lookups by id, rule candidates and previews, transfer candidates, the
-plan's outgoing rows and rule totals, import month counts, deletes) sees every account.
+month stats, sorted counts, rule usage) sees only the accounts shown in Expenses
+(`account.in_expenses`). Everything else here (lookups by id, rule candidates and previews,
+transfer candidates, the plan's outgoing rows and rule totals, import month counts, deletes)
+sees every account.
 """
 
 from __future__ import annotations
@@ -80,6 +81,9 @@ class TxFilter:
     # count elsewhere, which the page shows greyed. date_from/date_to stay for other callers.
     month: date | None = None
     include_booked_elsewhere: bool = True
+    # A year's list, by effective date: what a rule's "Matched this year" counts (see
+    # `rule_year_conditions`). The API refuses it together with `month`.
+    year: int | None = None
 
 
 @dataclass(frozen=True)
@@ -177,6 +181,26 @@ def shown_in_expenses(household_id: uuid.UUID) -> ColumnElement[bool]:
     )
 
 
+def in_year(year: int) -> ColumnElement[bool]:
+    """Entries whose effective date falls in `year` (not their counts-in month)."""
+    return T.effective_date.between(date(year, 1, 1), date(year, 12, 31))
+
+
+def rule_year_conditions(household_id: uuid.UUID, year: int) -> list[ColumnElement[bool]]:
+    """The entries any rule matched in `year`: what the Rules tab counts per rule.
+
+    The list its link opens (`TxFilter(rule_id=R, year=year)`) applies the same conditions
+    plus `rule_id == R`, so the figure and the list cannot disagree. Like every Expenses list,
+    it leaves out accounts hidden from Expenses.
+    """
+    return [
+        T.household_id == household_id,
+        shown_in_expenses(household_id),
+        T.rule_id.is_not(None),
+        in_year(year),
+    ]
+
+
 def _escape_like(text: str) -> str:
     return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
@@ -198,6 +222,8 @@ def _conditions(f: TxFilter) -> list[ColumnElement[bool]]:
             if f.include_booked_elsewhere
             else counts_here
         )
+    if f.year is not None:
+        c.append(in_year(f.year))
     if f.view == "triage":
         c.append(_UNSORTED)
     elif f.view == "rule":
@@ -1253,11 +1279,12 @@ async def _delete_releasing_peers(session: AsyncSession, doomed: ColumnElement[b
 
 
 async def rule_usage(
-    session: AsyncSession, household_id: uuid.UUID, since: date
+    session: AsyncSession, household_id: uuid.UUID, year: int
 ) -> dict[uuid.UUID, tuple[int, date]]:
+    """Per rule: how many entries it matched in `year`, and the latest one's effective date."""
     stmt = (
         select(T.rule_id, func.count(), func.max(T.effective_date))
-        .where(T.household_id == household_id, T.rule_id.is_not(None), T.effective_date >= since)
+        .where(*rule_year_conditions(household_id, year))
         .group_by(T.rule_id)
     )
     return {rid: (int(n), last) for rid, n, last in (await session.execute(stmt)).all() if rid}

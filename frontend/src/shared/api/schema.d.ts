@@ -2777,6 +2777,8 @@ export interface components {
       paused: boolean;
       /** Matched This Year */
       matched_this_year: number;
+      /** Matched Year */
+      matched_year: number;
       /** Last Match */
       last_match: string | null;
       /**
@@ -4843,6 +4845,7 @@ export interface operations {
     parameters: {
       query?: {
         month?: string | null;
+        year?: number | null;
         view?: "triage" | "rule" | "all";
         category_id?: string | null;
         account_id?: string | null;

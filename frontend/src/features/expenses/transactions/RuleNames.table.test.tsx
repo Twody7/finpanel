@@ -17,6 +17,7 @@ const RENT_RULE = {
   enabled: true,
   paused: false,
   matched_this_year: 1,
+  matched_year: 2026,
   last_match: "2026-09-01",
   created_at: "2026-01-01T00:00:00Z",
 };

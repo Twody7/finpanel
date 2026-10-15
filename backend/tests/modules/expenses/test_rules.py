@@ -174,8 +174,9 @@ async def test_list_rules_reports_usage(household: Household, db: AsyncSession) 
     await add_tx(db, a, "-1.00", date(2026, 9, 1), counterparty="Corner Grocer")
     await rules.create_rule(db, household.id, household.id, _cat("corner grocer", food))
     (out,) = await rules.list_rules(db, household.id, today=TODAY)
-    assert (out.matched_this_year, out.last_match, out.category_ids) == (
+    assert (out.matched_this_year, out.matched_year, out.last_match, out.category_ids) == (
         2,
+        TODAY.year,
         date(2026, 9, 1),
         [food],
     )
