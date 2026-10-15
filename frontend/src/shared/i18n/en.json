@@ -334,7 +334,7 @@
       "rateLimitedHint": "The bank is rate-limiting this connection. Retrying now would only make it worse.",
       "failed": "Failed",
       "staleSince": "Stale since <time>{{relative}}</time>",
-      "details": "Error details",
+      "details": "Error details: {{name}}",
       "paused": "Paused",
       "waiting": "Waiting for first sync",
       "waitingStatus": "No sync yet",

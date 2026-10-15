@@ -366,16 +366,33 @@ test("a failed sync shows its badge and stale time, and its error behind an Erro
   expect(failed.closest('[role="cell"]')).toHaveTextContent(
     /stale since 5 minutes ago/i,
   );
-  const details = within(row).getByRole("button", { name: "Error details" });
-  expect(details).toHaveAttribute("title", "Error details");
+  // Named per account, like Sync now and Settings beside it.
+  const details = within(row).getByRole("button", {
+    name: "Error details: Current account",
+  });
+  expect(details).toHaveAttribute("title", "Error details: Current account");
   expect(details).toHaveAttribute("aria-expanded", "false");
+  expect(details.querySelector("svg.lucide-info")).not.toBeNull();
   expect(within(row).queryByText("ASPSP said no")).not.toBeInTheDocument();
   await userEvent.setup().click(details);
   expect(details).toHaveAttribute("aria-expanded", "true");
+  // Open looks different from closed, not only to assistive tech.
+  expect(details.querySelector("svg.lucide-info")).toBeNull();
+  expect(details.querySelector("svg.lucide-chevron-up")).not.toBeNull();
   const error = within(row).getByText("ASPSP said no");
-  // It opens inside the status cell, below, and scrolls rather than grows without end.
+  expect(details).toHaveAttribute("aria-controls", error.id);
+  expect(error.id).not.toBe("");
+  // It opens inside the status cell, below, and scrolls rather than grows without end; a
+  // keyboard reaches the scroller, which says what it holds.
   expect(error.closest('[role="cell"]')).toBe(details.closest('[role="cell"]'));
   expect(error).toHaveClass("max-h-40", "overflow-y-auto", "break-words");
+  expect(error).toHaveAttribute("tabindex", "0");
+  expect(
+    within(row).getByRole("group", { name: "Error details: Current account" }),
+  ).toBe(error);
+  await userEvent.setup().click(details);
+  expect(within(row).queryByText("ASPSP said no")).not.toBeInTheDocument();
+  expect(details).not.toHaveAttribute("aria-controls");
 });
 
 test("the row's cells run account, balance, in totals, status, actions", async () => {
@@ -431,6 +448,16 @@ test("a long name and bank's name truncate with their full text on hover; the ac
   const bank = within(row).getByText("Bank’s name: Conta a ordem");
   expect(bank).toHaveAttribute("title", "Bank’s name: Conta a ordem");
   expect(bank).toHaveClass("[@container(min-width:70rem)]:truncate");
+  // jsdom computes no layout; this pins what makes the name keep every letter while any of
+  // the bank's name shows: on one line the bank's name starts from nothing and grows into
+  // the space left, up to its own width, so it is the only thing that gives way.
+  expect(bank).toHaveClass(
+    "min-w-0",
+    "[@container(min-width:70rem)]:basis-0",
+    "[@container(min-width:70rem)]:grow",
+    "[@container(min-width:70rem)]:max-w-fit",
+  );
+  expect(bank).not.toHaveClass("[@container(min-width:70rem)]:shrink-[100]");
   expect(within(row).getByText(/4821/)).toHaveClass(
     "shrink-0",
     "whitespace-nowrap",
@@ -782,6 +809,52 @@ test("a sync that cannot run says why, with a way to fix it", async () => {
   expect(
     screen.getByRole("link", { name: "Open Integrations" }),
   ).toHaveAttribute("href", "/admin/integrations");
+});
+
+test("a sync that cannot run still says when the account last synced", async () => {
+  showSyncable(() =>
+    jobRun({
+      metadata: {
+        status: "not_configured",
+        detail: "Enable Banking has no application ID yet.",
+        synced: 0,
+        expired: 0,
+        account_id: "a1",
+      },
+    }),
+  );
+  await clickSyncNow(userEvent.setup());
+  const problem = await screen.findByText(/couldn't sync/i);
+  const cell = problem.closest<HTMLElement>('[role="cell"]')!;
+  // The balance no longer says its age, so the status keeps it while it says why.
+  expect(cell).toHaveTextContent(/last synced 5 minutes ago/i);
+  expect(
+    within(cell.closest<HTMLElement>('[role="row"]')!).getAllByText(/ago/i),
+  ).toHaveLength(1);
+});
+
+test("a sync taking longer than usual still says when the account last synced", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    // Each poll answers something new (as a running job's progress does), so the row
+    // re-checks its clock on every poll.
+    let poll = 0;
+    showSyncable(() =>
+      jobRun({ status: "running", metadata: { poll: (poll += 1) } }),
+    );
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    await clickSyncNow(user);
+    expect(await screen.findByText(/syncing/i)).toBeInTheDocument();
+    for (let i = 0; i < 48; i += 1) {
+      await act(() => vi.advanceTimersByTime(2_000));
+    }
+    const slow = await screen.findByText(/taking longer than usual/i);
+    const cell = slow.closest<HTMLElement>('[role="cell"]')!;
+    // The clock moved 95s on, so "minutes" either way; never a bare message with no time.
+    expect(cell).toHaveTextContent(/last synced \d+ minutes ago/i);
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 // --- Monthly-plan role and Expenses badges -------------------------------------------------

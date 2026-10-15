@@ -1,6 +1,12 @@
 import { useId, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
-import { CheckCircle2, Info, RefreshCw, Settings2 } from "lucide-react";
+import {
+  CheckCircle2,
+  ChevronUp,
+  Info,
+  RefreshCw,
+  Settings2,
+} from "lucide-react";
 import { Badge } from "@/shared/ui/Badge";
 import { Switch } from "@/shared/ui/Switch";
 import { Button, Spinner } from "@/shared/ui/Button";
@@ -146,7 +152,7 @@ function AccountRow({
           {bankNameText && (
             <span
               title={bankNameText}
-              className="min-w-0 [@container(min-width:70rem)]:shrink-[100] [@container(min-width:70rem)]:truncate"
+              className="min-w-0 [@container(min-width:70rem)]:max-w-fit [@container(min-width:70rem)]:grow [@container(min-width:70rem)]:basis-0 [@container(min-width:70rem)]:truncate"
             >
               {bankNameText}
             </span>
@@ -438,10 +444,17 @@ function StatusCell({
             {t("accounts.sync.running")}
           </Badge>
         );
+      // Both stay until the page is left, and the balance no longer says its age: each
+      // keeps the last sync's time beside the message.
       case "timeout":
         return (
-          <span className="text-xs text-text-muted">
-            {t("accounts.sync.slow")}
+          <span className={`${BADGE_LINE} text-xs text-text-muted`}>
+            <span>{t("accounts.sync.slow")}</span>
+            <LastSynced
+              at={account.last_synced_at}
+              locale={locale}
+              uiLanguage={uiLanguage}
+            />
           </span>
         );
       case "problem":
@@ -452,6 +465,11 @@ function StatusCell({
             <AppLink to="/admin/integrations" className="link">
               {t("accounts.sync.openIntegrations")}
             </AppLink>
+            <LastSynced
+              at={account.last_synced_at}
+              locale={locale}
+              uiLanguage={uiLanguage}
+            />
           </span>
         );
       case "done":
@@ -545,6 +563,8 @@ function FailedStatus({
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const errorId = useId();
+  // Named per account, like Sync now and Settings beside it.
+  const label = t("accounts.sync.details", { name: account.display_name });
   return (
     <div className="flex min-w-0 flex-col gap-1">
       <div className={BADGE_LINE}>
@@ -563,8 +583,15 @@ function FailedStatus({
         {account.last_sync_error && (
           <IconButton
             size="sm"
-            label={t("accounts.sync.details")}
-            icon={<Info aria-hidden="true" className="h-4 w-4" />}
+            label={label}
+            // Open looks different from closed: the info mark becomes a "fold away" chevron.
+            icon={
+              open ? (
+                <ChevronUp aria-hidden="true" className="h-4 w-4" />
+              ) : (
+                <Info aria-hidden="true" className="h-4 w-4" />
+              )
+            }
             aria-expanded={open}
             aria-controls={open ? errorId : undefined}
             onClick={() => setOpen((o) => !o)}
@@ -572,8 +599,12 @@ function FailedStatus({
         )}
       </div>
       {open && account.last_sync_error && (
+        // A scroller the keyboard can reach, named for what it holds.
         <pre
           id={errorId}
+          role="group"
+          aria-label={label}
+          tabIndex={0}
           className="max-h-40 overflow-y-auto whitespace-pre-wrap break-words font-mono text-xs text-text-muted"
         >
           {account.last_sync_error}
