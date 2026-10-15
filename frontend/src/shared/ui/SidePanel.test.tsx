@@ -1,5 +1,5 @@
 import { StrictMode, useState } from "react";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { TestProviders } from "@/test/providers";
 import { Dialog } from "./Dialog";
@@ -8,22 +8,35 @@ import { SidePanel } from "./SidePanel";
 const realMatchMedia = window.matchMedia;
 
 /** The viewport the panel sees: from 1024px it docks, below that it is a sheet. */
+let wideNow = true;
+const mediaListeners = new Set<() => void>();
 function viewport(wide: boolean) {
+  wideNow = wide;
   window.matchMedia = (query: string) =>
     ({
-      matches: /min-width: ?1024px/.test(query) ? wide : true,
+      matches: /min-width: ?1024px/.test(query) ? wideNow : true,
       media: query,
       onchange: null,
-      addEventListener: () => {},
-      removeEventListener: () => {},
+      addEventListener: (_: string, l: () => void) => mediaListeners.add(l),
+      removeEventListener: (_: string, l: () => void) =>
+        mediaListeners.delete(l),
       addListener: () => {},
       removeListener: () => {},
       dispatchEvent: () => false,
-    }) as MediaQueryList;
+    }) as unknown as MediaQueryList;
+}
+
+/** The window crosses 1024px (a resize, a tablet turned round). */
+function resizeTo(wide: boolean) {
+  act(() => {
+    wideNow = wide;
+    mediaListeners.forEach((l) => l());
+  });
 }
 
 afterEach(() => {
   window.matchMedia = realMatchMedia;
+  mediaListeners.clear();
 });
 
 const toasts = () => document.querySelector("[data-toasts]") as HTMLElement;
@@ -32,9 +45,11 @@ const toasts = () => document.querySelector("[data-toasts]") as HTMLElement;
 function Page({
   fallback,
   nested,
+  stateful,
 }: {
   fallback?: () => HTMLElement | null;
   nested?: boolean;
+  stateful?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [opener, setOpener] = useState(true);
@@ -65,6 +80,7 @@ function Page({
         returnFocusTo={fallback}
       >
         <p>Step one</p>
+        {stateful && <Draft />}
         {nested && (
           <>
             <button type="button" onClick={() => setInner(true)}>
@@ -77,6 +93,17 @@ function Page({
         )}
       </SidePanel>
     </>
+  );
+}
+
+/** Something in the panel that holds its own state: what a person typed. */
+function Draft() {
+  const [text, setText] = useState("");
+  return (
+    <label>
+      Privacy policy link
+      <input value={text} onChange={(e) => setText(e.target.value)} />
+    </label>
   );
 }
 
@@ -230,4 +257,65 @@ describe("a full-screen sheet below 1024px", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(opener).toHaveFocus();
   });
+});
+
+describe("crossing 1024px while open", () => {
+  test("the panel's contents keep their state and the focus, both ways", async () => {
+    viewport(true);
+    const user = userEvent.setup();
+    renderPage({ stateful: true });
+    await user.click(screen.getByRole("button", { name: "Open the guide" }));
+    const field = screen.getByRole("textbox", { name: "Privacy policy link" });
+    await user.type(field, "https://gist");
+
+    resizeTo(false);
+    const sheet = screen.getByRole("dialog", { name: "Set up Enable Banking" });
+    // The same element, moved: nothing remounted.
+    expect(sheet).toContainElement(field);
+    expect(field).toHaveValue("https://gist");
+    expect(field).toHaveFocus();
+    expect(sheet).toContainElement(toasts());
+
+    resizeTo(true);
+    const panel = screen.getByRole("complementary", {
+      name: "Set up Enable Banking",
+    });
+    expect(panel).toContainElement(field);
+    expect(field).toHaveValue("https://gist");
+    expect(field).toHaveFocus();
+    expect(document.body).toContainElement(toasts());
+    expect(panel).not.toContainElement(toasts());
+  });
+});
+
+test("as a sheet, Esc in a dialog opened from it closes only that dialog", async () => {
+  viewport(false);
+  const user = userEvent.setup();
+  renderPage({ nested: true });
+  await user.click(screen.getByRole("button", { name: "Open the guide" }));
+  await user.click(screen.getByRole("button", { name: "Enlarge" }));
+  const cancel = new Event("cancel", { cancelable: true });
+  fireEvent(screen.getByRole("dialog", { name: "Big" }), cancel);
+  expect(screen.queryByRole("dialog", { name: "Big" })).not.toBeInTheDocument();
+  expect(
+    screen.getByRole("dialog", { name: "Set up Enable Banking" }),
+  ).toBeInTheDocument();
+});
+
+test("docked, a modal opened over the page keeps its toasts in the window's corner", async () => {
+  viewport(true);
+  const user = userEvent.setup();
+  renderPage({ nested: true });
+  await user.click(screen.getByRole("button", { name: "Open the guide" }));
+  const stack = () =>
+    document.querySelector("[data-toast-stack]") as HTMLElement;
+  expect(stack().className).toContain("--side-panel-w");
+
+  await user.click(screen.getByRole("button", { name: "Enlarge" }));
+  // The modal covers the whole window, panel included: no room to keep clear of.
+  expect(screen.getByRole("dialog", { name: "Big" })).toContainElement(
+    toasts(),
+  );
+  expect(stack().className).not.toContain("--side-panel-w");
+  expect(stack()).toHaveClass("sm:right-6");
 });

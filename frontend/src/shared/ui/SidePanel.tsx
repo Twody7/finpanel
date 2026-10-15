@@ -4,9 +4,12 @@ import {
   useImperativeHandle,
   useLayoutEffect,
   useRef,
+  useState,
   type KeyboardEvent,
   type ReactNode,
+  type RefObject,
 } from "react";
+import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { X } from "lucide-react";
 import { useMediaQuery } from "@/shared/useMediaQuery";
@@ -79,6 +82,49 @@ export const SidePanel = forwardRef<SidePanelHandle, Props>(function SidePanel(
   const titleId = useId();
   useImperativeHandle(ref, () => ({ focus: () => closeRef.current?.focus() }));
 
+  // The contents render once, into this element, which moves between the docked <aside> and
+  // the sheet's <dialog>. Rendering them inside either would remount them when the window
+  // crosses 1024px, losing what they hold (a typed link, an open list, the scroll).
+  const [host] = useState(() => {
+    const el = document.createElement("div");
+    el.className = "flex min-h-0 flex-1 flex-col";
+    return el;
+  });
+  const frame = useRef<HTMLDivElement>(null);
+  // The control inside that last had the focus. Moving the element takes the focus away
+  // without a blur, so it is put back after the move.
+  const lastFocus = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    const onIn = (e: FocusEvent) => {
+      lastFocus.current = e.target instanceof HTMLElement ? e.target : null;
+    };
+    const onOut = (e: FocusEvent) => {
+      const next = e.relatedTarget;
+      if (next instanceof Node && !host.contains(next))
+        lastFocus.current = null;
+    };
+    host.addEventListener("focusin", onIn);
+    host.addEventListener("focusout", onOut);
+    return () => {
+      host.removeEventListener("focusin", onIn);
+      host.removeEventListener("focusout", onOut);
+    };
+  }, [host]);
+  // Declared before the focus effects below, so the contents are in place when they run.
+  useLayoutEffect(() => {
+    if (!open || !frame.current) return;
+    frame.current.appendChild(host);
+    const active = document.activeElement;
+    const was = lastFocus.current;
+    if (
+      was &&
+      host.contains(was) &&
+      (!active || active === document.body) &&
+      document.activeElement !== was
+    )
+      was.focus({ preventScroll: true });
+  }, [open, docked, host]);
+
   // Read when the panel closes, not when it opened.
   const restore = useRef({ returnFocus, returnFocusTo });
   restore.current = { returnFocus, returnFocusTo };
@@ -107,76 +153,73 @@ export const SidePanel = forwardRef<SidePanelHandle, Props>(function SidePanel(
         target?.focus();
       }
       opener.current = null;
+      lastFocus.current = null;
     }
     wasOpen.current = open;
   }, [open]);
 
-  // Switching between docked and sheet while open swaps the element: keep focus inside.
-  const firstLayout = useRef(true);
-  useLayoutEffect(() => {
-    if (firstLayout.current) {
-      firstLayout.current = false;
-      return;
-    }
-    const active = document.activeElement;
-    if (open && (!active || active === document.body))
-      closeRef.current?.focus();
-  }, [docked, open]);
-
   if (!open) return null;
 
-  const header = (
-    <div className="flex shrink-0 items-start gap-3 border-b border-border px-4 py-3 sm:px-5">
-      <div className="flex min-w-0 flex-1 flex-col gap-0.5 pt-1.5">
-        <h2 id={titleId} className="text-base font-semibold text-text">
-          {title}
-        </h2>
-        {subtitle && <p className="text-sm text-text-muted">{subtitle}</p>}
+  // Esc while focus is in the docked panel. As a sheet the dialog's own cancel does it.
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (!docked || e.key !== "Escape" || e.defaultPrevented) return;
+    // A dialog opened from inside the panel (an enlarged screenshot) handles its own Esc.
+    if ((e.target as Element).closest("dialog")) return;
+    onClose();
+  };
+
+  const contents = (
+    // Not a box of its own: the host element above carries the flex column.
+    <div onKeyDown={onKeyDown} className="contents">
+      <div className="flex shrink-0 items-start gap-3 border-b border-border px-4 py-3 sm:px-5">
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5 pt-1.5">
+          <h2 id={titleId} className="text-base font-semibold text-text">
+            {title}
+          </h2>
+          {subtitle && <p className="text-sm text-text-muted">{subtitle}</p>}
+        </div>
+        <IconButton
+          ref={closeRef}
+          label={closeLabel ?? t("common.close")}
+          onClick={onClose}
+          className="-mr-2"
+          icon={<X aria-hidden="true" className="h-5 w-5" />}
+        />
       </div>
-      <IconButton
-        ref={closeRef}
-        label={closeLabel ?? t("common.close")}
-        onClick={onClose}
-        className="-mr-2"
-        icon={<X aria-hidden="true" className="h-5 w-5" />}
-      />
-    </div>
-  );
-  const body = (
-    <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-5">
-      {children}
-    </div>
-  );
-  const foot = footer && (
-    // The bottom inset keeps the buttons clear of a phone's home indicator.
-    <div className="shrink-0 border-t border-border bg-surface px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 sm:px-5">
-      {footer}
+      <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-5">
+        {children}
+      </div>
+      {footer && (
+        // The bottom inset keeps the buttons clear of a phone's home indicator.
+        <div className="shrink-0 border-t border-border bg-surface px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 sm:px-5">
+          {footer}
+        </div>
+      )}
     </div>
   );
 
-  return docked ? (
-    <Docked titleId={titleId} onClose={onClose}>
-      {header}
-      {body}
-      {foot}
-    </Docked>
-  ) : (
-    <Sheet titleId={titleId} onClose={onClose}>
-      {header}
-      {body}
-      {foot}
-    </Sheet>
+  return (
+    <>
+      {docked ? (
+        <Docked titleId={titleId} frame={frame} />
+      ) : (
+        <Sheet titleId={titleId} onClose={onClose} frame={frame} />
+      )}
+      {/* A sibling of the frame in React's tree, so swapping the frame keeps it mounted. */}
+      {createPortal(contents, host)}
+    </>
   );
 });
 
+/** Where the docked panel's contents go: a flex column filling the <aside>. */
+const FRAME = "flex min-h-0 flex-1 flex-col";
+
 function Docked({
   titleId,
-  onClose,
-  children,
+  frame,
 }: {
   titleId: string;
-  onClose: () => void;
-  children: ReactNode;
+  frame: RefObject<HTMLDivElement>;
 }) {
   // The toast stack sits bottom-right of the viewport; this moves it left of the panel, over
   // the page, instead of on top of the panel's footer.
@@ -188,23 +231,15 @@ function Docked({
     };
   }, []);
 
-  const onKeyDown = (e: KeyboardEvent<HTMLElement>) => {
-    if (e.key !== "Escape" || e.defaultPrevented) return;
-    // A dialog opened from inside the panel (an enlarged screenshot) handles its own Esc.
-    if ((e.target as Element).closest("dialog")) return;
-    onClose();
-  };
-
   return (
     <aside
       role="complementary"
       aria-labelledby={titleId}
-      onKeyDown={onKeyDown}
       // Sticky at full height beside the page: border-led, no shadow, as a docked surface.
       // The width is DOCKED_WIDTH, spelled out for Tailwind.
       className="sticky top-0 flex h-dvh w-[clamp(22rem,30vw,36rem)] shrink-0 flex-col self-start border-l border-border bg-surface text-text"
     >
-      {children}
+      <div ref={frame} className={FRAME} />
     </aside>
   );
 }
@@ -212,16 +247,15 @@ function Docked({
 function Sheet({
   titleId,
   onClose,
-  children,
+  frame,
 }: {
   titleId: string;
   onClose: () => void;
-  children: ReactNode;
+  frame: RefObject<HTMLDivElement>;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   // A layout effect, so the sheet is open before the toasts move into it (below), and
-  // before the panel's own effect (a parent's runs after) notes the opener and focuses the
-  // close button inside it.
+  // before the panel's own effects (a parent's run after) move the contents in and focus.
   useLayoutEffect(() => {
     const el = ref.current;
     if (el && !el.open) el.showModal();
@@ -234,6 +268,8 @@ function Sheet({
       ref={ref}
       aria-labelledby={titleId}
       onCancel={(e) => {
+        // React passes a nested dialog's cancel up to this one too: only our own counts.
+        if (e.target !== e.currentTarget) return;
         // Closed through state, like every other way out, so it unmounts the same way.
         e.preventDefault();
         onClose();
@@ -246,7 +282,7 @@ function Sheet({
       }}
       className="fixed inset-0 m-0 h-dvh max-h-none w-full max-w-none border-0 bg-surface p-0 text-text open:flex open:animate-drawer-in-right open:flex-col"
     >
-      {children}
+      <div ref={frame} className={FRAME} />
       {/* Filled by ToastProvider while this is the innermost open modal. */}
       <div ref={slot} />
     </dialog>
