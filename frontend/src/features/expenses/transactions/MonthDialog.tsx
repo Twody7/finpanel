@@ -128,7 +128,7 @@ export function MonthDialog({ open, row, onClose, onSave }: Props) {
         <div className="flex flex-wrap items-center justify-between gap-2">
           {row.counts_in_source === "manual" && (
             <Button
-              variant="ghost"
+              variant="secondary"
               disabled={pending}
               onClick={() => void save(null)}
             >

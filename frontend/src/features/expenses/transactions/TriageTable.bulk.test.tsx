@@ -303,3 +303,13 @@ describe("date order", () => {
     );
   });
 });
+
+test("the bulk bar's Clear selection looks like a button, as every action there does", async () => {
+  const { user } = renderExpenses("/expenses?month=2026-09&view=triage");
+  (await screen.findByRole("combobox", { name: /Category for One/ })).focus();
+  await user.keyboard(" ");
+  const clear = screen.getByRole("button", { name: "Clear selection" });
+  expect(clear).toHaveClass("border-border-strong");
+  await user.click(clear);
+  expect(screen.queryByText("1 selected")).not.toBeInTheDocument();
+});

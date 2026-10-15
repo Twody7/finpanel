@@ -93,9 +93,10 @@ test("Reset to booked month shows for a hand-set month and saves null", async ()
     counts_in_month: "2026-05",
     counts_in_source: "manual",
   });
-  await user.click(
-    screen.getByRole("button", { name: "Reset to booked month" }),
-  );
+  const reset = screen.getByRole("button", { name: "Reset to booked month" });
+  // A real button, not bare text.
+  expect(reset).toHaveClass("border-border-strong");
+  await user.click(reset);
   expect(onSave).toHaveBeenCalledWith(null);
 });
 

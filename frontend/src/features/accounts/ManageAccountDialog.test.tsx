@@ -242,9 +242,12 @@ test("the footer offers Archive, Delete and Close, and Delete opens its own dial
   render(<ManageAccountDialog account={bank} onClose={() => {}} />, {
     wrapper: TestProviders,
   });
-  expect(
-    screen.getByRole("button", { name: /^archive$/i }),
-  ).toBeInTheDocument();
+  // Both look like buttons; neither is red (the red one is inside Delete's own dialog).
+  for (const name of [/^archive$/i, /^delete$/i]) {
+    const button = screen.getByRole("button", { name });
+    expect(button).toHaveClass("border-border-strong");
+    expect(button).not.toHaveClass("bg-danger");
+  }
   expect(
     screen.getAllByRole("button", { name: /^close$/i }).length,
   ).toBeGreaterThan(0);

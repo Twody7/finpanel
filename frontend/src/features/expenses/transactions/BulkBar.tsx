@@ -66,7 +66,7 @@ export function BulkBar({
   );
   const clear = (
     <Button
-      variant="ghost"
+      variant="secondary"
       className={touch}
       icon={<X aria-hidden="true" className="h-4 w-4" />}
       onClick={onClear}

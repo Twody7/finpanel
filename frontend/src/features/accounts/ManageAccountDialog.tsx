@@ -237,7 +237,7 @@ export function ManageAccountDialog({
                   step still says so before anything happens. Archive keeps the left slot: it
                   is the recommended way to get an account out of the way. */}
               <Button
-                variant="ghost"
+                variant="secondary"
                 icon={<Archive aria-hidden="true" className="h-4 w-4" />}
                 onClick={() => setConfirmingArchive(true)}
               >
@@ -245,7 +245,7 @@ export function ManageAccountDialog({
               </Button>
               {/* Not red either: the red button is the one inside the confirm dialog. */}
               <Button
-                variant="ghost"
+                variant="secondary"
                 icon={<Trash2 aria-hidden="true" className="h-4 w-4" />}
                 onClick={() => setConfirmingDelete(true)}
               >
