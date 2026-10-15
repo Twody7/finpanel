@@ -9,7 +9,7 @@
 
 <p align="center">
   <a href="https://github.com/Twody7/finpanel/actions/workflows/ci.yml"><img src="https://github.com/Twody7/finpanel/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/licence-MIT-blue" alt="Licence: MIT"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="License: MIT"></a>
 </p>
 
 <img src="docs/images/readme/hero-home.webp" alt="finpanel's Home page: everyday money, this month's plan, a 12-month chart and the biggest categories." width="100%">
