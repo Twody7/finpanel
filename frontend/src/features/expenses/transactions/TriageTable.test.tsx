@@ -888,7 +888,7 @@ describe("a still table", () => {
     const date = within(row).getAllByRole("gridcell")[1]!;
     expect(date).toHaveTextContent(/^27 Sept$/);
     expect(date).toHaveAttribute("title", "27 Sept");
-    // Description and its meta share one line, the whole cell; the whole text stays on hover.
+    // The cleaned description alone: the bank's raw text is left to the hover title.
     const description = within(row).getAllByRole("gridcell")[3]!;
     const line = description.firstElementChild!;
     expect(line).toHaveClass(
@@ -897,7 +897,66 @@ describe("a still table", () => {
       "items-center",
       "max-w-[48rem]",
     );
+    expect(line).toHaveTextContent(/^EDP$/);
+    expect(line.children).toHaveLength(1);
     expect(line).toHaveAttribute("title", "EDP · COMPRA 4421 CORNER GROCER");
+  });
+
+  test("the meta keeps only short facts: Added by hand, and the account when several are shown", async () => {
+    server.use(
+      http.get("/api/v1/transactions", () =>
+        HttpResponse.json(
+          page([
+            txn({
+              id: "t1",
+              description: "Corner Bakery",
+              remittance_information: "CARD 0042 CORNER BAKERY LISBOA",
+            }),
+            txn({
+              id: "t2",
+              description: "Market Stall",
+              account_name: "Revolut",
+              source: "manual",
+              remittance_information: null,
+            }),
+            // The raw text says nothing the description doesn't: not repeated on hover.
+            txn({
+              id: "t3",
+              description: "Bookshop",
+              remittance_information: "  BOOKSHOP ",
+            }),
+          ]),
+        ),
+      ),
+    );
+    renderExpenses("/expenses?month=2026-09&view=all", {
+      accounts: [
+        { ...SYNCED_ACCOUNT, id: "a1" },
+        { ...SYNCED_ACCOUNT, id: "a2", display_name: "Revolut" },
+      ],
+    });
+    const line = async (name: RegExp) =>
+      within(
+        (await screen.findByRole("combobox", { name })).closest("tr")!,
+      ).getAllByRole("gridcell")[3]!.firstElementChild!;
+
+    const bakery = await line(/Category for Corner Bakery/);
+    expect(bakery).toHaveTextContent(/^Corner BakeryCGD$/);
+    expect(bakery).not.toHaveTextContent(/CARD 0042/);
+    expect(bakery).toHaveAttribute(
+      "title",
+      "Corner Bakery · CARD 0042 CORNER BAKERY LISBOA · CGD",
+    );
+
+    const stall = await line(/Category for Market Stall/);
+    expect(stall).toHaveTextContent(/^Market StallAdded by hand · Revolut$/);
+    expect(stall).toHaveAttribute(
+      "title",
+      "Market Stall · Added by hand · Revolut",
+    );
+
+    const shop = await line(/Category for Bookshop/);
+    expect(shop).toHaveAttribute("title", "Bookshop · CGD");
   });
 
   test("a sorted row's trigger is the chip itself; an unsorted one is a field", async () => {
@@ -921,7 +980,8 @@ describe("a still table", () => {
     expect(unsorted).toHaveTextContent("Choose…");
   });
 
-  test("Row A holds the views, Hide categorised and Add transaction at its right end", async () => {
+  // A categorised row beside one still to do, so Hide categorised shows.
+  const oneSorted = () =>
     server.use(
       http.get("/api/v1/transactions", () =>
         HttpResponse.json(
@@ -940,84 +1000,207 @@ describe("a still table", () => {
         HttpResponse.json(counts({ triage: 1, all: 2 })),
       ),
     );
-    renderExpenses("/expenses?month=2026-09&view=triage");
+  const twoAccounts = [
+    { ...SYNCED_ACCOUNT, id: "a1" },
+    { ...SYNCED_ACCOUNT, id: "a2", display_name: "Revolut" },
+  ];
+  const follows = (a: Element, b: Element) =>
+    !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+
+  test("one toolbar row on the table's columns: views, search, account and Hide categorised, then the category filter and Add transaction", async () => {
+    oneSorted();
+    renderExpenses("/expenses?month=2026-09&view=triage", {
+      accounts: twoAccounts,
+    });
     const toolbar = await screen.findByTestId("table-toolbar");
-    expect(toolbar).toHaveClass("min-h-10");
-    const rowA = toolbar.firstElementChild as HTMLElement;
-    expect(rowA).toHaveClass("flex", "flex-wrap", "items-center", "gap-3");
-    const views = within(rowA).getByRole("group", { name: "Show" });
-    const hide = await within(rowA).findByRole("button", {
+    // The card's own width picks the layout: the toolbar's wrapper is the container.
+    expect(toolbar.parentElement).toHaveClass("[container-type:inline-size]");
+    expect(toolbar).toHaveClass("grid", TABLE_COLUMNS, "items-center", "py-3");
+    // No padding of its own: the grid spans exactly the table's width.
+    expect(toolbar.className).not.toMatch(/\bp[xlr]-/);
+    expect(screen.queryByTestId("table-filters")).not.toBeInTheDocument();
+
+    const views = within(toolbar).getByRole("group", { name: "Show" });
+    const search = within(toolbar).getByRole("searchbox", { name: "Search" });
+    const account = within(toolbar).getByRole("combobox", { name: "Account" });
+    const hide = await within(toolbar).findByRole("button", {
       name: "Hide categorised (1)",
     });
-    const add = await within(rowA).findByRole("button", {
-      name: "Add transaction",
-    });
-    // In that order, Add pushed to the right; both look like the buttons they are.
-    expect(
-      views.compareDocumentPosition(hide) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-    expect(
-      hide.compareDocumentPosition(add) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-    expect(add).toHaveClass("ml-auto", "border-border-strong", "min-h-10");
-    expect(hide).toHaveClass("border-border-strong", "min-h-10");
-    expect(hide).not.toHaveClass("min-h-11");
-    // The filters have left Row A for the row above their columns.
-    expect(within(toolbar).queryByRole("searchbox")).not.toBeInTheDocument();
-    expect(within(toolbar).queryByRole("combobox")).not.toBeInTheDocument();
-  });
-
-  test("Row B puts each filter over its column: search and account over Description, category over Category", async () => {
-    renderExpenses("/expenses?month=2026-09&view=all", {
-      accounts: [
-        { ...SYNCED_ACCOUNT, id: "a1" },
-        { ...SYNCED_ACCOUNT, id: "a2", display_name: "Revolut" },
-      ],
-    });
-    const filters = await screen.findByTestId("table-filters");
-    expect(filters).toHaveClass("grid", TABLE_COLUMNS, "items-start", "pb-3");
-    // No padding of its own: the grid spans exactly the table's width.
-    expect(filters.className).not.toMatch(/\bp[xlr]-/);
-    const cells = Array.from(filters.children) as HTMLElement[];
-    expect(cells).toHaveLength(5);
-    // Select, date and web search; then Description; Amount; Category; By rule and actions.
-    expect(cells[0]).toHaveClass("col-span-3");
-    expect(cells[0]).toBeEmptyDOMElement();
-    expect(cells[2]).toBeEmptyDOMElement();
-    expect(cells[4]).toHaveClass("col-span-2");
-    expect(cells[4]).toBeEmptyDOMElement();
-
-    const description = cells[1]!;
-    expect(description).toHaveClass("px-3", "[container-type:inline-size]");
-    const searchbox = within(description).getByRole("searchbox", {
-      name: "Search",
-    });
-    expect(searchbox).toHaveAttribute("placeholder", "Search descriptions");
-    const account = within(description).getByRole("combobox", {
-      name: "Account",
-    });
-    expect(account).toHaveDisplayValue("All accounts");
-    // Search first, then the account beside it (or under it in a narrow column).
-    expect(
-      searchbox.compareDocumentPosition(account) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-
-    const category = within(cells[3]!).getByRole("combobox", {
+    const category = within(toolbar).getByRole("combobox", {
       name: "Category",
     });
-    expect(cells[3]).toHaveClass("px-2");
-    expect(category).toHaveClass("w-full");
-    expect(
-      within(category).getByRole("option", { name: "All categories" }),
-    ).toBeInTheDocument();
-    expect(category).toHaveDisplayValue("All categories");
+    const add = await within(toolbar).findByRole("button", {
+      name: "Add transaction",
+    });
+    // Views, search, category filter, Add. Hide categorised follows the views in the DOM
+    // (on two rows it shares their row) and is shown last on one row (order-last).
+    expect(follows(views, hide)).toBe(true);
+    expect(follows(hide, search)).toBe(true);
+    expect(follows(search, account)).toBe(true);
+    expect(follows(account, category)).toBe(true);
+    expect(follows(category, add)).toBe(true);
+
+    // Select, date, web search and Description; Amount, empty; Category, By rule and actions.
+    const cells = Array.from(toolbar.children) as HTMLElement[];
+    expect(cells).toHaveLength(3);
+    const [left, amount, right] = cells as [
+      HTMLElement,
+      HTMLElement,
+      HTMLElement,
+    ];
+    expect(left).toHaveClass(
+      "col-span-4",
+      "items-center",
+      "gap-3",
+      "pl-4",
+      "pr-3",
+      "min-w-0",
+      "[@container(min-width:87rem)]:flex",
+    );
+    expect(amount).toBeEmptyDOMElement();
+    expect(amount).toHaveClass("[@container(min-width:87rem)]:block");
+    expect(right).toHaveClass(
+      "col-span-3",
+      "items-center",
+      "gap-2",
+      "pl-2",
+      "pr-3",
+      "min-w-0",
+      "[@container(min-width:87rem)]:flex",
+    );
+    expect(left).toContainElement(views);
+    expect(left).toContainElement(hide);
+    expect(right).toContainElement(category);
+    expect(right).toContainElement(add);
+
+    // The search is capped, never stretched across a wide column.
+    const searchBox = search.closest("div.relative")!;
+    expect(searchBox).toHaveClass(
+      "flex-1",
+      "max-w-[22rem]",
+      "[@container(min-width:87rem)]:min-w-[9rem]",
+    );
+    expect(account.closest("div.shrink-0")).toHaveClass(
+      "[@container(min-width:74.5rem)]:w-44",
+    );
+    // Hide categorised comes last, pushed right: its arrival moves nothing before it.
+    expect(hide).toHaveClass(
+      "order-last",
+      "shrink-0",
+      "[@container(min-width:87rem)]:ml-auto",
+    );
+    expect(hide).toHaveClass("border-border-strong", "min-h-10");
+    expect(hide).not.toHaveClass("min-h-11");
+    // The category filter fills its cell, from the Category column's left edge.
+    expect(category.closest("div.flex-1")).toHaveClass(
+      "min-w-0",
+      "[@container(min-width:87rem)]:px-0",
+    );
+    expect(add).toHaveClass(
+      "shrink-0",
+      "border-border-strong",
+      "min-h-10",
+      "[@container(min-width:87rem)]:mr-0",
+    );
+    expect(add).not.toHaveClass("ml-auto");
     // The placeholder and the first options say what they are; the labels are for
     // assistive tech only.
+    expect(search).toHaveAttribute("placeholder", "Search descriptions");
+    expect(account).toHaveDisplayValue("All accounts");
+    expect(category).toHaveDisplayValue("All categories");
     expect(document.querySelector("label")).toBeNull();
+    // With two accounts the row needs more room: no class of the one-account threshold.
+    expect(toolbar.outerHTML).not.toContain("80rem");
   });
 
-  test("the filter row's grid is built from the table's own column widths", async () => {
+  test("with one account there is no account filter, and one row comes sooner", async () => {
+    oneSorted();
+    renderExpenses("/expenses?month=2026-09&view=triage");
+    const toolbar = await screen.findByTestId("table-toolbar");
+    await within(toolbar).findByRole("button", {
+      name: "Hide categorised (1)",
+    });
+    expect(
+      within(toolbar).queryByRole("combobox", { name: "Account" }),
+    ).not.toBeInTheDocument();
+    const [left, , right] = Array.from(toolbar.children);
+    expect(left).toHaveClass("[@container(min-width:80rem)]:flex");
+    expect(right).toHaveClass("[@container(min-width:80rem)]:flex");
+    expect(
+      within(toolbar).getByRole("searchbox").closest("div.relative"),
+    ).toHaveClass(
+      "max-w-[22rem]",
+      "[@container(min-width:80rem)]:min-w-[9rem]",
+    );
+    expect(toolbar.outerHTML).not.toContain("87rem");
+  });
+
+  test("below the threshold it falls back to two rows: views, Hide categorised and Add, then the filters over their columns", async () => {
+    oneSorted();
+    renderExpenses("/expenses?month=2026-09&view=triage", {
+      accounts: twoAccounts,
+    });
+    const toolbar = await screen.findByTestId("table-toolbar");
+    const hide = await within(toolbar).findByRole("button", {
+      name: "Hide categorised (1)",
+    });
+    const views = within(toolbar).getByRole("group", { name: "Show" });
+    const [left, amount, right] = Array.from(toolbar.children);
+    // The cells give their controls to the toolbar's own grid...
+    expect(left).toHaveClass("contents");
+    expect(right).toHaveClass("contents");
+    expect(amount).toHaveClass("hidden");
+    // ...row 1: the views with Hide categorised beside them, Add at the right end...
+    const first = views.parentElement!;
+    expect(first).toBe(hide.parentElement);
+    expect(first).toHaveClass(
+      "col-start-1",
+      "col-span-5",
+      "row-start-1",
+      "flex",
+      "flex-wrap",
+      "pl-4",
+      "[@container(min-width:87rem)]:contents",
+    );
+    expect(hide).not.toHaveClass("ml-auto");
+    const add = await within(toolbar).findByRole("button", {
+      name: "Add transaction",
+    });
+    expect(add).toHaveClass(
+      "col-start-6",
+      "col-span-3",
+      "row-start-1",
+      "justify-self-end",
+      "mr-4",
+    );
+    // ...row 2: search and account over Description (stacked while that column is
+    // narrow), the category filter over Category, level with the pickers.
+    const search = within(toolbar).getByRole("searchbox", { name: "Search" });
+    const description = search.closest("div.relative")!.parentElement!;
+    expect(description).toHaveClass(
+      "col-start-4",
+      "row-start-2",
+      "flex-col",
+      "px-3",
+      "[@container(min-width:74.5rem)]:flex-row",
+      "[@container(min-width:87rem)]:contents",
+    );
+    expect(description).toContainElement(
+      within(toolbar).getByRole("combobox", { name: "Account" }),
+    );
+    expect(search.closest("div.relative")).toHaveClass("min-w-0");
+    const category = within(toolbar).getByRole("combobox", {
+      name: "Category",
+    });
+    expect(category.closest("div.flex-1")).toHaveClass(
+      "col-start-6",
+      "row-start-2",
+      "self-start",
+      "px-2",
+    );
+  });
+
+  test("the toolbar's grid is built from the table's own column widths", async () => {
     renderExpenses("/expenses?month=2026-09&view=all");
     const grid = await screen.findByRole("grid", { name: "Transactions" });
     // Tailwind's w-N is N quarter-rems; the one column without a width takes the rest.
@@ -1090,18 +1273,35 @@ describe("sorting the last row on the default landing", () => {
     expect(router.state.location.search).toMatchObject({ view: "triage" });
   });
 
-  test("the filter row leaves with the table: no columns under it", async () => {
+  test("the filters leave with the table; the views and Add transaction stay", async () => {
     server.use(
       http.get("/api/v1/transactions/counts", () =>
         HttpResponse.json(counts({ triage: 0, all: 3 })),
       ),
     );
-    renderExpenses("/expenses?month=2026-09&view=triage");
+    renderExpenses("/expenses?month=2026-09&view=triage", {
+      accounts: [
+        { ...SYNCED_ACCOUNT, id: "a1" },
+        { ...SYNCED_ACCOUNT, id: "a2", display_name: "Revolut" },
+      ],
+    });
     expect(
       await screen.findByText(/September is fully categorised/),
     ).toBeInTheDocument();
-    expect(screen.getByTestId("table-toolbar")).toBeInTheDocument();
-    expect(screen.queryByTestId("table-filters")).not.toBeInTheDocument();
+    const toolbar = screen.getByTestId("table-toolbar");
+    expect(
+      within(toolbar).getByRole("group", { name: "Show" }),
+    ).toBeInTheDocument();
+    const add = await within(toolbar).findByRole("button", {
+      name: "Add transaction",
+    });
+    // Alone in its cell, it keeps the right end.
+    expect(add.parentElement).toHaveClass("justify-end");
+    expect(within(toolbar).queryByRole("searchbox")).not.toBeInTheDocument();
+    expect(within(toolbar).queryByRole("combobox")).not.toBeInTheDocument();
+    expect(
+      within(toolbar).queryByRole("button", { name: /Hide categorised/ }),
+    ).not.toBeInTheDocument();
   });
 
   test("Cmd+Z still undoes after the sorted card replaced the table", async () => {

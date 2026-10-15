@@ -17,6 +17,7 @@ import {
 } from "./OutcomeTag";
 import type { PickerOption } from "./pickerOptions";
 import { useCountsIn } from "./countsIn";
+import { rawText } from "./rawText";
 import { RowMenu, type MenuItem } from "./RowMenu";
 import { WebSearchControl } from "./WebSearchControl";
 
@@ -132,12 +133,15 @@ export const TriageRow = forwardRef<HTMLElement, Props>(
     const barShown = p.active && p.focused;
     // Date, meta and the pending note are muted, except on a selected row (see above).
     const muted = p.selected ? "" : "text-text-muted";
-    // Where a hand-added entry came from, before the account: the last thing to truncate.
+    // Short facts only: where a hand-added entry came from, then the account when several
+    // are shown. The bank's raw text never shows on the row; it is in the hover title.
     const meta = [
-      r.remittance_information,
       r.source === "manual" && t("expenses.manual.byHand"),
       p.showAccount && r.account_name,
     ]
+      .filter(Boolean)
+      .join(" · ");
+    const fullText = [r.description, rawText(r), meta]
       .filter(Boolean)
       .join(" · ");
     const tone = amountTone(r, p.categories);
@@ -238,7 +242,7 @@ export const TriageRow = forwardRef<HTMLElement, Props>(
               ~65% of the cell before it truncates too. */}
           <div
             className="flex min-w-0 max-w-[48rem] items-center gap-2 leading-5"
-            title={meta ? `${r.description} · ${meta}` : r.description}
+            title={fullText}
           >
             <span
               className={`truncate ${meta ? "max-w-[65%] shrink-0" : ""} ${sorted || pending || r.counted_elsewhere ? "" : "font-medium"} ${p.done ? "text-text" : ""}`}

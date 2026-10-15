@@ -1208,7 +1208,8 @@
       "done": "Done",
       "search": "Search categories",
       "remember": "Create rule",
-      "editRule": "Also update rule “{{pattern}}”"
+      "editRule": "Also update rule “{{pattern}}”",
+      "bankText": "Bank’s text: {{text}}"
     },
     "picker": {
       "choose": "Choose…",

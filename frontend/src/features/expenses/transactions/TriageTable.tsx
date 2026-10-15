@@ -98,6 +98,35 @@ const HEAD = "h-10 text-xs font-medium text-text-muted whitespace-nowrap";
 export const TABLE_COLUMNS =
   "grid-cols-[2.5rem_7rem_2.25rem_minmax(0,1fr)_11rem_16rem_5rem_2.75rem]";
 
+/**
+ * The toolbar is one row once its card is wide enough, and two rows below that. The account
+ * filter needs more room, so the width depends on it. Tailwind only emits classes it finds
+ * written out, so each threshold's classes are spelled in full and the component picks a set.
+ */
+const ONE_ROW = {
+  // One account shown: no account filter.
+  "80rem": {
+    flex: "[@container(min-width:80rem)]:flex",
+    block: "[@container(min-width:80rem)]:block",
+    contents: "[@container(min-width:80rem)]:contents",
+    hidden: "[@container(min-width:80rem)]:hidden",
+    mlAuto: "[@container(min-width:80rem)]:ml-auto",
+    mr0: "[@container(min-width:80rem)]:mr-0",
+    px0: "[@container(min-width:80rem)]:px-0",
+    searchMin: "[@container(min-width:80rem)]:min-w-[9rem]",
+  },
+  "87rem": {
+    flex: "[@container(min-width:87rem)]:flex",
+    block: "[@container(min-width:87rem)]:block",
+    contents: "[@container(min-width:87rem)]:contents",
+    hidden: "[@container(min-width:87rem)]:hidden",
+    mlAuto: "[@container(min-width:87rem)]:ml-auto",
+    mr0: "[@container(min-width:87rem)]:mr-0",
+    px0: "[@container(min-width:87rem)]:px-0",
+    searchMin: "[@container(min-width:87rem)]:min-w-[9rem]",
+  },
+};
+
 export function TriageTable({
   month,
   view,
@@ -118,6 +147,7 @@ export function TriageTable({
   // The table's fixed columns need ~550px; beside the 248px sidebar that only fits from
   // 1024px. Narrower screens, tablets included, get the touch list.
   const wide = useMediaQuery("(min-width: 1024px)");
+  const one = ONE_ROW[accounts.length > 1 ? "87rem" : "80rem"];
   const [selectMode, setSelectMode] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const categoryData = useCategories(true).data;
@@ -536,29 +566,28 @@ export function TriageTable({
   // Over their columns on the wide table, the labels are for assistive tech only and the
   // placeholder and empty options say what is shown; the phone's disclosure keeps its labels.
   const categoryFilter = (
-    <div className="w-full">
-      <Select
-        label={t("expenses.table.filters.category")}
-        hideLabel={wide}
-        value={categoryId ?? ""}
-        onChange={(e) => setCategoryId(e.target.value || undefined)}
-        options={[
-          { value: "", label: t("expenses.table.filters.allCategories") },
-          ...categories.map((c) => ({
-            value: c.id,
-            label: `${c.emoji} ${c.name}`,
-          })),
-        ]}
-        className="w-full"
-      />
-    </div>
+    <Select
+      label={t("expenses.table.filters.category")}
+      hideLabel={wide}
+      value={categoryId ?? ""}
+      onChange={(e) => setCategoryId(e.target.value || undefined)}
+      options={[
+        { value: "", label: t("expenses.table.filters.allCategories") },
+        ...categories.map((c) => ({
+          value: c.id,
+          label: `${c.emoji} ${c.name}`,
+        })),
+      ]}
+      className="w-full"
+    />
   );
   // Over Description on the wide table (an entry's account is part of its meta): beside the
-  // search where the column has room, under it where it hasn't.
+  // search, or under it while the two-row toolbar's Description column is under 28rem
+  // (74.5rem: those 28rem plus the table's 46.5rem of fixed columns).
   const accountFilter = accounts.length > 1 && (
     <div
       className={
-        wide ? "w-full shrink-0 [@container(min-width:28rem)]:w-48" : "w-full"
+        wide ? "w-full shrink-0 [@container(min-width:74.5rem)]:w-44" : "w-full"
       }
     >
       <Select
@@ -574,9 +603,10 @@ export function TriageTable({
       />
     </div>
   );
+  // Capped at 22rem: a wide Description column leaves the rest empty, not the search.
   const searchFilter = (
     <div
-      className={`relative w-full ${wide ? "min-w-0 [@container(min-width:28rem)]:flex-1" : ""}`}
+      className={`relative ${wide ? `min-w-0 max-w-[22rem] flex-1 ${one.searchMin}` : "w-full"}`}
     >
       <Input
         label={t("expenses.table.filters.search")}
@@ -601,11 +631,13 @@ export function TriageTable({
     view === "triage" && !!counted && counted.triage === 0 && counted.all > 0;
   const sortedOnPage = rows.filter((r) => r.classification !== null).length;
   // The list keeps rows where they are once sorted; this is how a person lets them go.
+  // It follows the views in the DOM, because on two rows it shares their row; on one row it is
+  // shown last (order-last) and pushed right, so its arrival moves nothing on screen.
   const hideSorted = view === "triage" && sortedOnPage > 0 && !allSorted && (
     // Secondary, not ghost: anything clickable looks like a button.
     <Button
       variant="secondary"
-      className={wide ? "" : "min-h-11"}
+      className={wide ? `order-last shrink-0 ${one.mlAuto}` : "min-h-11"}
       onClick={() =>
         void qc.invalidateQueries({ queryKey: expensesKeys.txns(params) })
       }
@@ -695,7 +727,7 @@ export function TriageTable({
     <div
       // A 2px gap keeps a hovered segment off the selected one; the segments' corners follow
       // the frame's, inset by its 1px border and 2px padding.
-      className={`flex gap-0.5 rounded-md border border-border bg-surface-subtle p-0.5 ${wide ? "h-10" : "w-full"}`}
+      className={`flex gap-0.5 rounded-md border border-border bg-surface-subtle p-0.5 ${wide ? "h-10 shrink-0" : "w-full"}`}
       role="group"
       aria-label={t("expenses.table.views")}
     >
@@ -951,46 +983,74 @@ export function TriageTable({
       <div
         className={`border-b border-border ${bulk ? "sticky top-0 z-20 rounded-t-lg bg-primary-subtle" : ""}`}
       >
-        <div className="flex flex-col gap-3 px-4 py-3">
-          {ruleId && <RuleFilterChip {...filterChip} />}
-          {/* Row A: one slot of one height for the views and the bulk bar, so selecting
-              moves nothing. The bulk bar takes all of it, Add transaction included. */}
-          <div
-            data-testid="table-toolbar"
-            className="flex min-h-10 flex-col justify-center"
-          >
-            {bulk ? (
-              bulkBar
-            ) : (
-              <div className="flex flex-wrap items-center gap-3">
-                {presets}
-                {hideSorted}
-                <AddEntryButton month={month} className="ml-auto" />
-              </div>
-            )}
-          </div>
-        </div>
-        {/* Row B: the table's own columns, with no padding of its own (the table has none),
-            so each filter sits over the column it filters. It stays while rows are selected,
-            and leaves with the table when the sorted card stands in for it. */}
-        {!allSorted && (
-          <div
-            data-testid="table-filters"
-            className={`grid ${TABLE_COLUMNS} items-start pb-3`}
-          >
-            <div className="col-span-3" />
-            <div className="px-3 [container-type:inline-size]">
-              <div className="flex flex-col gap-3 [@container(min-width:28rem)]:flex-row">
-                {searchFilter}
-                {accountFilter}
-              </div>
-            </div>
-            <div />
-            {/* px-2, like the Category header: level with the pickers' left edge. */}
-            <div className="px-2">{categoryFilter}</div>
-            <div className="col-span-2" />
+        {ruleId && (
+          <div className="px-4 pt-3">
+            <RuleFilterChip {...filterChip} />
           </div>
         )}
+        {/* The card's width picks the layout (see ONE_ROW). Each control is rendered once
+            and only its classes change, so focus and typed text survive a resize. */}
+        <div className="[container-type:inline-size]">
+          {/* The table's own columns, with no padding of its own (the table has none), so
+              each filter sits over the column it filters.
+              - One row: views, search, account and Hide categorised over select to
+                Description; Amount empty; the category filter and Add over Category to the
+                actions. The bulk bar takes the whole row, Add included.
+              - Two rows (the cells are `contents`, their controls placed on this grid):
+                views, Hide categorised and Add; then search and account over Description,
+                the category filter over Category. The bulk bar takes the first row.
+              The filters leave with the table when the sorted card stands in for it. */}
+          <div
+            data-testid="table-toolbar"
+            className={`grid ${TABLE_COLUMNS} items-center gap-y-3 py-3`}
+          >
+            {bulk && (
+              <div className="col-span-full row-start-1 flex min-h-10 items-center px-4">
+                {bulkBar}
+              </div>
+            )}
+            <div
+              className={`contents col-span-4 min-w-0 items-center gap-3 pl-4 pr-3 ${bulk ? one.hidden : one.flex}`}
+            >
+              {!bulk && (
+                <div
+                  className={`col-span-5 col-start-1 row-start-1 flex flex-wrap items-center gap-3 pl-4 ${one.contents}`}
+                >
+                  {presets}
+                  {hideSorted}
+                </div>
+              )}
+              {!allSorted && (
+                <div
+                  className={`col-start-4 row-start-2 flex min-w-0 flex-col gap-3 px-3 [@container(min-width:74.5rem)]:flex-row ${one.contents}`}
+                >
+                  {searchFilter}
+                  {accountFilter}
+                </div>
+              )}
+            </div>
+            {!bulk && <div className={`hidden ${one.block}`} />}
+            <div
+              className={`contents col-span-3 min-w-0 items-center justify-end gap-2 pl-2 pr-3 ${bulk ? one.hidden : one.flex}`}
+            >
+              {!allSorted && (
+                // px-2 on two rows, like the Category header; on one row the cell's pl-2.
+                // Either way level with the pickers' left edge.
+                <div
+                  className={`col-start-6 row-start-2 min-w-0 flex-1 self-start px-2 ${one.px0}`}
+                >
+                  {categoryFilter}
+                </div>
+              )}
+              {!bulk && (
+                <AddEntryButton
+                  month={month}
+                  className={`col-span-3 col-start-6 row-start-1 mr-4 shrink-0 justify-self-end ${one.mr0}`}
+                />
+              )}
+            </div>
+          </div>
+        </div>
       </div>
       {sortedCard}
       {!allSorted && (

@@ -98,6 +98,47 @@ test("a pending row opens a sheet that says why it waits, with nothing to pick",
   expect(within(sheet).queryByRole("switch")).not.toBeInTheDocument();
 });
 
+test("the sheet shows the bank's text when it says more than the description, and the row never does", async () => {
+  server.use(
+    http.get("/api/v1/transactions", () =>
+      HttpResponse.json(
+        page([
+          txn({
+            id: "t1",
+            description: "Corner Bakery",
+            remittance_information: "CARD 0042 CORNER BAKERY LISBOA",
+          }),
+          txn({
+            id: "t2",
+            description: "Bookshop",
+            remittance_information: " bookshop ",
+          }),
+        ]),
+      ),
+    ),
+  );
+  const { user } = renderExpenses("/expenses?month=2026-09&view=all");
+  const bakery = await screen.findByRole("button", { name: /Corner Bakery/ });
+  expect(bakery).not.toHaveTextContent(/CARD 0042/);
+  await user.click(bakery);
+  const sheet = await screen.findByRole("dialog", { name: "Corner Bakery" });
+  const text = within(sheet).getByText(
+    "Bank’s text: CARD 0042 CORNER BAKERY LISBOA",
+  );
+  expect(text).toHaveClass("text-xs", "text-text-muted", "line-clamp-3");
+  // First in the sheet, under its title; focus still starts on Close.
+  expect(text.previousElementSibling).toContainElement(
+    within(sheet).getByRole("heading", { name: "Corner Bakery" }),
+  );
+  expect(within(sheet).getByRole("button", { name: "Close" })).toHaveFocus();
+  await user.click(within(sheet).getByRole("button", { name: "Close" }));
+  await waitFor(() => expect(sheet).not.toBeVisible());
+
+  await user.click(screen.getByRole("button", { name: /Bookshop/ }));
+  const plain = await screen.findByRole("dialog", { name: "Bookshop" });
+  expect(within(plain).queryByText(/Bank’s text/)).not.toBeInTheDocument();
+});
+
 test("filters sit behind a disclosure and the hint line is gone", async () => {
   const { user } = renderExpenses("/expenses?month=2026-09&view=triage");
   await screen.findByRole("button", { name: /Corner Grocer/ });
