@@ -112,9 +112,11 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     <ToastContext.Provider value={api}>
       {children}
       {/* pointer-events-none on the stack, auto on each toast: the live regions sit over the
-          bottom-right corner permanently and must not swallow clicks meant for the page. */}
+          bottom-right corner permanently and must not swallow clicks meant for the page. A
+          docked SidePanel sets --side-panel-w, so the stack sits over the page beside it
+          rather than over the panel's footer. */}
       {createPortal(
-        <div className="pointer-events-none fixed inset-x-4 bottom-4 z-50 flex flex-col items-center gap-2 sm:inset-x-auto sm:right-6 sm:bottom-6 sm:items-end">
+        <div className="pointer-events-none fixed inset-x-4 bottom-4 z-50 flex flex-col items-center gap-2 sm:inset-x-auto sm:right-[calc(var(--side-panel-w,0px)_+_1.5rem)] sm:bottom-6 sm:items-end">
           {/* Errors interrupt; everything else waits its turn. */}
           <div role="status" aria-live="polite" className="flex flex-col gap-2">
             {polite.map((t) => (

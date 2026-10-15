@@ -1,0 +1,233 @@
+import { StrictMode, useState } from "react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { TestProviders } from "@/test/providers";
+import { Dialog } from "./Dialog";
+import { SidePanel } from "./SidePanel";
+
+const realMatchMedia = window.matchMedia;
+
+/** The viewport the panel sees: from 1024px it docks, below that it is a sheet. */
+function viewport(wide: boolean) {
+  window.matchMedia = (query: string) =>
+    ({
+      matches: /min-width: ?1024px/.test(query) ? wide : true,
+      media: query,
+      onchange: null,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      addListener: () => {},
+      removeListener: () => {},
+      dispatchEvent: () => false,
+    }) as MediaQueryList;
+}
+
+afterEach(() => {
+  window.matchMedia = realMatchMedia;
+});
+
+const toasts = () => document.querySelector("[data-toasts]") as HTMLElement;
+
+/** A page with a form and the button that opens the panel, as a person would use it. */
+function Page({
+  fallback,
+  nested,
+}: {
+  fallback?: () => HTMLElement | null;
+  nested?: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const [opener, setOpener] = useState(true);
+  const [inner, setInner] = useState(false);
+  return (
+    <>
+      <form aria-label="Application">
+        <label>
+          Application ID
+          <input />
+        </label>
+      </form>
+      {opener && (
+        <button type="button" onClick={() => setOpen(true)}>
+          Open the guide
+        </button>
+      )}
+      <button type="button" data-fallback onClick={() => setOpener(false)}>
+        Remove the opener
+      </button>
+      <SidePanel
+        open={open}
+        onClose={() => setOpen(false)}
+        title="Set up Enable Banking"
+        closeLabel="Close the guide"
+        subtitle="Test banks (Sandbox)"
+        footer={<button type="button">Next step</button>}
+        returnFocusTo={fallback}
+      >
+        <p>Step one</p>
+        {nested && (
+          <>
+            <button type="button" onClick={() => setInner(true)}>
+              Enlarge
+            </button>
+            <Dialog open={inner} onClose={() => setInner(false)} title="Big">
+              <p>Picture</p>
+            </Dialog>
+          </>
+        )}
+      </SidePanel>
+    </>
+  );
+}
+
+const renderPage = (props: Parameters<typeof Page>[0] = {}) =>
+  render(
+    <StrictMode>
+      <TestProviders>
+        <Page {...props} />
+      </TestProviders>
+    </StrictMode>,
+  );
+
+describe("docked, from 1024px", () => {
+  beforeEach(() => viewport(true));
+
+  test("it is a complementary landmark beside the page, which stays usable", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(screen.getByRole("button", { name: "Open the guide" }));
+
+    const panel = screen.getByRole("complementary", {
+      name: "Set up Enable Banking",
+    });
+    expect(within(panel).getByText("Test banks (Sandbox)")).toBeInTheDocument();
+    expect(within(panel).getByText("Step one")).toBeInTheDocument();
+    expect(
+      within(panel).getByRole("button", { name: "Next step" }),
+    ).toBeInTheDocument();
+    // Not a modal: nothing is a dialog, and the page's form is neither inert nor out of reach.
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    const field = screen.getByRole("textbox", { name: "Application ID" });
+    expect(field.closest("[inert]")).toBeNull();
+    field.focus();
+    expect(field).toHaveFocus();
+  });
+
+  test("opening puts focus in the panel; Esc inside closes it and focus goes back to the opener", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const opener = screen.getByRole("button", { name: "Open the guide" });
+    await user.click(opener);
+    expect(
+      screen.getByRole("button", { name: "Close the guide" }),
+    ).toHaveFocus();
+
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("complementary")).not.toBeInTheDocument();
+    expect(opener).toHaveFocus();
+  });
+
+  test("the close button closes it and focus goes back to the opener", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const opener = screen.getByRole("button", { name: "Open the guide" });
+    await user.click(opener);
+    await user.click(screen.getByRole("button", { name: "Close the guide" }));
+    expect(screen.queryByRole("complementary")).not.toBeInTheDocument();
+    expect(opener).toHaveFocus();
+  });
+
+  test("Esc on the page, outside the panel, leaves it open", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(screen.getByRole("button", { name: "Open the guide" }));
+    await user.click(screen.getByRole("textbox", { name: "Application ID" }));
+    await user.keyboard("{Escape}");
+    expect(screen.getByRole("complementary")).toBeInTheDocument();
+  });
+
+  test("Esc in a dialog opened from the panel closes only that dialog", async () => {
+    const user = userEvent.setup();
+    renderPage({ nested: true });
+    await user.click(screen.getByRole("button", { name: "Open the guide" }));
+    await user.click(screen.getByRole("button", { name: "Enlarge" }));
+    const inner = screen.getByRole("dialog", { name: "Big" });
+    fireEvent.keyDown(within(inner).getByRole("button", { name: "Close" }), {
+      key: "Escape",
+    });
+    expect(screen.getByRole("complementary")).toBeInTheDocument();
+  });
+
+  test("when the opener is gone, focus goes to the fallback", async () => {
+    const user = userEvent.setup();
+    renderPage({
+      fallback: () => document.querySelector<HTMLElement>("[data-fallback]"),
+    });
+    await user.click(screen.getByRole("button", { name: "Open the guide" }));
+    await user.click(screen.getByRole("button", { name: "Remove the opener" }));
+    await user.click(screen.getByRole("button", { name: "Close the guide" }));
+    expect(
+      screen.getByRole("button", { name: "Remove the opener" }),
+    ).toHaveFocus();
+  });
+
+  test("the toasts stay on the page, moved clear of the panel", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(screen.getByRole("button", { name: "Open the guide" }));
+    expect(screen.getByRole("complementary")).not.toContainElement(toasts());
+    expect(document.body).toContainElement(toasts());
+    // The toast stack's right edge follows this, so it never covers the panel's footer.
+    expect(
+      document.documentElement.style.getPropertyValue("--side-panel-w"),
+    ).not.toBe("");
+
+    await user.click(screen.getByRole("button", { name: "Close the guide" }));
+    expect(
+      document.documentElement.style.getPropertyValue("--side-panel-w"),
+    ).toBe("");
+  });
+});
+
+describe("a full-screen sheet below 1024px", () => {
+  beforeEach(() => viewport(false));
+
+  test("it is a modal dialog, and the toasts render inside it", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(screen.getByRole("button", { name: "Open the guide" }));
+
+    const sheet = screen.getByRole("dialog", { name: "Set up Enable Banking" });
+    expect(sheet.tagName).toBe("DIALOG");
+    expect(sheet).toHaveAttribute("open");
+    expect(screen.queryByRole("complementary")).not.toBeInTheDocument();
+    expect(sheet).toContainElement(toasts());
+    expect(
+      within(sheet).getByRole("button", { name: "Close the guide" }),
+    ).toHaveFocus();
+  });
+
+  test("Esc closes it, the toasts come back out, and focus goes back to the opener", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const opener = screen.getByRole("button", { name: "Open the guide" });
+    await user.click(opener);
+    const sheet = screen.getByRole("dialog");
+    const cancel = new Event("cancel", { cancelable: true });
+    fireEvent(sheet, cancel);
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(document.body).toContainElement(toasts());
+    expect(opener).toHaveFocus();
+  });
+
+  test("the close button closes it", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const opener = screen.getByRole("button", { name: "Open the guide" });
+    await user.click(opener);
+    await user.click(screen.getByRole("button", { name: "Close the guide" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(opener).toHaveFocus();
+  });
+});
