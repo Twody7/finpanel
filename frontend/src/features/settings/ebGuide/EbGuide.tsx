@@ -128,8 +128,13 @@ export function EbGuide({ stepId, setStep, footerEl }: Props) {
   else if (def?.done === "certificate")
     primary = status.certificate.data
       ? { label: ebt("doneNext"), onClick: () => tickAndNext(view) }
-      : // "Generate key pair" is the step's one primary until a key exists.
-        { label: ebt("next"), onClick: next, secondary: true };
+      : {
+          label: ebt("next"),
+          onClick: next,
+          // "Generate key pair" is the step's one primary while there is no key.
+          secondary:
+            status.certificate.data === null && !status.certificate.isError,
+        };
   else primary = { label: ebt("next"), onClick: next };
 
   const back =

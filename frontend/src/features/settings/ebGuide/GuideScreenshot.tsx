@@ -49,7 +49,11 @@ export function GuideScreenshot({ shot }: { shot: Shot }) {
           />
         </button>
       )}
-      <figcaption className="text-xs text-text-muted">{alt}</figcaption>
+      {/* For the eye: a screen reader already has the alt text, as the enlarge button's
+          name (or the placeholder's), and would otherwise read it twice. */}
+      <figcaption aria-hidden="true" className="text-xs text-text-muted">
+        {alt}
+      </figcaption>
       {/* Mounted only while open, so the panel holds one copy of each image. */}
       {enlarged && (
         <Dialog
@@ -58,9 +62,10 @@ export function GuideScreenshot({ shot }: { shot: Shot }) {
           title={alt}
           size="image"
         >
+          {/* The dialog's title is the alt text: the image doesn't say it again. */}
           <img
             src={src}
-            alt={alt}
+            alt=""
             width={shot.width}
             height={shot.height}
             className="block h-auto w-full rounded-md border border-border"

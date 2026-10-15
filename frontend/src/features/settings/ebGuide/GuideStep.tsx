@@ -21,6 +21,22 @@ export function useEbCopy(env: Env) {
     t(`settings.ebGuide.${key}`, { ...vars, ...extra });
 }
 
+/**
+ * An action with the labels it quotes ("Register", "Application ID") set in medium weight, so
+ * the words to look for on screen stand out. Labels are always quoted in the copy.
+ */
+function withQuotedLabels(text: string): ReactNode {
+  return text.split(/("[^"]+")/).map((part, i) =>
+    i % 2 === 1 ? (
+      <span key={i} className="font-medium">
+        {part}
+      </span>
+    ) : (
+      part
+    ),
+  );
+}
+
 /** A block's small heading inside a step ("Do this", "Copy from finpanel"). */
 export function BlockHeading({ children }: { children: ReactNode }) {
   return <h4 className="text-sm font-medium text-text">{children}</h4>;
@@ -81,7 +97,7 @@ export function GuideStep({
           <BlockHeading>{t("settings.ebGuide.doThis")}</BlockHeading>
           <ol className="flex list-decimal flex-col gap-1.5 pl-5 text-text marker:text-text-muted">
             {doItems.map((item) => (
-              <li key={item}>{item}</li>
+              <li key={item}>{withQuotedLabels(item)}</li>
             ))}
           </ol>
           {afterDo}

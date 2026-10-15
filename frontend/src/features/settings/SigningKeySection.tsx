@@ -6,6 +6,7 @@ import { errorMessage } from "@/shared/api/errorMessage";
 import { Alert } from "@/shared/ui/Alert";
 import { Button } from "@/shared/ui/Button";
 import { ConfirmDialog } from "@/shared/ui/ConfirmDialog";
+import { CertificateError } from "./CertificateError";
 import { CopyValue } from "@/shared/ui/CopyValue";
 import {
   DISCLOSURE,
@@ -41,6 +42,8 @@ export function SigningKeySection({
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const cert = certificate.data;
+  // Read failed and nothing known: whether a key exists is unknown (a 404 is "none", null).
+  const unknown = certificate.isError && !cert;
   const guideStep = stepNumber(env ?? "production", "certificate");
 
   async function regenerate() {
@@ -64,7 +67,9 @@ export function SigningKeySection({
         <span className="shrink-0">{t("settings.eb.signingKey.title")}</span>
         {!certificate.isPending && (
           <span className="flex min-w-0 items-center gap-1.5 font-normal text-text-muted">
-            {cert ? (
+            {unknown ? (
+              t("settings.eb.signingKey.unknown")
+            ) : cert ? (
               <>
                 <span className="shrink-0">
                   {t("settings.eb.signingKey.set")}
@@ -82,7 +87,11 @@ export function SigningKeySection({
       </summary>
       {open && (
         <div className={`${DISCLOSURE_BODY} flex flex-col gap-5 text-sm`}>
-          {cert ? (
+          {unknown ? (
+            <div className="max-w-xl">
+              <CertificateError certificate={certificate} />
+            </div>
+          ) : cert ? (
             <div className="flex max-w-xl flex-col gap-3">
               <CopyValue
                 kind="code"

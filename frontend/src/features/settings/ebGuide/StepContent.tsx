@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { CheckCircle2 } from "lucide-react";
 import { AppLink } from "@/app/AppLink";
@@ -10,6 +10,7 @@ import { Button, buttonClass } from "@/shared/ui/Button";
 import { CopyValue } from "@/shared/ui/CopyValue";
 import { Input } from "@/shared/ui/Input";
 import { Skeleton } from "@/shared/ui/Skeleton";
+import { CertificateError } from "../CertificateError";
 import { RedirectUrl } from "../RedirectUrl";
 import {
   DISCLOSURE,
@@ -31,11 +32,11 @@ import {
 import { OpenEbButton } from "./OpenEbButton";
 import { DOCS_BASE, shotsFor, STEPS, type Env, type StepId } from "./steps";
 import { progressActions, useEbGuideProgress } from "./useEbGuideProgress";
-import type { EbGuideStatus } from "./useEbGuideStatus";
+import { APP_ID_KEY, type EbGuideStatus } from "./useEbGuideStatus";
 import { useFinpanelAddress } from "./useFinpanelAddress";
 
-/** The Application ID field on the Enable Banking card (SettingField's id). */
-export const APP_ID_FIELD_ID = "setting-enable_banking.app_id";
+/** The Application ID field on the Enable Banking card: SettingField's id, `setting-<key>`. */
+export const APP_ID_FIELD_ID = `setting-${APP_ID_KEY}`;
 
 const POLICY_TEXT = "settings.guide.enable_banking.policies";
 
@@ -228,7 +229,10 @@ function PoliciesStep({ status }: StepProps) {
       />
       {!address.isPending && !address.base && (
         <Alert tone="danger" role="alert">
-          {t("settings.eb.redirectError")}
+          {address.redirect
+            ? // Read, but not built the way the pages' addresses are worked out from it.
+              ebt("steps.policies.noAddress")
+            : t("settings.eb.redirectError")}
         </Alert>
       )}
     </>
@@ -455,6 +459,10 @@ function CertificateStep({ status }: StepProps) {
   const [error, setError] = useState<string | null>(null);
   const certificate = status.certificate;
   const cert = certificate.data;
+  // Only a real "none" (the server's 404) means no key. A read that failed says nothing about
+  // the key, and Generate would replace one that exists.
+  const noKey = cert === null && !certificate.isError;
+  const unknown = !cert && certificate.isError;
 
   async function doGenerate() {
     setError(null);
@@ -465,7 +473,9 @@ function CertificateStep({ status }: StepProps) {
     }
   }
 
-  const copy = certificate.isPending ? (
+  const copy = unknown ? (
+    <CertificateError certificate={certificate} />
+  ) : certificate.isPending ? (
     <Skeleton className="h-24" />
   ) : cert ? (
     <CopyValue
@@ -492,9 +502,7 @@ function CertificateStep({ status }: StepProps) {
     <GuideStep
       title={ebt("steps.certificate.title")}
       doItems={[
-        ...(cert || certificate.isPending
-          ? []
-          : [ebt("steps.certificate.do0")]),
+        ...(noKey ? [ebt("steps.certificate.do0")] : []),
         ebt("steps.certificate.do1"),
         ebt("steps.certificate.do2"),
         ebt("steps.certificate.do3"),
@@ -518,7 +526,7 @@ function CertificateStep({ status }: StepProps) {
           ) : (
             <DerivedState
               done={false}
-              reason={ebt("steps.certificate.noKey")}
+              reason={noKey ? ebt("steps.certificate.noKey") : undefined}
             />
           )}
         </DoneWhen>
@@ -540,6 +548,18 @@ function AppIdStep({ status }: StepProps) {
   const ebt = useEbCopy(status.env);
   const { docked, closeGuide } = useGuide();
   const navigate = useNavigateFn();
+  // The search for a field that isn't on the page yet. Leaving the step stops it, unless the
+  // step left because its own button closed the sheet: then finding the field is the point.
+  const search = useRef<{
+    timer?: ReturnType<typeof setInterval>;
+    handedOff: boolean;
+  }>({ handedOff: false });
+  useEffect(() => {
+    const current = search.current;
+    return () => {
+      if (!current.handedOff) clearInterval(current.timer);
+    };
+  }, []);
 
   function goToField() {
     const focusOrNavigate = () => {
@@ -547,9 +567,11 @@ function AppIdStep({ status }: StepProps) {
       // Not on this page (the guide followed the person elsewhere): go to the card first.
       navigate({ to: "/admin/integrations" });
       let tries = 0;
+      clearInterval(search.current.timer);
       const timer = setInterval(() => {
         if (focusAppIdField() || ++tries > 30) clearInterval(timer);
       }, 100);
+      search.current.timer = timer;
     };
     if (docked) {
       focusOrNavigate();
@@ -557,6 +579,7 @@ function AppIdStep({ status }: StepProps) {
     }
     // The sheet covers the card: close it (focus goes to the field, not back to the opener),
     // then focus once the page is usable again.
+    search.current.handedOff = true;
     closeGuide({ returnFocus: false });
     setTimeout(focusOrNavigate, 0);
   }

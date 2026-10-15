@@ -322,6 +322,89 @@ describe("the privacy and terms step", () => {
   });
 });
 
+describe("the privacy and terms step's address states", () => {
+  const fallback = () => screen.findByText("Publish the texts yourself");
+
+  test("while the address loads: placeholders, no links, no error, and the fallback", async () => {
+    server.use(
+      http.get("/api/v1/banking/callback-url", async () => {
+        await delay("infinite");
+        return HttpResponse.json({
+          url: "https://x.example/api/v1/banking/callback",
+        });
+      }),
+    );
+    renderGuide("policies");
+    await heading("Check your privacy policy and terms pages");
+    expect(await fallback()).toBeInTheDocument();
+    expect(screen.queryByText(/\/legal\//)).not.toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Copy privacy policy link" }),
+    ).not.toBeInTheDocument();
+  });
+
+  test("when the address can't be read: says so, and keeps the fallback", async () => {
+    server.use(
+      http.get("/api/v1/banking/callback-url", () =>
+        problem(500, "server_error"),
+      ),
+    );
+    renderGuide("policies");
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "finpanel couldn't read its redirect URL from the server.",
+    );
+    expect(await fallback()).toBeInTheDocument();
+    expect(screen.queryByText(/\/legal\//)).not.toBeInTheDocument();
+  });
+
+  test("when the redirect URL isn't in the usual form: says the pages can't be worked out, and keeps the fallback", async () => {
+    server.use(
+      http.get("/api/v1/banking/callback-url", () =>
+        HttpResponse.json({ url: "https://finpanel.example/elsewhere" }),
+      ),
+    );
+    renderGuide("policies");
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(
+      "finpanel can't work out the addresses of its privacy and terms pages from its redirect URL.",
+    );
+    expect(alert).not.toHaveTextContent(/couldn't read/);
+    expect(await fallback()).toBeInTheDocument();
+    expect(screen.queryByText(/\/legal\//)).not.toBeInTheDocument();
+  });
+});
+
+test("Enable Banking's labels in the actions stand out", async () => {
+  renderGuide("key");
+  await heading("Tell Enable Banking that finpanel makes the key");
+  const label = screen.getByText(
+    '"Generate outside the browser and import public certificate"',
+  );
+  expect(label.tagName).toBe("SPAN");
+  expect(label).toHaveClass("font-medium");
+  expect(label.closest("li")).toHaveTextContent(
+    /^Under step 2 of the form, select/,
+  );
+});
+
+test("leaving the step stops looking for the Application ID field", async () => {
+  const { user, unmount } = renderGuide("appId");
+  await user.click(
+    await screen.findByRole("button", {
+      name: "Go to the Application ID field",
+    }),
+  );
+  unmount();
+  // The field turns up later (another page): a guide that has gone must not grab focus.
+  const late = document.createElement("input");
+  late.id = "setting-enable_banking.app_id";
+  document.body.appendChild(late);
+  await new Promise((r) => setTimeout(r, 300));
+  expect(late).not.toHaveFocus();
+  late.remove();
+});
+
 test("step 5 lists Enable Banking's boxes in its order, with the redirect URL to copy", async () => {
   const { user } = renderGuide("details");
   await heading("Fill in your application's details");
@@ -385,6 +468,33 @@ describe("step 6, the certificate", () => {
     expect(
       screen.getByRole("checkbox", { name: "I've done this" }),
     ).not.toBeChecked();
+  });
+
+  test("a key that can't be read is never treated as no key: no Generate, and Try again", async () => {
+    let fail = true;
+    server.use(
+      http.get("/api/v1/settings/enable-banking/certificate", () =>
+        fail ? problem(500, "server_error") : HttpResponse.json(CERT),
+      ),
+    );
+    const { user } = renderGuide("certificate");
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(
+      "finpanel couldn't read its signing key from the server, so it can't tell whether one exists.",
+    );
+    expect(
+      screen.queryByRole("button", { name: "Generate key pair" }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText(/no key pair yet/i)).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(/^Click "Generate key pair"/),
+    ).not.toBeInTheDocument();
+
+    fail = false;
+    await user.click(within(alert).getByRole("button", { name: "Try again" }));
+    expect(
+      await screen.findByRole("button", { name: "Copy public certificate" }),
+    ).toBeInTheDocument();
   });
 
   test("the panel never offers Regenerate or a private key field", async () => {
@@ -658,21 +768,29 @@ describe("opening Enable Banking", () => {
   });
 });
 
-test("a screenshot slot carries its alt text, enlarges, and stands in quietly when missing", async () => {
+test("a screenshot slot carries its alt text once, enlarges, and stands in quietly when missing", async () => {
   const { user } = renderGuide("key");
   await heading("Tell Enable Banking that finpanel makes the key");
   const alt =
     'Step 2 of the form, with "Generate outside the browser and import public certificate" selected.';
-  const img = screen.getByRole("img", { name: alt });
+  const enlarge = screen.getByRole("button", {
+    name: `Enlarge screenshot: ${alt}`,
+  });
+  const img = enlarge.querySelector("img")!;
   expect(img).toHaveAttribute(
     "src",
     "/guide/enable-banking/eb-03-key-option.webp",
   );
   expect(img).toHaveAttribute("loading", "lazy");
-  await user.click(
-    screen.getByRole("button", { name: `Enlarge screenshot: ${alt}` }),
-  );
-  expect(screen.getByRole("dialog", { name: alt })).toBeInTheDocument();
+  // Read once: the button's name carries it, so the visible caption is hidden from
+  // screen readers.
+  const caption = screen.getByText(alt, { selector: "figcaption" });
+  expect(caption).toHaveAttribute("aria-hidden", "true");
+
+  await user.click(enlarge);
+  const dialog = screen.getByRole("dialog", { name: alt });
+  // The dialog's title names it; the image doesn't say it again.
+  expect(within(dialog).getByRole("presentation")).toHaveAttribute("alt", "");
   await user.click(screen.getByRole("button", { name: "Close" }));
 
   fireEvent.error(img);

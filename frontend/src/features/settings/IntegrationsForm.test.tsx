@@ -398,12 +398,59 @@ describe("an Enable Banking test reads from its reason, and opens the guide wher
     },
   );
 
-  test("a passing test of the saved ID ticks the guide's step; a failing one un-ticks it", async () => {
-    await probeWith({ status: "ok", detail: "" }, APP_ID);
-    await screen.findByText(/^Connected\./);
-    expect(JSON.parse(localStorage.getItem(STORAGE_KEY)!).probeOkFor).toBe(
-      APP_ID,
+  test("a passing test of the saved ID ticks the guide's step; a failing or throwing one un-ticks it", async () => {
+    server.use(
+      http.get("/api/v1/settings/probes", () =>
+        HttpResponse.json({ groups: ["enable_banking"] }),
+      ),
     );
+    const onProbe = vi
+      .fn()
+      .mockResolvedValueOnce({ status: "ok", detail: "" })
+      .mockResolvedValueOnce({
+        status: "failed",
+        detail: "No.",
+        reason: "auth_rejected",
+      })
+      .mockResolvedValueOnce({ status: "ok", detail: "" })
+      .mockRejectedValueOnce(new Error("network down"));
+    render(
+      <TestProviders>
+        <IntegrationsForm
+          items={items.map((i) =>
+            i.key === "enable_banking.app_id"
+              ? { ...i, is_set: true, value: APP_ID }
+              : i,
+          )}
+          onSave={vi.fn()}
+          onClear={vi.fn().mockResolvedValue(undefined)}
+          onProbe={onProbe}
+        />
+      </TestProviders>,
+    );
+    const user = userEvent.setup();
+    const test = await screen.findByRole("button", {
+      name: /test connection/i,
+    });
+    const tickedFor = () =>
+      JSON.parse(localStorage.getItem(STORAGE_KEY)!).probeOkFor as
+        string | null;
+
+    await user.click(test);
+    await screen.findByText(/^Connected\./);
+    expect(tickedFor()).toBe(APP_ID);
+
+    await user.click(test);
+    await screen.findByText(/didn't accept this Application ID/);
+    expect(tickedFor()).toBeNull();
+
+    await user.click(test);
+    await screen.findByText(/^Connected\./);
+    expect(tickedFor()).toBe(APP_ID);
+
+    await user.click(test);
+    await screen.findByText(/^Failed: /);
+    expect(tickedFor()).toBeNull();
   });
 });
 

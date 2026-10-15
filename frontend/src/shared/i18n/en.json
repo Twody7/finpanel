@@ -586,8 +586,11 @@
         "set": "Set, fingerprint",
         "notSet": "Not set yet",
         "notSetBody": "finpanel has no signing key yet. Step {{n}} of the setup guide makes one.",
-        "ownKey": "Use your own private key"
-      }
+        "ownKey": "Use your own private key",
+        "unknown": "Couldn't check"
+      },
+      "certificateError": "finpanel couldn't read its signing key from the server, so it can't tell whether one exists. Try again. If it still fails, check that the api container is running.",
+      "certificateRetry": "Try again"
     },
     "pricing": {
       "coingecko": "CoinGecko API key (optional)",
@@ -795,7 +798,8 @@
           "termsLink": "Your terms link",
           "linksHint": "Kept in this browser only.",
           "linkError": "Enter the full link, starting with https://.",
-          "done": "Both links open without signing in. Check them in a private browser window."
+          "done": "Both links open without signing in. Check them in a private browser window.",
+          "noAddress": "finpanel can't work out the addresses of its privacy and terms pages from its redirect URL. Publish the texts yourself instead, as below."
         },
         "start": {
           "title": "Start a new application in Enable Banking",
@@ -825,7 +829,6 @@
           "email": "Your own email. Enable Banking sends data-protection notices there.",
           "privacy": "Your privacy policy link from step {{policiesStep}}.",
           "terms": "Your terms link from step {{policiesStep}}.",
-          "sandboxNote": "Test-bank applications may leave the other boxes empty.",
           "done": "Every box under step 3 of the form is filled in."
         },
         "certificate": {

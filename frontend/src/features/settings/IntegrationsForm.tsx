@@ -341,22 +341,26 @@ export function IntegrationsForm({
 
   async function probeGroup(group: string) {
     setProbing((p) => ({ ...p, [group]: true }));
+    // The guide's Application ID step is done once the latest test of this saved ID passed;
+    // any other outcome, a throw included, takes the tick away.
+    const recordForGuide = (ok: boolean) => {
+      if (group !== "enable_banking") return;
+      const saved = items.find((i) => i.key === APP_ID_KEY);
+      progressActions.recordProbe(
+        saved?.is_set && saved.value != null ? String(saved.value) : null,
+        ok,
+      );
+    };
     try {
       const result = await onProbe(group);
       setProbeResults((r) => ({ ...r, [group]: result }));
-      if (group === "enable_banking") {
-        // The guide's Application ID step is done once a test of this saved ID passes.
-        const saved = items.find((i) => i.key === APP_ID_KEY);
-        progressActions.recordProbe(
-          saved?.is_set && saved.value != null ? String(saved.value) : null,
-          result.status === "ok",
-        );
-      }
+      recordForGuide(result.status === "ok");
     } catch (err) {
       setProbeResults((r) => ({
         ...r,
         [group]: { status: "failed", detail: errorMessage(err, t) },
       }));
+      recordForGuide(false);
     } finally {
       setProbing((p) => ({ ...p, [group]: false }));
     }

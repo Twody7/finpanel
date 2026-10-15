@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { GuidePanelHost } from "@/app/guide";
 import { EnableBankingCard } from "./EnableBankingCard";
 import { TestProviders } from "@/test/providers";
-import { server, http, HttpResponse } from "@/test/server";
+import { server, http, HttpResponse, problem } from "@/test/server";
 import { useGuide } from "@/app/guide";
 import {
   progressActions,
@@ -264,5 +264,49 @@ describe("the Signing key section", () => {
       screen.getByRole("button", { name: "Open the setup guide at step 6" }),
     );
     expect(screen.getByText("guide: certificate")).toBeInTheDocument();
+  });
+});
+
+describe("when the signing key can't be read", () => {
+  test("it never says there is no key, never sends to step 6, and offers to try again", async () => {
+    let fail = true;
+    server.use(
+      http.get("/api/v1/settings/enable-banking/certificate", () =>
+        fail
+          ? problem(500, "server_error")
+          : HttpResponse.json({
+              certificate_pem:
+                "-----BEGIN CERTIFICATE-----\nabc\n-----END CERTIFICATE-----",
+              fingerprint: "aa:bb:cc:dd",
+            }),
+      ),
+    );
+    renderCard();
+    const user = userEvent.setup();
+    expect(await screen.findByText("Couldn't check")).toBeInTheDocument();
+    await user.click(screen.getByText("Signing key"));
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "finpanel couldn't read its signing key from the server, so it can't tell whether one exists.",
+    );
+    expect(screen.queryByText("Not set yet")).not.toBeInTheDocument();
+    expect(screen.queryByText(/has no signing key/)).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /open the setup guide/i }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /generate key pair/i }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Regenerate" }),
+    ).not.toBeInTheDocument();
+    // Bringing your own key still works.
+    expect(screen.getByText("private-key-field")).toBeInTheDocument();
+
+    fail = false;
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    expect(
+      await screen.findByRole("button", { name: "Copy public certificate" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 });
