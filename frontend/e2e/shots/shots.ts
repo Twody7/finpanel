@@ -38,6 +38,8 @@ export async function signIn(browser: Browser): Promise<Session> {
 
 type ContextOptions = {
   session: Session;
+  /** The app's own theme (its stored choice and the browser's colour scheme). The README
+   * shows finpanel dark, so dark unless a capture asks for light. */
   theme?: Theme;
   viewport?: { width: number; height: number };
   phone?: boolean;
@@ -50,7 +52,7 @@ type ContextOptions = {
 };
 
 export async function open(browser: Browser, o: ContextOptions) {
-  const theme = o.theme ?? "light";
+  const theme = o.theme ?? "dark";
   const viewport = o.viewport ?? (o.phone ? PHONE : DESKTOP);
   const context = await browser.newContext({
     storageState: o.session,

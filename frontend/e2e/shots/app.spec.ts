@@ -9,11 +9,11 @@ import {
   settle,
   signIn,
   still,
-  type Theme,
 } from "./shots";
 
-// The README's images, on the household `seed.py bank --no-confirm` filled in. Serial: the
-// triage GIF sorts entries and the plan GIF confirms the month, which Home then shows.
+// The README's images, in the app's dark theme (open()'s default), on the household
+// `seed.py bank --no-confirm` filled in. Serial: the triage GIF sorts entries and the plan GIF
+// confirms the month, which Home then shows.
 test.describe.configure({ mode: "serial" });
 
 const APP = "docs/images/app";
@@ -221,40 +221,31 @@ test("Monthly plan: confirm, and the checklist ticks off what arrived", async ({
   await keepVideo(rec, `${APP}/monthly-plan`, from);
 });
 
-for (const theme of ["light", "dark"] as Theme[]) {
-  test(`Home (${theme})`, async ({ browser }) => {
-    const { context, page } = await open(browser, {
-      session,
-      theme,
-      now: NOW,
-    });
-    await page.goto("/");
-    await expect(page.getByText("Everyday money")).toBeVisible();
+test("Home", async ({ browser }) => {
+  const { context, page } = await open(browser, { session, now: NOW });
+  await page.goto("/");
+  await expect(page.getByText("Everyday money")).toBeVisible();
+  await settle(page);
+  // A window that ends under the last whole card, so the nav rail ends there too (a clip
+  // would cut its foot instead of the next card).
+  const fold = await aboveTheFold(page);
+  if (fold.height < DESKTOP.height) {
+    await page.setViewportSize({ width: DESKTOP.width, height: fold.height });
     await settle(page);
-    const dark = theme === "dark" ? "-dark" : "";
-    // A window that ends under the last whole card, so the nav rail ends there too (a clip
-    // would cut its foot instead of the next card).
-    const fold = await aboveTheFold(page);
-    if (fold.height < DESKTOP.height) {
-      await page.setViewportSize({ width: DESKTOP.width, height: fold.height });
-      await settle(page);
-    }
-    await still(page, `${README}/hero-home${dark}`);
-    if (theme === "light") {
-      // The KPI band and the charts under it, without the nav rail.
-      const main = await around(page, [page.getByRole("main")], 0);
-      const charts = await around(page, [
-        page.getByRole("region", {
-          name: "Spending and income: last 12 months",
-        }),
-      ]);
-      await still(page, `${APP}/home`, {
-        x: main.x,
-        y: 0,
-        width: main.width,
-        height: charts.y + charts.height,
-      });
-    }
-    await context.close();
+  }
+  await still(page, `${README}/hero-home`);
+  // The KPI band and the charts under it, without the nav rail.
+  const main = await around(page, [page.getByRole("main")], 0);
+  const charts = await around(page, [
+    page.getByRole("region", {
+      name: "Spending and income: last 12 months",
+    }),
+  ]);
+  await still(page, `${APP}/home`, {
+    x: main.x,
+    y: 0,
+    width: main.width,
+    height: charts.y + charts.height,
   });
-}
+  await context.close();
+});
