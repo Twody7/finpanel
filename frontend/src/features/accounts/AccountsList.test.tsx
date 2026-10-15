@@ -919,3 +919,16 @@ test("an account outside the routine and shown in Expenses carries neither badge
   }
   expect(within(row).queryByText("Not in Expenses")).not.toBeInTheDocument();
 });
+
+test("the row's settings button is a bordered button as tall as the card's Reconnect", async () => {
+  show([bankAccount], [connection]);
+  const settings = await screen.findByRole("button", {
+    name: "Settings for Current account",
+  });
+  const reconnect = screen.getByRole("button", { name: "Reconnect" });
+  // jsdom computes no layout; this pins the classes that give both the same 32px height and
+  // the secondary button's border, so the icon reads as a button beside Reconnect.
+  expect(reconnect).toHaveClass("min-h-8", "border-border-strong");
+  expect(settings).toHaveClass("h-8", "w-8", "border", "border-border-strong");
+  expect(settings).toHaveAttribute("title", "Settings for Current account");
+});

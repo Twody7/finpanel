@@ -185,8 +185,11 @@ function AccountRow({
         role="cell"
         className={`${CELL} justify-end justify-self-end [grid-area:actions]`}
       >
+        {/* Bordered and as tall as the card's Reconnect and Disconnect: borderless, it read
+            as smaller than the buttons around it. */}
         <IconButton
           size="sm"
+          variant="secondary"
           label={t("accounts.manageNamed", { name: a.display_name })}
           icon={<Settings2 aria-hidden="true" className="h-4 w-4" />}
           onClick={() => onManage(a)}
