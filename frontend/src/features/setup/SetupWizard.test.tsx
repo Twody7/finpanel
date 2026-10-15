@@ -299,3 +299,90 @@ test("the setup wizard's logo plays once: no loop", async () => {
     "animated-logo--loop",
   );
 });
+
+test("the Enable Banking guide opens on the Integrations step and closes when the wizard moves on", async () => {
+  server.use(
+    http.get("/api/v1/setup/status", () =>
+      HttpResponse.json({ needs_bootstrap: false, setup_completed: false }),
+    ),
+    http.get("/api/v1/auth/session", () =>
+      HttpResponse.json({
+        user: {
+          id: "1",
+          username: "dave",
+          totp_enabled: false,
+          setup_completed: false,
+        },
+        csrf_token: "t",
+      }),
+    ),
+    http.get("/api/v1/household", () =>
+      HttpResponse.json({
+        id: "h",
+        name: "My household",
+        base_currency: "EUR",
+        locale: "en-GB",
+        number_format: "auto",
+        setup_completed: false,
+        setup_progress: { encryption: "done", household: "done" },
+      }),
+    ),
+    http.put("/api/v1/setup/progress", () => HttpResponse.json({})),
+    http.get("/api/v1/settings/schema", () =>
+      HttpResponse.json([
+        {
+          key: "enable_banking.app_id",
+          type: "string",
+          is_secret: false,
+          group: "enable_banking",
+          label_key: "settings.eb.app_id",
+          is_set: false,
+          hint: null,
+          value: null,
+        },
+        {
+          key: "enable_banking.private_key",
+          type: "pem",
+          is_secret: true,
+          group: "enable_banking",
+          label_key: "settings.eb.private_key",
+          is_set: false,
+          hint: null,
+          value: null,
+        },
+      ]),
+    ),
+    http.get("/api/v1/categories", () => HttpResponse.json([])),
+  );
+  render(
+    <TestProviders>
+      <SetupWizard />
+    </TestProviders>,
+  );
+  const user = userEvent.setup();
+  await user.click(
+    await screen.findByRole("button", {
+      name: "Set up Enable Banking: step by step",
+    }),
+  );
+  const panel = () =>
+    screen.queryByRole("complementary", { name: "Set up Enable Banking" });
+  expect(panel()).toBeInTheDocument();
+
+  await user.click(screen.getByRole("button", { name: /skip this step/i }));
+  expect(
+    await screen.findByRole("heading", { name: /^categories$/i }),
+  ).toBeInTheDocument();
+  expect(panel()).not.toBeInTheDocument();
+
+  // Back on the step, it stays closed until asked for.
+  await user.click(
+    screen.getByRole("button", { name: /^go to integrations$/i }),
+  );
+  expect(
+    await screen.findByRole("button", {
+      name: "Set up Enable Banking: step by step",
+    }),
+  ).toBeInTheDocument();
+  expect(panel()).not.toBeInTheDocument();
+});

@@ -2,10 +2,10 @@ import { test, expect } from "@playwright/test";
 
 // The Enable Banking setup guide in its side panel, on Admin → Integrations. It saves nothing
 // on the server (its progress lives in this browser), so it runs beside the other specs.
-// The wizard's half (open it at the Integrations step, skip, it stays open, close it) is in
+// The wizard's half (open it at the Integrations step, skip, it closes) is in
 // setup-and-login.spec.ts, the only spec that drives the wizard.
 
-test("the guide docks beside the card, keeps its place over a reload, and gives focus back", async ({
+test("the guide docks beside the card, keeps its place over a reload, closes when the person leaves, and gives focus back", async ({
   page,
   context,
 }) => {
@@ -58,6 +58,26 @@ test("the guide docks beside the card, keeps its place over a reload, and gives 
   // The panel comes back before the page's card does. Once the card is in, its button says
   // the guide is beside it; until then there is no way in to give focus back to.
   await expect(entry).toHaveText("Guide open on the right");
+
+  // The guide belongs to Integrations: going Home closes it.
+  await page
+    .getByRole("navigation", { name: "Main" })
+    .getByRole("link", { name: "Dashboard" })
+    .click();
+  await expect(page).toHaveURL(/\/$/);
+  await expect(panel).toBeHidden();
+
+  // Back on Integrations it stays closed, and the way in offers to continue where it was.
+  await page.goBack();
+  await expect(page).toHaveURL(/\/admin\/integrations$/);
+  await expect(entry).toHaveText("Set up Enable Banking: step by step");
+  await expect(
+    page.getByText("Step 4 of 7: Fill in your application's details"),
+  ).toBeVisible();
+  await expect(panel).toBeHidden();
+  await entry.click();
+  await expect(panel).toBeVisible();
+  await expect(details).toBeVisible();
 
   // Closing puts focus back on the way in.
   await panel.getByRole("button", { name: "Close the guide" }).click();

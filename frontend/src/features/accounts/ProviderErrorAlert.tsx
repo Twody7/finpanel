@@ -20,8 +20,9 @@ export const isProviderRefusal = (e: unknown): boolean =>
  * Enable Banking refused to start (or restart) a connection, and the fix lives in its control
  * panel or in Integrations, not here. Names the problem, shows the address to allow with a copy
  * button when that is the problem, and offers the setup guide (at "If something goes wrong")
- * beside the link to Integrations. Any other error falls back to a plain alert with the
- * server's own sentence.
+ * beside the link to Integrations. The guide opens only on Integrations, so its button goes
+ * there first (`openGuide`). Any other error falls back to a plain alert with the server's own
+ * sentence.
  */
 export function ProviderErrorAlert({
   error,
@@ -29,8 +30,8 @@ export function ProviderErrorAlert({
 }: {
   error: unknown;
   /**
-   * Runs before the guide opens. A dialog around the alert closes itself here: a modal
-   * dialog leaves the page, and so the docked guide beside it, out of reach.
+   * Runs before the guide opens. A dialog around the alert closes itself here, before the
+   * move to Integrations.
    */
   onOpenGuide?: () => void;
 }) {

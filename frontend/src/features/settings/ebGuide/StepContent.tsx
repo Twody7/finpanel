@@ -687,7 +687,8 @@ function ConnectStep({ status }: StepProps) {
         ),
       ]}
       afterDo={
-        // A move to another page: a link, in a button's look. The guide stays open.
+        // A move to another page: a link, in a button's look. Leaving Integrations closes
+        // the guide, at this step, and the card's entry offers to continue.
         <AppLink
           to="/admin/accounts"
           className={`${buttonClass("secondary")} self-start`}
