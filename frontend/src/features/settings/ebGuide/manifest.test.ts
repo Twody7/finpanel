@@ -130,7 +130,6 @@ const AWAITING_CAPTURE = [
   "eb-08-link-choose-bank.webp",
   "eb-09-linked-accounts.webp",
   "eb-10-card-menu-edit.webp",
-  "app-accounts-connect.webp",
 ];
 
 test("every screenshot exists (or is awaiting capture) and is at most 250 KB", () => {

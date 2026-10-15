@@ -133,7 +133,8 @@ export const STEPS: StepDef[] = [
     id: "connect",
     done: "derived",
     shots: [
-      shot("app-accounts-connect.webp", [], { width: 1440, height: 900 }),
+      // finpanel's own: `make screenshots` (frontend/e2e/shots/guide.spec.ts) takes it.
+      shot("app-accounts-connect.webp", [], { width: 1056, height: 520 }),
     ],
   },
 ];
