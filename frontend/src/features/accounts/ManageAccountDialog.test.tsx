@@ -1,7 +1,7 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient } from "@tanstack/react-query";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { TestProviders } from "@/test/providers";
 import { server, http, HttpResponse } from "@/test/server";
 import type { PlanAccount } from "@/features/plan/api";
@@ -825,4 +825,74 @@ test("a manual account has the Name field with the plain hint and no bank button
   expect(
     screen.queryByRole("button", { name: "Use the bank’s name" }),
   ).not.toBeInTheDocument();
+});
+
+test("Enter then leaving the field sends the name once, even while it is still saving", async () => {
+  const patches: unknown[] = [];
+  let current = { ...bank };
+  let release!: () => void;
+  const held = new Promise<void>((r) => (release = r));
+  server.use(
+    http.get("/api/v1/accounts", () => HttpResponse.json([current])),
+    http.patch("/api/v1/accounts/:id", async ({ request }) => {
+      const body = (await request.json()) as { display_name: string };
+      patches.push(body);
+      await held;
+      current = { ...current, ...body };
+      return HttpResponse.json(current);
+    }),
+  );
+  const user = userEvent.setup();
+  render(<ManageAccountDialog account={bank} onClose={() => {}} />, {
+    wrapper: TestProviders,
+  });
+  const field = screen.getByRole("textbox", { name: "Name" });
+  await user.clear(field);
+  await user.type(field, "Joint{Enter}");
+  await waitFor(() => expect(patches).toHaveLength(1));
+  // Left while the save is still out: the same name isn't sent again.
+  await user.tab();
+  expect(field).toHaveValue("Joint");
+  release();
+  expect(
+    await screen.findByRole("dialog", { name: "Joint" }),
+  ).toBeInTheDocument();
+  await user.click(field);
+  await user.tab();
+  expect(patches).toEqual([{ display_name: "Joint" }]);
+});
+
+test("Use the bank’s name while a new name is typed saves only the bank's name", async () => {
+  const aliased = { ...bank, provider_name: "Conta a ordem" };
+  const patches = renamable(aliased);
+  const user = userEvent.setup();
+  render(<ManageAccountDialog account={aliased} onClose={() => {}} />, {
+    wrapper: TestProviders,
+  });
+  const field = screen.getByRole("textbox", { name: "Name" });
+  await user.clear(field);
+  await user.type(field, "Typed but not kept");
+  await user.click(screen.getByRole("button", { name: "Use the bank’s name" }));
+  await waitFor(() => expect(field).toHaveValue("Conta a ordem"));
+  await user.tab();
+  expect(patches).toEqual([{ display_name: "Conta a ordem" }]);
+});
+
+test("a name typed and then left by closing the dialog is still saved", async () => {
+  const patches = renamable(bank);
+  function Harness() {
+    const [open, setOpen] = useState(true);
+    return open ? (
+      <ManageAccountDialog account={bank} onClose={() => setOpen(false)} />
+    ) : null;
+  }
+  const user = userEvent.setup();
+  render(<Harness />, { wrapper: TestProviders });
+  const field = screen.getByRole("textbox", { name: "Name" });
+  await user.clear(field);
+  await user.type(field, "Joint");
+  // The footer's Close, the last of the two.
+  await user.click(screen.getAllByRole("button", { name: /^close$/i }).at(-1)!);
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  await waitFor(() => expect(patches).toEqual([{ display_name: "Joint" }]));
 });

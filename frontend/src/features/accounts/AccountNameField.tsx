@@ -37,11 +37,15 @@ export function AccountNameField({
   const [editing, setEditing] = useState(false);
   // Set on leaving the field empty; cleared as soon as there is a name again.
   const [left, setLeft] = useState(false);
+  // The name last sent, until the saved name changes: Enter then leaving the field (or the
+  // reverse) sends it once, not again while it is saving or once it is saved.
+  const [sent, setSent] = useState<string | null>(null);
   // The saved name changed (this field's save read back, the bank's name chosen, a rename
   // elsewhere): show it, unless the person is typing something else.
   const [seen, setSeen] = useState(saved);
   if (seen !== saved) {
     setSeen(saved);
+    setSent(null);
     if (draft !== null && (!editing || draft.trim() === saved)) setDraft(null);
   }
 
@@ -49,10 +53,16 @@ export function AccountNameField({
   const empty = left && value.trim() === "";
 
   function save(name: string) {
+    setSent(name);
     update.mutate(
       { id: account.id, patch: { display_name: name } },
       // The toast says what went wrong; the field goes back to the name that is stored.
-      { onError: () => setDraft(null) },
+      {
+        onError: () => {
+          setSent(null);
+          setDraft(null);
+        },
+      },
     );
   }
 
@@ -64,7 +74,7 @@ export function AccountNameField({
       return;
     }
     if (name === saved) setDraft(null);
-    else save(name);
+    else if (name !== sent) save(name);
   }
 
   const toSave = bank === null ? null : asName(bank);
@@ -111,6 +121,9 @@ export function AccountNameField({
           variant="secondary"
           size="sm"
           className="self-start"
+          // Keeps the focus in the field: leaving it would save what was typed first, and two
+          // names would race to be the one saved.
+          onMouseDown={(e) => e.preventDefault()}
           loading={
             update.isPending && update.variables?.patch.display_name === toSave
           }

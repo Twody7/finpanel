@@ -544,9 +544,9 @@
       "hint": "Its entries are listed in Expenses and counted in spending and To categorise. Its balance isn't affected."
     },
     "newRoles": {
-      "title_one": "Give your new account a role",
-      "title_other": "Give your new accounts a role",
-      "description": "A role tells the monthly plan what an account is for. Everyday accounts show in Expenses; Savings and Investing don’t, unless you turn Show in Expenses on. Buffers and shares are set in Admin → Monthly plan.",
+      "title_one": "Name your new account and give it a role",
+      "title_other": "Name your new accounts and give them a role",
+      "description": "The name is shown everywhere in finpanel; you can change it here, or later in the account’s settings. A role tells the monthly plan what an account is for. Everyday accounts show in Expenses; Savings and Investing don’t, unless you turn Show in Expenses on. Buffers and shares are set in Admin → Monthly plan.",
       "done": "Done"
     },
     "bankName": "Bank’s name: {{name}}",

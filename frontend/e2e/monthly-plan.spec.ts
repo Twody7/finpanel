@@ -74,7 +74,7 @@ test("creates the two accounts the plan will use, and offers each a role", async
   // Each new account is offered a role at once, saved once settled on: Savings leaves
   // Expenses, Everyday stays in. Buffers and shares are Admin → Monthly plan's.
   const offer = page.getByRole("region", {
-    name: /give your new accounts? a role/i,
+    name: /name your new accounts? and give (it|them) a role/i,
   });
   const giveRole = async (name: string, label: string) => {
     const group = offer.getByRole("group", { name, exact: true });

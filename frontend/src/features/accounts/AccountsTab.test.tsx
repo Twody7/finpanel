@@ -258,7 +258,7 @@ test("a disconnected bank with no accounts left and nothing else shows the empty
 
 // --- The new-accounts offer -------------------------------------------------------------
 
-const OFFER = /give your new accounts? a role/i;
+const OFFER = /name your new accounts? and give (it|them) a role/i;
 
 const bankAccount = (
   id: string,
@@ -289,9 +289,10 @@ const connection = (id: string, account_count: number) => ({
 
 /**
  * A household with one manual account where "Add manually" creates each name typed, in turn,
- * and the plan's settings list every account that exists, with the roles saved so far.
+ * and the plan's settings list every account that exists, with the roles saved so far. A rename
+ * waits for `nameHeld` before it is stored and answered.
  */
-function manualAdds() {
+function manualAdds(nameHeld?: Promise<void>) {
   const accounts = [activeManualAccount];
   const roles = new Map<string, PlanAccount>([
     [
@@ -351,6 +352,7 @@ function manualAdds() {
       const body = (await request.json()) as
         { in_expenses: boolean } | { display_name: string };
       patches.push(body);
+      if ("display_name" in body) await nameHeld;
       const i = accounts.findIndex((a) => a.id === params.id);
       accounts[i] = { ...accounts[i]!, ...body };
       return HttpResponse.json(accounts[i]);
@@ -381,7 +383,7 @@ test("a new manual account is offered a role at once, above the list, and Done p
   await addManually(user, "Rainy day");
 
   const offer = await screen.findByRole("region", {
-    name: "Give your new account a role",
+    name: "Name your new account and give it a role",
   });
   // Between the header and the list; never a modal.
   const header = screen.getByRole("heading", { name: "Accounts" });
@@ -420,7 +422,7 @@ test("a new manual account is offered a role at once, above the list, and Done p
   await waitFor(() =>
     expect(
       within(offer).getByRole("heading", {
-        name: "Give your new account a role",
+        name: "Name your new account and give it a role",
       }),
     ).toHaveFocus(),
   );
@@ -433,13 +435,15 @@ test("a new manual account is offered a role at once, above the list, and Done p
 });
 
 test("each new account's row has a Name field beside its role, saved on leaving it", async () => {
-  const { patches } = manualAdds();
+  let release!: () => void;
+  const { patches } = manualAdds(new Promise<void>((r) => (release = r)));
   show();
   const user = userEvent.setup();
   await addManually(user, "Rainy day");
   const offer = await screen.findByRole("region", { name: OFFER });
   const row = within(offer).getByRole("group", { name: "Rainy day" });
   const field = within(row).getByRole("textbox", { name: "Name" });
+  const shown = within(row).getByRole("switch", { name: "Show in Expenses" });
   expect(field).toHaveValue("Rainy day");
   expect(field).toHaveAttribute("maxLength", "120");
   // Name, then Role, then Show in Expenses.
@@ -461,6 +465,11 @@ test("each new account's row has a Name field beside its role, saved on leaving 
   await waitFor(() =>
     expect(patches).toEqual([{ display_name: "Holiday fund" }]),
   );
+  // While the name is saving, the row's switch stays usable: the name doesn't hold it.
+  expect(within(offer).getByRole("group", { name: "Rainy day" })).toBe(row);
+  expect(shown).toBeEnabled();
+  expect(shown).not.toHaveAttribute("aria-disabled");
+  release();
   // The row, and the list below, follow the new name.
   expect(
     await within(offer).findByRole("group", { name: "Holiday fund" }),
@@ -468,10 +477,6 @@ test("each new account's row has a Name field beside its role, saved on leaving 
   expect(
     await screen.findByRole("button", { name: "Settings for Holiday fund" }),
   ).toBeInTheDocument();
-  // Saving the name never holds the row's switch.
-  expect(
-    within(row).getByRole("switch", { name: "Show in Expenses" }),
-  ).not.toHaveAttribute("aria-disabled");
 });
 
 test("a role chosen in the offer saves on leaving it, keeps its row in place, and flips its switch", async () => {
@@ -518,11 +523,13 @@ test("a second manual add joins the offer after the first", async () => {
   show();
   const user = userEvent.setup();
   await addManually(user, "Rainy day");
-  await screen.findByRole("region", { name: "Give your new account a role" });
+  await screen.findByRole("region", {
+    name: "Name your new account and give it a role",
+  });
   await addManually(user, "Holiday pot");
 
   const offer = await screen.findByRole("region", {
-    name: "Give your new accounts a role",
+    name: "Name your new accounts and give them a role",
   });
   await within(offer).findByRole("group", { name: "Holiday pot" });
   expect(
@@ -579,7 +586,7 @@ test("returning from the bank offers that connection's accounts without a role, 
     );
     show();
     const offer = await screen.findByRole("region", {
-      name: "Give your new accounts a role",
+      name: "Name your new accounts and give them a role",
     });
     expect(
       within(offer)
