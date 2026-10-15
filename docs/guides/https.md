@@ -82,7 +82,7 @@ Restart finpanel (`docker compose up -d`) and open `https://finpanel.localhost:8
 
 When you connect a bank, Enable Banking and your bank send **your own browser** back to finpanel's redirect URL. Neither of them connects to finpanel itself. So a tailnet-only address works for connecting banks, as long as the browser you connect from is on your tailnet.
 
-Enable Banking's form for a real-bank application also asks for links to a privacy policy and to terms. finpanel serves both, at `https://<machine>.<tailnet>.ts.net/legal/privacy` and `/legal/terms`, but only your tailnet can open them. We don't know whether Enable Banking opens these links, or needs to, from outside your tailnet. If Enable Banking asks for links it can open, you have two options:
+Enable Banking's form for a real-bank application also asks for links to a privacy policy and to terms. finpanel serves both, at `https://<machine>.<tailnet>.ts.net/legal/privacy` and `/legal/terms`, but only your tailnet can open them. Enable Banking accepted such local-only links when an application was registered with them (checked in October 2026). We still don't know whether **Request unrestriction**, which finpanel's guide doesn't need, requires them to open from the internet. If Enable Banking asks for links it can open, you have two options:
 
 - **Open only the two pages to the internet** with Tailscale Funnel, on a port of their own:
 
