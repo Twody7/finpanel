@@ -6,8 +6,14 @@ import { useBackdropDismiss } from "./backdropDismiss";
 // would target. In a browser a press inside and a release outside sends `click` to the
 // nearest common ancestor: for a <dialog>, the dialog element itself, which is also where a
 // click on its ::backdrop lands.
-function Surface({ onDismiss }: { onDismiss: () => void }) {
-  const dismiss = useBackdropDismiss(onDismiss);
+function Surface({
+  onDismiss,
+  outsideBox = false,
+}: {
+  onDismiss: () => void;
+  outsideBox?: boolean;
+}) {
+  const dismiss = useBackdropDismiss(onDismiss, { outsideBox });
   return (
     <div data-testid="backdrop" {...dismiss}>
       <input aria-label="Name" defaultValue="Corner Bakery" />
@@ -79,5 +85,44 @@ test("a press on the backdrop does not leave a later inside drag able to dismiss
   fireEvent.pointerDown(input);
   fireEvent.pointerUp(backdrop);
   fireEvent.click(backdrop);
+  expect(onDismiss).not.toHaveBeenCalled();
+});
+
+// A <dialog>'s own scrollbar and border also target the dialog element: with `outsideBox`
+// only a point outside its box counts as the backdrop. jsdom has no layout, so the box is set.
+function boxed() {
+  const onDismiss = vi.fn();
+  render(<Surface onDismiss={onDismiss} outsideBox />);
+  const box = screen.getByTestId("backdrop");
+  vi.spyOn(box, "getBoundingClientRect").mockReturnValue(
+    DOMRect.fromRect({ x: 100, y: 100, width: 400, height: 300 }),
+  );
+  const press = (clientX: number, clientY: number) => {
+    fireEvent.pointerDown(box, { clientX, clientY });
+    fireEvent.pointerUp(box, { clientX, clientY });
+    fireEvent.click(box, { clientX, clientY });
+  };
+  return { onDismiss, press };
+}
+
+test("with outsideBox, a press on the surface's own scrollbar or border does not dismiss", () => {
+  const { onDismiss, press } = boxed();
+  press(495, 250); // the scrollbar, at the right edge of the box
+  press(100, 100); // the top-left corner of the border
+  expect(onDismiss).not.toHaveBeenCalled();
+});
+
+test("with outsideBox, a press outside the box still dismisses", () => {
+  const { onDismiss, press } = boxed();
+  press(40, 250);
+  expect(onDismiss).toHaveBeenCalledTimes(1);
+});
+
+test("with outsideBox, a press on the scrollbar dragged out and released outside does not dismiss", () => {
+  const { onDismiss } = boxed();
+  const box = screen.getByTestId("backdrop");
+  fireEvent.pointerDown(box, { clientX: 495, clientY: 250 });
+  fireEvent.pointerUp(box, { clientX: 40, clientY: 250 });
+  fireEvent.click(box, { clientX: 40, clientY: 250 });
   expect(onDismiss).not.toHaveBeenCalled();
 });

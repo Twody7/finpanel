@@ -41,7 +41,7 @@ export function BottomSheet({
   // Outside the sheet the page is inert: the toasts render in its slot while it is open.
   const { slot, release } = useModalSlot(open);
   // A press and release on the backdrop above the sheet close it; a drag out of it does not.
-  const backdrop = useBackdropDismiss(onClose);
+  const backdrop = useBackdropDismiss(onClose, { outsideBox: true });
   return (
     <dialog
       ref={ref}

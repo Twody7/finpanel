@@ -63,7 +63,7 @@ export function NotificationsPanel({
   const { slot, release } = useModalSlot(open);
 
   // A press and release on the page beside the drawer close it; a drag out of it does not.
-  const backdrop = useBackdropDismiss(onClose);
+  const backdrop = useBackdropDismiss(onClose, { outsideBox: true });
 
   return (
     <dialog

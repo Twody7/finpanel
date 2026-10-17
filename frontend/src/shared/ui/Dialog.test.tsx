@@ -67,6 +67,26 @@ test("a tap on the backdrop closes it", () => {
   expect(onClose).toHaveBeenCalledTimes(1);
 });
 
+test("a press on the dialog's own scrollbar or border keeps it open; outside its box closes", () => {
+  const onClose = setup();
+  const dialog = screen.getByRole("dialog");
+  // jsdom has no layout: give the dialog a box. Its scrollbar and border target the dialog
+  // element just as the backdrop does; only the coordinates tell them apart.
+  vi.spyOn(dialog, "getBoundingClientRect").mockReturnValue(
+    DOMRect.fromRect({ x: 200, y: 100, width: 640, height: 500 }),
+  );
+  const press = (clientX: number, clientY: number) => {
+    fireEvent.pointerDown(dialog, { clientX, clientY });
+    fireEvent.pointerUp(dialog, { clientX, clientY });
+    fireEvent.click(dialog, { clientX, clientY });
+  };
+  press(835, 300); // the scrollbar
+  press(200, 350); // the left border
+  expect(onClose).not.toHaveBeenCalled();
+  press(100, 300); // the backdrop
+  expect(onClose).toHaveBeenCalledTimes(1);
+});
+
 test("initialFocus puts focus on the given element after opening", () => {
   const ref = createRef<HTMLButtonElement>();
   render(

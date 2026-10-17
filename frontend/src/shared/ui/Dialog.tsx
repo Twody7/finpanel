@@ -57,12 +57,16 @@ export function Dialog({
   // page is inert, and a toast's Undo could be neither clicked nor focused.
   const { slot, release: releaseSlot } = useModalSlot(open);
 
-  // The <dialog> box itself has no padding, so the dialog element is only ever the target of a
-  // press on its backdrop, or of the click that ends a drag from inside to outside (which must
-  // not close it: selecting a field's text right to left often ends past the edge).
-  const backdrop = useBackdropDismiss(() => {
-    if (!closeDisabled) onClose();
-  });
+  // The dialog element is the target of a press on its backdrop, but also of one on its own
+  // scrollbar or border, and of the click that ends a drag from inside to outside (selecting
+  // a field's text right to left often ends past the edge). Only a press and release outside
+  // its box close it.
+  const backdrop = useBackdropDismiss(
+    () => {
+      if (!closeDisabled) onClose();
+    },
+    { outsideBox: true },
+  );
 
   return (
     <dialog
