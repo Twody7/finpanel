@@ -71,6 +71,27 @@
       "toSort_other": "{{count}} entries to categorise · figures may change",
       "previous": "{{month}}: <amount>{{amount}}</amount>"
     },
+    "sync": {
+      "button": "Sync",
+      "buttonLabel": "Sync all bank accounts",
+      "live": "Syncing bank accounts",
+      "syncing": "Syncing",
+      "justSyncedNew_one": "Synced just now · {{count}} new transaction",
+      "justSyncedNew_other": "Synced just now · {{count}} new transactions",
+      "justSyncedNone": "Synced just now · nothing new",
+      "reconnect": "Bank access ended for {{names}}.",
+      "reconnectLink": "Reconnect in Accounts",
+      "rateLimited": "Synced <time>{{relative}}</time> · the bank is limiting requests; the next automatic sync tries again.",
+      "rateLimitedNever": "The bank is limiting requests; the next automatic sync tries again.",
+      "failed": "{{names}} couldn't sync · synced <time>{{relative}}</time>.",
+      "failedNever": "{{names}} couldn't sync.",
+      "failedLink": "See Accounts",
+      "notConfigured": "Couldn't sync: {{detail}}",
+      "notConfiguredLink": "Open Integrations",
+      "stale": "Last synced <time>{{relative}}</time>",
+      "fresh": "Synced <time>{{relative}}</time>",
+      "none": "Waiting for first sync"
+    },
     "trend": {
       "title": "Spending and income: last 12 months",
       "overview": "See overview",

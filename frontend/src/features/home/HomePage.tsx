@@ -11,6 +11,7 @@ import { YearTable } from "@/features/expenses/overview/YearTable";
 import { useHousehold } from "@/features/household/useHousehold";
 import { useLocale } from "@/features/household/useLocale";
 import { useAccounts } from "@/features/accounts/useAccounts";
+import { useSyncTrackingContext } from "@/features/accounts/syncTrackingContext";
 import { useEverydayCash, usePlanCurrent } from "@/features/plan/api";
 import { useSetting } from "@/features/settings/useSettings";
 import { displayLocale } from "@/shared/format";
@@ -35,7 +36,11 @@ export function HomePage() {
   const { t, i18n } = useTranslation();
   const locale = useLocale();
   const household = useHousehold();
-  const accounts = useAccounts();
+  // A sync started here or on Accounts: the balances are polled quickly for a while, as
+  // Accounts does. Otherwise the list refetches each minute and when the window regains
+  // focus, so a scheduled sync's result shows without a reload.
+  const tracking = useSyncTrackingContext();
+  const accounts = useAccounts(tracking.boostUntil);
   const enabledPages = useSetting<string[]>(
     "navigation.enabled_pages",
     PAGES.map((p) => p.key),

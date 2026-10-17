@@ -61,7 +61,14 @@ export function syncAllBlock(accounts: Account[]): SyncAllBlock {
 }
 
 function names(list: { name: string }[], language: string): string {
-  const all = list.map((x) => x.name);
+  return listNames(
+    list.map((x) => x.name),
+    language,
+  );
+}
+
+/** "A, B and C", in the interface language. */
+export function listNames(all: string[], language: string): string {
   try {
     return new Intl.ListFormat(language, { type: "conjunction" }).format(all);
   } catch {

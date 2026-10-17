@@ -4,6 +4,8 @@ import { useTranslation } from "react-i18next";
 import { api, unwrap } from "@/shared/api/client";
 import { useToast } from "@/shared/ui/Toast";
 import type { components } from "@/shared/api/schema";
+import { expensesKeys } from "@/features/expenses/api";
+import { planKeys } from "@/features/plan/api";
 import { summarise, type SkippedAccount, type SyncResult } from "./syncSummary";
 
 type JobRun = components["schemas"]["JobRunOut"];
@@ -99,9 +101,10 @@ function outcomeOf(run: JobRun, accountId: string, now: number): Outcome {
  * "Syncing" and then "✓ Synced just now · N new transactions" without waiting on the next
  * scheduled accounts refetch. Once every run of the batch has finished, one toast sums it up.
  *
- * One instance is shared by the Sync all button and every group in the accounts tab
- * (`AccountsTab` owns it) so they all read the same map instead of each polling their own
- * copy of the same run.
+ * One instance serves the whole app (`SyncTrackingProvider`, in the signed-in shell): the
+ * Accounts tab's Sync all and rows, and Home's Sync, read the same map instead of each
+ * polling their own copy of the same run, and a batch keeps being followed (its toast
+ * included) after the page that started it is left.
  */
 export function useSyncTracking() {
   const { t, i18n } = useTranslation();
@@ -156,8 +159,12 @@ export function useSyncTracking() {
     if (!changed) return;
     setRecords(next);
     // A failed account's row shows its own status (Failed, Rate-limited...), which only the
-    // accounts list carries: fetch it now rather than at the next poll.
+    // accounts list carries: fetch it now rather than at the next poll. Home's everyday money
+    // and month figures are built from the same balances and entries, so they follow.
     void qc.invalidateQueries({ queryKey: ["accounts"] });
+    void qc.invalidateQueries({ queryKey: planKeys.all });
+    for (const key of ["summary", "year", "counts"])
+      void qc.invalidateQueries({ queryKey: [...expensesKeys.all, key] });
     if (
       batch &&
       batch.accountIds.every((id) => next[id]?.outcome.kind !== "pending")
@@ -247,8 +254,14 @@ export function useSyncTracking() {
     }
   }
 
+  /** The account's last run itself failed (the job raised, or a restart cut it off): its
+   *  own sync status, from before, says nothing of it. */
+  function failed(accountId: string): boolean {
+    return records[accountId]?.outcome.kind === "crashed";
+  }
+
   // Busy until the batch's last run has finished, not just while the request is in flight.
-  return { boostUntil, busy: batch !== null, start, state };
+  return { boostUntil, busy: batch !== null, start, state, failed };
 }
 
 export type SyncTracking = ReturnType<typeof useSyncTracking>;
