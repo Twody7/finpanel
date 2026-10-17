@@ -1,4 +1,10 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {
   createMemoryHistory,
@@ -163,4 +169,39 @@ test("the bell opens the notifications drawer with a card per notification", asy
   expect(
     within(drawer).getByRole("button", { name: /dismiss: connect a bank/i }),
   ).toBeInTheDocument();
+});
+
+test("on a phone the drawer closes from its backdrop only when pressed and released there", async () => {
+  const realMatchMedia = window.matchMedia;
+  window.matchMedia = (query: string) =>
+    ({
+      matches: false,
+      media: query,
+      onchange: null,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      addListener: () => {},
+      removeListener: () => {},
+      dispatchEvent: () => false,
+    }) as MediaQueryList;
+  try {
+    showAt("/");
+    const user = userEvent.setup();
+    const menu = await screen.findByRole("button", { name: "Menu" });
+    await user.click(menu);
+    expect(menu).toHaveAttribute("aria-expanded", "true");
+    const drawer = document.getElementById("main-nav") as HTMLElement;
+    const backdrop = drawer.previousElementSibling as HTMLElement;
+
+    // A press that starts in the drawer never closes it, wherever it is released.
+    fireEvent.pointerDown(drawer);
+    fireEvent.pointerUp(backdrop);
+    fireEvent.click(backdrop);
+    expect(menu).toHaveAttribute("aria-expanded", "true");
+
+    await user.click(backdrop);
+    expect(menu).toHaveAttribute("aria-expanded", "false");
+  } finally {
+    window.matchMedia = realMatchMedia;
+  }
 });

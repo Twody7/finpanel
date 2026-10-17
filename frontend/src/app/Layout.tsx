@@ -28,6 +28,7 @@ import {
 import { PAGES, type PageKey } from "./navigation";
 import { useSession, useLogout } from "@/features/auth/useSession";
 import { useSetting } from "@/features/settings/useSettings";
+import { useBackdropDismiss } from "@/shared/ui/backdropDismiss";
 import { Button } from "@/shared/ui/Button";
 import { IconButton } from "@/shared/ui/IconButton";
 import { Logo } from "@/shared/ui/Logo";
@@ -172,6 +173,8 @@ export function Layout({ children }: { children: ReactNode }) {
     ),
   );
 
+  const drawerBackdrop = useBackdropDismiss(() => setMenuOpen(false));
+
   // An open drawer is modal: Esc closes it, Tab stays inside it, and focus goes back to the
   // menu button afterwards. The page behind is `inert` (below), so nothing there is reachable.
   useEffect(() => {
@@ -299,9 +302,10 @@ export function Layout({ children }: { children: ReactNode }) {
 
       {menuOpen && (
         <div
-          // Clicking away from an open drawer closes it, as Esc does.
+          // Clicking away from an open drawer closes it, as Esc does: pressed and released
+          // here, not a drag that started in the drawer.
           aria-hidden="true"
-          onClick={() => setMenuOpen(false)}
+          {...drawerBackdrop}
           className="fixed inset-0 z-30 bg-brand-navy/50 md:hidden"
         />
       )}

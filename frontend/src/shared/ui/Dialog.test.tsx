@@ -40,6 +40,33 @@ test("clicking the backdrop closes it, clicking the content does not", async () 
   expect(onClose).toHaveBeenCalledTimes(1);
 });
 
+test("selecting an input's text by dragging and releasing outside keeps the dialog open", () => {
+  const onClose = vi.fn();
+  render(
+    <TestProviders>
+      <Dialog open onClose={onClose} title="Rename">
+        <input aria-label="Name" defaultValue="Corner Bakery" />
+      </Dialog>
+    </TestProviders>,
+  );
+  const dialog = screen.getByRole("dialog");
+  // Pressed in the field, dragged right to left past the dialog's edge, released on the
+  // backdrop: the browser sends the click to the common ancestor, the <dialog> itself.
+  fireEvent.pointerDown(screen.getByRole("textbox", { name: "Name" }));
+  fireEvent.pointerUp(dialog);
+  fireEvent.click(dialog);
+  expect(onClose).not.toHaveBeenCalled();
+});
+
+test("a tap on the backdrop closes it", () => {
+  const onClose = setup();
+  const dialog = screen.getByRole("dialog");
+  fireEvent.pointerDown(dialog, { pointerType: "touch" });
+  fireEvent.pointerUp(dialog, { pointerType: "touch" });
+  fireEvent.click(dialog);
+  expect(onClose).toHaveBeenCalledTimes(1);
+});
+
 test("initialFocus puts focus on the given element after opening", () => {
   const ref = createRef<HTMLButtonElement>();
   render(

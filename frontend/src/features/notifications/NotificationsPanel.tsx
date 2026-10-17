@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, type MouseEvent } from "react";
+import { useId, useLayoutEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import {
   AlertTriangle,
@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { AppLink } from "@/app/AppLink";
 import { IconButton } from "@/shared/ui/IconButton";
+import { useBackdropDismiss } from "@/shared/ui/backdropDismiss";
 import { useModalSlot } from "@/shared/ui/modalLayer";
 import { Tooltip } from "@/shared/ui/Tooltip";
 import type { Notification, NotificationTone } from "./useNotifications";
@@ -61,10 +62,8 @@ export function NotificationsPanel({
   // Outside the drawer the page is inert: the toasts render in its slot while it is open.
   const { slot, release } = useModalSlot(open);
 
-  // A click on the dialog element itself can only be on its backdrop.
-  const onBackdrop = (e: MouseEvent<HTMLDialogElement>) => {
-    if (e.target === e.currentTarget) onClose();
-  };
+  // A press and release on the page beside the drawer close it; a drag out of it does not.
+  const backdrop = useBackdropDismiss(onClose);
 
   return (
     <dialog
@@ -75,7 +74,7 @@ export function NotificationsPanel({
         onClose();
       }}
       onCancel={onClose}
-      onClick={onBackdrop}
+      {...backdrop}
       className="fixed inset-y-0 left-auto right-0 m-0 h-dvh max-h-none w-[min(400px,100vw)] max-w-none border-0 border-l border-border bg-surface p-0 text-text shadow-lg backdrop:bg-brand-navy/30 open:animate-drawer-in-right"
     >
       <div className="flex h-full flex-col">

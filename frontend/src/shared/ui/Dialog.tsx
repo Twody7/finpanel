@@ -2,13 +2,13 @@ import {
   useId,
   useLayoutEffect,
   useRef,
-  type MouseEvent,
   type RefObject,
   type ReactNode,
 } from "react";
 import { useTranslation } from "react-i18next";
 import { X } from "lucide-react";
 import { IconButton } from "./IconButton";
+import { useBackdropDismiss } from "./backdropDismiss";
 import { useModalSlot } from "./modalLayer";
 
 type Props = {
@@ -57,11 +57,12 @@ export function Dialog({
   // page is inert, and a toast's Undo could be neither clicked nor focused.
   const { slot, release: releaseSlot } = useModalSlot(open);
 
-  // The <dialog> box itself has no padding, so a click whose target is the dialog element
-  // (rather than something inside the content wrapper) can only have landed on the backdrop.
-  const onBackdropClick = (e: MouseEvent<HTMLDialogElement>) => {
-    if (e.target === e.currentTarget && !closeDisabled) onClose();
-  };
+  // The <dialog> box itself has no padding, so the dialog element is only ever the target of a
+  // press on its backdrop, or of the click that ends a drag from inside to outside (which must
+  // not close it: selecting a field's text right to left often ends past the edge).
+  const backdrop = useBackdropDismiss(() => {
+    if (!closeDisabled) onClose();
+  });
 
   return (
     <dialog
@@ -75,7 +76,7 @@ export function Dialog({
         if (closeDisabled) e.preventDefault();
         else onClose();
       }}
-      onClick={onBackdropClick}
+      {...backdrop}
       // Named by its own heading, and bounded so a long run history cannot outgrow a phone.
       aria-labelledby={titleId}
       className={`max-h-[85vh] ${size === "image" ? "w-[min(72rem,96vw)] max-w-[min(72rem,96vw)]" : "max-w-[min(40rem,92vw)]"} ${size === "md" ? "w-[min(40rem,92vw)]" : ""} overflow-y-auto rounded-xl border border-border bg-surface p-0 text-text shadow-lg backdrop:bg-brand-navy/50 open:animate-dialog-in`}
