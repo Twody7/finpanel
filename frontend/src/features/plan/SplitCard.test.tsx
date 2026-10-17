@@ -217,7 +217,9 @@ test("rounding leaves a note about what stays in everyday", async () => {
   );
   renderPlan();
   expect(
-    await screen.findByText(/rounding down to €10 leaves €4\.00 in everyday/i),
+    await screen.findByText(
+      /rounding the total down to €10 before the split leaves €4\.00 in everyday/i,
+    ),
   ).toBeInTheDocument();
 });
 
