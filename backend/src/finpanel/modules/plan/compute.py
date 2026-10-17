@@ -62,13 +62,29 @@ class Split:
 def split(
     available: Decimal, shares: Sequence[tuple[uuid.UUID, Decimal]], step: RoundingStep
 ) -> list[Split]:
-    """One line per destination, each rounded down on its own. Nothing to split, no lines."""
+    """What's available is rounded down to the step once, then that total is split by the
+    shares, one line per destination in whole cents. Nothing to split, no lines.
+
+    Each line is the rounded total x share / 100, down to the cent. When the shares make 100%
+    the lines add up to the rounded total exactly: the cents the floors left go one each to
+    the largest remainders, ties to the first in share order, so every read gives the same
+    lines. Under 100%, the unshared part stays in everyday with what rounding took.
+    """
     if available <= 0:
         return []
-    return [Split(a, s, round_down(available * s / HUNDRED, step)) for a, s in shares]
+    total = round_down(available, step)
+    exact = [total * share / HUNDRED for _, share in shares]
+    amounts = [max(ZERO, x.quantize(CENT, rounding=ROUND_DOWN)) for x in exact]
+    if sum((s for _, s in shares), ZERO) == HUNDRED:
+        leftover = int((total - sum(amounts, ZERO)) / CENT)
+        by_remainder = sorted(range(len(shares)), key=lambda i: (amounts[i] - exact[i], i))
+        for i in by_remainder[:leftover]:
+            amounts[i] += CENT
+    return [Split(a, s, amt) for (a, s), amt in zip(shares, amounts, strict=True)]
 
 
-def remainder(available: Decimal, splits: Sequence[Split]) -> Decimal:
+def remainder(available: Decimal, step: RoundingStep) -> Decimal:
+    """What rounding the total down took from what's available: it stays in everyday."""
     if available <= 0:
         return ZERO
-    return cents(available - sum((s.amount for s in splits), ZERO))
+    return cents(available - round_down(available, step))

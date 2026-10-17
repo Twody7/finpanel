@@ -1015,7 +1015,7 @@
         "title": "Rounding",
         "label": "Rounding",
         "none": "None (exact cents)",
-        "hint": "Each transfer is rounded down to this step; what’s left stays in everyday."
+        "hint": "The total available is rounded down to this step before it’s split between the accounts. What rounding takes off stays in everyday."
       },
       "expected": {
         "title": "Expected incomes and bills",
@@ -1838,7 +1838,7 @@
         "investing": "Investing",
         "none": "No longer in the routine"
       },
-      "rounding": "Rounding down to {{step}} leaves {{amount}} in everyday.",
+      "rounding": "Rounding the total down to {{step}} before the split leaves {{amount}} in everyday.",
       "estimateNote": "Includes {{amount}} of income that hasn’t arrived yet. Make the transfers once it lands.",
       "nothing": "Nothing to split this month.",
       "noDestinations": "No savings or investing account yet.",

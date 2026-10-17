@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import date
 from decimal import Decimal
+from typing import Any
 
 import httpx
 from fastapi import FastAPI
@@ -11,6 +12,7 @@ from finpanel.core.audit import AuditLog
 from finpanel.modules.banking.service import list_accounts
 from finpanel.modules.household.models import Household
 from finpanel.modules.plan import months
+from finpanel.modules.plan.models import MonthlyPlan, PlanTransfer
 from tests.modules.plan.conftest import add_tx, balance, bank_account, committed, csrf, role
 
 THIS = months.text(months.of(date.today()))
@@ -140,3 +142,70 @@ async def test_a_confirmed_plan_keeps_the_frozen_name_of_a_deleted_account(
     assert deleted.status_code == 204, deleted.text
     view = (await logged_in.get(f"/api/v1/plan/{THIS}")).json()
     assert view["balances"] == confirmed["balances"]
+
+
+async def _three_way(app: FastAPI, household: Household) -> None:
+    """Joint holds 1653.69 with a 100 buffer: 1553.69 to split 50 / 25 / 25."""
+    async with committed(app) as s:
+        joint = await bank_account(household, s, name="Joint")
+        saving = await bank_account(household, s, name="Saving", uid="u2")
+        broker = await bank_account(household, s, name="Broker", uid="u3")
+        crypto = await bank_account(household, s, name="Crypto", uid="u4")
+        await balance(s, joint, "1653.69")
+        await role(s, household, joint, "everyday", buffer="100")
+        await role(s, household, saving, "savings", share="50")
+        await role(s, household, broker, "investing", share="25")
+        await role(s, household, crypto, "investing", share="25")
+
+
+def _amounts(view: dict[str, Any]) -> dict[str, Decimal]:
+    return {t["display_name"]: Decimal(t["amount"]) for t in view["transfers"]}
+
+
+async def test_the_live_plan_rounds_the_total_before_splitting_it(
+    app: FastAPI, household: Household, logged_in: httpx.AsyncClient
+) -> None:
+    await _three_way(app, household)
+    h = await csrf(logged_in)
+    put = await logged_in.put(
+        "/api/v1/settings/plan.rounding_step", headers=h, json={"value": "10"}
+    )
+    assert put.status_code == 200, put.text
+    view = (await logged_in.get(f"/api/v1/plan/{THIS}")).json()
+    assert view["status"] == "ready" and view["rounding_step"] == "10"
+    assert Decimal(view["breakdown"]["available"]) == Decimal("1553.69")
+    # 1550 split, not 770 + 380 + 380: the 3.69 rounding takes stays in everyday.
+    assert _amounts(view) == {
+        "Saving": Decimal("775.00"),
+        "Broker": Decimal("387.50"),
+        "Crypto": Decimal("387.50"),
+    }
+    assert Decimal(view["breakdown"]["remainder"]) == Decimal("3.69")
+
+
+async def test_a_confirmed_plan_keeps_the_lines_it_was_frozen_with(
+    app: FastAPI, household: Household, logged_in: httpx.AsyncClient
+) -> None:
+    await _three_way(app, household)
+    h = await csrf(logged_in)
+    await logged_in.put("/api/v1/settings/plan.rounding_step", headers=h, json={"value": "10"})
+    confirmed = (await logged_in.post(f"/api/v1/plan/{THIS}/confirm", headers=h, json={})).json()
+    assert confirmed["status"] == "planned"
+    # A plan confirmed under the old rule (each line rounded on its own): its stored lines and
+    # breakdown are what it shows, whatever today's rule or step would make of them.
+    old = {"Saving": Decimal("770.00"), "Broker": Decimal("380.00"), "Crypto": Decimal("380.00")}
+    async with committed(app) as s:
+        plan = (await s.execute(select(MonthlyPlan))).scalar_one()
+        names = {r.account.id: r.account.display_name for r in await list_accounts(s, household.id)}
+        for t in (await s.execute(select(PlanTransfer))).scalars():
+            t.amount = old[names[t.account_id]]
+        frozen = dict(plan.frozen or {})
+        frozen["breakdown"] = {**frozen["breakdown"], "remainder": "23.69"}
+        plan.frozen = frozen
+    await logged_in.put("/api/v1/settings/plan.rounding_step", headers=h, json={"value": "100"})
+    async with committed(app) as s:
+        await balance(s, (await list_accounts(s, household.id))[0].account, "9000")
+    view = (await logged_in.get(f"/api/v1/plan/{THIS}")).json()
+    assert view["status"] == "planned" and view["rounding_step"] == "10"
+    assert _amounts(view) == old
+    assert view["breakdown"] == {**confirmed["breakdown"], "remainder": "23.69"}
