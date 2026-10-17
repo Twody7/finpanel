@@ -71,7 +71,20 @@ test("adds a transaction by hand, categorised", async ({ page }) => {
   const account = dialog.getByLabel("Account", { exact: true });
   if (await account.count())
     await account.selectOption({ label: `${WALLET} · EUR` });
-  await dialog.getByLabel("Description", { exact: true }).fill(SHOP);
+  const description = dialog.getByLabel("Description", { exact: true });
+  await description.fill(SHOP);
+  // Selecting the text right to left and letting go past the dialog's edge (on the
+  // backdrop) keeps the dialog open: only a press and release on the backdrop close it.
+  const field = await description.boundingBox();
+  const box = await dialog.boundingBox();
+  if (!field || !box) throw new Error("the dialog has no layout");
+  const y = field.y + field.height / 2;
+  await page.mouse.move(field.x + field.width - 4, y);
+  await page.mouse.down();
+  await page.mouse.move(Math.max(box.x - 24, 1), y, { steps: 5 });
+  await page.mouse.up();
+  await expect(dialog).toBeVisible();
+  await expect(description).toHaveValue(SHOP);
   await expect(
     dialog.getByRole("button", { name: "Money out", exact: true }),
   ).toHaveAttribute("aria-pressed", "true");

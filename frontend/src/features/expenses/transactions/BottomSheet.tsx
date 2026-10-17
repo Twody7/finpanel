@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { X } from "lucide-react";
 import { IconButton } from "@/shared/ui/IconButton";
 import { useModalSlot } from "@/shared/ui/modalLayer";
+import { useBackdropDismiss } from "@/shared/ui/backdropDismiss";
 
 type Props = {
   open: boolean;
@@ -39,6 +40,8 @@ export function BottomSheet({
   }, [open]);
   // Outside the sheet the page is inert: the toasts render in its slot while it is open.
   const { slot, release } = useModalSlot(open);
+  // A press and release on the backdrop above the sheet close it; a drag out of it does not.
+  const backdrop = useBackdropDismiss(onClose, { outsideBox: true });
   return (
     <dialog
       ref={ref}
@@ -47,7 +50,7 @@ export function BottomSheet({
         if (e.target === e.currentTarget) release();
         onClose();
       }}
-      onClick={(e) => e.target === ref.current && onClose()}
+      {...backdrop}
       className="fixed inset-x-0 bottom-0 m-0 mt-auto max-h-[85vh] w-full max-w-none rounded-t-xl border-t border-border bg-surface p-0 text-text shadow-lg backdrop:bg-brand-navy/50 open:flex open:animate-dialog-in open:flex-col"
     >
       {/* The bottom inset keeps the last control clear of a phone's home indicator. */}

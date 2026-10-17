@@ -1,5 +1,5 @@
 import { StrictMode } from "react";
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { TestProviders } from "@/test/providers";
 import { NotificationsPanel } from "./NotificationsPanel";
@@ -94,4 +94,28 @@ test("under StrictMode, as the app runs in development, the open drawer still ho
   expect(
     screen.getByRole("dialog", { name: /notifications/i }),
   ).toContainElement(document.querySelector<HTMLElement>("[data-toasts]"));
+});
+
+test("the backdrop closes the drawer, but a press that starts inside it never does", async () => {
+  const onClose = vi.fn();
+  render(
+    <TestProviders>
+      <NotificationsPanel
+        open
+        onClose={onClose}
+        notifications={[warning]}
+        onDismiss={() => {}}
+        onDismissAll={() => {}}
+      />
+    </TestProviders>,
+  );
+  const drawer = screen.getByRole("dialog", { name: /notifications/i });
+  // Pressed on a card's text, released over the page: the click lands on the <dialog>.
+  fireEvent.pointerDown(within(drawer).getByText(warning.title));
+  fireEvent.pointerUp(drawer);
+  fireEvent.click(drawer);
+  expect(onClose).not.toHaveBeenCalled();
+
+  await userEvent.setup().click(drawer);
+  expect(onClose).toHaveBeenCalledTimes(1);
 });
