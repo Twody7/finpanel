@@ -1,6 +1,7 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
+import { QueryClient } from "@tanstack/react-query";
 import {
   createRootRoute,
   createRouter,
@@ -81,13 +82,15 @@ afterEach(() => {
 });
 
 function serve(
-  accounts: unknown[],
+  accounts: unknown[] | (() => unknown[]),
   everydayIds: string[],
   total: () => string = () => "1000.0000",
 ) {
   const everydayCalls: number[] = [];
   server.use(
-    http.get("/api/v1/accounts", () => HttpResponse.json(accounts)),
+    http.get("/api/v1/accounts", () =>
+      HttpResponse.json(typeof accounts === "function" ? accounts() : accounts),
+    ),
     http.get("/api/v1/banking/connections", () =>
       HttpResponse.json([connection]),
     ),
@@ -206,6 +209,9 @@ test("the freshness row sits in the Everyday money cell: the oldest sync, and a 
   const time = cell.querySelector("time")!;
   expect(time).toHaveAttribute("dateTime", joint.last_synced_at);
   expect(time).toHaveAttribute("title");
+  // Valid inside the band's <dl>: the row is a <dd> of the figure's own group.
+  expect(button.closest("dd")).not.toBeNull();
+  expect(within(cell).getAllByRole("status")[0]!.closest("dd")).not.toBeNull();
   // Only one Sync on the page, and not in Cash available.
   expect(
     screen.getAllByRole("button", { name: "Sync all bank accounts" }),
@@ -244,8 +250,14 @@ test("Sync: one POST, Syncing while busy, then Synced just now with the count, o
     a1: { status: "running" },
   };
   const posts = syncable(runs);
-  const everydayCalls = serve([joint], ["a1"], () =>
-    posts.length > 0 ? "1200.0000" : "1000.0000",
+  // Once the run has finished the account carries its new sync time, as the server's would.
+  const everydayCalls = serve(
+    () =>
+      runs.a1!.status === "success"
+        ? [{ ...joint, last_synced_at: new Date().toISOString() }]
+        : [joint],
+    ["a1"],
+    () => (runs.a1!.status === "success" ? "1200.0000" : "1000.0000"),
   );
   show();
   const cell = await cellOf("Everyday money");
@@ -263,7 +275,7 @@ test("Sync: one POST, Syncing while busy, then Synced just now with the count, o
   runs.a1 = finished("a1", { created: 2 });
   expect(
     await within(cell).findByText(
-      "Synced just now · 2 new transactions",
+      "Synced just now · 2 new",
       {},
       { timeout: 5000 },
     ),
@@ -349,8 +361,12 @@ test("disabled, saying why, when every everyday account is rate-limited; enabled
   const { unmount } = show();
   let button = await syncButton(await cellOf("Everyday money"));
   expect(button).toBeDisabled();
+  // One short line on Home; the reason in full for the disabled button.
+  expect(
+    within(await cellOf("Everyday money")).getByText(/^Rate-limited/),
+  ).toHaveTextContent(/^Rate-limited · 23 minutes ago$/);
   expect(button).toHaveAccessibleDescription(
-    /Synced 23 minutes ago · the bank is limiting requests; the next automatic sync tries again\./,
+    "The bank is limiting requests; the next automatic sync tries again.",
   );
   unmount();
 
@@ -367,27 +383,27 @@ test("reconnect: disabled when every everyday account waits for it, with the lin
   const button = await syncButton(cell);
   expect(button).toBeDisabled();
   expect(button).toHaveAccessibleDescription(
-    /^Bank access ended for Joint everyday\./,
+    "Bank access ended for Joint everyday: reconnect it in Accounts.",
   );
-  expect(
-    within(cell).getByRole("link", { name: "Reconnect in Accounts" }),
-  ).toHaveAttribute("href", "/admin/accounts");
+  expect(within(cell).getByText("Bank access ended")).toBeInTheDocument();
+  expect(within(cell).getByRole("link", { name: "Reconnect" })).toHaveAttribute(
+    "href",
+    "/admin/accounts",
+  );
 });
 
-test("failed: names the account and links to Accounts; the button stays on to retry", async () => {
+test("failed: one short line linking to Accounts; the button stays on to retry", async () => {
   serve([{ ...joint, last_sync_status: "error" }, daily], ["a1", "a2"]);
   show();
   const cell = await cellOf("Everyday money");
   expect(await syncButton(cell)).toBeEnabled();
-  expect(cell).toHaveTextContent(
-    "Joint everyday couldn't sync · synced 23 minutes ago.",
-  );
+  expect(within(cell).getByText("Couldn't sync")).toBeInTheDocument();
   expect(
-    within(cell).getByRole("link", { name: "See Accounts" }),
+    within(cell).getByRole("link", { name: "Open Accounts" }),
   ).toHaveAttribute("href", "/admin/accounts");
 });
 
-test("not configured: says why, with Open Integrations", async () => {
+test("not configured: one short line with Open Integrations; the toast has the reason", async () => {
   syncable({
     a1: finished("a1", {
       status: "not_configured",
@@ -400,13 +416,15 @@ test("not configured: says why, with Open Integrations", async () => {
   const cell = await cellOf("Everyday money");
   await userEvent.setup().click(await syncButton(cell));
   expect(
-    await within(cell).findByText(
-      "Couldn't sync: Enable Banking has no application ID yet.",
+    await within(cell).findByRole("link", { name: "Open Integrations" }),
+  ).toHaveAttribute("href", "/admin/integrations");
+  expect(within(cell).getByText("Couldn't sync")).toBeInTheDocument();
+  expect(cell).not.toHaveTextContent(/application ID/);
+  expect(
+    await screen.findByText(
+      /Nothing synced: Enable Banking has no application ID yet\./,
     ),
   ).toBeInTheDocument();
-  expect(
-    within(cell).getByRole("link", { name: "Open Integrations" }),
-  ).toHaveAttribute("href", "/admin/integrations");
 });
 
 test("Hide amounts: the figure stays hidden and the row shows no amount", async () => {
@@ -448,4 +466,42 @@ test("the time ticks each minute without touching the live region", () => {
   expect(live).toBeEmptyDOMElement();
   // The row's height is reserved, so it never pops in.
   expect(live.parentElement).toHaveClass("min-h-8");
+});
+
+test("a scheduled sync seen in the accounts poll refreshes the everyday figure, with no click", async () => {
+  let synced = false;
+  const everydayCalls = serve(
+    () =>
+      synced
+        ? [
+            {
+              ...joint,
+              last_synced_at: new Date().toISOString(),
+              balance: { ...joint.balance, amount: "1300.0000" },
+            },
+          ]
+        : [joint],
+    ["a1"],
+    () => (synced ? "1300.0000" : "1000.0000"),
+  );
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  render(
+    <TestProviders queryClient={client}>
+      <HomePage />
+    </TestProviders>,
+  );
+  const cell = await cellOf("Everyday money");
+  await within(cell).findByText("€1,000.00");
+  const before = everydayCalls.length;
+
+  // The worker synced on its own; the accounts list's next poll carries it.
+  synced = true;
+  await act(() => client.invalidateQueries({ queryKey: ["accounts"] }));
+  await waitFor(() => expect(everydayCalls.length).toBeGreaterThan(before));
+  expect(await within(cell).findByText("€1,300.00")).toBeInTheDocument();
+  expect(within(cell).getByText(/^Synced/)).toHaveTextContent(
+    /^Synced (now|\d+ seconds? ago)$/,
+  );
 });

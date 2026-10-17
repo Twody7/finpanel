@@ -39,7 +39,7 @@ const TEXT: Record<Exclude<Tone, null>, string> = {
 /**
  * How fresh a Home figure is, and the household's Sync all beside it: "Synced 23 minutes ago"
  * with a Sync button, "Syncing" while runs are followed, then "Synced just now · N new
- * transactions", or the problem that keeps it from being current with where to fix it. The
+ * transactions", or, in a few words, what keeps it from being current with where to fix it. The
  * figure's accounts (`accounts`) decide the status; Sync still syncs every bank account, as
  * Accounts' Sync all does (`all` names them in the toast). Nothing when none of the figure's
  * accounts can sync.
@@ -59,7 +59,7 @@ export function SyncFreshness({
   const locale = useLocale();
   const tracking = useSyncTrackingContext();
   const { run, busy } = useSyncAll(all);
-  const statusId = useId();
+  const reasonId = useId();
   // Only re-renders each minute: a sync that lands between ticks is newer than the tick, so
   // the time is read afresh here rather than taken from the clock's last value.
   useNow(60_000);
@@ -77,7 +77,6 @@ export function SyncFreshness({
         },
       }
     : null;
-  const names = listNames(status.names, i18n.language);
   const link = (to: string, label: string) => (
     <>
       {" "}
@@ -87,6 +86,8 @@ export function SyncFreshness({
     </>
   );
 
+  // One short line, so the row keeps its height and its button beside it: the full reason
+  // is in the batch's toast and on Accounts.
   let text: ReactNode;
   switch (status.kind) {
     case "syncing":
@@ -101,7 +102,7 @@ export function SyncFreshness({
     case "reconnect":
       text = (
         <>
-          {t("home.sync.reconnect", { names })}
+          {t("home.sync.reconnect")}
           {link("/admin/accounts", t("home.sync.reconnectLink"))}
         </>
       );
@@ -116,24 +117,16 @@ export function SyncFreshness({
     case "failed":
       text = (
         <>
-          {time ? (
-            <Trans
-              i18nKey="home.sync.failed"
-              values={{ ...time.values, names }}
-              components={time.components}
-            />
-          ) : (
-            t("home.sync.failedNever", { names })
-          )}
-          {link("/admin/accounts", t("home.sync.failedLink"))}
+          {t("home.sync.failed")}
+          {link("/admin/accounts", t("home.sync.openAccounts"))}
         </>
       );
       break;
     case "notConfigured":
       text = (
         <>
-          {t("home.sync.notConfigured", { detail: status.detail })}
-          {link("/admin/integrations", t("home.sync.notConfiguredLink"))}
+          {t("home.sync.failed")}
+          {link("/admin/integrations", t("home.sync.openIntegrations"))}
         </>
       );
       break;
@@ -145,42 +138,58 @@ export function SyncFreshness({
       text = t("home.sync.none");
   }
 
+  // Why the button can't act, in full, for the button's description only.
+  const reason = !status.blocked
+    ? null
+    : status.kind === "reconnect"
+      ? t("home.sync.reconnectReason", {
+          names: listNames(status.names, i18n.language),
+        })
+      : t("home.sync.rateLimitedReason");
+
   return (
-    // The row's height is reserved from the band's first paint, so nothing below it moves
-    // when its content changes. The button drops to its own line, still on the right, only
-    // when a long status leaves it no room.
-    <div className="mt-3 flex min-h-8 flex-wrap items-center gap-x-3 gap-y-2">
-      <p
-        id={statusId}
-        className={`flex min-w-0 items-center gap-2 text-sm ${
-          tone ? TEXT[tone] : "text-text-muted"
-        }`}
-      >
-        {tone && (
-          <span
-            aria-hidden="true"
-            className={`size-1.5 shrink-0 rounded-full ${DOT[tone]}`}
-          />
+    // A <dd> of the figure's own group, so the band's <dl> stays valid. It decides by its
+    // own width: from 21rem the status and the button share one line; narrower (a phone, two
+    // columns, the one-row band on a wide screen) the button always has its own line, on the
+    // right. Either way the height is reserved from the band's first paint, whatever the
+    // status says, so the band never moves when it changes.
+    <dd className="mt-2 [container-type:inline-size]">
+      <div className="flex min-h-8 flex-wrap items-center gap-x-3 gap-y-2 [@container(max-width:21rem)]:min-h-[3.75rem]">
+        <p
+          className={`flex min-w-0 items-center gap-2 text-sm [@container(max-width:21rem)]:basis-full ${
+            tone ? TEXT[tone] : "text-text-muted"
+          }`}
+        >
+          {tone && (
+            <span
+              aria-hidden="true"
+              className={`size-1.5 shrink-0 rounded-full ${DOT[tone]}`}
+            />
+          )}
+          <span>{text}</span>
+        </p>
+        {reason && (
+          <span id={reasonId} className="sr-only">
+            {reason}
+          </span>
         )}
-        <span>{text}</span>
-      </p>
-      <Button
-        variant="secondary"
-        size="sm"
-        className="ml-auto"
-        icon={<RefreshCw aria-hidden="true" className="h-4 w-4" />}
-        loading={busy}
-        disabled={status.blocked}
-        aria-label={t("home.sync.buttonLabel")}
-        // While it can't act, the status says why.
-        aria-describedby={status.blocked ? statusId : undefined}
-        onClick={run}
-      >
-        {t("home.sync.button")}
-      </Button>
-      <span role="status" className="sr-only">
-        {status.kind === "syncing" && t("home.sync.live")}
-      </span>
-    </div>
+        <Button
+          variant="secondary"
+          size="sm"
+          className="ml-auto"
+          icon={<RefreshCw aria-hidden="true" className="h-4 w-4" />}
+          loading={busy}
+          disabled={status.blocked}
+          aria-label={t("home.sync.buttonLabel")}
+          aria-describedby={reason ? reasonId : undefined}
+          onClick={run}
+        >
+          {t("home.sync.button")}
+        </Button>
+        <span role="status" className="sr-only">
+          {status.kind === "syncing" && t("home.sync.live")}
+        </span>
+      </div>
+    </dd>
   );
 }

@@ -20,7 +20,8 @@ export type HomeSyncStatus = {
   kind: HomeSyncKind;
   /** The accounts the status is about (reconnect, failed). */
   names: string[];
-  /** The oldest last sync among the accounts; null while any has never synced. */
+  /** The oldest last sync among the accounts (stale: among the overdue ones); null while
+   *  any has never synced. */
   at: string | null;
   /** New entries the accounts that just synced brought (justSynced). */
   created: number;
@@ -30,8 +31,10 @@ export type HomeSyncStatus = {
   blocked: boolean;
 };
 
-/** Past its interval plus this, the scheduler has missed a slot: the time turns to a warning. */
-const STALE_GRACE_MS = 30 * 60 * 1000;
+/** Past its interval plus this, the scheduler has missed a slot: the time turns to a warning.
+ *  The scheduled sync checks hourly, so a healthy account syncs every interval + up to an
+ *  hour; the rest is slack for a slow bank. */
+const STALE_GRACE_MS = 90 * 60 * 1000;
 
 const waitsForReconnect = (a: Account) => a.connection_status !== "active";
 
@@ -62,28 +65,42 @@ export function homeSyncStatus(
     !justRan(a) && a.last_sync_status === "rate_limited";
   const reconnect = bank.filter(waitsForReconnect);
   const limited = bank.filter((a) => !waitsForReconnect(a) && rateLimited(a));
+  // A crash or a not-configured run is history once a later sync of that account succeeded.
+  const since = (a: Account, at: number | null | undefined) =>
+    at != null &&
+    !(a.last_synced_at !== null && Date.parse(a.last_synced_at) > at);
   const failed = bank.filter(
     (a) =>
       !waitsForReconnect(a) &&
-      (tracking.failed(a.id) ||
+      (since(a, tracking.failed(a.id)) ||
         (!justRan(a) &&
           a.last_sync_status != null &&
           a.last_sync_status !== "ok" &&
           a.last_sync_status !== "rate_limited")),
   );
-  const problem = bank
-    .map((a) => states.get(a.id))
-    .find((s) => s?.phase === "problem");
+  let problem: string | undefined;
+  for (const a of bank) {
+    const s = states.get(a.id);
+    if (
+      problem === undefined &&
+      s?.phase === "problem" &&
+      since(a, s.resolvedAt)
+    )
+      problem = s.detail;
+  }
 
-  const times = bank.map((a) => a.last_synced_at);
-  const at = times.includes(null)
-    ? null
-    : times.reduce<string | null>(
-        (oldest, t) =>
-          oldest === null || Date.parse(t!) < Date.parse(oldest) ? t : oldest,
-        null,
-      );
-  const stale = bank.some(
+  const oldest = (list: Account[]) => {
+    const times = list.map((a) => a.last_synced_at);
+    return times.includes(null)
+      ? null
+      : times.reduce<string | null>(
+          (min, t) =>
+            min === null || Date.parse(t!) < Date.parse(min) ? t : min,
+          null,
+        );
+  };
+  const at = oldest(bank);
+  const overdue = bank.filter(
     (a) =>
       a.last_synced_at !== null &&
       now - Date.parse(a.last_synced_at) >
@@ -111,9 +128,11 @@ export function homeSyncStatus(
     return status("reconnect", { names: names(reconnect) });
   if (limited.length > 0) return status("rateLimited");
   if (failed.length > 0) return status("failed", { names: names(failed) });
-  if (problem?.phase === "problem")
-    return status("notConfigured", { detail: problem.detail });
+  if (problem !== undefined)
+    return status("notConfigured", { detail: problem });
   if (bank.some(justRan)) return status("justSynced", { created });
   if (at === null) return status("none");
-  return status(stale ? "stale" : "fresh");
+  // The overdue account's time, which is what the warning is about.
+  if (overdue.length > 0) return status("stale", { at: oldest(overdue) });
+  return status("fresh");
 }

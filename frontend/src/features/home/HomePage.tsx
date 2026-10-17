@@ -12,6 +12,7 @@ import { useHousehold } from "@/features/household/useHousehold";
 import { useLocale } from "@/features/household/useLocale";
 import { useAccounts } from "@/features/accounts/useAccounts";
 import { useSyncTrackingContext } from "@/features/accounts/syncTrackingContext";
+import { useFollowSyncs } from "./useFollowSyncs";
 import { useEverydayCash, usePlanCurrent } from "@/features/plan/api";
 import { useSetting } from "@/features/settings/useSettings";
 import { displayLocale } from "@/shared/format";
@@ -36,11 +37,10 @@ export function HomePage() {
   const { t, i18n } = useTranslation();
   const locale = useLocale();
   const household = useHousehold();
-  // A sync started here or on Accounts: the balances are polled quickly for a while, as
-  // Accounts does. Otherwise the list refetches each minute and when the window regains
-  // focus, so a scheduled sync's result shows without a reload.
-  const tracking = useSyncTrackingContext();
-  const accounts = useAccounts(tracking.boostUntil);
+  // Refetched each minute and when the window regains focus, so a scheduled sync's result
+  // shows without a reload; the figures built from the same balances follow it.
+  const accounts = useAccounts();
+  useFollowSyncs(accounts.data);
   const enabledPages = useSetting<string[]>(
     "navigation.enabled_pages",
     PAGES.map((p) => p.key),
@@ -91,6 +91,7 @@ export function HomePage() {
     // Layout owns the page's single <main>; pages are plain sections inside it.
     <section className={PAGE}>
       <PageHeader title={t("nav.home")} description={monthText} />
+      <SyncBoost />
       <CriticalBanner />
       {/* BalancesCard owns the first-run state (no accounts yet): its copy names what is
           missing and where to fix it, so no figures render around an empty household. */}
@@ -180,4 +181,14 @@ export function HomePage() {
       </CardRow>
     </section>
   );
+}
+
+/**
+ * While a sync started here or on Accounts runs, the balances are polled quickly, as Accounts
+ * does. Its own component, so the tracker's changes re-render this and not the whole page.
+ */
+function SyncBoost() {
+  const { boostUntil } = useSyncTrackingContext();
+  useAccounts(boostUntil);
+  return null;
 }

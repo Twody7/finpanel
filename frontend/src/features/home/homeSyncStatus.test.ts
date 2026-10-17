@@ -36,7 +36,7 @@ const manual = (over: Partial<Account> = {}) =>
 const idle: SyncSource = {
   busy: false,
   state: () => undefined,
-  failed: () => false,
+  failed: () => null,
 };
 const tracking = (
   states: Record<string, SyncRowState>,
@@ -81,23 +81,25 @@ test("no sync yet when any of them has never synced", () => {
   ).toMatchObject({ kind: "none", at: null });
 });
 
-test("stale only past that account's interval plus 30 minutes", () => {
-  const edge = 6 * HOUR + 30 * MIN;
+test("stale only past that account's interval plus 90 minutes", () => {
+  // The scheduler checks hourly, so a healthy account syncs every interval + up to an hour.
+  const edge = 6 * HOUR + 90 * MIN;
   expect(
     homeSyncStatus([bank({ last_synced_at: ago(edge) })], idle, NOW)?.kind,
   ).toBe("fresh");
   expect(
     homeSyncStatus([bank({ last_synced_at: ago(edge + 1) })], idle, NOW)?.kind,
   ).toBe("stale");
-  // Each account by its own interval: a 1-hour account 2 hours old is overdue.
+  // Each account by its own interval: a 1-hour account 3 hours old is overdue, a 6-hour one
+  // 4 hours old is not; the time shown is the overdue one's, which explains the warning.
   expect(
     homeSyncStatus(
       [
-        bank({ last_synced_at: ago(3 * HOUR) }),
+        bank({ last_synced_at: ago(4 * HOUR) }),
         bank({
           id: "a2",
           sync_interval_hours: 1,
-          last_synced_at: ago(2 * HOUR),
+          last_synced_at: ago(3 * HOUR),
         }),
       ],
       idle,
@@ -185,15 +187,38 @@ test("failed: the bank's error, or a run that crashed; never blocks", () => {
     ),
   ).toMatchObject({ kind: "failed", names: ["Joint"], blocked: false });
   expect(
-    homeSyncStatus([bank()], { ...idle, failed: (id) => id === "a1" }, NOW),
+    homeSyncStatus(
+      [bank()],
+      { ...idle, failed: (id) => (id === "a1" ? NOW - MIN : null) },
+      NOW,
+    ),
   ).toMatchObject({ kind: "failed", names: ["Joint"] });
+});
+
+test("a crash or a not-configured run is history once a later sync of that account succeeded", () => {
+  const synced = bank({ last_synced_at: ago(5 * MIN) });
+  expect(
+    homeSyncStatus([synced], { ...idle, failed: () => NOW - 10 * MIN }, NOW)
+      ?.kind,
+  ).toBe("fresh");
+  expect(
+    homeSyncStatus(
+      [synced],
+      tracking({
+        a1: { phase: "problem", detail: "x", resolvedAt: NOW - 10 * MIN },
+      }),
+      NOW,
+    )?.kind,
+  ).toBe("fresh");
 });
 
 test("not configured carries the run's detail", () => {
   expect(
     homeSyncStatus(
       [bank()],
-      tracking({ a1: { phase: "problem", detail: "No application ID." } }),
+      tracking({
+        a1: { phase: "problem", detail: "No application ID.", resolvedAt: NOW },
+      }),
       NOW,
     ),
   ).toMatchObject({ kind: "notConfigured", detail: "No application ID." });
@@ -209,7 +234,7 @@ test("priority: reconnect, rate-limited, failed, not configured, just synced, st
     bank({ id: "d", last_synced_at: old }),
   ];
   const states = tracking({
-    p: { phase: "problem", detail: "x" },
+    p: { phase: "problem", detail: "x", resolvedAt: NOW },
     d: { phase: "done", created: 1 },
   });
   const order: string[] = [];

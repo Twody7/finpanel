@@ -170,8 +170,8 @@ export function KpiBand({
                 ? t("home.balances.noConversion")
                 : t("home.kpi.accounts", { count: counted.length })
             }
+            extra={!showEveryday && freshness(accounts)}
           />
-          {!showEveryday && freshness(accounts)}
         </div>
         {showEveryday && (
           <EverydayFigure
@@ -298,8 +298,8 @@ function EverydayFigure({
           </span>
         }
         note={t("home.kpi.everydayAccounts", { count: everyday.accounts })}
+        extra={freshness}
       />
-      {freshness}
     </div>
   );
 }
