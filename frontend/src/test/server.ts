@@ -111,6 +111,7 @@ export const handlers = [
     HttpResponse.json(
       everydayFixture({
         accounts: 0,
+        account_ids: [],
         total: "0",
         buffers: "0",
         after_buffers: "0",

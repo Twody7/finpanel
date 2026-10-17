@@ -118,6 +118,7 @@ async def everyday_cash(
     return EverydayCashOut(
         currency=currency,
         accounts=len(everyday),
+        account_ids=[row.account.id for row in everyday],
         total=total,
         buffers=buffers,
         after_buffers=total - buffers,

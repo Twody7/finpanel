@@ -259,6 +259,7 @@ export function everydayFixture(
   return {
     currency: "EUR",
     accounts: 1,
+    account_ids: ["a1"],
     total: "1000.0000",
     buffers: "100.0000",
     after_buffers: "900.0000",
