@@ -36,20 +36,81 @@ def test_available_and_short() -> None:
     assert f.available == D("-300") and f.short == D("300")
 
 
-def test_split_rounds_each_line_down_and_keeps_the_remainder() -> None:
+def test_split_rounds_the_total_down_once_then_splits_it() -> None:
     a, b, c = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
-    lines = compute.split(D("1000.01"), [(a, D("50")), (b, D("25")), (c, D("25"))], "none")
-    assert [s.amount for s in lines] == [D("500.00"), D("250.00"), D("250.00")]
-    assert compute.remainder(D("1000.01"), lines) == D("0.01")
+    shares = [(a, D("50")), (b, D("25")), (c, D("25"))]
+    lines = compute.split(D("1553.69"), shares, "10")
+    # 1553.69 rounds down to 1550 once; rounding each line on its own gave 770 / 380 / 380.
+    assert [s.amount for s in lines] == [D("775.00"), D("387.50"), D("387.50")]
+    assert [s.share for s in lines] == [D("50"), D("25"), D("25")]
+    assert compute.remainder(D("1553.69"), "10") == D("3.69")
+
+
+def test_split_lines_add_up_to_the_rounded_total_to_the_cent() -> None:
+    a, b, c = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    shares = [(a, D("33.33")), (b, D("33.33")), (c, D("33.34"))]
+    lines = compute.split(D("100.00"), shares, "none")
+    # 33.33 / 33.33 / 33.34 exactly: no cent to hand out.
+    assert [s.amount for s in lines] == [D("33.33"), D("33.33"), D("33.34")]
+    lines = compute.split(D("1001.00"), shares, "none")
+    # 333.6333 / 333.6333 / 333.7334: floors 333.63 + 333.63 + 333.73 = 1000.99. The cent
+    # goes to the largest remainder (0.34 of a cent, the third line).
+    assert [s.amount for s in lines] == [D("333.63"), D("333.63"), D("333.74")]
+    assert sum(s.amount for s in lines) == D("1001.00")
+
+
+def test_leftover_cents_go_to_the_largest_remainder_then_the_first_in_share_order() -> None:
+    a, b, c = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    thirds = [(a, D("33.33")), (b, D("33.33")), (c, D("33.34"))]
+    # 0.02 * 33.33% = 0.006666 (twice), 0.02 * 33.34% = 0.006668: every floor is 0; the two
+    # cents go to the largest remainder (c) then to the first of the tied pair (a).
+    lines = compute.split(D("0.02"), thirds, "none")
+    assert [s.amount for s in lines] == [D("0.01"), D("0.00"), D("0.01")]
+    halves = [(a, D("50")), (b, D("50"))]
+    assert [s.amount for s in compute.split(D("0.01"), halves, "none")] == [D("0.01"), D("0")]
+    # Stable: the same inputs give the same lines on every read.
+    assert compute.split(D("0.02"), thirds, "none") == lines
+    for total in ("1553.69", "999.99", "10.07", "0.05", "12345.67"):
+        for step in compute.ROUNDING_STEPS:
+            got = compute.split(D(total), thirds, step)
+            assert sum(s.amount for s in got) == compute.round_down(D(total), step)
+            assert all(s.amount >= 0 for s in got)
+
+
+def test_shares_under_100_leave_the_unshared_part_in_everyday() -> None:
+    a, b = uuid.uuid4(), uuid.uuid4()
+    lines = compute.split(D("1553.69"), [(a, D("50")), (b, D("30"))], "10")
+    # 80% of the rounded 1550; the other 20% (310) and the 3.69 rounding stay in everyday.
+    assert [s.amount for s in lines] == [D("775.00"), D("465.00")]
+    assert compute.remainder(D("1553.69"), "10") == D("3.69")
+    lines = compute.split(D("100.01"), [(a, D("33.33"))], "none")
+    assert [s.amount for s in lines] == [D("33.33")]
+
+
+def test_split_without_a_step_keeps_whole_cents() -> None:
+    a, b = uuid.uuid4(), uuid.uuid4()
+    lines = compute.split(D("1000.0199"), [(a, D("50")), (b, D("50"))], "none")
+    assert [s.amount for s in lines] == [D("500.01"), D("500.00")]
+    # The 0.0099 under the cent is what stays, shown to the nearest cent.
+    assert compute.remainder(D("1000.0199"), "none") == D("0.01")
     lines = compute.split(D("1000"), [(a, D("33.33")), (b, D("66.67"))], "10")
-    assert [s.amount for s in lines] == [D("330.00"), D("660.00")]
-    assert compute.remainder(D("1000"), lines) == D("10.00")
+    assert [s.amount for s in lines] == [D("333.30"), D("666.70")]
+    assert compute.remainder(D("1000"), "10") == D("0.00")
+
+
+def test_a_total_below_one_step_is_zero_lines_and_all_of_it_stays() -> None:
+    a = uuid.uuid4()
+    assert [s.amount for s in compute.split(D("99.99"), [(a, D("100"))], "100")] == [D("0")]
+    assert compute.remainder(D("99.99"), "100") == D("99.99")
 
 
 def test_split_of_nothing_or_less_is_no_lines() -> None:
     a = uuid.uuid4()
     assert compute.split(D("0"), [(a, D("100"))], "none") == []
     assert compute.split(D("-5"), [(a, D("100"))], "none") == []
+    assert compute.split(D("0"), [(a, D("100"))], "10") == []
+    assert compute.remainder(D("0"), "10") == D("0")
+    assert compute.remainder(D("-5"), "10") == D("0")
 
 
 def test_a_zero_share_gets_a_zero_line() -> None:
