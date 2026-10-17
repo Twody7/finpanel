@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useQueries, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { api, unwrap } from "@/shared/api/client";
@@ -28,10 +28,10 @@ type Outcome =
   // details, Rate-limited, Paused) once the accounts list is fetched again; the batch's toast
   // names it with the next step.
   | { kind: "failed"; status: string }
-  | { kind: "crashed"; error: string }
+  | { kind: "crashed"; error: string; resolvedAt: number }
   // The run finished but the sync could not run at all (Enable Banking not set up): the
   // row says why, until the next sync is started.
-  | { kind: "problem"; detail: string }
+  | { kind: "problem"; detail: string; resolvedAt: number }
   | { kind: "timeout" }
   // The account went away before its run (deleted, disconnected): nothing to say.
   | { kind: "quiet" };
@@ -49,7 +49,8 @@ type Batch = { accountIds: string[]; skipped: SkippedAccount[] };
 export type SyncRowState =
   | { phase: "polling" }
   | { phase: "done"; created: number }
-  | { phase: "problem"; detail: string }
+  // `resolvedAt`: when the run said so; a later successful sync makes it history.
+  | { phase: "problem"; detail: string; resolvedAt: number }
   | { phase: "timeout" };
 
 export type StartedRun = { accountId: string; runId: string; name: string };
@@ -74,12 +75,13 @@ function result(name: string, outcome: Outcome): SyncResult {
 /** What a finished run says about one account. */
 function outcomeOf(run: JobRun, accountId: string, now: number): Outcome {
   if (run.status === "failed")
-    return { kind: "crashed", error: run.error ?? "" };
+    return { kind: "crashed", error: run.error ?? "", resolvedAt: now };
   const metadata = run.metadata as Record<string, unknown>;
   if (metadata.status === "not_configured")
     return {
       kind: "problem",
       detail: typeof metadata.detail === "string" ? metadata.detail : "",
+      resolvedAt: now,
     };
   const failures = Array.isArray(metadata.failures)
     ? (metadata.failures as { account_id?: string; status?: string }[])
@@ -99,9 +101,10 @@ function outcomeOf(run: JobRun, accountId: string, now: number): Outcome {
  * "Syncing" and then "✓ Synced just now · N new transactions" without waiting on the next
  * scheduled accounts refetch. Once every run of the batch has finished, one toast sums it up.
  *
- * One instance is shared by the Sync all button and every group in the accounts tab
- * (`AccountsTab` owns it) so they all read the same map instead of each polling their own
- * copy of the same run.
+ * One instance serves the whole app (`SyncTrackingProvider`, in the signed-in shell): the
+ * Accounts tab's Sync all and rows, and Home's Sync, read the same map instead of each
+ * polling their own copy of the same run, and a batch keeps being followed (its toast
+ * included) after the page that started it is left.
  */
 export function useSyncTracking() {
   const { t, i18n } = useTranslation();
@@ -135,6 +138,7 @@ export function useSyncTracking() {
     // computed here, in the effect body, and `setRecords` is called with the plain result.
     // The toast fires after that, outside anything React might call more than once.
     let changed = false;
+    let finished = false;
     const next = { ...records };
     const now = Date.now();
     active.forEach(([accountId, record], i) => {
@@ -145,6 +149,7 @@ export function useSyncTracking() {
           outcome: outcomeOf(run, accountId, now),
         };
         changed = true;
+        finished = true;
       } else if (
         record.outcome.kind === "pending" &&
         now - record.startedAt > TIMEOUT_MS
@@ -155,9 +160,11 @@ export function useSyncTracking() {
     });
     if (!changed) return;
     setRecords(next);
-    // A failed account's row shows its own status (Failed, Rate-limited...), which only the
-    // accounts list carries: fetch it now rather than at the next poll.
-    void qc.invalidateQueries({ queryKey: ["accounts"] });
+    // A finished run's row shows the account's own status (Failed, Rate-limited...) and new
+    // balance, which only the accounts list carries: fetch it now rather than at the next
+    // poll. Home follows that list for its own figures (`useFollowSyncs`). A run that only
+    // turned slow changed nothing on the server.
+    if (finished) void qc.invalidateQueries({ queryKey: ["accounts"] });
     if (
       batch &&
       batch.accountIds.every((id) => next[id]?.outcome.kind !== "pending")
@@ -182,73 +189,103 @@ export function useSyncTracking() {
 
   // Once a run resolves to "done" nothing polls it any more, so nothing would otherwise
   // trigger a re-render at the moment its 20s display window lapses. This schedules exactly
-  // that: a no-op state update timed to land right after `resolvedAt + DONE_DISPLAY_MS`, so
-  // `state()` below re-evaluates and the row falls back to its normal relative time.
+  // that: a no-op state update timed to land just after `resolvedAt + DONE_DISPLAY_MS`, so
+  // `state()` below re-evaluates and the row falls back to its normal relative time. Only
+  // for runs still inside their window: one already past it needs no timer, and re-arming
+  // one at 0 ms would re-render without end.
   useEffect(() => {
+    const now = Date.now();
     const timers = Object.values(records)
       .filter(
         (
           r,
         ): r is TrackedRun & {
           outcome: { kind: "done"; resolvedAt: number; created: number };
-        } => r.outcome.kind === "done",
+        } =>
+          r.outcome.kind === "done" &&
+          r.outcome.resolvedAt + DONE_DISPLAY_MS > now,
       )
       .map((r) =>
         setTimeout(
           () => setRecords((prev) => ({ ...prev })),
-          Math.max(r.outcome.resolvedAt + DONE_DISPLAY_MS - Date.now(), 0),
+          r.outcome.resolvedAt + DONE_DISPLAY_MS - now + 1,
         ),
       );
     return () => timers.forEach(clearTimeout);
   }, [records]);
 
   /** Follows the runs a Sync all started; `skipped` are the accounts it left waiting. */
-  function start(runs: StartedRun[], skipped: SkippedAccount[]) {
-    if (runs.length === 0) {
-      // Nothing to wait for: say at once what was left waiting, and why.
-      toast.push(summarise([], skipped, t, i18n.language));
-      return;
-    }
-    const startedAt = Date.now();
-    setRecords((prev) => ({
-      ...prev,
-      ...Object.fromEntries(
-        runs.map((r) => [
-          r.accountId,
-          {
-            runId: r.runId,
-            name: r.name,
-            startedAt,
-            outcome: { kind: "pending" } as Outcome,
-          },
-        ]),
-      ),
-    }));
-    setBatch({ accountIds: runs.map((r) => r.accountId), skipped });
-    setBoostUntil(startedAt + SYNC_BOOST_MS);
-  }
+  const start = useCallback(
+    (runs: StartedRun[], skipped: SkippedAccount[]) => {
+      if (runs.length === 0) {
+        // Nothing to wait for: say at once what was left waiting, and why.
+        toast.push(summarise([], skipped, t, i18n.language));
+        return;
+      }
+      const startedAt = Date.now();
+      setRecords((prev) => ({
+        ...prev,
+        ...Object.fromEntries(
+          runs.map((r) => [
+            r.accountId,
+            {
+              runId: r.runId,
+              name: r.name,
+              startedAt,
+              outcome: { kind: "pending" } as Outcome,
+            },
+          ]),
+        ),
+      }));
+      setBatch({ accountIds: runs.map((r) => r.accountId), skipped });
+      setBoostUntil(startedAt + SYNC_BOOST_MS);
+    },
+    [toast, t, i18n.language],
+  );
 
-  function state(accountId: string): SyncRowState | undefined {
-    const record = records[accountId];
-    if (!record) return undefined;
-    switch (record.outcome.kind) {
-      case "pending":
-        return { phase: "polling" };
-      case "timeout":
-        return { phase: "timeout" };
-      case "done":
-        return Date.now() - record.outcome.resolvedAt < DONE_DISPLAY_MS
-          ? { phase: "done", created: record.outcome.created }
-          : undefined;
-      case "problem":
-        return { phase: "problem", detail: record.outcome.detail };
-      default:
-        return undefined;
-    }
-  }
+  const state = useCallback(
+    (accountId: string): SyncRowState | undefined => {
+      const record = records[accountId];
+      if (!record) return undefined;
+      switch (record.outcome.kind) {
+        case "pending":
+          return { phase: "polling" };
+        case "timeout":
+          return { phase: "timeout" };
+        case "done":
+          return Date.now() - record.outcome.resolvedAt < DONE_DISPLAY_MS
+            ? { phase: "done", created: record.outcome.created }
+            : undefined;
+        case "problem":
+          return {
+            phase: "problem",
+            detail: record.outcome.detail,
+            resolvedAt: record.outcome.resolvedAt,
+          };
+        default:
+          return undefined;
+      }
+    },
+    [records],
+  );
+
+  /** When the account's last run itself failed (the job raised, or a restart cut it off),
+   *  or null: its own sync status, from before, says nothing of it. */
+  const failed = useCallback(
+    (accountId: string): number | null => {
+      const outcome = records[accountId]?.outcome;
+      return outcome?.kind === "crashed" ? outcome.resolvedAt : null;
+    },
+    [records],
+  );
 
   // Busy until the batch's last run has finished, not just while the request is in flight.
-  return { boostUntil, busy: batch !== null, start, state };
+  // One object per change of what it says, so a poll tick re-renders no reader.
+  const busy = batch !== null;
+  return useMemo(
+    () => ({ boostUntil, busy, start, state, failed }),
+    [boostUntil, busy, start, state, failed],
+  );
 }
 
 export type SyncTracking = ReturnType<typeof useSyncTracking>;

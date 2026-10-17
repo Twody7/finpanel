@@ -11,6 +11,7 @@ export function Stat({
   emphasis = false,
   fit = false,
   nowrap = false,
+  extra,
 }: {
   label: ReactNode;
   value: ReactNode;
@@ -24,6 +25,9 @@ export function Stat({
   fit?: boolean;
   /** The figure never breaks inside a number, at its usual size (a cell as wide as the band). */
   nowrap?: boolean;
+  /** More of the figure's description under the note, rendered as given: it must be a
+   *  `<dd>` (or nothing) to keep the band's `<dl>` valid. */
+  extra?: ReactNode;
 }) {
   return (
     <div className="flex min-w-0 flex-col gap-1">
@@ -42,6 +46,7 @@ export function Stat({
         {value}
       </dd>
       {note && <dd className="text-xs text-text-muted">{note}</dd>}
+      {extra}
     </div>
   );
 }

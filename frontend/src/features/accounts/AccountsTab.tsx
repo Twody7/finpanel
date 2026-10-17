@@ -21,7 +21,7 @@ import { ManageAccountDialog } from "./ManageAccountDialog";
 import { ManualAccountDialog } from "./ManualAccountDialog";
 import { ReturnPanel } from "./ReturnPanel";
 import { useReturnFromBank } from "./useReturnFromBank";
-import { useSyncTracking } from "./useSyncTracking";
+import { useSyncTrackingContext } from "./syncTrackingContext";
 import { SyncAllButton, useSyncAllBlockedReason } from "./SyncAllButton";
 import { syncableAccounts } from "./syncSummary";
 import {
@@ -80,9 +80,9 @@ export function AccountsTab() {
   const [managing, setManaging] = useState<Account | null>(null);
   // Opened from a link: there is no opener on this tab to give focus back to.
   const [linkedOpen, setLinkedOpen] = useState(false);
-  // Owned here, above both the Sync all button and the list, so the button stays busy while
-  // the rows say what each sync is doing.
-  const tracking = useSyncTracking();
+  // The app's one tracker (the shell owns it), shared by the Sync all button, the list and
+  // Home, so the button stays busy while the rows say what each sync is doing.
+  const tracking = useSyncTrackingContext();
   const blockedReasonId = useId();
   const { configured, isPending: configPending } = useEnableBankingConfigured();
   const { connectedId, errorCode, boostUntil } = useReturnFromBank();
@@ -152,7 +152,6 @@ export function AccountsTab() {
               {canEverSync && (
                 <SyncAllButton
                   accounts={accounts.data ?? []}
-                  tracking={tracking}
                   reasonId={blockedReason ? blockedReasonId : undefined}
                 />
               )}

@@ -290,6 +290,8 @@ class EverydayCashOut(BaseModel):
     currency: str
     # Everyday accounts in the household's currency, archived ones aside. 0: Home shows nothing.
     accounts: int
+    # Those accounts, so Home can say how fresh their balances are.
+    account_ids: list[uuid.UUID]
     # Their latest balances; an account with none yet counts as 0.
     total: Decimal
     buffers: Decimal

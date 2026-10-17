@@ -6,6 +6,7 @@ import { GuideProvider } from "@/app/guide";
 import { NavigateContext, type NavigateFn } from "@/app/navigate";
 import { ThemeProvider } from "@/app/theme";
 import { ToastProvider } from "@/shared/ui/Toast";
+import { SyncTrackingProvider } from "@/features/accounts/SyncTrackingProvider";
 
 export function TestProviders({
   children,
@@ -31,7 +32,10 @@ export function TestProviders({
         <NavigateContext.Provider value={navigate ?? (() => {})}>
           <ThemeProvider>
             <ToastProvider>
-              <GuideProvider>{children}</GuideProvider>
+              <GuideProvider>
+                {/* The signed-in shell's sync tracker (see router.tsx). */}
+                <SyncTrackingProvider>{children}</SyncTrackingProvider>
+              </GuideProvider>
             </ToastProvider>
           </ThemeProvider>
         </NavigateContext.Provider>

@@ -2020,6 +2020,8 @@ export interface components {
       currency: string;
       /** Accounts */
       accounts: number;
+      /** Account Ids */
+      account_ids: string[];
       /** Total */
       total: string;
       /** Buffers */

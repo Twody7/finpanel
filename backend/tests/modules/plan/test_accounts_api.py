@@ -308,6 +308,8 @@ async def test_everyday_cash_sums_the_everyday_accounts_in_the_household_currenc
     assert Decimal(body["total"]) == Decimal("1200.50")
     assert Decimal(body["buffers"]) == Decimal("250.25")
     assert Decimal(body["after_buffers"]) == Decimal("950.25")
+    # Which accounts those are, so Home can say how fresh their balances are.
+    assert sorted(body["account_ids"]) == sorted([str(joint.id), str(fresh.id)])
 
 
 async def test_everyday_cash_with_no_everyday_account_is_empty_and_can_go_negative(
@@ -315,6 +317,7 @@ async def test_everyday_cash_with_no_everyday_account_is_empty_and_can_go_negati
 ) -> None:
     body = (await logged_in.get("/api/v1/plan/everyday")).json()
     assert body["accounts"] == 0 and Decimal(body["total"]) == 0
+    assert body["account_ids"] == []
     async with committed(app) as s:
         joint = await bank_account(household, s, name="Joint")
         await balance(s, joint, "80")

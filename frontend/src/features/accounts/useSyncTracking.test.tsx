@@ -91,3 +91,130 @@ test("a batch with nothing to wait for says at once what was left waiting", () =
   });
   expect(result.current.busy).toBe(false);
 });
+
+/** A QueryClient the test can watch, inside StrictMode like the app. */
+function watched() {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
+  const invalidated: unknown[][] = [];
+  const original = client.invalidateQueries.bind(client);
+  client.invalidateQueries = ((filters?: { queryKey?: unknown[] }) => {
+    invalidated.push(filters?.queryKey ?? []);
+    return original(filters);
+  }) as typeof client.invalidateQueries;
+  function Wrap({ children }: { children: ReactNode }) {
+    return (
+      <StrictMode>
+        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      </StrictMode>
+    );
+  }
+  return { client, invalidated, Wrap };
+}
+
+const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+test("once a done run's 20s window has passed, the tracker settles instead of re-rendering for ever", async () => {
+  pushSpy.mockClear();
+  const runs: Record<string, Record<string, unknown>> = {
+    a1: {
+      status: "success",
+      error: null,
+      metadata: { status: "ok", synced: 1, created: 1, failures: [] },
+    },
+    a2: { status: "running", error: null, finished_at: null },
+  };
+  server.use(
+    http.get("/api/v1/jobs/runs/:id", ({ params }) =>
+      HttpResponse.json(
+        jobRun({
+          id: params.id,
+          payload: { account_id: params.id },
+          ...runs[String(params.id)],
+        }),
+      ),
+    ),
+  );
+  const { Wrap } = watched();
+  let renders = 0;
+  const { result } = renderHook(
+    () => {
+      renders += 1;
+      return useSyncTracking();
+    },
+    { wrapper: Wrap },
+  );
+  act(() =>
+    result.current.start(
+      [{ accountId: "a1", runId: "a1", name: "Current account" }],
+      [],
+    ),
+  );
+  await waitFor(() => expect(result.current.busy).toBe(false));
+
+  // The window lapses; then any later change of the records (another sync) re-runs the
+  // timers' effect with a run whose window is long past.
+  const real = Date.now();
+  const clock = vi.spyOn(Date, "now").mockImplementation(() => real + 21_000);
+  try {
+    act(() =>
+      result.current.start(
+        [{ accountId: "a2", runId: "a2", name: "Savings" }],
+        [],
+      ),
+    );
+    await pause(50);
+    const before = renders;
+    await pause(1000);
+    // A poll tick or two at most, never a timer loop (hundreds a second).
+    expect(renders - before).toBeLessThan(10);
+  } finally {
+    clock.mockRestore();
+  }
+});
+
+test("a finished run refreshes the accounts only; a run turning slow refreshes nothing", async () => {
+  pushSpy.mockClear();
+  let status = "running";
+  server.use(
+    http.get("/api/v1/jobs/runs/:id", ({ params }) =>
+      HttpResponse.json(
+        jobRun({
+          id: params.id,
+          payload: { account_id: params.id },
+          status,
+          error: null,
+          metadata:
+            status === "success"
+              ? { status: "ok", synced: 1, created: 0, failures: [] }
+              : {},
+        }),
+      ),
+    ),
+  );
+  const { invalidated, Wrap } = watched();
+  const { result } = renderHook(() => useSyncTracking(), { wrapper: Wrap });
+  act(() =>
+    result.current.start(
+      [{ accountId: "a1", runId: "a1", name: "Current account" }],
+      [],
+    ),
+  );
+  // Past the 90s mark: the run turns "taking longer" at the next poll.
+  const real = Date.now();
+  const clock = vi.spyOn(Date, "now").mockImplementation(() => real + 91_000);
+  try {
+    await waitFor(() => expect(result.current.busy).toBe(false), {
+      timeout: 4000,
+    });
+    expect(result.current.state("a1")).toEqual({ phase: "timeout" });
+    expect(invalidated).toEqual([]);
+  } finally {
+    clock.mockRestore();
+  }
+  status = "success";
+  await waitFor(() => expect(invalidated).toEqual([["accounts"]]), {
+    timeout: 12_000,
+  });
+}, 20_000);

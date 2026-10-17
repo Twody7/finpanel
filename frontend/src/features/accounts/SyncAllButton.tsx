@@ -7,8 +7,8 @@ import {
   waitingAccounts,
   type SyncAllBlock,
 } from "./syncSummary";
-import { useAccountMutations, type Account } from "./useAccounts";
-import type { SyncTracking } from "./useSyncTracking";
+import type { Account } from "./useAccounts";
+import { useSyncAll } from "./useSyncAll";
 
 const BLOCK_KEYS: Record<Exclude<SyncAllBlock, null>, string> = {
   reconnect: "accounts.syncAll.blockedReconnect",
@@ -40,39 +40,15 @@ export function useSyncAllBlockedReason(accounts: Account[]): string | null {
  */
 export function SyncAllButton({
   accounts,
-  tracking,
   reasonId,
 }: {
   /** The active accounts, as the list shows them. */
   accounts: Account[];
-  tracking: SyncTracking;
   /** The id of the text saying why nothing can sync; set only while that is so. */
   reasonId?: string;
 }) {
   const { t } = useTranslation();
-  const { syncAll } = useAccountMutations();
-  const busy = syncAll.isPending || tracking.busy;
-
-  function run() {
-    const names = new Map(accounts.map((a) => [a.id, a.display_name]));
-    const name = (id: string) => names.get(id) ?? id;
-    syncAll
-      .mutateAsync()
-      .then((out) =>
-        tracking.start(
-          out.runs.map((r) => ({
-            accountId: r.account_id,
-            runId: r.run.id,
-            name: name(r.account_id),
-          })),
-          out.skipped.map((s) => ({
-            name: name(s.account_id),
-            reason: s.reason,
-          })),
-        ),
-      )
-      .catch(() => undefined); // the mutation's own onError already says what went wrong
-  }
+  const { run, busy } = useSyncAll(accounts);
 
   return (
     <Button

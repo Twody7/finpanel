@@ -13,6 +13,7 @@ import { validatePlanSearch } from "@/features/plan/search";
 import { Delayed } from "@/shared/ui/Delayed";
 import { Skeleton } from "@/shared/ui/Skeleton";
 import { PAGE } from "@/shared/ui/PageHeader";
+import { SyncTrackingProvider } from "@/features/accounts/SyncTrackingProvider";
 import { Layout } from "./Layout";
 import { AuthGuard } from "./AuthGuard";
 import { NotFoundPage, RouteErrorPage } from "./ErrorPages";
@@ -66,14 +67,17 @@ const rootRoute = createRootRoute({
 
 // One shell for every signed-in page, mounted once: navigating swaps only the page inside
 // it. When each route rendered its own <Layout>, every click on the sidebar tore the shell
-// down and rebuilt it collapsed, under a pointer that was still hovering it.
+// down and rebuilt it collapsed, under a pointer that was still hovering it. Bank syncs are
+// followed here too, above the pages, so Home and Accounts share them.
 const appRoute = createRoute({
   getParentRoute: () => rootRoute,
   id: "app",
   component: () => (
-    <Layout>
-      <Outlet />
-    </Layout>
+    <SyncTrackingProvider>
+      <Layout>
+        <Outlet />
+      </Layout>
+    </SyncTrackingProvider>
   ),
 });
 

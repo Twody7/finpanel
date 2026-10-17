@@ -141,6 +141,11 @@ export default {
           from: { transform: "translateX(100%)" },
           to: { transform: "none" },
         },
+        // A figure that just changed: a faint primary wash that fades out.
+        "value-flash": {
+          from: { backgroundColor: "rgb(var(--primary) / 0.05)" },
+          to: { backgroundColor: "transparent" },
+        },
       },
       animation: {
         "dialog-in": "dialog-in 180ms cubic-bezier(0.2, 0.8, 0.2, 1)",
@@ -148,6 +153,7 @@ export default {
         "fade-in": "fade-in 120ms ease-out",
         "drawer-in": "drawer-in 180ms cubic-bezier(0.2, 0.8, 0.2, 1)",
         "drawer-in-right": "drawer-in-right 260ms cubic-bezier(0.2, 0, 0, 1)",
+        "value-flash": "value-flash 600ms cubic-bezier(0.2, 0.8, 0.2, 1)",
       },
       spacing: { sidebar: "240px", rail: "64px" },
     },

@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { AppLink } from "@/app/AppLink";
 import type { Account } from "@/features/accounts/useAccounts";
@@ -14,6 +14,7 @@ import { Sensitive } from "@/shared/ui/Sensitive";
 import { Stat } from "@/shared/ui/Stat";
 import { netTone } from "@/shared/tone";
 import { totalsByCurrency } from "./balances";
+import { SyncFreshness } from "./SyncFreshness";
 
 /**
  * Each cell's grid classes, by which optional cells show: the everyday money and the plan
@@ -97,6 +98,11 @@ export function KpiBand({
   const hasUnsorted =
     !!summary && summary.source === "live" && summary.unsorted > 0;
   const showEveryday = !!everyday && everyday.accounts > 0;
+  // How fresh the money is, with Sync: under the everyday figure, which it is about; else
+  // under Cash available, as fresh as every bank account.
+  const freshness = (of: Account[]) => (
+    <SyncFreshness accounts={of} all={accounts} />
+  );
   const spans =
     SPANS[
       showEveryday && plan ? "both" : showEveryday || plan ? "one" : "neither"
@@ -164,6 +170,7 @@ export function KpiBand({
                 ? t("home.balances.noConversion")
                 : t("home.kpi.accounts", { count: counted.length })
             }
+            extra={!showEveryday && freshness(accounts)}
           />
         </div>
         {showEveryday && (
@@ -171,6 +178,9 @@ export function KpiBand({
             everyday={everyday}
             link={planLink}
             className={spans.everyday}
+            freshness={freshness(
+              accounts.filter((a) => everyday.account_ids.includes(a.id)),
+            )}
           />
         )}
         {plan && <PlanFigure className={spans.plan} />}
@@ -239,19 +249,29 @@ export function KpiBand({
 
 /** The everyday accounts' money: exactly the sum of their balances (no buffer is taken off
  *  on Home), in the household's currency like the plan. Signed, with the danger colour as
- *  the second cue when it is negative. */
+ *  the second cue when it is negative. A new value (after a sync) gets one soft highlight,
+ *  never a count-up or a dimmed "old" figure: the old balance stays true until then. */
 function EverydayFigure({
   everyday,
   link,
   className,
+  freshness,
 }: {
   everyday: EverydayCash;
   link: boolean;
   className: string;
+  freshness: ReactNode;
 }) {
   const { t } = useTranslation();
   const locale = useLocale();
   const label = t("home.kpi.everydayLabel");
+  // Adjusted while rendering rather than in an effect: the highlight starts with the value.
+  const [shown, setShown] = useState(everyday.total);
+  const [changes, setChanges] = useState(0);
+  if (shown !== everyday.total) {
+    setShown(everyday.total);
+    setChanges(changes + 1);
+  }
   return (
     <div className={`${CELL} ${className}`}>
       <Stat
@@ -266,7 +286,11 @@ function EverydayFigure({
         }
         value={
           <span
-            className={sign(everyday.total) < 0 ? "text-danger" : undefined}
+            // Remounted on each change, so the highlight runs once per new value.
+            key={changes}
+            className={`rounded-sm ${
+              changes > 0 ? "motion-safe:animate-value-flash" : ""
+            } ${sign(everyday.total) < 0 ? "text-danger" : ""}`}
           >
             <Sensitive>
               {formatMoney(everyday.total, everyday.currency, locale)}
@@ -274,6 +298,7 @@ function EverydayFigure({
           </span>
         }
         note={t("home.kpi.everydayAccounts", { count: everyday.accounts })}
+        extra={freshness}
       />
     </div>
   );
