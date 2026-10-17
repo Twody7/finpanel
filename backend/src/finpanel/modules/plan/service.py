@@ -218,7 +218,7 @@ async def _live(
         incomes_expected=figures.incomes_expected,
         available=figures.available,
         short=figures.short,
-        remainder=compute.remainder(figures.available, splits),
+        remainder=compute.remainder(figures.available, ctx.rounding),
     )
     return _Live(
         frozen=FrozenPlan(
