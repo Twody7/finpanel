@@ -650,6 +650,74 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/integrations/google-drive/status": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get Status */
+    get: operations["get_status_api_v1_integrations_google_drive_status_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/integrations/google-drive/connect": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Connect */
+    post: operations["connect_api_v1_integrations_google_drive_connect_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/integrations/google-drive/connect/poll": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Poll */
+    post: operations["poll_api_v1_integrations_google_drive_connect_poll_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/integrations/google-drive": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /** Disconnect */
+    delete: operations["disconnect_api_v1_integrations_google_drive_delete"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/banking/banks": {
     parameters: {
       query?: never;
@@ -1868,6 +1936,25 @@ export interface components {
        */
       acknowledge_open_previous: boolean;
     };
+    /** ConnectIn */
+    ConnectIn: {
+      /**
+       * Folder Name
+       * @default finpanel backups
+       */
+      folder_name: string;
+    };
+    /** ConnectOut */
+    ConnectOut: {
+      /** User Code */
+      user_code: string;
+      /** Verification Url */
+      verification_url: string;
+      /** Expires In */
+      expires_in: number;
+      /** Interval */
+      interval: number;
+    };
     /** ConnectionDeletionAccountOut */
     ConnectionDeletionAccountOut: {
       /**
@@ -2055,6 +2142,19 @@ export interface components {
       estimate: string;
       /** Months */
       months: number;
+    };
+    /** GdriveStatusOut */
+    GdriveStatusOut: {
+      /** Configured */
+      configured: boolean;
+      /** Connected */
+      connected: boolean;
+      /** Email */
+      email: string | null;
+      /** Folder Name */
+      folder_name: string | null;
+      /** Folder Url */
+      folder_url: string | null;
     };
     /** HTTPValidationError */
     HTTPValidationError: {
@@ -2678,6 +2778,17 @@ export interface components {
       /** Expectations */
       expectations: components["schemas"]["ExpectationOut"][];
     };
+    /** PollOut */
+    PollOut: {
+      /**
+       * State
+       * @enum {string}
+       */
+      state: "pending" | "connected" | "denied" | "expired";
+      /** Interval */
+      interval: number;
+      status: components["schemas"]["GdriveStatusOut"];
+    };
     /** PreviewRowOut */
     PreviewRowOut: {
       /**
@@ -2722,6 +2833,10 @@ export interface components {
             | "unreachable"
             | "rate_limited"
             | "refused"
+            | "not_configured"
+            | "not_connected"
+            | "revoked"
+            | "folder_missing"
           )
         | null;
       /** Retry After */
@@ -4421,6 +4536,97 @@ export interface operations {
         content: {
           "application/json": components["schemas"]["BackupStatusOut"];
         };
+      };
+    };
+  };
+  get_status_api_v1_integrations_google_drive_status_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["GdriveStatusOut"];
+        };
+      };
+    };
+  };
+  connect_api_v1_integrations_google_drive_connect_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ConnectIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ConnectOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  poll_api_v1_integrations_google_drive_connect_poll_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PollOut"];
+        };
+      };
+    };
+  };
+  disconnect_api_v1_integrations_google_drive_delete: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
       };
     };
   };

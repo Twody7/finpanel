@@ -31,6 +31,7 @@ from finpanel.modules.banking.descriptors import register_probes as register_ban
 from finpanel.modules.banking.service import CALLBACK_RATE_PER_MINUTE
 from finpanel.modules.expenses import descriptors as expenses_descriptors
 from finpanel.modules.expenses.websearch import RATE_PER_MINUTE as WEB_SEARCH_RATE_PER_MINUTE
+from finpanel.modules.gdrive import descriptors as gdrive_descriptors
 from finpanel.modules.plan import descriptors as plan_descriptors
 from finpanel.modules.settings.descriptors import register_all
 from finpanel.modules.settings.service import DataKeyProvider
@@ -55,6 +56,7 @@ banking_jobs.register()
 expenses_descriptors.register()
 plan_descriptors.register()
 backup_descriptors.register()
+gdrive_descriptors.register()
 
 
 @asynccontextmanager
@@ -189,6 +191,7 @@ def _include_module_routers(api: APIRouter) -> None:
     from finpanel.modules.expenses.expenses_router import router as expenses_router
     from finpanel.modules.expenses.router import router as transactions_router
     from finpanel.modules.expenses.rules_router import router as rules_router
+    from finpanel.modules.gdrive.router import router as gdrive_router
     from finpanel.modules.household.router import router as household_router
     from finpanel.modules.jobs.router import router as jobs_router
     from finpanel.modules.plan.router import router as plan_router
@@ -201,6 +204,7 @@ def _include_module_routers(api: APIRouter) -> None:
     api.include_router(audit_router)
     api.include_router(jobs_router)
     api.include_router(backup_router)
+    api.include_router(gdrive_router)
     api.include_router(banking_router)
     api.include_router(accounts_router)
     api.include_router(transactions_router)
