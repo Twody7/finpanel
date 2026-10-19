@@ -4,8 +4,8 @@ import asyncio
 import logging
 import signal
 
-from finpanel.core import master_key
-from finpanel.core.config import get_settings
+from finpanel.core import master_key, restore_gate
+from finpanel.core.config import Settings, get_settings
 from finpanel.core.db import make_engine, make_session_factory
 from finpanel.core.logging import configure_logging
 from finpanel.core.models_registry import import_all_models
@@ -15,6 +15,8 @@ from finpanel.worker import maintenance
 from finpanel.worker.runner import JobContext, build_scheduler, fail_interrupted
 
 log = logging.getLogger("finpanel.worker")
+
+PARK_POLL_S = 2.0
 
 
 def register_registries() -> None:
@@ -57,26 +59,39 @@ async def start(ctx: JobContext) -> None:
         log.exception("could not store the default backup schedule")
 
 
+async def park(settings: Settings, poll: float = PARK_POLL_S) -> None:
+    """While a restore holds the flag: no connection, no work, only the answer that the worker
+    is parked. Docker restarts a worker that parked and exited; this is where it waits."""
+    while restore_gate.is_raised(settings.data_dir):
+        restore_gate.acknowledge(settings.data_dir)
+        await asyncio.sleep(poll)
+
+
 async def main() -> None:
     settings = get_settings()
     configure_logging(settings.log_level)
     register_registries()
+    # Before anything that connects or reads the key: a restore may be swapping both.
+    await park(settings)
     engine = make_engine(settings.database_url.get_secret_value())
     data_keys = DataKeyProvider(master_key.resolve(settings, create=True).key)
     ctx = JobContext(make_session_factory(engine), settings, data_keys)
     await start(ctx)
-    sched = build_scheduler(ctx)
-    sched.start()
-    logging.getLogger("finpanel.worker").info(
-        "worker started", extra={"jobs": [j.id for j in sched.get_jobs()]}
-    )
     stop = asyncio.Event()
+    sched = build_scheduler(ctx, stop=stop)
+    sched.start()
+    log.info("worker started", extra={"jobs": [j.id for j in sched.get_jobs()]})
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGINT, signal.SIGTERM):
         loop.add_signal_handler(sig, stop.set)
     await stop.wait()
     sched.shutdown(wait=True)
     await engine.dispose()
+    if restore_gate.is_raised(settings.data_dir):
+        # Parked for a restore, nothing in hand and no connection open: say so, then exit.
+        # Docker starts the worker again, and `park` holds it until the flag is lowered.
+        restore_gate.acknowledge(settings.data_dir)
+        log.info("worker parked for a restore")
 
 
 if __name__ == "__main__":

@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import asyncio
 import logging
 import traceback
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
@@ -9,6 +12,7 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from finpanel.core import restore_gate
 from finpanel.core.config import Settings
 from finpanel.core.logging import redact_text
 from finpanel.core.registry import JobRegistry, job_registry
@@ -28,6 +32,23 @@ class JobContext:
     # When this worker started: a settings-driven job that has never run waits for its first
     # slot after this, so a fresh install or an upgrade doesn't run it on the spot.
     started_at: datetime = field(default_factory=lambda: datetime.now(UTC))
+    # Work in hand (a poll of the queue, a scheduled run, a schedule check). A restore's park
+    # waits for zero: APScheduler's asyncio executor cancels running jobs on shutdown, so the
+    # worker must not stop with any in hand.
+    busy: int = 0
+
+
+@contextmanager
+def _working(ctx: JobContext) -> Iterator[None]:
+    ctx.busy += 1
+    try:
+        yield
+    finally:
+        ctx.busy -= 1
+
+
+def _restore_waiting(ctx: JobContext) -> bool:
+    return restore_gate.is_raised(ctx.settings.data_dir)
 
 
 async def run_job(
@@ -68,22 +89,48 @@ async def poll_queued(ctx: JobContext, registry: JobRegistry = job_registry) -> 
     claiming the same row all the same.
     """
     done = 0
-    while True:
-        async with ctx.session_factory() as s:
-            q = (
-                select(JobRun)
-                .where(JobRun.status == "queued")
-                .order_by(JobRun.created_at, JobRun.id)
-                .limit(1)
-                .with_for_update(skip_locked=True)
-            )
-            run = (await s.execute(q)).scalar_one_or_none()
-            if run is None:
+    with _working(ctx):
+        while True:
+            # A restore is waiting to replace the database: claim nothing more. The run in
+            # hand (if any) has finished by the time this loop comes round again.
+            if _restore_waiting(ctx):
                 return done
-            run.status = "running"
-            await s.commit()
-        await run_job(ctx, run.job_name, run, registry=registry)
-        done += 1
+            async with ctx.session_factory() as s:
+                q = (
+                    select(JobRun)
+                    .where(JobRun.status == "queued")
+                    .order_by(JobRun.created_at, JobRun.id)
+                    .limit(1)
+                    .with_for_update(skip_locked=True)
+                )
+                run = (await s.execute(q)).scalar_one_or_none()
+                if run is None:
+                    return done
+                run.status = "running"
+                await s.commit()
+            await run_job(ctx, run.job_name, run, registry=registry)
+            done += 1
+
+
+async def run_scheduled(
+    ctx: JobContext, name: str, registry: JobRegistry = job_registry
+) -> JobRun | None:
+    """What the scheduler runs for a job with a fixed trigger: `run_job`, unless a restore is
+    waiting. Then the slot passes with no run, as it would with the worker stopped."""
+    if _restore_waiting(ctx):
+        return None
+    with _working(ctx):
+        return await run_job(ctx, name, None, registry)
+
+
+async def watch_restore(ctx: JobContext, stop: asyncio.Event) -> None:
+    """Every 2 seconds: once a restore has raised its flag and nothing is in hand, stop. The
+    worker then closes its connections, acknowledges and exits (`worker.__main__`).
+
+    No await between the check and `stop.set()`: every job checks the flag before it takes
+    work and counts itself in `busy` in the same step, so nothing can start in between."""
+    if _restore_waiting(ctx) and ctx.busy == 0:
+        stop.set()
 
 
 INTERRUPTED = "Interrupted: the worker stopped before this run finished."
@@ -114,7 +161,13 @@ async def enqueue_due(
     that was down at 03:00 makes up for it once when it is back, not once per missed day.
     The queued run then goes through `poll_queued`, exactly like Run now.
     """
-    now = now or datetime.now(UTC)
+    if _restore_waiting(ctx):
+        return []
+    with _working(ctx):
+        return await _enqueue_due(ctx, now or datetime.now(UTC), registry)
+
+
+async def _enqueue_due(ctx: JobContext, now: datetime, registry: JobRegistry) -> list[str]:
     queued: list[str] = []
     for desc in registry.all():
         if desc.schedule is None:
@@ -138,14 +191,17 @@ async def enqueue_due(
     return queued
 
 
-def build_scheduler(ctx: JobContext, registry: JobRegistry = job_registry) -> AsyncIOScheduler:
+def build_scheduler(
+    ctx: JobContext, registry: JobRegistry = job_registry, stop: asyncio.Event | None = None
+) -> AsyncIOScheduler:
+    """With `stop`, also watches for a restore and sets it once the worker can park."""
     sched = AsyncIOScheduler(timezone="UTC")
     for desc in registry.all():
         if desc.schedule is not None:
             continue  # queued by _enqueue_due below, at the slots its settings give
         sched.add_job(
-            run_job,
-            args=[ctx, desc.name, None, registry],
+            run_scheduled,
+            args=[ctx, desc.name, registry],
             id=desc.name,
             name=desc.description or desc.name,
             coalesce=True,
@@ -170,4 +226,14 @@ def build_scheduler(ctx: JobContext, registry: JobRegistry = job_registry) -> As
         coalesce=True,
         max_instances=1,
     )
+    if stop is not None:
+        sched.add_job(
+            watch_restore,
+            args=[ctx, stop],
+            id="_watch_restore",
+            trigger="interval",
+            seconds=2,
+            coalesce=True,
+            max_instances=1,
+        )
     return sched
