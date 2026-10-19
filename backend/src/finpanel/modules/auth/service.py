@@ -86,6 +86,24 @@ class LoginFailed:
 LoginOutcome = SessionCreated | TotpRequired | LoginFailed
 
 
+@dataclass(frozen=True)
+class PreAuthExpired:
+    """The pre-auth token is unknown, already used or past its window."""
+
+
+@dataclass(frozen=True)
+class CodeRefused:
+    """A wrong, replayed or unknown code; counted towards the lock."""
+
+
+@dataclass(frozen=True)
+class AccountLocked:
+    until: datetime
+
+
+TotpOutcome = SessionCreated | PreAuthExpired | CodeRefused | AccountLocked
+
+
 async def get_user_by_username(session: AsyncSession, username: str) -> User | None:
     return (
         await session.execute(
@@ -221,6 +239,27 @@ async def _register_failure(session: AsyncSession, user: User, ip: str | None) -
         )
 
 
+async def _register_blocked(session: AsyncSession, user: User, ip: str | None) -> None:
+    """An attempt while the lock holds. Count it (so the next lock, once this one expires,
+    escalates further) but never extend or recompute locked_until here: doing so on every
+    attempt would let an attacker keep the real user locked out indefinitely."""
+    assert user.locked_until is not None
+    user.failed_login_count += 1
+    await audit(
+        session,
+        "login.blocked",
+        actor_user_id=user.id,
+        target_type="user",
+        target_id=str(user.id),
+        metadata={"locked_until": user.locked_until.isoformat()},
+        ip=ip,
+    )
+
+
+def _locked(user: User) -> bool:
+    return user.locked_until is not None and user.locked_until > _now()
+
+
 async def authenticate(
     session: AsyncSession,
     *,
@@ -238,20 +277,10 @@ async def authenticate(
     # Verify unconditionally (even while locked) so a locked account fails in the same
     # time as a wrong password: the lock state itself must not leak through timing.
     ok = await averify_password(user.password_hash, password)
-    if user.locked_until is not None and user.locked_until > _now():
-        # Count the attempt (so the next lock, once this one expires, escalates further)
-        # but never extend or recompute locked_until here: doing so on every attempt
-        # would let an attacker keep the real user locked out indefinitely.
-        user.failed_login_count += 1
-        await audit(
-            session,
-            "login.blocked",
-            actor_user_id=user.id,
-            target_type="user",
-            target_id=str(user.id),
-            metadata={"locked_until": user.locked_until.isoformat()},
-            ip=ip,
-        )
+    if _locked(user):
+        # Same answer as a wrong password: saying "locked" here would tell anyone who
+        # guessed five times that the username exists.
+        await _register_blocked(session, user, ip)
         return LoginFailed()
     if not ok:
         await _register_failure(session, user, ip)
@@ -401,10 +430,16 @@ async def complete_totp_login(
     user_agent: str | None,
     settings: Settings,
     keys: DataKeyProvider,
-) -> SessionCreated | None:
+) -> TotpOutcome:
     user = await consume_pre_auth(session, pre_auth_token)
     if user is None or not user.totp_enabled:
-        return None
+        return PreAuthExpired()
+    if _locked(user):
+        # A window opened before the lock must not get round it. Whoever holds it has
+        # proved the password, so the lock can be named.
+        await _register_blocked(session, user, ip)
+        assert user.locked_until is not None
+        return AccountLocked(until=user.locked_until)
     secret = await _totp_secret(session, user, keys)
     accepted = False
     if secret is not None:
@@ -429,7 +464,10 @@ async def complete_totp_login(
         accepted = True
     if not accepted:
         await _register_failure(session, user, ip)
-        return None
+        if _locked(user):
+            assert user.locked_until is not None
+            return AccountLocked(until=user.locked_until)
+        return CodeRefused()
     return await create_session(session, user, ip, user_agent, settings, keys)
 
 

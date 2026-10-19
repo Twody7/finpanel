@@ -14,7 +14,6 @@ from finpanel.core.deps import (
     current_session,
     current_user,
     data_keys,
-    pre_auth_delete_header,
     require_csrf,
     set_pre_auth_cookie,
     set_session_cookie,
@@ -22,6 +21,7 @@ from finpanel.core.deps import (
 from finpanel.core.errors import BadRequest, NotFound, Unauthorized
 from finpanel.core.security import client_ip
 from finpanel.modules.auth import service
+from finpanel.modules.auth.errors import AccountLockedError, TotpExpiredError, TotpInvalidError
 from finpanel.modules.auth.models import Session, User
 from finpanel.modules.auth.schemas import (
     ChangePassword,
@@ -150,8 +150,8 @@ async def totp_login(
 ) -> LoginResponse:
     token = request.cookies.get(PRE_AUTH_COOKIE)
     if not token:
-        raise Unauthorized("Login first")
-    created = await service.complete_totp_login(
+        raise TotpExpiredError()
+    outcome = await service.complete_totp_login(
         db,
         pre_auth_token=token,
         code=body.code,
@@ -161,15 +161,21 @@ async def totp_login(
         keys=keys,
     )
     await db.commit()
-    if created is None:
-        # The exception handler builds its own response, so cookie mutations made on
-        # `response` here would never reach the client; attach the delete-cookie header
-        # directly to the error so the pre-auth cookie is still cleared on failure (the
-        # pre-auth token itself is already consumed server-side either way).
-        raise Unauthorized("Invalid code", headers=pre_auth_delete_header())
-    response.delete_cookie(PRE_AUTH_COOKIE, path="/api/v1/auth")
-    set_session_cookie(response, created.token, created.expires_at)
-    return LoginResponse(status="ok")
+    # The exception handler builds its own response, so cookie mutations made on `response`
+    # here would never reach the client; each error carries the delete-cookie header itself
+    # so the pre-auth cookie is still cleared on failure (the pre-auth token itself is
+    # already consumed server-side either way).
+    match outcome:
+        case service.SessionCreated(token=session_token, expires_at=exp):
+            response.delete_cookie(PRE_AUTH_COOKIE, path="/api/v1/auth")
+            set_session_cookie(response, session_token, exp)
+            return LoginResponse(status="ok")
+        case service.PreAuthExpired():
+            raise TotpExpiredError()
+        case service.CodeRefused():
+            raise TotpInvalidError()
+        case service.AccountLocked(until=until):
+            raise AccountLockedError(until)
 
 
 @router.post("/totp/enroll", response_model=EnrolResponse, dependencies=[Depends(require_csrf)])

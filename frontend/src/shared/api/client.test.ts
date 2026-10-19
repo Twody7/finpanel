@@ -43,6 +43,35 @@ test("non-2xx becomes ApiError with problem details", async () => {
   });
 });
 
+test("a problem's extension members are kept apart from its standard ones", async () => {
+  server.use(
+    http.post("/api/v1/auth/totp", () =>
+      HttpResponse.json(
+        {
+          type: "https://finpanel.dev/problems/account-locked",
+          title: "Account locked",
+          status: 423,
+          detail: "Too many failed attempts. Try again later.",
+          instance: "/api/v1/auth/totp",
+          request_id: "r1",
+          locked_until: "2026-10-19T21:44:00+00:00",
+        },
+        { status: 423 },
+      ),
+    ),
+  );
+  await expect(
+    api.POST("/auth/totp", { body: { code: "000000" } }),
+  ).rejects.toMatchObject<Partial<ApiError>>({
+    status: 423,
+    type: "account-locked",
+    extensions: {
+      request_id: "r1",
+      locked_until: "2026-10-19T21:44:00+00:00",
+    },
+  });
+});
+
 test("non-2xx with no type falls back to 'error'", async () => {
   server.use(
     http.get("/api/v1/household", () =>

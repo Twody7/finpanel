@@ -7,6 +7,8 @@ export class ApiError extends Error {
   detail: string;
   /** RFC 9457 extension: per-field validation messages (empty for non-validation errors). */
   errors: FieldError[];
+  /** RFC 9457 extension members other than `errors` (e.g. `locked_until`), as sent. */
+  extensions: Record<string, unknown>;
 
   constructor(
     status: number,
@@ -14,6 +16,7 @@ export class ApiError extends Error {
     title: string,
     detail: string,
     errors: FieldError[] = [],
+    extensions: Record<string, unknown> = {},
   ) {
     super(detail || title);
     this.status = status;
@@ -21,6 +24,7 @@ export class ApiError extends Error {
     this.title = title;
     this.detail = detail;
     this.errors = errors;
+    this.extensions = extensions;
   }
 }
 
