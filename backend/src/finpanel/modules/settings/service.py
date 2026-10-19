@@ -217,6 +217,8 @@ class SettingsService:
         rows = {r.key: r for r in (await self._s.execute(select(Setting))).scalars()}
         out: list[SettingView] = []
         for desc in self._reg.all():
+            if desc.internal:
+                continue
             choices = list(desc.choices) if desc.choices else None
             row = rows.get(desc.key)
             if row is None:
@@ -285,3 +287,21 @@ async def rotate_master_key(session: AsyncSession, old: bytes, new: bytes) -> No
         )
     )
     await session.flush()
+
+
+async def data_key_unwraps(session: AsyncSession, master: bytes) -> bool:
+    """Whether `master` opens the active data key of the database `session` is bound to: what
+    a restore checks before it swaps a backup's database in. A database with no data key yet
+    (no secret ever stored) opens with any key."""
+    row = (
+        await session.execute(select(DataKey).where(DataKey.active.is_(True)))
+    ).scalar_one_or_none()
+    if row is None:
+        return True
+    if row.master_key_id != crypto.key_id(master):
+        return False
+    try:
+        crypto.decrypt(master, row.wrapped_key, _DATA_KEY_AAD)
+    except crypto.DecryptionError:
+        return False
+    return True

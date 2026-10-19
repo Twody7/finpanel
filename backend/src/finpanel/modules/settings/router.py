@@ -32,6 +32,12 @@ def _out(v: SettingView) -> SettingViewOut:
     return SettingViewOut(**v.__dict__)
 
 
+def _public(key: str) -> None:
+    """Internal keys (a module's own state) are not the settings API's to read or write."""
+    if not settings_registry.has(key) or settings_registry.get(key).internal:
+        raise NotFound("Unknown setting")
+
+
 @router.get("/schema", response_model=list[SettingViewOut])
 async def schema(
     _: User = Depends(current_user), svc: SettingsService = Depends(settings_service)
@@ -47,6 +53,7 @@ async def put(
     svc: SettingsService = Depends(settings_service),
     db: AsyncSession = Depends(get_session),
 ) -> SettingViewOut:
+    _public(key)
     try:
         await svc.set(key, body.value, user.id)
     except KeyError:
@@ -66,6 +73,7 @@ async def delete(
     svc: SettingsService = Depends(settings_service),
     db: AsyncSession = Depends(get_session),
 ) -> Response:
+    _public(key)
     try:
         await svc.unset(key, user.id)
     except KeyError:

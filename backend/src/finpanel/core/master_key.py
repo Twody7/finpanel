@@ -15,6 +15,7 @@ the owner can store a copy; see the household module for that acknowledgement fl
 from __future__ import annotations
 
 import base64
+import contextlib
 import os
 from dataclasses import dataclass
 from pathlib import Path
@@ -77,3 +78,54 @@ def resolve(settings: Settings, *, create: bool) -> MasterKey:
     with os.fdopen(fd, "w") as f:
         f.write(encoded + "\n")
     return MasterKey(_decode(encoded), "generated")
+
+
+STAGED_FILENAME = "master.key.new"
+
+
+def parse(text: str) -> bytes:
+    """A key as a person pastes it: the base64 text setup showed, with any spaces or line
+    breaks around or inside it dropped. The error never quotes the text, nor chains the
+    decoder's error, which could."""
+    squeezed = "".join(text.split())
+    try:
+        key = base64.b64decode(squeezed, validate=True)
+    except ValueError:
+        raise ValueError("not a finpanel encryption key") from None
+    if len(key) != 32:
+        raise ValueError("not a finpanel encryption key")
+    return key
+
+
+def staged_key_path(settings: Settings) -> Path:
+    return settings.data_dir / STAGED_FILENAME
+
+
+def stage(settings: Settings, key: bytes) -> None:
+    """Writes `key` beside the generated key file, synced, for `commit_staged` to put in
+    place. A restore stages before it swaps the database, so a key-data volume it can't write
+    refuses the restore while nothing has changed yet."""
+    path = staged_key_path(settings)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        os.fchmod(fd, 0o600)
+        os.write(fd, (base64.b64encode(key).decode() + "\n").encode())
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def commit_staged(settings: Settings) -> None:
+    """The staged key becomes the generated key (one rename in the same directory)."""
+    os.replace(staged_key_path(settings), generated_key_path(settings))
+    with contextlib.suppress(OSError):
+        dir_fd = os.open(settings.data_dir, os.O_RDONLY)
+        try:
+            os.fsync(dir_fd)
+        finally:
+            os.close(dir_fd)
+
+
+def discard_staged(settings: Settings) -> None:
+    staged_key_path(settings).unlink(missing_ok=True)

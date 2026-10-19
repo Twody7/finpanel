@@ -19,6 +19,7 @@ WORKDIR /app
 # backup job) fails while the two differ. The archive repository keeps a pin installable after
 # the main one drops it; its low priority keeps everything else (libpq5) on the main
 # repository's releases, as the archive also holds betas.
+# psql comes in the same package; the in-app restore loads backups with it.
 # renovate: datasource=deb depName=postgresql-client-16 registryUrl=https://apt.postgresql.org/pub/repos/apt?suite=trixie-pgdg&components=main&binaryArch=amd64
 ARG PG_CLIENT_VERSION=16.15-1.pgdg13+2
 # The repository's signing key is pinned by checksum; when it changes, check the new one
@@ -45,7 +46,8 @@ RUN apt-get update \
     && apt-get update \
     && apt-get install -y --no-install-recommends "postgresql-client-16=${PG_CLIENT_VERSION}" \
     && rm -rf /var/lib/apt/lists/* \
-    && /usr/lib/postgresql/16/bin/pg_dump --version | grep -q "(PostgreSQL) ${PG_CLIENT_VERSION%%-*} "
+    && /usr/lib/postgresql/16/bin/pg_dump --version | grep -q "(PostgreSQL) ${PG_CLIENT_VERSION%%-*} " \
+    && /usr/lib/postgresql/16/bin/psql --version | grep -q "(PostgreSQL) ${PG_CLIENT_VERSION%%-*} "
 COPY --from=builder --chown=finpanel:finpanel /app /app
 # Home of the generated encryption key (mounted as the key-data volume). Created here, owned
 # by the runtime user, so Docker seeds a fresh volume with ownership the process can write to.

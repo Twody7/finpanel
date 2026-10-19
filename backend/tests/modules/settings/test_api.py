@@ -1,7 +1,9 @@
 import httpx
+import pytest
 from fastapi import FastAPI
 from sqlalchemy import select
 
+from finpanel.core.registry import SettingDescriptor, settings_registry
 from finpanel.modules.settings.models import Setting
 
 
@@ -123,3 +125,20 @@ async def test_generate_enable_banking_keypair(logged_in: httpx.AsyncClient, app
     get_r = await logged_in.get("/api/v1/settings/enable-banking/certificate")
     assert get_r.status_code == 200
     assert get_r.json() == body
+
+
+async def test_internal_settings_are_neither_listed_nor_writable(
+    logged_in: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setitem(
+        settings_registry._items,
+        "test.internal",
+        SettingDescriptor("test.internal", "string", is_secret=True, internal=True),
+    )
+    keys = {i["key"] for i in (await logged_in.get("/api/v1/settings/schema")).json()}
+    assert "test.internal" not in keys
+    h = await _h(logged_in)
+    put = await logged_in.put("/api/v1/settings/test.internal", json={"value": "x"}, headers=h)
+    assert put.status_code == 404
+    gone = await logged_in.delete("/api/v1/settings/test.internal", headers=h)
+    assert gone.status_code == 404

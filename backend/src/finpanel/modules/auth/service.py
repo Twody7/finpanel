@@ -5,10 +5,11 @@ import secrets
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from typing import Any, cast
 
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
-from sqlalchemy import delete, func, select
+from sqlalchemy import CursorResult, delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
@@ -513,3 +514,13 @@ async def reset_account(session: AsyncSession) -> list[str]:
     )
     await session.flush()
     return usernames
+
+
+async def drop_all_sessions(session: AsyncSession) -> int:
+    """Deletes every session and pre-auth row. A restored database's belong to the machine it
+    was backed up on, so the restore drops them: everyone signs in again. Returns how many
+    sessions went."""
+    result = await session.execute(delete(Session))
+    await session.execute(delete(PreAuth))
+    await session.flush()
+    return int(cast(CursorResult[Any], result).rowcount)

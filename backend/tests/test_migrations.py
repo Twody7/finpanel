@@ -255,3 +255,22 @@ def test_the_in_totals_migration_counts_every_account_and_round_trips(pg_url: st
             "DELETE FROM account WHERE household_id = '00000000-0000-7000-8000-0000000000d0'",
         )
         _sql(pg_url, "DELETE FROM household WHERE id = '00000000-0000-7000-8000-0000000000d0'")
+
+
+def test_known_revisions_and_head_match_the_migrations_folder(pg_url: str) -> None:
+    from finpanel.core import migrations
+
+    known = migrations.known_revisions()
+    assert {"0001", "0008"} <= known and "9999" not in known
+    assert migrations.head_revision() in known
+
+    async def _current() -> str:
+        engine = create_async_engine(pg_url)
+        async with engine.connect() as conn:
+            rev = (
+                await conn.execute(sa_text("select version_num from alembic_version"))
+            ).scalar_one()
+        await engine.dispose()
+        return str(rev)
+
+    assert asyncio.run(_current()) == migrations.head_revision()

@@ -106,3 +106,48 @@ def test_generation_needs_a_writable_data_dir(
             master_key.resolve(settings, create=True)
     finally:
         data_dir.chmod(0o700)
+
+
+def test_a_pasted_key_may_carry_spaces_and_line_breaks() -> None:
+    text = base64.b64encode(b"k" * 32).decode()
+    assert master_key.parse(f"  {text[:20]}\n{text[20:]} \n") == b"k" * 32
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["", "not base64 at all!", base64.b64encode(b"k" * 31).decode(), "é" * 44],
+)
+def test_anything_but_a_32_byte_key_is_refused_without_quoting_it(text: str) -> None:
+    with pytest.raises(ValueError) as caught:
+        master_key.parse(text)
+    assert str(caught.value) == "not a finpanel encryption key"
+    assert caught.value.__cause__ is None
+
+
+def test_a_staged_key_replaces_the_generated_one_only_when_committed(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _env(monkeypatch, tmp_path)
+    settings = Settings()
+    old = master_key.resolve(settings, create=True)
+    master_key.stage(settings, b"n" * 32)
+    staged = tmp_path / "data" / master_key.STAGED_FILENAME
+    assert stat.S_IMODE(staged.stat().st_mode) == 0o600
+    assert master_key.resolve(settings, create=False).key == old.key
+    master_key.commit_staged(settings)
+    now = master_key.resolve(settings, create=False)
+    assert now.key == b"n" * 32 and now.source == "generated"
+    assert not staged.exists()
+    assert stat.S_IMODE((tmp_path / "data" / "master.key").stat().st_mode) == 0o600
+
+
+def test_a_discarded_stage_leaves_the_key_alone(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _env(monkeypatch, tmp_path)
+    settings = Settings()
+    old = master_key.resolve(settings, create=True)
+    master_key.stage(settings, b"n" * 32)
+    master_key.discard_staged(settings)
+    master_key.discard_staged(settings)  # twice is fine
+    assert master_key.resolve(settings, create=False).key == old.key
