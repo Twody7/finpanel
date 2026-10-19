@@ -8,6 +8,16 @@ export const setCsrfToken = (t: string | null) => {
 };
 export const getCsrfToken = () => csrf;
 
+/** RFC 9457's own members, and `errors`, which ApiError carries by name. */
+const PROBLEM_MEMBERS = new Set([
+  "type",
+  "title",
+  "status",
+  "detail",
+  "instance",
+  "errors",
+]);
+
 const csrfAndErrors: Middleware = {
   onRequest({ request }) {
     if (request.method !== "GET" && request.method !== "HEAD" && csrf) {
@@ -22,12 +32,16 @@ const csrfAndErrors: Middleware = {
       title?: string;
       detail?: string;
       errors?: { field: string; message: string }[];
+      [member: string]: unknown;
     } = {};
     try {
       body = await response.clone().json();
     } catch {
       /* not json */
     }
+    const extensions = Object.fromEntries(
+      Object.entries(body ?? {}).filter(([k]) => !PROBLEM_MEMBERS.has(k)),
+    );
     throw new ApiError(
       response.status,
       (body.type ?? "").split("/").pop() || "error",
@@ -36,6 +50,7 @@ const csrfAndErrors: Middleware = {
       body.title ?? "",
       body.detail ?? "",
       Array.isArray(body.errors) ? body.errors : [],
+      extensions,
     );
   },
 };

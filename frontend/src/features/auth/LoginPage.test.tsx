@@ -103,13 +103,15 @@ function SessionProbe() {
   );
 }
 
-test("a rejected TOTP code keeps the user on the code step", async () => {
+test("an error that is not about the sign-in keeps the user on the code step", async () => {
+  // Refused before the server looked at the code (here the rate limit), so the pre-auth
+  // window is still open: the person only has to try again.
   server.use(
     http.post("/api/v1/auth/login", () =>
       HttpResponse.json({ status: "totp_required" }),
     ),
     http.post("/api/v1/auth/totp", () =>
-      problem(400, "invalid_code", "That code is not valid"),
+      problem(429, "rate-limited", "Slow down"),
     ),
   );
   render(
@@ -118,28 +120,171 @@ test("a rejected TOTP code keeps the user on the code step", async () => {
     </TestProviders>,
   );
   const user = userEvent.setup();
-  await user.type(screen.getByLabelText(/^username/i), "dave");
-  await user.type(screen.getByLabelText(/^password/i), "good");
-  await user.click(screen.getByRole("button", { name: /sign in/i }));
-  const code = await screen.findByLabelText(/authentication code/i);
-  await user.type(code, "000000");
+  await toCodeStep(user);
+  await user.type(screen.getByLabelText(/authentication code/i), "000000");
   await user.click(screen.getByRole("button", { name: /verify/i }));
-  expect(
-    await screen.findByText(/that code is not valid/i),
-  ).toBeInTheDocument();
+  expect(await screen.findByText(/slow down/i)).toBeInTheDocument();
   // Still on the code step, with the field cleared and focused.
   expect(screen.getByLabelText(/authentication code/i)).toHaveValue("");
   expect(screen.getByLabelText(/authentication code/i)).toHaveFocus();
   expect(screen.queryByLabelText(/^password/i)).not.toBeInTheDocument();
 });
 
-test("an expired pre-auth window sends the user back to the password step", async () => {
+type User = ReturnType<typeof userEvent.setup>;
+
+async function toCodeStep(user: User, username = "dave") {
+  await user.type(screen.getByLabelText(/^username/i), username);
+  await user.type(screen.getByLabelText(/^password/i), "good");
+  await user.click(screen.getByRole("button", { name: /sign in/i }));
+  await screen.findByLabelText(/authentication code/i);
+}
+
+async function failCode(response: () => Response) {
   server.use(
     http.post("/api/v1/auth/login", () =>
       HttpResponse.json({ status: "totp_required" }),
     ),
-    http.post("/api/v1/auth/totp", () => problem(401, "unauthorized")),
+    http.post("/api/v1/auth/totp", response),
   );
+  render(
+    <TestProviders>
+      <LoginPage />
+    </TestProviders>,
+  );
+  const user = userEvent.setup();
+  await toCodeStep(user);
+  await user.type(screen.getByLabelText(/authentication code/i), "000000");
+  await user.click(screen.getByRole("button", { name: /verify/i }));
+  return user;
+}
+
+/** Back at the password step, still knowing who is signing in, ready for the password. */
+function expectBackAtPassword() {
+  expect(
+    screen.queryByLabelText(/authentication code/i),
+  ).not.toBeInTheDocument();
+  expect(screen.getByLabelText(/^username/i)).toHaveValue("dave");
+  expect(screen.getByLabelText(/^password/i)).toHaveValue("");
+  expect(screen.getByLabelText(/^password/i)).toHaveFocus();
+}
+
+const lockedResponse = (until: Date) =>
+  HttpResponse.json(
+    {
+      type: "https://finpanel.dev/problems/account-locked",
+      title: "Account locked",
+      status: 423,
+      detail: "Too many failed attempts. Try again later.",
+      locked_until: until.toISOString(),
+    },
+    { status: 423 },
+  );
+
+/** The time alone while the lock ends today; with the day when it ends on another. */
+const timeOf = (d: Date) =>
+  new Intl.DateTimeFormat(undefined, {
+    ...(d.toDateString() === new Date().toDateString()
+      ? {}
+      : { day: "2-digit", month: "2-digit" }),
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(d);
+
+/** Later today, whatever the hour the suite runs at. */
+const laterToday = () => {
+  const d = new Date();
+  d.setHours(23, 59, 0, 0);
+  return d;
+};
+
+test("an expired pre-auth window sends the user back to the password step", async () => {
+  await failCode(() =>
+    problem(401, "totp-expired", "Your sign-in timed out (server wording)"),
+  );
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    /^Your sign-in timed out\. Enter your password again\.$/,
+  );
+  expectBackAtPassword();
+});
+
+test("a refused code says so, and how to get the next one accepted", async () => {
+  // The bug: every refused code used to read as a time-out.
+  await failCode(() => problem(401, "totp-invalid", "server wording"));
+  const alert = await screen.findByRole("alert");
+  expect(alert).toHaveTextContent(
+    /^That code wasn't accepted\. Enter your password again, then use the current code from your authenticator app\. If it keeps failing, check that your phone's time is set automatically, or use a recovery code\.$/,
+  );
+  expect(alert).not.toHaveTextContent(/timed out/i);
+  expectBackAtPassword();
+});
+
+test("a 401 of no known type at the code step still reads as a time-out", async () => {
+  await failCode(() => problem(401, "unauthorized"));
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    /your sign-in timed out/i,
+  );
+  expectBackAtPassword();
+});
+
+test("a locked account says until when, in the person's locale", async () => {
+  const until = laterToday();
+  await failCode(() => lockedResponse(until));
+  const time = new Intl.DateTimeFormat(undefined, {
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(until);
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    `Too many failed attempts. Try again after ${time}.`,
+  );
+  expectBackAtPassword();
+});
+
+test("a lock that ends on another day names the day too", async () => {
+  const until = new Date(laterToday().getTime() + 10 * 3_600_000);
+  await failCode(() => lockedResponse(until));
+  const alert = await screen.findByRole("alert");
+  const dayAndTime = new Intl.DateTimeFormat(undefined, {
+    day: "2-digit",
+    month: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(until);
+  expect(alert).toHaveTextContent(
+    `Too many failed attempts. Try again after ${dayAndTime}.`,
+  );
+});
+
+test("while the lock holds, the password step keeps saying so for that account", async () => {
+  // The server answers a locked account's password like a wrong one (it never tells anyone
+  // a username exists), but this page was told about the lock and keeps saying it.
+  const until = new Date(Date.now() + 15 * 60_000);
+  const user = await failCode(() => lockedResponse(until));
+  await screen.findByRole("alert");
+  server.use(
+    http.post("/api/v1/auth/login", () =>
+      problem(401, "unauthorized", "Invalid username or password"),
+    ),
+  );
+  await user.type(screen.getByLabelText(/^password/i), "good");
+  await user.click(screen.getByRole("button", { name: /sign in/i }));
+  await vi.waitFor(() =>
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      `Too many failed attempts. Try again after ${timeOf(until)}.`,
+    ),
+  );
+  // Another account is a different matter.
+  await user.clear(screen.getByLabelText(/^username/i));
+  await user.type(screen.getByLabelText(/^username/i), "erin");
+  await user.type(screen.getByLabelText(/^password/i), "bad");
+  await user.click(screen.getByRole("button", { name: /sign in/i }));
+  expect(
+    await screen.findByText(/invalid username or password/i),
+  ).toBeInTheDocument();
+});
+
+test("a locked answer at the password step reads the same way", async () => {
+  const until = new Date(Date.now() + 15 * 60_000);
+  server.use(http.post("/api/v1/auth/login", () => lockedResponse(until)));
   render(
     <TestProviders>
       <LoginPage />
@@ -149,15 +294,9 @@ test("an expired pre-auth window sends the user back to the password step", asyn
   await user.type(screen.getByLabelText(/^username/i), "dave");
   await user.type(screen.getByLabelText(/^password/i), "good");
   await user.click(screen.getByRole("button", { name: /sign in/i }));
-  await user.type(
-    await screen.findByLabelText(/authentication code/i),
-    "000000",
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    `Too many failed attempts. Try again after ${timeOf(until)}.`,
   );
-  await user.click(screen.getByRole("button", { name: /verify/i }));
-  expect(
-    await screen.findByText(/your sign-in timed out/i),
-  ).toBeInTheDocument();
-  expect(screen.getByLabelText(/^password/i)).toBeInTheDocument();
 });
 
 test("links to the setup wizard when the instance has no login", async () => {

@@ -10,6 +10,7 @@ import { ThemeToggle } from "@/shared/ui/ThemeToggle";
 import { isApiError } from "@/shared/api/errors";
 import { errorMessage } from "@/shared/api/errorMessage";
 import { useLogin, useSetupStatus, useTotpLogin } from "./useSession";
+import { formatLockedUntil } from "./lockedUntil";
 import { AppLink } from "@/app/AppLink";
 import { useNavigateFn } from "@/app/navigate";
 
@@ -28,20 +29,28 @@ export function LoginPage() {
   const [error, setError] = useState<string | null>(null);
   const codeRef = useRef<HTMLInputElement>(null);
   const usernameRef = useRef<HTMLInputElement>(null);
-  // Set when the person backs out of the code step, so focus lands on the username field
-  // once it is back on screen (it is not mounted during the code step).
-  const returning = useRef(false);
+  const passwordRef = useRef<HTMLInputElement>(null);
+  // Set when the person leaves the code step, so focus lands on the field to fill next once
+  // it is back on screen (neither is mounted during the code step): the username after
+  // "Use a different account", the password when the same person has to sign in again.
+  const returning = useRef<"username" | "password" | null>(null);
   useEffect(() => {
     if (stage === "password" && returning.current) {
-      returning.current = false;
-      usernameRef.current?.focus();
+      const field =
+        returning.current === "username" ? usernameRef : passwordRef;
+      returning.current = null;
+      field.current?.focus();
     }
   }, [stage]);
+  // A lock this page was told about. The password step answers a locked account like a
+  // wrong password (it never says whether a username exists), so while the lock holds,
+  // this is what explains that answer for the account it was reported for.
+  const lock = useRef<{ username: string; until: string } | null>(null);
 
   /** Leave the code step for the password step, forgetting who was signing in. The
    *  half-finished pre-auth window simply expires on the server. */
   function switchAccount() {
-    returning.current = true;
+    returning.current = "username";
     setUsername("");
     setPassword("");
     setCode("");
@@ -62,24 +71,55 @@ export function LoginPage() {
         navigate({ to: "/" });
       }
     } catch (err) {
-      // A rejected code is not a reason to throw the user back to the password form: only an
-      // expired or missing pre-auth window (401) forces the password step again.
+      const locked = lockedMessage(err);
       if (stage === "totp") {
         setCode("");
-        const expired = isApiError(err) && err.status === 401;
-        if (expired) {
+        // The server spends the pre-auth window on every attempt it looks at, so a refused
+        // code, an expired window and a lock all mean signing in again. Anything else (the
+        // rate limit, an outage) never reached the code: stay and let the person retry.
+        const restart =
+          locked ??
+          (isApiError(err) && err.type === "totp-invalid"
+            ? t("login.totpInvalid")
+            : isApiError(err) && err.status === 401
+              ? t("login.totpExpired")
+              : null);
+        if (restart) {
+          setPassword("");
+          returning.current = "password";
           setStage("password");
-          setError(t("login.totpExpired"));
+          setError(restart);
           return;
         }
-        setError(
-          isApiError(err) ? errorMessage(err, t) : t("login.totpInvalid"),
-        );
+        setError(errorMessage(err, t));
         codeRef.current?.focus();
         return;
       }
-      setError(errorMessage(err, t));
+      setError(locked ?? stillLocked(err) ?? errorMessage(err, t));
     }
+  }
+
+  /** The lock message for an account-locked answer, remembering it for `stillLocked`. */
+  function lockedMessage(err: unknown): string | null {
+    if (!isApiError(err) || err.type !== "account-locked") return null;
+    const until = err.extensions.locked_until;
+    if (typeof until !== "string") return err.detail || err.title;
+    lock.current = { username: username.trim().toLowerCase(), until };
+    return t("login.locked", { time: formatLockedUntil(until) });
+  }
+
+  /** A wrong-password answer for the account this page was told is locked, while it is. */
+  function stillLocked(err: unknown): string | null {
+    const known = lock.current;
+    if (
+      !known ||
+      !isApiError(err) ||
+      err.status !== 401 ||
+      known.username !== username.trim().toLowerCase() ||
+      new Date(known.until) <= new Date()
+    )
+      return null;
+    return t("login.locked", { time: formatLockedUntil(known.until) });
   }
 
   return (
@@ -136,6 +176,7 @@ export function LoginPage() {
                   required
                 />
                 <PasswordInput
+                  ref={passwordRef}
                   label={t("login.password")}
                   autoComplete="current-password"
                   value={password}
