@@ -1,0 +1,277 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+from urllib.parse import parse_qs
+
+import httpx
+import pytest
+
+from finpanel.modules.gdrive.google import CHUNK, SCOPE, GoogleDriveProvider
+from finpanel.modules.gdrive.provider import (
+    Denied,
+    DriveAuthRevoked,
+    DriveClientRejected,
+    DriveFolderMissing,
+    DriveQuotaFull,
+    DriveUnreachable,
+    Expired,
+    Pending,
+    SlowDown,
+    Tokens,
+)
+
+OAUTH = "https://oauth2.googleapis.com"
+DRIVE = "https://www.googleapis.com/drive/v3"
+UPLOAD = "https://www.googleapis.com/upload/drive/v3"
+SESSION = "https://www.googleapis.com/upload/drive/v3/files?upload_id=invented"
+
+
+def _form(request: httpx.Request) -> dict[str, str]:
+    return {k: v[0] for k, v in parse_qs(request.content.decode()).items()}
+
+
+def _provider(handler: Any, refresh: str | None = "refresh-1") -> GoogleDriveProvider:
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    return GoogleDriveProvider("client-1", "secret-1", refresh, client=client)
+
+
+def _token(access: str = "access-1") -> httpx.Response:
+    return httpx.Response(200, json={"access_token": access, "expires_in": 3599})
+
+
+async def test_the_device_flow_asks_for_drive_file_only_and_reads_the_code() -> None:
+    seen: dict[str, str] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert str(request.url) == f"{OAUTH}/device/code"
+        seen.update(_form(request))
+        return httpx.Response(
+            200,
+            json={
+                "device_code": "dev-1",
+                "user_code": "ABCD-EFGH",
+                "verification_url": "https://www.google.com/device",
+                "expires_in": 1800,
+                "interval": 5,
+            },
+        )
+
+    code = await _provider(handler, refresh=None).start_device_flow()
+    assert seen == {"client_id": "client-1", "scope": SCOPE}
+    assert SCOPE == "https://www.googleapis.com/auth/drive.file"
+    assert (code.user_code, code.device_code, code.interval, code.expires_in) == (
+        "ABCD-EFGH",
+        "dev-1",
+        5,
+        1800,
+    )
+
+
+@pytest.mark.parametrize(
+    ("status", "error", "expected"),
+    [
+        (428, "authorization_pending", Pending()),
+        (403, "slow_down", SlowDown()),
+        (403, "access_denied", Denied()),
+        (400, "expired_token", Expired()),
+    ],
+)
+async def test_each_poll_answer_maps_to_its_outcome(
+    status: int, error: str, expected: object
+) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        form = _form(request)
+        assert form["grant_type"] == "urn:ietf:params:oauth:grant-type:device_code"
+        assert form["device_code"] == "dev-1"
+        return httpx.Response(status, json={"error": error})
+
+    assert await _provider(handler, refresh=None).poll_device_flow("dev-1") == expected
+
+
+async def test_an_approved_code_yields_the_refresh_token_and_its_access_token_is_used() -> None:
+    calls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(f"{request.method} {request.url.path}")
+        if request.url.path == "/token":
+            return httpx.Response(
+                200,
+                json={"access_token": "access-9", "refresh_token": "refresh-9", "expires_in": 3599},
+            )
+        assert request.headers["Authorization"] == "Bearer access-9"
+        return httpx.Response(200, json={"user": {"emailAddress": "person@example.com"}})
+
+    provider = _provider(handler, refresh=None)
+    assert await provider.poll_device_flow("dev-1") == Tokens(refresh_token="refresh-9")
+    assert await provider.account_email() == "person@example.com"
+    assert calls == ["POST /token", "GET /drive/v3/about"]
+
+
+async def test_a_rejected_client_is_told_apart_from_a_revoked_grant() -> None:
+    def rejected(_: httpx.Request) -> httpx.Response:
+        return httpx.Response(401, json={"error": "invalid_client"})
+
+    def revoked(_: httpx.Request) -> httpx.Response:
+        return httpx.Response(400, json={"error": "invalid_grant"})
+
+    with pytest.raises(DriveClientRejected):
+        await _provider(rejected, refresh=None).start_device_flow()
+    with pytest.raises(DriveAuthRevoked):
+        await _provider(revoked).account_email()
+
+
+async def test_a_401_between_calls_refreshes_once_and_retries() -> None:
+    """Review Focus 5: an access token that expires mid-retention costs one refresh."""
+    tokens = iter(["access-1", "access-2"])
+    deletes: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/token":
+            assert _form(request)["grant_type"] == "refresh_token"
+            return _token(next(tokens))
+        deletes.append(request.headers["Authorization"])
+        if request.headers["Authorization"] == "Bearer access-1" and len(deletes) == 2:
+            return httpx.Response(401, json={"error": {"code": 401}})
+        return httpx.Response(204)
+
+    provider = _provider(handler)
+    await provider.delete("file-1")
+    await provider.delete("file-2")
+    assert deletes == ["Bearer access-1", "Bearer access-1", "Bearer access-2"]
+
+
+async def test_a_second_401_means_the_grant_is_gone() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/token":
+            return _token()
+        return httpx.Response(401)
+
+    with pytest.raises(DriveAuthRevoked):
+        await _provider(handler).delete("file-1")
+
+
+async def test_a_full_drive_refuses_the_upload_as_quota(tmp_path: Path) -> None:
+    path = tmp_path / "b.sql.enc"
+    path.write_bytes(b"x" * 10)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/token":
+            return _token()
+        body = {"error": {"errors": [{"reason": "storageQuotaExceeded"}], "code": 403}}
+        return httpx.Response(403, json=body)
+
+    with pytest.raises(DriveQuotaFull):
+        await _provider(handler).upload("folder-1", "b.sql.enc", path)
+
+
+async def test_a_deleted_or_trashed_folder_reads_as_gone() -> None:
+    answers = iter(
+        [
+            httpx.Response(404, json={"error": {"code": 404}}),
+            httpx.Response(200, json={"id": "folder-1", "name": "x", "trashed": True}),
+        ]
+    )
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return _token() if request.url.path == "/token" else next(answers)
+
+    provider = _provider(handler)
+    assert await provider.folder_info("folder-1") is None
+    assert await provider.folder_info("folder-1") is None
+
+
+async def test_an_upload_cut_off_mid_file_resumes_where_google_got_to(tmp_path: Path) -> None:
+    """Review Focus 4: the second chunk's connection drops; Google kept the first chunk."""
+    data = bytes(range(256)) * ((CHUNK + 1000) // 256 + 1)
+    data = data[: CHUNK + 1000]
+    path = tmp_path / "finpanel-auto-20261019-030000-000001.sql.enc"
+    path.write_bytes(data)
+    received = bytearray()
+    dropped = {"done": False}
+    log: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/token":
+            return _token()
+        if request.method == "POST":
+            meta = json.loads(request.content)
+            assert meta == {"name": path.name, "parents": ["folder-1"]}
+            assert request.url.params["uploadType"] == "resumable"
+            assert request.headers["X-Upload-Content-Length"] == str(len(data))
+            return httpx.Response(200, headers={"Location": SESSION})
+        rng = request.headers["Content-Range"]
+        log.append(rng)
+        if rng == f"bytes */{len(data)}":
+            return httpx.Response(308, headers={"Range": f"bytes=0-{len(received) - 1}"})
+        start = int(rng.split(" ")[1].split("-")[0])
+        if start == CHUNK and not dropped["done"]:
+            dropped["done"] = True
+            raise httpx.ConnectError("connection dropped", request=request)
+        assert start == len(received)
+        received.extend(request.content)
+        if len(received) < len(data):
+            return httpx.Response(308, headers={"Range": f"bytes=0-{len(received) - 1}"})
+        return httpx.Response(200, json={"id": "file-1", "name": path.name, "size": str(len(data))})
+
+    out = await _provider(handler).upload("folder-1", path.name, path)
+    assert (out.id, out.name, out.size) == ("file-1", path.name, len(data))
+    assert bytes(received) == data
+    assert log == [
+        f"bytes 0-{CHUNK - 1}/{len(data)}",
+        f"bytes {CHUNK}-{len(data) - 1}/{len(data)}",
+        f"bytes */{len(data)}",
+        f"bytes {CHUNK}-{len(data) - 1}/{len(data)}",
+    ]
+
+
+async def test_an_upload_that_keeps_failing_gives_up_without_a_file(tmp_path: Path) -> None:
+    path = tmp_path / "b.sql.enc"
+    path.write_bytes(b"x" * 10)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/token":
+            return _token()
+        if request.method == "POST":
+            return httpx.Response(200, headers={"Location": SESSION})
+        raise httpx.ConnectError("down", request=request)
+
+    with pytest.raises(DriveUnreachable):
+        await _provider(handler).upload("folder-1", "b.sql.enc", path)
+
+
+async def test_listing_follows_every_page_of_the_folder() -> None:
+    pages = {
+        None: {"files": [{"id": "a", "name": "one", "size": "3"}], "nextPageToken": "p2"},
+        "p2": {"files": [{"id": "b", "name": "two", "createdTime": "2026-10-19T03:00:00Z"}]},
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/token":
+            return _token()
+        assert request.url.params["q"] == "'folder-1' in parents and trashed = false"
+        return httpx.Response(200, json=pages[request.url.params.get("pageToken")])
+
+    files = await _provider(handler).list_files("folder-1")
+    assert [(f.id, f.name, f.size) for f in files] == [("a", "one", 3), ("b", "two", None)]
+    assert files[1].created is not None
+
+
+async def test_a_folder_id_that_isnt_one_never_reaches_a_query() -> None:
+    def handler(_: httpx.Request) -> httpx.Response:
+        raise AssertionError("no request expected")
+
+    with pytest.raises(DriveFolderMissing):
+        await _provider(handler).list_files("x' or name contains '")
+
+
+async def test_no_response_body_ever_reaches_an_error_message() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/token":
+            return _token()
+        return httpx.Response(500, text="person@example.com finpanel-auto-secret-name")
+
+    with pytest.raises(DriveUnreachable) as caught:
+        await _provider(handler).account_email()
+    assert "example.com" not in str(caught.value) and "secret" not in str(caught.value)
