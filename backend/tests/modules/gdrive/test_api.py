@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import re
 import uuid
 from collections.abc import Iterator
@@ -9,7 +10,7 @@ import pytest
 from fastapi import FastAPI
 from sqlalchemy import select
 
-from finpanel.modules.gdrive import errors
+from finpanel.modules.gdrive import errors, service
 from finpanel.modules.gdrive.deps import get_clock
 from finpanel.modules.gdrive.provider import (
     Denied,
@@ -17,6 +18,7 @@ from finpanel.modules.gdrive.provider import (
     DriveClientRejected,
     DriveUnreachable,
     Expired,
+    PollOutcome,
     SlowDown,
     Tokens,
 )
@@ -163,6 +165,18 @@ async def test_disconnect_revokes_and_forgets_the_grant_but_keeps_the_client(
     await configure(app, connected=True, fake=fake_drive)
     r = await logged_in.delete(BASE, headers=await csrf(logged_in))
     assert r.status_code == 204 and fake_drive.revoked
+    async with app.state.session_factory() as s:
+        keys = set((await s.execute(select(Setting.key))).scalars())
+    assert {"gdrive.client_id", "gdrive.client_secret"} <= keys
+    assert (
+        not {
+            "gdrive.refresh_token",
+            "gdrive.folder_id",
+            "gdrive.folder_name_hint",
+            "gdrive.account_email",
+        }
+        & keys
+    )
     status = (await logged_in.get(f"{BASE}/status")).json()
     assert status == {
         "configured": True,
@@ -205,6 +219,145 @@ async def test_google_failures_carry_their_reason(
     assert r.json()["detail"] == errors.MESSAGES[reason]  # type: ignore[index]
 
 
+async def test_a_failure_after_approval_keeps_the_grant_so_trying_again_connects(
+    app: FastAPI,
+    logged_in: httpx.AsyncClient,
+    fake_drive: FakeDriveProvider,
+    clock: Clock,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Google spends the device code when it hands the tokens over: a retry that polled again
+    # would read "expired" after the person did approve.
+    grants: list[str | None] = []
+
+    def factory(_id: str, _secret: str, refresh: str | None) -> FakeDriveProvider:
+        grants.append(refresh)
+        return fake_drive
+
+    monkeypatch.setattr(service, "FACTORY", factory)
+    await configure(app)
+    await _connect(logged_in)
+    fake_drive.outcomes = [Tokens(refresh_token="invented-refresh")]
+    fake_drive.raise_on["create_folder"] = [DriveUnreachable("x")]
+    clock.now += 5
+    r = await logged_in.post(f"{BASE}/connect/poll", headers=await csrf(logged_in))
+    assert r.status_code == 502 and r.json()["reason"] == "unreachable"
+    assert (await logged_in.get(f"{BASE}/status")).json()["connected"] is False
+    clock.now += 5
+    done = await _poll(logged_in)
+    assert done["state"] == "connected"
+    assert done["status"]["folder_name"] == "finpanel backups"  # type: ignore[index]
+    assert fake_drive.calls.count("poll_device_flow") == 1
+    # The retry finished the connection with the grant it was given, not a new poll.
+    assert grants[-1] == "invented-refresh"
+    async with app.state.session_factory() as s:
+        row = (
+            await s.execute(select(Setting).where(Setting.key == "gdrive.refresh_token"))
+        ).scalar_one()
+        assert row.value_encrypted is not None
+
+
+async def test_a_google_failure_while_polling_carries_its_reason_and_waits_its_turn(
+    app: FastAPI, logged_in: httpx.AsyncClient, fake_drive: FakeDriveProvider, clock: Clock
+) -> None:
+    await configure(app)
+    await _connect(logged_in)
+    fake_drive.raise_on["poll_device_flow"] = [DriveUnreachable("x")]
+    clock.now += 5
+    r = await logged_in.post(f"{BASE}/connect/poll", headers=await csrf(logged_in))
+    assert r.status_code == 502 and r.json()["detail"] == errors.UNREACHABLE
+    # The failed call used its slot: an immediate retry is answered here.
+    assert (await _poll(logged_in))["state"] == "pending"
+    assert fake_drive.calls.count("poll_device_flow") == 1
+    fake_drive.outcomes = [Tokens(refresh_token="invented-refresh")]
+    clock.now += 5
+    assert (await _poll(logged_in))["state"] == "connected"
+
+
+async def test_overlapping_polls_ask_google_once(
+    app: FastAPI,
+    logged_in: httpx.AsyncClient,
+    fake_drive: FakeDriveProvider,
+    clock: Clock,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Two tabs, or a client retrying fast: only one of them may spend the device code.
+    real = fake_drive.poll_device_flow
+
+    async def slow(device_code: str) -> PollOutcome:
+        await asyncio.sleep(0.2)
+        return await real(device_code)
+
+    monkeypatch.setattr(fake_drive, "poll_device_flow", slow)
+    await configure(app)
+    await _connect(logged_in)
+    fake_drive.outcomes = [Tokens(refresh_token="invented-refresh")]
+    clock.now += 5
+    headers = await csrf(logged_in)
+
+    async def after_the_interval() -> httpx.Response:
+        # Google is slow (the adapter retries): the next slot comes while the first call
+        # is still out.
+        await asyncio.sleep(0.05)
+        clock.now += 5
+        return await logged_in.post(f"{BASE}/connect/poll", headers=headers)
+
+    answers = await asyncio.gather(
+        logged_in.post(f"{BASE}/connect/poll", headers=headers),
+        logged_in.post(f"{BASE}/connect/poll", headers=headers),
+        after_the_interval(),
+    )
+    assert sorted(r.json()["state"] for r in answers) == ["connected", "pending", "pending"]
+    assert fake_drive.calls.count("poll_device_flow") == 1
+
+
+async def test_disconnect_also_drops_a_connect_in_progress(
+    app: FastAPI, logged_in: httpx.AsyncClient, fake_drive: FakeDriveProvider, clock: Clock
+) -> None:
+    await configure(app, connected=True, fake=fake_drive)
+    await _connect(logged_in)
+    r = await logged_in.delete(BASE, headers=await csrf(logged_in))
+    assert r.status_code == 204
+    # An approval that lands after Disconnect must not connect.
+    fake_drive.outcomes = [Tokens(refresh_token="invented-refresh-2")]
+    clock.now += 5
+    assert (await _poll(logged_in))["state"] == "expired"
+    assert "poll_device_flow" not in fake_drive.calls
+    assert (await logged_in.get(f"{BASE}/status")).json()["connected"] is False
+
+
+async def test_a_disconnect_while_the_connection_is_being_finished_wins(
+    app: FastAPI,
+    logged_in: httpx.AsyncClient,
+    fake_drive: FakeDriveProvider,
+    clock: Clock,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    real = fake_drive.account_email
+
+    async def slow() -> str | None:
+        await asyncio.sleep(0.3)
+        return await real()
+
+    monkeypatch.setattr(fake_drive, "account_email", slow)
+    await configure(app)
+    await _connect(logged_in)
+    fake_drive.outcomes = [Tokens(refresh_token="invented-refresh")]
+    clock.now += 5
+    headers = await csrf(logged_in)
+
+    async def disconnect_meanwhile() -> httpx.Response:
+        await asyncio.sleep(0.1)
+        return await logged_in.delete(BASE, headers=headers)
+
+    polled, gone = await asyncio.gather(
+        logged_in.post(f"{BASE}/connect/poll", headers=headers), disconnect_meanwhile()
+    )
+    assert gone.status_code == 204
+    assert polled.json()["state"] == "expired"
+    assert (await logged_in.get(f"{BASE}/status")).json()["connected"] is False
+
+
 @pytest.mark.parametrize("name", ["   ", "x" * 101, "bad\nname"])
 async def test_the_folder_needs_a_plain_name(
     app: FastAPI, logged_in: httpx.AsyncClient, fake_drive: FakeDriveProvider, name: str
@@ -239,6 +392,12 @@ async def test_the_probe_checks_the_whole_chain(
     assert ok["status"] == "ok" and "person@example.com" in str(ok["detail"])
     fake_drive.raise_on["folder_info"] = [DriveAuthRevoked("x")]
     assert (await probe())["reason"] == "revoked"
+    fake_drive.raise_on["folder_info"] = [DriveClientRejected("x")]
+    assert (await probe())["reason"] == "auth_rejected"
+    fake_drive.raise_on["folder_info"] = [DriveUnreachable("x")]
+    failed = await probe()
+    assert (failed["status"], failed["reason"]) == ("failed", "unreachable")
+    assert failed["detail"] == errors.UNREACHABLE
     fake_drive.folders.clear()
     assert (await probe())["reason"] == "folder_missing"
 

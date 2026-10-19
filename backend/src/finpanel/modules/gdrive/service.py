@@ -78,6 +78,15 @@ class PendingFlow:
     expires_at: float
     next_poll_at: float
     folder_name: str
+    # The refresh token Google handed over, kept here (memory only) until the account and the
+    # folder are read: Google spends the device code when it grants, so a failure after that
+    # is retried from here, never by polling again.
+    granted: str | None = None
+    # A poll is talking to Google: an overlapping one answers "pending" by itself.
+    busy: bool = False
+
+    def __repr__(self) -> str:
+        return f"PendingFlow(interval={self.interval}, granted={self.granted is not None})"
 
 
 class PendingStore:
@@ -142,51 +151,94 @@ async def poll_connect(
     *,
     now: float,
 ) -> tuple[PollState, int]:
-    """One step of the device flow. Google is never asked before the interval it set: an early
-    poll answers "pending" by itself."""
+    """One step of the device flow. Google is never asked before the interval it set, nor by
+    two polls at once: an early or overlapping poll answers "pending" by itself."""
     flow = store.flow
     if flow is None or now >= flow.expires_at:
         store.flow = None
         return "expired", 0
-    if now < flow.next_poll_at:
+    if flow.busy or now < flow.next_poll_at:
         return "pending", flow.interval
-    client_id, secret = await credentials(svc)
-    provider = FACTORY(client_id, secret, None)
+    # Claim the slot before the first await, so a call that fails still waits its turn.
+    flow.next_poll_at = now + flow.interval
+    flow.busy = True
     try:
-        outcome = await provider.poll_device_flow(flow.device_code)
-        if isinstance(outcome, Tokens):
-            email = await provider.account_email()
-            folder = await _keep_or_make_folder(
-                provider, str(await svc.get(FOLDER_ID) or ""), flow.folder_name
-            )
-            await svc.set(REFRESH_TOKEN, outcome.refresh_token, actor)
-            await svc.set(FOLDER_ID, folder.id, actor)
-            await svc.set(FOLDER_NAME_KEY, folder.name, actor)
-            await svc.set(ACCOUNT_EMAIL, email or "", actor)
-            await audit(
-                session,
-                "gdrive.connected",
-                actor_user_id=actor,
-                target_type="integration",
-                target_id="google-drive",
-                metadata={},
-            )
-            store.flow = None
-            return "connected", flow.interval
+        client_id, secret = await credentials(svc)
+        if flow.granted is None:
+            provider = FACTORY(client_id, secret, None)
+            try:
+                outcome = await provider.poll_device_flow(flow.device_code)
+            finally:
+                await provider.aclose()
+            if isinstance(outcome, Pending | SlowDown):
+                if isinstance(outcome, SlowDown):
+                    flow.interval += SLOW_DOWN_STEP
+                    flow.next_poll_at = now + flow.interval
+                return "pending", flow.interval
+            if not isinstance(outcome, Tokens):
+                if store.flow is flow:  # a new Connect may have replaced it meanwhile
+                    store.flow = None
+                return ("denied" if isinstance(outcome, Denied) else "expired"), flow.interval
+            flow.granted = outcome.refresh_token
+        granted = flow.granted
+        if not await _finish_connect(svc, session, store, flow, granted, client_id, secret, actor):
+            return "expired", 0
+    finally:
+        flow.busy = False
+    store.flow = None
+    return "connected", flow.interval
+
+
+async def _finish_connect(
+    svc: SettingsService,
+    session: AsyncSession,
+    store: PendingStore,
+    flow: PendingFlow,
+    granted: str,
+    client_id: str,
+    secret: str,
+    actor: uuid.UUID | None,
+) -> bool:
+    """Reads the account and settles the folder with the grant, then stores the connection.
+    Nothing is written until every Google call has succeeded. False when the flow was dropped
+    meanwhile (a Disconnect or a new Connect): that grant must not connect."""
+    provider = FACTORY(client_id, secret, granted)
+    try:
+        email = await provider.account_email()
+        folder = await _keep_or_make_folder(
+            provider, str(await svc.get(FOLDER_ID) or ""), flow.folder_name
+        )
     finally:
         await provider.aclose()
-    if isinstance(outcome, Pending | SlowDown):
-        if isinstance(outcome, SlowDown):
-            flow.interval += SLOW_DOWN_STEP
-        flow.next_poll_at = now + flow.interval
-        return "pending", flow.interval
-    store.flow = None
-    return ("denied" if isinstance(outcome, Denied) else "expired"), flow.interval
+    if store.flow is not flow:
+        return False
+    await svc.set(REFRESH_TOKEN, granted, actor)
+    await svc.set(FOLDER_ID, folder.id, actor)
+    await svc.set(FOLDER_NAME_KEY, folder.name, actor)
+    await svc.set(ACCOUNT_EMAIL, email or "", actor)
+    await audit(
+        session,
+        "gdrive.connected",
+        actor_user_id=actor,
+        target_type="integration",
+        target_id="google-drive",
+        metadata={},
+    )
+    return True
 
 
-async def disconnect(svc: SettingsService, session: AsyncSession, actor: uuid.UUID | None) -> None:
-    """Revokes the grant at Google (best effort: it must work offline too) and forgets it. The
+async def disconnect(
+    svc: SettingsService,
+    session: AsyncSession,
+    actor: uuid.UUID | None,
+    *,
+    store: PendingStore | None = None,
+) -> None:
+    """Revokes the grant at Google (best effort: it must work offline too) and forgets it,
+    with any connect still in progress, so an approval that lands later connects nothing. The
     client ID and secret stay, so Connect works again at once."""
+    if store is not None:
+        store.flow = None
     refresh = str(await svc.get(REFRESH_TOKEN) or "")
     if refresh:
         with contextlib.suppress(DriveError):

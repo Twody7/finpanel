@@ -14,6 +14,7 @@ def get_clock() -> Callable[[], float]:
 
 
 def pending_store(request: Request) -> PendingStore:
+    # The pending connect lives in this one api process: keep the api on a single worker.
     store: PendingStore | None = getattr(request.app.state, "gdrive_pending", None)
     if store is None:
         store = PendingStore()

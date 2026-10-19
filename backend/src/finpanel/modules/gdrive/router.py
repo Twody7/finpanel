@@ -80,7 +80,8 @@ async def disconnect(
     request: Request,
     svc: SettingsService = Depends(settings_service),
     db: AsyncSession = Depends(get_session),
+    store: PendingStore = Depends(pending_store),
 ) -> Response:
-    await service.disconnect(svc, db, _actor(request))
+    await service.disconnect(svc, db, _actor(request), store=store)
     await db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
