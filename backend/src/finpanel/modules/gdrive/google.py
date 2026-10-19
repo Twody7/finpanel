@@ -11,11 +11,13 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import logging
 import re
 import time
+from collections.abc import Awaitable, Callable
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, BinaryIO
 
 import httpx
 
@@ -37,6 +39,23 @@ from finpanel.modules.gdrive.provider import (
     Tokens,
 )
 
+GOOGLE_HOSTS = ("oauth2.googleapis.com", "www.googleapis.com")
+
+
+class _QuietGoogleRequests(logging.Filter):
+    """httpx logs every request line at INFO. A resumable-upload session URL is a bearer
+    capability (chunk PUTs carry no token) and Drive ids ride in paths, so drop these lines."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        message = record.getMessage()
+        return not any(host in message for host in GOOGLE_HOSTS)
+
+
+# addFilter ignores a filter it already holds, so re-importing this module adds nothing.
+_QUIET = _QuietGoogleRequests()
+logging.getLogger("httpx").addFilter(_QUIET)
+logging.getLogger("httpcore").addFilter(_QUIET)
+
 OAUTH_BASE = "https://oauth2.googleapis.com"
 DRIVE_BASE = "https://www.googleapis.com/drive/v3"
 UPLOAD_BASE = "https://www.googleapis.com/upload/drive/v3"
@@ -50,6 +69,12 @@ _TIMEOUT = httpx.Timeout(60.0, connect=10.0)
 # Failed tries in a row (a dropped connection, a 5xx) before an upload gives up for this run.
 _RESUME_TRIES = 3
 _RETRY_STATUSES = (500, 502, 503, 504)
+# Seconds to wait before each retry of a failed chunk: 1, 2, 4.
+_BACKOFF_S = (1.0, 2.0, 4.0)
+_RATE_LIMIT_WAIT_S = 2.0
+_RATE_LIMIT_REASONS = {"rateLimitExceeded", "userRateLimitExceeded"}
+# Rounds in a row without the confirmed offset moving forward before an upload gives up.
+_STALL_TRIES = 3
 # Fetch a new access token a minute before Google says the old one ends.
 _TOKEN_MARGIN_S = 60
 # Drive ids are URL-safe; anything else never reaches a query or a path.
@@ -79,6 +104,17 @@ def _reasons(response: httpx.Response) -> set[str]:
     if not isinstance(errors, list):
         return set()
     return {str(e["reason"]) for e in errors if isinstance(e, dict) and e.get("reason")}
+
+
+def _is_rate_limited(response: httpx.Response) -> bool:
+    return response.status_code == 429 or (
+        response.status_code == 403 and bool(_reasons(response) & _RATE_LIMIT_REASONS)
+    )
+
+
+def _read_chunk(f: BinaryIO, offset: int) -> bytes:
+    f.seek(offset)
+    return f.read(CHUNK)
 
 
 def _checked_id(value: str) -> str:
@@ -141,7 +177,9 @@ class GoogleDriveProvider:
         oauth_base: str = OAUTH_BASE,
         drive_base: str = DRIVE_BASE,
         upload_base: str = UPLOAD_BASE,
+        sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ) -> None:
+        self._sleep = sleep
         self._client_id = client_id
         self._client_secret = client_secret
         self._refresh = refresh_token
@@ -226,6 +264,10 @@ class GoogleDriveProvider:
         outcome = _POLL.get(str(body.get("error")))
         if outcome is not None:
             return outcome
+        if body.get("error") == "invalid_grant":
+            # Google answers a malformed, used or lapsed device code with invalid_grant;
+            # while polling that is the code, not a revoked authorisation.
+            return Expired()
         raise self._oauth_error(status, body)
 
     async def _access_token(self) -> str:
@@ -271,7 +313,8 @@ class GoogleDriveProvider:
         """A Drive call with the bearer token. A 401 (the token ended between two calls, say
         in the middle of retention) fetches a new token once and tries again. A second 401
         means the authorisation is gone."""
-        for _ in range(2):
+        refreshed = rate_limited = False
+        while True:
             token = await self._access_token()
             try:
                 response = await self._client.request(
@@ -283,10 +326,17 @@ class GoogleDriveProvider:
                 )
             except httpx.HTTPError as exc:
                 raise DriveUnreachable("Could not reach Google Drive") from exc
-            if response.status_code != 401:
-                return response
-            self._access = None
-        raise DriveAuthRevoked("Google Drive refused finpanel's token")
+            if response.status_code == 401:
+                if refreshed:
+                    raise DriveAuthRevoked("Google Drive refused finpanel's token")
+                refreshed = True
+                self._access = None
+                continue
+            if _is_rate_limited(response) and not rate_limited:
+                rate_limited = True
+                await self._sleep(_RATE_LIMIT_WAIT_S)
+                continue
+            return response
 
     @staticmethod
     def _drive_error(response: httpx.Response, *, folder: bool) -> DriveError:
@@ -331,8 +381,7 @@ class GoogleDriveProvider:
         body = _json(r)
         return None if body.get("trashed") is True else _folder(body)
 
-    async def upload(self, folder_id: str, name: str, path: Path) -> DriveFile:
-        size = (await asyncio.to_thread(path.stat)).st_size
+    async def _open_session(self, folder_id: str, name: str, size: int) -> str:
         r = await self._api(
             "POST",
             f"{self._upload}/files",
@@ -348,8 +397,13 @@ class GoogleDriveProvider:
         session = r.headers.get("Location")
         if not session:
             raise DriveUnreachable("Google Drive did not open an upload")
-        offset = 0
-        failures = 0
+        return str(session)
+
+    async def upload(self, folder_id: str, name: str, path: Path) -> DriveFile:
+        size = (await asyncio.to_thread(path.stat)).st_size
+        session = await self._open_session(folder_id, name, size)
+        offset = failures = stalls = 0
+        restarted = rate_limited = False
         with path.open("rb") as f:
             while True:
                 answer: httpx.Response | None
@@ -360,8 +414,9 @@ class GoogleDriveProvider:
                             session, content=b"", headers={"Content-Range": f"bytes */{size}"}
                         )
                     else:
-                        f.seek(offset)
-                        chunk = f.read(CHUNK)
+                        chunk = await asyncio.to_thread(_read_chunk, f, offset)
+                        if size and not chunk:
+                            raise DriveUnreachable("The backup file changed during the upload")
                         answer = await self._client.put(
                             session,
                             content=chunk,
@@ -370,17 +425,36 @@ class GoogleDriveProvider:
                 except httpx.HTTPError:
                     answer = None
                 if answer is None or answer.status_code in _RETRY_STATUSES:
-                    failures += 1
-                    if failures > _RESUME_TRIES:
+                    if failures >= len(_BACKOFF_S):
                         raise DriveUnreachable("The upload to Google Drive kept failing")
+                    await self._sleep(_BACKOFF_S[failures])
+                    failures += 1
+                    continue
+                if _is_rate_limited(answer):
+                    if rate_limited:
+                        raise DriveUnreachable("Google Drive is rate limiting the upload")
+                    rate_limited = True
+                    await self._sleep(_RATE_LIMIT_WAIT_S)
                     continue
                 if answer.status_code in (200, 201):
                     return _file(_json(answer))
                 if answer.status_code == 308:
                     failures = 0
-                    offset = _next_offset(answer)
+                    new_offset = _next_offset(answer)
+                    stalls = 0 if new_offset > offset else stalls + 1
+                    if stalls >= _STALL_TRIES:
+                        raise DriveUnreachable("The upload to Google Drive stopped advancing")
+                    offset = new_offset
                     continue
-                raise self._drive_error(answer, folder=True)
+                if answer.status_code == 404:
+                    # The upload session expired: begin again once, from the first byte.
+                    if restarted:
+                        raise DriveUnreachable("The Google Drive upload session expired twice")
+                    restarted = True
+                    session = await self._open_session(folder_id, name, size)
+                    offset = failures = stalls = 0
+                    continue
+                raise self._drive_error(answer, folder=False)
 
     async def list_files(self, folder_id: str) -> list[DriveFile]:
         query = f"'{_checked_id(folder_id)}' in parents and trashed = false"

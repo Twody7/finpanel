@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs
@@ -32,9 +33,16 @@ def _form(request: httpx.Request) -> dict[str, str]:
     return {k: v[0] for k, v in parse_qs(request.content.decode()).items()}
 
 
-def _provider(handler: Any, refresh: str | None = "refresh-1") -> GoogleDriveProvider:
+def _provider(
+    handler: Any, refresh: str | None = "refresh-1", sleeps: list[float] | None = None
+) -> GoogleDriveProvider:
     client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
-    return GoogleDriveProvider("client-1", "secret-1", refresh, client=client)
+
+    async def sleep(seconds: float) -> None:
+        if sleeps is not None:
+            sleeps.append(seconds)
+
+    return GoogleDriveProvider("client-1", "secret-1", refresh, client=client, sleep=sleep)
 
 
 def _token(access: str = "access-1") -> httpx.Response:
@@ -275,3 +283,292 @@ async def test_no_response_body_ever_reaches_an_error_message() -> None:
     with pytest.raises(DriveUnreachable) as caught:
         await _provider(handler).account_email()
     assert "example.com" not in str(caught.value) and "secret" not in str(caught.value)
+
+
+def _small_file(tmp_path: Path, size: int = 10) -> Path:
+    path = tmp_path / "b.sql.enc"
+    path.write_bytes(b"x" * size)
+    return path
+
+
+async def test_the_upload_session_url_and_tokens_never_reach_the_logs(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    import finpanel.modules.gdrive.google  # noqa: F401  (installs the quiet filter)
+
+    path = _small_file(tmp_path)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/token":
+            return _token("access-secret-1")
+        if request.method == "POST":
+            return httpx.Response(200, headers={"Location": SESSION})
+        return httpx.Response(200, json={"id": "file-1", "name": "b", "size": "10"})
+
+    with caplog.at_level(logging.DEBUG):
+        client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+        provider = GoogleDriveProvider("client-1", "secret-1", "refresh-1", client=client)
+        await provider.upload("folder-1", "b.sql.enc", path)
+    text = caplog.text
+    assert "invented" not in text and "upload_id" not in text
+    assert "access-secret-1" not in text and "refresh-1" not in text
+
+
+async def test_a_308_that_never_advances_gives_up(tmp_path: Path) -> None:
+    path = _small_file(tmp_path)
+    puts: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/token":
+            return _token()
+        if request.method == "POST":
+            return httpx.Response(200, headers={"Location": SESSION})
+        puts.append(request.headers["Content-Range"])
+        return httpx.Response(308)
+
+    with pytest.raises(DriveUnreachable):
+        await _provider(handler).upload("folder-1", "b.sql.enc", path)
+    assert len(puts) < 10
+
+
+async def test_a_file_that_shrinks_mid_upload_gives_up(tmp_path: Path) -> None:
+    path = _small_file(tmp_path, CHUNK + 100)
+    puts: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/token":
+            return _token()
+        if request.method == "POST":
+            return httpx.Response(200, headers={"Location": SESSION})
+        puts.append(request.headers["Content-Range"])
+        path.write_bytes(b"x")  # truncated after the first chunk went out
+        return httpx.Response(308, headers={"Range": f"bytes=0-{CHUNK - 1}"})
+
+    with pytest.raises(DriveUnreachable):
+        await _provider(handler).upload("folder-1", "b.sql.enc", path)
+    assert len(puts) < 10
+
+
+async def test_retries_back_off_1_2_4_seconds_then_give_up(tmp_path: Path) -> None:
+    path = _small_file(tmp_path)
+    sleeps: list[float] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/token":
+            return _token()
+        if request.method == "POST":
+            return httpx.Response(200, headers={"Location": SESSION})
+        return httpx.Response(503)
+
+    with pytest.raises(DriveUnreachable):
+        await _provider(handler, sleeps=sleeps).upload("folder-1", "b.sql.enc", path)
+    assert sleeps == [1, 2, 4]
+
+
+async def test_a_5xx_on_a_chunk_is_retried_and_the_upload_completes(tmp_path: Path) -> None:
+    path = _small_file(tmp_path)
+    answers = iter([503, "status", 200])
+    seen: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/token":
+            return _token()
+        if request.method == "POST":
+            return httpx.Response(200, headers={"Location": SESSION})
+        seen.append(request.headers["Content-Range"])
+        step = next(answers)
+        if step == 503:
+            return httpx.Response(503)
+        if step == "status":
+            return httpx.Response(308)  # Google kept nothing: no Range header
+        return httpx.Response(200, json={"id": "f", "name": "b", "size": "10"})
+
+    out = await _provider(handler).upload("folder-1", "b.sql.enc", path)
+    assert out.id == "f"
+    assert seen == ["bytes 0-9/10", "bytes */10", "bytes 0-9/10"]
+
+
+@pytest.mark.parametrize(
+    "limited",
+    [
+        httpx.Response(429),
+        httpx.Response(
+            403, json={"error": {"errors": [{"reason": "userRateLimitExceeded"}], "code": 403}}
+        ),
+    ],
+)
+async def test_a_rate_limit_is_retried_once(tmp_path: Path, limited: httpx.Response) -> None:
+    path = _small_file(tmp_path)
+    puts = {"n": 0}
+    sleeps: list[float] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/token":
+            return _token()
+        if request.method == "POST":
+            return httpx.Response(200, headers={"Location": SESSION})
+        puts["n"] += 1
+        if puts["n"] == 1:
+            return limited
+        return httpx.Response(200, json={"id": "f", "name": "b", "size": "10"})
+
+    out = await _provider(handler, sleeps=sleeps).upload("folder-1", "b.sql.enc", path)
+    assert out.id == "f" and puts["n"] == 2 and len(sleeps) == 1
+
+
+async def test_a_second_rate_limit_is_not_retried_again(tmp_path: Path) -> None:
+    path = _small_file(tmp_path)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/token":
+            return _token()
+        if request.method == "POST":
+            return httpx.Response(200, headers={"Location": SESSION})
+        return httpx.Response(429)
+
+    with pytest.raises(DriveUnreachable):
+        await _provider(handler).upload("folder-1", "b.sql.enc", path)
+
+
+async def test_an_expired_upload_session_restarts_once(tmp_path: Path) -> None:
+    path = _small_file(tmp_path)
+    sessions: list[int] = []
+    other = SESSION + "-2"
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/token":
+            return _token()
+        if request.method == "POST":
+            sessions.append(1)
+            return httpx.Response(
+                200, headers={"Location": SESSION if len(sessions) == 1 else other}
+            )
+        if str(request.url) == SESSION:
+            return httpx.Response(404)
+        return httpx.Response(200, json={"id": "f", "name": "b", "size": "10"})
+
+    out = await _provider(handler).upload("folder-1", "b.sql.enc", path)
+    assert out.id == "f" and len(sessions) == 2
+
+
+async def test_a_session_that_expires_twice_is_unreachable_never_folder_missing(
+    tmp_path: Path,
+) -> None:
+    path = _small_file(tmp_path)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/token":
+            return _token()
+        if request.method == "POST":
+            return httpx.Response(200, headers={"Location": SESSION})
+        return httpx.Response(404)
+
+    with pytest.raises(DriveUnreachable) as caught:
+        await _provider(handler).upload("folder-1", "b.sql.enc", path)
+    assert not isinstance(caught.value, DriveFolderMissing)
+
+
+async def test_a_308_without_a_range_means_nothing_was_kept(tmp_path: Path) -> None:
+    path = _small_file(tmp_path)
+    puts: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/token":
+            return _token()
+        if request.method == "POST":
+            return httpx.Response(200, headers={"Location": SESSION})
+        puts.append(request.headers["Content-Range"])
+        if len(puts) == 1:
+            return httpx.Response(308)
+        return httpx.Response(200, json={"id": "f", "name": "b", "size": "10"})
+
+    await _provider(handler).upload("folder-1", "b.sql.enc", path)
+    assert puts == ["bytes 0-9/10", "bytes 0-9/10"]
+
+
+async def test_the_quota_upload_starts_with_the_resumable_request_shape(tmp_path: Path) -> None:
+    path = _small_file(tmp_path)
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/token":
+            return _token()
+        seen.append(request)
+        body = {"error": {"errors": [{"reason": "storageQuotaExceeded"}], "code": 403}}
+        return httpx.Response(403, json=body)
+
+    with pytest.raises(DriveQuotaFull):
+        await _provider(handler).upload("folder-1", "b.sql.enc", path)
+    request = seen[0]
+    assert request.method == "POST" and request.url.path == "/upload/drive/v3/files"
+    assert request.url.params["uploadType"] == "resumable"
+    assert request.headers["Authorization"] == "Bearer access-1"
+    assert json.loads(request.content) == {"name": "b.sql.enc", "parents": ["folder-1"]}
+
+
+async def test_create_folder_sends_a_folder_mime_type() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/token":
+            return _token()
+        assert request.method == "POST" and request.url.path == "/drive/v3/files"
+        assert request.url.params["fields"] == "id,name,webViewLink"
+        assert json.loads(request.content) == {
+            "name": "finpanel",
+            "mimeType": "application/vnd.google-apps.folder",
+        }
+        return httpx.Response(200, json={"id": "folder-1", "name": "finpanel"})
+
+    folder = await _provider(handler).create_folder("finpanel")
+    assert folder.id == "folder-1"
+    assert folder.url == "https://drive.google.com/drive/folders/folder-1"
+
+
+async def test_listing_asks_for_only_the_fields_it_reads() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/token":
+            return _token()
+        assert request.url.params["fields"] == "nextPageToken,files(id,name,size,createdTime)"
+        assert request.url.params["pageSize"] == "1000"
+        return httpx.Response(200, json={"files": []})
+
+    assert await _provider(handler).list_files("folder-1") == []
+
+
+async def test_deleting_a_file_that_is_already_gone_is_fine() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/token":
+            return _token()
+        return httpx.Response(404)
+
+    await _provider(handler).delete("file-1")
+
+
+async def test_revoke_posts_the_refresh_token_and_never_fails() -> None:
+    seen: list[dict[str, str]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == "/revoke"
+        seen.append(_form(request))
+        raise httpx.ConnectError("down", request=request)
+
+    await _provider(handler).revoke()
+    assert seen == [{"token": "refresh-1"}]
+    await _provider(handler, refresh=None).revoke()
+    assert len(seen) == 1
+
+
+async def test_secrets_stay_out_of_repr() -> None:
+    from finpanel.modules.gdrive.provider import DeviceCode
+
+    provider = _provider(lambda _: httpx.Response(500), refresh="refresh-xyz")
+    code = DeviceCode("ABCD-EFGH", "https://x", "device-xyz", 5, 1800)
+    shown = repr(provider) + repr(code) + repr(Tokens("refresh-xyz"))
+    for secret in ("secret-1", "refresh-xyz", "device-xyz", "client-1"):
+        assert secret not in shown
+
+
+async def test_a_device_code_that_google_calls_invalid_is_expired() -> None:
+    def handler(_: httpx.Request) -> httpx.Response:
+        return httpx.Response(400, json={"error": "invalid_grant"})
+
+    assert await _provider(handler, refresh=None).poll_device_flow("dev-1") == Expired()
