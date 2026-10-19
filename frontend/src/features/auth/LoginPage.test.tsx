@@ -254,32 +254,79 @@ test("a lock that ends on another day names the day too", async () => {
   );
 });
 
-test("while the lock holds, the password step keeps saying so for that account", async () => {
-  // The server answers a locked account's password like a wrong one (it never tells anyone
-  // a username exists), but this page was told about the lock and keeps saying it.
+test("while the lock holds, signing in to that account sends nothing and says so", async () => {
+  // Every attempt during a lock counts towards the next, longer one: the page it was told
+  // about the lock does not send them. Nothing is asked of the server, so nothing leaks.
   const until = new Date(Date.now() + 15 * 60_000);
   const user = await failCode(() => lockedResponse(until));
   await screen.findByRole("alert");
+  const logins: string[] = [];
   server.use(
-    http.post("/api/v1/auth/login", () =>
-      problem(401, "unauthorized", "Invalid username or password"),
-    ),
+    http.post("/api/v1/auth/login", async ({ request }) => {
+      logins.push(((await request.json()) as { username: string }).username);
+      return problem(401, "unauthorized", "Invalid username or password");
+    }),
   );
   await user.type(screen.getByLabelText(/^password/i), "good");
   await user.click(screen.getByRole("button", { name: /sign in/i }));
-  await vi.waitFor(() =>
-    expect(screen.getByRole("alert")).toHaveTextContent(
-      `Too many failed attempts. Try again after ${timeOf(until)}.`,
-    ),
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    `Too many failed attempts. Try again after ${timeOf(until)}.`,
   );
+  // The same account in other letter cases or with spaces is still that account.
+  await user.clear(screen.getByLabelText(/^username/i));
+  await user.type(screen.getByLabelText(/^username/i), " Dave ");
+  await user.click(screen.getByRole("button", { name: /sign in/i }));
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    /too many failed attempts/i,
+  );
+  expect(logins).toEqual([]);
   // Another account is a different matter.
   await user.clear(screen.getByLabelText(/^username/i));
   await user.type(screen.getByLabelText(/^username/i), "erin");
-  await user.type(screen.getByLabelText(/^password/i), "bad");
   await user.click(screen.getByRole("button", { name: /sign in/i }));
   expect(
     await screen.findByText(/invalid username or password/i),
   ).toBeInTheDocument();
+  expect(logins).toEqual(["erin"]);
+});
+
+test("once the lock has passed, signing in is sent again", async () => {
+  const until = new Date(Date.now() + 300);
+  const user = await failCode(() => lockedResponse(until));
+  await screen.findByRole("alert");
+  let sent = 0;
+  server.use(
+    http.post("/api/v1/auth/login", () => {
+      sent += 1;
+      return HttpResponse.json({ status: "totp_required" });
+    }),
+  );
+  await new Promise((r) => setTimeout(r, 400));
+  await user.type(screen.getByLabelText(/^password/i), "good");
+  await user.click(screen.getByRole("button", { name: /sign in/i }));
+  expect(
+    await screen.findByLabelText(/authentication code/i),
+  ).toBeInTheDocument();
+  expect(sent).toBe(1);
+});
+
+test("a lock time that cannot be read still says the account is locked", async () => {
+  await failCode(() =>
+    HttpResponse.json(
+      {
+        type: "https://finpanel.dev/problems/account-locked",
+        title: "Account locked",
+        status: 423,
+        detail: "Too many failed attempts. Try again later.",
+        locked_until: "not a time",
+      },
+      { status: 423 },
+    ),
+  );
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    /^Too many failed attempts\. Try again later\.$/,
+  );
+  expectBackAtPassword();
 });
 
 test("a locked answer at the password step reads the same way", async () => {

@@ -43,8 +43,9 @@ export function LoginPage() {
     }
   }, [stage]);
   // A lock this page was told about. The password step answers a locked account like a
-  // wrong password (it never says whether a username exists), so while the lock holds,
-  // this is what explains that answer for the account it was reported for.
+  // wrong password (it never says whether a username exists), and every attempt during the
+  // lock counts towards the next, longer one: while it holds, the page says so for that
+  // account and sends nothing.
   const lock = useRef<{ username: string; until: string } | null>(null);
 
   /** Leave the code step for the password step, forgetting who was signing in. The
@@ -60,6 +61,13 @@ export function LoginPage() {
 
   async function submit(e: FormEvent) {
     e.preventDefault();
+    if (stage === "password") {
+      const held = heldLock();
+      if (held) {
+        setError(held);
+        return;
+      }
+    }
     setError(null);
     try {
       if (stage === "password") {
@@ -95,7 +103,7 @@ export function LoginPage() {
         codeRef.current?.focus();
         return;
       }
-      setError(locked ?? stillLocked(err) ?? errorMessage(err, t));
+      setError(locked ?? errorMessage(err, t));
     }
   }
 
@@ -103,20 +111,20 @@ export function LoginPage() {
   function lockedMessage(err: unknown): string | null {
     if (!isApiError(err) || err.type !== "account-locked") return null;
     const until = err.extensions.locked_until;
-    if (typeof until !== "string") return err.detail || err.title;
+    // An unreadable time still leaves the server's own words, never an empty alert.
+    if (typeof until !== "string" || Number.isNaN(Date.parse(until)))
+      return err.detail || err.title || t("login.lockedNoTime");
     lock.current = { username: username.trim().toLowerCase(), until };
     return t("login.locked", { time: formatLockedUntil(until) });
   }
 
-  /** A wrong-password answer for the account this page was told is locked, while it is. */
-  function stillLocked(err: unknown): string | null {
+  /** The lock message while a lock this page was told about holds for this username. */
+  function heldLock(): string | null {
     const known = lock.current;
     if (
       !known ||
-      !isApiError(err) ||
-      err.status !== 401 ||
       known.username !== username.trim().toLowerCase() ||
-      new Date(known.until) <= new Date()
+      Date.parse(known.until) <= Date.now()
     )
       return null;
     return t("login.locked", { time: formatLockedUntil(known.until) });

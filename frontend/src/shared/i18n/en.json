@@ -49,6 +49,7 @@
     "totpInvalid": "That code wasn't accepted. Enter your password again, then use the current code from your authenticator app. If it keeps failing, check that your phone's time is set automatically, or use a recovery code.",
     "totpExpired": "Your sign-in timed out. Enter your password again.",
     "locked": "Too many failed attempts. Try again after {{time}}.",
+    "lockedNoTime": "Too many failed attempts. Try again later.",
     "noAccount": "This instance has no login yet.",
     "createAccount": "Create it in the setup wizard",
     "intro": "Use the account you created during setup.",
