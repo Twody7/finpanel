@@ -2,25 +2,53 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ImageOff } from "lucide-react";
 import { Dialog } from "@/shared/ui/Dialog";
-import { SHOTS_BASE, altKey, type Shot } from "./steps";
+import { SHOTS_BASE, altKey } from "./steps";
 
 /**
- * A cropped screen of Enable Banking with the target outlined (the outline is in the image).
- * Click or Enter enlarges it. Its intrinsic size reserves the space before it loads, so the
- * steps below never jump. A file that is missing (not captured yet, or a broken deploy) shows
- * a quiet placeholder of the same shape: the steps' text and quoted labels still guide.
+ * A cropped screen of the service a guide walks through, with the target outlined (the
+ * outline is in the image). Click or Enter enlarges it. Its intrinsic size reserves the space
+ * before it loads, so the steps below never jump. A file that fails to load (a broken deploy)
+ * shows a quiet placeholder of the same shape: the steps' text and quoted labels still guide.
+ *
+ * Enable Banking's guide passes only `shot`. Another guide passes where its images are, their
+ * alt text and its placeholder's words; `pending` (a screenshot not taken yet) shows a compact
+ * placeholder at once, without asking for the file.
  */
-export function GuideScreenshot({ shot }: { shot: Shot }) {
+export function GuideScreenshot({
+  shot,
+  base = SHOTS_BASE,
+  alt: altText,
+  missingText,
+  pending = false,
+}: {
+  shot: { file: string; width: number; height: number };
+  /** Where the guide's images are served from; Enable Banking's by default. */
+  base?: string;
+  /** The alt text; Enable Banking's own key by default. */
+  alt?: string;
+  /** The placeholder's words for a screenshot not available; Enable Banking's by default. */
+  missingText?: string;
+  /** Not captured yet: the compact placeholder, and no request for the file. */
+  pending?: boolean;
+}) {
   const { t } = useTranslation();
   const [missing, setMissing] = useState(false);
   const [enlarged, setEnlarged] = useState(false);
-  const alt = t(altKey(shot));
-  const src = `${SHOTS_BASE}${shot.file}`;
+  const alt = altText ?? t(altKey(shot));
+  const placeholder = missingText ?? t("settings.ebGuide.shotMissing");
+  const src = `${base}${shot.file}`;
   const ratio = { aspectRatio: `${shot.width} / ${shot.height}` };
 
   return (
     <figure className="flex flex-col gap-1.5">
-      {missing ? (
+      {pending ? (
+        // Plain text, not an image: there is none yet. On the surface fill, as muted text on
+        // the subtle one falls short of AA.
+        <p className="flex w-full items-start gap-2 rounded-md border border-dashed border-border-strong bg-surface px-3 py-2.5 text-xs text-text-muted">
+          <ImageOff aria-hidden="true" className="mt-px h-4 w-4 shrink-0" />
+          {placeholder}
+        </p>
+      ) : missing ? (
         <div
           role="img"
           aria-label={alt}
@@ -28,7 +56,7 @@ export function GuideScreenshot({ shot }: { shot: Shot }) {
           className="flex w-full flex-col items-center justify-center gap-2 rounded-md border border-dashed border-border-strong bg-surface-subtle p-4 text-center text-xs text-text-muted"
         >
           <ImageOff aria-hidden="true" className="h-5 w-5" />
-          {t("settings.ebGuide.shotMissing")}
+          {placeholder}
         </div>
       ) : (
         <button

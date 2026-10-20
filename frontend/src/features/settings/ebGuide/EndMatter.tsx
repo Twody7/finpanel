@@ -16,7 +16,8 @@ import { useEbCopy } from "./GuideStep";
 import { ALL_SHOTS, DOCS_BASE, TROUBLESHOOT_SHOTS } from "./steps";
 import type { EbGuideStatus } from "./useEbGuideStatus";
 
-function Question({ q, children }: { q: string; children: ReactNode }) {
+/** One question of a guide's "If something goes wrong", and its answer. */
+export function Question({ q, children }: { q: string; children: ReactNode }) {
   return (
     <div className="flex flex-col gap-2">
       <h4 className="font-medium text-text">{q}</h4>

@@ -844,6 +844,22 @@ describe("on a phone", () => {
     await user.click(toggle);
     expect(await stepList()).toBeInTheDocument();
   });
+
+  test("a pick from the folded list leaves focus on the fold, not the page", async () => {
+    viewport(false);
+    const { user } = renderGuide("start");
+    await heading("Start a new application in Enable Banking");
+    await user.click(
+      screen.getByRole("button", { name: "Step 3 of 9 · Show all steps" }),
+    );
+    const list = await stepList();
+    await user.click(within(list).getAllByRole("button")[4]!);
+    expect(
+      await screen.findByRole("button", {
+        name: "Step 5 of 9 · Show all steps",
+      }),
+    ).toHaveFocus();
+  });
 });
 
 describe("opening Enable Banking", () => {

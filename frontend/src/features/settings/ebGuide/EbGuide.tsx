@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
-import { Check } from "lucide-react";
 import { useGuide } from "@/app/guide";
 import { Button } from "@/shared/ui/Button";
 import { Skeleton } from "@/shared/ui/Skeleton";
@@ -9,6 +8,7 @@ import { Colophon, Finished, Troubleshoot } from "./EndMatter";
 import { useEbCopy } from "./GuideStep";
 import { OpenEbButton } from "./OpenEbButton";
 import { StepContent } from "./StepContent";
+import { StepList } from "./StepList";
 import { FINISHED, TROUBLESHOOT, type StepDef, type StepId } from "./steps";
 import { progressActions } from "./useEbGuideProgress";
 import { useEbGuideStatus } from "./useEbGuideStatus";
@@ -175,6 +175,7 @@ export function EbGuide({ stepId, setStep, footerEl }: Props) {
         done={done}
         collapsible={!docked}
         onGo={go}
+        copy="settings.ebGuide"
       />
       {!docked && <p className="text-xs text-text-muted">{ebt("phoneTip")}</p>}
       {waiting ? (
@@ -203,111 +204,6 @@ export function EbGuide({ stepId, setStep, footerEl }: Props) {
         {announcement}
       </p>
       {footerEl && createPortal(footer, footerEl)}
-    </div>
-  );
-}
-
-const DOT =
-  "flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold tabular-nums";
-
-/**
- * Every step, one 40px row each, any of them a click away. On a phone it folds into one line
- * ("Step 4 of 9 · Show all steps") that opens it.
- */
-function StepList({
-  steps,
-  current,
-  done,
-  collapsible,
-  onGo,
-}: {
-  steps: StepDef[];
-  current: StepId | null;
-  done: Record<StepId, boolean>;
-  collapsible: boolean;
-  onGo: (id: StepId) => void;
-}) {
-  const { t } = useTranslation();
-  const [expanded, setExpanded] = useState(false);
-  const n = current ? steps.findIndex((s) => s.id === current) + 1 : null;
-  const showList = !collapsible || expanded;
-
-  return (
-    <div className="flex flex-col gap-2">
-      {collapsible && (
-        <Button
-          variant="secondary"
-          size="sm"
-          className="self-start"
-          aria-expanded={expanded}
-          onClick={() => setExpanded((e) => !e)}
-        >
-          {n
-            ? `${t("settings.ebGuide.stepOf", { n, total: steps.length })} · `
-            : ""}
-          {t(
-            expanded ? "settings.ebGuide.hideAll" : "settings.ebGuide.showAll",
-          )}
-        </Button>
-      )}
-      {showList && (
-        <ol
-          aria-label={t("settings.ebGuide.stepList")}
-          className="flex flex-col"
-        >
-          {steps.map((s, i) => {
-            const isCurrent = s.id === current;
-            const state = done[s.id] ? "done" : isCurrent ? "current" : "todo";
-            return (
-              <li key={s.id}>
-                <button
-                  type="button"
-                  aria-current={isCurrent ? "step" : undefined}
-                  onClick={() => {
-                    onGo(s.id);
-                    if (collapsible) setExpanded(false);
-                  }}
-                  className={`relative flex h-10 w-full items-center gap-3 rounded-md pl-3 pr-2 text-left text-sm hover:bg-surface-subtle ${isCurrent ? "font-semibold text-text" : "text-text"}`}
-                >
-                  {/* The current row: an inset bar as well as the filled disc, never colour alone. */}
-                  {isCurrent && (
-                    <span
-                      aria-hidden="true"
-                      className="absolute inset-y-1.5 left-0 w-1 rounded-full bg-primary"
-                    />
-                  )}
-                  <span
-                    aria-hidden="true"
-                    className={`${DOT} ${
-                      state === "done"
-                        ? "bg-success/15 text-success ring-1 ring-inset ring-success/40"
-                        : state === "current"
-                          ? "bg-primary text-on-primary"
-                          : "bg-surface text-text-muted ring-1 ring-inset ring-border-strong"
-                    }`}
-                  >
-                    {state === "done" ? (
-                      <Check className="h-3.5 w-3.5" />
-                    ) : (
-                      i + 1
-                    )}
-                  </span>
-                  <span className="min-w-0 flex-1 truncate">
-                    <span className="sr-only">{i + 1}. </span>
-                    {t(`settings.ebGuide.steps.${s.id}.title`)}
-                    {done[s.id] && (
-                      <span className="sr-only">
-                        {" "}
-                        ({t("settings.ebGuide.stateDone")})
-                      </span>
-                    )}
-                  </span>
-                </button>
-              </li>
-            );
-          })}
-        </ol>
-      )}
     </div>
   );
 }
