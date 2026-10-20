@@ -167,7 +167,10 @@ async def _send(svc: SettingsService, folder: Path, name: str, keep: int | None)
             return report
     except DriveError as exc:
         reason = gdrive_errors.reason_of(exc)
-        log.warning("backup upload to Google Drive failed", extra={"reason": reason})
+        # The adapter's messages hold a status and Google's reason codes, never a body.
+        log.warning(
+            "backup upload to Google Drive failed", extra={"reason": reason, "detail": str(exc)}
+        )
         return {"status": "failed", "file": name, "reason": reason}
     except Exception:  # noqa: BLE001 - the local backup stands whatever happens on Drive
         log.exception("backup upload to Google Drive failed unexpectedly")

@@ -30,7 +30,17 @@ class DriveAuthRevoked(DriveError):  # noqa: N818
 
 
 class DriveUnreachable(DriveError):  # noqa: N818
-    """Google or the network failed; worth retrying later."""
+    """Google or the network failed (no answer, a 5xx, a rate limit that lasted); worth
+    retrying later."""
+
+
+class DriveApiDisabled(DriveError):  # noqa: N818
+    """The Google Cloud project's Drive API is turned off: the grant works, Drive refuses."""
+
+
+class DriveRefused(DriveError):  # noqa: N818
+    """Google refused a request in a way trying again won't change (a 4xx with no reason of
+    its own here)."""
 
 
 class DriveFolderMissing(DriveError):  # noqa: N818

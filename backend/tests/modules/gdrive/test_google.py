@@ -12,10 +12,12 @@ import pytest
 from finpanel.modules.gdrive.google import CHUNK, SCOPE, GoogleDriveProvider
 from finpanel.modules.gdrive.provider import (
     Denied,
+    DriveApiDisabled,
     DriveAuthRevoked,
     DriveClientRejected,
     DriveFolderMissing,
     DriveQuotaFull,
+    DriveRefused,
     DriveUnreachable,
     Expired,
     Pending,
@@ -572,3 +574,109 @@ async def test_a_device_code_that_google_calls_invalid_is_expired() -> None:
         return httpx.Response(400, json={"error": "invalid_grant"})
 
     assert await _provider(handler, refresh=None).poll_device_flow("dev-1") == Expired()
+
+
+# Google's answer while the project's Drive API is turned off (guide step 2 skipped). Newer
+# bodies carry SERVICE_DISABLED in `details`; older ones only accessNotConfigured in `errors`.
+_API_OFF_BODIES = [
+    {"error": {"code": 403, "errors": [{"reason": "accessNotConfigured"}]}},
+    {
+        "error": {
+            "code": 403,
+            "status": "PERMISSION_DENIED",
+            "details": [
+                {"@type": "type.googleapis.com/google.rpc.ErrorInfo", "reason": "SERVICE_DISABLED"}
+            ],
+        }
+    },
+]
+
+
+def _drive_answers(status: int, body: dict[str, Any] | None = None) -> Any:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/token":
+            return _token()
+        return httpx.Response(status, json=body or {"error": {"code": status}})
+
+    return handler
+
+
+@pytest.mark.parametrize("body", _API_OFF_BODIES)
+async def test_a_drive_api_that_is_turned_off_is_told_apart(
+    body: dict[str, Any], tmp_path: Path
+) -> None:
+    path = tmp_path / "b.sql.enc"
+    path.write_bytes(b"x" * 10)
+    provider = _provider(_drive_answers(403, body))
+    with pytest.raises(DriveApiDisabled):
+        await provider.account_email()
+    with pytest.raises(DriveApiDisabled):
+        await provider.create_folder("finpanel backups")
+    with pytest.raises(DriveApiDisabled):
+        await provider.list_files("folder-1")
+    with pytest.raises(DriveApiDisabled):
+        await provider.upload("folder-1", "b.sql.enc", path)
+
+
+@pytest.mark.parametrize(
+    ("status", "body"),
+    [
+        (400, {"error": {"code": 400, "errors": [{"reason": "badRequest"}]}}),
+        (403, {"error": {"code": 403, "errors": [{"reason": "insufficientFilePermissions"}]}}),
+        (403, {"error": {"code": 403}}),
+        (409, None),
+    ],
+)
+async def test_any_other_lasting_refusal_is_not_called_unreachable(
+    status: int, body: dict[str, Any] | None
+) -> None:
+    provider = _provider(_drive_answers(status, body))
+    with pytest.raises(DriveRefused) as refused:
+        await provider.account_email()
+    assert not isinstance(refused.value, DriveUnreachable)
+    assert str(status) in str(refused.value)
+    with pytest.raises(DriveRefused):
+        await provider.delete("file-1")
+
+
+@pytest.mark.parametrize("status", [500, 502, 503, 504, 429])
+async def test_a_server_error_or_a_lasting_rate_limit_is_still_unreachable(status: int) -> None:
+    sleeps: list[float] = []
+    with pytest.raises(DriveUnreachable):
+        await _provider(_drive_answers(status), sleeps=sleeps).account_email()
+
+
+async def test_a_refusal_names_googles_reason_but_never_its_message() -> None:
+    body = {
+        "error": {
+            "code": 403,
+            "message": "person@example.com may not do this",
+            "errors": [{"reason": "insufficientFilePermissions", "message": "secret words"}],
+        }
+    }
+    with pytest.raises(DriveRefused) as refused:
+        await _provider(_drive_answers(403, body)).account_email()
+    assert "insufficientFilePermissions" in str(refused.value)
+    assert "example.com" not in str(refused.value) and "secret" not in str(refused.value)
+
+
+@pytest.mark.parametrize(
+    ("status", "error", "expected"),
+    [
+        (400, "invalid_scope", DriveRefused),
+        (400, None, DriveRefused),
+        (500, None, DriveUnreachable),
+        (503, "backend_error", DriveUnreachable),
+        (429, None, DriveUnreachable),
+    ],
+)
+async def test_an_oauth_refusal_is_lasting_and_a_server_error_is_not(
+    status: int, error: str | None, expected: type[Exception]
+) -> None:
+    def handler(_: httpx.Request) -> httpx.Response:
+        return httpx.Response(status, json={"error": error} if error else {})
+
+    with pytest.raises(expected) as raised:
+        await _provider(handler, refresh=None).start_device_flow()
+    if expected is DriveRefused:
+        assert not isinstance(raised.value, DriveUnreachable)

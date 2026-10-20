@@ -24,6 +24,7 @@ import httpx
 from finpanel.modules.gdrive.provider import (
     Denied,
     DeviceCode,
+    DriveApiDisabled,
     DriveAuthRevoked,
     DriveClientRejected,
     DriveError,
@@ -31,6 +32,7 @@ from finpanel.modules.gdrive.provider import (
     DriveFolder,
     DriveFolderMissing,
     DriveQuotaFull,
+    DriveRefused,
     DriveUnreachable,
     Expired,
     Pending,
@@ -80,6 +82,10 @@ _TOKEN_MARGIN_S = 60
 # Drive ids are URL-safe; anything else never reaches a query or a path.
 _ID = re.compile(r"[A-Za-z0-9_-]{1,200}")
 _ERROR_CODE = re.compile(r"[a-z_]{1,64}")
+_REASON_CODE = re.compile(r"[A-Za-z_]{1,64}")
+# A project whose Drive API is turned off: "accessNotConfigured" (errors), "SERVICE_DISABLED"
+# (details).
+_API_OFF_REASONS = {"accessNotConfigured", "SERVICE_DISABLED"}
 _RANGE = re.compile(r"bytes=0-([0-9]+)")
 _POLL: dict[str, PollOutcome] = {
     "authorization_pending": Pending(),
@@ -98,12 +104,24 @@ def _json(response: httpx.Response) -> dict[str, Any]:
 
 
 def _reasons(response: httpx.Response) -> set[str]:
-    """Drive's own error reasons ("storageQuotaExceeded"), never its message."""
+    """Drive's own error reasons ("storageQuotaExceeded"), from `errors` and from the newer
+    `details` (ErrorInfo's "SERVICE_DISABLED"), never its message. Only names shaped like a
+    reason code are kept, so one can go in an exception message."""
     error = _json(response).get("error")
-    errors = error.get("errors") if isinstance(error, dict) else None
-    if not isinstance(errors, list):
+    if not isinstance(error, dict):
         return set()
-    return {str(e["reason"]) for e in errors if isinstance(e, dict) and e.get("reason")}
+    found: set[str] = set()
+    for field in ("errors", "details"):
+        entries = error.get(field)
+        if isinstance(entries, list):
+            found.update(
+                e["reason"]
+                for e in entries
+                if isinstance(e, dict)
+                and isinstance(e.get("reason"), str)
+                and _REASON_CODE.fullmatch(e["reason"])
+            )
+    return found
 
 
 def _is_rate_limited(response: httpx.Response) -> bool:
@@ -216,7 +234,9 @@ class GoogleDriveProvider:
         if code == "invalid_grant":
             return DriveAuthRevoked("Google no longer accepts finpanel's authorisation")
         suffix = f" ({code})" if code else ""
-        return DriveUnreachable(f"Google answered {status}{suffix}")
+        if status >= 500 or status == 429:
+            return DriveUnreachable(f"Google answered {status}{suffix}")
+        return DriveRefused(f"Google answered {status}{suffix}")
 
     def _remember(self, access: str, expires_in: Any) -> None:
         seconds = expires_in if isinstance(expires_in, int) else 3600
@@ -340,11 +360,20 @@ class GoogleDriveProvider:
 
     @staticmethod
     def _drive_error(response: httpx.Response, *, folder: bool) -> DriveError:
-        if "storageQuotaExceeded" in _reasons(response):
+        """Only a 5xx or a rate limit that lasted is worth retrying; any other refusal stays
+        until someone changes something."""
+        status = response.status_code
+        reasons = _reasons(response)
+        if "storageQuotaExceeded" in reasons:
             return DriveQuotaFull("Google Drive is full")
-        if response.status_code == 404 and folder:
+        if status == 404 and folder:
             return DriveFolderMissing("The backup folder is gone")
-        return DriveUnreachable(f"Google Drive answered {response.status_code}")
+        if status == 403 and reasons & _API_OFF_REASONS:
+            return DriveApiDisabled("The Google Drive API is turned off in the Cloud project")
+        if status >= 500 or _is_rate_limited(response):
+            return DriveUnreachable(f"Google Drive answered {status}")
+        named = f" ({', '.join(sorted(reasons))})" if reasons else ""
+        return DriveRefused(f"Google Drive answered {status}{named}")
 
     async def account_email(self) -> str | None:
         r = await self._api("GET", f"{self._drive}/about", params={"fields": "user(emailAddress)"})

@@ -44,6 +44,7 @@ ProbeReason = Literal[
     "not_connected",
     "revoked",
     "folder_missing",
+    "api_disabled",
 ]
 
 

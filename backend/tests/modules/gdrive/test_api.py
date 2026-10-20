@@ -15,15 +15,19 @@ from finpanel.modules.gdrive import errors, service
 from finpanel.modules.gdrive.deps import get_clock
 from finpanel.modules.gdrive.provider import (
     Denied,
+    DriveApiDisabled,
     DriveAuthRevoked,
     DriveClientRejected,
+    DriveRefused,
     DriveUnreachable,
     Expired,
     PollOutcome,
     SlowDown,
     Tokens,
 )
+from finpanel.modules.household.models import Household
 from finpanel.modules.settings.models import Setting
+from finpanel.modules.settings.service import SettingsService
 from tests.modules.expenses.conftest import csrf
 from tests.modules.gdrive.conftest import Clock, FakeDriveProvider, configure
 
@@ -247,6 +251,9 @@ async def test_disconnect_works_while_google_is_unreachable(
     [
         (DriveUnreachable("x"), 502, "unreachable"),
         (DriveClientRejected("x"), 409, "client_rejected"),
+        # Lasting: the Connect dialog stops and says what to do, rather than keep polling.
+        (DriveApiDisabled("x"), 409, "api_disabled"),
+        (DriveRefused("x"), 409, "error"),
     ],
 )
 async def test_google_failures_carry_their_reason(
@@ -443,6 +450,14 @@ async def test_the_probe_checks_the_whole_chain(
     failed = await probe()
     assert (failed["status"], failed["reason"]) == ("failed", "unreachable")
     assert failed["detail"] == errors.UNREACHABLE
+    fake_drive.raise_on["folder_info"] = [DriveApiDisabled("x")]
+    off = await probe()
+    assert (off["status"], off["reason"]) == ("failed", "api_disabled")
+    assert off["detail"] == errors.API_DISABLED
+    fake_drive.raise_on["folder_info"] = [DriveRefused("x")]
+    refused = await probe()
+    assert (refused["status"], refused["reason"]) == ("failed", "refused")
+    assert refused["detail"] == errors.REFUSED
     fake_drive.folders.clear()
     assert (await probe())["reason"] == "folder_missing"
 
@@ -466,3 +481,27 @@ async def test_every_drive_mutation_needs_csrf(app: FastAPI, logged_in: httpx.As
     for method, path in _routes(app):
         if method != "GET":
             assert (await logged_in.request(method, path)).status_code == 403, (method, path)
+
+
+async def test_a_connect_started_while_another_finishes_is_left_in_place(
+    app: FastAPI, household: Household, fake_drive: FakeDriveProvider
+) -> None:
+    """The finishing poll's last awaits are its writes: a Connect begun meanwhile is the
+    person's new attempt, and the finished one must not wipe it."""
+    await configure(app)
+    store = service.PendingStore()
+    async with app.state.session_factory() as s:
+        svc = SettingsService(s, app.state.data_keys)
+        await service.start_connect(svc, store, "finpanel backups", now=0.0)
+        fake_drive.outcomes = [Tokens(refresh_token="invented-refresh")]
+        newer = service.PendingFlow("dev-2", 5, 1000.0, 0.0, "other folder")
+        real_set = svc.set
+
+        async def set_then_restart(key: str, value: object, actor: object) -> None:
+            await real_set(key, value, actor)  # type: ignore[arg-type]
+            store.flow = newer
+
+        svc.set = set_then_restart  # type: ignore[method-assign]
+        state, _ = await service.poll_connect(svc, s, store, None, now=10.0)
+    assert state == "connected"
+    assert store.flow is newer

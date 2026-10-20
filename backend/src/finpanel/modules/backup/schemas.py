@@ -12,6 +12,7 @@ DriveProblem = Literal[
     "revoked",
     "folder_missing",
     "quota_full",
+    "api_disabled",
     "unreachable",
     "error",
     "gave_up",

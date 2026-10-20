@@ -208,3 +208,19 @@ async def test_the_jobs_say_what_they_do_with_google_drive(logged_in: httpx.Asyn
         "Back up the database to the backups folder, and to Google Drive when it's connected"
     )
     assert jobs["backup.drive_retry"] == "Try again to send a backup that didn't reach Google Drive"
+
+
+async def test_a_turned_off_drive_api_is_the_status_error(
+    app: FastAPI, logged_in: httpx.AsyncClient, fake_drive: FakeDriveProvider
+) -> None:
+    await _connected_days_ago(app, fake_drive)
+    later = "finpanel-auto-20261019-030000-000000.sql.enc"
+    off = {"status": "failed", "file": later, "reason": "api_disabled"}
+    hour = timedelta(hours=1)
+    await add_run(app, "success", created_ago=hour, finished_ago=hour, meta={"drive": off})
+    block = await _drive(logged_in)
+    assert (block["error"], block["error_during"], block["retry_at"]) == (
+        "api_disabled",
+        "upload",
+        None,
+    )

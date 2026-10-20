@@ -10,9 +10,11 @@ from fastapi import FastAPI
 
 from finpanel.modules.backup import offsite, writer
 from finpanel.modules.gdrive.provider import (
+    DriveApiDisabled,
     DriveAuthRevoked,
     DriveFile,
     DriveQuotaFull,
+    DriveRefused,
     DriveUnreachable,
 )
 from finpanel.modules.household.models import Household
@@ -189,6 +191,36 @@ async def test_a_full_drive_is_reported_and_not_retried(
         "quota_full",
     )
     assert "retry_at" not in run.metadata_["drive"]
+
+
+@pytest.mark.parametrize(
+    ("error", "reason"),
+    [(DriveApiDisabled("off"), "api_disabled"), (DriveRefused("400"), "error")],
+)
+async def test_a_lasting_refusal_is_reported_and_not_retried(
+    household: Household,
+    app: FastAPI,
+    tmp_path: Path,
+    fake_drive: FakeDriveProvider,
+    error: Exception,
+    reason: str,
+) -> None:
+    """Only an upload that couldn't reach Google is tried again: a turned-off Drive API stays
+    off until someone turns it on."""
+    await _connected(app, fake_drive, ())
+    folder = tmp_path / "backups"
+    folder.mkdir()
+    fake_drive.raise_on["upload"] = [error]
+    run = await run_job(job_ctx(app, folder, fake_pg_dump(tmp_path, DUMP)), "backup.run")
+    assert (run.metadata_["drive"]["status"], run.metadata_["drive"]["reason"]) == (
+        "failed",
+        reason,
+    )
+    assert "retry_at" not in run.metadata_["drive"]
+    async with app.state.session_factory() as s:
+        svc = SettingsService(s, app.state.data_keys)
+        assert await offsite.pending(svc) is None
+        assert await offsite.retry_trigger(svc) is None
 
 
 async def test_the_safety_backup_before_a_restore_never_goes_to_drive(

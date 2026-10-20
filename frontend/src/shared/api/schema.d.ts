@@ -1764,6 +1764,7 @@ export interface components {
             | "revoked"
             | "folder_missing"
             | "quota_full"
+            | "api_disabled"
             | "unreachable"
             | "error"
             | "gave_up"
@@ -2971,6 +2972,7 @@ export interface components {
             | "not_connected"
             | "revoked"
             | "folder_missing"
+            | "api_disabled"
           )
         | null;
       /** Retry After */

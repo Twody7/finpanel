@@ -186,7 +186,8 @@ async def poll_connect(
             return "expired", 0
     finally:
         flow.busy = False
-    store.flow = None
+    if store.flow is flow:  # a Connect begun during the writes is the person's new attempt
+        store.flow = None
     return "connected", flow.interval
 
 
