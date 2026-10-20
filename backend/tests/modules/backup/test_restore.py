@@ -22,7 +22,8 @@ from finpanel.core.db import make_engine, make_session_factory
 from finpanel.core.master_key import MasterKey
 from finpanel.core.migrations import _config, head_revision
 from finpanel.modules.auth.models import Session
-from finpanel.modules.backup import fileformat, restore, scratch
+from finpanel.modules.backup import fileformat, offsite, restore, scratch, startup
+from finpanel.modules.backup import service as backup_service
 from finpanel.modules.backup.restore import RestoreFiles, RestoreRefused
 from finpanel.modules.household.models import Household
 from finpanel.modules.settings.service import DataKeyProvider, SettingsService
@@ -1195,3 +1196,92 @@ async def test_a_commit_that_fails_after_the_key_was_kept_still_puts_everything_
     assert kept.read_text().strip() == KEY_B
     assert not (data / master_key.STAGED_FILENAME).exists()
     assert [n for n in await _databases(url) if "_old_" in n] == []
+
+
+async def test_the_kept_key_survives_the_double_failure_and_the_next_start(
+    restore_db: MakeDb, pg_tools: PgTools, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Neither the stuck restore's clean-up nor the next start's settling of master.key.new
+    removes the key kept for the safety copy."""
+    url, backup, data, safety = await _this_machine(restore_db, pg_tools, tmp_path)
+
+    def broken_commit(settings: object) -> None:
+        raise OSError(30, "Read-only file system")
+
+    async def broken_undo(*args: object) -> None:
+        raise RuntimeError("invented undo failure")
+
+    real_commit = master_key.commit_staged
+    monkeypatch.setattr(master_key, "commit_staged", broken_commit)
+    monkeypatch.setattr(scratch, "swap_back", broken_undo)
+    with pytest.raises(restore.RestoreStuck):
+        await _restore(
+            url,
+            backup,
+            pg_tools,
+            data,
+            current=MasterKey(base64.b64decode(KEY_B), "generated"),
+            safety=safety,
+        )
+    (kept,) = _kept(data)
+    assert kept.read_text().strip() == KEY_B
+    assert (data / master_key.STAGED_FILENAME).read_text().strip() == KEY_A
+    # The next start: the restored data opens only with master.key.new, which goes in place.
+    monkeypatch.setattr(master_key, "commit_staged", real_commit)
+    await startup.settle_staged_key(restore_settings(url, data, pg_tools.psql))
+    assert (data / "master.key").read_text().strip() == KEY_A
+    assert _kept(data) == [kept]
+    assert kept.read_text().strip() == KEY_B
+
+
+async def test_a_flag_that_cant_be_lowered_after_the_swap_still_reports_the_restore(
+    restore_db: MakeDb, pg_tools: PgTools, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The data and the key are in place: a flag left raised is the next start's to lower
+    (startup.settle_flag), never a "nothing changed" refusal."""
+    url, files = await _ready(restore_db, pg_tools, tmp_path)
+    data = tmp_path / "data"
+
+    def unwritable(data_dir: Path) -> None:
+        raise OSError(30, "Read-only file system")
+
+    monkeypatch.setattr(restore_gate, "lower_flag", unwritable)
+    outcome = await _restore(url, files, pg_tools, data)
+    assert outcome == restore.Outcome("restarting", "generated")
+    assert await household_name(url) == "Before"
+    assert restore_gate.is_raised(data)
+
+
+async def test_a_restore_drops_the_old_machines_pending_drive_retry_and_says_it_restored(
+    restore_db: MakeDb, pg_tools: PgTools, tmp_path: Path
+) -> None:
+    """The backup's waiting retry names a file on the old machine: here it could only end in a
+    false "didn't reach Google Drive". And Admin → Backups learns that a restore happened."""
+    url = await restore_db()
+    await seed(url, KEY_A)
+    engine = make_engine(url)
+    try:
+        async with make_session_factory(engine)() as s:
+            await SettingsService(s, DataKeyProvider(base64.b64decode(KEY_A))).set(
+                offsite.PENDING_KEY,
+                {
+                    "file": "finpanel-auto-20261019-030000-000001.sql.enc",
+                    "failed_at": "2026-10-19T03:00:05+00:00",
+                    "attempts": 1,
+                },
+                None,
+            )
+            await s.commit()
+    finally:
+        await engine.dispose()
+    files = await take_backup(url, tmp_path / "backups", KEY_A, pg_tools.pg_dump)
+    now = datetime(2026, 10, 20, 9, 30, tzinfo=UTC)
+    await _restore(url, files, pg_tools, tmp_path / "data", now=now)
+    engine = make_engine(url)
+    try:
+        async with make_session_factory(engine)() as s:
+            svc = SettingsService(s, DataKeyProvider(base64.b64decode(KEY_A)))
+            assert not await svc.is_set(offsite.PENDING_KEY)
+            assert await svc.get(backup_service.RESTORED_KEY) == now.isoformat()
+    finally:
+        await engine.dispose()

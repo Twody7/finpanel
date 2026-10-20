@@ -290,3 +290,51 @@ async def test_an_unreadable_flag_reads_as_not_paused_and_is_logged(
     caplog.set_level(logging.WARNING, logger="finpanel.backup")
     assert (await _status(logged_in))["paused"] is False
     assert any("restore-in-progress flag" in r.getMessage() for r in caplog.records)
+
+
+async def test_a_restore_is_reported_until_someone_dismisses_it(
+    logged_in: httpx.AsyncClient, app: FastAPI
+) -> None:
+    assert (await _status(logged_in))["restored_at"] is None
+    await store_raw(app, service.RESTORED_KEY, "2026-10-20T09:30:00+00:00")
+    body = await _status(logged_in)
+    assert datetime.fromisoformat(str(body["restored_at"])) == datetime(
+        2026, 10, 20, 9, 30, tzinfo=UTC
+    )
+    r = await logged_in.delete("/api/v1/backup/restore-notice", headers=await csrf(logged_in))
+    assert r.status_code == 204
+    assert (await _status(logged_in))["restored_at"] is None
+    # Twice is fine: the notice is simply gone.
+    r = await logged_in.delete("/api/v1/backup/restore-notice", headers=await csrf(logged_in))
+    assert r.status_code == 204
+
+
+async def test_an_unreadable_restore_time_reads_as_no_restore(
+    logged_in: httpx.AsyncClient, app: FastAPI
+) -> None:
+    await store_raw(app, service.RESTORED_KEY, "not a time")
+    assert (await _status(logged_in))["restored_at"] is None
+
+
+async def test_dismissing_the_restore_notice_needs_csrf(
+    logged_in: httpx.AsyncClient, app: FastAPI
+) -> None:
+    await store_raw(app, service.RESTORED_KEY, "2026-10-20T09:30:00+00:00")
+    assert (await logged_in.delete("/api/v1/backup/restore-notice")).status_code == 403
+    assert (await _status(logged_in))["restored_at"] is not None
+
+
+async def test_the_restore_notice_is_internal(logged_in: httpx.AsyncClient) -> None:
+    """Never in the settings form, and never written through the generic settings route."""
+    schema = (await logged_in.get("/api/v1/settings/schema")).json()
+    assert service.RESTORED_KEY not in str(schema)
+    r = await logged_in.put(
+        f"/api/v1/settings/{service.RESTORED_KEY}",
+        json={"value": "2026-10-20T09:30:00+00:00"},
+        headers=await csrf(logged_in),
+    )
+    assert r.status_code == 404
+
+
+async def test_dismissing_the_restore_notice_needs_a_login(client: httpx.AsyncClient) -> None:
+    assert (await client.delete("/api/v1/backup/restore-notice")).status_code == 401

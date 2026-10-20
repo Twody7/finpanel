@@ -650,6 +650,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/backup/restore-notice": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /**
+     * Dismiss Restore Notice
+     * @description Admin → Backups' notice about the old machine after a restore: gone for everyone.
+     */
+    delete: operations["dismiss_restore_notice_api_v1_backup_restore_notice_delete"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/backup/restore": {
     parameters: {
       query?: never;
@@ -1797,6 +1817,8 @@ export interface components {
       drive: components["schemas"]["BackupDriveOut"];
       /** Paused */
       paused: boolean;
+      /** Restored At */
+      restored_at: string | null;
     };
     /** BalanceIn */
     BalanceIn: {
@@ -4672,6 +4694,24 @@ export interface operations {
         content: {
           "application/json": components["schemas"]["BackupStatusOut"];
         };
+      };
+    };
+  };
+  dismiss_restore_notice_api_v1_backup_restore_notice_delete: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
       };
     };
   };

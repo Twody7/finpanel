@@ -73,6 +73,9 @@ class BackupStatusOut(BaseModel):
     # The worker is parked: a restore replaced the data under a key FINPANEL_MASTER_KEY(_FILE)
     # doesn't hold yet. No backup or bank sync runs until finpanel restarts with that key.
     paused: bool
+    # When a restore put a backup in place, until someone dismisses the notice about the old
+    # machine (DELETE /backup/restore-notice).
+    restored_at: datetime | None
 
 
 class RestoreOut(BaseModel):

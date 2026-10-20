@@ -23,6 +23,7 @@ export const backupStatus = (
   alert: null,
   invalid_settings: [],
   paused: false,
+  restored_at: null,
   drive: {
     connected: false,
     folder_name: null,

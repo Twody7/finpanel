@@ -11,6 +11,7 @@ from __future__ import annotations
 import logging
 import os
 import re
+import uuid
 from collections.abc import Callable
 from contextlib import aclosing
 from datetime import UTC, datetime
@@ -44,6 +45,9 @@ JOB_NAME = "backup.run"
 SCHEDULE_KEY: Final = "backup.schedule"
 TIME_KEY: Final = "backup.time"
 KEEP_KEY: Final = "backup.keep"
+# When a restore put a backup in place (ISO 8601): Admin → Backups warns about the old machine
+# until someone dismisses it (DELETE /backup/restore-notice).
+RESTORED_KEY: Final = "backup.restored_at"
 SCHEDULES = ("off", "daily", "weekly")
 WEEKLY_ON = "sun"
 DEFAULT_SCHEDULE = "daily"
@@ -201,8 +205,8 @@ async def run_backup(ctx: JobContext, payload: dict[str, Any]) -> dict[str, Any]
         "backup written",
         extra={"file": written.name, "size": written.size, "pruned": len(result["pruned"])},
     )
-    # {"drive": false}: the safety copy a restore takes first stays on this machine.
-    # A safety copy stays here too, whatever its payload says about Drive.
+    # A safety copy (the one a restore takes first) stays on this machine, whatever its
+    # payload says about Drive; so does a run asked for with {"drive": false}.
     if not manual and payload.get("drive", True) is not False:
         try:
             report = await offsite.send(ctx, folder, written.name, datetime.now(UTC))
@@ -302,7 +306,23 @@ async def status(
         invalid_settings=invalid,
         drive=await offsite.drive_status(session, svc),
         paused=paused,
+        restored_at=await restored_at(svc),
     )
+
+
+async def restored_at(svc: SettingsService) -> datetime | None:
+    """When a restore put a backup in place, while its notice stands; None for a value that
+    isn't an aware ISO 8601 time."""
+    value = await svc.get(RESTORED_KEY)
+    try:
+        at = datetime.fromisoformat(value) if isinstance(value, str) else None
+    except ValueError:
+        return None
+    return at if at is not None and at.tzinfo is not None else None
+
+
+async def dismiss_restore_notice(svc: SettingsService, actor_user_id: uuid.UUID) -> None:
+    await svc.unset(RESTORED_KEY, actor_user_id)
 
 
 async def store_schedule_default(ctx: JobContext) -> bool:

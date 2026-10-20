@@ -25,6 +25,7 @@ from finpanel.modules.backup.service import (
     DEFAULT_TIME,
     JOB_NAME,
     KEEP_KEY,
+    RESTORED_KEY,
     SCHEDULE_KEY,
     TIME_KEY,
     current_trigger,
@@ -69,6 +70,8 @@ SETTINGS = (
     ),
     # The upload a retry is waiting to send ({file, failed_at, attempts}).
     SettingDescriptor(PENDING_KEY, "json", group="backup", internal=True),
+    # When a restore put a backup in place: Admin → Backups warns about the old machine.
+    SettingDescriptor(RESTORED_KEY, "string", group="backup", internal=True),
 )
 
 

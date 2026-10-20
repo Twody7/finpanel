@@ -53,7 +53,8 @@ from finpanel.core.errors import AppError, BadRequest, Conflict
 from finpanel.core.master_key import MasterKey, MasterKeySource
 from finpanel.modules.auth import service as auth_service
 from finpanel.modules.backup import fileformat, scratch
-from finpanel.modules.backup.service import _EXCEPTION_PREFIX, JOB_NAME, _text
+from finpanel.modules.backup.offsite import PENDING_KEY
+from finpanel.modules.backup.service import _EXCEPTION_PREFIX, JOB_NAME, RESTORED_KEY, _text
 from finpanel.modules.jobs import service as jobs_service
 from finpanel.modules.settings import service as settings_service
 
@@ -127,7 +128,7 @@ SCHEMA_DIFFERS = (
 )
 RESTART_NEEDED = (
     "A restore couldn't finish, and finpanel needs a restart to complete it. Restart finpanel "
-    "(docker compose restart api), then sign in again."
+    "(docker compose up -d --force-recreate api worker), then sign in again."
 )
 OUT_OF_TIME = (
     "The restore ran out of time before it could put your data in place, so nothing changed. "
@@ -266,13 +267,19 @@ async def _check_revision(url: str) -> None:
         await asyncio.to_thread(migrations.run_migrations, url)
 
 
-async def _prepare(url: str, key: bytes, files: RestoreFiles, via: str) -> None:
+async def _prepare(url: str, key: bytes, files: RestoreFiles, via: str, now: datetime) -> None:
     engine = create_async_engine(url, poolclass=NullPool)
     try:
         async with make_session_factory(engine)() as s:
             if not await settings_service.data_key_unwraps(s, key):
                 raise RestoreRefused("key_mismatch", KEY_MISMATCH)
             await auth_service.drop_all_sessions(s)
+            svc = settings_service.SettingsService(s, settings_service.DataKeyProvider(key))
+            # A retry the backup was waiting on sends a file of the machine it came from: here
+            # it would only end in a false "didn't reach Google Drive".
+            await svc.unset(PENDING_KEY, None)
+            # Admin → Backups warns once about the old machine, until someone dismisses it.
+            await svc.set(RESTORED_KEY, now.isoformat(), None)
             await audit(
                 s,
                 "backup.restored",
@@ -437,7 +444,15 @@ async def _restore(
     finally:
         await admin.dispose()
     if adopt or key == current.key:
-        restore_gate.lower_flag(settings.data_dir)
+        # The data and its key are in place: a flag left raised is the next start's to lower
+        # (startup.settle_flag), and never turns this restore into a "nothing changed".
+        try:
+            restore_gate.lower_flag(settings.data_dir)
+        except OSError:
+            log.warning(
+                "could not lower the restore-in-progress flag: the restart lowers it",
+                exc_info=True,
+            )
         state_name: Literal["restarting", "restart_required"] = "restarting"
     else:
         # finpanel can't change FINPANEL_MASTER_KEY(_FILE): the worker stays parked until the
@@ -479,7 +494,7 @@ async def _load_and_swap(
         target = scratch.with_database(url, name)
         if await scratch.catalog(target) != await scratch.catalog(url):
             raise RestoreRefused("schema_differs", SCHEMA_DIFFERS)
-        await _prepare(target, key, files, via)
+        await _prepare(target, key, files, via, now)
         if adopt:
             # Before the write: a write that fails half way leaves a file this run must remove.
             state.staged = True

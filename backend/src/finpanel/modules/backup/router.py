@@ -1,15 +1,16 @@
 from __future__ import annotations
 
 import logging
+import uuid
 from datetime import UTC, datetime
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finpanel.core import restore_gate
 from finpanel.core.config import Settings
 from finpanel.core.db import get_session
-from finpanel.core.deps import app_settings, current_user, settings_service
+from finpanel.core.deps import app_settings, current_user, require_csrf, settings_service
 from finpanel.modules.backup import service
 from finpanel.modules.backup.schemas import BackupStatusOut
 from finpanel.modules.backup.slot import SLOT
@@ -43,3 +44,20 @@ async def get_status(
     # startup.settle_flag); while a restore runs here it is that restore's, for minutes.
     paused = _flag_raised(settings) and not SLOT.busy()
     return await service.status(db, svc, datetime.now(UTC), paused=paused)
+
+
+@router.delete(
+    "/restore-notice",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(current_user), Depends(require_csrf)],
+)
+async def dismiss_restore_notice(
+    request: Request,
+    db: AsyncSession = Depends(get_session),
+    svc: SettingsService = Depends(settings_service),
+) -> Response:
+    """Admin → Backups' notice about the old machine after a restore: gone for everyone."""
+    # Set by core.deps.current_session, which current_user depends on.
+    await service.dismiss_restore_notice(svc, uuid.UUID(request.state.user_id))
+    await db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
