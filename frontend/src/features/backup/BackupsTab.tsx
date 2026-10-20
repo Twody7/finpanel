@@ -537,11 +537,14 @@ function ScheduleCard({
   );
 }
 
-/** The worker is parked after a restore until finpanel restarts with the restored key. */
+/**
+ * The worker is parked after a restore until finpanel restarts with the restored key. Danger,
+ * like the bell's critical entry for it: nothing runs again until the person acts.
+ */
 function PausedAlert() {
   const { t } = useTranslation();
   return (
-    <Alert tone="warning" title={t("backup.paused.title")}>
+    <Alert tone="danger" title={t("backup.paused.title")}>
       <div className="flex flex-col gap-2">
         <p className="max-w-prose">{t("backup.paused.step")}</p>
         <CopyValue

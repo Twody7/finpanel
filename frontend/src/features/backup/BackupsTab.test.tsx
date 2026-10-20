@@ -749,6 +749,10 @@ describe("paused after a restore", () => {
     );
     show(backupStatus({ paused: true }));
     expect(await screen.findByText("Finish the restore")).toBeVisible();
+    // Danger, as the bell's critical entry: nothing runs until the person restarts finpanel.
+    expect(
+      screen.getByText("Finish the restore").closest(".border-danger\\/30"),
+    ).not.toBeNull();
     expect(
       screen.getByText(
         "The restored data opens only with the encryption key used for the restore. In the finpanel folder, open .env and set FINPANEL_MASTER_KEY to that key (or, if .env sets FINPANEL_MASTER_KEY_FILE, put the key in that file). Then run this command there to restart finpanel.",
