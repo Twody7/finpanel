@@ -129,6 +129,28 @@ expect_status 413 "a 7 MB import preview" -F "file=@$body_dir/7m.xlsx" "$api/exp
 expect_status 413 "a 2 MB body on another route" \
   -H 'Content-Type: application/json' --data-binary "@$body_dir/2m.xlsx" "$api/accounts"
 expect_status 413 "a 2 MB body under the preview path" -F "file=@$body_dir/2m.xlsx" "$api/expenses/import/preview/x"
+# The restore routes take up to 210m, but their senders are checked before a byte of the body
+# is read (backend/src/finpanel/modules/backup/guard.py): a 20 MB backup with no session, or no
+# setup token, is the api's 401 or 403 (not nginx's 413), with every security header. Over 210m
+# is nginx's 413. One request per route: /setup/restore allows 5 an hour per address.
+head -c 20000000 /dev/zero > "$body_dir/20m.sql.enc"
+head -c 64 /dev/zero > "$body_dir/20m.sql.enc.hmac"
+head -c 221000000 /dev/zero > "$body_dir/211m.sql.enc"
+restore_form=(-F "backup=@$body_dir/20m.sql.enc" -F "sidecar=@$body_dir/20m.sql.enc.hmac" -F "key=x")
+for want_path in "401 backup/restore" "403 setup/restore"; do
+  want="${want_path%% *}"; path="${want_path#* }"
+  got="$(status -D "$body_dir/headers" "${restore_form[@]}" "$api/$path")"
+  [ "$got" = "$want" ] \
+    || { echo "smoke failed: a 20 MB restore without credentials to /$path got HTTP $got, want $want" >&2; exit 1; }
+  for header in content-security-policy strict-transport-security x-content-type-options \
+    referrer-policy permissions-policy; do
+    grep -qi "^$header:" "$body_dir/headers" \
+      || { echo "smoke failed: /$path's $got has no $header header" >&2; exit 1; }
+  done
+done
+expect_status 413 "a 211 MB restore" -F "backup=@$body_dir/211m.sql.enc" "$api/backup/restore"
+rm -f "$body_dir/211m.sql.enc" "$body_dir/20m.sql.enc"
+
 weblog="$(compose logs --no-color web)"
 grep -q 'declared_len=7000' <<<"$weblog" \
   || { echo "smoke failed: nginx access log has no declared_len for the 7 MB upload" >&2; exit 1; }

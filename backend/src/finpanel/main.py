@@ -28,6 +28,7 @@ from finpanel.core.security import (
     client_ip,
 )
 from finpanel.modules.backup import descriptors as backup_descriptors
+from finpanel.modules.backup import guard as backup_guard
 from finpanel.modules.backup import restore as backup_restore
 from finpanel.modules.backup import startup as backup_startup
 from finpanel.modules.banking import jobs as banking_jobs
@@ -73,8 +74,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # with another one.
     app.state.boot_id = secrets.token_hex(8)
     # A restore belongs to the process that ran it: at a start none is running. Put right what
-    # one cut short left (the live database, a staged key, the worker's flag) before serving,
-    # and before the master key is read: a staged key may become it (modules/backup/startup.py).
+    # one cut short left (the live database, a staged key) before serving, and before the
+    # master key is read: a staged key may become it (modules/backup/startup.py).
     await backup_startup.recover(settings)
     app.state.engine = engine
     app.state.session_factory = make_session_factory(engine)
@@ -83,8 +84,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     mk = master_key.resolve(settings, create=True)
     app.state.master_key = mk
     app.state.data_keys = DataKeyProvider(mk.key)
-    # Scratch databases and loader roles, and the database a restore replaced once this key
-    # opens the live one. A restart_required restore waits for exactly this start.
+    # The worker's restore flag comes down once this key opens the live data: a
+    # restart_required restore waits for exactly that start. Then scratch databases and loader
+    # roles go, and the database a restore replaced, once this key opens the live one.
+    await backup_startup.settle_flag(settings, mk.key)
     await backup_restore.drop_leftovers(settings.database_url.get_secret_value(), mk.key)
     # Bootstrap is gated by a token so the first visitor cannot claim the instance. The token
     # is generated here when the operator did not choose one, and shown in the api log for as
@@ -141,6 +144,9 @@ def create_app() -> FastAPI:
     # order makes the request flow SecurityHeaders -> RequestId -> RateLimit -> routes,
     # and the response flow the reverse: every response (429s, 500s included) picks up
     # a request id and security headers before it leaves the app.
+    # Innermost: the restore routes' checks run before their body is read, after the rate
+    # limits, and their refusals still get a request id and the security headers.
+    app.add_middleware(backup_guard.RestoreGuard)
     app.add_middleware(
         RateLimitMiddleware,
         rules=[
@@ -154,9 +160,11 @@ def create_app() -> FastAPI:
                 lambda r: client_ip(r) or "unknown",
                 RateLimiter(5),
             ),
-            # /setup/restore is public: its own rule, an hour long. Admin's restore shares it.
+            # /setup/restore is public: its own rule, an hour long, counted before its token is
+            # checked. Admin's restore is limited per person in backup/guard.py, once its
+            # session and CSRF pass.
             (
-                lambda r: r.url.path in backup_restore.RESTORE_PATHS,
+                lambda r: r.url.path == backup_guard.SETUP_PATH,
                 lambda r: client_ip(r) or "unknown",
                 RateLimiter(backup_restore.RESTORE_RATE_PER_HOUR, 3600),
             ),

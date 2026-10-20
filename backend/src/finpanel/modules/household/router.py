@@ -16,11 +16,12 @@ from finpanel.core.deps import (
     require_csrf,
     set_session_cookie,
 )
-from finpanel.core.errors import Forbidden
+from finpanel.core.errors import Conflict, Forbidden
 from finpanel.core.master_key import MasterKey
 from finpanel.core.security import client_ip
 from finpanel.modules.auth.models import User
 from finpanel.modules.auth.schemas import LoginResponse
+from finpanel.modules.backup import slot as restore_slot
 from finpanel.modules.household import service
 from finpanel.modules.household.models import Household
 from finpanel.modules.household.schemas import (
@@ -32,6 +33,10 @@ from finpanel.modules.household.schemas import (
     SetupStatus,
 )
 from finpanel.modules.settings.service import DataKeyProvider
+
+RESTORE_RUNNING = (
+    "A backup is being restored on this finpanel. Wait for it to finish, then reload this page."
+)
 
 router = APIRouter(tags=["household"])
 
@@ -72,6 +77,9 @@ async def bootstrap(
     expected: str = request.app.state.bootstrap_token
     if not (body.bootstrap_token and secrets.compare_digest(body.bootstrap_token, expected)):
         raise Forbidden("Setup token required")
+    if restore_slot.SLOT.busy():
+        # A restore from the first screen is running: its swap would replace this login.
+        raise Conflict(RESTORE_RUNNING, extra={"reason": "running"})
     created = await service.bootstrap(
         db,
         username=body.username,

@@ -8,6 +8,10 @@ log_format finpanel '$remote_addr - $remote_user [$time_local] "$request" '
                     '"$http_user_agent" "$http_x_forwarded_for" '
                     'declared_len=$http_content_length req_len=$request_length rt=$request_time';
 
+# One restore body at a time reaches the api, whoever sends it (the two restore locations
+# below): each is up to 210 MB, held in the api's memory-backed /tmp while it arrives.
+limit_conn_zone $server_name zone=restore:1m;
+
 server {
     listen 8080;
     server_name _;
@@ -68,10 +72,13 @@ server {
         # MAX_BACKUP_BYTES) and its .hmac, and answers only once the database has been swapped:
         # a bigger body, streamed to the api as it arrives, and up to ten minutes to answer.
         # The restore itself stops within RESTORE_BUDGET_S (540 s) of receiving the files, so
-        # its answer, restart_required included, always comes before this cut.
+        # its answer, restart_required included, always comes before this cut. A second
+        # restore while one is in flight gets 409 here, as the api would answer it.
         # Exact matches: no other path gains.
         location = /api/v1/backup/restore {
             client_max_body_size 210m;
+            limit_conn restore 1;
+            limit_conn_status 409;
             proxy_request_buffering off;
             proxy_read_timeout 600s;
             proxy_send_timeout 600s;
@@ -79,6 +86,8 @@ server {
         }
         location = /api/v1/setup/restore {
             client_max_body_size 210m;
+            limit_conn restore 1;
+            limit_conn_status 409;
             proxy_request_buffering off;
             proxy_read_timeout 600s;
             proxy_send_timeout 600s;

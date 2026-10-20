@@ -659,7 +659,11 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** Admin Restore */
+    /**
+     * Admin Restore
+     * @description Session and CSRF, checked before the body too (guard.py), then the password again and
+     *     the typed confirmation. 5 tries an hour per person.
+     */
     post: operations["admin_restore_api_v1_backup_restore_post"];
     delete?: never;
     options?: never;
@@ -679,7 +683,9 @@ export interface paths {
     /**
      * Setup Restore
      * @description Public, like /setup/bootstrap, and gated the same way: the setup token, only while no
-     *     login exists, and 5 tries an hour per address (main.py).
+     *     login exists, and 5 tries an hour per address (main.py). The token travels in a header, so
+     *     guard.py checks it before the body is read; it is checked again here, and the "no login
+     *     yet" once more right before the swap.
      */
     post: operations["setup_restore_api_v1_setup_restore_post"];
     delete?: never;
@@ -1876,11 +1882,6 @@ export interface components {
       sidecar: string;
       /** Key */
       key: string;
-      /**
-       * Setup Token
-       * @default
-       */
-      setup_token: string;
     };
     /** BootstrapRequest */
     BootstrapRequest: {
@@ -4702,7 +4703,9 @@ export interface operations {
   setup_restore_api_v1_setup_restore_post: {
     parameters: {
       query?: never;
-      header?: never;
+      header?: {
+        "X-Setup-Token"?: string;
+      };
       path?: never;
       cookie?: never;
     };

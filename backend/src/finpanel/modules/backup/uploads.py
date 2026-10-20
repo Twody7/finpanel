@@ -49,7 +49,9 @@ def _shown(filename: str | None) -> str:
 
 async def receive(backup: UploadFile, sidecar: UploadFile) -> RestoreFiles:
     """Both files in a new private dir. Raises RestoreRefused (too_large, not_a_sidecar) or
-    whatever the copy raised, and then nothing is left behind."""
+    whatever the copy raised (OSError: the temp space is full), and then nothing is left behind.
+    Either way the uploads are closed: Starlette's spooled copies go now, not when the request
+    ends minutes later."""
     work = Path(tempfile.mkdtemp(prefix="finpanel-restore-"))
     try:
         enc, mac = work / "backup.sql.enc", work / "backup.sql.enc.hmac"
@@ -60,6 +62,9 @@ async def receive(backup: UploadFile, sidecar: UploadFile) -> RestoreFiles:
     except BaseException:
         shutil.rmtree(work, ignore_errors=True)
         raise
+    finally:
+        await backup.close()
+        await sidecar.close()
     return RestoreFiles(enc, mac, _shown(backup.filename))
 
 

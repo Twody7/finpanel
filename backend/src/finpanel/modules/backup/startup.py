@@ -9,9 +9,11 @@ The lifespan (main.py) runs, in this order:
 2. `settle_staged_key`: `master.key.new`, a key a restore staged, becomes `master.key` when it
    opens the live data and `master.key` doesn't (killed after the swap, before the commit),
    and goes otherwise;
-3. `lower_stale_flag`: the worker's restore-in-progress flag comes down;
-then, once the master key is resolved, `restore.drop_leftovers` drops what is left on the
-server, with that key.
+then, once the master key is resolved:
+3. `settle_flag`: the worker's restore-in-progress flag comes down, but only when that key
+   opens the live data. After a `restart_required` restore, a start before the person set the
+   key would otherwise let the worker run scheduled backups on a key that opens nothing;
+4. `restore.drop_leftovers` drops what is left on the server, with that key.
 None of it stops the api from starting: a step that fails is logged.
 """
 
@@ -33,11 +35,10 @@ log = logging.getLogger("finpanel.backup")
 
 
 async def recover(settings: Settings) -> None:
-    """Steps 1 to 3 of the module docstring."""
+    """Steps 1 and 2 of the module docstring: before the master key is resolved."""
     url = settings.database_url.get_secret_value()
     await recover_live(url)
     await settle_staged_key(settings)
-    lower_stale_flag(settings)
 
 
 async def recover_live(database_url: str) -> None:
@@ -132,6 +133,24 @@ async def settle_staged_key(settings: Settings) -> None:
         log.warning("a restore was cut short after its swap: its key is now master.key")
         return
     _discard(settings)
+
+
+async def settle_flag(settings: Settings, key: bytes) -> None:
+    """Step 3: with the master key this start resolved."""
+    if not restore_gate.is_raised(settings.data_dir):
+        return
+    try:
+        opens = await _opens(settings.database_url.get_secret_value(), key)
+    except Exception:  # noqa: BLE001 - unreadable reads as "doesn't open"
+        log.warning("could not check the live database's data key", exc_info=True)
+        opens = False
+    if not opens:
+        log.warning(
+            "the master key doesn't open the live database: the worker stays parked until a "
+            "start with the key that does (FINPANEL_MASTER_KEY or FINPANEL_MASTER_KEY_FILE)"
+        )
+        return
+    lower_stale_flag(settings)
 
 
 def lower_stale_flag(settings: Settings) -> None:

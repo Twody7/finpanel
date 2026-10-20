@@ -675,10 +675,11 @@ async def test_when_the_undo_fails_too_the_key_that_opens_the_live_data_is_kept(
 
     monkeypatch.setattr(master_key, "commit_staged", broken_commit)
     monkeypatch.setattr(scratch, "swap_back", broken_undo)
-    with pytest.raises(RuntimeError, match="invented undo failure"):
+    with pytest.raises(restore.RestoreStuck) as stuck:
         await _restore(
             url, files, pg_tools, data, current=MasterKey(base64.b64decode(KEY_B), "generated")
         )
+    assert "invented undo failure" in str(stuck.value.__cause__)
     assert await household_name(url) == "Before"
     assert (data / master_key.STAGED_FILENAME).read_text().strip() == KEY_A
     assert (data / "master.key").read_text().strip() == KEY_B
@@ -938,4 +939,40 @@ async def test_a_line_longer_than_finpanel_loads_is_refused(
     crafted = _craft(files, lambda sql: b"-- " + b"x" * (2 * 1024 * 1024) + b"\n" + sql)
     refusal = await _refused(_restore(url, crafted, pg_tools, tmp_path / "data"))
     assert refusal.reason == "load_failed"
+    await _untouched(url, tmp_path / "data")
+
+
+async def test_a_restore_waits_for_the_restart_a_kept_key_file_needs(
+    restore_db: MakeDb, pg_tools: PgTools, tmp_path: Path
+) -> None:
+    """master.key.new at a restore's start is the double failure's: the only key file that
+    opens the live data, which the next start puts in place. No restore runs, nor removes it,
+    until then."""
+    url, files = await _ready(restore_db, pg_tools, tmp_path)
+    data = tmp_path / "data"
+    data.mkdir()
+    staged = data / master_key.STAGED_FILENAME
+    staged.write_text(KEY_C + "\n")
+    refusal = await _refused(_restore(url, files, pg_tools, data))
+    assert (refusal.reason, refusal.status, refusal.message) == (
+        "restart_needed",
+        409,
+        restore.RESTART_NEEDED,
+    )
+    assert staged.read_text().strip() == KEY_C
+    assert await household_name(url) == "After"
+    assert not restore_gate.is_raised(data)
+
+
+async def test_a_schema_named_like_a_system_one_is_compared_too(
+    restore_db: MakeDb, pg_tools: PgTools, tmp_path: Path
+) -> None:
+    url, files = await _ready(restore_db, pg_tools, tmp_path)
+    hidden = (
+        "CREATE SCHEMA information_schema_x;\n"
+        "CREATE FUNCTION information_schema_x.f() RETURNS int LANGUAGE sql AS $$ SELECT 1 $$;\n"
+    )
+    crafted = _craft(files, lambda sql: sql + hidden.encode())
+    refusal = await _refused(_restore(url, crafted, pg_tools, tmp_path / "data"))
+    assert refusal.reason == "schema_differs"
     await _untouched(url, tmp_path / "data")

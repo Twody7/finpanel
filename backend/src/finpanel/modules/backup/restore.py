@@ -117,6 +117,10 @@ SCHEMA_DIFFERS = (
     "This backup holds database code finpanel doesn't have, so nothing was restored. Choose a "
     "backup finpanel made itself."
 )
+RESTART_NEEDED = (
+    "A restore couldn't finish, and finpanel needs a restart to complete it. Restart finpanel "
+    "(docker compose restart api), then sign in again."
+)
 OUT_OF_TIME = (
     "The restore ran out of time before it could put your data in place, so nothing changed. "
     "Try again, or restore with docker compose run --rm restore instead (docs/guides/backups.md)."
@@ -139,6 +143,8 @@ RefusalReason = Literal[
     "worker_busy",
     "schema_differs",
     "out_of_time",
+    "restart_needed",
+    "setup_done",
 ]
 
 
@@ -154,6 +160,13 @@ class RestoreRefused(Exception):  # noqa: N818 - named for what the page shows: 
     def as_app_error(self) -> AppError:
         cls = Conflict if self.status == 409 else BadRequest
         return cls(self.message, extra={"reason": self.reason})
+
+
+class RestoreStuck(Exception):  # noqa: N818 - named for the state it leaves
+    """The swap could neither finish nor be undone: the restored database is live and
+    `master.key.new` holds the key that opens it. The api's next start puts that key in place
+    (`startup.settle_staged_key`) and completes the restore; until then a restore is refused
+    (`restart_needed`) and the file is never removed."""
 
 
 @dataclass(frozen=True)
@@ -173,6 +186,8 @@ class Outcome:
 # Each takes the seconds it may use: what is left of the restore's budget, capped.
 Gate = Callable[[float], Awaitable[bool]]
 Safety = Callable[[float], Awaitable[None]]
+# Runs once the worker has parked, right before the swap: raises RestoreRefused to stop.
+Check = Callable[[], Awaitable[None]]
 
 # One api process runs restores; a second request while one runs is refused, never queued.
 _LOCK = asyncio.Lock()
@@ -254,6 +269,8 @@ async def _prepare(url: str, key: bytes, files: RestoreFiles, via: str) -> None:
 
 @dataclass
 class _State:
+    # This run wrote `master.key.new`: the only one it may remove.
+    staged: bool = False
     # The restored database is the live one.
     swapped: bool = False
     # The swap could neither finish nor be undone: `master.key.new` may be the only key file
@@ -292,24 +309,41 @@ async def restore(
     gate: Gate,
     safety: Safety | None,
     via: Literal["admin", "setup"],
+    before_swap: Check | None = None,
     now: datetime | None = None,
     clock: Callable[[], float] = time.monotonic,
 ) -> Outcome:
-    """See the module docstring. Raises RestoreRefused; anything else is a bug and leaves the
-    live database as it was (a failure after the swap puts the live database back)."""
+    """See the module docstring. Raises RestoreRefused, or RestoreStuck when the swap could
+    neither finish nor be undone; anything else is a bug and leaves the live database as it was
+    (a failure after the swap puts the live database back)."""
     if _LOCK.locked():
         raise RestoreRefused("running", RUNNING, 409)
+    if master_key.staged_key_path(settings).exists():  # noqa: ASYNC240 - one stat
+        # Only a restore that could neither finish nor be undone leaves one while the api runs
+        # (each start settles any other): it may be the only key file that opens the live data.
+        raise RestoreRefused("restart_needed", RESTART_NEEDED, 409)
     async with _LOCK:
         state = _State()
         try:
             return await _restore(
-                files, key_text, settings, current, engine, gate, safety, via, now, clock, state
+                files,
+                key_text,
+                settings,
+                current,
+                engine,
+                gate,
+                safety,
+                via,
+                before_swap,
+                now,
+                clock,
+                state,
             )
         finally:
             # A staged key is a second copy of the key: a commit renamed it into place, and
-            # every other way out of here removes it (with any an earlier crash left), unless
-            # it is the only key file that opens the live database.
-            if not state.keep_staged:
+            # every other way out of here removes the one this run staged, unless it is the
+            # only key file that opens the live database.
+            if state.staged and not state.keep_staged:
                 try:
                     master_key.discard_staged(settings)
                 except OSError:
@@ -325,6 +359,7 @@ async def _restore(
     gate: Gate,
     safety: Safety | None,
     via: Literal["admin", "setup"],
+    before_swap: Check | None,
     now: datetime | None,
     clock: Callable[[], float],
     state: _State,
@@ -362,6 +397,7 @@ async def _restore(
                 live=live,
                 adopt=adopt,
                 via=via,
+                before_swap=before_swap,
                 now=now or datetime.now(UTC),
                 deadline=deadline,
                 state=state,
@@ -397,6 +433,7 @@ async def _load_and_swap(
     live: str,
     adopt: bool,
     via: str,
+    before_swap: Check | None,
     now: datetime,
     deadline: _Deadline,
     state: _State,
@@ -416,9 +453,13 @@ async def _load_and_swap(
             raise RestoreRefused("schema_differs", SCHEMA_DIFFERS)
         await _prepare(target, key, files, via)
         if adopt:
+            # Before the write: a write that fails half way leaves a file this run must remove.
+            state.staged = True
             master_key.stage(settings, key)
         if not await gate(deadline.allow(WORKER_PARK_TIMEOUT_S)):
             raise RestoreRefused("worker_busy", WORKER_BUSY, 409)
+        if before_swap is not None:
+            await before_swap()
         deadline.check_swap()
         await engine.dispose()
         await _to_the_end(
@@ -453,7 +494,9 @@ async def _load_as_loader(
 
     Past `seconds`, psql is killed (`scratch.load`'s clean-up) and a migration still running in
     its thread is left to fail: `remove_loader` ends the loader's sessions, and the caller drops
-    the database."""
+    the database. A thread can't be stopped, so that one outlives the refusal until its
+    connection is ended; were it to reconnect in between, the loader role and the scratch
+    database still go (`drop_role`, `drop` WITH FORCE), and the next start drops what remains."""
     loader_url = await scratch.add_loader(admin, url, name, role)
     try:
         try:
@@ -509,13 +552,16 @@ async def _swap_in(
         log.error("could not put the restored key in place: undoing the restore")
         try:
             await scratch.swap_back(admin, live, old, name)
-        except BaseException:
+        except BaseException as exc:
             state.keep_staged = True
             log.critical(
                 "could not undo the restore: the restored database is live, the replaced one "
-                "is kept, and master.key.new holds the key that opens the live one",
+                "is kept, and master.key.new holds the key that opens the live one; the next "
+                "start completes the restore",
                 extra={"kept": old},
             )
+            if isinstance(exc, Exception):
+                raise RestoreStuck from exc
             raise
         state.swapped = False
         raise

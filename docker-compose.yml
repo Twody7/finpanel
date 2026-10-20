@@ -27,7 +27,9 @@ services:
     # volume, deliberately apart from the database volume.
     volumes: [key-data:/data]
     read_only: true
-    tmpfs: [/tmp]
+    # In memory, so capped: a restore's upload sits here twice for a moment (the form's spool
+    # and finpanel's copy, each up to nginx's 210m for the restore routes), plus headroom.
+    tmpfs: ["/tmp:size=512m"]
     security_opt: [no-new-privileges:true]
     restart: unless-stopped
 

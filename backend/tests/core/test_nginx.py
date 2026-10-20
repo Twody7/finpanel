@@ -133,3 +133,15 @@ def test_the_proxy_waits_longer_than_a_restore_may_run(path: str) -> None:
     assert block, path
     read = re.search(r"proxy_read_timeout (\d+)s;", block.group(1))
     assert read and int(read.group(1)) >= RESTORE_BUDGET_S + 60
+
+
+def test_one_restore_body_at_a_time_reaches_the_api() -> None:
+    conf = TEMPLATE.read_text()
+    assert re.search(r"^limit_conn_zone \$server_name zone=restore:1m;$", conf, flags=re.M)
+    for path in ("/api/v1/backup/restore", "/api/v1/setup/restore"):
+        block = re.search(rf"location = {re.escape(path)} \{{([^}}]*)\}}", conf)
+        assert block, path
+        assert "limit_conn restore 1;" in block.group(1)
+        assert "limit_conn_status 409;" in block.group(1)
+    # Nowhere else.
+    assert len(re.findall(r"limit_conn restore", conf)) == 2

@@ -313,35 +313,38 @@ async def read_revision(url: str) -> str | None:
 
 
 # What a database holds that runs code, or names it: the backup's must equal the live one's.
-# Nothing in a system schema (pg_*, information_schema) is the backup's own.
+# Nothing in a system schema (pg_*, information_schema) is the backup's own: matched exactly, so
+# `information_schema_x` is compared like any other schema.
 _CATALOG = {
     "schemas": (
-        "select n.nspname from pg_namespace n where n.nspname !~ '^(pg_|information_schema)'"
+        "select n.nspname from pg_namespace n "
+        "where n.nspname <> 'information_schema' and n.nspname !~ '^pg_'"
     ),
     "relations": (
         "select n.nspname, c.relname, c.relkind, c.relrowsecurity, c.relforcerowsecurity "
         "from pg_class c join pg_namespace n on n.oid = c.relnamespace "
         "where c.relkind in ('r', 'p', 'v', 'm', 'f') "
-        "and n.nspname !~ '^(pg_|information_schema)'"
+        "and n.nspname <> 'information_schema' and n.nspname !~ '^pg_'"
     ),
     "functions": (
         "select n.nspname, p.proname, pg_get_function_identity_arguments(p.oid), p.prokind, "
         "p.prosecdef, p.provolatile, p.proconfig::text, l.lanname, p.prosrc "
         "from pg_proc p join pg_namespace n on n.oid = p.pronamespace "
         "join pg_language l on l.oid = p.prolang "
-        "where n.nspname !~ '^(pg_|information_schema)'"
+        "where n.nspname <> 'information_schema' and n.nspname !~ '^pg_'"
     ),
     "triggers": (
         "select n.nspname, c.relname, t.tgname, t.tgenabled, pg_get_triggerdef(t.oid) "
         "from pg_trigger t join pg_class c on c.oid = t.tgrelid "
         "join pg_namespace n on n.oid = c.relnamespace "
-        "where not t.tgisinternal and n.nspname !~ '^(pg_|information_schema)'"
+        "where not t.tgisinternal "
+        "and n.nspname <> 'information_schema' and n.nspname !~ '^pg_'"
     ),
     "rules": (
         "select n.nspname, c.relname, r.rulename, r.ev_enabled, pg_get_ruledef(r.oid) "
         "from pg_rewrite r join pg_class c on c.oid = r.ev_class "
         "join pg_namespace n on n.oid = c.relnamespace "
-        "where n.nspname !~ '^(pg_|information_schema)'"
+        "where n.nspname <> 'information_schema' and n.nspname !~ '^pg_'"
     ),
     "event_triggers": "select evtname, evtevent, evtfoid::regproc::text from pg_event_trigger",
     "extensions": "select extname from pg_extension",
@@ -349,7 +352,7 @@ _CATALOG = {
         "select n.nspname, c.relname, a.attname, pg_get_expr(d.adbin, d.adrelid) "
         "from pg_attrdef d join pg_attribute a on a.attrelid = d.adrelid and a.attnum = d.adnum "
         "join pg_class c on c.oid = d.adrelid join pg_namespace n on n.oid = c.relnamespace "
-        "where n.nspname !~ '^(pg_|information_schema)'"
+        "where n.nspname <> 'information_schema' and n.nspname !~ '^pg_'"
     ),
     # A dump and reload parses a CHECK again, and its text comes back spelled differently
     # (`ARRAY[...]::text[]` as `ARRAY[(...)::text]`): `_calls` keeps what can run instead.
@@ -358,18 +361,18 @@ _CATALOG = {
         "select n.nspname, con.conrelid::regclass::text, con.conname, con.contype, "
         "pg_get_constraintdef(con.oid) "
         "from pg_constraint con join pg_namespace n on n.oid = con.connamespace "
-        "where n.nspname !~ '^(pg_|information_schema)'"
+        "where n.nspname <> 'information_schema' and n.nspname !~ '^pg_'"
     ),
     "operators": (
         "select n.nspname, o.oprname, o.oprcode::regproc::text, o.oprleft::regtype::text, "
         "o.oprright::regtype::text from pg_operator o "
         "join pg_namespace n on n.oid = o.oprnamespace "
-        "where n.nspname !~ '^(pg_|information_schema)'"
+        "where n.nspname <> 'information_schema' and n.nspname !~ '^pg_'"
     ),
     "types": (
         "select n.nspname, t.typname, t.typtype, t.typinput::regproc::text, "
         "t.typoutput::regproc::text from pg_type t join pg_namespace n on n.oid = t.typnamespace "
-        "where n.nspname !~ '^(pg_|information_schema)'"
+        "where n.nspname <> 'information_schema' and n.nspname !~ '^pg_'"
     ),
     # 16384 is FirstNormalObjectId: below it, the server's own objects.
     "casts": (
@@ -382,7 +385,7 @@ _CATALOG = {
         "pg_get_expr(p.polqual, p.polrelid), pg_get_expr(p.polwithcheck, p.polrelid) "
         "from pg_policy p join pg_class c on c.oid = p.polrelid "
         "join pg_namespace n on n.oid = c.relnamespace "
-        "where n.nspname !~ '^(pg_|information_schema)'"
+        "where n.nspname <> 'information_schema' and n.nspname !~ '^pg_'"
     ),
 }
 

@@ -15,10 +15,11 @@ from pathlib import Path
 
 import pytest
 from fastapi import FastAPI
+from pydantic import SecretStr
 from sqlalchemy import text
 
 from finpanel.core import master_key, restore_gate
-from finpanel.core.config import reset_settings_cache
+from finpanel.core.config import Settings, get_settings, reset_settings_cache
 from finpanel.main import create_app
 from finpanel.modules.backup import scratch
 from tests.conftest import MASTER_KEY
@@ -194,6 +195,7 @@ async def test_a_file_the_start_cant_remove_is_a_warning_not_a_silence(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     url = await restore_db()
+    restore_gate.raise_flag(tmp_path / "data")
 
     def stuck(data_dir: Path) -> None:
         raise PermissionError("invented: read-only volume")
@@ -204,3 +206,96 @@ async def test_a_file_the_start_cant_remove_is_a_warning_not_a_silence(
     caplog.set_level(logging.WARNING, logger="finpanel")
     await _start(url, tmp_path / "data", monkeypatch, env_key=True)
     assert any("restore-in-progress" in r.getMessage() for r in caplog.records)
+
+
+async def test_a_start_keeps_the_worker_parked_while_its_key_cant_open_the_live_data(
+    restore_db: MakeDb,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """restart_required, then a start before the person set the key: the worker must not run
+    scheduled backups on a key that opens nothing."""
+    url = await restore_db()
+    await seed(url, KEY_A)
+    data = tmp_path / "data"
+    restore_gate.raise_flag(data)
+    monkeypatch.setenv("FINPANEL_MASTER_KEY", KEY_B)
+    monkeypatch.setattr("finpanel.main.configure_logging", lambda level: None)
+    caplog.set_level(logging.WARNING, logger="finpanel")
+    await _start(url, data, monkeypatch, env_key=True)
+    assert restore_gate.is_raised(data)
+    assert any("parked" in r.getMessage() for r in caplog.records)
+    monkeypatch.setenv("FINPANEL_MASTER_KEY", KEY_A)
+    await _start(url, data, monkeypatch, env_key=True)
+    assert not restore_gate.is_raised(data)
+
+
+def _generated(url: str, data: Path) -> Settings:
+    return get_settings().model_copy(
+        update={
+            "database_url": SecretStr(url),
+            "data_dir": data,
+            "master_key": None,
+            "master_key_file": None,
+        }
+    )
+
+
+def _keys(data: Path, current: str, staged: str) -> None:
+    data.mkdir(parents=True, exist_ok=True)
+    (data / master_key.GENERATED_FILENAME).write_text(current + "\n")
+    (data / master_key.STAGED_FILENAME).write_text(staged + "\n")
+
+
+async def test_both_key_files_stay_while_the_live_database_cant_be_read(tmp_path: Path) -> None:
+    from finpanel.modules.backup import startup
+
+    data = tmp_path / "data"
+    _keys(data, KEY_B, KEY_A)
+    nowhere = "postgresql+asyncpg://nobody:nothing@127.0.0.1:1/nothing"
+    await startup.settle_staged_key(_generated(nowhere, data))
+    assert (data / master_key.GENERATED_FILENAME).read_text().strip() == KEY_B
+    assert (data / master_key.STAGED_FILENAME).read_text().strip() == KEY_A
+
+
+async def test_a_staged_key_that_cant_be_put_in_place_stays_for_the_next_start(
+    restore_db: MakeDb,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    from finpanel.modules.backup import startup
+
+    url = await restore_db()
+    await seed(url, KEY_A)
+    data = tmp_path / "data"
+    _keys(data, KEY_B, KEY_A)
+
+    def stuck(settings: object) -> None:
+        raise PermissionError("invented: read-only volume")
+
+    monkeypatch.setattr(master_key, "commit_staged", stuck)
+    caplog.set_level(logging.ERROR, logger="finpanel")
+    await startup.settle_staged_key(_generated(url, data))
+    assert (data / master_key.STAGED_FILENAME).read_text().strip() == KEY_A
+    assert (data / master_key.GENERATED_FILENAME).read_text().strip() == KEY_B
+    assert any(r.levelno == logging.ERROR for r in caplog.records)
+
+
+async def test_with_the_server_down_the_live_check_neither_raises_nor_fails_the_start() -> None:
+    from finpanel.modules.backup import startup
+
+    nowhere = "postgresql+asyncpg://nobody:nothing@127.0.0.1:1/nothing"
+    await startup.recover_live(nowhere)
+    env = {**os.environ, "DATABASE_URL": nowhere}
+    done = await asyncio.to_thread(
+        subprocess.run,
+        [sys.executable, "-m", "finpanel.modules.backup.startup"],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr

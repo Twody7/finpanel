@@ -3,6 +3,8 @@ from __future__ import annotations
 import asyncio
 import base64
 import contextlib
+import errno
+import json
 import logging
 import tempfile
 from collections.abc import AsyncIterator, Awaitable, Callable
@@ -12,7 +14,7 @@ from typing import Any
 
 import httpx
 import pytest
-from fastapi import FastAPI
+from fastapi import FastAPI, UploadFile
 from sqlalchemy import select
 
 from finpanel.core import master_key, restore_gate
@@ -20,7 +22,7 @@ from finpanel.core.audit import AuditLog
 from finpanel.core.config import reset_settings_cache
 from finpanel.main import create_app
 from finpanel.modules.auth.service import create_user
-from finpanel.modules.backup import restore_router, scratch, uploads
+from finpanel.modules.backup import restore, restore_router, scratch, slot, uploads
 from finpanel.modules.backup.deps import restarter, safety, worker_gate
 from finpanel.modules.backup.restore import RestoreFiles
 from finpanel.modules.household.models import Household
@@ -35,6 +37,7 @@ from tests.modules.backup.conftest import (
 
 MakeDb = Callable[[], Awaitable[str]]
 OTHER_KEY = base64.b64encode(b"\x02" * 32).decode()
+TOKEN_HEADER = "X-Setup-Token"
 
 
 @dataclass
@@ -42,8 +45,10 @@ class Rt:
     url: str
     app: FastAPI
     client: httpx.AsyncClient
+    data: Path
     restarts: list[int] = field(default_factory=list)
     safety_runs: list[int] = field(default_factory=list)
+    dirs: list[Path] = field(default_factory=list)
 
 
 @pytest.fixture
@@ -58,17 +63,28 @@ async def rt(
     restore_db: MakeDb, pg_tools: PgTools, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> AsyncIterator[Rt]:
     """An app whose database is a throwaway one a restore may replace. The worker parks at
-    once, and the restart and the safety backup are recorded, not run."""
+    once, the restart and the safety backup are recorded, not run, and every temp dir a
+    restore makes is recorded. Afterwards no restore is left running, and the slot is free."""
     url = await restore_db()
+    data = tmp_path / "data"
     monkeypatch.setenv("DATABASE_URL", url)
-    monkeypatch.setenv("FINPANEL_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("FINPANEL_DATA_DIR", str(data))
     monkeypatch.setenv("FINPANEL_PSQL", str(pg_tools.psql))
+    monkeypatch.setattr(restore_router, "RESTART_DELAY_S", 0.0)
     reset_settings_cache()
     app = create_app()
     async with app.router.lifespan_context(app):
         transport = httpx.ASGITransport(app=app)
         async with httpx.AsyncClient(transport=transport, base_url="https://testserver") as c:
-            box = Rt(url, app, c)
+            box = Rt(url, app, c, data)
+            real = tempfile.mkdtemp
+
+            def recording(**kw: Any) -> str:
+                path = real(**kw)
+                box.dirs.append(Path(path))
+                return path
+
+            monkeypatch.setattr(uploads.tempfile, "mkdtemp", recording)
 
             async def recorded_safety(seconds: float) -> None:
                 box.safety_runs.append(1)
@@ -77,6 +93,10 @@ async def rt(
             app.dependency_overrides[restarter] = lambda: lambda: box.restarts.append(1)
             app.dependency_overrides[safety] = lambda: recorded_safety
             yield box
+            await asyncio.wait_for(
+                asyncio.gather(*restore_router.running(), return_exceptions=True), 60
+            )
+    assert not slot.SLOT.busy()
 
 
 def _multipart(files: RestoreFiles, **fields: str) -> dict[str, Any]:
@@ -89,9 +109,33 @@ def _multipart(files: RestoreFiles, **fields: str) -> dict[str, Any]:
     }
 
 
-async def _setup_restore(rt: Rt, files: RestoreFiles, **over: str) -> httpx.Response:
-    fields = {"key": MASTER_KEY, "setup_token": BOOTSTRAP_TOKEN, **over}
-    return await rt.client.post("/api/v1/setup/restore", **_multipart(files, **fields))
+async def _setup_restore(
+    rt: Rt, files: RestoreFiles, *, token: str | bytes = BOOTSTRAP_TOKEN, **over: str
+) -> httpx.Response:
+    fields = {"key": MASTER_KEY, **over}
+    return await rt.client.post(
+        "/api/v1/setup/restore", headers={TOKEN_HEADER: token}, **_multipart(files, **fields)
+    )
+
+
+async def _restarted(rt: Rt, times: int = 1) -> None:
+    """The restart is scheduled once the restore's outcome is final, just after the response."""
+    for _ in range(200):
+        if len(rt.restarts) >= times:
+            return
+        await asyncio.sleep(0.01)
+    raise AssertionError(f"no restart: {rt.restarts}")
+
+
+def _no_dir_left(rt: Rt) -> None:
+    assert rt.dirs, "no restore received its files"
+    assert [d for d in rt.dirs if d.exists()] == []
+
+
+async def _audited(rt: Rt, action: str) -> list[dict[str, Any]]:
+    async with rt.app.state.session_factory() as s:
+        rows = (await s.execute(select(AuditLog).where(AuditLog.action == action))).scalars()
+        return [r.metadata_ for r in rows]
 
 
 async def test_a_fresh_install_restores_with_its_setup_token(
@@ -105,19 +149,29 @@ async def test_a_fresh_install_restores_with_its_setup_token(
         "key_source": "env",
         "boot_id": rt.app.state.boot_id,
     }
-    assert rt.restarts == [1]  # after the response went out
+    await _restarted(rt)
     assert rt.safety_runs == []  # nothing here to keep
     assert await household_name(rt.url) == "Before"
     assert MASTER_KEY not in caplog.text and MASTER_KEY[:20] not in caplog.text
+    assert BOOTSTRAP_TOKEN not in caplog.text
+    _no_dir_left(rt)
 
 
-@pytest.mark.parametrize("token", ["", "wrong-token", "é-not-ascii"])
+@pytest.mark.parametrize("token", ["", "wrong-token", "é-not-ascii".encode()])
 async def test_without_the_setup_token_nothing_happens(
-    rt: Rt, backup_files: RestoreFiles, token: str
+    rt: Rt, backup_files: RestoreFiles, token: str | bytes
 ) -> None:
-    r = await _setup_restore(rt, backup_files, setup_token=token)
+    r = await _setup_restore(rt, backup_files, token=token)
     assert r.status_code == 403
     assert await household_name(rt.url) is None and rt.restarts == []
+
+
+async def test_the_token_in_the_form_counts_for_nothing(rt: Rt, backup_files: RestoreFiles) -> None:
+    r = await rt.client.post(
+        "/api/v1/setup/restore",
+        **_multipart(backup_files, key=MASTER_KEY, setup_token=BOOTSTRAP_TOKEN),
+    )
+    assert r.status_code == 403
 
 
 async def test_a_set_up_finpanel_points_to_admin(rt: Rt, backup_files: RestoreFiles) -> None:
@@ -143,28 +197,17 @@ async def test_data_kept_by_reset_account_gets_a_safety_backup_first(
 
 
 async def test_the_setup_route_takes_five_tries_an_hour(rt: Rt, backup_files: RestoreFiles) -> None:
-    codes = [
-        (await _setup_restore(rt, backup_files, setup_token="wrong")).status_code for _ in range(6)
-    ]
+    codes = [(await _setup_restore(rt, backup_files, token="wrong")).status_code for _ in range(6)]
     assert codes == [403] * 5 + [429]
 
 
 async def test_an_oversized_backup_is_refused_and_its_temp_dir_goes(
     rt: Rt, backup_files: RestoreFiles, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    made: list[Path] = []
-    real = tempfile.mkdtemp
-
-    def recording(**kw: Any) -> str:
-        path = real(**kw)
-        made.append(Path(path))
-        return path
-
-    monkeypatch.setattr(uploads.tempfile, "mkdtemp", recording)
     monkeypatch.setattr(uploads, "MAX_BACKUP_BYTES", 100)
     r = await _setup_restore(rt, backup_files)
     assert (r.status_code, r.json()["reason"]) == (400, "too_large")
-    assert made and not made[0].exists()
+    _no_dir_left(rt)
 
 
 async def _admin(rt: Rt) -> dict[str, str]:
@@ -180,34 +223,33 @@ async def _admin(rt: Rt) -> dict[str, str]:
     return {"X-CSRF-Token": token}
 
 
+ADMIN_FORM = {"key": MASTER_KEY, "password": PASSWORD, "confirm": "replace everything"}
+
+
 async def test_admin_restore_needs_the_password_and_the_typed_confirmation(
     rt: Rt, backup_files: RestoreFiles
 ) -> None:
     h = await _admin(rt)
-    base = {"key": MASTER_KEY, "password": PASSWORD, "confirm": "replace everything"}
 
     async def post(**over: str) -> httpx.Response:
-        form = _multipart(backup_files, **{**base, **over})
+        form = _multipart(backup_files, **{**ADMIN_FORM, **over})
         return await rt.client.post("/api/v1/backup/restore", headers=h, **form)
 
     r = await post(confirm="replace")
     assert (r.status_code, r.json()["reason"]) == (400, "confirm")
     r = await post(password="not-it")
     assert (r.status_code, r.json()["reason"]) == (400, "password")
-    async with rt.app.state.session_factory() as s:
-        refused = (
-            await s.execute(select(AuditLog).where(AuditLog.action == "backup.restore_refused"))
-        ).scalar_one()
-        assert refused.metadata_ == {"reason": "password"}
+    assert await _audited(rt, "backup.restore_refused") == [{"reason": "password"}]
     assert await household_name(rt.url) == "After" and rt.safety_runs == []
     r = await post(confirm="  Replace Everything ")
     assert r.status_code == 202, r.text
-    assert rt.safety_runs == [1] and rt.restarts == [1]
+    await _restarted(rt)
+    assert rt.safety_runs == [1]
     assert await household_name(rt.url) == "Before"
 
 
 async def test_admin_restore_needs_a_session_and_csrf(rt: Rt, backup_files: RestoreFiles) -> None:
-    form = _multipart(backup_files, key=MASTER_KEY, password=PASSWORD, confirm="replace everything")
+    form = _multipart(backup_files, **ADMIN_FORM)
     assert (await rt.client.post("/api/v1/backup/restore", **form)).status_code == 401
     await _admin(rt)
     assert (await rt.client.post("/api/v1/backup/restore", **form)).status_code == 403
@@ -220,12 +262,9 @@ async def test_a_refusal_is_a_problem_with_its_reason_and_is_audited(
     r = await _setup_restore(rt, backup_files, key=other)
     assert (r.status_code, r.json()["reason"]) == (400, "wrong_key")
     assert r.json()["detail"].startswith("This key doesn't open this backup")
-    assert not restore_gate.is_raised(rt.app.state.settings.data_dir)
-    async with rt.app.state.session_factory() as s:
-        refused = (
-            await s.execute(select(AuditLog).where(AuditLog.action == "backup.restore_refused"))
-        ).scalar_one()
-        assert refused.metadata_ == {"reason": "wrong_key"}
+    assert not restore_gate.is_raised(rt.data)
+    assert await _audited(rt, "backup.restore_refused") == [{"reason": "wrong_key"}]
+    _no_dir_left(rt)
 
 
 async def test_a_start_clears_what_an_interrupted_restore_left(
@@ -249,10 +288,6 @@ async def test_a_start_clears_what_an_interrupted_restore_left(
     await admin.dispose()
 
 
-# Beyond the brief: the outcome a person must act on, a request that goes away mid-restore,
-# and an error that isn't a refusal.
-
-
 async def test_a_key_from_the_environment_that_differs_answers_restart_required(
     restore_db: MakeDb, pg_tools: PgTools, tmp_path: Path, rt: Rt
 ) -> None:
@@ -268,8 +303,9 @@ async def test_a_key_from_the_environment_that_differs_answers_restart_required(
     }
     # finpanel can't change FINPANEL_MASTER_KEY: no restart, and the worker stays parked
     # until the person sets it and restarts.
+    await asyncio.sleep(0.05)
     assert rt.restarts == []
-    assert restore_gate.is_raised(rt.app.state.settings.data_dir)
+    assert restore_gate.is_raised(rt.data)
     assert await household_name(rt.url) == "Before"
 
 
@@ -291,10 +327,12 @@ async def test_a_request_that_goes_away_mid_restore_still_finishes_it_and_restar
     request.cancel()
     with contextlib.suppress(asyncio.CancelledError):
         await request
+    assert slot.SLOT.busy()  # the restore holds it, not the request
     release.set()
     await asyncio.wait_for(asyncio.gather(*restore_router.running()), 60)
     assert await household_name(rt.url) == "Before"
-    assert rt.restarts == [1]
+    await _restarted(rt)
+    _no_dir_left(rt)
 
 
 async def test_an_unexpected_error_is_a_fixed_message_never_the_exception(
@@ -312,4 +350,277 @@ async def test_an_unexpected_error_is_a_fixed_message_never_the_exception(
     assert (body["reason"], body["detail"]) == ("failed", restore_router.FAILED)
     assert "invented" not in r.text and "read-only" not in r.text
     assert await household_name(rt.url) is None and rt.restarts == []
-    assert not restore_gate.is_raised(rt.app.state.settings.data_dir)
+    assert not restore_gate.is_raised(rt.data)
+    assert await _audited(rt, "backup.restore_failed") == [{"reason": "failed"}]
+    _no_dir_left(rt)
+
+
+async def test_a_full_temp_space_is_a_fixed_message_and_is_audited(
+    rt: Rt, backup_files: RestoreFiles, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def full(*args: object) -> None:
+        raise OSError(errno.ENOSPC, "invented: No space left on device")
+
+    monkeypatch.setattr(uploads, "_copy", full)
+    r = await _setup_restore(rt, backup_files)
+    assert r.status_code == 500
+    assert (r.json()["reason"], r.json()["detail"]) == ("upload_failed", restore_router.NO_ROOM)
+    assert "invented" not in r.text
+    assert await _audited(rt, "backup.restore_failed") == [{"reason": "upload_failed"}]
+    _no_dir_left(rt)
+
+
+async def test_the_uploads_are_closed_once_copied(
+    rt: Rt, backup_files: RestoreFiles, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Starlette's spooled copies are freed for the minutes the restore runs."""
+    seen: list[UploadFile] = []
+    real = uploads.receive
+
+    async def receive(backup: UploadFile, sidecar: UploadFile) -> RestoreFiles:
+        seen.extend([backup, sidecar])
+        return await real(backup, sidecar)
+
+    closed: list[bool] = []
+
+    async def gate(seconds: float) -> bool:
+        closed.extend(u.file.closed for u in seen)
+        return True
+
+    monkeypatch.setattr(uploads, "receive", receive)
+    rt.app.dependency_overrides[worker_gate] = lambda: gate
+    assert (await _setup_restore(rt, backup_files)).status_code == 202
+    assert closed == [True, True]
+
+
+# Before the body: nothing of a restore request is read until its sender has shown it may send
+# one, and no second one is read while a restore runs.
+
+
+async def _raw(app: FastAPI, path: str, headers: dict[str, str]) -> tuple[int, dict[str, Any], int]:
+    """POSTs to `path` straight through ASGI with a body that would take 200 MB: the status,
+    the problem and how many body messages the app asked for."""
+    asked = 0
+    sent: list[dict[str, Any]] = []
+
+    async def receive() -> dict[str, Any]:
+        nonlocal asked
+        asked += 1
+        if asked > 1:
+            return {"type": "http.disconnect"}
+        return {"type": "http.request", "body": b"--x--\r\n", "more_body": False}
+
+    async def send(message: dict[str, Any]) -> None:
+        sent.append(message)
+
+    raw = {
+        "host": "testserver",
+        "content-type": "multipart/form-data; boundary=x",
+        "content-length": str(200 * 1024 * 1024),
+        **headers,
+    }
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": "POST",
+        "scheme": "https",
+        "path": path,
+        "raw_path": path.encode(),
+        "query_string": b"",
+        "root_path": "",
+        "headers": [(k.lower().encode(), v.encode()) for k, v in raw.items()],
+        "client": ("127.0.0.1", 50000),
+        "server": ("testserver", 443),
+        "state": {},
+    }
+    await app(scope, receive, send)
+    start = next(m for m in sent if m["type"] == "http.response.start")
+    body = b"".join(m.get("body", b"") for m in sent if m["type"] == "http.response.body")
+    return start["status"], json.loads(body), asked
+
+
+@pytest.fixture
+def no_receive(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def never(*args: object) -> None:
+        raise AssertionError("the body was copied")
+
+    monkeypatch.setattr(uploads, "receive", never)
+
+
+@pytest.mark.usefixtures("no_receive")
+async def test_admin_restore_refuses_a_stranger_before_reading_the_body(rt: Rt) -> None:
+    status, problem, asked = await _raw(rt.app, "/api/v1/backup/restore", {})
+    assert (status, asked) == (401, 0)
+    cookie = "finpanel_session=not-a-session"
+    status, problem, asked = await _raw(rt.app, "/api/v1/backup/restore", {"cookie": cookie})
+    assert (status, asked) == (401, 0)
+
+
+@pytest.mark.usefixtures("no_receive")
+async def test_admin_restore_refuses_a_missing_csrf_token_before_reading_the_body(
+    rt: Rt,
+) -> None:
+    await _admin(rt)
+    cookie = "; ".join(f"{k}={v}" for k, v in rt.client.cookies.items())
+    status, _, asked = await _raw(rt.app, "/api/v1/backup/restore", {"cookie": cookie})
+    assert (status, asked) == (403, 0)
+
+
+@pytest.mark.usefixtures("no_receive")
+@pytest.mark.parametrize("token", ["", "wrong"])
+async def test_setup_restore_refuses_a_bad_token_before_reading_the_body(
+    rt: Rt, token: str
+) -> None:
+    status, _, asked = await _raw(rt.app, "/api/v1/setup/restore", {TOKEN_HEADER: token})
+    assert (status, asked) == (403, 0)
+
+
+@pytest.mark.usefixtures("no_receive")
+async def test_setup_restore_refuses_a_set_up_finpanel_before_reading_the_body(rt: Rt) -> None:
+    await _admin(rt)
+    headers = {TOKEN_HEADER: BOOTSTRAP_TOKEN}
+    status, problem, asked = await _raw(rt.app, "/api/v1/setup/restore", headers)
+    assert (status, problem["reason"], asked) == (409, "setup_done", 0)
+
+
+@pytest.mark.usefixtures("no_receive")
+async def test_a_second_restore_is_refused_before_its_body_is_read(rt: Rt) -> None:
+    ticket = slot.SLOT.take()
+    assert ticket is not None
+    try:
+        headers = {TOKEN_HEADER: BOOTSTRAP_TOKEN}
+        status, problem, asked = await _raw(rt.app, "/api/v1/setup/restore", headers)
+        assert (status, problem["reason"], asked) == (409, "running", 0)
+    finally:
+        slot.SLOT.release(ticket)
+
+
+async def test_the_slot_comes_back_after_a_refused_copy_and_after_a_restore(
+    rt: Rt, backup_files: RestoreFiles, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with monkeypatch.context() as m:
+        m.setattr(uploads, "MAX_BACKUP_BYTES", 100)
+        assert (await _setup_restore(rt, backup_files)).status_code == 400
+    assert not slot.SLOT.busy()
+    assert (await _setup_restore(rt, backup_files)).status_code == 202
+    await asyncio.wait_for(asyncio.gather(*restore_router.running()), 60)
+    assert not slot.SLOT.busy()
+
+
+async def test_a_strangers_junk_never_spends_the_admins_tries(
+    rt: Rt, backup_files: RestoreFiles
+) -> None:
+    form = _multipart(backup_files, **ADMIN_FORM)
+    codes = [(await rt.client.post("/api/v1/backup/restore", **form)).status_code for _ in range(6)]
+    assert codes == [401] * 6
+    h = await _admin(rt)
+    r = await rt.client.post("/api/v1/backup/restore", headers=h, **form)
+    assert r.status_code == 202, r.text
+
+
+async def test_the_admin_route_takes_five_tries_an_hour_per_person(
+    rt: Rt, backup_files: RestoreFiles
+) -> None:
+    h = await _admin(rt)
+    form = _multipart(backup_files, **{**ADMIN_FORM, "confirm": "no"})
+    codes = [
+        (await rt.client.post("/api/v1/backup/restore", headers=h, **form)).status_code
+        for _ in range(6)
+    ]
+    assert codes == [400] * 5 + [429]
+
+
+async def test_bootstrap_waits_while_a_restore_runs(rt: Rt) -> None:
+    ticket = slot.SLOT.take()
+    assert ticket is not None
+    try:
+        r = await rt.client.post(
+            "/api/v1/setup/bootstrap",
+            json={
+                "username": "eve",
+                "password": "Pa55word!x-long",
+                "bootstrap_token": BOOTSTRAP_TOKEN,
+            },
+        )
+        assert (r.status_code, r.json()["reason"]) == (409, "running")
+    finally:
+        slot.SLOT.release(ticket)
+
+
+async def test_a_login_made_during_a_setup_restore_stops_it_before_the_swap(
+    rt: Rt, backup_files: RestoreFiles
+) -> None:
+    async def gate(seconds: float) -> bool:
+        async with rt.app.state.session_factory() as s:
+            h = Household(name="Here")
+            s.add(h)
+            await s.flush()
+            await create_user(s, h.id, "eve", PASSWORD)
+            await s.commit()
+        return True
+
+    rt.app.dependency_overrides[worker_gate] = lambda: gate
+    r = await _setup_restore(rt, backup_files)
+    assert (r.status_code, r.json()["reason"]) == (409, "setup_done")
+    assert await household_name(rt.url) == "Here"
+    assert not restore_gate.is_raised(rt.data)
+
+
+async def test_a_restore_that_can_neither_finish_nor_undo_restarts_to_finish(
+    rt: Rt, backup_files: RestoreFiles, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The double failure: the key can't be put in place, and the swap can't be undone. The
+    api restarts, and its start puts master.key.new in place. Until then, no other restore may
+    run, nor take that file away."""
+    other = base64.b64decode(OTHER_KEY)
+    rt.data.mkdir(parents=True, exist_ok=True)
+    (rt.data / master_key.GENERATED_FILENAME).write_text(OTHER_KEY + "\n")
+    rt.app.state.master_key = master_key.MasterKey(other, "generated")
+    broken = [True]
+    real_commit, real_undo = master_key.commit_staged, scratch.swap_back
+
+    def commit(settings: Any) -> None:
+        if broken[0]:
+            raise OSError(30, "invented: Read-only file system")
+        real_commit(settings)
+
+    async def undo(*args: Any) -> None:
+        if broken[0]:
+            raise RuntimeError("invented undo failure")
+        await real_undo(*args)
+
+    monkeypatch.setattr(master_key, "commit_staged", commit)
+    monkeypatch.setattr(scratch, "swap_back", undo)
+    r = await _setup_restore(rt, backup_files)
+    assert r.status_code == 500
+    assert (r.json()["reason"], r.json()["detail"]) == ("restart_needed", restore_router.FINISHING)
+    await _restarted(rt)
+    staged = rt.data / master_key.STAGED_FILENAME
+    assert staged.read_text().strip() == MASTER_KEY
+
+    # The restored data is live, with its own login: a second try comes from Admin.
+    login = {"username": "dave", "password": PASSWORD}
+    assert (await rt.client.post("/api/v1/auth/login", json=login)).status_code == 200
+    csrf = (await rt.client.get("/api/v1/auth/session")).json()["csrf_token"]
+    form = _multipart(backup_files, **ADMIN_FORM)
+    r = await rt.client.post("/api/v1/backup/restore", headers={"X-CSRF-Token": csrf}, **form)
+    assert (r.status_code, r.json()["reason"]) == (409, "restart_needed")
+    assert r.json()["detail"] == restore.RESTART_NEEDED
+    assert staged.read_text().strip() == MASTER_KEY
+
+    broken[0] = False
+    monkeypatch.delenv("FINPANEL_MASTER_KEY")
+    reset_settings_cache()
+    app = create_app()
+    async with app.router.lifespan_context(app):
+        assert app.state.master_key.key == base64.b64decode(MASTER_KEY)
+    assert (rt.data / master_key.GENERATED_FILENAME).read_text().strip() == MASTER_KEY
+    assert not staged.exists()
+    assert not restore_gate.is_raised(rt.data)
+    admin = scratch.admin_engine(rt.url)
+    try:
+        assert await scratch.leftovers(admin, scratch.live_name(rt.url)) == []
+    finally:
+        await admin.dispose()
+    assert await household_name(rt.url) == "Before"
