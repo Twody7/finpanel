@@ -25,6 +25,9 @@ from finpanel.modules.backup.errors import NOT_MOUNTED, NOT_WRITABLE, BackupErro
 from finpanel.modules.backup.fileformat import Encryptor
 
 PREFIX = "finpanel-auto-"
+# The safety copy a restore takes first: never counted towards Keep, never pruned, never sent
+# to Google Drive, so "you can go back" stays true however many backups follow.
+MANUAL_PREFIX = "finpanel-manual-"
 # UTC date and time, then the microseconds: two runs in the same second (two Run now clicks
 # processed back to back) get their own names, and the names still sort in run order. The
 # plain YYYYMMDD-HHMMSS stamp, without them, is an automatic name too. Restore takes any
@@ -35,7 +38,9 @@ _STAMP = r"([0-9]{8}-[0-9]{6})(?:-([0-9]{6}))?"
 AUTOMATIC = re.compile(rf"\Afinpanel-auto-{_STAMP}\.sql\.enc\Z")
 # Shared with offsite.py: Drive retention matches exactly these names.
 SIDECAR = re.compile(rf"\Afinpanel-auto-{_STAMP}\.sql\.enc\.hmac\Z")
-_PARTIAL = re.compile(rf"\A\.finpanel-auto-{_STAMP}\.sql\.enc(?:\.hmac)?\.partial\Z")
+MANUAL = re.compile(rf"\Afinpanel-manual-{_STAMP}\.sql\.enc\Z")
+# What a killed run of either kind leaves behind.
+_PARTIAL = re.compile(rf"\A\.finpanel-(?:auto|manual)-{_STAMP}\.sql\.enc(?:\.hmac)?\.partial\Z")
 
 
 @dataclass(frozen=True)
@@ -44,10 +49,11 @@ class Written:
     size: int
 
 
-def backup_name(now: datetime) -> str:
-    """finpanel-auto-<UTC timestamp>-<microseconds>.sql.enc; the backup service's are
-    finpanel-<timestamp>.sql.enc."""
-    return f"{PREFIX}{now.astimezone(UTC):%Y%m%d-%H%M%S-%f}.sql.enc"
+def backup_name(now: datetime, *, manual: bool = False) -> str:
+    """finpanel-auto-<UTC timestamp>-<microseconds>.sql.enc (finpanel-manual-… for a restore's
+    safety copy); the backup service's are finpanel-<timestamp>.sql.enc."""
+    prefix = MANUAL_PREFIX if manual else PREFIX
+    return f"{prefix}{now.astimezone(UTC):%Y%m%d-%H%M%S-%f}.sql.enc"
 
 
 def age(name: str) -> tuple[str, str]:
@@ -125,10 +131,16 @@ def _taken(*paths: Path) -> bool:
 
 
 async def write_backup(
-    folder: Path, password: bytes, chunks: AsyncIterator[bytes], now: datetime
+    folder: Path,
+    password: bytes,
+    chunks: AsyncIterator[bytes],
+    now: datetime,
+    *,
+    manual: bool = False,
 ) -> Written:
-    """Encrypts `chunks` into a new automatic backup in `folder`; see the module docstring."""
-    name = backup_name(now)
+    """Encrypts `chunks` into a new backup in `folder`, automatic unless `manual`; see the
+    module docstring."""
+    name = backup_name(now, manual=manual)
     final, sidecar = folder / name, folder / f"{name}.hmac"
     tmp, tmp_sidecar = folder / f".{name}.partial", folder / f".{name}.hmac.partial"
     if _taken(final, sidecar):

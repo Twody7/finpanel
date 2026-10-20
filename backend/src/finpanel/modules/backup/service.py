@@ -1,7 +1,9 @@
 """Automatic backups: the `backup.run` job, its settings, and how its schedule reads them.
 
 Every backup this job writes is automatic, whether its slot or Run now queued it: it gets a
-`finpanel-auto-…` name and counts towards `backup.keep`.
+`finpanel-auto-…` name and counts towards `backup.keep`. The one exception is the safety copy a
+restore queues first (`{"reason": "before_restore"}`): a `finpanel-manual-…` file that nothing
+prunes, so the data it holds can always be restored.
 """
 
 from __future__ import annotations
@@ -12,6 +14,7 @@ import re
 from collections.abc import Callable
 from contextlib import aclosing
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, Literal
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -147,6 +150,24 @@ async def _keep(ctx: JobContext) -> int | None:
     return int(value)
 
 
+def _prune(folder: Path, keep: int | None, result: dict[str, Any]) -> None:
+    """Prunes beyond `keep` into `result["pruned"]`; a stored Keep out of range, or a prune
+    that fails, leaves the run a success with a `warning`."""
+    if keep is None:
+        result["warning"] = (
+            "The backup was written, but no old backups were removed: the stored Keep "
+            "setting isn't a whole number from 1 to 365. Save Keep again to fix it."
+        )
+        return
+    try:
+        result["pruned"] = writer.prune(folder, keep)
+    except OSError as exc:
+        # The OS's reason only ("Permission denied"), never the exception's text.
+        reason = exc.strerror or type(exc).__name__
+        result["warning"] = f"The backup was written, but removing old backups failed: {reason}."
+        log.warning("could not prune old backups", extra={"errno": exc.errno})
+
+
 async def run_backup(ctx: JobContext, payload: dict[str, Any]) -> dict[str, Any]:
     """Dumps, encrypts and writes one automatic backup, then prunes beyond `backup.keep`.
 
@@ -160,29 +181,22 @@ async def run_backup(ctx: JobContext, payload: dict[str, Any]) -> dict[str, Any]
         raise BackupError(PG_DUMP_NOT_ABSOLUTE)
     folder = ctx.settings.backups_path
     url = ctx.settings.database_url.get_secret_value()
+    # The safety copy a restore takes first: kept until someone deletes it.
+    manual = payload.get("reason") == "before_restore"
     async with aclosing(dump.pg_dump(url, binary)) as chunks:
-        written = await writer.write_backup(folder, password, chunks, datetime.now(UTC))
+        written = await writer.write_backup(
+            folder, password, chunks, datetime.now(UTC), manual=manual
+        )
     result: dict[str, Any] = {
         "file": written.name,
         "size": written.size,
         "keep": keep,
         "pruned": [],
     }
-    if keep is None:
-        result["warning"] = (
-            "The backup was written, but no old backups were removed: the stored Keep "
-            "setting isn't a whole number from 1 to 365. Save Keep again to fix it."
-        )
-    else:
-        try:
-            result["pruned"] = writer.prune(folder, keep)
-        except OSError as exc:
-            # The OS's reason only ("Permission denied"), never the exception's text.
-            reason = exc.strerror or type(exc).__name__
-            result["warning"] = (
-                f"The backup was written, but removing old backups failed: {reason}."
-            )
-            log.warning("could not prune old backups", extra={"errno": exc.errno})
+    # A manual copy adds no automatic backup, so it prunes nothing: nothing is deleted while
+    # a restore waits on this run.
+    if not manual:
+        _prune(folder, keep, result)
     log.info(
         "backup written",
         extra={"file": written.name, "size": written.size, "pruned": len(result["pruned"])},

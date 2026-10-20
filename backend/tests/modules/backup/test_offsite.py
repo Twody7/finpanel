@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -7,7 +8,7 @@ import httpx
 import pytest
 from fastapi import FastAPI
 
-from finpanel.modules.backup import offsite
+from finpanel.modules.backup import offsite, writer
 from finpanel.modules.gdrive.provider import (
     DriveAuthRevoked,
     DriveFile,
@@ -197,11 +198,29 @@ async def test_the_safety_backup_before_a_restore_never_goes_to_drive(
     folder = tmp_path / "backups"
     folder.mkdir()
     ctx = job_ctx(app, folder, fake_pg_dump(tmp_path, DUMP))
+    # Twelve automatic backups already, more than Keep (2 here): the safety copy is a manual
+    # one, so it never counts towards Keep, and its run deletes nothing.
+    autos = [f"finpanel-auto-202610{day:02d}-030000-000000.sql.enc" for day in range(1, 13)]
+    for name in autos:
+        (folder / name).write_bytes(b"backup")
+        (folder / f"{name}.hmac").write_bytes(b"mac\n")
     async with app.state.session_factory() as s:
+        await SettingsService(s, app.state.data_keys).set("backup.keep", 2, None)
         await enqueue(s, "backup.run", {"drive": False, "reason": "before_restore"})
         await s.commit()
     assert await poll_queued(ctx) == 1
     assert fake_drive.uploaded == []
+    manual = sorted(n for n in os.listdir(folder) if n.startswith("finpanel-manual-"))
+    assert len(manual) == 2 and manual[0].endswith(".sql.enc")
+    assert manual[1] == f"{manual[0]}.hmac"
+    assert all((folder / n).exists() for n in autos)
+    # The next automatic backup prunes down to Keep, and the safety copy stays.
+    async with app.state.session_factory() as s:
+        await enqueue(s, "backup.run", {"drive": False})
+        await s.commit()
+    assert await poll_queued(ctx) == 1
+    assert sorted(n for n in os.listdir(folder) if n.startswith("finpanel-manual-")) == manual
+    assert len([n for n in os.listdir(folder) if writer.AUTOMATIC.fullmatch(n)]) == 2
 
 
 async def test_without_drive_a_backup_reads_as_before(

@@ -210,3 +210,28 @@ def test_prune_orders_a_plain_stamp_before_a_later_one_in_the_same_second(
 def test_prune_refuses_to_keep_nothing(tmp_path: Path) -> None:
     with pytest.raises(ValueError):
         writer.prune(tmp_path, 0)
+
+
+async def test_a_manual_backup_gets_a_manual_name(tmp_path: Path) -> None:
+    written = await writer.write_backup(
+        tmp_path, PASSWORD, chunks(b"SELECT 1;\n"), NOW, manual=True
+    )
+    name = "finpanel-manual-20261013-030000-250000.sql.enc"
+    assert written.name == name
+    assert sorted(os.listdir(tmp_path)) == [name, f"{name}.hmac"]
+    assert decrypt(PASSWORD, (tmp_path / name).read_bytes()) == b"SELECT 1;\n"
+
+
+def test_prune_never_touches_a_manual_backup_and_sweeps_its_partials(tmp_path: Path) -> None:
+    _pair(tmp_path, "finpanel-manual-20261001-030000-000000.sql.enc")
+    for day in (2, 3):
+        _pair(tmp_path, f"finpanel-auto-2026100{day}-030000-000000.sql.enc")
+    (tmp_path / ".finpanel-manual-20261004-030000-000000.sql.enc.partial").write_bytes(b"cut")
+    (tmp_path / ".finpanel-manual-20261004-030000-000000.sql.enc.hmac.partial").write_bytes(b"x")
+    assert writer.prune(tmp_path, 1) == ["finpanel-auto-20261002-030000-000000.sql.enc"]
+    assert sorted(os.listdir(tmp_path)) == [
+        "finpanel-auto-20261003-030000-000000.sql.enc",
+        "finpanel-auto-20261003-030000-000000.sql.enc.hmac",
+        "finpanel-manual-20261001-030000-000000.sql.enc",
+        "finpanel-manual-20261001-030000-000000.sql.enc.hmac",
+    ]
