@@ -352,7 +352,8 @@ describe("check: the answer was lost", () => {
     expect(screen.queryByText("Finish the restore with a restart")).toBeNull();
   });
 
-  test("waiting on a restore that was already running: past the deadline, the restart is what's missing", async () => {
+  test("waiting on a running restore, still signed in past the deadline: not restored, and how to free a stuck restore", async () => {
+    // The restore waited on was refused (a wrong key in another tab): nothing changed.
     serveReady("old");
     signedIn();
     show({
@@ -366,13 +367,76 @@ describe("check: the answer was lost", () => {
     expect(
       await screen.findByRole("heading", {
         level: 1,
-        name: "Finish the restore with a restart",
+        name: "The restore didn't go through",
       }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Finish the restore with a restart")).toBeNull();
+    expect(
+      screen.getByText(
+        "If restoring again still says a restore is running, restart finpanel: in the finpanel folder, run this command.",
+      ),
     ).toBeInTheDocument();
     expect(screen.getByText(COMMAND)).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: "Copy the command" }),
     ).toBeInTheDocument();
+  });
+
+  test("waiting on a running restore, the session dropped while watched: replaced, restart to finish", async () => {
+    serveReady("old");
+    serveSession(1);
+    show({
+      state: "check",
+      boot: "old",
+      via: "admin",
+      since: Date.now() - 10.5 * MINUTE,
+      from: "running",
+    });
+    await advance(32_000);
+    expect(
+      await screen.findByRole("heading", {
+        level: 1,
+        name: "Finish the restore with a restart",
+      }),
+    ).toBeInTheDocument();
+  });
+
+  test("a plain notRestored never offers the stuck-restore command", async () => {
+    serveReady("new");
+    signedIn();
+    show({ state: "check", boot: "old", via: "admin", since: Date.now() });
+    await advance(2000);
+    await screen.findByRole("heading", {
+      level: 1,
+      name: "The restore didn't go through",
+    });
+    expect(screen.queryByText(COMMAND)).toBeNull();
+  });
+
+  test("a 401 long after the last 200 can't be read as the restore: sign-in, not 'finish'", async () => {
+    serveReady("old");
+    // 200 at the first look; the next read hangs 40 s, then 401: 100 s after the 200, more
+    // than the 90 s that tie a 401 to the restore.
+    let calls = 0;
+    server.use(
+      http.get("/api/v1/auth/session", async () => {
+        calls += 1;
+        if (calls === 1) return HttpResponse.json(SESSION);
+        if (calls === 2) await new Promise((r) => setTimeout(r, 40_000));
+        return problem(401, "unauthorized");
+      }),
+    );
+    const navigate = show({
+      state: "check",
+      boot: "old",
+      via: "admin",
+      since: Date.now() - 11 * MINUTE + 110_000,
+    });
+    await advance(120_000);
+    await vi.waitFor(() =>
+      expect(navigate).toHaveBeenCalledWith(PLAIN_SIGN_IN),
+    );
+    expect(screen.queryByText("Finish the restore with a restart")).toBeNull();
   });
 
   test("no answer at all, two minutes past the deadline: says to restart finpanel", async () => {

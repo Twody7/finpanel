@@ -721,6 +721,45 @@ describe("cancelling and leaving", () => {
     expect(onRestored).not.toHaveBeenCalled();
   });
 
+  test("a cancel the host doesn't close on brings the form back, ready to send", async () => {
+    const held = holdReady();
+    const onBusy = vi.fn();
+    render(
+      <TestProviders>
+        <RestoreForm
+          mode="setup"
+          onRestored={() => {}}
+          onBusy={onBusy}
+          onLeave={() => {}}
+        />
+      </TestProviders>,
+    );
+    const user = userEvent.setup();
+    await fill(user, "setup");
+    await user.click(screen.getByRole("button", { name: SUBMIT.setup }));
+    await vi.waitFor(() => expect(held.release).toBeDefined());
+    await user.click(screen.getByRole("button", { name: "Back" }));
+    held.release!();
+    await vi.waitFor(() => expect(onBusy).toHaveBeenLastCalledWith(false));
+    const submit = screen.getByRole("button", { name: SUBMIT.setup });
+    expect(submit).not.toHaveAttribute("aria-busy", "true");
+    expect(FakeXhr.all).toHaveLength(0);
+    // Nothing was sent, so it can be sent now.
+    server.resetHandlers();
+    await user.click(submit);
+    await vi.waitFor(() => expect(FakeXhr.all).toHaveLength(1));
+  });
+
+  test("the key's eye says what it shows", () => {
+    show("admin");
+    expect(
+      screen.getByRole("button", { name: "Show key" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Show password" }),
+    ).toBeInTheDocument();
+  });
+
   test("leaving once the upload is done doesn't abort it: the server has the backup", async () => {
     const user = userEvent.setup();
     const { unmount } = render(
@@ -789,7 +828,7 @@ describe("password managers", () => {
     expect(key.className).toContain("[-webkit-text-security:disc]");
     await userEvent
       .setup()
-      .click(screen.getAllByRole("button", { name: "Show password" })[0]!);
+      .click(screen.getByRole("button", { name: "Show key" }));
     expect(key).toHaveAttribute("type", "text");
     expect(key.className).not.toContain("[-webkit-text-security:disc]");
   });

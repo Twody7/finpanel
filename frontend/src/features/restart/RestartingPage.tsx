@@ -213,10 +213,10 @@ export function Restarting({ search }: { search: RestartingSearch }) {
         else if (current !== null && elapsed > deadline) {
           // Still the old process, past any restore's end: decided once, then waited on.
           if (viewNow.current === "finish") return;
-          // Waiting on a restore that was already running: its slot outlived any restore,
-          // so only its restart can still be pending, whatever the session says.
-          if (from === "running") setView("finish");
-          else await decide(() => setView("finish"));
+          // Even when waiting on a restore that was already running: it may have been
+          // refused. Only a session dropped while watched says the data was replaced; a
+          // live one gets notRestored, with how to free a restore stuck before its restart.
+          await decide(() => setView("finish"));
         } else if (current === null && elapsed > deadline + SLOW_MS)
           setView("slow");
       } finally {
@@ -230,7 +230,7 @@ export function Restarting({ search }: { search: RestartingSearch }) {
     const timer = window.setInterval(() => void tick(), POLL_MS);
     document.addEventListener("visibilitychange", onVisible);
     return stop;
-  }, [state, boot, via, since, from, navigate, qc, t]);
+  }, [state, boot, via, since, navigate, qc, t]);
 
   // Since the page opened, or for a lost answer, since the upload ended.
   const waitedFrom =
@@ -322,6 +322,15 @@ export function Restarting({ search }: { search: RestartingSearch }) {
         <p className="max-w-prose text-sm text-text">
           {t("restarting.notRestored.body")}
         </p>
+        {from === "running" && (
+          // A restore whose restart never came keeps refusing others as "running".
+          <div className="flex flex-col gap-2">
+            <p className="max-w-prose text-sm text-text">
+              {t("restarting.notRestored.stillRunning")}
+            </p>
+            <Command />
+          </div>
+        )}
         <div className="flex justify-end">
           <AppLink
             to={via === "setup" ? "/setup" : "/admin/backups"}

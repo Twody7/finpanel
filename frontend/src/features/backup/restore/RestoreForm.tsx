@@ -257,6 +257,14 @@ export function RestoreForm({
     onBusy?.(false);
   }
 
+  /** Cancelled before anything was sent. A host that keeps the form (rather than closing it)
+   *  gets it back, ready to send; in one that closed it, this changes nothing. */
+  function cancelled() {
+    abort.current = null;
+    setPhase({ kind: "idle" });
+    onBusy?.(false);
+  }
+
   function land(landing: RestartingSearch, clearCache: boolean) {
     leaving.current = true;
     abort.current = null;
@@ -303,7 +311,7 @@ export function RestoreForm({
     try {
       boot.current = await readyBoot(controller.signal);
     } catch {
-      if (controller.signal.aborted) return;
+      if (controller.signal.aborted) return cancelled();
       setAlert({
         message: t("backup.restore.errors.noAnswer"),
         tone: "danger",
@@ -312,7 +320,7 @@ export function RestoreForm({
       return;
     }
     // Cancelled while finpanel was asked: the form may be gone, and nothing may be sent.
-    if (controller.signal.aborted) return;
+    if (controller.signal.aborted) return cancelled();
     const form = new FormData();
     form.append("backup", backup);
     form.append("sidecar", check);
@@ -605,6 +613,10 @@ export function RestoreForm({
               // Not a sign-in password: kept out of password managers, so none offers to
               // save the key as finpanel's login.
               textMasked
+              eyeLabels={{
+                show: t("backup.restore.key.show"),
+                hide: t("backup.restore.key.hide"),
+              }}
               name="restore-key"
               autoComplete="off"
               data-1p-ignore=""

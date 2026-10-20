@@ -9,6 +9,8 @@ type Props = Omit<ComponentProps<typeof Input>, "type"> & {
    * Elsewhere it stays a password field.
    */
   textMasked?: boolean;
+  /** The eye's names, for a secret that isn't a password ("Show key"). */
+  eyeLabels?: { show: string; hide: string };
 };
 
 const MASK = "[-webkit-text-security:disc]";
@@ -21,7 +23,10 @@ const canMaskText = () =>
 
 /** A password field with an eye button that reveals or hides what was typed. */
 export const PasswordInput = forwardRef<HTMLInputElement, Props>(
-  function PasswordInput({ className = "", textMasked = false, ...rest }, ref) {
+  function PasswordInput(
+    { className = "", textMasked = false, eyeLabels, ...rest },
+    ref,
+  ) {
     const { t } = useTranslation();
     const [visible, setVisible] = useState(false);
     const [masked] = useState(() => textMasked && canMaskText());
@@ -42,7 +47,9 @@ export const PasswordInput = forwardRef<HTMLInputElement, Props>(
               type="button"
               aria-pressed={visible}
               aria-label={
-                visible ? t("common.hidePassword") : t("common.showPassword")
+                visible
+                  ? (eyeLabels?.hide ?? t("common.hidePassword"))
+                  : (eyeLabels?.show ?? t("common.showPassword"))
               }
               onClick={() => setVisible((v) => !v)}
               className="absolute inset-y-0 right-1 flex w-8 items-center justify-center rounded text-text-muted hover:text-text"

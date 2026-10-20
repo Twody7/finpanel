@@ -1179,6 +1179,8 @@
       "key": {
         "label": "Encryption key",
         "hint": "44 characters ending in =. Use the key finpanel had when it made this backup.",
+        "show": "Show key",
+        "hide": "Hide key",
         "help": {
           "summary": "Where do I find my key?",
           "body": "finpanel showed it once, when it was first set up, and asked you to save it, often in a password manager. If you set FINPANEL_MASTER_KEY in .env yourself, it's that value. Without the key, a backup can't be opened."
@@ -2235,6 +2237,7 @@
     "notRestored": {
       "title": "The restore didn't go through",
       "body": "Your data is as it was. The connection dropped before finpanel could say why: restore again, and if it stops again, the reason is in finpanel's api log (docker compose logs api).",
+      "stillRunning": "If restoring again still says a restore is running, restart finpanel: in the finpanel folder, run this command.",
       "backAdmin": "Back to Backups",
       "backSetup": "Back to setup"
     },
