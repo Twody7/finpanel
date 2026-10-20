@@ -734,7 +734,7 @@
         "policies": {
           "privacy": {
             "label": "Privacy policy",
-            "text": "finpanel is a personal, self-hosted finance panel used only by its owner's household. Bank data fetched through Enable Banking (accounts, balances and transactions) is stored only on the owner's own server. It is never shared with or sold to anyone else, and it isn't used for advertising or profiling. If the owner sets a Brave Search API key, the cleaned-up description of an entry they choose to look up is sent to Brave Search. The owner can disconnect a bank and delete its data at any time."
+            "text": "finpanel is a personal, self-hosted finance panel used only by its owner's household. Bank data fetched through Enable Banking (accounts, balances and transactions) is stored on a computer the owner controls. If the owner turns on Google Drive backups, encrypted copies of that data are also kept in the owner's own Google Drive; they are encrypted before they leave, with a key Google never receives. The data is never shared with or sold to anyone else, and it isn't used for advertising or profiling. If the owner sets a Brave Search API key, the cleaned-up description of an entry they choose to look up is sent to Brave Search. The owner can disconnect a bank and delete its data at any time."
           },
           "terms": {
             "label": "Terms",
@@ -1175,7 +1175,7 @@
       },
       "warning": {
         "title": "This replaces all of finpanel's data",
-        "body": "Accounts, transactions, rules, plans, settings and logins all become what they were in the backup, and anything added since is lost. finpanel first saves a safety backup of today's data in the backups folder, so you can go back. Afterwards, everyone signs in with the backup's logins."
+        "body": "Accounts, transactions, rules, plans, settings and logins all become what they were in the backup, and anything added since is lost. finpanel first saves a safety backup of today's data in the backups folder, so you can go back. It opens with today's encryption key: if finpanel made that key itself, it keeps it for you, as /data/master.key.before-restore-… in the api container. If you set the key in .env yourself, save a copy of today's key before you restore. Afterwards, everyone signs in with the backup's logins."
       },
       "files": {
         "label": "Backup files",
@@ -1920,7 +1920,7 @@
       "stepsLabel": "Import progress",
       "file": "Spreadsheet (.xlsx or .csv)",
       "tooLarge": "The file is {{size}}, and the import takes files up to {{max}}. To make it smaller, delete pictures, charts or sheets you don't need, or save just the sheet you want to import as .csv. Then choose the smaller file.",
-      "serverTooLarge": "The file was turned away as too large before it reached finpanel's import, although the import takes files up to {{max}}: an upload limit on the way is set lower. Whoever set up finpanel can raise it. Until then, save just the sheet you want to import as .csv and choose that file.",
+      "serverTooLarge": "The file is larger than an upload limit set in front of finpanel allows, although the import itself takes files up to {{max}}. Whoever set up finpanel can raise that limit. Until then, save just the sheet you want to import as .csv and choose that file.",
       "interrupted": "The file didn't finish uploading. If it's in Google Drive, iCloud Drive, OneDrive or Dropbox, make it available offline or copy it to this device. Close it in any app that has it open. Then choose it again.",
       "sheets": "Sheets to include",
       "orientationColumns": "Months go across (one per column)",
@@ -2375,7 +2375,7 @@
       "backAdmin": "Back to Backups",
       "backSetup": "Back to setup"
     },
-    "oldMachine": "If the old machine still runs finpanel with Google Drive connected, disconnect it there: two finpanels sending to one folder delete each other's backups.",
+    "oldMachine": "If the old machine still runs finpanel with Google Drive connected, stop finpanel there (docker compose down in its finpanel folder): two finpanels sending to one folder delete each other's backups. Don't choose Disconnect on the old one: both use the same access, so it would end this one's too, and you would then choose Reconnect here.",
     "announce": {
       "back": "finpanel is back. Opening sign-in."
     }

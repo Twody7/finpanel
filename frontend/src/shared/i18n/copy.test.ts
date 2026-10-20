@@ -12,14 +12,10 @@ function strings(tree: Tree, prefix = ""): [string, string][] {
   });
 }
 
-// The policy texts are legal texts, published as they are (docs/legal): not swept here.
-const LEGAL = "settings.guide.enable_banking.policies.";
-
 test("no copy says server or instance, or names an OAuth client: finpanel's owner isn't technical", () => {
-  const jargon = strings(en as unknown as Tree).filter(
-    ([key, v]) =>
-      !key.startsWith(LEGAL) &&
-      /\b(servers?|server's|instances?|OAuth)\b/i.test(v),
+  const jargon = strings(en as unknown as Tree).filter(([, v]) =>
+    // Whole words: "for instance" is caught too, and reads better rephrased anyway.
+    /\b(servers?|server's|instances?|OAuth)\b/i.test(v),
   );
   expect(jargon).toEqual([]);
 });

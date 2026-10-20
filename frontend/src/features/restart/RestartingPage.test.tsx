@@ -9,7 +9,8 @@ const COMMAND = "docker compose up -d --force-recreate api worker";
 const SIGN_IN = { to: "/login", search: { restored: 1 }, replace: true };
 // The outcome couldn't be read: sign-in, without claiming the backup was restored.
 const PLAIN_SIGN_IN = { to: "/login", replace: true };
-const OLD_MACHINE = /disconnect it there: two finpanels sending to one folder/;
+const OLD_MACHINE =
+  /stop finpanel there \(docker compose down in its finpanel folder\): two finpanels sending to one folder/;
 
 beforeEach(() => vi.useFakeTimers({ shouldAdvanceTime: true }));
 afterEach(() => vi.useRealTimers());
