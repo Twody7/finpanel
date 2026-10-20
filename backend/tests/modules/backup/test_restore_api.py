@@ -248,9 +248,7 @@ async def test_a_backups_folder_the_worker_cannot_use_refuses_at_once_and_says_s
         h = await _admin(rt)
         del rt.app.dependency_overrides[safety]
         form = _multipart(backup_files, **ADMIN_FORM)
-        request = asyncio.create_task(
-            rt.client.post("/api/v1/backup/restore", headers=h, **form)
-        )
+        request = asyncio.create_task(rt.client.post("/api/v1/backup/restore", headers=h, **form))
     folder = tmp_path / "unusable-backups"
     folder.mkdir(mode=0o000)
     try:
