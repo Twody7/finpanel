@@ -122,7 +122,7 @@ Before the first `docker compose up`, create the `backups` folder yourself and l
 ```bash
 mkdir -p backups
 echo "FINPANEL_BACKUP_GID=$(id -g)" >> .env
-chmod g+w backups
+chmod g+rwx backups
 docker compose up -d
 ```
 

@@ -137,12 +137,12 @@ Then run `docker compose restart api worker`. Old copies left behind are deleted
 
 ## On Linux
 
-On Linux (including a folder inside WSL), the worker writes as its own user. Create the folder yourself before the first `docker compose up`, give the worker your group and group write on it, then start:
+On Linux (including a folder inside WSL), the worker writes as its own user. Create the folder yourself before the first `docker compose up`, give the worker your group, and your group read, write and search on it, then start:
 
 ```bash
 mkdir -p backups
 echo "FINPANEL_BACKUP_GID=$(id -g)" >> .env
-chmod g+w backups
+chmod g+rwx backups
 docker compose up -d
 ```
 

@@ -106,6 +106,8 @@ async def test_a_folder_the_worker_cannot_write_says_how_to_fix_it(tmp_path: Pat
             await writer.write_backup(folder, PASSWORD, chunks(b"x"), NOW)
         # A folder Docker created on Linux belongs to root: chmod alone can't fix that one.
         assert 'sudo chown "$(id -u):$(id -g)" backups' in str(raised.value)
+        # g+w alone leaves a folder made under a umask of 077 at 0720: no way in for the group.
+        assert "chmod g+rwx backups" in str(raised.value)
         assert redact_text(str(raised.value)) == str(raised.value)
     finally:
         folder.chmod(0o700)
