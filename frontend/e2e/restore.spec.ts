@@ -37,11 +37,20 @@ test("a fresh start restores a backup and signs in as before", async ({
   // reset-account kept the household, so finpanel first takes a safety backup (the worker
   // polls its queue every 10 s), then parks the worker, swaps the data, and Docker restarts
   // the api.
-  await expect(
-    page.getByRole("heading", {
-      name: "finpanel is restarting with your restored data",
-    }),
-  ).toBeVisible({ timeout: 300_000 });
+  // A refusal shows an alert instead: fail on it at once, with its words, rather than wait out
+  // the timeout for a heading that will never come.
+  const restarting = page.getByRole("heading", {
+    name: "finpanel is restarting with your restored data",
+  });
+  const refused = page.getByRole("alert");
+  await expect(restarting.or(refused).first()).toBeVisible({
+    timeout: 300_000,
+  });
+  if (!(await restarting.isVisible())) {
+    throw new Error(
+      `the restore was refused: ${await refused.first().innerText()}`,
+    );
+  }
   await expect(page).toHaveURL(/\/login\?restored=1$/, { timeout: 180_000 });
   await expect(
     page.getByText(

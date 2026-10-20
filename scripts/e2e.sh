@@ -83,12 +83,19 @@ compose run --rm --build backup
 backup_file=$(ls -t "$FINPANEL_BACKUP_DIR"/finpanel-[0-9]*.sql.enc | head -n 1)
 compose exec -T api python -m finpanel.cli reset-account --yes >/dev/null
 restore_key=$(compose exec -T api cat /data/master.key | tr -d '\r\n')
-(
+if ! (
   cd frontend
   E2E_BASE_URL="http://localhost:${FINPANEL_HTTP_PORT:-8080}" \
     E2E_RESTORE_BACKUP="$backup_file" E2E_RESTORE_KEY="$restore_key" \
     pnpm exec playwright test --project restore
-)
+); then
+  # What the restore did, for a run nobody can watch (CI): the api's and the worker's last
+  # lines and the backups folder the safety backup goes to.
+  echo "e2e failed: the restore spec; the api and worker said:" >&2
+  compose logs --no-color --tail 150 api worker >&2 || true
+  ls -la "$FINPANEL_BACKUP_DIR" >&2 || true
+  exit 1
+fi
 
 # reset-account kept the household, so the restore must have saved it first: a safety backup
 # in the worker's backups folder (its .sql.enc is renamed into place after its .hmac).
