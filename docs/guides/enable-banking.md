@@ -52,7 +52,7 @@ Enable Banking can't move an application from test banks to real banks later. To
 
 **The other option is selected at first, so change it.**
 
-finpanel makes its own key and keeps the private half on this server.
+finpanel makes its own key and keeps the private half on the computer it runs on.
 
 ![Step 2 of the form, with "Generate outside the browser and import public certificate" selected.](../../frontend/public/guide/enable-banking/eb-03-key-option.webp)
 
@@ -123,7 +123,7 @@ This certificate is a block of text that proves requests come from this finpanel
 
 ### If something goes wrong
 
-#### Connecting a bank fails with "Enable Banking refused this server's redirect URL"
+#### Connecting a bank fails with "Enable Banking refused finpanel's redirect URL"
 
 The address Enable Banking has on file differs from this finpanel's. On your application's card, open the ⋮ menu, choose **"Edit"**, and add this redirect URL on its own line. Then try again.
 
@@ -204,7 +204,7 @@ finpanel already serves both pages at the addresses above, and Enable Banking ha
 
 **The other option is selected at first, so change it.**
 
-finpanel makes its own key and keeps the private half on this server.
+finpanel makes its own key and keeps the private half on the computer it runs on.
 
 ![Step 2 of the form, with "Generate outside the browser and import public certificate" selected.](../../frontend/public/guide/enable-banking/eb-03-key-option.webp)
 
@@ -300,7 +300,7 @@ You don't need **"Request unrestriction"**.
 
 ### If something goes wrong
 
-#### Connecting a bank fails with "Enable Banking refused this server's redirect URL"
+#### Connecting a bank fails with "Enable Banking refused finpanel's redirect URL"
 
 The address Enable Banking has on file differs from this finpanel's. On your application's card, open the ⋮ menu, choose **"Edit"**, and add this redirect URL on its own line. Then try again.
 

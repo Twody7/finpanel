@@ -20,16 +20,16 @@ DriveReason = Literal[
     "not_configured", "client_rejected", "revoked", "folder_missing", "quota_full", "unreachable"
 ]
 
-NOT_CONFIGURED = "Add your Google OAuth client ID and secret first."
+NOT_CONFIGURED = "Add the client ID and secret you created in Google Cloud first."
 NOT_CONNECTED = "Google Drive isn't connected yet. Choose Connect Google Drive."
 CLIENT_REJECTED = (
-    "Google didn't accept this client ID and secret. Copy both again from your OAuth client "
-    "(type TVs and Limited Input devices) in Google Cloud, then save."
+    "Google didn't accept this client ID and secret. Copy both again from Google Cloud (the "
+    "client's type must be TVs and Limited Input devices), then save."
 )
 REVOKED = "Google Drive stopped accepting finpanel. Reconnect in Admin → Integrations."
 FOLDER_MISSING = "The backup folder is gone from your Drive. Choose Reconnect to create a new one."
 # Backups may run weekly or in the daytime: no "tonight". finpanel may run on a laptop: no
-# "server".
+# "server". Its owner needn't know what an OAuth client is: "client ID and secret" only.
 QUOTA_FULL = (
     "Your Google Drive is full. Free some space there; finpanel tries again with the next backup."
 )
@@ -41,7 +41,7 @@ EXPIRED = "The code expired before it was approved. Start again."
 DENIED = "Google access wasn't granted. Start again and choose Allow."
 FOLDER_NAME = "Give the folder a name of up to 100 characters."
 CLIENT_ID_SHAPE = (
-    "must be the client ID Google shows for your OAuth client, ending in "
+    "must be the client ID Google Cloud shows for the client you created, ending in "
     ".apps.googleusercontent.com"
 )
 

@@ -14,7 +14,7 @@
 
 <img src="docs/images/readme/hero-home.webp" alt="finpanel's Home page: everyday money, this month's plan, a 12-month chart and the biggest categories." width="100%">
 
-finpanel pulls your bank transactions, helps you categorise them, works out what's left to save or invest each month, and keeps your net worth in one place. It is for one household and runs entirely on a computer you control. Backend: FastAPI and PostgreSQL 16. Frontend: a React and TypeScript app served by nginx. Database, API, background worker and web server all start with one `docker compose up`.
+finpanel pulls your bank transactions, helps you categorise them, works out what's left to save or invest each month, and keeps your net worth in one place. It is for one household and runs entirely on a computer you control. Backend: FastAPI and PostgreSQL 16. Frontend: a React and TypeScript app served by nginx. Database, API, background worker and the web front end all start with one `docker compose up`.
 
 ## Built around a monthly routine
 
@@ -124,7 +124,7 @@ The [install guide](docs/guides/install.md) has every step in detail, the Linux 
 
 Real banks need it: Enable Banking only accepts an `https://` address for them, and finpanel in production mode requires one. The [HTTPS guide](docs/guides/https.md) covers two ways:
 
-- [Caddy](docs/guides/https.md#caddy-on-a-server), on a server with its own domain, or on one computer with `tls internal`.
+- [Caddy](docs/guides/https.md#caddy-with-a-domain-name), on a machine with its own domain name, or on one computer with `tls internal`.
 - [Tailscale](docs/guides/https.md#tailscale) (`tailscale serve`): a real `https://<machine>.<tailnet>.ts.net` with no certificates to manage. Connecting a bank works because your browser is on your tailnet.
 
 ## Connect your banks (Enable Banking)

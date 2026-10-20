@@ -117,7 +117,7 @@ test("a redirect-url mismatch shows the redirect URL to copy, rather than linkin
     { wrapper: TestProviders },
   );
   expect(await screen.findByRole("alert")).toHaveTextContent(
-    /refused this server's redirect URL/i,
+    /refused finpanel's redirect URL/i,
   );
   // Registering that URL happens outside finpanel and is the likeliest first-run failure,
   // so the URL and its copy button are inlined here.

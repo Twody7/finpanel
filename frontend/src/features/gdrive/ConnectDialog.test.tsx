@@ -33,7 +33,8 @@ type Answer =
   /** Held open until the test resolves it. */
   | { hold: Promise<Answer> };
 
-const REFUSED = "Add your Google OAuth client ID and secret first.";
+const REFUSED =
+  "Add the client ID and secret you created in Google Cloud first.";
 
 async function respond(next: Answer): Promise<Response> {
   if (next === "offline") return HttpResponse.error();
@@ -400,7 +401,7 @@ test("a poll the server refuses ends with its sentence", async () => {
   await toCode();
   await tick(5000);
   expect(await screen.findByRole("alert")).toHaveTextContent(
-    "Add your Google OAuth client ID and secret first.",
+    "Add the client ID and secret you created in Google Cloud first.",
   );
   expect(screen.getByRole("button", { name: "Start again" })).toHaveFocus();
 });
@@ -411,14 +412,14 @@ test("a refused start says what to do", async () => {
       problem(
         409,
         "conflict",
-        "Add your Google OAuth client ID and secret first.",
+        "Add the client ID and secret you created in Google Cloud first.",
       ),
     ),
   );
   show();
   await user().click(screen.getByRole("button", { name: "Continue" }));
   expect(await screen.findByRole("alert")).toHaveTextContent(
-    "Add your Google OAuth client ID and secret first.",
+    "Add the client ID and secret you created in Google Cloud first.",
   );
 });
 

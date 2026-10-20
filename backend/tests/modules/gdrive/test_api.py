@@ -56,7 +56,7 @@ async def test_connecting_without_a_client_says_what_to_add_first(
 ) -> None:
     r = await _connect(logged_in)
     assert r.status_code == 409
-    assert r.json()["detail"] == "Add your Google OAuth client ID and secret first."
+    assert r.json()["detail"] == "Add the client ID and secret you created in Google Cloud first."
     assert r.json()["reason"] == "not_configured"
     assert fake_drive.calls == []
 
@@ -217,9 +217,11 @@ async def test_the_status_says_when_the_connection_was_made(
 
 
 def test_no_drive_message_mentions_a_server_or_a_time_of_day() -> None:
-    # The person may run finpanel on a laptop, and backups may run weekly or at noon.
-    for text in errors.MESSAGES.values():
+    # The person may run finpanel on a laptop, and backups may run weekly or at noon. Nor do
+    # they need to know Google's name for a client ID and secret ("OAuth client").
+    for text in (*errors.MESSAGES.values(), errors.CLIENT_ID_SHAPE):
         assert "server" not in text and "tonight" not in text
+        assert "oauth" not in text.lower()
     assert errors.UNREACHABLE == (
         "finpanel couldn't reach Google. Check that the computer finpanel runs on is online, "
         "then try again."

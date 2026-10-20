@@ -204,7 +204,7 @@ test("a refused redirect URL names the address to allow, with a copy button and 
   );
   const alert = await screen.findByRole("alert");
   expect(alert).toHaveTextContent(
-    "Enable Banking refused this server's redirect URL",
+    "Enable Banking refused finpanel's redirect URL",
   );
   expect(
     await within(alert).findByText(

@@ -227,7 +227,7 @@ test.each([
   ],
   [
     "client_rejected",
-    "Google didn't accept this client ID and secret. Copy both again from your OAuth client, then save.",
+    "Google didn't accept this client ID and secret. Copy both again from Google Cloud, then save.",
   ],
 ])(
   "a %s connection reads Not working and says what to do",

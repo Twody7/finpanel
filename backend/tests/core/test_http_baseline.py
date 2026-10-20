@@ -97,6 +97,8 @@ async def test_500_carries_security_headers_and_hides_detail(
     r = await client.get("/api/v1/_boom")
     assert r.status_code == 500
     assert r.headers["content-type"].startswith("application/problem+json")
+    # The page shows the title when there is no detail: plain words, no "server".
+    assert r.json()["title"] == "Something went wrong"
     assert r.headers["x-content-type-options"] == "nosniff"
     assert r.headers["referrer-policy"] == "no-referrer"
     assert "frame-ancestors 'none'" in r.headers["content-security-policy"]

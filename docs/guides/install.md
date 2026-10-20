@@ -5,7 +5,7 @@ finpanel runs in Docker. On macOS and Windows you need only two programs:
 - [Docker Desktop](https://www.docker.com/products/docker-desktop/). It includes Docker Compose; finpanel needs Compose 2.23 or later, which any current Docker Desktop has.
 - [Git](https://git-scm.com/downloads), to download finpanel and to update it later.
 
-Everything else (the database, the web server, the backup tools) runs inside containers. You don't need Python, Node, make, bash or openssl on your computer.
+Everything else (the database, the part that serves finpanel's pages, the backup tools) runs inside containers. You don't need Python, Node, make, bash or openssl on your computer.
 
 On Linux, see [Linux notes](#linux-notes) first.
 

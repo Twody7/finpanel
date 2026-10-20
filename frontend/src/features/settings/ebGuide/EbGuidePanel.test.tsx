@@ -377,7 +377,7 @@ describe("the privacy and terms step's address states", () => {
     );
     renderGuide("policies");
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "finpanel couldn't read its redirect URL from the server.",
+      "finpanel couldn't read its redirect URL.",
     );
     expect(await fallback()).toBeInTheDocument();
     expect(screen.queryByText(/\/legal\//)).not.toBeInTheDocument();
@@ -595,7 +595,7 @@ describe("step 6, the certificate", () => {
     const { user } = renderGuide("certificate");
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent(
-      "finpanel couldn't read its signing key from the server, so it can't tell whether one exists.",
+      "finpanel couldn't read its signing key, so it can't tell whether one exists.",
     );
     expect(
       screen.queryByRole("button", { name: "Generate key pair" }),
@@ -803,7 +803,7 @@ describe("opening", () => {
     expect(
       await screen.findByRole("heading", {
         level: 4,
-        name: /refused this server's redirect URL/,
+        name: /refused finpanel's redirect URL/,
       }),
     ).toBeInTheDocument();
     expect(

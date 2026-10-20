@@ -68,7 +68,7 @@ finpanel encrypts every secret it stores (the bank private key, provider API key
 
 - On first start, finpanel generates one and keeps it in `/data/master.key` on the `key-data` volume, separate from the database volume, so a copy of the database alone reveals nothing.
 - The setup wizard shows the key once and asks you to save it, for example in a password manager. It is shown only during setup, and for at most 24 hours after the login was created. Every display is recorded in the audit log.
-- If you still have the server, `docker compose exec api cat /data/master.key` prints a generated key.
+- While you still have the computer finpanel runs on, `docker compose exec api cat /data/master.key`, run in the `finpanel` folder, prints a generated key.
 - To manage the key yourself instead, set `FINPANEL_MASTER_KEY` (32 random bytes as base64: `openssl rand -base64 32`) or `FINPANEL_MASTER_KEY_FILE` in `.env` before the first start. It then takes precedence and is never displayed.
 
 A backup is a `pg_dump` encrypted with `openssl enc` (AES-256-CBC, PBKDF2) using a password derived from that key, plus the `.hmac` sidecar that restore verifies before any SQL reaches the database. Backup and restore use `FINPANEL_MASTER_KEY` from `.env` when it is set, else the generated key on the `key-data` volume. They don't read `FINPANEL_MASTER_KEY_FILE`: if you use that, also set the same key as `FINPANEL_MASTER_KEY`.

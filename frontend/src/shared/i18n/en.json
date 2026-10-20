@@ -34,8 +34,8 @@
     "backHome": "Back to home",
     "notFoundTitle": "Page not found",
     "notFoundBody": "There is no page at this address.",
-    "offlineTitle": "Can't reach the server",
-    "offlineBody": "finpanel could not load your session. Check that the server is running, then try again.",
+    "offlineTitle": "Can't reach finpanel",
+    "offlineBody": "finpanel could not load your session. Check that the computer finpanel runs on is switched on and finpanel is running, then try again.",
     "retry": "Retry"
   },
   "login": {
@@ -251,8 +251,8 @@
     "encryption": {
       "title": "Save your encryption key",
       "intro1": "finpanel created a key that scrambles the sensitive things it stores for you: bank connection credentials, price-provider API keys, and your two-factor secrets and recovery codes. It is also required to restore an encrypted backup.",
-      "intro2": "The key lives in a single file on this server. If that disk is lost and you have no copy, those secrets are gone for good — the rest of your data survives. This is the only time the key is shown, so reveal or copy it now — this step can't be skipped.",
-      "envIntro1": "This server's encryption key was supplied by you, through the FINPANEL_MASTER_KEY environment variable, so there is nothing to show here.",
+      "intro2": "The key lives in a single file on the computer finpanel runs on. If that disk is lost and you have no copy, those secrets are gone for good — the rest of your data survives. This is the only time the key is shown, so reveal or copy it now — this step can't be skipped.",
+      "envIntro1": "finpanel's encryption key was supplied by you, through the FINPANEL_MASTER_KEY environment variable, so there is nothing to show here.",
       "envIntro2": "It scrambles your bank connection credentials, price-provider API keys, and your two-factor secrets and recovery codes, and is required to restore an encrypted backup. Keep your copy somewhere safe and separate from your backups — without it, none of those can be read again.",
       "keyLabel": "Encryption key",
       "copy": "Copy key",
@@ -264,7 +264,7 @@
       "hide": "Hide key",
       "hidden": "Key hidden.",
       "handleFirst": "Reveal or copy the key first.",
-      "expired": "The key can no longer be shown here: setup has finished, or more than a day has passed since the login was created. On the server, run `docker compose exec api cat /data/master.key` to read it, save it somewhere safe, then confirm below.",
+      "expired": "The key can no longer be shown here: setup has finished, or more than a day has passed since the login was created. On the computer finpanel runs on, in the finpanel folder, run `docker compose exec api cat /data/master.key` to read it, save it somewhere safe, then confirm below.",
       "onceTitle": "Shown only once"
     }
   },
@@ -502,7 +502,7 @@
     },
     "error": {
       "cancelled": "You cancelled at the bank. Nothing was connected.",
-      "redirectUrl": "Enable Banking refused this server's redirect URL",
+      "redirectUrl": "Enable Banking refused finpanel's redirect URL",
       "timedOut": "Your session with the bank timed out before you finished signing in. Try again.",
       "linkUsed": "That sign-in link has already been used. Try again.",
       "providerUnavailable": "The bank couldn't be reached. Try again in a few minutes.",
@@ -510,7 +510,7 @@
       "tryAgain": "Try again",
       "goToIntegrations": "Go to Integrations",
       "codeLabel": "Error code: {{code}}",
-      "redirectRefusedTitle": "Enable Banking refused this server's redirect URL",
+      "redirectRefusedTitle": "Enable Banking refused finpanel's redirect URL",
       "redirectRefusedBody": "Add this address to your application's \"{{field}}\" in Enable Banking (⋮ menu, then \"{{edit}}\"), then try again.",
       "providerConfigTitle": "Enable Banking refused the request"
     },
@@ -629,7 +629,7 @@
       "advancedReplaceHelp": "Store a different private key; the certificate above changes with it.",
       "advancedClearHelp": "Remove the stored key; Enable Banking calls stop working until a new one is set.",
       "redirectLoading": "Loading your redirect URL",
-      "redirectError": "finpanel couldn't read its redirect URL from the server. Reload the page. If it still fails, check that the api container is running.",
+      "redirectError": "finpanel couldn't read its redirect URL. Reload the page. If it still fails, check that the api container is running.",
       "appIdInvalid": "That isn't an Application ID. Copy the code in brackets after your application's name, such as 0f8e2c1a-5b7d-4e3f-9a6b-2c4d8e1f0a3b.",
       "copyLabel": {
         "redirect": "Copy redirect URL",
@@ -649,7 +649,7 @@
         "ownKey": "Use your own private key",
         "unknown": "Couldn't check"
       },
-      "certificateError": "finpanel couldn't read its signing key from the server, so it can't tell whether one exists. Try again. If it still fails, check that the api container is running.",
+      "certificateError": "finpanel couldn't read its signing key, so it can't tell whether one exists. Try again. If it still fails, check that the api container is running.",
       "certificateRetry": "Try again"
     },
     "pricing": {
@@ -770,7 +770,7 @@
       },
       "search": {
         "brave": {
-          "intro": "Optional. With a Brave Search API key, the search button shows results inside finpanel instead of opening a new tab. finpanel’s server then sends that cleaned-up description to Brave, and each search counts against your Brave plan.",
+          "intro": "Optional. With a Brave Search API key, the search button shows results inside finpanel instead of opening a new tab. finpanel itself then sends that cleaned-up description to Brave, and each search counts against your Brave plan.",
           "link": {
             "text": "Get a Brave Search API key",
             "href": "https://brave.com/search/api/"
@@ -881,7 +881,7 @@
           "title": "Tell Enable Banking that finpanel makes the key",
           "do1": "Under step 2 of the form, select \"{{outside}}\".",
           "do1note": "The other option is selected at first, so change it.",
-          "why": "finpanel makes its own key and keeps the private half on this server.",
+          "why": "finpanel makes its own key and keeps the private half on the computer it runs on.",
           "done": "\"{{outside}}\" is selected."
         },
         "details": {
@@ -939,7 +939,7 @@
       "troubleshoot": {
         "title": "If something goes wrong",
         "redirect": {
-          "q": "Connecting a bank fails with \"Enable Banking refused this server's redirect URL\"",
+          "q": "Connecting a bank fails with \"Enable Banking refused finpanel's redirect URL\"",
           "a": "The address Enable Banking has on file differs from this finpanel's. On your application's card, open the ⋮ menu, choose \"{{edit}}\", and add this redirect URL on its own line. Then try again."
         },
         "auth": {
@@ -1544,7 +1544,7 @@
       "problem": {
         "revoked": "Google Drive stopped accepting finpanel, so backups stay on this machine only. Choose Reconnect to approve finpanel again.",
         "folder_missing": "The backup folder is gone from your Drive, so backups stay on this machine only. Choose Reconnect to create a new one.",
-        "client_rejected": "Google didn't accept this client ID and secret. Copy both again from your OAuth client, then save."
+        "client_rejected": "Google didn't accept this client ID and secret. Copy both again from Google Cloud, then save."
       }
     },
     "connect": {
@@ -1581,16 +1581,16 @@
     },
     "probe": {
       "ok": "Connected. Google accepted finpanel, and the backup folder is there.",
-      "not_configured": "Add your Google OAuth client ID and secret first.",
+      "not_configured": "Add the client ID and secret you created in Google Cloud first.",
       "not_connected": "Google Drive isn't connected yet. Choose Connect Google Drive below.",
       "revoked": "Google Drive stopped accepting finpanel. Choose Reconnect below.",
       "folder_missing": "The backup folder is gone from your Drive. Choose Reconnect to create a new one.",
-      "auth_rejected": "Google didn't accept this client ID and secret. Copy both again from your OAuth client, then save.",
+      "auth_rejected": "Google didn't accept this client ID and secret. Copy both again from Google Cloud, then save.",
       "unreachable": "finpanel couldn't reach Google. Check that the computer finpanel runs on is online, then test again."
     },
     "problem": {
-      "not_configured": "Add your Google OAuth client ID and secret in Admin → Integrations.",
-      "client_rejected": "Google didn't accept the client ID and secret. Copy both again from your Google OAuth client into Admin → Integrations, then save.",
+      "not_configured": "In Admin → Integrations, add the client ID and secret you created in Google Cloud.",
+      "client_rejected": "Google didn't accept the client ID and secret. Copy both again from Google Cloud into Admin → Integrations, then save.",
       "revoked": "Google Drive stopped accepting finpanel. Reconnect in Admin → Integrations.",
       "folder_missing": "The backup folder is gone from your Drive. Choose Reconnect in Admin → Integrations to create a new one.",
       "quota_full": "Your Google Drive is full. Free some space there; finpanel tries again with the next backup.",
@@ -1920,7 +1920,7 @@
       "stepsLabel": "Import progress",
       "file": "Spreadsheet (.xlsx or .csv)",
       "tooLarge": "The file is {{size}}, and the import takes files up to {{max}}. To make it smaller, delete pictures, charts or sheets you don't need, or save just the sheet you want to import as .csv. Then choose the smaller file.",
-      "serverTooLarge": "The server refused the file as too large, although the import takes files up to {{max}}: its upload limit is set lower. Whoever set up finpanel can raise it. Until then, save just the sheet you want to import as .csv and choose that file.",
+      "serverTooLarge": "The file was turned away as too large before it reached finpanel's import, although the import takes files up to {{max}}: an upload limit on the way is set lower. Whoever set up finpanel can raise it. Until then, save just the sheet you want to import as .csv and choose that file.",
       "interrupted": "The file didn't finish uploading. If it's in Google Drive, iCloud Drive, OneDrive or Dropbox, make it available offline or copy it to this device. Close it in any app that has it open. Then choose it again.",
       "sheets": "Sheets to include",
       "orientationColumns": "Months go across (one per column)",

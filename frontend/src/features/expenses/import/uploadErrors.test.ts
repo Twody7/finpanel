@@ -37,7 +37,7 @@ test("a server's 413, an interrupted upload and anything else map to their messa
   expect(
     importErrorMessage(new ApiError(413, "error", "", ""), t, "en-GB"),
   ).toBe(
-    "The server refused the file as too large, although the import takes files up to 5 MB: its upload limit is set lower. Whoever set up finpanel can raise it. Until then, save just the sheet you want to import as .csv and choose that file.",
+    "The file was turned away as too large before it reached finpanel's import, although the import takes files up to 5 MB: an upload limit on the way is set lower. Whoever set up finpanel can raise it. Until then, save just the sheet you want to import as .csv and choose that file.",
   );
   expect(importErrorMessage(new UploadInterrupted(), t, "en-GB")).toBe(
     "The file didn't finish uploading. If it's in Google Drive, iCloud Drive, OneDrive or Dropbox, make it available offline or copy it to this device. Close it in any app that has it open. Then choose it again.",

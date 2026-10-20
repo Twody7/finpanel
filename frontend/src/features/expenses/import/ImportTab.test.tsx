@@ -609,7 +609,7 @@ test("a server's own 413 says its limit is lower than the import's", async () =>
   const { user, NodeFile } = await openUpload();
   await user.upload(fileInput(), new NodeFile(["x"], "2025.xlsx"));
   expect(await screen.findByRole("alert")).toHaveTextContent(
-    "The server refused the file as too large, although the import takes files up to 5 MB",
+    "The file was turned away as too large before it reached finpanel's import, although the import takes files up to 5 MB",
   );
   expect(fileInput().files).toHaveLength(0);
   await waitFor(() => expect(fileInput()).toHaveFocus());
