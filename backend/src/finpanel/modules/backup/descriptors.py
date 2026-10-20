@@ -82,7 +82,10 @@ def register(reg: SettingsRegistry = settings_registry, jobs: JobRegistry = job_
             JobDescriptor(
                 JOB_NAME,
                 run_backup,
-                description="Back up the database to the backups folder",
+                description=(
+                    "Back up the database to the backups folder, and to Google Drive when "
+                    "it's connected"
+                ),
                 schedule=current_trigger,
             )
         )
@@ -91,7 +94,7 @@ def register(reg: SettingsRegistry = settings_registry, jobs: JobRegistry = job_
             JobDescriptor(
                 RETRY_JOB,
                 run_drive_retry,
-                description="Send a backup that didn't reach Google Drive again",
+                description="Try again to send a backup that didn't reach Google Drive",
                 schedule=retry_trigger,
             )
         )

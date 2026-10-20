@@ -15,7 +15,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Final, get_args
+from typing import TYPE_CHECKING, Any, Final, Literal, get_args
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -278,6 +278,8 @@ async def drive_status(session: AsyncSession, svc: SettingsService) -> BackupDri
             last_uploaded_at=None,
             count=None,
             error=None,
+            error_at=None,
+            error_during=None,
             retry_at=None,
         )
     # A run that finished before the current connection describes a grant or folder that has
@@ -294,6 +296,13 @@ async def drive_status(session: AsyncSession, svc: SettingsService) -> BackupDri
     uploaded = next(((at, d) for at, d in reports if d.get("status") == "uploaded"), None)
     count = uploaded[1].get("count") if uploaded else None
     reason = latest.get("reason") if latest else None
+    error: DriveProblem | None = reason if reason in _PROBLEMS else None
+    error_at: datetime | None = None
+    error_during: Literal["upload", "cleanup"] | None = None
+    if error is not None and reports:
+        error_at = reports[0][0]
+        # An uploaded report with a reason: the backup arrived, deleting old ones failed.
+        error_during = "cleanup" if reports[0][1].get("status") == "uploaded" else "upload"
     p = await pending(svc)
     return BackupDriveOut(
         connected=True,
@@ -303,6 +312,8 @@ async def drive_status(session: AsyncSession, svc: SettingsService) -> BackupDri
         last_file=str(uploaded[1].get("file")) if uploaded else None,
         last_uploaded_at=uploaded[0] if uploaded else None,
         count=count if isinstance(count, int) and not isinstance(count, bool) else None,
-        error=reason if reason in _PROBLEMS else None,
+        error=error,
+        error_at=error_at,
+        error_during=error_during,
         retry_at=p.next_at if p else None,
     )

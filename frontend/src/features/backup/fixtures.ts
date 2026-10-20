@@ -22,6 +22,7 @@ export const backupStatus = (
   last_success: null,
   alert: null,
   invalid_settings: [],
+  paused: false,
   drive: {
     connected: false,
     folder_name: null,
@@ -31,6 +32,8 @@ export const backupStatus = (
     last_uploaded_at: null,
     count: null,
     error: null,
+    error_at: null,
+    error_during: null,
     retry_at: null,
   },
   ...over,

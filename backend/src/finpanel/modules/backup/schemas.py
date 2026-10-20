@@ -42,6 +42,11 @@ class BackupDriveOut(BaseModel):
     count: int | None
     # The newest Drive outcome's problem, if it had one.
     error: DriveProblem | None
+    # When the run that reported `error` finished, and what failed: the upload, or only the
+    # deleting of old backups after it arrived ("cleanup", never retried on its own). Both
+    # None when `error` is.
+    error_at: datetime | None
+    error_during: Literal["upload", "cleanup"] | None
     # When finpanel tries the failed upload again.
     retry_at: datetime | None
 
@@ -65,6 +70,9 @@ class BackupStatusOut(BaseModel):
     # Saving them again fixes them.
     invalid_settings: list[BackupSettingKey]
     drive: BackupDriveOut
+    # The worker is parked: a restore replaced the data under a key FINPANEL_MASTER_KEY(_FILE)
+    # doesn't hold yet. No backup or bank sync runs until finpanel restarts with that key.
+    paused: bool
 
 
 class RestoreOut(BaseModel):

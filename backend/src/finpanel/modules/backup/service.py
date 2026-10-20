@@ -221,7 +221,9 @@ def _run_out(
     )
 
 
-async def status(session: AsyncSession, svc: SettingsService, now: datetime) -> BackupStatusOut:
+async def status(
+    session: AsyncSession, svc: SettingsService, now: datetime, *, paused: bool = False
+) -> BackupStatusOut:
     """What the Backups tab and the bell show, derived from the settings and the job's runs
     (the API never sees the backups folder).
 
@@ -284,6 +286,7 @@ async def status(session: AsyncSession, svc: SettingsService, now: datetime) -> 
         alert=alert,
         invalid_settings=invalid,
         drive=await offsite.drive_status(session, svc),
+        paused=paused,
     )
 
 

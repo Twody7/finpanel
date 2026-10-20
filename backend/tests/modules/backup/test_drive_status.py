@@ -4,10 +4,11 @@ from datetime import UTC, datetime, timedelta
 
 import httpx
 from fastapi import FastAPI
-from sqlalchemy import update
+from sqlalchemy import func, select, update
 
 from finpanel.modules.backup import offsite
 from finpanel.modules.gdrive import service as gdrive_service
+from finpanel.modules.jobs.models import JobRun
 from finpanel.modules.settings.models import Setting
 from finpanel.modules.settings.service import SettingsService
 from tests.modules.backup.conftest import add_run, store_raw
@@ -28,6 +29,11 @@ async def _connected_days_ago(app: FastAPI, fake: FakeDriveProvider, days: int =
         await s.commit()
 
 
+async def _newest_finished_at(app: FastAPI) -> datetime | None:
+    async with app.state.session_factory() as s:
+        return await s.scalar(select(func.max(JobRun.finished_at)))
+
+
 async def _drive(client: httpx.AsyncClient) -> dict[str, object]:
     return dict((await client.get("/api/v1/backup/status")).json()["drive"])
 
@@ -42,6 +48,8 @@ async def test_without_drive_the_block_says_not_connected(logged_in: httpx.Async
         "last_uploaded_at": None,
         "count": None,
         "error": None,
+        "error_at": None,
+        "error_during": None,
         "retry_at": None,
     }
 
@@ -65,6 +73,7 @@ async def test_the_last_upload_and_the_count_come_from_the_runs(
         2,
         None,
     )
+    assert (block["error_at"], block["error_during"]) == (None, None)
     assert block["folder_url"] == "https://drive.google.com/drive/folders/folder1"
 
 
@@ -90,6 +99,29 @@ async def test_a_failure_after_an_upload_shows_its_reason_and_the_retry(
     block = await _drive(logged_in)
     assert (block["last_file"], block["error"]) == (NAME, "unreachable")
     assert block["retry_at"] == "2026-10-19T03:10:00Z"
+    # The failed upload's run: when it ended, and that it was the upload that failed.
+    assert block["error_during"] == "upload"
+    assert datetime.fromisoformat(str(block["error_at"])) == await _newest_finished_at(app)
+
+
+async def test_a_retention_failure_is_told_apart_from_a_failed_upload(
+    app: FastAPI, logged_in: httpx.AsyncClient, fake_drive: FakeDriveProvider
+) -> None:
+    """The backup arrived and only deleting the old ones failed: the same reason, at cleanup."""
+    await _connected_days_ago(app, fake_drive)
+    report = {
+        "status": "uploaded",
+        "file": NAME,
+        "count": None,
+        "deleted": [],
+        "reason": "unreachable",
+    }
+    hour = timedelta(hours=1)
+    await add_run(app, "success", created_ago=hour, finished_ago=hour, meta={"drive": report})
+    block = await _drive(logged_in)
+    assert (block["last_file"], block["error"], block["retry_at"]) == (NAME, "unreachable", None)
+    assert block["error_during"] == "cleanup"
+    assert datetime.fromisoformat(str(block["error_at"])) == await _newest_finished_at(app)
 
 
 async def test_an_invalid_stored_drive_keep_is_listed(
@@ -122,3 +154,11 @@ async def test_a_reconnect_clears_what_the_old_connection_left(
     assert (block["connected"], block["error"], block["retry_at"]) == (True, None, None)
     assert (block["last_file"], block["last_uploaded_at"], block["count"]) == (None, None, None)
     assert block["folder_url"] == f"https://drive.google.com/drive/folders/{folder.id}"
+
+
+async def test_the_jobs_say_what_they_do_with_google_drive(logged_in: httpx.AsyncClient) -> None:
+    jobs = {j["name"]: j["description"] for j in (await logged_in.get("/api/v1/jobs")).json()}
+    assert jobs["backup.run"] == (
+        "Back up the database to the backups folder, and to Google Drive when it's connected"
+    )
+    assert jobs["backup.drive_retry"] == "Try again to send a backup that didn't reach Google Drive"

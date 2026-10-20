@@ -2,14 +2,17 @@ from __future__ import annotations
 
 import logging
 from datetime import UTC, datetime, timedelta, timezone
+from pathlib import Path
 
 import httpx
 import pytest
 from fastapi import FastAPI
 from sqlalchemy import update
 
+from finpanel.core import restore_gate
 from finpanel.core.schedule import next_slot
 from finpanel.modules.backup import service
+from finpanel.modules.backup.slot import SLOT
 from finpanel.modules.household.models import Household
 from finpanel.modules.jobs.models import JobRun
 from finpanel.modules.settings.models import Setting
@@ -40,6 +43,7 @@ async def test_a_fresh_install(logged_in: httpx.AsyncClient) -> None:
     assert body["running"] is False and body["alert"] is None
     assert body["last_run"] is None and body["last_success"] is None
     assert body["invalid_settings"] == []
+    assert body["paused"] is False
 
 
 async def test_a_recent_success(logged_in: httpx.AsyncClient, app: FastAPI) -> None:
@@ -252,3 +256,23 @@ async def test_an_invalid_stored_setting_is_logged_once_not_every_minute(
         await service.status(s, svc, datetime.now(UTC))
     warned = [r for r in caplog.records if getattr(r, "setting", None) == service.SCHEDULE_KEY]
     assert len(warned) == 1
+
+
+async def test_paused_while_the_worker_waits_for_the_restored_key(
+    logged_in: httpx.AsyncClient, app: FastAPI, tmp_path: Path
+) -> None:
+    """After a restart_required restore the flag stays up until a start with the right key:
+    the worker runs nothing (backups, bank syncs) until then."""
+    app.state.settings = app.state.settings.model_copy(update={"data_dir": tmp_path})
+    assert (await _status(logged_in))["paused"] is False
+    restore_gate.raise_flag(tmp_path)
+    assert (await _status(logged_in))["paused"] is True
+    # A restore under way raises it too, for its few minutes: not the pause to explain.
+    ticket = SLOT.take()
+    assert ticket is not None
+    try:
+        assert (await _status(logged_in))["paused"] is False
+    finally:
+        SLOT.release(ticket)
+    restore_gate.lower_flag(tmp_path)
+    assert (await _status(logged_in))["paused"] is False

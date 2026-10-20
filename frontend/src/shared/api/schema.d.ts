@@ -1749,6 +1749,10 @@ export interface components {
             | "gave_up"
           )
         | null;
+      /** Error At */
+      error_at: string | null;
+      /** Error During */
+      error_during: ("upload" | "cleanup") | null;
       /** Retry At */
       retry_at: string | null;
     };
@@ -1791,6 +1795,8 @@ export interface components {
         "backup.schedule" | "backup.time" | "backup.keep" | "backup.drive_keep"
       )[];
       drive: components["schemas"]["BackupDriveOut"];
+      /** Paused */
+      paused: boolean;
     };
     /** BalanceIn */
     BalanceIn: {
