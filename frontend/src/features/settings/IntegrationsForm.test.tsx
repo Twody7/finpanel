@@ -579,6 +579,58 @@ describe("Google Drive", () => {
     ).toBeInTheDocument();
   });
 
+  test("a Disconnect takes away the Test connection sentence it made stale", async () => {
+    let connected = true;
+    server.use(
+      http.get("/api/v1/settings/probes", () =>
+        HttpResponse.json({ groups: ["gdrive"] }),
+      ),
+      http.get("/api/v1/integrations/google-drive/status", () =>
+        HttpResponse.json({
+          configured: true,
+          connected,
+          email: connected ? "person@example.com" : null,
+          folder_name: connected ? "finpanel backups" : null,
+          folder_url: connected
+            ? "https://drive.google.com/drive/folders/f1"
+            : null,
+          connected_at: null,
+        }),
+      ),
+      http.delete("/api/v1/integrations/google-drive", () => {
+        connected = false;
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    render(
+      <TestProviders>
+        <IntegrationsForm
+          items={[
+            item("gdrive.client_id", false),
+            item("gdrive.client_secret", true),
+          ]}
+          groups={["gdrive"]}
+          onSave={() => undefined}
+          onClear={async () => undefined}
+          onProbe={async () => ({ status: "ok", detail: "" })}
+        />
+      </TestProviders>,
+    );
+    const user = userEvent.setup();
+    await user.click(
+      await screen.findByRole("button", { name: "Test connection" }),
+    );
+    const ok =
+      "Connected. Google accepted finpanel, and the backup folder is there.";
+    expect(await screen.findByText(ok)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Disconnect" }));
+    await user.click(
+      screen.getByRole("button", { name: "Disconnect Google Drive" }),
+    );
+    await screen.findByRole("button", { name: "Connect Google Drive" });
+    expect(screen.queryByText(ok)).toBeNull();
+  });
+
   test("the card sits under its heading; Connect waits for Save, and a Save reads the connection again", async () => {
     let reads = 0;
     let configured = false;

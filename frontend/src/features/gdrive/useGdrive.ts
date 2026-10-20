@@ -47,6 +47,21 @@ export function useDisconnect() {
     mutationFn: async () => {
       await api.DELETE("/integrations/google-drive");
     },
+    // Disconnected is known the moment the DELETE succeeds, whether or not the re-read
+    // below gets through: the card must not keep showing a connection that is gone.
+    onSuccess: () =>
+      qc.setQueryData<GdriveStatus>(gdriveKeys.status, (old) =>
+        old
+          ? {
+              ...old,
+              connected: false,
+              email: null,
+              folder_name: null,
+              folder_url: null,
+              connected_at: null,
+            }
+          : old,
+      ),
     onSettled: () => {
       void qc.invalidateQueries({ queryKey: gdriveKeys.status });
       void qc.invalidateQueries({ queryKey: backupKeys.status });

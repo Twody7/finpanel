@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { TestProviders } from "@/test/providers";
 import { server, http, HttpResponse } from "@/test/server";
@@ -35,7 +35,10 @@ function serveStatus(s: Status | (() => Status)) {
 
 function show(
   s: Status | (() => Status),
-  { credentialsDirty = false }: { credentialsDirty?: boolean } = {},
+  {
+    credentialsDirty = false,
+    onConnectionChange,
+  }: { credentialsDirty?: boolean; onConnectionChange?: () => void } = {},
 ) {
   serveStatus(s);
   render(
@@ -45,20 +48,49 @@ function show(
         clientSecretField={<p>client secret field</p>}
         actions={<p>save row</p>}
         credentialsDirty={credentialsDirty}
+        onConnectionChange={onConnectionChange}
       />
     </TestProviders>,
   );
-  return userEvent.setup();
+  // Some tests run on fake timers (the dialog's polls); the rest on real ones.
+  return userEvent.setup({
+    advanceTimers: (ms) => {
+      if (vi.isFakeTimers()) vi.advanceTimersByTime(ms);
+    },
+  });
 }
+
+const CODE = {
+  user_code: "ABCD-EFGH",
+  verification_url: "https://www.google.com/device",
+  expires_in: 1800,
+  interval: 1,
+};
+
+/** Connect answers with CODE; each poll answers through `poll` (connected flips the status). */
+function serveConnect(poll: () => Promise<unknown> | unknown) {
+  server.use(
+    http.post("/api/v1/integrations/google-drive/connect", () =>
+      HttpResponse.json(CODE),
+    ),
+    http.post("/api/v1/integrations/google-drive/connect/poll", async () =>
+      HttpResponse.json((await poll()) as Status),
+    ),
+  );
+}
+
+afterEach(() => vi.useRealTimers());
 
 const connection = () => screen.getByRole("region", { name: /^connection/i });
 
-test("while loading, the connection section is busy and keeps its shape", () => {
+test("while loading, the connection section is busy and keeps its shape", async () => {
   show(status());
   expect(connection()).toHaveAttribute("aria-busy", "true");
   expect(
     screen.queryByRole("button", { name: "Connect Google Drive" }),
   ).toBeNull();
+  await screen.findByRole("button", { name: "Connect Google Drive" });
+  expect(connection()).not.toHaveAttribute("aria-busy");
 });
 
 test("a status that can't be read says so, and the credentials stay", async () => {
@@ -251,7 +283,8 @@ test("Disconnect goes behind a confirmation, then says so and puts focus on Conn
       return new HttpResponse(null, { status: 204 });
     }),
   );
-  const user = show(() => current);
+  const changed = vi.fn();
+  const user = show(() => current, { onConnectionChange: changed });
   await user.click(await screen.findByRole("button", { name: "Disconnect" }));
   expect(
     screen.getByText(
@@ -269,6 +302,91 @@ test("Disconnect goes behind a confirmation, then says so and puts focus on Conn
     name: "Connect Google Drive",
   });
   await waitFor(() => expect(connect).toHaveFocus());
+  expect(changed).toHaveBeenCalled();
+});
+
+test("a Disconnect whose status re-read fails still reads Not connected, with focus on Connect", async () => {
+  let deleted = false;
+  server.use(
+    http.delete("/api/v1/integrations/google-drive", () => {
+      deleted = true;
+      return new HttpResponse(null, { status: 204 });
+    }),
+    http.get("/api/v1/integrations/google-drive/status", () =>
+      deleted
+        ? HttpResponse.json({}, { status: 500 })
+        : HttpResponse.json(CONNECTED),
+    ),
+  );
+  render(
+    <TestProviders>
+      <GoogleDriveCard
+        clientIdField={null}
+        clientSecretField={null}
+        actions={null}
+        credentialsDirty={false}
+      />
+    </TestProviders>,
+  );
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: "Disconnect" }));
+  await user.click(
+    screen.getByRole("button", { name: "Disconnect Google Drive" }),
+  );
+  const connect = await screen.findByRole("button", {
+    name: "Connect Google Drive",
+  });
+  expect(within(connection()).getByText("Not connected")).toBeInTheDocument();
+  await waitFor(() => expect(connect).toHaveFocus());
+});
+
+test("Done after connecting puts focus on the Connection heading and reports the change", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  serveConnect(() => ({ state: "connected", interval: 1, status: CONNECTED }));
+  const changed = vi.fn();
+  const user = show(status(), { onConnectionChange: changed });
+  await user.click(
+    await screen.findByRole("button", { name: "Connect Google Drive" }),
+  );
+  await user.click(screen.getByRole("button", { name: "Continue" }));
+  await screen.findByText("ABCD-EFGH");
+  await act(() => vi.advanceTimersByTimeAsync(1000));
+  await user.click(await screen.findByRole("button", { name: "Done" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(
+    within(connection()).getByRole("heading", { name: "Connection" }),
+  ).toHaveFocus();
+  expect(within(connection()).getByText("Connected")).toBeInTheDocument();
+  expect(changed).toHaveBeenCalled();
+});
+
+test("a Cancel while a poll is out that connects anyway puts focus on the heading", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  let release!: () => void;
+  const out = new Promise<void>((r) => (release = r));
+  serveConnect(async () => {
+    await out;
+    return { state: "connected", interval: 1, status: CONNECTED };
+  });
+  const changed = vi.fn();
+  const user = show(status(), { onConnectionChange: changed });
+  const connect = await screen.findByRole("button", {
+    name: "Connect Google Drive",
+  });
+  await user.click(connect);
+  await user.click(screen.getByRole("button", { name: "Continue" }));
+  await screen.findByText("ABCD-EFGH");
+  await act(() => vi.advanceTimersByTimeAsync(1000));
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(connect).toHaveFocus();
+  await act(async () => release());
+  await within(connection()).findByText("Connected");
+  await waitFor(() =>
+    expect(
+      within(connection()).getByRole("heading", { name: "Connection" }),
+    ).toHaveFocus(),
+  );
+  expect(changed).toHaveBeenCalled();
 });
 
 test("a guide slot sits under the intro", () => {

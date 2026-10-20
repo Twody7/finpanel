@@ -29,6 +29,11 @@ type Props = {
   credentialsDirty: boolean;
   /** Task 12: the button into the setup guide (`data-guide-entry="google-drive"`). */
   guide?: ReactNode;
+  /**
+   * The connection was made, remade or dropped: what was said about the old one (the Test
+   * connection sentence beside Save) no longer holds.
+   */
+  onConnectionChange?: () => void;
 };
 
 type Opened = {
@@ -50,6 +55,7 @@ export function GoogleDriveCard({
   actions,
   credentialsDirty,
   guide,
+  onConnectionChange,
 }: Props) {
   const { t, i18n } = useTranslation();
   const locale = useLocale();
@@ -64,6 +70,7 @@ export function GoogleDriveCard({
   const opener = useRef<HTMLElement | null>(null);
   const focusAfterDialog = useRef<"opener" | "heading" | null>(null);
   const focusAfterDisconnect = useRef(false);
+  const wasConnected = useRef<boolean | undefined>(undefined);
   const [dialog, setDialog] = useState<Opened | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [disconnectError, setDisconnectError] = useState<string | null>(null);
@@ -82,13 +89,16 @@ export function GoogleDriveCard({
     // Connected: Connect is gone, so focus goes to the heading whose badge now says so.
     focusAfterDialog.current = result === "connected" ? "heading" : "opener";
     setDialog(null);
+    // A Reconnect leaves `connected` as it was, so the change is reported here too.
+    if (result === "connected") onConnectionChange?.();
   }
 
   // A <dialog> removed from the page gives focus back to nobody: do it once it is gone.
   useEffect(() => {
     if (dialog || !focusAfterDialog.current) return;
+    // The opener is gone when a poll already out at Cancel connected after all.
     const target =
-      focusAfterDialog.current === "heading"
+      focusAfterDialog.current === "heading" || !opener.current?.isConnected
         ? headingRef.current
         : opener.current;
     focusAfterDialog.current = null;
@@ -101,11 +111,31 @@ export function GoogleDriveCard({
       await disconnect.mutateAsync();
       focusAfterDisconnect.current = true;
       setConfirming(false);
+      onConnectionChange?.();
       toast.push({ kind: "success", message: t("gdrive.card.disconnected") });
     } catch (err) {
       setDisconnectError(errorMessage(err, t));
     }
   }
+
+  // `connected` turned over. A poll that was already out when the person chose Cancel can
+  // still connect: Connect, which had focus again, is then gone, and focus would fall to
+  // nowhere, so it goes to the heading whose badge now says Connected.
+  useEffect(() => {
+    const now = s?.connected;
+    if (now === undefined) return;
+    const before = wasConnected.current;
+    wasConnected.current = now;
+    if (before === undefined || before === now) return;
+    onConnectionChange?.();
+    if (
+      now &&
+      opener.current &&
+      !opener.current.isConnected &&
+      document.activeElement === document.body
+    )
+      headingRef.current?.focus();
+  }, [s?.connected, onConnectionChange]);
 
   // Disconnect's button is gone once the status says so: Connect is the next step, or the
   // heading while Connect can't take focus (unsaved credentials).
@@ -169,7 +199,10 @@ export function GoogleDriveCard({
     lane = (
       <>
         {hintText}
+        {/* Keyed, like the connected lane's buttons: without keys React turns this very
+            <button> into Disconnect when the state flips, and focus moves with it. */}
         <Button
+          key="connect"
           ref={connectRef}
           variant="secondary"
           disabled={!s.configured || credentialsDirty}
@@ -223,11 +256,16 @@ export function GoogleDriveCard({
     lane = (
       <>
         {credentialsDirty && hintText}
-        <Button variant="danger-outline" onClick={() => setConfirming(true)}>
+        <Button
+          key="disconnect"
+          variant="danger-outline"
+          onClick={() => setConfirming(true)}
+        >
           {t("gdrive.card.disconnect")}
         </Button>
         {/* Rightmost in Connected and Not working alike: it is also the fix. */}
         <Button
+          key="reconnect"
           variant="secondary"
           disabled={credentialsDirty}
           aria-describedby={credentialsDirty ? describedBy : undefined}
@@ -265,7 +303,7 @@ export function GoogleDriveCard({
       {/* The setup steps in reading order: what it is, the client and Save, then this. */}
       <section
         aria-labelledby={headingId}
-        aria-busy={status.isPending}
+        aria-busy={status.isPending || undefined}
         className="grid gap-x-8 gap-y-3 border-t border-border pt-5 xl:col-span-2 xl:grid-cols-2"
       >
         <div className="flex min-w-0 flex-col gap-3">

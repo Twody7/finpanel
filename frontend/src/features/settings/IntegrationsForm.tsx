@@ -507,6 +507,15 @@ export function IntegrationsForm({
                     clientSecretField={secret && renderField(secret)}
                     actions={actions}
                     credentialsDirty={dirty}
+                    // A test of the old connection says nothing about the new one.
+                    onConnectionChange={() =>
+                      setProbeResults((r) => {
+                        if (!("gdrive" in r)) return r;
+                        const next = { ...r };
+                        delete next.gdrive;
+                        return next;
+                      })
+                    }
                   />
                 );
               })()

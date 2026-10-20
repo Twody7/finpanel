@@ -1,4 +1,10 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { TestProviders } from "@/test/providers";
 import { server, http, HttpResponse, problem } from "@/test/server";
@@ -22,8 +28,42 @@ const CONNECTED = {
 type Answer =
   | { state: string; interval: number; email?: string | null }
   | "offline"
-  | 502
-  | 409;
+  /** An error status; a 429 may carry a Retry-After (seconds). */
+  | { status: number; retryAfter?: number }
+  /** Held open until the test resolves it. */
+  | { hold: Promise<Answer> };
+
+const REFUSED = "Add your Google OAuth client ID and secret first.";
+
+async function respond(next: Answer): Promise<Response> {
+  if (next === "offline") return HttpResponse.error();
+  if ("hold" in next) return respond(await next.hold);
+  if ("status" in next) {
+    const r = problem(
+      next.status,
+      next.status === 409 ? "conflict" : "error",
+      next.status === 409 ? REFUSED : "",
+    );
+    if (next.retryAfter !== undefined)
+      r.headers.set("Retry-After", String(next.retryAfter));
+    return r;
+  }
+  const { email, ...rest } = next;
+  return HttpResponse.json({
+    ...rest,
+    status: {
+      ...CONNECTED,
+      email: email === undefined ? CONNECTED.email : email,
+    },
+  });
+}
+
+/** A poll answer the test releases later. */
+function held() {
+  let release!: (a: Answer) => void;
+  const hold = new Promise<Answer>((r) => (release = r));
+  return { answer: { hold } as Answer, release };
+}
 
 /** Serves Connect with CODE (or `code`) and each poll with the next answer (the last repeats). */
 function serve(polls: Answer[], code: typeof CODE = CODE) {
@@ -39,27 +79,7 @@ function serve(polls: Answer[], code: typeof CODE = CODE) {
     http.post("/api/v1/integrations/google-drive/connect/poll", () => {
       const next = polls[Math.min(seen.polls, polls.length - 1)]!;
       seen.polls += 1;
-      if (next === "offline") return HttpResponse.error();
-      if (next === 502)
-        return problem(
-          502,
-          "bad_gateway",
-          "finpanel couldn't reach Google. Check that the computer finpanel runs on is online, then try again.",
-        );
-      if (next === 409)
-        return problem(
-          409,
-          "conflict",
-          "Add your Google OAuth client ID and secret first.",
-        );
-      const { email, ...rest } = next;
-      return HttpResponse.json({
-        ...rest,
-        status: {
-          ...CONNECTED,
-          email: email === undefined ? CONNECTED.email : email,
-        },
-      });
+      return respond(next);
     }),
   );
   return seen;
@@ -268,9 +288,18 @@ test.each([
   },
 );
 
-test.each([[502], ["offline"]] as const)(
+const HICCUP =
+  "The connection dropped for a moment. finpanel keeps checking while the code works.";
+
+test.each([
+  ["429", { status: 429 }],
+  ["502", { status: 502 }],
+  ["503", { status: 503 }],
+  ["504", { status: 504 }],
+  ["no answer", "offline"],
+] as [string, Answer][])(
   "a poll that fails for a moment (%s) keeps the code and keeps checking",
-  async (failure) => {
+  async (_, failure) => {
     const seen = serve([failure, { state: "pending", interval: 5 }]);
     await toCode();
     await tick(5000);
@@ -290,8 +319,84 @@ test.each([[502], ["offline"]] as const)(
   },
 );
 
+test("a poll told to slow down (429) waits as long as Retry-After asks, then Google's interval again", async () => {
+  const seen = serve([
+    { status: 429, retryAfter: 20 },
+    { state: "pending", interval: 5 },
+  ]);
+  await toCode();
+  await tick(5000);
+  expect(seen.polls).toBe(1);
+  expect(await screen.findByText(HICCUP)).toBeInTheDocument();
+  await tick(15_000);
+  expect(seen.polls).toBe(1);
+  await tick(5000);
+  expect(seen.polls).toBe(2);
+  await tick(5000);
+  expect(seen.polls).toBe(3);
+});
+
+test("a tick skipped while an older poll is still out is not lost", async () => {
+  // The first code runs out while its poll is still out; Start again gets a new code, whose
+  // first tick finds that poll in flight. The old poll then ends without re-arming anything.
+  const old = held();
+  const seen = serve([old.answer, { state: "pending", interval: 5 }], {
+    ...CODE,
+    expires_in: 7,
+  });
+  await toCode();
+  await tick(5000);
+  expect(seen.polls).toBe(1);
+  await tick(2000);
+  await user().click(
+    await screen.findByRole("button", { name: "Start again" }),
+  );
+  await screen.findByText("ABCD-EFGH");
+  await tick(5000);
+  expect(seen.polls).toBe(1);
+  await act(async () => old.release({ status: 409 }));
+  await tick(5000);
+  expect(seen.polls).toBe(2);
+});
+
+test("closing while waiting stops the polls", async () => {
+  const seen = serve([{ state: "pending", interval: 5 }]);
+  await toCode();
+  cleanup();
+  await tick(20_000);
+  expect(seen.polls).toBe(0);
+});
+
+test("a poll that lands after the dialog closed changes nothing on screen", async () => {
+  const late = held();
+  const seen = serve([late.answer]);
+  const errors = vi.spyOn(console, "error");
+  await toCode();
+  await tick(5000);
+  expect(seen.polls).toBe(1);
+  cleanup();
+  await act(async () => late.release({ state: "denied", interval: 5 }));
+  await tick(10_000);
+  expect(seen.polls).toBe(1);
+  expect(errors).not.toHaveBeenCalled();
+  errors.mockRestore();
+});
+
+test("once connected, Escape closes as connected", async () => {
+  serve([{ state: "connected", interval: 5 }]);
+  const onClose = await toCode();
+  await tick(5000);
+  await screen.findByRole("button", { name: "Done" });
+  fireEvent(
+    screen.getByRole("dialog"),
+    new Event("cancel", { cancelable: true }),
+  );
+  expect(onClose).toHaveBeenCalledWith("connected");
+  expect(onClose).not.toHaveBeenCalledWith("cancelled");
+});
+
 test("a poll the server refuses ends with its sentence", async () => {
-  serve([409]);
+  serve([{ status: 409 }]);
   await toCode();
   await tick(5000);
   expect(await screen.findByRole("alert")).toHaveTextContent(

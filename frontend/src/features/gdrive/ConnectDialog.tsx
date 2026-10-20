@@ -42,6 +42,13 @@ type Phase =
 
 const MINUTE = 60_000;
 
+/**
+ * A poll answered with these, or not answered at all, says nothing about the code: finpanel
+ * was restarting or busy (503, 504), asked to slow down (429), or Google was out of reach
+ * (502). The code still works, so the dialog keeps it and keeps checking.
+ */
+const TRANSIENT = new Set([429, 502, 503, 504]);
+
 /** What the server accepts: 1 to 100 characters once trimmed, none of them a control. */
 export function folderNameOk(value: string): boolean {
   const chars = [...value.trim()];
@@ -82,6 +89,8 @@ export function ConnectDialog({ mode, folderName, problem, onClose }: Props) {
   // The name the flow runs with; Start again reuses it.
   const chosen = useRef(folderName);
   const delay = useRef(5);
+  // No poll before this time (a 429's Retry-After), visible page or not.
+  const notBefore = useRef(0);
   const inFlight = useRef(false);
   const alive = useRef(true);
   const formId = useId();
@@ -152,6 +161,15 @@ export function ConnectDialog({ mode, folderName, problem, onClose }: Props) {
   useEffect(() => {
     if (!waiting) return;
     const code = waiting.code;
+    let timer: number | undefined;
+    const arm = () => {
+      window.clearTimeout(timer);
+      const wait = Math.max(
+        delay.current * 1000,
+        notBefore.current - Date.now(),
+      );
+      timer = window.setTimeout(() => void check(), wait);
+    };
     // Only the code this effect polls for may end the flow it belongs to.
     const end = (message: string) => {
       setPhase((p) =>
@@ -162,7 +180,9 @@ export function ConnectDialog({ mode, folderName, problem, onClose }: Props) {
       setAnnouncement("");
     };
     async function check() {
-      if (inFlight.current) return;
+      // A poll from before is still out (say, from a code that ran out): its end may re-arm
+      // nothing, so this tick tries again rather than being lost.
+      if (inFlight.current) return arm();
       inFlight.current = true;
       window.clearTimeout(timer);
       try {
@@ -183,20 +203,24 @@ export function ConnectDialog({ mode, folderName, problem, onClose }: Props) {
         setHiccup(false);
       } catch (err) {
         if (!alive.current) return;
-        // No answer, or Google out of reach (502): the code still works, keep checking.
-        if (isApiError(err) && err.status !== 502)
+        if (isApiError(err) && !TRANSIENT.has(err.status))
           return end(errorMessage(err, t));
+        if (isApiError(err) && err.status === 429 && err.retryAfter !== null)
+          notBefore.current = Date.now() + err.retryAfter * 1000;
         setHiccup(true);
       } finally {
         inFlight.current = false;
       }
       setPolled((n) => n + 1);
     }
-    // `check` runs only after this line, from the timer or the page becoming visible.
-    const timer = window.setTimeout(() => void check(), delay.current * 1000);
+    arm();
     // A hidden tab's timers are throttled; the person comes back right after approving.
     const onVisible = () => {
-      if (document.visibilityState === "visible") void check();
+      if (
+        document.visibilityState === "visible" &&
+        Date.now() >= notBefore.current
+      )
+        void check();
     };
     document.addEventListener("visibilitychange", onVisible);
     return () => {
