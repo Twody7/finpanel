@@ -1144,7 +1144,7 @@
     },
     "paused": {
       "title": "Finish the restore",
-      "step": "The restored data opens only with the encryption key you entered for the restore. In the finpanel folder, open .env and set FINPANEL_MASTER_KEY to that key, or, if .env sets FINPANEL_MASTER_KEY_FILE instead, put the key in that file. Then restart finpanel: in the finpanel folder, run this command."
+      "step": "The restored data opens only with the encryption key used for the restore. In the finpanel folder, open .env and set FINPANEL_MASTER_KEY to that key (or, if .env sets FINPANEL_MASTER_KEY_FILE, put the key in that file). Then run this command there to restart finpanel."
     }
   },
   "security": {

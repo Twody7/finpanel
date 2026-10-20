@@ -3,7 +3,10 @@ import { useTranslation } from "react-i18next";
 import { consentState, syncTone } from "@/features/accounts/status";
 import { useAccounts, useConnections } from "@/features/accounts/useAccounts";
 import { backupStaleTitle, useBackupStatus } from "@/features/backup/useBackup";
-import { driveProblemKey, type DriveProblem } from "@/features/gdrive/messages";
+import {
+  driveProblemKey,
+  fixedInIntegrations,
+} from "@/features/gdrive/messages";
 import { useHousehold } from "@/features/household/useHousehold";
 import { formatRelative } from "@/shared/format";
 
@@ -24,13 +27,6 @@ export type Notification = {
 const ACCOUNTS = "/admin/accounts";
 const BACKUPS = "/admin/backups";
 const INTEGRATIONS = "/admin/integrations";
-// Google Drive problems with the connection itself: fixed in Admin → Integrations.
-const DRIVE_CONNECTION: readonly DriveProblem[] = [
-  "not_configured",
-  "client_rejected",
-  "revoked",
-  "folder_missing",
-];
 // Wizard steps that can be finished later, and where in Admin that happens.
 const RESUMABLE = [
   { step: "household", to: "/admin" },
@@ -203,8 +199,7 @@ export function useNotifications() {
       const problem = drive.error;
       const upload = drive.error_during !== "cleanup";
       const down =
-        DRIVE_CONNECTION.includes(problem) ||
-        (problem === "quota_full" && upload);
+        fixedInIntegrations(problem) || (problem === "quota_full" && upload);
       const missed = (problem === "gave_up" || problem === "error") && upload;
       if (down || missed) {
         out.push({
@@ -217,7 +212,7 @@ export function useNotifications() {
               : "notifications.driveMissed.title",
           ),
           body: t(driveProblemKey(problem)),
-          to: DRIVE_CONNECTION.includes(problem) ? INTEGRATIONS : BACKUPS,
+          to: fixedInIntegrations(problem) ? INTEGRATIONS : BACKUPS,
           // Critical ones stay until fixed, like a failed automatic backup.
           dismissable: !down,
         });

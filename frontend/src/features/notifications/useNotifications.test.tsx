@@ -333,3 +333,28 @@ test("a backup that missed Google Drive is a dismissable warning, back with the 
     expect(driveNote(result.current.notifications)).toBeDefined(),
   );
 });
+
+test("a dismissed Drive warning stays dismissed after a reload", async () => {
+  serveBackup(
+    driveStatus({
+      error: "error",
+      error_during: "upload",
+      error_at: "2026-10-19T03:00:41Z",
+    }),
+  );
+  const first = setup([]);
+  await waitFor(() =>
+    expect(driveNote(first.result.current.notifications)).toBeDefined(),
+  );
+  act(() =>
+    first.result.current.dismiss(
+      driveNote(first.result.current.notifications)!.key,
+    ),
+  );
+  first.unmount();
+  const again = setup([]);
+  await waitFor(() =>
+    expect(again.queryClient.getQueryData(backupKeys.status)).toBeDefined(),
+  );
+  expect(driveNote(again.result.current.notifications)).toBeUndefined();
+});

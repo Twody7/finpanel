@@ -1,4 +1,4 @@
-import { useId, useState, type FormEvent } from "react";
+import { useId, useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import { CheckCircle2, ExternalLink } from "lucide-react";
@@ -12,9 +12,13 @@ import { Stat } from "@/shared/ui/Stat";
 import { errorMessage } from "@/shared/api/errorMessage";
 import { formatRelative } from "@/shared/format";
 import { useNow } from "@/shared/useNow";
-import { driveProblemKey, type DriveProblem } from "@/features/gdrive/messages";
+import {
+  driveProblemKey,
+  fixedInIntegrations,
+  type DriveProblem,
+} from "@/features/gdrive/messages";
 import { useSaveBackupSettings, type BackupStatus } from "./useBackup";
-import { Relative, When } from "./parts";
+import { FileName, Relative, When } from "./parts";
 
 // The Backups tab's card: a container, so its lanes split by the card's own width.
 const SECTION = `${CARD} ${CARD_PADDING} flex flex-col gap-4 [container-type:inline-size]`;
@@ -29,14 +33,6 @@ const INTEGRATIONS = "/admin/integrations";
 
 type Drive = BackupStatus["drive"];
 
-// Problems with the connection itself: fixed in Admin → Integrations, whatever the stage.
-const CONNECTION: readonly DriveProblem[] = [
-  "not_configured",
-  "client_rejected",
-  "revoked",
-  "folder_missing",
-];
-
 /** The keep draft as typed: an invalid stored value (served as null) starts empty. */
 export const keepText = (keep: number | null) =>
   keep === null ? "" : String(keep);
@@ -50,7 +46,7 @@ function driveState(d: Drive): DriveState {
   if (!d.connected) return "off";
   const e = d.error;
   if (!e) return "connected";
-  if (CONNECTION.includes(e)) return "notWorking";
+  if (fixedInIntegrations(e)) return "notWorking";
   // The backup arrived; only deleting old ones failed.
   if (d.error_during === "cleanup") return "connected";
   if (e === "unreachable" && d.retry_at) return "retrying";
@@ -80,26 +76,42 @@ function DriveBadge({ state }: { state: DriveState }) {
   );
 }
 
+// Stands in for `{{when}}` so the sentence can be split around the ticking phrase.
+const WHEN_SLOT = "\u0000";
+
 /** The problem's sentence: what went wrong, then what happens next or what to do. */
-function problemText(
-  t: TFunction,
-  d: Drive,
-  problem: DriveProblem,
-  language: string,
-  now: Date,
-): string {
-  if (d.error_during === "cleanup" && !CONNECTION.includes(problem))
+function ProblemText({
+  t,
+  d,
+  problem,
+  language,
+  now,
+}: {
+  t: TFunction;
+  d: Drive;
+  problem: DriveProblem;
+  language: string;
+  now: Date;
+}) {
+  if (d.error_during === "cleanup" && !fixedInIntegrations(problem))
     return t("backup.drive.cleanupFailed");
-  if (problem === "unreachable") {
-    if (!d.retry_at) return t("gdrive.problem.unreachableNext");
-    // Never "tries again 3 minutes ago": once the time has come, it is trying now.
-    if (new Date(d.retry_at).getTime() <= now.getTime())
-      return t("gdrive.problem.unreachableNow");
-    return t("gdrive.problem.unreachable", {
-      when: formatRelative(d.retry_at, language, now),
-    });
-  }
-  return t(driveProblemKey(problem));
+  if (problem !== "unreachable") return t(driveProblemKey(problem));
+  if (!d.retry_at) return t("gdrive.problem.unreachableNext");
+  // Never "tries again 3 minutes ago": once the time has come, it is trying now.
+  if (new Date(d.retry_at).getTime() <= now.getTime())
+    return t("gdrive.problem.unreachableNow");
+  const [before, after = ""] = t("gdrive.problem.unreachable", {
+    when: WHEN_SLOT,
+  }).split(WHEN_SLOT);
+  return (
+    <>
+      {before}
+      {/* "in 9 minutes", "in 8 minutes"…: updated in place, not announced each minute. The
+          Alert's live region still speaks when the state, and so the sentence, changes. */}
+      <span aria-live="off">{formatRelative(d.retry_at, language, now)}</span>
+      {after}
+    </>
+  );
 }
 
 /** "Go to Integrations": a link (it navigates) that looks like a real button. */
@@ -122,7 +134,7 @@ function ProblemAlert({
   now: Date;
 }) {
   const { t, i18n } = useTranslation();
-  const connection = CONNECTION.includes(problem);
+  const connection = fixedInIntegrations(problem);
   // Danger only where the person must act before Drive works again.
   const danger =
     connection || (problem === "quota_full" && d.error_during !== "cleanup");
@@ -133,7 +145,13 @@ function ProblemAlert({
       role="status"
       action={connection ? <ToIntegrations size="sm" /> : undefined}
     >
-      {problemText(t, d, problem, i18n.language, now)}
+      <ProblemText
+        t={t}
+        d={d}
+        problem={problem}
+        language={i18n.language}
+        now={now}
+      />
     </Alert>
   );
 }
@@ -165,6 +183,22 @@ function FolderLine({ d }: { d: Drive }) {
 function DriveStats({ d, now }: { d: Drive; now: Date }) {
   const { t, i18n } = useTranslation();
   const unknown = d.count === null;
+  let lastNote: ReactNode;
+  if (d.last_uploaded_at) {
+    lastNote = (
+      <>
+        <When iso={d.last_uploaded_at} />
+        {d.last_file && (
+          <span className="block">
+            <FileName name={d.last_file} />
+          </span>
+        )}
+      </>
+    );
+  } else if (!d.error) {
+    // With a problem up, the next backup may not get there either: no promise then.
+    lastNote = t("backup.drive.lastNone");
+  }
   return (
     <dl className={STATS}>
       <Stat
@@ -178,18 +212,7 @@ function DriveStats({ d, now }: { d: Drive; now: Date }) {
             t("backup.latest.none")
           )
         }
-        note={
-          d.last_uploaded_at ? (
-            <>
-              <When iso={d.last_uploaded_at} />
-              {d.last_file && (
-                <span className="block break-all font-mono">{d.last_file}</span>
-              )}
-            </>
-          ) : (
-            t("backup.drive.lastNone")
-          )
-        }
+        note={lastNote}
       />
       <Stat
         label={t("backup.drive.count")}

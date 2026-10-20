@@ -99,7 +99,12 @@ describe("connected", () => {
     const last = stat("Last backup on Google Drive");
     expect(last.getByText("2 hours ago")).toBeVisible();
     expect(last.getByText(/UTC · .+ on this device$/)).toBeVisible();
-    expect(last.getByText(FILE)).toBeVisible();
+    // Breaks only between its parts ("-", "."), never inside "sql.enc" (QA at 1440 px).
+    const file = last.getByText(FILE);
+    expect(file).not.toHaveClass("break-all");
+    expect(file.querySelectorAll("wbr")).toHaveLength(
+      FILE.match(/[-.]/g)!.length,
+    );
     const count = stat("Backups on Google Drive");
     expect(count.getByText("2")).toBeVisible();
     expect(count.getByText("Keeps the newest 2")).toBeVisible();
@@ -126,11 +131,13 @@ describe("problems", () => {
       }),
     );
     expect(within(card()).getByText("Trying again")).toBeVisible();
-    expect(
-      within(within(card()).getByRole("status")).getByText(
-        /^finpanel couldn't reach Google Drive\. It tries again in (9|10) minutes\.$/,
-      ),
-    ).toBeVisible();
+    const alert = within(card()).getByRole("status");
+    expect(alert).toHaveTextContent(
+      /^finpanel couldn't reach Google Drive\. It tries again in (9|10) minutes\.$/,
+    );
+    // The minutes tick in place without being announced again: only a change of state is.
+    const when = within(alert).getByText(/^in (9|10) minutes$/);
+    expect(when).toHaveAttribute("aria-live", "off");
     expect(
       screen.queryByRole("link", { name: "Go to Integrations" }),
     ).toBeNull();
@@ -185,6 +192,20 @@ describe("problems", () => {
       within(within(card()).getByRole("status")).queryByRole("link"),
     ).toBeNull();
   });
+
+  test.each([
+    ["Not working", "revoked"],
+    ["Last backup not sent", "gave_up"],
+  ] as const)(
+    "%s before anything arrived makes no promise about the next backup",
+    (badge, error) => {
+      show(drive({ error, error_during: "upload", error_at: ago(1) }));
+      expect(within(card()).getByText(badge)).toBeVisible();
+      const last = stat("Last backup on Google Drive");
+      expect(last.getByText("None yet")).toBeVisible();
+      expect(screen.queryByText(/The next backup goes there/)).toBeNull();
+    },
+  );
 
   test("retries given up: Last backup not sent, and what to do", () => {
     show(drive({ error: "gave_up", error_during: "upload", error_at: ago(1) }));

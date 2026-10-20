@@ -28,7 +28,7 @@ import {
   type BackupStatus,
 } from "./useBackup";
 import { DriveCard, keepText } from "./DriveCard";
-import { Relative, When } from "./parts";
+import { FileName, Relative, When } from "./parts";
 import { deviceTime, formatSize } from "./time";
 
 // Each card sizes its insides by its own width: full width below 2xl, half beside its peer.
@@ -278,7 +278,7 @@ function LatestCard({
                 <When iso={last.finished_at} />
                 {last.file && (
                   <span className="block">
-                    <span className="break-all font-mono">{last.file}</span>
+                    <FileName name={last.file} />
                     {last.size !== null &&
                       ` · ${formatSize(last.size, locale)}`}
                   </span>

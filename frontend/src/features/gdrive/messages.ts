@@ -38,6 +38,20 @@ export const CONNECTION_PROBLEMS = [
 ] as const satisfies readonly DriveProblem[];
 export type ConnectionProblem = (typeof CONNECTION_PROBLEMS)[number];
 
+/**
+ * The Drive problems fixed in Admin → Integrations, at any stage: the connection problems above
+ * plus a client ID and secret never entered. The Backups tab's "Not working" badge and "Go to
+ * Integrations" action, and the bell's critical entries that lead there, use this list. (The
+ * Integrations card itself shows `not_configured` as "Not set up", hence the two lists.)
+ */
+export const FIXED_IN_INTEGRATIONS = [
+  "not_configured",
+  ...CONNECTION_PROBLEMS,
+] as const satisfies readonly DriveProblem[];
+
+export const fixedInIntegrations = (problem: DriveProblem): boolean =>
+  (FIXED_IN_INTEGRATIONS as readonly string[]).includes(problem);
+
 export const connectionProblem = (
   problem: DriveProblem | null | undefined,
 ): ConnectionProblem | null =>

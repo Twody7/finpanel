@@ -707,7 +707,9 @@ describe("paused after a restore", () => {
     show(backupStatus({ paused: true }));
     expect(await screen.findByText("Finish the restore")).toBeVisible();
     expect(
-      screen.getByText(/^The restored data opens only with the encryption key/),
+      screen.getByText(
+        "The restored data opens only with the encryption key used for the restore. In the finpanel folder, open .env and set FINPANEL_MASTER_KEY to that key (or, if .env sets FINPANEL_MASTER_KEY_FILE, put the key in that file). Then run this command there to restart finpanel.",
+      ),
     ).toBeVisible();
     expect(
       screen.getByText("docker compose up -d --force-recreate api worker"),
