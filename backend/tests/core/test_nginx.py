@@ -135,13 +135,10 @@ def test_the_proxy_waits_longer_than_a_restore_may_run(path: str) -> None:
     assert read and int(read.group(1)) >= RESTORE_BUDGET_S + 60
 
 
-def test_one_restore_body_at_a_time_reaches_the_api() -> None:
+def test_no_proxy_limit_can_block_a_restore() -> None:
+    """The api's guard and slot let one restore body through and refuse the rest from their
+    headers alone. A proxy-wide connection limit would add nothing, and an early answer keeps
+    nginx's count held while the client goes on sending: a stranger could block every
+    restore."""
     conf = TEMPLATE.read_text()
-    assert re.search(r"^limit_conn_zone \$server_name zone=restore:1m;$", conf, flags=re.M)
-    for path in ("/api/v1/backup/restore", "/api/v1/setup/restore"):
-        block = re.search(rf"location = {re.escape(path)} \{{([^}}]*)\}}", conf)
-        assert block, path
-        assert "limit_conn restore 1;" in block.group(1)
-        assert "limit_conn_status 409;" in block.group(1)
-    # Nowhere else.
-    assert len(re.findall(r"limit_conn restore", conf)) == 2
+    assert "limit_conn" not in conf

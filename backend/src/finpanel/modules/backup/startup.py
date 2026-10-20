@@ -141,9 +141,13 @@ async def settle_flag(settings: Settings, key: bytes) -> None:
         return
     try:
         opens = await _opens(settings.database_url.get_secret_value(), key)
-    except Exception:  # noqa: BLE001 - unreadable reads as "doesn't open"
-        log.warning("could not check the live database's data key", exc_info=True)
-        opens = False
+    except Exception:  # noqa: BLE001 - unreadable: nothing tells this key is the right one
+        log.warning(
+            "could not read the live database to check its key: the worker stays parked until "
+            "the next api start",
+            exc_info=True,
+        )
+        return
     if not opens:
         log.warning(
             "the master key doesn't open the live database: the worker stays parked until a "

@@ -6,8 +6,9 @@ exists).
 slot (`slot.py`). Each route checks again, copies the files, and hands the slot to the restore's
 own task, which the request awaits through `asyncio.shield`: a browser that goes away, or a
 proxy that cuts the request, cancels the wait, never the restore. The task finishes (or
-refuses) on its own: it audits the outcome, removes its temp dir, gives the slot back and, when
-the api must restart, schedules that restart itself, whether anyone is still waiting or not."""
+refuses) on its own: it audits the outcome and removes its temp dir. When the api must restart,
+it schedules that restart itself, whether anyone is still waiting or not, and keeps the slot
+until the process goes; otherwise it gives the slot back."""
 
 from __future__ import annotations
 
@@ -119,7 +120,10 @@ async def _restore(
     actor: uuid.UUID | None,
     ip: str | None,
 ) -> restore.Outcome:
-    """The restore and what follows it, request or not."""
+    """The restore and what follows it, request or not. The slot comes back on every outcome
+    but those that restart the api: that process is going, its key in memory the old one, and
+    no other restore (nor a bootstrap) may start in it before it does."""
+    restarts = False
     try:
         try:
             outcome = await restore.restore(
@@ -133,11 +137,13 @@ async def _restore(
                 via=via,
                 before_swap=before_swap,
             )
+            restarts = outcome.state == "restarting"
         except restore.RestoreRefused as exc:
             await _audit(app, "backup.restore_refused", exc.reason, actor, ip)
             raise
         except restore.RestoreStuck:
             # Logged critical by the engine. The next start puts master.key.new in place.
+            restarts = True
             await _audit(app, "backup.restore_failed", "restart_needed", actor, ip)
             _restart_soon(restart)
             raise ServerError(FINISHING, extra={"reason": "restart_needed"}) from None
@@ -148,7 +154,8 @@ async def _restore(
             raise ServerError(FAILED, extra={"reason": "failed"}) from None
     finally:
         uploads.discard(files)
-        SLOT.release(ticket)
+        if not restarts:
+            SLOT.release(ticket)
     if outcome.state == "restarting":
         _restart_soon(restart)
     else:

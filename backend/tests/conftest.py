@@ -50,6 +50,16 @@ def _env(monkeypatch: pytest.MonkeyPatch, pg_url: str) -> None:
     reset_settings_cache()
 
 
+@pytest.fixture(autouse=True)
+def _restore_slot_free() -> Iterator[None]:
+    """The restore slot is one per process (modules/backup/slot.py): whatever a test leaves in
+    it, failing or not, never reaches the next one."""
+    yield
+    from finpanel.modules.backup.slot import SLOT
+
+    SLOT._held = None
+
+
 @pytest.fixture
 async def engine(pg_url: str) -> AsyncIterator[AsyncEngine]:
     eng = make_engine(pg_url)

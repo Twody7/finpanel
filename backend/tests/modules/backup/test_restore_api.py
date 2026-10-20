@@ -22,7 +22,7 @@ from finpanel.core.audit import AuditLog
 from finpanel.core.config import reset_settings_cache
 from finpanel.main import create_app
 from finpanel.modules.auth.service import create_user
-from finpanel.modules.backup import restore, restore_router, scratch, slot, uploads
+from finpanel.modules.backup import restore_router, scratch, slot, uploads
 from finpanel.modules.backup.deps import restarter, safety, worker_gate
 from finpanel.modules.backup.restore import RestoreFiles
 from finpanel.modules.household.models import Household
@@ -64,7 +64,8 @@ async def rt(
 ) -> AsyncIterator[Rt]:
     """An app whose database is a throwaway one a restore may replace. The worker parks at
     once, the restart and the safety backup are recorded, not run, and every temp dir a
-    restore makes is recorded. Afterwards no restore is left running, and the slot is free."""
+    restore makes is recorded. Afterwards no restore is left running, and the slot is held
+    exactly when a restart was scheduled: the process that restarts keeps it until it goes."""
     url = await restore_db()
     data = tmp_path / "data"
     monkeypatch.setenv("DATABASE_URL", url)
@@ -96,7 +97,8 @@ async def rt(
             await asyncio.wait_for(
                 asyncio.gather(*restore_router.running(), return_exceptions=True), 60
             )
-    assert not slot.SLOT.busy()
+            await asyncio.sleep(0.05)  # a restart scheduled at the very end has fired
+            assert slot.SLOT.busy() == bool(box.restarts)
 
 
 def _multipart(files: RestoreFiles, **fields: str) -> dict[str, Any]:
@@ -496,7 +498,7 @@ async def test_a_second_restore_is_refused_before_its_body_is_read(rt: Rt) -> No
         slot.SLOT.release(ticket)
 
 
-async def test_the_slot_comes_back_after_a_refused_copy_and_after_a_restore(
+async def test_the_slot_comes_back_after_a_refused_copy(
     rt: Rt, backup_files: RestoreFiles, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     with monkeypatch.context() as m:
@@ -504,8 +506,43 @@ async def test_the_slot_comes_back_after_a_refused_copy_and_after_a_restore(
         assert (await _setup_restore(rt, backup_files)).status_code == 400
     assert not slot.SLOT.busy()
     assert (await _setup_restore(rt, backup_files)).status_code == 202
-    await asyncio.wait_for(asyncio.gather(*restore_router.running()), 60)
+
+
+async def test_a_restore_that_restarts_the_api_keeps_the_slot_until_it_goes(
+    rt: Rt, backup_files: RestoreFiles
+) -> None:
+    """The api is about to exit on the restored data, its key in memory the old one: no other
+    restore, nor a bootstrap, starts in it."""
+    assert (await _setup_restore(rt, backup_files)).status_code == 202
+    await _restarted(rt)
+    assert slot.SLOT.busy()
+    h = await _admin_again(rt)
+    form = _multipart(backup_files, **ADMIN_FORM)
+    r = await rt.client.post("/api/v1/backup/restore", headers=h, **form)
+    assert (r.status_code, r.json()["reason"]) == (409, "running")
+    r = await rt.client.post(
+        "/api/v1/setup/bootstrap",
+        json={"username": "eve", "password": "Pa55word!x-long", "bootstrap_token": BOOTSTRAP_TOKEN},
+    )
+    assert (r.status_code, r.json()["reason"]) == (409, "running")
+
+
+async def test_a_restore_that_restarts_nothing_gives_the_slot_back(
+    restore_db: MakeDb, pg_tools: PgTools, tmp_path: Path, rt: Rt
+) -> None:
+    src = await restore_db()
+    await seed(src, OTHER_KEY)
+    files = await take_backup(src, tmp_path / "other", OTHER_KEY, pg_tools.pg_dump)
+    r = await _setup_restore(rt, files, key=OTHER_KEY)
+    assert r.json()["state"] == "restart_required"
     assert not slot.SLOT.busy()
+
+
+async def _admin_again(rt: Rt) -> dict[str, str]:
+    """Signs in as the restored data's own login (tests.modules.backup.conftest.seed)."""
+    login = {"username": "dave", "password": PASSWORD}
+    assert (await rt.client.post("/api/v1/auth/login", json=login)).status_code == 200
+    return {"X-CSRF-Token": (await rt.client.get("/api/v1/auth/session")).json()["csrf_token"]}
 
 
 async def test_a_strangers_junk_never_spends_the_admins_tries(
@@ -599,14 +636,13 @@ async def test_a_restore_that_can_neither_finish_nor_undo_restarts_to_finish(
     staged = rt.data / master_key.STAGED_FILENAME
     assert staged.read_text().strip() == MASTER_KEY
 
-    # The restored data is live, with its own login: a second try comes from Admin.
-    login = {"username": "dave", "password": PASSWORD}
-    assert (await rt.client.post("/api/v1/auth/login", json=login)).status_code == 200
-    csrf = (await rt.client.get("/api/v1/auth/session")).json()["csrf_token"]
+    # The restored data is live, with its own login: a second try comes from Admin. This
+    # process is about to restart, so it keeps the slot (were it not to, the engine would
+    # refuse with restart_needed: test_restore.py).
+    h = await _admin_again(rt)
     form = _multipart(backup_files, **ADMIN_FORM)
-    r = await rt.client.post("/api/v1/backup/restore", headers={"X-CSRF-Token": csrf}, **form)
-    assert (r.status_code, r.json()["reason"]) == (409, "restart_needed")
-    assert r.json()["detail"] == restore.RESTART_NEEDED
+    r = await rt.client.post("/api/v1/backup/restore", headers=h, **form)
+    assert (r.status_code, r.json()["reason"]) == (409, "running")
     assert staged.read_text().strip() == MASTER_KEY
 
     broken[0] = False

@@ -299,3 +299,19 @@ async def test_with_the_server_down_the_live_check_neither_raises_nor_fails_the_
         check=False,
     )
     assert done.returncode == 0, done.stderr
+
+
+async def test_a_start_that_cant_read_the_database_keeps_the_worker_parked_and_says_so(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    from finpanel.modules.backup import startup
+
+    data = tmp_path / "data"
+    restore_gate.raise_flag(data)
+    nowhere = "postgresql+asyncpg://nobody:nothing@127.0.0.1:1/nothing"
+    caplog.set_level(logging.WARNING, logger="finpanel")
+    await startup.settle_flag(_generated(nowhere, data), base64.b64decode(KEY_A))
+    assert restore_gate.is_raised(data)
+    said = " ".join(r.getMessage() for r in caplog.records)
+    assert "could not read the live database" in said
+    assert "FINPANEL_MASTER_KEY" not in said
