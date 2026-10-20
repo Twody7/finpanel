@@ -332,7 +332,7 @@ describe("an Enable Banking test reads from its reason, and opens the guide wher
     ],
     [
       { reason: "unreachable" },
-      "finpanel couldn't reach Enable Banking. Check this server's internet connection, then test again in a minute.",
+      "finpanel couldn't reach Enable Banking. Check that the computer finpanel runs on is online, then test again in a minute.",
     ],
     [
       { reason: "rate_limited", retry_after: 30 },

@@ -697,7 +697,7 @@
         "missing_key": "finpanel has no signing key yet. Generate one in step {{n}} of the setup guide, then test again.",
         "missing_both": "finpanel has no signing key and no Application ID yet. Start at step {{n}} of the setup guide: it makes the key, and the steps after it get the Application ID.",
         "auth_rejected": "Enable Banking didn't accept this Application ID with this key. Check that the ID comes from the application you registered with this finpanel's certificate, then test again.",
-        "unreachable": "finpanel couldn't reach Enable Banking. Check this server's internet connection, then test again in a minute.",
+        "unreachable": "finpanel couldn't reach Enable Banking. Check that the computer finpanel runs on is online, then test again in a minute.",
         "rate_limited": "Enable Banking asked finpanel to slow down. Test again in {{seconds}} seconds.",
         "rate_limitedMinutes": "Enable Banking asked finpanel to slow down. Test again in about {{minutes}} minutes.",
         "rate_limitedNoWait": "Enable Banking asked finpanel to slow down. Test again in a minute.",
