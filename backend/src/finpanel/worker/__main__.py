@@ -69,9 +69,19 @@ async def park(settings: Settings, poll: float = PARK_POLL_S) -> None:
         await asyncio.sleep(poll)
 
 
+def configure_worker_logging(level: str) -> None:
+    """The shared setup, minus APScheduler's line for every run of every job ("Running job",
+    "executed successfully"): watch_restore every 2 s and poll_queued every 10 s make that
+    about 100k lines a day. Its warnings (a missed run) and errors (a job that raised) still
+    come through, and the runner logs each queued run's outcome itself. DEBUG shows it all."""
+    configure_logging(level)
+    if logging.getLogger().getEffectiveLevel() > logging.DEBUG:
+        logging.getLogger("apscheduler.executors").setLevel(logging.WARNING)
+
+
 async def main() -> None:
     settings = get_settings()
-    configure_logging(settings.log_level)
+    configure_worker_logging(settings.log_level)
     register_registries()
     # Before anything that connects or reads the key: a restore may be swapping both.
     await park(settings)
