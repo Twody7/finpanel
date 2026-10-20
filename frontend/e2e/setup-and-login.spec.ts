@@ -70,6 +70,12 @@ test("fresh instance: bootstrap -> wizard -> TOTP -> login -> admin", async ({
     .click();
   const secretText = await page.getByTestId("totp-secret").innerText();
   const totp = new TOTP({ secret: secretText.trim(), digits: 6, period: 30 });
+  // e2e/restore.spec.ts signs in after restoring this instance, two-factor included: it reads
+  // the secret from the storage state saved at the end of this spec.
+  await page.evaluate(
+    (s) => localStorage.setItem("e2e.totpSecret", s),
+    secretText.trim(),
+  );
   await page.getByLabel(/authentication code/i).fill(totp.generate());
   await page.getByRole("button", { name: /^confirm$/i }).click();
   const recoveryCodes = page.getByTestId("recovery-code");

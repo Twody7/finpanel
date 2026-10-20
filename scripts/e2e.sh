@@ -19,6 +19,7 @@ export FINPANEL_BACKUP_DIR
 cleanup() {
   compose down -v --remove-orphans >/dev/null 2>&1 || true
   docker image rm "$FINPANEL_IMAGE_PREFIX-api" "$FINPANEL_IMAGE_PREFIX-web" >/dev/null 2>&1 || true
+  docker image rm "$FINPANEL_IMAGE_PREFIX-backup" >/dev/null 2>&1 || true
   rm -f .env.e2e
   rm -rf "$FINPANEL_BACKUP_DIR"
 }
@@ -72,3 +73,26 @@ fi
   cd frontend
   E2E_BASE_URL="http://localhost:${FINPANEL_HTTP_PORT:-8080}" pnpm exec playwright test
 )
+
+# The fresh-install restore (e2e/restore.spec.ts): back up the instance the specs above built,
+# remove its login as `reset-account` would, then restore it through the setup page. The api
+# restarts on its own (restart: unless-stopped) with the restored database. reset-account keeps
+# the household, so the restore takes a safety backup first. The glob takes the CLI's own file
+# (finpanel-<date>-<time>), never a worker's finpanel-auto-* or finpanel-manual-* one.
+compose run --rm --build backup
+backup_file=$(ls -t "$FINPANEL_BACKUP_DIR"/finpanel-[0-9]*.sql.enc | head -n 1)
+compose exec -T api python -m finpanel.cli reset-account --yes >/dev/null
+restore_key=$(compose exec -T api cat /data/master.key | tr -d '\r\n')
+(
+  cd frontend
+  E2E_BASE_URL="http://localhost:${FINPANEL_HTTP_PORT:-8080}" \
+    E2E_RESTORE_BACKUP="$backup_file" E2E_RESTORE_KEY="$restore_key" \
+    pnpm exec playwright test --project restore
+)
+
+# reset-account kept the household, so the restore must have saved it first: a safety backup
+# in the worker's backups folder (its .sql.enc is renamed into place after its .hmac).
+if ! ls "$FINPANEL_BACKUP_DIR"/finpanel-manual-*.sql.enc; then
+  echo "e2e failed: the restore took no safety backup of the household reset-account kept" >&2
+  exit 1
+fi
