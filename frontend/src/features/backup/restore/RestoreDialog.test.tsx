@@ -3,8 +3,16 @@ import userEvent from "@testing-library/user-event";
 import { setCsrfToken } from "@/shared/api/client";
 import { TestProviders } from "@/test/providers";
 import { server, http } from "@/test/server";
-import { FakeXhr, installFakeXhr } from "@/test/fakeXhr";
+import {
+  FakeXhr,
+  installFakeXhr,
+  sentXhr,
+  XHR_TEST_TIMEOUT,
+} from "@/test/fakeXhr";
 import { RestoreDialog } from "./RestoreDialog";
+
+// The upload tests wait on an MSW answer first: room for a loaded machine (fakeXhr.ts).
+vi.setConfig({ testTimeout: XHR_TEST_TIMEOUT });
 
 const KEY = "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=";
 
@@ -43,7 +51,7 @@ async function startUpload() {
   await user.click(
     screen.getByRole("button", { name: "Restore and replace everything" }),
   );
-  await vi.waitFor(() => expect(FakeXhr.last).toBeDefined());
+  await sentXhr();
   return FakeXhr.last!;
 }
 

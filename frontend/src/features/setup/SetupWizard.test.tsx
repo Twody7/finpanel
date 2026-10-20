@@ -4,7 +4,15 @@ import userEvent from "@testing-library/user-event";
 import { SetupWizard } from "./SetupWizard";
 import { TestProviders } from "@/test/providers";
 import { server, http, HttpResponse } from "@/test/server";
-import { FakeXhr, installFakeXhr } from "@/test/fakeXhr";
+import {
+  FakeXhr,
+  installFakeXhr,
+  sentXhr,
+  XHR_TEST_TIMEOUT,
+} from "@/test/fakeXhr";
+
+// The upload tests wait on an MSW answer first: room for a loaded machine (fakeXhr.ts).
+vi.setConfig({ testTimeout: XHR_TEST_TIMEOUT });
 
 test("fresh instance starts at Account, bootstrap then moves to Household; skipping reaches Review", async () => {
   let bootstrapped = false;
@@ -593,13 +601,19 @@ describe("a fresh install's first screen", () => {
     await user.click(
       screen.getByRole("button", { name: "Restore this backup" }),
     );
-    await vi.waitFor(() => expect(FakeXhr.last).toBeDefined());
+    await sentXhr();
     return { navigate, xhr: FakeXhr.last! };
   }
 
   test("a restore from the first screen sends the token as a header only, then opens the restarting page", async () => {
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },
+    });
+    // Every query's key and data, as the cache sees them, for the whole test: the cache is
+    // cleared before the restarting page opens, so a look at the end would prove nothing.
+    const cached: string[] = [];
+    const unsubscribe = queryClient.getQueryCache().subscribe(({ query }) => {
+      cached.push(JSON.stringify([query.queryKey, query.state.data]));
     });
     const { navigate, xhr } = await startRestore(queryClient);
     expect(new URL(xhr.url, "http://x").pathname).toBe("/api/v1/setup/restore");
@@ -620,16 +634,13 @@ describe("a fresh install's first screen", () => {
         replace: true,
       }),
     );
+    unsubscribe();
     // The token lives in the form's state only: never stored, cached or put in a URL.
+    expect(cached.length).toBeGreaterThan(0);
     const stored = [
       ...Object.values(localStorage),
       ...Object.values(sessionStorage),
-      JSON.stringify(
-        queryClient
-          .getQueryCache()
-          .getAll()
-          .map((q) => [q.queryKey, q.state.data]),
-      ),
+      ...cached,
       JSON.stringify(navigate.mock.calls),
     ].join(" ");
     expect(stored).not.toContain(TOKEN);

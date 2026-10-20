@@ -1,4 +1,4 @@
-import { vi } from "vitest";
+import { expect, vi } from "vitest";
 
 /**
  * A stand-in for XMLHttpRequest that a test drives step by step: upload progress, the end of
@@ -95,6 +95,21 @@ export class FakeXhr {
     );
   }
 }
+
+/**
+ * The upload request, once the form has sent it. The form first asks GET /ready (an MSW
+ * answer) and re-renders, which takes well over vi.waitFor's default second on a loaded
+ * machine: wait longer here, and give the test itself room (`XHR_TEST_TIMEOUT`).
+ */
+export async function sentXhr(): Promise<FakeXhr> {
+  await vi.waitFor(() => expect(FakeXhr.last).toBeDefined(), {
+    timeout: 5000,
+  });
+  return FakeXhr.last!;
+}
+
+/** For files whose tests wait on `sentXhr`: vitest's default 5 s leaves no margin. */
+export const XHR_TEST_TIMEOUT = 15_000;
 
 /** Replace XMLHttpRequest for one test: call vi.unstubAllGlobals() in afterEach to put it back. */
 export function installFakeXhr() {

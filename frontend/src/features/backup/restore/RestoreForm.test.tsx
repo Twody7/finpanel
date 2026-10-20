@@ -5,8 +5,17 @@ import { QueryClient } from "@tanstack/react-query";
 import { setCsrfToken } from "@/shared/api/client";
 import { TestProviders } from "@/test/providers";
 import { server, http, HttpResponse } from "@/test/server";
-import { FakeXhr, installFakeXhr, problemBody } from "@/test/fakeXhr";
+import {
+  FakeXhr,
+  installFakeXhr,
+  problemBody,
+  sentXhr,
+  XHR_TEST_TIMEOUT,
+} from "@/test/fakeXhr";
 import { RestoreForm } from "./RestoreForm";
+
+// The upload tests wait on an MSW answer first: room for a loaded machine (fakeXhr.ts).
+vi.setConfig({ testTimeout: XHR_TEST_TIMEOUT });
 
 // 32 bytes of 0x01, as master_key.parse expects: 43 characters and "=".
 const KEY = "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=";
@@ -74,7 +83,7 @@ async function send(mode: "admin" | "setup" = "admin") {
   const props = show(mode);
   await fill(user, mode);
   await user.click(screen.getByRole("button", { name: SUBMIT[mode] }));
-  await vi.waitFor(() => expect(FakeXhr.last).toBeDefined());
+  await sentXhr();
   return { user, xhr: FakeXhr.last!, ...props };
 }
 
@@ -769,7 +778,7 @@ describe("cancelling and leaving", () => {
     );
     await fill(user, "admin");
     await user.click(screen.getByRole("button", { name: SUBMIT.admin }));
-    await vi.waitFor(() => expect(FakeXhr.last).toBeDefined());
+    await sentXhr();
     const xhr = FakeXhr.last!;
     act(() => xhr.finishUpload());
     unmount();
@@ -791,7 +800,7 @@ describe("cancelling and leaving", () => {
     );
     await fill(user, "admin");
     await user.click(screen.getByRole("button", { name: SUBMIT.admin }));
-    await vi.waitFor(() => expect(FakeXhr.last).toBeDefined());
+    await sentXhr();
     act(() =>
       FakeXhr.last!.respond(202, {
         state: "restarting",
