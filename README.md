@@ -71,9 +71,17 @@ Bring in the year you tracked in a spreadsheet by mapping its columns to months,
 
 ### Backups
 
-Automatic, encrypted backups on a schedule you choose, copied to your own Google Drive if you like, and restored from the browser, on a fresh install too. Admin → Backups shows the last and the next run.
+Automatic, encrypted backups on a schedule you choose, with **Back up now** for one straight away. Admin → Backups shows the last and the next run.
 
 ![Admin, Backups: the last and the next backup, Back up now, and the automatic backup schedule.](docs/images/app/backups.webp)
+
+### Google Drive backups and restore
+
+Connect your own Google Drive once and every backup is also copied to a folder there, encrypted with your key before it leaves, so losing this computer doesn't lose your data. finpanel sees only the files it put in that folder. If Google can't be reached it tries again, and the notification bell tells you when a backup didn't arrive. To go back, **Restore from a backup** in Admin → Backups, or on a fresh install's first screen, takes the backup's two files and your encryption key.
+
+![Admin, Backups: the Google Drive card with the last backup sent to Drive and how many are kept there, beside the Restore from a backup card.](docs/images/app/drive-backups.webp)
+
+Setting Drive up takes about ten minutes: follow the [Google Drive guide](docs/guides/google-drive.md), or the same guide inside finpanel under **Admin → Integrations**.
 
 ## Your data stays with you
 
@@ -94,9 +102,9 @@ finpanel holds bank data, so it is built with security first. Each of these is i
 - **Sessions.** Cookies are `HttpOnly`, `Secure` and `SameSite=Strict`, with no tokens kept in the browser's storage, and every change needs a CSRF token.
 - **Browser.** A strict Content Security Policy (no outside scripts, styles, fonts or connections) and security headers: HSTS, no framing, no referrer.
 - **HTTPS.** In production mode finpanel won't start without an `https://` address, served by your own reverse proxy: see the [HTTPS guide](docs/guides/https.md).
-- **Secrets at rest.** The bank private key, provider API keys and two-factor secrets are encrypted (AES-256-GCM) with your encryption key. The private key that signs finpanel's requests to Enable Banking never leaves your computer.
+- **Secrets at rest.** The bank private key, provider API keys, Google Drive's client secret and connection, and two-factor secrets are encrypted (AES-256-GCM) with your encryption key. The private key that signs finpanel's requests to Enable Banking never leaves your computer.
 - **Bank connections.** The bank's redirect back to finpanel is checked against a single-use state token, stored only as a hash, and rate-limited.
-- **Backups.** Encrypted (AES-256) and authenticated (HMAC-SHA256) with a key derived from your encryption key, so a changed file won't restore: see the [backups guide](docs/guides/backups.md).
+- **Backups.** Encrypted (AES-256) and authenticated (HMAC-SHA256) with a key derived from your encryption key, so a changed file won't restore, and the copies in Google Drive are the same encrypted files. finpanel's Google Drive access reaches only the files it creates (`drive.file`). A restore from the browser needs your password (or the setup token on a fresh install), checks the files before it touches your data, and first saves a safety copy of the data it replaces: see the [backups guide](docs/guides/backups.md).
 - **Logs.** Card numbers, IBANs, passwords, tokens and keys are redacted from every log line.
 - **Audit log.** Sign-ins, lockouts, two-factor and password changes and settings changes are recorded, and readable in Admin → Audit.
 - **The code.** CI scans for leaked secrets (gitleaks), audits the Python and JavaScript dependencies (pip-audit, pnpm audit) and scans the Docker images (Trivy). Every pull request is reviewed against [`REVIEW.md`](REVIEW.md) before merge.
@@ -160,7 +168,7 @@ Commit what `make screenshots` and `make gen-docs` change: CI fails while a gene
 
 ## Status
 
-finpanel is in active development. Bank sync, expenses and rules, the monthly plan, Home and backups are in place.
+finpanel is in active development. Bank sync, expenses and rules, the monthly plan, Home, and backups (on this computer and in your Google Drive, restorable from the browser) are in place.
 Investments and utilities come next.
 
 ## Trademarks

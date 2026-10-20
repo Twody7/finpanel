@@ -404,10 +404,12 @@ describe("Latest backup", () => {
     ).toBeInTheDocument();
   });
 
-  test("the off-site reminder is there while Google Drive isn't connected", async () => {
+  test("the off-site reminder is there while Google Drive isn't connected, and points to it", async () => {
     show();
     expect(
-      await screen.findByText(/Copy the backups folder somewhere else too/),
+      await screen.findByText(
+        "These backups are on this machine. Copy the backups folder somewhere else too, or connect Google Drive in Admin → Integrations, and keep your encryption key apart from it: no backup can be restored without it.",
+      ),
     ).toBeInTheDocument();
   });
 
