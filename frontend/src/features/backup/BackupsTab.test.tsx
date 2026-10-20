@@ -998,3 +998,78 @@ describe("Automatic backups", () => {
     );
   });
 });
+
+describe("after a restore", () => {
+  const restored = (over: Partial<BackupStatus> = {}) =>
+    backupStatus({
+      restored_at: "2026-10-20T09:30:00Z",
+      drive: {
+        ...backupStatus().drive,
+        connected: true,
+        folder_name: "finpanel backups",
+        folder_url: "https://drive.google.com/drive/folders/invented",
+      },
+      ...over,
+    });
+
+  test("warns once about the old machine while Google Drive is connected, until dismissed", async () => {
+    let current = restored();
+    const deletes: string[] = [];
+    server.use(
+      http.delete("/api/v1/backup/restore-notice", () => {
+        deletes.push("notice");
+        current = { ...current, restored_at: null };
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    show(() => current);
+    const notice = (
+      await screen.findByText("This finpanel was restored from a backup")
+    ).closest<HTMLElement>("[role='status']")!;
+    expect(notice).toHaveTextContent(
+      "stop finpanel there (docker compose down in its finpanel folder)",
+    );
+    // Above the cards, like the paused notice: it is about all of them.
+    expect(
+      notice.compareDocumentPosition(
+        screen.getByRole("region", { name: "Latest backup" }),
+      ) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    await userEvent.click(
+      within(notice).getByRole("button", { name: "Dismiss" }),
+    );
+    await waitFor(() =>
+      expect(
+        screen.queryByText("This finpanel was restored from a backup"),
+      ).toBeNull(),
+    );
+    expect(deletes).toEqual(["notice"]);
+  });
+
+  test("says nothing while Google Drive isn't connected", async () => {
+    show(restored({ drive: backupStatus().drive }));
+    expect(
+      await screen.findByRole("region", { name: "Latest backup" }),
+    ).toBeVisible();
+    expect(screen.queryByText(/restored from a backup/)).toBeNull();
+  });
+
+  test("a dismissal that fails keeps the notice and says why", async () => {
+    server.use(
+      http.delete("/api/v1/backup/restore-notice", () =>
+        problem(500, "server_error", "Invented failure."),
+      ),
+    );
+    show(restored());
+    const notice = (
+      await screen.findByText("This finpanel was restored from a backup")
+    ).closest<HTMLElement>("[role='status']")!;
+    await userEvent.click(
+      within(notice).getByRole("button", { name: "Dismiss" }),
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Invented failure.",
+    );
+    expect(notice).toBeInTheDocument();
+  });
+});

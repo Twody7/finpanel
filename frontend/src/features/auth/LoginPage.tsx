@@ -156,10 +156,13 @@ export function LoginPage({ restored = false }: { restored?: boolean }) {
               {t(stage === "password" ? "login.intro" : "login.totpIntro")}
             </p>
           </div>
-          {/* On a new machine, says which login to use: the backup's. */}
+          {/* On a new machine, says which login to use: the backup's. And, on the page that
+              stays until sign-in (the restarting one may pass in seconds), what to do about
+              the old machine. */}
           {restored && !noAccount && (
             <Alert tone="success" role="status" className="mt-6">
-              {t("login.restored")}
+              <p>{t("login.restored")}</p>
+              <p className="mt-2">{t("restarting.oldMachine")}</p>
             </Alert>
           )}
           {noAccount && (

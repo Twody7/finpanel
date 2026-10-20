@@ -23,6 +23,7 @@ import {
   backupKeys,
   backupStaleTitle,
   useBackupStatus,
+  useDismissRestoreNotice,
   useSaveBackupSettings,
   type BackupSchedule,
   type BackupSettings,
@@ -557,6 +558,55 @@ function PausedAlert() {
 }
 
 /**
+ * Once after a restore, while Google Drive is connected: the restored data carries the old
+ * machine's Drive access, so both would send to one folder and prune each other's backups.
+ */
+function RestoredAlert() {
+  const { t } = useTranslation();
+  const dismiss = useDismissRestoreNotice();
+  const [error, setError] = useState<string | null>(null);
+
+  async function onDismiss() {
+    if (dismiss.isPending) return;
+    setError(null);
+    try {
+      await dismiss.mutateAsync();
+    } catch (err) {
+      setError(errorMessage(err, t));
+      return;
+    }
+    // The button that had focus is gone with the notice: the page takes it, not the body.
+    document.getElementById("content")?.focus();
+  }
+
+  return (
+    <Alert
+      tone="info"
+      role="status"
+      title={t("backup.restored.title")}
+      action={
+        <Button
+          variant="secondary"
+          size="sm"
+          aria-busy={dismiss.isPending}
+          icon={dismiss.isPending ? <Spinner /> : undefined}
+          onClick={() => void onDismiss()}
+        >
+          {t("common.dismiss")}
+        </Button>
+      }
+    >
+      <p className="max-w-prose">{t("restarting.oldMachine")}</p>
+      {error && (
+        <p role="alert" className="mt-2 max-w-prose text-danger">
+          {error}
+        </p>
+      )}
+    </Alert>
+  );
+}
+
+/**
  * The cards share the drafts: Back up now waits while Keep, or the number kept on Google
  * Drive, has an unsaved edit.
  */
@@ -578,6 +628,7 @@ function Loaded({ status, runJob }: { status: BackupStatus; runJob: RunJob }) {
   return (
     <div className="flex flex-col gap-6">
       {status.paused && <PausedAlert />}
+      {status.restored_at && status.drive.connected && <RestoredAlert />}
       <CardRow from="2xl">
         <LatestCard status={status} runJob={runJob} holdHint={holdHint} />
         <ScheduleCard status={status} draft={draft} onChange={setDraft} />

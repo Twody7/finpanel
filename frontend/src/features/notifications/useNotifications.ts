@@ -192,6 +192,19 @@ export function useNotifications() {
         dismissable: true,
       });
     }
+    // After a restore whose key finpanel must be restarted with: nothing runs in the
+    // background until then, and only the Backups tab said so.
+    if (backupData?.paused) {
+      out.push({
+        key: "backup:paused",
+        tone: "critical",
+        title: t("notifications.backupPaused.title"),
+        body: t("notifications.backupPaused.body"),
+        to: BACKUPS,
+        // It clears when finpanel restarts with the restored key.
+        dismissable: false,
+      });
+    }
     // Google Drive: only what waits for the person, or means a backup never got there. A
     // retry under way, or old backups not deleted, fix themselves (the Backups tab shows them).
     const drive = backupData?.drive;

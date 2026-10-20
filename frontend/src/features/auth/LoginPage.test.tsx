@@ -490,6 +490,10 @@ test("after a restore, sign-in says which login to use", () => {
     "Backup restored. Sign in as you did on the finpanel it came from.",
   );
   expect(note.closest("[role='status']")).not.toBeNull();
+  // The page that stays until sign-in says it too: the restarting page may pass in seconds.
+  expect(note.closest("[role='status']")).toHaveTextContent(
+    /stop finpanel there \(docker compose down in its finpanel folder\)/,
+  );
   // Its own tab title: after a sign-out or a restore, not the last page's.
   expect(document.title).toBe("Sign in — finpanel");
   unmount();
@@ -499,4 +503,5 @@ test("after a restore, sign-in says which login to use", () => {
     </TestProviders>,
   );
   expect(screen.queryByText(/Backup restored/)).toBeNull();
+  expect(screen.queryByText(/stop finpanel there/)).toBeNull();
 });

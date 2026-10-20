@@ -358,3 +358,42 @@ test("a dismissed Drive warning stays dismissed after a reload", async () => {
   );
   expect(driveNote(again.result.current.notifications)).toBeUndefined();
 });
+
+test("a worker paused after a restore is critical, links to Backups and cannot be dismissed", async () => {
+  serveBackup(backupStatus({ paused: true }));
+  const { result } = setup([connection({})]);
+  await waitFor(() => expect(result.current.critical).toHaveLength(1));
+  expect(result.current.critical[0]).toMatchObject({
+    key: "backup:paused",
+    tone: "critical",
+    to: "/admin/backups",
+    dismissable: false,
+    title: "Backups and bank syncs are paused",
+    body: "A restore is waiting for finpanel to restart with the restored encryption key. Admin → Backups says how.",
+  });
+  act(() => result.current.dismissAll());
+  expect(result.current.critical).toHaveLength(1);
+});
+
+test("a turned-off Drive API is critical and points to Integrations", async () => {
+  serveBackup(
+    driveStatus({
+      error: "api_disabled",
+      error_during: "upload",
+      error_at: "2026-10-19T03:00:41Z",
+    }),
+  );
+  const { result } = setup([]);
+  await waitFor(() =>
+    expect(driveNote(result.current.notifications)).toBeDefined(),
+  );
+  const drive = driveNote(result.current.notifications)!;
+  expect(drive).toMatchObject({
+    tone: "critical",
+    dismissable: false,
+    to: "/admin/integrations",
+    title: "Backups aren't reaching Google Drive",
+  });
+  expect(drive.body).toMatch(/Google Drive API is off/);
+  expect(drive.body).toMatch(/step 2/);
+});

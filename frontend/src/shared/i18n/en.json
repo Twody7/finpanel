@@ -1163,6 +1163,9 @@
       "title": "Finish the restore",
       "step": "The restored data opens only with the encryption key used for the restore. In the finpanel folder, open .env and set FINPANEL_MASTER_KEY to that key (or, if .env sets FINPANEL_MASTER_KEY_FILE, put the key in that file). Then run this command there to restart finpanel."
     },
+    "restored": {
+      "title": "This finpanel was restored from a backup"
+    },
     "restore": {
       "card": {
         "title": "Restore from a backup",
@@ -2129,6 +2132,10 @@
     },
     "driveMissed": {
       "title": "A backup didn't reach Google Drive"
+    },
+    "backupPaused": {
+      "title": "Backups and bank syncs are paused",
+      "body": "A restore is waiting for finpanel to restart with the restored encryption key. Admin → Backups says how."
     },
     "critical": "Needs fixing"
   },

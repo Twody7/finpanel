@@ -49,6 +49,25 @@ export function backupStaleTitle(
     : t("notifications.backupNever.title");
 }
 
+/**
+ * Clears the notice Admin → Backups shows after a restore (for everyone: it is stored on the
+ * server). The status reads it gone as soon as the DELETE succeeds.
+ */
+export function useDismissRestoreNotice() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async () => {
+      await api.DELETE("/backup/restore-notice");
+    },
+    onSuccess: () =>
+      qc.setQueryData<BackupStatus>(
+        backupKeys.status,
+        (s) => s && { ...s, restored_at: null },
+      ),
+    onSettled: () => void qc.invalidateQueries({ queryKey: backupKeys.status }),
+  });
+}
+
 export type BackupSettings = Partial<{
   "backup.schedule": BackupSchedule;
   "backup.time": string;
