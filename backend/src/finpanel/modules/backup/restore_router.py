@@ -40,7 +40,7 @@ from finpanel.core.security import client_ip
 from finpanel.modules.auth import service as auth_service
 from finpanel.modules.auth.passwords import PASSWORD_MAX_LENGTH
 from finpanel.modules.backup import restore, uploads
-from finpanel.modules.backup.deps import restarter, safety, worker_gate
+from finpanel.modules.backup.deps import restarter, safety, setup_safety, worker_gate
 from finpanel.modules.backup.guard import SETUP_DONE, SETUP_TOKEN_HEADER
 from finpanel.modules.backup.schemas import RestoreOut
 from finpanel.modules.backup.slot import SLOT, Ticket
@@ -286,7 +286,7 @@ async def setup_restore(
     setup_token: str = Header("", alias=SETUP_TOKEN_HEADER, max_length=200),
     db: AsyncSession = Depends(get_session),
     gate: restore.Gate = Depends(worker_gate),
-    safety_step: restore.Safety = Depends(safety),
+    safety_step: restore.Safety = Depends(setup_safety),
     restart: Callable[[], None] = Depends(restarter),
 ) -> RestoreOut:
     """Public, like /setup/bootstrap, and gated the same way: the setup token, only while no

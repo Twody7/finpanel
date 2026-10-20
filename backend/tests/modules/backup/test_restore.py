@@ -399,6 +399,28 @@ async def test_the_safety_backup_waits_for_the_worker_and_reports_its_failure(
     with pytest.raises(RestoreRefused) as caught:
         await asyncio.wait_for(task, 10)
     assert caught.value.reason == "safety_failed" and "invented failure" in caught.value.message
+    assert "Admin → Backups" in caught.value.message
+
+
+async def test_a_setup_restores_failed_safety_backup_points_to_the_backups_folder(
+    household: Household, app: FastAPI, tmp_path: Path
+) -> None:
+    """Before sign-in, Admin → Backups can't be reached: the ending names what to check."""
+    folder = tmp_path / "backups"
+    folder.mkdir()
+    bad = job_ctx(app, folder, fake_pg_dump(tmp_path / "bad", "echo 'disk full' >&2\nexit 2"))
+    run = restore.safety_backup(app.state.session_factory, poll=0.05, via="setup")
+    task = asyncio.create_task(run(10.0))
+    await asyncio.sleep(0.1)
+    await poll_queued(bad)
+    with pytest.raises(RestoreRefused) as caught:
+        await asyncio.wait_for(task, 10)
+    assert caught.value.reason == "safety_failed"
+    assert "disk full" in caught.value.message
+    assert "Admin" not in caught.value.message
+    assert caught.value.message.endswith(
+        "Check that finpanel can write to its backups folder, then restore again."
+    )
 
 
 async def test_a_key_file_that_cant_be_put_in_place_puts_the_live_database_back(

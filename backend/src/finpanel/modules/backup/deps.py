@@ -28,6 +28,11 @@ def safety(request: Request) -> restore.Safety:
     return restore.safety_backup(request.app.state.session_factory)
 
 
+def setup_safety(request: Request) -> restore.Safety:
+    """The safety backup before a fresh install's restore: its failure can't point to Admin."""
+    return restore.safety_backup(request.app.state.session_factory, via="setup")
+
+
 def _exit_after_response() -> None:
     """SIGTERM to this api process once the response is out. uvicorn shuts down cleanly, the
     process exits, and Docker's `restart: unless-stopped` starts the api again on the restored

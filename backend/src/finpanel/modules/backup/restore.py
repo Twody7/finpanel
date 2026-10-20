@@ -98,6 +98,11 @@ SAFETY_FAILED = (
     "The safety backup of your current data failed, so nothing was restored. {reason} Fix it "
     "in Admin → Backups, then restore again."
 )
+# A fresh install's restore (data kept by reset-account): no login yet, so no Admin to point to.
+SAFETY_FAILED_SETUP = (
+    "The safety backup of your current data failed, so nothing was restored. {reason} Check "
+    "that finpanel can write to its backups folder, then restore again."
+)
 NOT_FINPANEL = "This backup holds no finpanel database. Choose a backup finpanel made."
 NEWER = "This backup is from a newer finpanel. Update finpanel first, then restore."
 LOAD_FAILED = (
@@ -586,10 +591,17 @@ async def _to_the_end(work: Coroutine[Any, Any, None]) -> None:
     task.result()
 
 
-def safety_backup(factory: async_sessionmaker[AsyncSession], poll: float = 2.0) -> Safety:
+def safety_backup(
+    factory: async_sessionmaker[AsyncSession],
+    poll: float = 2.0,
+    *,
+    via: Literal["admin", "setup"] = "admin",
+) -> Safety:
     """Queues `backup.run` for the worker (the api never sees the backups folder) with
     `{"drive": false}`, so it stays on this machine. Waits up to the seconds it is given for
-    it to succeed."""
+    it to succeed. A failure's copy ends with the next step `via` can reach: Admin → Backups,
+    or (before sign-in) the backups folder."""
+    failed = SAFETY_FAILED if via == "admin" else SAFETY_FAILED_SETUP
 
     async def run(seconds: float) -> None:
         async with factory() as s:
@@ -608,10 +620,10 @@ def safety_backup(factory: async_sessionmaker[AsyncSession], poll: float = 2.0) 
                 return
             if status == "failed":
                 reason = _EXCEPTION_PREFIX.sub("", error or "").strip() or "No reason was recorded."
-                raise RestoreRefused("safety_failed", SAFETY_FAILED.format(reason=reason), 409)
+                raise RestoreRefused("safety_failed", failed.format(reason=reason), 409)
             if time.monotonic() >= deadline:
                 raise RestoreRefused(
-                    "safety_failed", SAFETY_FAILED.format(reason="It didn't finish in time."), 409
+                    "safety_failed", failed.format(reason="It didn't finish in time."), 409
                 )
 
     return run

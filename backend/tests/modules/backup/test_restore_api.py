@@ -23,14 +23,17 @@ from finpanel.core.config import reset_settings_cache
 from finpanel.main import create_app
 from finpanel.modules.auth.service import create_user
 from finpanel.modules.backup import restore_router, scratch, slot, uploads
-from finpanel.modules.backup.deps import restarter, safety, worker_gate
+from finpanel.modules.backup.deps import restarter, safety, setup_safety, worker_gate
 from finpanel.modules.backup.restore import RestoreFiles
 from finpanel.modules.household.models import Household
+from finpanel.worker.runner import poll_queued
 from tests.conftest import BOOTSTRAP_TOKEN, MASTER_KEY, PASSWORD
 from tests.modules.backup.conftest import (
     PgTools,
+    fake_pg_dump,
     household_name,
     instant_gate,
+    job_ctx,
     seed,
     take_backup,
 )
@@ -93,6 +96,7 @@ async def rt(
             app.dependency_overrides[worker_gate] = lambda: instant_gate
             app.dependency_overrides[restarter] = lambda: lambda: box.restarts.append(1)
             app.dependency_overrides[safety] = lambda: recorded_safety
+            app.dependency_overrides[setup_safety] = lambda: recorded_safety
             yield box
             await asyncio.wait_for(
                 asyncio.gather(*restore_router.running(), return_exceptions=True), 60
@@ -196,6 +200,31 @@ async def test_data_kept_by_reset_account_gets_a_safety_backup_first(
         await s.commit()
     r = await _setup_restore(rt, backup_files)
     assert r.status_code == 202 and rt.safety_runs == [1]
+
+
+async def test_a_setup_restores_failed_safety_backup_never_points_to_admin(
+    rt: Rt, backup_files: RestoreFiles, tmp_path: Path
+) -> None:
+    """Data kept by reset-account gets a safety backup first. If it fails, the person has no
+    login yet, so the refusal can't send them to Admin → Backups."""
+    async with rt.app.state.session_factory() as s:
+        s.add(Household(name="Kept"))
+        await s.commit()
+    del rt.app.dependency_overrides[setup_safety]
+    folder = tmp_path / "safety-backups"
+    folder.mkdir()
+    bad = job_ctx(rt.app, folder, fake_pg_dump(tmp_path / "bad", "echo 'disk full' >&2\nexit 2"))
+    request = asyncio.create_task(_setup_restore(rt, backup_files))
+    for _ in range(200):
+        if await poll_queued(bad):
+            break
+        await asyncio.sleep(0.05)
+    r = await asyncio.wait_for(request, 30)
+    assert (r.status_code, r.json()["reason"]) == (409, "safety_failed")
+    detail = r.json()["detail"]
+    assert "disk full" in detail and "Admin" not in detail
+    assert "backups folder" in detail
+    assert await household_name(rt.url) == "Kept" and rt.restarts == []
 
 
 async def test_the_setup_route_takes_five_tries_an_hour(rt: Rt, backup_files: RestoreFiles) -> None:
