@@ -114,7 +114,7 @@ test("the card opens the guide beside it, which walks the eight steps", async ()
     "src",
     "/guide/google-drive/gd-02-enable-drive-api.webp",
   );
-  expect(shot).toHaveAttribute("width", "1568");
+  expect(shot).toHaveAttribute("width", "760");
   expect(shot).toHaveAttribute("height", "340");
   expect(screen.queryByText(/Screenshot coming soon/)).not.toBeInTheDocument();
   // The change of step is announced; Google's labels are set apart.
