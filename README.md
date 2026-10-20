@@ -165,7 +165,7 @@ Investments and utilities come next.
 
 ## Trademarks
 
-Enable Banking, Alpha Vantage, CoinGecko, Google Drive and Google Cloud are trademarks of their respective owners. Their logos appear in the integrations screens only to identify the services being configured; this project is not affiliated with or endorsed by them. Sources are listed in `frontend/src/features/settings/providerLogos.ts`.
+Enable Banking, Alpha Vantage, CoinGecko, Google Drive and Google Cloud are trademarks of their respective owners. Their names, and the Enable Banking, Alpha Vantage and CoinGecko logos, appear in the integrations screens only to identify the services being configured; this project is not affiliated with or endorsed by them. The logos' sources are listed in `frontend/src/features/settings/providerLogos.ts`.
 
 ## License
 
