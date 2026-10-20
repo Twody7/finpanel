@@ -86,12 +86,13 @@ async def add_run(
     finished_ago: timedelta | None = None,
     error: str | None = None,
     meta: dict[str, Any] | None = None,
+    job: str = "backup.run",
 ) -> None:
     now = datetime.now(UTC)
     async with app.state.session_factory() as s:
         s.add(
             JobRun(
-                job_name="backup.run",
+                job_name=job,
                 status=status,
                 created_at=now - created_ago,
                 started_at=None if status == "queued" else now - created_ago,

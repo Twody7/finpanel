@@ -276,3 +276,17 @@ async def test_paused_while_the_worker_waits_for_the_restored_key(
         SLOT.release(ticket)
     restore_gate.lower_flag(tmp_path)
     assert (await _status(logged_in))["paused"] is False
+
+
+async def test_an_unreadable_flag_reads_as_not_paused_and_is_logged(
+    logged_in: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The bell polls the status on every page: a data dir it can't stat must not 500 it."""
+
+    def unreadable(_data_dir: Path) -> bool:
+        raise PermissionError("invented: permission denied")
+
+    monkeypatch.setattr(restore_gate, "is_raised", unreadable)
+    caplog.set_level(logging.WARNING, logger="finpanel.backup")
+    assert (await _status(logged_in))["paused"] is False
+    assert any("restore-in-progress flag" in r.getMessage() for r in caplog.records)

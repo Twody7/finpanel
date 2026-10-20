@@ -142,7 +142,9 @@ async def test_a_reconnect_clears_what_the_old_connection_left(
     day, hour = timedelta(days=1), timedelta(hours=1)
     await add_run(app, "success", created_ago=day, finished_ago=day, meta={"drive": ok})
     await add_run(app, "success", created_ago=hour, finished_ago=hour, meta={"drive": bad})
-    assert (await _drive(logged_in))["error"] == "revoked"
+    before = await _drive(logged_in)
+    assert (before["error"], before["error_during"]) == ("revoked", "upload")
+    assert before["error_at"] is not None
     # Reconnect: a new grant and a new folder, as the device flow stores them.
     folder = fake_drive.add_folder()
     async with app.state.session_factory() as s:
@@ -152,8 +154,52 @@ async def test_a_reconnect_clears_what_the_old_connection_left(
         await s.commit()
     block = await _drive(logged_in)
     assert (block["connected"], block["error"], block["retry_at"]) == (True, None, None)
+    assert (block["error_at"], block["error_during"]) == (None, None)
     assert (block["last_file"], block["last_uploaded_at"], block["count"]) == (None, None, None)
     assert block["folder_url"] == f"https://drive.google.com/drive/folders/{folder.id}"
+
+
+async def test_a_clean_upload_after_a_cleanup_failure_clears_the_problem(
+    app: FastAPI, logged_in: httpx.AsyncClient, fake_drive: FakeDriveProvider
+) -> None:
+    await _connected_days_ago(app, fake_drive)
+    later = "finpanel-auto-20261019-030000-000000.sql.enc"
+    cleanup = {
+        "status": "uploaded",
+        "file": NAME,
+        "count": None,
+        "deleted": [],
+        "reason": "error",
+    }
+    clean = {"status": "uploaded", "file": later, "count": 2, "deleted": [NAME], "reason": None}
+    day, hour = timedelta(days=1), timedelta(hours=1)
+    await add_run(app, "success", created_ago=day, finished_ago=day, meta={"drive": cleanup})
+    await add_run(app, "success", created_ago=hour, finished_ago=hour, meta={"drive": clean})
+    block = await _drive(logged_in)
+    assert (block["error"], block["error_at"], block["error_during"]) == (None, None, None)
+    assert (block["last_file"], block["count"]) == (later, 2)
+
+
+async def test_a_retry_that_gave_up_is_dated_by_its_own_run(
+    app: FastAPI, logged_in: httpx.AsyncClient, fake_drive: FakeDriveProvider
+) -> None:
+    """`backup.drive_retry` reports too: its `gave_up` is the newest outcome, at its time."""
+    await _connected_days_ago(app, fake_drive)
+    failed = {"status": "failed", "file": NAME, "reason": "unreachable"}
+    gave_up = {"status": "failed", "file": NAME, "reason": "gave_up"}
+    two, one = timedelta(hours=2), timedelta(hours=1)
+    await add_run(app, "success", created_ago=two, finished_ago=two, meta={"drive": failed})
+    await add_run(
+        app,
+        "success",
+        created_ago=one,
+        finished_ago=one,
+        meta={"drive": gave_up},
+        job=offsite.RETRY_JOB,
+    )
+    block = await _drive(logged_in)
+    assert (block["error"], block["error_during"]) == ("gave_up", "upload")
+    assert datetime.fromisoformat(str(block["error_at"])) == await _newest_finished_at(app)
 
 
 async def test_the_jobs_say_what_they_do_with_google_drive(logged_in: httpx.AsyncClient) -> None:
