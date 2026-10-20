@@ -650,6 +650,44 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/backup/restore": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Admin Restore */
+    post: operations["admin_restore_api_v1_backup_restore_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/setup/restore": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Setup Restore
+     * @description Public, like /setup/bootstrap, and gated the same way: the setup token, only while no
+     *     login exists, and 5 tries an hour per address (main.py).
+     */
+    post: operations["setup_restore_api_v1_setup_restore_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/integrations/google-drive/status": {
     parameters: {
       query?: never;
@@ -1805,6 +1843,22 @@ export interface components {
       /** Paid Amount */
       paid_amount: string | null;
     };
+    /** Body_admin_restore_api_v1_backup_restore_post */
+    Body_admin_restore_api_v1_backup_restore_post: {
+      /** Backup */
+      backup: string;
+      /** Sidecar */
+      sidecar: string;
+      /** Key */
+      key: string;
+      /** Password */
+      password: string;
+      /**
+       * Confirm
+       * @default
+       */
+      confirm: string;
+    };
     /** Body_import_preview_api_v1_expenses_import_preview_post */
     Body_import_preview_api_v1_expenses_import_preview_post: {
       /** File */
@@ -1813,6 +1867,20 @@ export interface components {
       decimal_separator?: ("," | ".") | null;
       /** Orientations */
       orientations?: string | null;
+    };
+    /** Body_setup_restore_api_v1_setup_restore_post */
+    Body_setup_restore_api_v1_setup_restore_post: {
+      /** Backup */
+      backup: string;
+      /** Sidecar */
+      sidecar: string;
+      /** Key */
+      key: string;
+      /**
+       * Setup Token
+       * @default
+       */
+      setup_token: string;
     };
     /** BootstrapRequest */
     BootstrapRequest: {
@@ -2879,6 +2947,17 @@ export interface components {
       /** Code */
       code?: string | null;
     };
+    /** ReadyOut */
+    ReadyOut: {
+      /** Status */
+      status: string;
+      /** Database */
+      database: string;
+      /** Version */
+      version: string;
+      /** Boot Id */
+      boot_id: string;
+    };
     /** RecoveryCodes */
     RecoveryCodes: {
       /** Recovery Codes */
@@ -2888,6 +2967,21 @@ export interface components {
     RestoreIn: {
       /** Previous */
       previous: components["schemas"]["TriageSnapshot"][];
+    };
+    /** RestoreOut */
+    RestoreOut: {
+      /**
+       * State
+       * @enum {string}
+       */
+      state: "restarting" | "restart_required";
+      /**
+       * Key Source
+       * @enum {string}
+       */
+      key_source: "env" | "file" | "generated";
+      /** Boot Id */
+      boot_id: string;
     };
     /**
      * RuleAmount
@@ -3517,9 +3611,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": {
-            [key: string]: string;
-          };
+          "application/json": components["schemas"]["ReadyOut"];
         };
       };
     };
@@ -4570,6 +4662,72 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["BackupStatusOut"];
+        };
+      };
+    };
+  };
+  admin_restore_api_v1_backup_restore_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "multipart/form-data": components["schemas"]["Body_admin_restore_api_v1_backup_restore_post"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RestoreOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  setup_restore_api_v1_setup_restore_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "multipart/form-data": components["schemas"]["Body_setup_restore_api_v1_setup_restore_post"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RestoreOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
         };
       };
     };

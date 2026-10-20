@@ -105,6 +105,12 @@ class AccountLocked:
 TotpOutcome = SessionCreated | PreAuthExpired | CodeRefused | AccountLocked
 
 
+async def verify_password_of(session: AsyncSession, user_id: uuid.UUID, password: str) -> bool:
+    """Whether `password` is that user's: Admin's restore asks for it again."""
+    user = await session.get(User, user_id)
+    return user is not None and await averify_password(user.password_hash, password)
+
+
 async def get_user_by_username(session: AsyncSession, username: str) -> User | None:
     return (
         await session.execute(

@@ -65,3 +65,12 @@ class BackupStatusOut(BaseModel):
     # Saving them again fixes them.
     invalid_settings: list[BackupSettingKey]
     drive: BackupDriveOut
+
+
+class RestoreOut(BaseModel):
+    # restarting: the api is about to exit, and Docker starts it on the restored data.
+    # restart_required: the key comes from FINPANEL_MASTER_KEY(_FILE) and differs: set it, restart.
+    state: Literal["restarting", "restart_required"]
+    key_source: Literal["env", "file", "generated"]
+    # This api process. GET /ready answers another once the restart is done.
+    boot_id: str

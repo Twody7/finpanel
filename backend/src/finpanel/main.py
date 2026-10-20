@@ -1,12 +1,14 @@
 from __future__ import annotations
 
+import secrets
 import sys
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
 
-from fastapi import APIRouter, Depends, FastAPI
+from fastapi import APIRouter, Depends, FastAPI, Request
 from fastapi.openapi.utils import get_openapi
+from pydantic import BaseModel
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -26,6 +28,8 @@ from finpanel.core.security import (
     client_ip,
 )
 from finpanel.modules.backup import descriptors as backup_descriptors
+from finpanel.modules.backup import restore as backup_restore
+from finpanel.modules.backup import startup as backup_startup
 from finpanel.modules.banking import jobs as banking_jobs
 from finpanel.modules.banking.descriptors import register_probes as register_banking_probes
 from finpanel.modules.banking.service import CALLBACK_RATE_PER_MINUTE
@@ -65,6 +69,13 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     configure_logging(settings.log_level)
     engine = make_engine(settings.database_url.get_secret_value())
     app.state.settings = settings
+    # Random per api process: after a restore, the restarting page waits for /ready to answer
+    # with another one.
+    app.state.boot_id = secrets.token_hex(8)
+    # A restore belongs to the process that ran it: at a start none is running. Put right what
+    # one cut short left (the live database, a staged key, the worker's flag) before serving,
+    # and before the master key is read: a staged key may become it (modules/backup/startup.py).
+    await backup_startup.recover(settings)
     app.state.engine = engine
     app.state.session_factory = make_session_factory(engine)
     # First start with nothing configured generates the key (see core/master_key.py); the
@@ -72,6 +83,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     mk = master_key.resolve(settings, create=True)
     app.state.master_key = mk
     app.state.data_keys = DataKeyProvider(mk.key)
+    # Scratch databases and loader roles, and the database a restore replaced once this key
+    # opens the live one. A restart_required restore waits for exactly this start.
+    await backup_restore.drop_leftovers(settings.database_url.get_secret_value(), mk.key)
     # Bootstrap is gated by a token so the first visitor cannot claim the instance. The token
     # is generated here when the operator did not choose one, and shown in the api log for as
     # long as there is no login (bypassing the redaction filter on purpose: this is the one
@@ -87,6 +101,14 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     await engine.dispose()
 
 
+class ReadyOut(BaseModel):
+    status: str
+    database: str
+    version: str
+    # Random per api process: the restarting page waits for a new one.
+    boot_id: str
+
+
 def _system_router() -> APIRouter:
     r = APIRouter(tags=["system"])
 
@@ -94,10 +116,12 @@ def _system_router() -> APIRouter:
     async def health() -> dict[str, str]:
         return {"status": "ok"}
 
-    @r.get("/ready")
-    async def ready(session: AsyncSession = Depends(get_session)) -> dict[str, str]:
+    @r.get("/ready", response_model=ReadyOut)
+    async def ready(request: Request, session: AsyncSession = Depends(get_session)) -> ReadyOut:
         await session.execute(text("select 1"))
-        return {"status": "ok", "database": "ok", "version": __version__}
+        return ReadyOut(
+            status="ok", database="ok", version=__version__, boot_id=request.app.state.boot_id
+        )
 
     return r
 
@@ -129,6 +153,12 @@ def create_app() -> FastAPI:
                 lambda r: r.url.path == "/api/v1/setup/bootstrap",
                 lambda r: client_ip(r) or "unknown",
                 RateLimiter(5),
+            ),
+            # /setup/restore is public: its own rule, an hour long. Admin's restore shares it.
+            (
+                lambda r: r.url.path in backup_restore.RESTORE_PATHS,
+                lambda r: client_ip(r) or "unknown",
+                RateLimiter(backup_restore.RESTORE_RATE_PER_HOUR, 3600),
             ),
             (
                 lambda r: r.url.path == "/api/v1/banking/callback",
@@ -184,6 +214,7 @@ def _include_module_routers(api: APIRouter) -> None:
     """Each module appends itself here as it is implemented (Tasks 5-10)."""
     from finpanel.core.audit_router import router as audit_router
     from finpanel.modules.auth.router import router as auth_router
+    from finpanel.modules.backup.restore_router import router as restore_router
     from finpanel.modules.backup.router import router as backup_router
     from finpanel.modules.banking.accounts_router import router as accounts_router
     from finpanel.modules.banking.router import router as banking_router
@@ -204,6 +235,7 @@ def _include_module_routers(api: APIRouter) -> None:
     api.include_router(audit_router)
     api.include_router(jobs_router)
     api.include_router(backup_router)
+    api.include_router(restore_router)
     api.include_router(gdrive_router)
     api.include_router(banking_router)
     api.include_router(accounts_router)
