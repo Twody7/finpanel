@@ -486,6 +486,8 @@ test("after a restore, sign-in says which login to use", () => {
     "Backup restored. Sign in as you did on the finpanel it came from.",
   );
   expect(note.closest("[role='status']")).not.toBeNull();
+  // Its own tab title: after a sign-out or a restore, not the last page's.
+  expect(document.title).toBe("Sign in — finpanel");
   unmount();
   render(
     <TestProviders>

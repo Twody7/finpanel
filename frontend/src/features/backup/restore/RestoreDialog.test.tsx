@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { setCsrfToken } from "@/shared/api/client";
 import { TestProviders } from "@/test/providers";
+import { server, http } from "@/test/server";
 import { FakeXhr, installFakeXhr } from "@/test/fakeXhr";
 import { RestoreDialog } from "./RestoreDialog";
 
@@ -109,4 +110,26 @@ test("restart_required goes to the required page, replacing this one", async () 
       replace: true,
     }),
   );
+});
+
+test("while finpanel is asked before the upload, Escape doesn't close it", async () => {
+  server.use(http.get("/api/v1/ready", () => new Promise<Response>(() => {})));
+  const { onClose } = show();
+  const user = userEvent.setup();
+  await user.upload(
+    screen.getByLabelText("Backup files", { selector: "input" }),
+    [new File(["x"], "b.sql.enc"), new File(["x"], "b.sql.enc.hmac")],
+  );
+  await user.type(screen.getByLabelText("Encryption key"), KEY);
+  await user.type(screen.getByLabelText("Your password"), "p");
+  await user.type(
+    screen.getByLabelText('To confirm, type "replace everything"'),
+    "replace everything",
+  );
+  await user.click(
+    screen.getByRole("button", { name: "Restore and replace everything" }),
+  );
+  await vi.waitFor(() => expect(pressEscape().defaultPrevented).toBe(true));
+  expect(onClose).not.toHaveBeenCalled();
+  expect(FakeXhr.all).toHaveLength(0);
 });

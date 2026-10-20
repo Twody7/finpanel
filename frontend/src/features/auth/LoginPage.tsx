@@ -13,10 +13,13 @@ import { useLogin, useSetupStatus, useTotpLogin } from "./useSession";
 import { formatLockedUntil } from "./lockedUntil";
 import { AppLink } from "@/app/AppLink";
 import { useNavigateFn } from "@/app/navigate";
+import { useDocumentTitle } from "@/app/useDocumentTitle";
 
 /** `restored`: arrived from the restarting page after a restore (`/login?restored=1`). */
 export function LoginPage({ restored = false }: { restored?: boolean }) {
   const { t } = useTranslation();
+  // Its own tab title: after a sign-out or a restore the last page's would stay.
+  useDocumentTitle(t("login.title"));
   const navigate = useNavigateFn();
   const login = useLogin();
   const totp = useTotpLogin();

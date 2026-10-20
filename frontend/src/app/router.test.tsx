@@ -93,12 +93,14 @@ test("the restarting page needs no session, and lands on sign-in with the restor
     }),
   ).toBeInTheDocument();
   expect(router.state.location.pathname).toBe("/restarting");
-  await router.navigate({ to: "/login", search: { restored: "1" } });
+  await router.navigate({ to: "/login", search: { restored: 1 } });
   expect(
     await screen.findByText(
       "Backup restored. Sign in as you did on the finpanel it came from.",
     ),
   ).toBeInTheDocument();
+  expect(router.state.location.searchStr).toBe("?restored=1");
+  expect(document.title).toBe("Sign in — finpanel");
 });
 
 test("an unknown restarting state reads as check", async () => {

@@ -1,5 +1,7 @@
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
+import { QueryClient } from "@tanstack/react-query";
 import { setCsrfToken } from "@/shared/api/client";
 import { TestProviders } from "@/test/providers";
 import { server, http, HttpResponse } from "@/test/server";
@@ -569,7 +571,21 @@ describe("refusals", () => {
       boot: "b0",
       via: "admin",
       since: expect.any(Number) as number,
+      from: "running",
     });
+  });
+
+  test("a 409 with no reason reads as a restore already running", async () => {
+    const { xhr } = await send("admin");
+    act(() => xhr.respond(409, "<html>Conflict</html>"));
+    expect(
+      await screen.findByText(
+        "A restore is already running on this finpanel. Wait for it here: this page shows how it ends.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Wait for it" }),
+    ).toBeInTheDocument();
   });
 
   test("too many tries says how long to wait, in minutes", async () => {
@@ -634,5 +650,147 @@ describe("refusals", () => {
     expect(await screen.findByText(message)).toBeInTheDocument();
     await user.type(screen.getByLabelText("Encryption key"), "x");
     expect(screen.queryByText(message)).toBeNull();
+  });
+});
+
+describe("cancelling and leaving", () => {
+  /** Holds GET /ready until the test lets it answer. */
+  function holdReady() {
+    const held: { release?: () => void } = {};
+    server.use(
+      http.get("/api/v1/ready", async () => {
+        await new Promise<void>((resolve) => {
+          held.release = resolve;
+        });
+        return HttpResponse.json({
+          status: "ok",
+          database: "ok",
+          version: "x",
+          boot_id: "b0",
+        });
+      }),
+    );
+    return held;
+  }
+
+  /** The dialog's part: Cancel unmounts the form. */
+  function Host({
+    onRestored,
+    onBusy,
+  }: {
+    onRestored: () => void;
+    onBusy: (busy: boolean) => void;
+  }) {
+    const [open, setOpen] = useState(true);
+    return open ? (
+      <RestoreForm
+        mode="admin"
+        onRestored={onRestored}
+        onBusy={onBusy}
+        onLeave={() => setOpen(false)}
+      />
+    ) : (
+      <p>closed</p>
+    );
+  }
+
+  test("Cancel while finpanel is asked before the upload really cancels: nothing is sent", async () => {
+    const held = holdReady();
+    const onRestored = vi.fn();
+    const onBusy = vi.fn();
+    render(
+      <TestProviders>
+        <Host onRestored={onRestored} onBusy={onBusy} />
+      </TestProviders>,
+    );
+    const user = userEvent.setup();
+    await fill(user, "admin");
+    await user.click(screen.getByRole("button", { name: SUBMIT.admin }));
+    await vi.waitFor(() => expect(held.release).toBeDefined());
+    // Preparing: busy, so the dialog can't be closed by Escape, and the button says so.
+    expect(onBusy).toHaveBeenLastCalledWith(true);
+    expect(screen.getByRole("button", { name: SUBMIT.admin })).toHaveAttribute(
+      "aria-busy",
+      "true",
+    );
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.getByText("closed")).toBeInTheDocument();
+    held.release!();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(FakeXhr.all).toHaveLength(0);
+    expect(onRestored).not.toHaveBeenCalled();
+  });
+
+  test("leaving once the upload is done doesn't abort it: the server has the backup", async () => {
+    const user = userEvent.setup();
+    const { unmount } = render(
+      <TestProviders>
+        <RestoreForm mode="admin" onRestored={() => {}} onLeave={() => {}} />
+      </TestProviders>,
+    );
+    await fill(user, "admin");
+    await user.click(screen.getByRole("button", { name: SUBMIT.admin }));
+    await vi.waitFor(() => expect(FakeXhr.last).toBeDefined());
+    const xhr = FakeXhr.last!;
+    act(() => xhr.finishUpload());
+    unmount();
+    expect(xhr.aborted).toBe(false);
+  });
+
+  test("the cache is cleared before the restarting page takes over", async () => {
+    const queryClient = new QueryClient();
+    queryClient.setQueryData(["household"], { name: "Old data" });
+    let cachedWhenLanding = -1;
+    const onRestored = vi.fn(() => {
+      cachedWhenLanding = queryClient.getQueryCache().getAll().length;
+    });
+    const user = userEvent.setup();
+    render(
+      <TestProviders queryClient={queryClient}>
+        <RestoreForm mode="admin" onRestored={onRestored} onLeave={() => {}} />
+      </TestProviders>,
+    );
+    await fill(user, "admin");
+    await user.click(screen.getByRole("button", { name: SUBMIT.admin }));
+    await vi.waitFor(() => expect(FakeXhr.last).toBeDefined());
+    act(() =>
+      FakeXhr.last!.respond(202, {
+        state: "restarting",
+        key_source: "generated",
+        boot_id: "b1",
+      }),
+    );
+    await vi.waitFor(() => expect(onRestored).toHaveBeenCalled());
+    expect(cachedWhenLanding).toBe(0);
+  });
+});
+
+describe("password managers", () => {
+  test("the key is kept out of them; the password stays the sign-in password", () => {
+    show("admin");
+    const key = screen.getByLabelText("Encryption key");
+    expect(key).toHaveAttribute("name", "restore-key");
+    expect(key).toHaveAttribute("autocomplete", "off");
+    expect(key).toHaveAttribute("data-1p-ignore");
+    expect(key).toHaveAttribute("data-lpignore", "true");
+    expect(key).toHaveAttribute("data-bwignore");
+    expect(key).toHaveAttribute("data-form-type", "other");
+    expect(screen.getByLabelText("Your password")).toHaveAttribute(
+      "autocomplete",
+      "current-password",
+    );
+  });
+
+  test("where the browser can mask a text field, the key isn't a password field at all", async () => {
+    vi.stubGlobal("CSS", { supports: () => true });
+    show("admin");
+    const key = screen.getByLabelText("Encryption key");
+    expect(key).toHaveAttribute("type", "text");
+    expect(key.className).toContain("[-webkit-text-security:disc]");
+    await userEvent
+      .setup()
+      .click(screen.getAllByRole("button", { name: "Show password" })[0]!);
+    expect(key).toHaveAttribute("type", "text");
+    expect(key.className).not.toContain("[-webkit-text-security:disc]");
   });
 });

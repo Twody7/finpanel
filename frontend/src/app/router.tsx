@@ -110,16 +110,17 @@ function protectedRoute<T extends string>(
 const loginRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/login",
-  // The restarting page lands here with ?restored=1 (parsed as a number, or a string).
+  // The restarting page lands here with ?restored=1. A number, so the URL reads that way: the
+  // router quotes a string that looks like JSON. A typed "1" is taken too.
   validateSearch: (search: Record<string, unknown>) => ({
     restored:
-      search.restored === "1" || search.restored === 1
-        ? ("1" as const)
+      search.restored === 1 || search.restored === "1"
+        ? (1 as const)
         : undefined,
   }),
   component: function LoginRoute() {
     const { restored } = loginRoute.useSearch();
-    return <LoginPage restored={restored === "1"} />;
+    return <LoginPage restored={restored === 1} />;
   },
 });
 // Reachable without a session so a fresh install can complete bootstrap; Task 12 adds the

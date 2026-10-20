@@ -25,10 +25,11 @@ export class RestoreLost extends Error {
 
 /**
  * The api process answering now (`GET /ready`'s `boot_id`). Read right before a restore is
- * sent: once it changes, finpanel has restarted. Rejects when nothing answers.
+ * sent: once it changes, finpanel has restarted. Rejects when nothing answers, and with an
+ * AbortError when `signal` aborts (the person cancelled before anything was sent).
  */
-export async function readyBoot(): Promise<string> {
-  return unwrap(await api.GET("/ready", { cache: "no-store" })).boot_id;
+export async function readyBoot(signal?: AbortSignal): Promise<string> {
+  return unwrap(await api.GET("/ready", { cache: "no-store", signal })).boot_id;
 }
 
 type Options = {
@@ -58,7 +59,8 @@ const parse = (text: string): unknown => {
  * - an ApiError for a problem answer (a 429's Retry-After in `retryAfter`);
  * - RestoreLost when the request fails after `uploaded` fired;
  * - ApiError(0, "network") when it fails before that: nothing was restored;
- * - a DOMException named AbortError when `signal` aborts it.
+ * - a DOMException named AbortError when `signal` aborts it before the upload ended (after,
+ *   it is RestoreLost).
  */
 export function uploadRestore(
   path: RestorePath,
@@ -107,7 +109,9 @@ export function uploadRestore(
     };
     xhr.onerror = () =>
       reject(sent ? new RestoreLost() : new ApiError(0, "network", "", ""));
-    xhr.onabort = () => reject(abortError());
+    // Once the last byte is out the server has the whole backup and restores it whether or
+    // not anyone waits: an abort then only loses the answer.
+    xhr.onabort = () => reject(sent ? new RestoreLost() : abortError());
     opts.signal?.addEventListener("abort", () => xhr.abort(), { once: true });
     xhr.send(form);
   });

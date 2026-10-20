@@ -2,13 +2,29 @@ import { forwardRef, useState, type ComponentProps } from "react";
 import { useTranslation } from "react-i18next";
 import { Input } from "./Input";
 
-type Props = Omit<ComponentProps<typeof Input>, "type">;
+type Props = Omit<ComponentProps<typeof Input>, "type"> & {
+  /**
+   * For a secret that isn't a sign-in password (an encryption key): where the browser can
+   * mask a text field, it is one, so password managers don't offer to save it as the login.
+   * Elsewhere it stays a password field.
+   */
+  textMasked?: boolean;
+};
+
+const MASK = "[-webkit-text-security:disc]";
+
+/** Whether this browser can hide a text field's characters (Chrome, Safari, Edge). */
+const canMaskText = () =>
+  typeof CSS !== "undefined" &&
+  typeof CSS.supports === "function" &&
+  CSS.supports("-webkit-text-security", "disc");
 
 /** A password field with an eye button that reveals or hides what was typed. */
 export const PasswordInput = forwardRef<HTMLInputElement, Props>(
-  function PasswordInput({ className = "", ...rest }, ref) {
+  function PasswordInput({ className = "", textMasked = false, ...rest }, ref) {
     const { t } = useTranslation();
     const [visible, setVisible] = useState(false);
+    const [masked] = useState(() => textMasked && canMaskText());
     return (
       // The incoming className narrows this wrapper, not the inner control: the eye sits
       // in a box around the control alone, so the control stays full width inside it and
@@ -16,8 +32,8 @@ export const PasswordInput = forwardRef<HTMLInputElement, Props>(
       <div className={className}>
         <Input
           ref={ref}
-          type={visible ? "text" : "password"}
-          className="w-full pr-10"
+          type={visible || masked ? "text" : "password"}
+          className={`w-full pr-10 ${masked && !visible ? MASK : ""}`}
           {...rest}
           endAdornment={
             // Full height of the input and 32px wide: centred on the field whatever the

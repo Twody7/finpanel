@@ -2197,6 +2197,7 @@
   },
   "restarting": {
     "title": "finpanel is restarting with your restored data",
+    "documentTitle": "Restoring a backup",
     "body": "This usually takes a minute. Then this page opens sign-in: sign in as you did on the finpanel the backup came from.",
     "waiting": "Waiting for finpanel to come back",
     "finishing": "The restore needed a restart to finish, so finpanel is restarting now. This usually takes a minute. Then this page opens sign-in.",

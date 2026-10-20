@@ -69,7 +69,8 @@ export function describeRefusal(
   if (!isApiError(err))
     return { message: errorMessage(err, t), tone: "danger" };
   const reason = restoreReason(err);
-  if (reason === "running")
+  // A 409 with no reason (a proxy's own page) can only be the one-restore slot.
+  if (reason === "running" || (err.status === 409 && !reason))
     return {
       message: t("backup.restore.reason.running"),
       tone: "info",

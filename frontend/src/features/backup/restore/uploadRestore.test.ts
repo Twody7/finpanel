@@ -125,3 +125,19 @@ test("readyBoot names the api process now answering, and fails when none answers
   );
   await expect(readyBoot()).rejects.toBeInstanceOf(ApiError);
 });
+
+test("an abort once the last byte is out is a lost answer, never 'nothing was restored'", async () => {
+  const controller = new AbortController();
+  const { done, xhr } = start({ signal: controller.signal });
+  xhr.finishUpload();
+  xhr.abort();
+  await expect(done).rejects.toBeInstanceOf(RestoreLost);
+});
+
+test("readyBoot stops when its signal aborts", async () => {
+  server.use(http.get("/api/v1/ready", () => new Promise<Response>(() => {})));
+  const controller = new AbortController();
+  const asked = readyBoot(controller.signal);
+  controller.abort();
+  await expect(asked).rejects.toMatchObject({ name: "AbortError" });
+});

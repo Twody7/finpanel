@@ -46,6 +46,8 @@ type Mode = "admin" | "setup";
 
 type Phase =
   | { kind: "idle" }
+  // Asking finpanel which process answers, before anything is sent.
+  | { kind: "preparing" }
   | { kind: "uploading"; loaded: number; total: number }
   | { kind: "restoring"; total: number; since: number };
 
@@ -124,6 +126,8 @@ export function RestoreForm({
   const [phase, setPhase] = useState<Phase>({ kind: "idle" });
   const [announcement, setAnnouncement] = useState("");
   const busy = phase.kind !== "idle";
+  // The upload and the restore replace the fields with the stage view.
+  const working = phase.kind === "uploading" || phase.kind === "restoring";
 
   const inputRef = useRef<HTMLInputElement>(null);
   const chooseButton = useRef<HTMLButtonElement | null>(null);
@@ -140,8 +144,6 @@ export function RestoreForm({
   const boot = useRef("");
   const abort = useRef<AbortController | null>(null);
   const announcedQuarter = useRef(0);
-  // Set from the click itself: a second Enter while /ready is asked must send nothing.
-  const sending = useRef(false);
   // The page is about to be left for the restarting page: nothing more to guard.
   const leaving = useRef(false);
   // Where focus goes once the next render is on screen: the pressed button is often
@@ -179,7 +181,7 @@ export function RestoreForm({
 
   // Closing or reloading the tab mid-upload loses it: the browser asks first.
   useEffect(() => {
-    if (!busy) return;
+    if (!working) return;
     const guard = (e: BeforeUnloadEvent) => {
       if (leaving.current) return;
       e.preventDefault();
@@ -187,9 +189,10 @@ export function RestoreForm({
     };
     window.addEventListener("beforeunload", guard);
     return () => window.removeEventListener("beforeunload", guard);
-  }, [busy]);
+  }, [working]);
 
-  // A stopped or refused upload must not outlive the form.
+  // Leaving before the last byte is out cancels: nothing more is sent. Once it is out, the
+  // controller is gone (the server restores whether or not anyone waits).
   useEffect(() => () => abort.current?.abort(), []);
 
   const setFieldError = (field: RestoreField, message: string | undefined) =>
@@ -275,7 +278,8 @@ export function RestoreForm({
 
   async function submit(e: FormEvent) {
     e.preventDefault();
-    if (busy || sending.current) return;
+    // The controller exists from the click on: a second Enter in the same tick sends nothing.
+    if (busy || abort.current) return;
     setAlert(null);
     const found: Partial<Record<RestoreField, string>> = {
       files: filesError(),
@@ -291,18 +295,24 @@ export function RestoreForm({
       return;
     }
 
-    sending.current = true;
+    // From here Cancel, Back or leaving aborts: before the upload, during it.
+    const controller = new AbortController();
+    abort.current = controller;
+    setPhase({ kind: "preparing" });
+    onBusy?.(true);
     try {
-      boot.current = await readyBoot();
+      boot.current = await readyBoot(controller.signal);
     } catch {
-      sending.current = false;
+      if (controller.signal.aborted) return;
       setAlert({
         message: t("backup.restore.errors.noAnswer"),
         tone: "danger",
       });
-      focusNext.current = "alert";
+      idle("alert");
       return;
     }
+    // Cancelled while finpanel was asked: the form may be gone, and nothing may be sent.
+    if (controller.signal.aborted) return;
     const form = new FormData();
     form.append("backup", backup);
     form.append("sidecar", check);
@@ -312,15 +322,11 @@ export function RestoreForm({
       form.append("password", password);
       form.append("confirm", confirm);
     }
-    const controller = new AbortController();
-    abort.current = controller;
     announcedQuarter.current = 0;
     let uploadedAt = 0;
     focusNext.current = "stop";
     setPhase({ kind: "uploading", loaded: 0, total: backup.size + check.size });
     setAnnouncement(t("backup.restore.announce.uploading"));
-    onBusy?.(true);
-    sending.current = false;
     try {
       const result = await uploadRestore(
         mode === "admin" ? "/backup/restore" : "/setup/restore",
@@ -348,6 +354,8 @@ export function RestoreForm({
             },
             uploaded: () => {
               uploadedAt = Date.now();
+              // Nothing can stop it now: neither Stop nor leaving the page aborts.
+              abort.current = null;
               focusNext.current = "stage";
               setPhase((p) => ({
                 kind: "restoring",
@@ -425,7 +433,13 @@ export function RestoreForm({
         size="sm"
         onClick={() =>
           land(
-            { state: "check", boot: boot.current, via, since: Date.now() },
+            {
+              state: "check",
+              boot: boot.current,
+              via,
+              since: Date.now(),
+              from: "running",
+            },
             false,
           )
         }
@@ -438,16 +452,21 @@ export function RestoreForm({
       </AppLink>
     ) : undefined;
 
+  // Before anything is sent, leaving also cancels the question to finpanel.
+  const leave = () => {
+    abort.current?.abort();
+    onLeave();
+  };
   const left =
-    phase.kind === "idle" ? (
+    phase.kind === "idle" || phase.kind === "preparing" ? (
       mode === "admin" ? (
-        <Button variant="secondary" className={WIDE} onClick={onLeave}>
+        <Button variant="secondary" className={WIDE} onClick={leave}>
           {t("common.cancel")}
         </Button>
       ) : (
         <Button
           variant="secondary"
-          onClick={onLeave}
+          onClick={leave}
           // The arrow is decoration, and it has to flip in a right-to-left language.
           icon={
             <ArrowLeft aria-hidden="true" className="h-4 w-4 rtl:rotate-180" />
@@ -504,9 +523,9 @@ export function RestoreForm({
         </Alert>
       )}
 
-      {/* Hidden while busy, never unmounted: a refusal brings back the files and every
-          typed value. */}
-      <div hidden={busy}>
+      {/* Hidden while uploading and restoring, never unmounted: a refusal brings back the
+          files and every typed value. */}
+      <div hidden={working}>
         <div className="flex flex-col gap-5">
           <div
             role="group"
@@ -583,7 +602,15 @@ export function RestoreForm({
               ref={keyRef}
               label={t("backup.restore.key.label")}
               hint={t("backup.restore.key.hint")}
+              // Not a sign-in password: kept out of password managers, so none offers to
+              // save the key as finpanel's login.
+              textMasked
+              name="restore-key"
               autoComplete="off"
+              data-1p-ignore=""
+              data-lpignore="true"
+              data-bwignore=""
+              data-form-type="other"
               spellCheck={false}
               autoCapitalize="off"
               autoCorrect="off"
@@ -617,6 +644,7 @@ export function RestoreForm({
                 ref={passwordRef}
                 label={t("backup.restore.password.label")}
                 hint={t("backup.restore.password.hint")}
+                name="password"
                 autoComplete="current-password"
                 className="w-full max-w-md"
                 value={password}
@@ -666,7 +694,7 @@ export function RestoreForm({
         </div>
       </div>
 
-      {phase.kind !== "idle" && (
+      {(phase.kind === "uploading" || phase.kind === "restoring") && (
         <StageView phase={phase} locale={locale} stageRef={stageRef} />
       )}
 
@@ -806,7 +834,7 @@ function StageView({
   locale,
   stageRef,
 }: {
-  phase: Exclude<Phase, { kind: "idle" }>;
+  phase: Extract<Phase, { kind: "uploading" | "restoring" }>;
   locale: string;
   stageRef: Ref<HTMLDivElement>;
 }) {

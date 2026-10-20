@@ -45,3 +45,12 @@ test("goRestarting replaces the page, so Back never returns to a spinner", () =>
     replace: true,
   });
 });
+
+test("a check entered by waiting on a running restore says so", () => {
+  expect(
+    validateRestartingSearch({ state: "check", boot: "b1", from: "running" }),
+  ).toEqual({ state: "check", boot: "b1", via: "admin", from: "running" });
+  expect(validateRestartingSearch({ from: "elsewhere" })).not.toHaveProperty(
+    "from",
+  );
+});

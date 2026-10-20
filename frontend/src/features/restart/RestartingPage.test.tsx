@@ -6,7 +6,9 @@ import type { RestartingSearch } from "./search";
 
 const MINUTE = 60_000;
 const COMMAND = "docker compose up -d --force-recreate api worker";
-const SIGN_IN = { to: "/login", search: { restored: "1" }, replace: true };
+const SIGN_IN = { to: "/login", search: { restored: 1 }, replace: true };
+// The outcome couldn't be read: sign-in, without claiming the backup was restored.
+const PLAIN_SIGN_IN = { to: "/login", replace: true };
 const OLD_MACHINE = /disconnect it there: two finpanels sending to one folder/;
 
 beforeEach(() => vi.useFakeTimers({ shouldAdvanceTime: true }));
@@ -32,20 +34,30 @@ function serveReady(...answers: (string | null)[]) {
   return () => calls;
 }
 
-const signedIn = () =>
+const SESSION = {
+  user: {
+    id: "1",
+    username: "dave",
+    totp_enabled: false,
+    setup_completed: true,
+  },
+  csrf_token: "t",
+};
+
+/** /auth/session answers signed in this many times, then 401 (the restore dropped it). */
+function serveSession(signedInFor = Infinity) {
+  let calls = 0;
   server.use(
-    http.get("/api/v1/auth/session", () =>
-      HttpResponse.json({
-        user: {
-          id: "1",
-          username: "dave",
-          totp_enabled: false,
-          setup_completed: true,
-        },
-        csrf_token: "t",
-      }),
-    ),
+    http.get("/api/v1/auth/session", () => {
+      calls += 1;
+      return calls <= signedInFor
+        ? HttpResponse.json(SESSION)
+        : problem(401, "unauthorized");
+    }),
   );
+  return () => calls;
+}
+const signedIn = () => serveSession();
 
 function show(search: RestartingSearch) {
   const navigate = vi.fn();
@@ -245,16 +257,15 @@ describe("check: the answer was lost", () => {
     ).toHaveAttribute("href", "/setup");
   });
 
-  test("the same process before the deadline: still restoring, nothing else asked", async () => {
+  test("the same process before the deadline: still restoring, the session kept alive once a minute", async () => {
     serveReady("old");
-    let asked = false;
-    server.use(
-      http.get("/api/v1/auth/session", () => {
-        asked = true;
-        return problem(401, "unauthorized");
-      }),
-    );
-    show({ state: "check", boot: "old", via: "admin", since: Date.now() });
+    const sessionCalls = serveSession();
+    const navigate = show({
+      state: "check",
+      boot: "old",
+      via: "admin",
+      since: Date.now(),
+    });
     await advance(6000);
     expect(
       screen.getByRole("heading", {
@@ -264,18 +275,23 @@ describe("check: the answer was lost", () => {
     ).toBeInTheDocument();
     expect(screen.getByText("Checking")).toBeInTheDocument();
     expect(screen.getByText(/Started/)).toBeInTheDocument();
-    expect(asked).toBe(false);
+    expect(sessionCalls()).toBe(1);
+    await advance(MINUTE);
+    expect(sessionCalls()).toBe(2);
+    expect(navigate).not.toHaveBeenCalled();
   });
 
-  test("the same process past the deadline, no session left: replaced but not restarted", async () => {
+  test("the same process past the deadline, the session dropped while watched: replaced but not restarted", async () => {
     serveReady("old");
+    // Signed in at the first look; the restore drops every session after that.
+    serveSession(1);
     const navigate = show({
       state: "check",
       boot: "old",
       via: "admin",
-      since: Date.now() - 12 * MINUTE,
+      since: Date.now() - 10.5 * MINUTE,
     });
-    await advance(2000);
+    await advance(32_000);
     expect(
       await screen.findByRole("heading", {
         level: 1,
@@ -289,6 +305,74 @@ describe("check: the answer was lost", () => {
     serveReady("new");
     await advance(2000);
     await vi.waitFor(() => expect(navigate).toHaveBeenCalledWith(SIGN_IN));
+  });
+
+  test("(admin) a new process after the session dropped while watched: sign-in, restored", async () => {
+    serveReady("old", "old", "new");
+    serveSession(1);
+    const navigate = show({
+      state: "check",
+      boot: "old",
+      via: "admin",
+      since: Date.now(),
+    });
+    await advance(6000);
+    await vi.waitFor(() => expect(navigate).toHaveBeenCalledWith(SIGN_IN));
+  });
+
+  test("(admin) no session seen since the page opened: sign-in, without claiming a restore", async () => {
+    // A reload after the swap, or a session that ran out: the 401 can't be read either way.
+    serveReady("new");
+    serveSession(0);
+    const navigate = show({
+      state: "check",
+      boot: "old",
+      via: "admin",
+      since: Date.now(),
+    });
+    await advance(2000);
+    await vi.waitFor(() =>
+      expect(navigate).toHaveBeenCalledWith(PLAIN_SIGN_IN),
+    );
+  });
+
+  test("(admin) past the deadline with no session seen: sign-in, not 'finish'", async () => {
+    serveReady("old");
+    serveSession(0);
+    const navigate = show({
+      state: "check",
+      boot: "old",
+      via: "admin",
+      since: Date.now() - 12 * MINUTE,
+    });
+    await advance(2000);
+    await vi.waitFor(() =>
+      expect(navigate).toHaveBeenCalledWith(PLAIN_SIGN_IN),
+    );
+    expect(screen.queryByText("Finish the restore with a restart")).toBeNull();
+  });
+
+  test("waiting on a restore that was already running: past the deadline, the restart is what's missing", async () => {
+    serveReady("old");
+    signedIn();
+    show({
+      state: "check",
+      boot: "old",
+      via: "admin",
+      since: Date.now() - 12 * MINUTE,
+      from: "running",
+    });
+    await advance(2000);
+    expect(
+      await screen.findByRole("heading", {
+        level: 1,
+        name: "Finish the restore with a restart",
+      }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(COMMAND)).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Copy the command" }),
+    ).toBeInTheDocument();
   });
 
   test("no answer at all, two minutes past the deadline: says to restart finpanel", async () => {
@@ -327,4 +411,24 @@ test("a tab coming back into view polls at once", async () => {
   } finally {
     delete (document as { visibilityState?: unknown }).visibilityState;
   }
+});
+
+test("a poll still waiting for its answer is never doubled", async () => {
+  let calls = 0;
+  server.use(
+    http.get("/api/v1/ready", async () => {
+      calls += 1;
+      await new Promise((resolve) => setTimeout(resolve, 5000));
+      return HttpResponse.json({ boot_id: "old" });
+    }),
+  );
+  show({ state: "restarting", boot: "old", via: "admin" });
+  await advance(4500);
+  expect(calls).toBe(1);
+});
+
+test("the tab says what the page is", () => {
+  serveReady("old");
+  show({ state: "restarting", boot: "old", via: "admin" });
+  expect(document.title).toBe("Restoring a backup — finpanel");
 });

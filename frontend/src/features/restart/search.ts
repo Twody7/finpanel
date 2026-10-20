@@ -9,7 +9,9 @@ import type { NavigateFn } from "@/app/navigate";
  * - `check`: the answer was lost after the upload, or a restore was already running: the page
  *   finds out how it ended, counting from `since` (ms since the epoch).
  * `boot` is the api process before the restore (`GET /ready`'s `boot_id`): a different one
- * means finpanel is back. `via` says where the restore came from, for the way back.
+ * means finpanel is back. `via` says where the restore came from, for the way back. `from:
+ * "running"` marks a `check` entered by waiting on a restore that was already running: past
+ * the deadline, only a restart can still be pending.
  */
 export type RestartingSearch = {
   state: "restarting" | "finishing" | "required" | "check";
@@ -17,6 +19,7 @@ export type RestartingSearch = {
   via: "admin" | "setup";
   source?: "env" | "file";
   since?: number;
+  from?: "running";
 };
 
 const STATES = new Set(["restarting", "finishing", "required", "check"]);
@@ -35,6 +38,7 @@ export function validateRestartingSearch(
   };
   if (search.source === "env" || search.source === "file")
     out.source = search.source;
+  if (search.from === "running") out.from = "running";
   const since = Number(search.since);
   if (search.since !== undefined && Number.isFinite(since) && since > 0)
     out.since = since;

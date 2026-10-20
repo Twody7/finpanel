@@ -4,6 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useSearch } from "@tanstack/react-router";
 import { AppLink } from "@/app/AppLink";
 import { useNavigateFn } from "@/app/navigate";
+import { useDocumentTitle } from "@/app/useDocumentTitle";
 import { api } from "@/shared/api/client";
 import { isApiError } from "@/shared/api/errors";
 import { formatRelative } from "@/shared/format";
@@ -14,6 +15,7 @@ import { Spinner, buttonClass } from "@/shared/ui/Button";
 import { Card } from "@/shared/ui/Card";
 import { CopyValue } from "@/shared/ui/CopyValue";
 import { ThemeToggle } from "@/shared/ui/ThemeToggle";
+import { RESTART_COMMAND } from "./command";
 import { validateRestartingSearch, type RestartingSearch } from "./search";
 
 const POLL_MS = 2000;
@@ -23,10 +25,10 @@ const MINUTE_MS = 60_000;
 const SLOW_MS = 2 * MINUTE_MS;
 // A lost answer's restore has nginx's 600 s, plus a minute, to end.
 const DEADLINE_MS = 11 * MINUTE_MS;
-// One command for every case: it recreates the api and the worker, so a changed .env or key
-// file is read, starts a stopped api and replaces one that never exited.
-export const RESTART_COMMAND =
-  "docker compose up -d --force-recreate api worker";
+// Admin's check reads the session once a minute: that keeps it from timing out on its own, so
+// a 401 soon after a 200 can only be the restore dropping every session.
+const SESSION_EVERY_MS = MINUTE_MS;
+const SESSION_RECENT_MS = 90_000;
 
 /** The URL's state, plus the outcomes the page works out from time and answers. */
 type View = RestartingSearch["state"] | "slow" | "finish" | "notRestored";
@@ -52,25 +54,25 @@ const OLD_MACHINE = new Set<View>([
   "finish",
 ]);
 
-/**
- * Whether the data was replaced, asked without the old process's word for it: a set-up
- * finpanel (setup) or a session that no longer exists (admin; the restored database has
- * none). null when finpanel didn't answer.
- */
-async function wasReplaced(
-  via: RestartingSearch["via"],
-): Promise<boolean | null> {
+type Answer = "yes" | "no" | "unknown";
+
+/** Whether this finpanel has a login now: the setup's sign that the backup went in. */
+async function setupDone(): Promise<Answer | null> {
   try {
-    if (via === "setup") {
-      const r = await api.GET("/setup/status", { cache: "no-store" });
-      return r.data ? !r.data.needs_bootstrap : null;
-    }
+    const r = await api.GET("/setup/status", { cache: "no-store" });
+    return r.data ? (r.data.needs_bootstrap ? "no" : "yes") : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The session's state: signed in, gone (401), or no answer. */
+async function sessionState(): Promise<"ok" | "gone" | null> {
+  try {
     await api.GET("/auth/session", { cache: "no-store" });
-    return false;
+    return "ok";
   } catch (err) {
-    return via === "admin" && isApiError(err) && err.status === 401
-      ? true
-      : null;
+    return isApiError(err) && err.status === 401 ? "gone" : null;
   }
 }
 
@@ -104,6 +106,7 @@ export function Restarting({ search }: { search: RestartingSearch }) {
   const viewNow = useRef(view);
   viewNow.current = view;
   const now = useNow(view === "check" || view === "slow" ? 1000 : null);
+  useDocumentTitle(t("restarting.documentTitle"));
 
   // The page opens on its title; a title reached by waiting is focused and said again.
   const firstView = useRef(true);
@@ -118,7 +121,7 @@ export function Restarting({ search }: { search: RestartingSearch }) {
     setAnnouncement(t(TITLE[view]));
   }, [view, t]);
 
-  const { state, boot, via, since } = search;
+  const { state, boot, via, since, from } = search;
   useEffect(() => {
     let live = true;
     let inFlight = false;
@@ -134,13 +137,46 @@ export function Restarting({ search }: { search: RestartingSearch }) {
       setAnnouncement(t("restarting.announce.back"));
       // Everything cached belongs to the database that was replaced.
       qc.clear();
-      navigate({ to: "/login", search: { restored: "1" }, replace: true });
+      navigate({ to: "/login", search: { restored: 1 }, replace: true });
+    };
+    // The outcome can't be read (no session seen since this page opened): sign-in, without
+    // claiming the backup was restored.
+    const signIn = () => {
+      stop();
+      setAnnouncement(t("restarting.announce.back"));
+      qc.clear();
+      navigate({ to: "/login", replace: true });
+    };
+    let sessionOkAt: number | null = null;
+    let sessionDropped = false;
+    let sessionReadAt = -Infinity;
+    const readSession = async () => {
+      sessionReadAt = Date.now();
+      const r = await sessionState();
+      if (r === "ok") sessionOkAt = Date.now();
+      else if (
+        r === "gone" &&
+        sessionOkAt !== null &&
+        Date.now() - sessionOkAt <= SESSION_RECENT_MS
+      )
+        sessionDropped = true;
+      return r;
+    };
+    /** Whether the data was replaced, without the old process's word for it. */
+    const replaced = async (): Promise<Answer | null> => {
+      if (via === "setup") return setupDone();
+      if (sessionDropped) return "yes";
+      const r = await readSession();
+      if (r === null) return null;
+      if (r === "ok") return "no";
+      return sessionDropped ? "yes" : "unknown";
     };
     /** check: decide from the answers once something is known. */
     const decide = async (onReplaced: () => void) => {
-      const replaced = await wasReplaced(via);
-      if (!live || replaced === null) return;
-      if (replaced) onReplaced();
+      const answer = await replaced();
+      if (!live || answer === null) return;
+      if (answer === "yes") onReplaced();
+      else if (answer === "unknown") signIn();
       else {
         stop();
         setView("notRestored");
@@ -169,11 +205,18 @@ export function Restarting({ search }: { search: RestartingSearch }) {
             setView("slow");
           return;
         }
+        if (via === "admin" && elapsed - sessionReadAt >= SESSION_EVERY_MS) {
+          await readSession();
+          if (!live) return;
+        }
         if (isNew) await decide(back);
         else if (current !== null && elapsed > deadline) {
           // Still the old process, past any restore's end: decided once, then waited on.
-          if (viewNow.current !== "finish")
-            await decide(() => setView("finish"));
+          if (viewNow.current === "finish") return;
+          // Waiting on a restore that was already running: its slot outlived any restore,
+          // so only its restart can still be pending, whatever the session says.
+          if (from === "running") setView("finish");
+          else await decide(() => setView("finish"));
         } else if (current === null && elapsed > deadline + SLOW_MS)
           setView("slow");
       } finally {
@@ -187,7 +230,7 @@ export function Restarting({ search }: { search: RestartingSearch }) {
     const timer = window.setInterval(() => void tick(), POLL_MS);
     document.addEventListener("visibilitychange", onVisible);
     return stop;
-  }, [state, boot, via, since, navigate, qc, t]);
+  }, [state, boot, via, since, from, navigate, qc, t]);
 
   // Since the page opened, or for a lost answer, since the upload ended.
   const waitedFrom =

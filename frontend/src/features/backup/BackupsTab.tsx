@@ -17,6 +17,7 @@ import { formatRelative } from "@/shared/format";
 import { useNow } from "@/shared/useNow";
 import { useLocale } from "@/features/household/useLocale";
 import { useJobs, useRunJob } from "@/features/jobs/useJobs";
+import { RESTART_COMMAND } from "@/features/restart/command";
 import {
   BACKUP_JOB,
   backupKeys,
@@ -43,8 +44,6 @@ const NOTE = "max-w-prose text-sm text-text-muted";
 const MINUTE_MS = 60_000;
 const SECOND_MS = 1000;
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
-// Recreates both, so a changed .env or key file is read (as the restarting page says).
-const RESTART_COMMAND = "docker compose up -d --force-recreate api worker";
 
 /** The form as typed: Keep stays a string so an empty or half-typed value can be shown. */
 type Draft = { schedule: BackupSchedule; time: string; keep: string };
