@@ -32,25 +32,32 @@ test("a fresh start restores a backup and signs in as before", async ({
     .setInputFiles([backup, `${backup}.hmac`]);
   await page.getByLabel("Encryption key", { exact: true }).fill(key);
   await page.getByLabel("Setup token", { exact: true }).fill(setupToken);
-  await page.getByRole("button", { name: "Restore this backup" }).click();
-
   // reset-account kept the household, so finpanel first takes a safety backup (the worker
   // polls its queue every 10 s), then parks the worker, swaps the data, and Docker restarts
-  // the api.
-  // A refusal shows an alert instead: fail on it at once, with its words, rather than wait out
-  // the timeout for a heading that will never come.
-  const restarting = page.getByRole("heading", {
-    name: "finpanel is restarting with your restored data",
-  });
-  const refused = page.getByRole("alert");
-  await expect(restarting.or(refused).first()).toBeVisible({
-    timeout: 300_000,
-  });
-  if (!(await restarting.isVisible())) {
+  // the api. A refusal answers the POST instead: fail on it at once, with the server's words,
+  // rather than wait out the timeout for a heading that will never come. (The form shows a
+  // refusal in a focused box with no role of its own, so the page holds no role="alert".)
+  const answered = page.waitForResponse(
+    (r) =>
+      r.request().method() === "POST" &&
+      new URL(r.url()).pathname === "/api/v1/setup/restore",
+    { timeout: 300_000 },
+  );
+  await page.getByRole("button", { name: "Restore this backup" }).click();
+  const answer = await answered;
+  if (!answer.ok()) {
+    const body = (await answer.json().catch(() => null)) as {
+      detail?: string;
+    } | null;
     throw new Error(
-      `the restore was refused: ${await refused.first().innerText()}`,
+      `the restore was refused (${answer.status()}): ${body?.detail ?? (await answer.text())}`,
     );
   }
+  await expect(
+    page.getByRole("heading", {
+      name: "finpanel is restarting with your restored data",
+    }),
+  ).toBeVisible();
   await expect(page).toHaveURL(/\/login\?restored=1$/, { timeout: 180_000 });
   await expect(
     page.getByText(

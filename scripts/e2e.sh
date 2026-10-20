@@ -15,6 +15,11 @@ export FINPANEL_IMAGE_PREFIX=finpanel-e2e
 # The worker mounts a backups folder: a throwaway one, never the checkout's own.
 FINPANEL_BACKUP_DIR=$(mktemp -d "${TMPDIR:-/tmp}/finpanel-e2e-backups.XXXXXX")
 export FINPANEL_BACKUP_DIR
+# mktemp makes it 0700, ours alone. On Linux the worker writes as its own user (not ours), so
+# the restore spec's safety backup couldn't even look into it; Docker Desktop hides this. The
+# folder is a throwaway: open it to everyone rather than set up FINPANEL_BACKUP_GID, which
+# scripts/tests/backup-roundtrip.sh already proves.
+chmod 0777 "$FINPANEL_BACKUP_DIR"
 
 cleanup() {
   compose down -v --remove-orphans >/dev/null 2>&1 || true
