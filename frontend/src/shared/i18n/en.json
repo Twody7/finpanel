@@ -216,11 +216,12 @@
       "needsDigit": "Include at least one digit.",
       "needsSymbol": "Include at least one symbol (for example ! or -).",
       "bootstrapToken": "Setup token",
-      "tokenRequired": "That setup token is not right. It is in the api log (docker compose logs api) and in the api container at /data/bootstrap-token.",
+      "tokenRequired": "That setup token is not right. It is in finpanel's api log (docker compose logs api) and in the api container at /data/bootstrap-token.",
       "submit": "Set password",
       "totpPrompt": "Set up two-factor authentication now (optional)",
       "continue": "Continue",
-      "tokenHint": "Printed in the api log when the instance started: docker compose logs api"
+      "tokenHint": "Printed in finpanel's api log when it started: docker compose logs api",
+      "restoreRunning": "A backup is being restored on this finpanel, so no login was made. When it finishes, sign in with the login from the backup."
     },
     "household": {
       "title": "Household",

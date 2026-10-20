@@ -7,7 +7,8 @@ import { Check, ChevronRight } from "lucide-react";
 import { Alert } from "@/shared/ui/Alert";
 import { Input } from "@/shared/ui/Input";
 import { PasswordInput } from "@/shared/ui/PasswordInput";
-import { Button } from "@/shared/ui/Button";
+import { Button, buttonClass } from "@/shared/ui/Button";
+import { AppLink } from "@/app/AppLink";
 import { isApiError, splitFieldErrors } from "@/shared/api/errors";
 import { errorMessage } from "@/shared/api/errorMessage";
 import { useBootstrap } from "@/features/household/useHousehold";
@@ -71,6 +72,8 @@ export function AccountStep({ onDone, onBack }: Props) {
   const needsToken =
     tokenRejected || (status.data?.bootstrap_token_required ?? true);
   const [error, setError] = useState<string | null>(null);
+  // A restore holds finpanel: its swap would replace any login made now.
+  const [restoreRunning, setRestoreRunning] = useState(false);
   const [serverErrors, setServerErrors] = useState<FieldErrors>({});
   const [touched, setTouched] = useState<Partial<Record<Field, boolean>>>({});
   const [submitted, setSubmitted] = useState(false);
@@ -118,6 +121,7 @@ export function AccountStep({ onDone, onBack }: Props) {
   async function submit(e: FormEvent) {
     e.preventDefault();
     setError(null);
+    setRestoreRunning(false);
     setSubmitted(true);
     if (Object.keys(clientErrors).length > 0) return;
     try {
@@ -134,6 +138,15 @@ export function AccountStep({ onDone, onBack }: Props) {
           ...prev,
           bootstrap_token: t("setup.account.tokenRequired"),
         }));
+        return;
+      }
+      if (
+        isApiError(err) &&
+        err.status === 409 &&
+        err.extensions.reason === "running"
+      ) {
+        // The server's sentence says to reload, which shows this same form: say what comes next.
+        setRestoreRunning(true);
         return;
       }
       // Server-side validation lands under the matching field; anything else shows once below.
@@ -274,6 +287,19 @@ export function AccountStep({ onDone, onBack }: Props) {
       {error && (
         <Alert tone="danger" role="alert">
           {error}
+        </Alert>
+      )}
+      {restoreRunning && (
+        <Alert
+          tone="info"
+          role="alert"
+          action={
+            <AppLink to="/login" className={buttonClass("secondary", "sm")}>
+              {t("backup.restore.signIn")}
+            </AppLink>
+          }
+        >
+          {t("setup.account.restoreRunning")}
         </Alert>
       )}
       <WizardActions

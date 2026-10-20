@@ -397,7 +397,7 @@ describe("setup", () => {
     expect(token).toHaveFocus();
     expect(
       screen.getByText(
-        "That setup token is not right. It is in the api log (docker compose logs api) and in the api container at /data/bootstrap-token.",
+        "That setup token is not right. It is in finpanel's api log (docker compose logs api) and in the api container at /data/bootstrap-token.",
       ),
     ).toBeInTheDocument();
   });
