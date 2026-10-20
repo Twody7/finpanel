@@ -145,7 +145,7 @@ export function SettingField({
       );
     }
     return (
-      <div className="flex flex-col items-start gap-2">
+      <div className="flex flex-col gap-2">
         <Input
           className="w-full max-w-xl"
           autoComplete="new-password"
@@ -156,7 +156,12 @@ export function SettingField({
           onChange={(e) => onDraft(e.target.value)}
         />
         {replacing && (
-          <Button type="button" variant="secondary" onClick={onCancelReplace}>
+          <Button
+            type="button"
+            variant="secondary"
+            className="self-start"
+            onClick={onCancelReplace}
+          >
             {t("common.cancel")}
           </Button>
         )}

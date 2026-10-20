@@ -117,3 +117,32 @@ test("a choice setting shows its draft over the saved value", () => {
   );
   expect(screen.getByLabelText("Search engine")).toHaveValue("duckduckgo");
 });
+
+test("a secret input's wrapper stretches, so the input matches its text sibling", () => {
+  render(
+    <TestProviders>
+      <SettingField
+        item={{
+          key: "gdrive.client_secret",
+          type: "string",
+          is_secret: true,
+          group: "gdrive",
+          label_key: "settings.gdrive.client_secret",
+          is_set: false,
+          hint: null,
+          value: null,
+        }}
+        draft=""
+        replacing={false}
+        onDraft={() => {}}
+        onReplace={() => {}}
+        onCancelReplace={() => {}}
+        onClear={() => {}}
+      />
+    </TestProviders>,
+  );
+  const wrapper = document.querySelector("input[type=password]")!.parentElement!
+    .parentElement!;
+  expect(wrapper).toHaveClass("flex-col");
+  expect(wrapper).not.toHaveClass("items-start");
+});

@@ -3,14 +3,16 @@ import {
   ALPHA_VANTAGE_PNG,
   COINGECKO_PNG,
   ENABLE_BANKING_MASK_PNG,
+  GDRIVE_PNG,
 } from "./providerLogos";
 
-export type ProviderId = "enable_banking" | "alpha_vantage" | "coingecko";
+export type ProviderId =
+  "enable_banking" | "alpha_vantage" | "coingecko" | "gdrive";
 
 /**
  * The providers' own marks (see providerLogos.ts for sources and the trademark note).
- * Enable Banking's is a monochrome mask, so it follows the current text colour; the other
- * two are bitmap marks embedded as data URIs.
+ * Enable Banking's is a monochrome mask, so it follows the current text colour; the others
+ * are bitmap marks embedded as data URIs.
  */
 export function ProviderIcon({
   provider,
@@ -41,7 +43,12 @@ export function ProviderIcon({
       />
     );
   }
-  const src = provider === "coingecko" ? COINGECKO_PNG : ALPHA_VANTAGE_PNG;
+  const src =
+    provider === "coingecko"
+      ? COINGECKO_PNG
+      : provider === "gdrive"
+        ? GDRIVE_PNG
+        : ALPHA_VANTAGE_PNG;
   return (
     <img
       data-testid={testId}

@@ -545,6 +545,27 @@ describe("Google Drive", () => {
     choices: null,
   });
 
+  test("the card heading carries the Google Drive icon, hidden from assistive tech", () => {
+    render(
+      <TestProviders>
+        <IntegrationsForm
+          items={[
+            item("gdrive.client_id", false),
+            item("gdrive.client_secret", true),
+          ]}
+          groups={["gdrive"]}
+          onSave={() => undefined}
+          onClear={async () => undefined}
+          onProbe={async () => ({ status: "ok", detail: "x" })}
+        />
+      </TestProviders>,
+    );
+    const icon = screen.getByTestId("provider-icon-gdrive");
+    expect(icon).toHaveAttribute("alt", "");
+    expect(icon).toHaveAttribute("aria-hidden", "true");
+    expect(icon.closest("h2, h3")).toHaveTextContent("Google Drive");
+  });
+
   test("Google Drive's test result reads in Drive's words, not Enable Banking's", async () => {
     server.use(
       http.get("/api/v1/settings/probes", () =>

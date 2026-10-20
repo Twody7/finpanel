@@ -492,6 +492,7 @@ export function IntegrationsForm({
                 {group === "enable_banking" && (
                   <ProviderIcon provider="enable_banking" />
                 )}
+                {group === "gdrive" && <ProviderIcon provider="gdrive" />}
                 {t(`settings.groups.${group}`)}
               </Heading>
             )}
