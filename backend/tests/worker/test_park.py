@@ -128,8 +128,9 @@ async def test_park_answers_while_the_flag_is_up_and_returns_once_it_is_down(
     settings = Settings.model_construct(data_dir=tmp_path)
     restore_gate.raise_flag(tmp_path)
     task = asyncio.create_task(park(settings, poll=0.01))
-    await asyncio.sleep(0.05)
-    assert (tmp_path / restore_gate.ACK).exists() and not task.done()
+    # Waits for the acknowledgement rather than a fixed time: a loaded runner may be slow.
+    assert await restore_gate.wait_for_ack(tmp_path, timeout=5.0, poll=0.01)
+    assert not task.done()
     restore_gate.lower_flag(tmp_path)
     await asyncio.wait_for(task, 1)
 

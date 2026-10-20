@@ -42,7 +42,8 @@ async def test_waiting_ends_at_the_acknowledgement_or_the_timeout(tmp_path: Path
     restore_gate.raise_flag(tmp_path)
     assert await restore_gate.wait_for_ack(tmp_path, timeout=0.05, poll=0.01) is False
     restore_gate.acknowledge(tmp_path)
-    assert await restore_gate.wait_for_ack(tmp_path, timeout=0.05, poll=0.01) is True
+    # A generous timeout: an acknowledgement already there ends the wait at once.
+    assert await restore_gate.wait_for_ack(tmp_path, timeout=5.0, poll=0.01) is True
 
 
 def test_a_missing_data_dir_reads_as_no_flag(tmp_path: Path) -> None:
