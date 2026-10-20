@@ -190,9 +190,12 @@ test("registering follows the wizard's order: app information, audience, contact
 });
 
 test("publishing first fills Branding's links, with finpanel's GitHub pages, and no logo", () => {
+  // The step opens Branding itself: its links are what Publish app waits for.
+  expect(DRIVE_STEPS.find((s) => s.id === "publish")!.url).toBe(
+    GOOGLE_URLS.branding,
+  );
   const text = doLines("publish");
   inOrder(text, [
-    L.branding,
     L.appLogo,
     L.appDomain,
     "https://github.com/Twody7/finpanel",

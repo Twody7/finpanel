@@ -82,7 +82,7 @@ export const GOOGLE_URLS = {
     "https://console.cloud.google.com/apis/library/drive.googleapis.com",
   authPlatform: "https://console.cloud.google.com/auth/overview",
   dataAccess: "https://console.cloud.google.com/auth/scopes",
-  audience: "https://console.cloud.google.com/auth/audience",
+  branding: "https://console.cloud.google.com/auth/branding",
   clients: "https://console.cloud.google.com/auth/clients",
 } as const;
 

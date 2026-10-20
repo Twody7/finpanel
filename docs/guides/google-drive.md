@@ -90,17 +90,16 @@ Google calls the kinds of access a program may ask for **"scopes"**. This one le
 <a id="step-5"></a>
 ## Step 5 of 8: Publish the app
 
-[Open the Audience page](https://console.cloud.google.com/auth/audience)
+[Open the Branding page](https://console.cloud.google.com/auth/branding)
 
 While the status is **"Testing"**, Google ends finpanel's access after 7 days, and backups stop reaching your Drive. Google keeps **"Publish app"** greyed out until the app has a home page, a privacy policy and terms of service: finpanel's own pages on GitHub will do. **"In production"** doesn't make anything public. Google doesn't need to review the app either: finpanel only sees its own files, and only you use it.
 
 **Do this**
 
-1. In the menu on the left, open **"Branding"**.
-2. Leave **"App logo"** empty: with a logo, Google reviews the app before it can be published.
-3. Under **"App domain"**, type https://github.com/Twody7/finpanel as the **"Application home page"**, https://github.com/Twody7/finpanel/blob/main/docs/legal/privacy.md as the **"Application privacy policy link"**, and https://github.com/Twody7/finpanel/blob/main/docs/legal/terms.md as the **"Application terms of service link"**. If your finpanel has its own public https address (your own domain, or a Tailscale one such as https://\<machine\>.\<tailnet\>.ts.net), you can type that address, \<address\>/legal/privacy and \<address\>/legal/terms instead.
-4. Add github.com as the **"Authorized domain"** (or your own address's domain, if you used it), then choose **"Save"** at the bottom of the page.
-5. In the menu on the left, open **"Audience"**. Under **"Publishing status"**, choose **"Publish app"**, then **"Confirm"**.
+1. Leave **"App logo"** empty: with a logo, Google reviews the app before it can be published.
+2. Under **"App domain"**, type https://github.com/Twody7/finpanel as the **"Application home page"**, https://github.com/Twody7/finpanel/blob/main/docs/legal/privacy.md as the **"Application privacy policy link"**, and https://github.com/Twody7/finpanel/blob/main/docs/legal/terms.md as the **"Application terms of service link"**. If your finpanel has its own public https address (your own domain, or a Tailscale one such as https://\<machine\>.\<tailnet\>.ts.net), you can type that address, \<address\>/legal/privacy and \<address\>/legal/terms instead.
+3. Add github.com as the **"Authorized domain"** (or your own address's domain, if you used it), then choose **"Save"** at the bottom of the page.
+4. In the menu on the left, open **"Audience"**. Under **"Publishing status"**, choose **"Publish app"**, then **"Confirm"**.
 
 ![The Audience page, status Testing, with Publish app outlined.](../../frontend/public/guide/google-drive/gd-05-publish-app.webp)
 

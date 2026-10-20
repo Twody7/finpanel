@@ -123,8 +123,9 @@ export const DRIVE_STEPS: DriveStepDef[] = [
   },
   {
     id: "publish",
-    doCount: 5,
-    url: GOOGLE_URLS.audience,
+    // Opens Branding, whose links Publish app waits for; Audience is the last do line.
+    doCount: 4,
+    url: GOOGLE_URLS.branding,
     why: true,
     // Taken before publishing: status Testing, with Publish app outlined.
     shots: [

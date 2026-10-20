@@ -1464,13 +1464,12 @@
         },
         "publish": {
           "title": "Publish the app",
-          "open": "Open the {{audience}} page",
+          "open": "Open the {{branding}} page",
           "why": "While the status is \"{{testing}}\", Google ends finpanel's access after 7 days, and backups stop reaching your Drive. Google keeps \"{{publishApp}}\" greyed out until the app has a home page, a privacy policy and terms of service: finpanel's own pages on GitHub will do. \"{{inProduction}}\" doesn't make anything public. Google doesn't need to review the app either: finpanel only sees its own files, and only you use it.",
-          "do1": "In the menu on the left, open \"{{branding}}\".",
-          "do2": "Leave \"{{appLogo}}\" empty: with a logo, Google reviews the app before it can be published.",
-          "do3": "Under \"{{appDomain}}\", type https://github.com/Twody7/finpanel as the \"{{homePage}}\", https://github.com/Twody7/finpanel/blob/main/docs/legal/privacy.md as the \"{{privacyLink}}\", and https://github.com/Twody7/finpanel/blob/main/docs/legal/terms.md as the \"{{termsLink}}\". If your finpanel has its own public https address (your own domain, or a Tailscale one such as https://<machine>.<tailnet>.ts.net), you can type that address, <address>/legal/privacy and <address>/legal/terms instead.",
-          "do4": "Add github.com as the \"{{authorizedDomain}}\" (or your own address's domain, if you used it), then choose \"{{save}}\" at the bottom of the page.",
-          "do5": "In the menu on the left, open \"{{audience}}\". Under \"{{publishingStatus}}\", choose \"{{publishApp}}\", then \"{{confirm}}\".",
+          "do1": "Leave \"{{appLogo}}\" empty: with a logo, Google reviews the app before it can be published.",
+          "do2": "Under \"{{appDomain}}\", type https://github.com/Twody7/finpanel as the \"{{homePage}}\", https://github.com/Twody7/finpanel/blob/main/docs/legal/privacy.md as the \"{{privacyLink}}\", and https://github.com/Twody7/finpanel/blob/main/docs/legal/terms.md as the \"{{termsLink}}\". If your finpanel has its own public https address (your own domain, or a Tailscale one such as https://<machine>.<tailnet>.ts.net), you can type that address, <address>/legal/privacy and <address>/legal/terms instead.",
+          "do3": "Add github.com as the \"{{authorizedDomain}}\" (or your own address's domain, if you used it), then choose \"{{save}}\" at the bottom of the page.",
+          "do4": "In the menu on the left, open \"{{audience}}\". Under \"{{publishingStatus}}\", choose \"{{publishApp}}\", then \"{{confirm}}\".",
           "done": "\"{{publishingStatus}}\" says \"{{inProduction}}\"."
         },
         "client": {
