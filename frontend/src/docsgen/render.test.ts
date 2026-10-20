@@ -14,7 +14,10 @@ import {
   DRIVE_STEPS,
   driveAltKey,
 } from "@/features/gdrive/guide/steps";
-import { GOOGLE_LABELS } from "@/features/gdrive/guide/googleLabels";
+import {
+  GOOGLE_LABELS,
+  LABELS_CHECKED_ON,
+} from "@/features/gdrive/guide/googleLabels";
 import {
   fill,
   htmlText,
@@ -325,34 +328,43 @@ describe("the Google Drive guide", () => {
     expect(drive).not.toMatch(/(…|\.\.\.)\s*$/m);
   });
 
-  test("a screenshot not captured yet is a placeholder line, never a broken image", () => {
-    expect(ALL_DRIVE_SHOTS.every((s) => s.capturedOn === null)).toBe(true);
-    // Even if a file of that name were there: the manifest says it isn't taken yet.
-    expect(drive).not.toContain("![");
-    for (const shot of ALL_DRIVE_SHOTS)
-      expect(drive).toContain(
-        `> ${g("shotMissing")}\n>\n> *${at(driveAltKey(shot))}*`,
-      );
+  test("each screenshot shows once captured, and an uncaptured one is left out, as in Enable Banking's doc", () => {
+    // `docs` was rendered with every file present: the manifest alone decides.
+    for (const shot of ALL_DRIVE_SHOTS) {
+      const image = `![${at(driveAltKey(shot))}](../../frontend/public/guide/google-drive/${shot.file})`;
+      if (shot.capturedOn === null)
+        expect(drive, shot.file).not.toContain(shot.file);
+      else expect(drive, shot.file).toContain(image);
+    }
+    // The panel's "coming soon" strip is the app's alone: the doc makes no promise.
+    expect(drive).not.toContain(g("shotMissing"));
   });
 
-  test("a captured screenshot shows from the app's single copy, once its file is there", () => {
-    const shot = ALL_DRIVE_SHOTS[1]!;
-    const asked: string[] = [];
-    shot.capturedOn = "2026-11";
-    try {
-      const render = (present: boolean) =>
-        renderDocs((path) => {
-          asked.push(path);
-          return present;
-        })["docs/guides/google-drive.md"]!;
-      const image = `![${at(driveAltKey(shot))}](../../frontend/public/guide/google-drive/${shot.file})`;
-      expect(render(true)).toContain(image);
-      expect(asked).toContain(`google-drive/${shot.file}`);
-      expect(render(false)).not.toContain(image);
-    } finally {
-      shot.capturedOn = null;
-    }
-  });
+  // A shot still pending, captured here for the test only (none left: nothing to simulate).
+  const pending = ALL_DRIVE_SHOTS.find((s) => s.capturedOn === null);
+  test.skipIf(!pending)(
+    "a shot shows from the app's single copy once captured and its file is there",
+    () => {
+      const shot = pending!;
+      const was = shot.capturedOn;
+      const asked: string[] = [];
+      shot.capturedOn = "2026-11";
+      try {
+        const render = (present: boolean) =>
+          renderDocs((path) => {
+            asked.push(path);
+            return present;
+          })["docs/guides/google-drive.md"]!;
+        const image = `![${at(driveAltKey(shot))}](../../frontend/public/guide/google-drive/${shot.file})`;
+        expect(render(true)).toContain(image);
+        expect(asked).toContain(`google-drive/${shot.file}`);
+        // Captured but its file missing: left out, never a broken link.
+        expect(render(false)).not.toContain(shot.file);
+      } finally {
+        shot.capturedOn = was;
+      }
+    },
+  );
 
   test("ends with the troubleshooting and the month the labels were checked", () => {
     expect(drive).toContain(
@@ -360,8 +372,13 @@ describe("the Google Drive guide", () => {
     );
     for (const q of ["rejected", "lostSecret"])
       expect(drive).toContain(`### ${g(`troubleshoot.${q}.q`)}`);
+    const month = new Intl.DateTimeFormat("en-GB", {
+      month: "long",
+      year: "numeric",
+      timeZone: "UTC",
+    }).format(new Date(`${LABELS_CHECKED_ON}-01T12:00:00Z`));
     expect(drive.trimEnd().split("\n").at(-1)).toBe(
-      "*Checked against Google's pages in October 2026. If a page looks different, look for the words in quotes.*",
+      `*Checked against Google's pages in ${month}. If a page looks different, look for the words in quotes.*`,
     );
   });
 });

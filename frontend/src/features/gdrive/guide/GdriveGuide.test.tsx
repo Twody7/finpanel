@@ -172,6 +172,23 @@ test("the last step's Done closes the guide and puts focus back on the card's bu
   expect(screen.getByRole("button", { name: OPEN })).toHaveFocus();
 });
 
+test("reopened from the card, the guide is at the step it was closed on", async () => {
+  serveStatus();
+  const user = renderCard();
+  await openGuide(user);
+  await heading("Step 1 of 8: Create a Google Cloud project");
+  await user.click(row(5, "Publish the app"));
+  await heading("Step 5 of 8: Publish the app");
+  await user.click(screen.getByRole("button", { name: "Close the guide" }));
+  await waitFor(() =>
+    expect(
+      screen.queryByRole("complementary", { name: "Set up Google Drive" }),
+    ).not.toBeInTheDocument(),
+  );
+  await openGuide(user);
+  expect(await heading("Step 5 of 8: Publish the app")).toBeInTheDocument();
+});
+
 test("with the ID and secret saved but Drive not connected, it opens at Connect Google Drive", async () => {
   serveStatus({ configured: true, connected: false });
   const user = renderCard();
@@ -234,7 +251,8 @@ test("the troubleshooting and the colophon sit under the step", async () => {
     "https://github.com/Twody7/finpanel/blob/main/docs/guides/google-drive.md",
   );
   expect(
-    screen.getByText(/^Checked against Google's pages in October 2026\./),
+    // The month the labels were checked (LABELS_CHECKED_ON), whatever it is.
+    screen.getByText(/^Checked against Google's pages in \p{L}+ \d{4}\./u),
   ).toBeInTheDocument();
 });
 
@@ -279,6 +297,11 @@ describe("on a phone", () => {
     expect(
       screen.queryByRole("dialog", { name: "Set up Google Drive" }),
     ).not.toBeInTheDocument();
+    // Pasted and saved, the person reopens the guide for the secret's line: same step.
+    await openGuide(user);
+    expect(
+      await heading("Step 7 of 8: Paste the ID and secret into finpanel"),
+    ).toBeInTheDocument();
   });
 });
 

@@ -1442,7 +1442,7 @@
         "app": {
           "title": "Register finpanel with Google",
           "open": "Open {{authPlatform}}",
-          "why": "This is the name Google shows when you approve finpanel at the end. \"{{external}}\" is the choice for a personal Google account: it doesn't make anything public.",
+          "why": "The app name you type here is what Google shows when you approve finpanel at the end. \"{{external}}\" is the choice for a personal Google account: it doesn't make anything public.",
           "do1": "Choose \"{{getStarted}}\".",
           "do2": "Type finpanel as the \"{{appName}}\", pick your email address as the \"{{supportEmail}}\", and continue.",
           "do3": "Choose \"{{external}}\", type your email address as the contact, and continue.",
@@ -1483,7 +1483,7 @@
         },
         "connect": {
           "title": "Connect Google Drive",
-          "why": "Google may warn that it hasn't verified the app: it says so about any app it hasn't reviewed. This one is your own, so it's safe to continue, and Google warns only this once.",
+          "why": "Google may warn that it hasn't verified the app. This one is your own, so it's safe to continue.",
           "do1": "On the card, choose Connect Google Drive. Keep the folder name or type another, then choose Continue.",
           "do2": "Copy the code finpanel shows, choose Open Google's page, and sign in with the Google account whose Drive should keep the backups.",
           "do3": "Enter the code, then choose \"{{allow}}\".",

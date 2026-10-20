@@ -2,9 +2,9 @@
  * `make gen-docs`: the published docs that repeat the app's own copy, rendered from it so the
  * two never drift (`drift.test.ts` and CI's contract job fail when a committed file differs).
  *
- * - `docs/guides/enable-banking.md`: the Enable Banking guide, both environments (Sandbox first), from
- *   `steps.ts`, `ebLabels.ts` and `en.json` (`settings.ebGuide`), with the app's screenshots
- *   and alt text.
+ * - `docs/guides/enable-banking.md`: the Enable Banking guide, both environments (Sandbox
+ *   first), from `steps.ts`, `ebLabels.ts` and `en.json` (`settings.ebGuide`), with the
+ *   app's screenshots and alt text.
  * - `docs/guides/google-drive.md`: the Google Drive guide, from `features/gdrive/guide/`
  *   (`steps.ts`, `googleLabels.ts`) and `en.json` (`gdrive.guide`).
  * - `docs/legal/*.md` and `frontend/public/legal/*`: the privacy policy and terms
@@ -12,10 +12,10 @@
  *   `/legal/privacy` and `/legal/terms`, without a session.
  *
  * Pure: it returns each file's text by its path from the repository root. The caller says
- * which screenshots exist, by their path under `frontend/public/guide/` (`scripts/gen-docs.mjs`
- * asks the disk, the drift test Vite's glob). Enable Banking's guide leaves out one not taken
- * yet; Google Drive's shows a placeholder line for one its manifest hasn't captured. Relative imports only, so Vite's
- * `runnerImport` loads it without the app's alias config.
+ * which screenshots exist, by their path under `frontend/public/guide/`
+ * (`scripts/gen-docs.mjs` asks the disk, the drift test Vite's glob). Both guides leave out a
+ * screenshot not taken yet, and Google Drive's also one its manifest hasn't marked captured.
+ * Relative imports only, so Vite's `runnerImport` loads it without the app's alias config.
  */
 import en from "../shared/i18n/en.json";
 import { EB_LABELS, EB_URL } from "../features/settings/ebGuide/ebLabels";
@@ -402,18 +402,14 @@ function driveCopy() {
 }
 
 /**
- * A screenshot, once captured and its file is there. Until then, the placeholder the app shows
- * and the caption saying what it will show: never a link to an image that isn't there.
+ * A screenshot, once captured and its file is there; until then nothing, as Enable Banking's
+ * doc leaves out a missing one (the panel's "coming soon" strip is the app's alone).
  */
-function driveShot(
-  shot: DriveShot,
-  g: ReturnType<typeof driveCopy>,
-  has: (file: string) => boolean,
-): string {
-  const alt = mdStr(driveAltKey(shot));
-  if (shot.capturedOn !== null && has(shot.file))
-    return `![${alt}](${DRIVE_SHOTS_FROM_DOCS}${shot.file})`;
-  return `> ${g("shotMissing")}\n>\n> *${alt}*`;
+function driveShot(shot: DriveShot, has: (file: string) => boolean): string[] {
+  if (shot.capturedOn === null || !has(shot.file)) return [];
+  return [
+    `![${mdStr(driveAltKey(shot))}](${DRIVE_SHOTS_FROM_DOCS}${shot.file})`,
+  ];
 }
 
 function renderDriveGuide(has: (file: string) => boolean): string {
@@ -448,7 +444,7 @@ function renderDriveGuide(has: (file: string) => boolean): string {
           (_, k) => `${k + 1}. ${quoted(s(`do${k + 1}`))}`,
         ).join("\n"),
       );
-      for (const shot of step.shots) out.push(driveShot(shot, g, has));
+      for (const shot of step.shots) out.push(...driveShot(shot, has));
       out.push(`**${g("doneWhen")}:** ${quoted(s("done"))}`);
       if (step.after) out.push(s("after"));
       return out;

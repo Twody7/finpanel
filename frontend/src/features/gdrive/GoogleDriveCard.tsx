@@ -306,7 +306,16 @@ export function GoogleDriveCard({
           data-guide-entry="google-drive"
           icon={<BookOpen aria-hidden="true" className="h-4 w-4" />}
           onClick={() =>
-            guideBeside ? guide.focusGuide() : guide.openGuide("google-drive")
+            guideBeside
+              ? guide.focusGuide()
+              : // Reopened, it is at the step it was closed on (the guide picks the first
+                // time only): Go to the Client ID field closes the sheet mid-guide.
+                guide.openGuide(
+                  "google-drive",
+                  guide.guideId === "google-drive" && guide.stepId
+                    ? { step: guide.stepId }
+                    : undefined,
+                )
           }
         >
           {t(guideBeside ? "gdrive.guide.openActive" : "gdrive.guide.open")}

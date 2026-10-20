@@ -31,10 +31,6 @@ Google Cloud is where Google lets people register programs of their own. The pro
 3. Type finpanel as the **"Project name"**, then choose **"Create"**.
 4. If the top of the page doesn't show finpanel yet, open the project list there and pick finpanel.
 
-> Screenshot coming soon. On Google's page, look for the words in quotes.
->
-> *Google Cloud's project picker with New project outlined.*
-
 **Done when:** The top of the page shows finpanel as the project.
 
 <a id="step-2"></a>
@@ -49,10 +45,6 @@ An API is the way a program like finpanel talks to a Google service. This one is
 1. Check that the top of the page shows finpanel as the project.
 2. Choose **"Enable"**.
 
-> Screenshot coming soon. On Google's page, look for the words in quotes.
->
-> *The Google Drive API page with Enable outlined.*
-
 **Done when:** The Google Drive API page no longer offers **"Enable"**.
 
 <a id="step-3"></a>
@@ -60,7 +52,7 @@ An API is the way a program like finpanel talks to a Google service. This one is
 
 [Open Google Auth Platform](https://console.cloud.google.com/auth/overview)
 
-This is the name Google shows when you approve finpanel at the end. **"External"** is the choice for a personal Google account: it doesn't make anything public.
+The app name you type here is what Google shows when you approve finpanel at the end. **"External"** is the choice for a personal Google account: it doesn't make anything public.
 
 **Do this**
 
@@ -68,10 +60,6 @@ This is the name Google shows when you approve finpanel at the end. **"External"
 2. Type finpanel as the **"App name"**, pick your email address as the **"User support email"**, and continue.
 3. Choose **"External"**, type your email address as the contact, and continue.
 4. Agree to Google's user data policy, then choose **"Create"**.
-
-> Screenshot coming soon. On Google's page, look for the words in quotes.
->
-> *Google Auth Platform's first setup, with External chosen as the audience.*
 
 **Done when:** Google shows the overview of **"Google Auth Platform"**, with no **"Get started"** button left.
 
@@ -88,10 +76,6 @@ Google calls the kinds of access a program may ask for **"scopes"**. This one le
 2. Type drive.file in the filter box, then tick the scope that ends in /auth/drive.file.
 3. Choose **"Update"**, then **"Save"** at the bottom of the page.
 
-> Screenshot coming soon. On Google's page, look for the words in quotes.
->
-> *The scope list filtered to drive.file, with its row ticked.*
-
 **Done when:** Under **"Your non-sensitive scopes"**, Google lists the scope ending in /auth/drive.file.
 
 <a id="step-5"></a>
@@ -104,10 +88,6 @@ While the status is **"Testing"**, Google ends finpanel's access after 7 days, a
 **Do this**
 
 1. Under **"Publishing status"**, choose **"Publish app"**, then **"Confirm"**.
-
-> Screenshot coming soon. On Google's page, look for the words in quotes.
->
-> *The Audience page, status Testing, with Publish app outlined.*
 
 **Done when:** **"Publishing status"** says **"In production"**.
 
@@ -124,14 +104,6 @@ The type's name is Google's: finpanel isn't a TV, but it connects the same way, 
 2. As the **"Application type"**, choose **"TVs and Limited Input devices"**. Type finpanel as the **"Name"**, then choose **"Create"**.
 3. Leave Google's window with the **"Client ID"** and **"Client secret"** open for the next step: Google shows the secret only this once.
 
-> Screenshot coming soon. On Google's page, look for the words in quotes.
->
-> *Create client with the TVs and Limited Input devices type chosen.*
-
-> Screenshot coming soon. On Google's page, look for the words in quotes.
->
-> *Google's window with the new client's ID and secret, both hidden here.*
-
 **Done when:** Google shows the new client's **"Client ID"** and **"Client secret"**.
 
 <a id="step-7"></a>
@@ -147,7 +119,7 @@ The type's name is Google's: finpanel isn't a TV, but it connects the same way, 
 <a id="step-8"></a>
 ## Step 8 of 8: Connect Google Drive
 
-Google may warn that it hasn't verified the app: it says so about any app it hasn't reviewed. This one is your own, so it's safe to continue, and Google warns only this once.
+Google may warn that it hasn't verified the app. This one is your own, so it's safe to continue.
 
 **Do this**
 
