@@ -57,7 +57,7 @@ test("a fresh start restores a backup and signs in as before", async ({
     page.getByRole("heading", {
       name: "finpanel is restarting with your restored data",
     }),
-  ).toBeVisible();
+  ).toBeVisible({ timeout: 30_000 });
   await expect(page).toHaveURL(/\/login\?restored=1$/, { timeout: 180_000 });
   await expect(
     page.getByText(

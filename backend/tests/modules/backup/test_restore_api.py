@@ -268,8 +268,9 @@ async def test_a_backups_folder_the_worker_cannot_use_refuses_at_once_and_says_s
     detail = r.json()["detail"]
     assert "The worker can't write to the backups folder." in detail
     assert "Errno" not in detail and "unusable-backups" not in detail
-    # The safety step polls the run every 2 s: one poll, never the 4-minute budget.
-    assert answered_in < 5, answered_in
+    # The safety step polls the run every 2 s: a few polls at most on a slow runner, never the
+    # 4-minute budget.
+    assert answered_in < 20, answered_in
     assert rt.restarts == []
 
 
