@@ -1399,6 +1399,124 @@
     "filters": "Filter events"
   },
   "gdrive": {
+    "guide": {
+      "title": "Set up Google Drive",
+      "open": "Set up Google Drive: step by step",
+      "openActive": "Guide open on the right",
+      "close": "Close the guide",
+      "loading": "Loading the setup guide",
+      "intro": "Before finpanel can put backups in your Google Drive, you register it with Google, in a free Google Cloud project of your own. Only you hold the access it gets. It takes about 10 minutes, once.",
+      "stepList": "Setup steps",
+      "stepOf": "Step {{n}} of {{total}}",
+      "showAll": "Show all steps",
+      "hideAll": "Hide the steps",
+      "phoneTip": "Easier on a computer, with Google's pages and finpanel side by side.",
+      "heading": "Step {{n}} of {{total}}: {{title}}",
+      "doThis": "Do this",
+      "doneWhen": "Done when",
+      "back": "Back",
+      "next": "Next step",
+      "finish": "Done",
+      "shotMissing": "Screenshot coming soon. On Google's page, look for the words in quotes.",
+      "checkedOn": "Checked against Google's pages in {{month}}. If a page looks different, look for the words in quotes.",
+      "onGithub": "Read this guide on GitHub",
+      "steps": {
+        "project": {
+          "title": "Create a Google Cloud project",
+          "open": "Open Google Cloud",
+          "why": "Google Cloud is where Google lets people register programs of their own. The project holds finpanel's settings there. It's free.",
+          "do1": "Sign in with the Google account whose Drive should keep the backups. If Google asks you to accept its terms of service, accept them.",
+          "do2": "Open \"{{selectProject}}\" at the top of the page (or the project name shown there), and choose \"{{newProject}}\".",
+          "do3": "Type finpanel as the \"{{projectName}}\", then choose \"{{create}}\".",
+          "do4": "If the top of the page doesn't show finpanel yet, open the project list there and pick finpanel.",
+          "done": "The top of the page shows finpanel as the project."
+        },
+        "api": {
+          "title": "Turn on the Google Drive API",
+          "open": "Open the Google Drive API page",
+          "why": "An API is the way a program like finpanel talks to a Google service. This one is for Google Drive.",
+          "do1": "Check that the top of the page shows finpanel as the project.",
+          "do2": "Choose \"{{enable}}\".",
+          "done": "The Google Drive API page no longer offers \"{{enable}}\"."
+        },
+        "app": {
+          "title": "Register finpanel with Google",
+          "open": "Open {{authPlatform}}",
+          "why": "This is the name Google shows when you approve finpanel at the end. \"{{external}}\" is the choice for a personal Google account: it doesn't make anything public.",
+          "do1": "Choose \"{{getStarted}}\".",
+          "do2": "Type finpanel as the \"{{appName}}\", pick your email address as the \"{{supportEmail}}\", and continue.",
+          "do3": "Choose \"{{external}}\", type your email address as the contact, and continue.",
+          "do4": "Agree to Google's user data policy, then choose \"{{create}}\".",
+          "done": "Google shows the overview of \"{{authPlatform}}\", with no \"{{getStarted}}\" button left."
+        },
+        "access": {
+          "title": "Let finpanel see only its own files",
+          "open": "Open the {{dataAccess}} page",
+          "why": "Google calls the kinds of access a program may ask for \"scopes\". This one lets finpanel see and change only the files and folders it creates itself, never the rest of your Drive.",
+          "do1": "Choose \"{{addScopes}}\".",
+          "do2": "Type drive.file in the filter box, then tick the scope that ends in /auth/drive.file.",
+          "do3": "Choose \"{{update}}\", then \"{{save}}\" at the bottom of the page.",
+          "done": "Under \"{{nonSensitive}}\", Google lists the scope ending in /auth/drive.file."
+        },
+        "publish": {
+          "title": "Publish the app",
+          "open": "Open the {{audience}} page",
+          "why": "While the status is \"{{testing}}\", Google ends finpanel's access after 7 days, and backups stop reaching your Drive. \"{{inProduction}}\" doesn't make anything public. Google doesn't need to review the app either: finpanel only sees its own files, and only you use it.",
+          "do1": "Under \"{{publishingStatus}}\", choose \"{{publishApp}}\", then \"{{confirm}}\".",
+          "done": "\"{{publishingStatus}}\" says \"{{inProduction}}\"."
+        },
+        "client": {
+          "title": "Create a client ID and secret",
+          "open": "Open the {{clients}} page",
+          "why": "The type's name is Google's: finpanel isn't a TV, but it connects the same way, with a short code you enter at Google. So finpanel needs no web address of its own and works wherever it runs.",
+          "do1": "Choose \"{{createClient}}\".",
+          "do2": "As the \"{{appType}}\", choose \"{{tvsClient}}\". Type finpanel as the \"{{name}}\", then choose \"{{create}}\".",
+          "do3": "Leave Google's window with the \"{{clientId}}\" and \"{{clientSecret}}\" open for the next step: Google shows the secret only this once.",
+          "done": "Google shows the new client's \"{{clientId}}\" and \"{{clientSecret}}\"."
+        },
+        "paste": {
+          "title": "Paste the ID and secret into finpanel",
+          "do1": "Copy the \"{{clientId}}\" from Google and paste it into Client ID on the Google Drive card.",
+          "do2": "Copy the \"{{clientSecret}}\" the same way into Client secret, then choose Save on the card.",
+          "goToField": "Go to the Client ID field",
+          "done": "Next to Connection, the card says Not connected, and Connect Google Drive is no longer greyed out."
+        },
+        "connect": {
+          "title": "Connect Google Drive",
+          "why": "Google may warn that it hasn't verified the app: it says so about any app it hasn't reviewed. This one is your own, so it's safe to continue, and Google warns only this once.",
+          "do1": "On the card, choose Connect Google Drive. Keep the folder name or type another, then choose Continue.",
+          "do2": "Copy the code finpanel shows, choose Open Google's page, and sign in with the Google account whose Drive should keep the backups.",
+          "do3": "Enter the code, then choose \"{{allow}}\".",
+          "do4": "If Google warns that it hasn't verified the app, choose \"{{advanced}}\", then \"{{goToApp}}\".",
+          "done": "The card says Connected, with your Google account under it.",
+          "after": "From now on, every backup also goes to that folder in your Drive. Admin → Backups shows when the last one arrived."
+        }
+      },
+      "troubleshoot": {
+        "title": "If something goes wrong",
+        "weekly": {
+          "q": "Backups stopped reaching Google Drive after about a week",
+          "a": "The app is probably still in \"{{testing}}\", where Google ends finpanel's access after 7 days. Do the step Publish the app, then choose Reconnect on the card."
+        },
+        "rejected": {
+          "q": "Google didn't accept the client ID and secret",
+          "a": "Copy both again from Google, paste them, and save. If that doesn't help, check the client's type: only \"{{tvsClient}}\" works. Create a client of that type and use its ID and secret."
+        },
+        "lostSecret": {
+          "q": "I closed Google's window before copying the secret",
+          "a": "Create another client the same way (the step Create a client ID and secret) and use its ID and secret. You can delete the unused one on the \"{{clients}}\" page."
+        }
+      },
+      "alt": {
+        "gd-01-new-project": "Google Cloud's project picker with New project outlined.",
+        "gd-02-enable-drive-api": "The Google Drive API page with Enable outlined.",
+        "gd-03-get-started": "Google Auth Platform's first setup, with External chosen as the audience.",
+        "gd-04-scope-drive-file": "The scope list filtered to drive.file, with its row ticked.",
+        "gd-05-publish-app": "The Audience page, status Testing, with Publish app outlined.",
+        "gd-06-client-type": "Create client with the TVs and Limited Input devices type chosen.",
+        "gd-07-client-created": "Google's window with the new client's ID and secret, both hidden here."
+      }
+    },
     "card": {
       "intro": "finpanel can send every backup to a folder in your own Google Drive, so losing this machine doesn't lose your data. Each backup is encrypted with your encryption key before it leaves: Google sees only the file names.",
       "connection": "Connection",

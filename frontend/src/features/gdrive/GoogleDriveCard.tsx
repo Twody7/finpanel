@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { CheckCircle2, ExternalLink } from "lucide-react";
+import { BookOpen, CheckCircle2, ExternalLink } from "lucide-react";
+import { useGuide } from "@/app/guide";
 import { useBackupStatus } from "@/features/backup/useBackup";
 import { useLocale } from "@/features/household/useLocale";
 import { displayLocale } from "@/shared/format";
@@ -12,6 +13,7 @@ import { Skeleton } from "@/shared/ui/Skeleton";
 import { useToast } from "@/shared/ui/Toast";
 import { errorMessage } from "@/shared/api/errorMessage";
 import { ConnectDialog, type ConnectResult } from "./ConnectDialog";
+import { preloadGdriveGuide } from "./guide/GdriveGuidePanel";
 import { connectionProblem } from "./messages";
 import {
   DEFAULT_FOLDER,
@@ -27,8 +29,6 @@ type Props = {
   actions: ReactNode;
   /** The client ID or secret has unsaved edits: connecting uses the saved ones. */
   credentialsDirty: boolean;
-  /** Task 12: the button into the setup guide (`data-guide-entry="google-drive"`). */
-  guide?: ReactNode;
   /**
    * The connection was made, remade or dropped: what was said about the old one (the Test
    * connection sentence beside Save) no longer holds.
@@ -54,7 +54,6 @@ export function GoogleDriveCard({
   clientSecretField,
   actions,
   credentialsDirty,
-  guide,
   onConnectionChange,
 }: Props) {
   const { t, i18n } = useTranslation();
@@ -74,6 +73,13 @@ export function GoogleDriveCard({
   const [dialog, setDialog] = useState<Opened | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [disconnectError, setDisconnectError] = useState<string | null>(null);
+  const guide = useGuide();
+  // The card is the guide's usual way in: fetch its code before the click.
+  useEffect(() => preloadGdriveGuide(), []);
+  // Docked, the open guide is right beside the card: the button says so and goes there.
+  // As a sheet it covers the page, so the button is only seen while the guide is closed.
+  const guideBeside =
+    guide.open && guide.guideId === "google-drive" && guide.docked;
   const s = status.data;
   const problem = s?.connected
     ? connectionProblem(backup.data?.drive.error)
@@ -293,7 +299,18 @@ export function GoogleDriveCard({
     <div className="grid gap-x-8 gap-y-5 text-sm xl:grid-cols-2">
       <div className="flex flex-col gap-3">
         <p className="max-w-prose text-text-muted">{t("gdrive.card.intro")}</p>
-        {guide}
+        <Button
+          variant="secondary"
+          className="self-start"
+          // Where focus lands when the guide closes and whatever opened it is gone.
+          data-guide-entry="google-drive"
+          icon={<BookOpen aria-hidden="true" className="h-4 w-4" />}
+          onClick={() =>
+            guideBeside ? guide.focusGuide() : guide.openGuide("google-drive")
+          }
+        >
+          {t(guideBeside ? "gdrive.guide.openActive" : "gdrive.guide.open")}
+        </Button>
       </div>
       <div className="flex flex-col gap-3">
         {clientIdField}

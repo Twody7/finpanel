@@ -389,7 +389,7 @@ test("a Cancel while a poll is out that connects anyway puts focus on the headin
   expect(changed).toHaveBeenCalled();
 });
 
-test("a guide slot sits under the intro", () => {
+test("the way into the setup guide sits under the intro", () => {
   serveStatus(status());
   render(
     <TestProviders>
@@ -398,9 +398,11 @@ test("a guide slot sits under the intro", () => {
         clientSecretField={null}
         actions={null}
         credentialsDirty={false}
-        guide={<button type="button">the guide</button>}
       />
     </TestProviders>,
   );
-  expect(screen.getByRole("button", { name: "the guide" })).toBeInTheDocument();
+  // Where focus lands when the guide closes and whatever opened it is gone.
+  expect(
+    screen.getByRole("button", { name: "Set up Google Drive: step by step" }),
+  ).toHaveAttribute("data-guide-entry", "google-drive");
 });
