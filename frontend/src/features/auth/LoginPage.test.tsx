@@ -346,7 +346,7 @@ test("a locked answer at the password step reads the same way", async () => {
   );
 });
 
-test("links to the setup wizard when the instance has no login", async () => {
+test("links to the setup, which also restores a backup, when finpanel has no login", async () => {
   server.use(
     http.get("/api/v1/setup/status", () =>
       HttpResponse.json({ needs_bootstrap: true, setup_completed: false }),
@@ -359,9 +359,13 @@ test("links to the setup wizard when the instance has no login", async () => {
     </TestProviders>,
   );
   const user = userEvent.setup();
-  // A move to another page: a real, underlined link.
-  const create = await screen.findByRole("link", {
-    name: /create it in the setup wizard/i,
+  expect(
+    await screen.findByText("This finpanel has no login yet."),
+  ).toBeInTheDocument();
+  // A move to another page: a real, underlined link. A person on a new machine learns here
+  // that the setup also brings a backup back.
+  const create = screen.getByRole("link", {
+    name: "Set it up, or restore a backup",
   });
   expect(create).toHaveAttribute("href", "/setup");
   expect(create).toHaveClass("link");

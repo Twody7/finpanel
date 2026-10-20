@@ -17,6 +17,8 @@ test("fresh instance: bootstrap -> wizard -> TOTP -> login -> admin", async ({
 }) => {
   await page.goto("/");
   await expect(page).toHaveURL(/\/setup/);
+  // A fresh install asks first: a new finpanel, or one restored from a backup.
+  await page.getByRole("button", { name: "Set up a new finpanel" }).click();
   await expect(
     page.getByRole("heading", { name: /create your account/i }),
   ).toBeVisible();

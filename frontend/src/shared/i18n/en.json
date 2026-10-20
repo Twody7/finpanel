@@ -50,8 +50,8 @@
     "totpExpired": "Your sign-in timed out. Enter your password again.",
     "locked": "Too many failed attempts. Try again after {{time}}.",
     "lockedNoTime": "Too many failed attempts. Try again later.",
-    "noAccount": "This instance has no login yet.",
-    "createAccount": "Create it in the setup wizard",
+    "noAccount": "This finpanel has no login yet.",
+    "createAccount": "Set it up, or restore a backup",
     "intro": "Use the account you created during setup.",
     "totpIntro": "Two-factor authentication is on for this account.",
     "differentAccount": "Use a different account",
@@ -177,6 +177,21 @@
       "review": "Review"
     },
     "accountReset": "Your household data is still here — only the login was reset.",
+    "documentTitle": "Setup",
+    "start": {
+      "title": "How do you want to start?",
+      "description": "Start a new finpanel, or bring back one you had from its backup.",
+      "newTitle": "A new finpanel",
+      "newBody": "Create your login, save your encryption key, and set up your household.",
+      "new": "Set up a new finpanel",
+      "restoreTitle": "A finpanel you had before",
+      "restoreBody": "Bring back everything from a backup, for example one in your Google Drive folder, and sign in as before. You need the backup's two files and your encryption key.",
+      "restore": "Restore from a backup"
+    },
+    "restore": {
+      "title": "Restore from a backup",
+      "intro": "Choose the backup's two files, from the backups folder of your old finpanel or downloaded from your Google Drive folder. If this finpanel already holds data, the backup replaces it, after a safety backup of it."
+    },
     "account": {
       "title": "Create your account",
       "created": "Account created — you're signed in as {{username}}",

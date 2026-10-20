@@ -257,6 +257,69 @@ describe("check: the answer was lost", () => {
     ).toHaveAttribute("href", "/setup");
   });
 
+  test("(setup) a restart_required nobody saw: the same process past the deadline, with a login now, says to restart", async () => {
+    serveReady("old");
+    server.use(
+      http.get("/api/v1/setup/status", () =>
+        HttpResponse.json({
+          needs_bootstrap: false,
+          setup_completed: true,
+          bootstrap_token_required: true,
+        }),
+      ),
+    );
+    const navigate = show({
+      state: "check",
+      boot: "old",
+      via: "setup",
+      since: Date.now() - 10.5 * MINUTE,
+    });
+    await advance(32_000);
+    expect(
+      await screen.findByRole("heading", {
+        level: 1,
+        name: "Finish the restore with a restart",
+      }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(COMMAND)).toBeInTheDocument();
+    expect(navigate).not.toHaveBeenCalled();
+    // The person restarts finpanel with the key: sign-in, as the backup's login.
+    serveReady("new");
+    await advance(2000);
+    await vi.waitFor(() => expect(navigate).toHaveBeenCalledWith(SIGN_IN));
+  });
+
+  test("(setup) the same process past the deadline, still no login: not restored, back to setup", async () => {
+    serveReady("old");
+    server.use(
+      http.get("/api/v1/setup/status", () =>
+        HttpResponse.json({
+          needs_bootstrap: true,
+          setup_completed: false,
+          bootstrap_token_required: true,
+        }),
+      ),
+    );
+    const navigate = show({
+      state: "check",
+      boot: "old",
+      via: "setup",
+      since: Date.now() - 10.5 * MINUTE,
+    });
+    await advance(32_000);
+    expect(
+      await screen.findByRole("heading", {
+        level: 1,
+        name: "The restore didn't go through",
+      }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Back to setup" })).toHaveAttribute(
+      "href",
+      "/setup",
+    );
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
   test("the same process before the deadline: still restoring, the session kept alive once a minute", async () => {
     serveReady("old");
     const sessionCalls = serveSession();
