@@ -5,12 +5,18 @@ The steps, each a reason to stop with nothing changed:
 1. the key is a key, the first file a backup, the second its .hmac, and the HMAC matches;
 2. a safety backup of the current data (`safety`, when the caller asks for one);
 3. the worker is told to park (`core.restore_gate`);
-4. the backup is loaded into a scratch database. Its Alembic revision must be one this release
-   knows (newer: refused), and is migrated to head. Its data key must open with the key. Its
+4. the backup is loaded into a scratch database, by a restricted psql logged in as a throwaway
+   role that owns that database alone (`scratch.add_loader`, `scratch.load`). Its Alembic
+   revision must be one this release knows (newer: refused), and is migrated to head, as that
+   role still. Then finpanel's role takes everything over, and the database must hold exactly
+   the code the live one does (functions, triggers, rules, defaults…: `scratch.catalog`). Only
+   then does finpanel's own role run anything in it: its data key must open with the key, its
    sessions go (they are the old machine's), and `backup.restored` joins its audit log;
 5. a generated key is staged beside the current one;
-6. once the worker has parked: the databases swap by rename, and the staged key goes in place.
-The router then lets the api exit, and Docker starts it again on the restored data.
+6. once the worker has parked: the databases swap by rename, and the staged key goes in place,
+   as one unit a cancelled request can't stop halfway.
+The router then lets the api exit, and Docker starts it again on the restored data. All of it
+runs within one deadline (`RESTORE_BUDGET_S`), below the proxy's.
 """
 
 from __future__ import annotations
@@ -21,11 +27,11 @@ import contextlib
 import logging
 import re
 import time
-from collections.abc import AsyncGenerator, Awaitable, Callable
+from collections.abc import AsyncGenerator, Awaitable, Callable, Coroutine
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
@@ -50,10 +56,17 @@ from finpanel.modules.settings import service as settings_service
 log = logging.getLogger("finpanel.backup")
 
 MAX_BACKUP_BYTES = 200 * 1024 * 1024
-WORKER_PARK_TIMEOUT_S = 300.0
-SAFETY_TIMEOUT_S = 600.0
 RESTORE_RATE_PER_HOUR = 5
-_CHUNK = 64 * 1024
+# The whole restore, from the request to the swap: below nginx's 600 s proxy_read_timeout, so
+# the person always gets the answer (restart_required names the setting to change).
+RESTORE_BUDGET_S = 540.0
+# The least time left the swap and the key's adoption need. With less, the restore stops
+# before the swap, with nothing changed.
+SWAP_RESERVE_S = 30.0
+# Each wait gets at most this much, and never more than what is left of the budget.
+SAFETY_TIMEOUT_S = 300.0
+WORKER_PARK_TIMEOUT_S = 300.0
+_CHUNK = 256 * 1024
 
 RUNNING = "A restore is already running. Wait for it to finish, then reload this page."
 NOT_A_KEY = (
@@ -93,8 +106,16 @@ OTHER_USER = (
 )
 KEY_MISMATCH = "This key doesn't match this backup."
 WORKER_BUSY = (
-    "finpanel's worker didn't pause within 5 minutes: a bank sync or backup may still be "
-    "running. Nothing changed. Try again in a few minutes."
+    "finpanel's worker didn't pause in time: a bank sync or backup may still be running. "
+    "Nothing changed. Try again in a few minutes."
+)
+SCHEMA_DIFFERS = (
+    "This backup holds database code finpanel doesn't have, so nothing was restored. Choose a "
+    "backup finpanel made itself."
+)
+OUT_OF_TIME = (
+    "The restore ran out of time before it could put your data in place, so nothing changed. "
+    "Try again, or restore with docker compose run --rm restore instead (docs/guides/backups.md)."
 )
 
 RefusalReason = Literal[
@@ -112,6 +133,8 @@ RefusalReason = Literal[
     "other_user",
     "key_mismatch",
     "worker_busy",
+    "schema_differs",
+    "out_of_time",
 ]
 
 
@@ -143,8 +166,9 @@ class Outcome:
     key_source: MasterKeySource
 
 
-Gate = Callable[[], Awaitable[bool]]
-Safety = Callable[[], Awaitable[None]]
+# Each takes the seconds it may use: what is left of the restore's budget, capped.
+Gate = Callable[[float], Awaitable[bool]]
+Safety = Callable[[float], Awaitable[None]]
 
 # One api process runs restores; a second request while one runs is refused, never queued.
 _LOCK = asyncio.Lock()
@@ -177,15 +201,23 @@ def _check_files(files: RestoreFiles, password: bytes) -> None:
 
 
 async def _decrypted(path: Path, password: bytes) -> AsyncGenerator[bytes, None]:
+    """The plaintext, a chunk at a time; each read and decryption runs off the event loop."""
     with path.open("rb") as f:
-        header = f.read(fileformat.HEADER_LEN)
+        header = await asyncio.to_thread(f.read, fileformat.HEADER_LEN)
         decryptor = await asyncio.to_thread(fileformat.Decryptor, password, header)
-        while chunk := f.read(_CHUNK):
-            yield decryptor.update(chunk)
+
+        def step() -> bytes | None:
+            chunk = f.read(_CHUNK)
+            return decryptor.update(chunk) if chunk else None
+
+        while (plain := await asyncio.to_thread(step)) is not None:
+            yield plain
         yield decryptor.finish()
 
 
 async def _check_revision(url: str) -> None:
+    """`url` logs in as the loader role: the backup's own tables are read, and migrated, by the
+    role that made them, never by finpanel's."""
     revision = await scratch.read_revision(url)
     if revision is None:
         raise RestoreRefused("not_finpanel", NOT_FINPANEL)
@@ -216,6 +248,36 @@ async def _prepare(url: str, key: bytes, files: RestoreFiles, via: str) -> None:
         await engine.dispose()
 
 
+@dataclass
+class _State:
+    # The restored database is the live one.
+    swapped: bool = False
+    # The swap could neither finish nor be undone: `master.key.new` may be the only key file
+    # that opens the live database, and nothing on the server is dropped.
+    keep_staged: bool = False
+
+
+class _Deadline:
+    def __init__(self, clock: Callable[[], float]) -> None:
+        self._clock = clock
+        self._end = clock() + RESTORE_BUDGET_S
+
+    def left(self) -> float:
+        return self._end - self._clock()
+
+    def allow(self, cap: float) -> float:
+        """Seconds a wait may take: at most `cap`, and never into the swap's reserve. Refuses
+        when nothing is left."""
+        allowed = min(cap, self.left() - SWAP_RESERVE_S)
+        if allowed <= 0:
+            raise RestoreRefused("out_of_time", OUT_OF_TIME, 409)
+        return allowed
+
+    def check_swap(self) -> None:
+        if self.left() < SWAP_RESERVE_S:
+            raise RestoreRefused("out_of_time", OUT_OF_TIME, 409)
+
+
 async def restore(
     files: RestoreFiles,
     key_text: str,
@@ -227,23 +289,27 @@ async def restore(
     safety: Safety | None,
     via: Literal["admin", "setup"],
     now: datetime | None = None,
+    clock: Callable[[], float] = time.monotonic,
 ) -> Outcome:
     """See the module docstring. Raises RestoreRefused; anything else is a bug and leaves the
     live database as it was (a failure after the swap puts the live database back)."""
     if _LOCK.locked():
         raise RestoreRefused("running", RUNNING, 409)
     async with _LOCK:
+        state = _State()
         try:
             return await _restore(
-                files, key_text, settings, current, engine, gate, safety, via, now
+                files, key_text, settings, current, engine, gate, safety, via, now, clock, state
             )
         finally:
             # A staged key is a second copy of the key: a commit renamed it into place, and
-            # every other way out of here removes it (with any an earlier crash left).
-            try:
-                master_key.discard_staged(settings)
-            except OSError:
-                log.warning("could not remove the staged key file", exc_info=True)
+            # every other way out of here removes it (with any an earlier crash left), unless
+            # it is the only key file that opens the live database.
+            if not state.keep_staged:
+                try:
+                    master_key.discard_staged(settings)
+                except OSError:
+                    log.warning("could not remove the staged key file", exc_info=True)
 
 
 async def _restore(
@@ -256,7 +322,10 @@ async def _restore(
     safety: Safety | None,
     via: Literal["admin", "setup"],
     now: datetime | None,
+    clock: Callable[[], float],
+    state: _State,
 ) -> Outcome:
+    deadline = _Deadline(clock)
     try:
         key = master_key.parse(key_text)
     except ValueError:
@@ -273,7 +342,8 @@ async def _restore(
         if not await scratch.can_create_databases(admin):
             raise RestoreRefused("no_createdb", NO_CREATEDB, 409)
         if safety is not None:
-            await safety()
+            await safety(deadline.allow(SAFETY_TIMEOUT_S))
+        deadline.allow(WORKER_PARK_TIMEOUT_S)
         restore_gate.raise_flag(settings.data_dir)
         try:
             await _load_and_swap(
@@ -289,21 +359,25 @@ async def _restore(
                 adopt=adopt,
                 via=via,
                 now=now or datetime.now(UTC),
+                deadline=deadline,
+                state=state,
             )
         except BaseException:
-            restore_gate.lower_flag(settings.data_dir)
+            # A restored database that is live keeps the worker parked: the next start decides.
+            if not state.swapped:
+                restore_gate.lower_flag(settings.data_dir)
             raise
     finally:
         await admin.dispose()
     if adopt or key == current.key:
         restore_gate.lower_flag(settings.data_dir)
-        state: Literal["restarting", "restart_required"] = "restarting"
+        state_name: Literal["restarting", "restart_required"] = "restarting"
     else:
         # finpanel can't change FINPANEL_MASTER_KEY(_FILE): the worker stays parked until the
         # person sets it and restarts, and the api's next start lowers the flag.
-        state = "restart_required"
-    log.info("backup restored", extra={"via": via, "outcome": state})
-    return Outcome(state, current.source)
+        state_name = "restart_required"
+    log.info("backup restored", extra={"via": via, "outcome": state_name})
+    return Outcome(state_name, current.source)
 
 
 async def _load_and_swap(
@@ -320,76 +394,144 @@ async def _load_and_swap(
     adopt: bool,
     via: str,
     now: datetime,
+    deadline: _Deadline,
+    state: _State,
 ) -> None:
-    """Steps 4 to 6. The scratch database is dropped on every way out but a finished swap."""
+    """Steps 4 to 6. The scratch database and the loader role are dropped on every way out but
+    a finished swap (and the double failure, where nothing is dropped)."""
     name = scratch.scratch_name(live)
+    role = scratch.loader_name(live)
     created = False
     try:
         await scratch.create(admin, name)
         created = True
+        await _load_as_loader(files, password, settings, admin, url, name, role)
         target = scratch.with_database(url, name)
+        if await scratch.catalog(target) != await scratch.catalog(url):
+            raise RestoreRefused("schema_differs", SCHEMA_DIFFERS)
+        await _prepare(target, key, files, via)
+        if adopt:
+            master_key.stage(settings, key)
+        if not await gate(deadline.allow(WORKER_PARK_TIMEOUT_S)):
+            raise RestoreRefused("worker_busy", WORKER_BUSY, 409)
+        deadline.check_swap()
+        await engine.dispose()
+        await _to_the_end(
+            _swap_in(admin, settings, live, name, scratch.old_name(live, now), adopt, state)
+        )
+    finally:
+        if created and not state.swapped and not state.keep_staged:
+            try:
+                await scratch.drop(admin, name)
+            except Exception:  # noqa: BLE001 - the next api start drops it (drop_leftovers)
+                log.warning("could not drop the scratch database", exc_info=True)
+        if not state.keep_staged:
+            try:
+                await scratch.drop_role(admin, role)
+            except Exception:  # noqa: BLE001 - the next api start drops it (drop_leftovers)
+                log.warning("could not drop the restore's loader role", exc_info=True)
+
+
+async def _load_as_loader(
+    files: RestoreFiles,
+    password: bytes,
+    settings: Settings,
+    admin: AsyncEngine,
+    url: str,
+    name: str,
+    role: str,
+) -> None:
+    """Loads, checks the revision and migrates as the loader role, then hands the database to
+    finpanel's role and drops the loader. On a failure the refusal is kept, and the clean-up
+    is best effort (the caller drops the database, then the role)."""
+    loader_url = await scratch.add_loader(admin, url, name, role)
+    try:
         try:
             async with contextlib.aclosing(_decrypted(files.backup, password)) as chunks:
-                await scratch.load(settings.psql, target, chunks)
+                await scratch.load(settings.psql, loader_url, chunks)
         except scratch.LoadFailed as exc:
             if exc.other_user:
                 raise RestoreRefused("other_user", OTHER_USER) from None
             raise RestoreRefused("load_failed", LOAD_FAILED) from None
         except ValueError:
-            # Bad padding after a good HMAC: the file changed under us.
+            # Bad padding after a good HMAC: a truncated file, or one changed under us.
             raise RestoreRefused("wrong_key", WRONG_KEY) from None
-        await _check_revision(target)
-        await _prepare(target, key, files, via)
-        if adopt:
-            master_key.stage(settings, key)
-        if not await gate():
-            raise RestoreRefused("worker_busy", WORKER_BUSY, 409)
-        await engine.dispose()
-        old = scratch.old_name(live, now)
-        await scratch.swap(admin, live, name, old)
-        created = False
-        if adopt:
-            try:
-                master_key.commit_staged(settings)
-            except BaseException:
-                # The restored database is live, and the key file still holds the key that
-                # can't open it: put the live database back rather than restart on that.
-                log.error("could not put the restored key in place: undoing the restore")
-                try:
-                    await scratch.swap_back(admin, live, old, name)
-                except BaseException:
-                    log.critical(
-                        "could not undo the restore: the restored database is live, the "
-                        "replaced one is kept",
-                        extra={"kept": old},
-                    )
-                    raise
-                created = True
-                raise
-    finally:
-        if created:
-            try:
-                await scratch.drop(admin, name)
-            except Exception:  # noqa: BLE001 - the next api start drops it (drop_leftovers)
-                log.warning("could not drop the scratch database", exc_info=True)
+        await _check_revision(loader_url)
+    except BaseException:
+        try:
+            await scratch.remove_loader(admin, url, name, role)
+        except Exception:  # noqa: BLE001 - the refusal is what the person needs to see
+            log.warning("could not hand the scratch database back", exc_info=True)
+        raise
+    await scratch.remove_loader(admin, url, name, role)
 
 
-def safety_backup(
-    factory: async_sessionmaker[AsyncSession],
-    timeout: float = SAFETY_TIMEOUT_S,
-    poll: float = 2.0,
-) -> Safety:
+async def _swap_in(
+    admin: AsyncEngine,
+    settings: Settings,
+    live: str,
+    name: str,
+    old: str,
+    adopt: bool,
+    state: _State,
+) -> None:
+    """The swap and the key's adoption, or neither."""
+    await scratch.swap(admin, live, name, old)
+    state.swapped = True
+    if not adopt:
+        return
+    try:
+        master_key.commit_staged(settings)
+    except BaseException:
+        # The restored database is live, and the key file still holds the key that can't open
+        # it: put the live database back rather than restart on that.
+        log.error("could not put the restored key in place: undoing the restore")
+        try:
+            await scratch.swap_back(admin, live, old, name)
+        except BaseException:
+            state.keep_staged = True
+            log.critical(
+                "could not undo the restore: the restored database is live, the replaced one "
+                "is kept, and master.key.new holds the key that opens the live one",
+                extra={"kept": old},
+            )
+            raise
+        state.swapped = False
+        raise
+
+
+async def _to_the_end(work: Coroutine[Any, Any, None]) -> None:
+    """Runs `work` in a task of its own, so cancelling the caller can't stop it halfway, and
+    waits for it to end. Starlette's middleware cancels through anyio, which cancels every later
+    await of a cancelled request: each such cancellation is held back until `work` has ended,
+    then passed on."""
+    task = asyncio.ensure_future(work)
+    cancelled = False
+    while not task.done():
+        try:
+            await asyncio.wait({task})
+        except asyncio.CancelledError:
+            cancelled = True
+    if cancelled:
+        if task.exception() is not None:
+            log.warning("a cancelled restore's swap ended in an error", exc_info=task.exception())
+        raise asyncio.CancelledError
+    task.result()
+
+
+def safety_backup(factory: async_sessionmaker[AsyncSession], poll: float = 2.0) -> Safety:
     """Queues `backup.run` for the worker (the api never sees the backups folder) with
-    `{"drive": false}`, so it stays on this machine. Waits for it to succeed."""
+    `{"drive": false}`, so it stays on this machine. Waits up to the seconds it is given for
+    it to succeed."""
 
-    async def run() -> None:
+    async def run(seconds: float) -> None:
         async with factory() as s:
             queued = await jobs_service.enqueue(
                 s, JOB_NAME, {"drive": False, "reason": "before_restore"}
             )
             await s.commit()
             run_id = queued.id
-        deadline = time.monotonic() + timeout
+        deadline = time.monotonic() + seconds
         while True:
             await asyncio.sleep(poll)
             async with factory() as s:
@@ -402,18 +544,18 @@ def safety_backup(
                 raise RestoreRefused("safety_failed", SAFETY_FAILED.format(reason=reason), 409)
             if time.monotonic() >= deadline:
                 raise RestoreRefused(
-                    "safety_failed",
-                    SAFETY_FAILED.format(reason="It didn't finish within 10 minutes."),
-                    409,
+                    "safety_failed", SAFETY_FAILED.format(reason="It didn't finish in time."), 409
                 )
 
     return run
 
 
-async def drop_leftovers(database_url: str) -> list[str]:
-    """Drops what earlier restores left on the server: the replaced database kept until this
-    start, and a scratch database a crash left. This is best effort: a server where finpanel's
-    user can't do it only logs it."""
+async def drop_leftovers(database_url: str, key: bytes) -> list[str]:
+    """Drops what earlier restores left on the server: scratch databases and loader roles a
+    crash left, and the replaced database kept until this start, but that one only when `key`
+    (the master key this start resolved) opens the live database. Otherwise the replaced
+    database may be the only one this key opens, and it stays. Best effort: a server where
+    finpanel's user can't do it only logs it. Returns the databases dropped."""
     admin = scratch.admin_engine(database_url)
     try:
         live = scratch.live_name(database_url)
@@ -422,11 +564,35 @@ async def drop_leftovers(database_url: str) -> list[str]:
             log.error("the live database is missing: keeping what earlier restores left")
             return []
         names = await scratch.leftovers(admin, live)
-        for name in names:
+        kept = [n for n in names if scratch.is_old(n)]
+        if kept and await _live_opens(database_url, key):
+            kept = []
+        if kept:
+            log.warning(
+                "the live database doesn't open with this master key: keeping the database a "
+                "restore replaced",
+                extra={"kept": kept},
+            )
+        dropped = [n for n in names if n not in kept]
+        for name in dropped:
             await scratch.drop(admin, name)
-        return names
+        for role in await scratch.leftover_roles(admin, live):
+            await scratch.drop_role(admin, role)
+        return dropped
     except Exception:  # noqa: BLE001 - never stop the api from starting over this
         log.warning("could not drop the databases earlier restores left", exc_info=True)
         return []
     finally:
         await admin.dispose()
+
+
+async def _live_opens(database_url: str, key: bytes) -> bool:
+    engine = create_async_engine(database_url, poolclass=NullPool)
+    try:
+        async with make_session_factory(engine)() as s:
+            return await settings_service.data_key_unwraps(s, key)
+    except Exception:  # noqa: BLE001 - unreadable reads as "doesn't open": nothing is dropped
+        log.warning("could not check the live database's data key", exc_info=True)
+        return False
+    finally:
+        await engine.dispose()

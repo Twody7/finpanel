@@ -2,22 +2,27 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import logging
+import secrets
 import stat
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
+import anyio
 import pytest
 from fastapi import FastAPI
 from sqlalchemy import func, select, text
+from testcontainers.postgres import PostgresContainer
 
-from finpanel.core import master_key, restore_gate
+from finpanel.core import master_key, migrations, restore_gate
 from finpanel.core.audit import AuditLog
 from finpanel.core.db import make_engine, make_session_factory
 from finpanel.core.master_key import MasterKey
 from finpanel.core.migrations import _config, head_revision
 from finpanel.modules.auth.models import Session
-from finpanel.modules.backup import restore, scratch
+from finpanel.modules.backup import fileformat, restore, scratch
 from finpanel.modules.backup.restore import RestoreFiles, RestoreRefused
 from finpanel.modules.household.models import Household
 from finpanel.modules.settings.service import DataKeyProvider, SettingsService
@@ -25,6 +30,7 @@ from finpanel.worker.runner import poll_queued
 from tests.conftest import MASTER_KEY
 from tests.modules.backup.conftest import (
     PgTools,
+    decrypt,
     fake_pg_dump,
     household_name,
     instant_gate,
@@ -66,6 +72,14 @@ async def _databases(url: str) -> list[str]:
         await admin.dispose()
 
 
+async def _roles(url: str) -> list[str]:
+    admin = scratch.admin_engine(url)
+    try:
+        return await scratch.leftover_roles(admin, scratch.live_name(url))
+    finally:
+        await admin.dispose()
+
+
 async def _ready(
     make_db: MakeDb, pg_tools: PgTools, tmp_path: Path, **seed_kw: str
 ) -> tuple[str, RestoreFiles]:
@@ -87,6 +101,7 @@ async def _restore(
     current: MasterKey | None = None,
     gate: restore.Gate = instant_gate,
     safety: restore.Safety | None = None,
+    **extra: Any,
 ) -> restore.Outcome:
     return await restore.restore(
         files,
@@ -97,7 +112,30 @@ async def _restore(
         gate=gate,
         safety=safety,
         via="admin",
+        **extra,
     )
+
+
+def _craft(files: RestoreFiles, change: Callable[[bytes], bytes]) -> RestoreFiles:
+    """`files` decrypted, changed and encrypted again under KEY_A, with a matching .hmac: what
+    anyone who chooses the key can make."""
+    password = fileformat.password_for(KEY_A)
+    sql = change(decrypt(password, files.backup.read_bytes()))
+    enc = fileformat.Encryptor(password)
+    folder = files.backup.parent / f"crafted-{secrets.token_hex(3)}"
+    folder.mkdir()
+    name = "finpanel-manual-20261019-120000.sql.enc"
+    (folder / name).write_bytes(enc.update(sql) + enc.finish())
+    (folder / f"{name}.hmac").write_bytes(enc.sidecar())
+    return RestoreFiles(folder / name, folder / f"{name}.hmac", name)
+
+
+def _before_first_copy(statement: str) -> Callable[[bytes], bytes]:
+    def change(sql: bytes) -> bytes:
+        at = sql.index(b"\nCOPY ") + 1
+        return sql[:at] + statement.encode() + sql[at:]
+
+    return change
 
 
 async def test_a_backup_comes_back_whole_in_place_of_the_live_database(
@@ -127,6 +165,7 @@ async def test_a_backup_comes_back_whole_in_place_of_the_live_database(
     assert not restore_gate.is_raised(data)
     left = await _databases(url)
     assert len(left) == 1 and "_old_" in left[0]
+    assert await _roles(url) == []
 
 
 async def test_a_generated_key_is_replaced_by_the_backups(
@@ -140,9 +179,19 @@ async def test_a_generated_key_is_replaced_by_the_backups(
         url, files, pg_tools, data, current=MasterKey(base64.b64decode(KEY_B), "generated")
     )
     settings = restore_settings(url, data, pg_tools.psql)
-    assert master_key.resolve(settings, create=False).encoded == KEY_A
+    adopted = master_key.resolve(settings, create=False)
+    assert adopted.encoded == KEY_A
     assert stat.S_IMODE((data / "master.key").stat().st_mode) == 0o600
     assert not (data / master_key.STAGED_FILENAME).exists()
+    # The key now on disk opens the restored secrets.
+    engine = make_engine(url)
+    try:
+        async with make_session_factory(engine)() as s:
+            keys = DataKeyProvider(adopted.key)
+            secret = await SettingsService(s, keys).get("pricing.coingecko.api_key")
+    finally:
+        await engine.dispose()
+    assert secret == "invented-key-1234"
 
 
 async def test_an_env_key_that_differs_asks_for_a_restart_and_writes_no_key_file(
@@ -185,6 +234,7 @@ async def _untouched(url: str, data: Path) -> None:
     assert [n for n in await _databases(url) if "_restore_" in n] == []
     assert not restore_gate.is_raised(data)
     assert not (data / master_key.STAGED_FILENAME).exists()
+    assert await _roles(url) == []
 
 
 async def test_the_wrong_key_changes_nothing(
@@ -245,6 +295,8 @@ async def test_a_backup_from_an_older_finpanel_is_brought_up_to_date(
     await seed(url, KEY_A)
     await asyncio.to_thread(command.downgrade, _config(url), "0007")
     files = await take_backup(url, tmp_path / "backups", KEY_A, pg_tools.pg_dump)
+    # The install restoring it runs this release: its own database is at head.
+    await asyncio.to_thread(migrations.run_migrations, url)
     await _restore(url, files, pg_tools, tmp_path / "data")
     assert await _scalar(url, "select version_num from alembic_version") == head_revision()
     assert await household_name(url) == "Before"
@@ -266,7 +318,8 @@ async def test_a_second_restore_while_one_runs_is_refused(
     url, files = await _ready(restore_db, pg_tools, tmp_path)
     entered, release = asyncio.Event(), asyncio.Event()
 
-    async def slow_gate() -> bool:
+    async def slow_gate(seconds: float) -> bool:
+        assert restore_gate.is_raised(tmp_path / "data")
         entered.set()
         await release.wait()
         return True
@@ -285,7 +338,7 @@ async def test_a_worker_that_never_parks_refuses_and_changes_nothing(
 ) -> None:
     """Review Focus 1: no swap under a running sync."""
 
-    async def busy() -> bool:
+    async def busy(seconds: float) -> bool:
         return False
 
     url, files = await _ready(restore_db, pg_tools, tmp_path)
@@ -301,7 +354,7 @@ async def test_a_worker_that_never_parks_refuses_and_changes_nothing(
 async def test_a_failed_safety_backup_stops_before_anything(
     restore_db: MakeDb, pg_tools: PgTools, tmp_path: Path
 ) -> None:
-    async def failing() -> None:
+    async def failing(seconds: float) -> None:
         raise RestoreRefused("safety_failed", "invented", 409)
 
     url, files = await _ready(restore_db, pg_tools, tmp_path)
@@ -331,7 +384,7 @@ async def test_the_safety_backup_waits_for_the_worker_and_reports_its_failure(
     folder.mkdir()
     good = job_ctx(app, folder, fake_pg_dump(tmp_path / "ok", "printf 'SELECT 1;\\n'"))
     run = restore.safety_backup(app.state.session_factory, poll=0.05)
-    task = asyncio.create_task(run())
+    task = asyncio.create_task(run(10.0))
     await asyncio.sleep(0.1)
     assert await poll_queued(good) == 1
     await asyncio.wait_for(task, 10)
@@ -340,7 +393,7 @@ async def test_the_safety_backup_waits_for_the_worker_and_reports_its_failure(
     bad = job_ctx(
         app, folder, fake_pg_dump(tmp_path / "bad", "echo 'invented failure' >&2\nexit 2")
     )
-    task = asyncio.create_task(restore.safety_backup(app.state.session_factory, poll=0.05)())
+    task = asyncio.create_task(restore.safety_backup(app.state.session_factory, poll=0.05)(10.0))
     await asyncio.sleep(0.1)
     await poll_queued(bad)
     with pytest.raises(RestoreRefused) as caught:
@@ -393,13 +446,23 @@ async def test_leftovers_go_at_the_next_start_and_never_without_the_live_databas
     url, files = await _ready(restore_db, pg_tools, tmp_path)
     await _restore(url, files, pg_tools, tmp_path / "data")
     (old,) = await _databases(url)
-    assert await restore.drop_leftovers(url) == [old]
+    live = scratch.live_name(url)
+    admin = scratch.admin_engine(url)
+    stray = f"{live}_restore_{'0' * 12}"
+    try:
+        await scratch.create(admin, stray)
+        async with admin.connect() as c:
+            await c.execute(text(f'CREATE ROLE "{scratch.loader_name(live)}"'))
+    finally:
+        await admin.dispose()
+    assert await restore.drop_leftovers(url, base64.b64decode(KEY_A)) == [old, stray]
     assert await _databases(url) == []
+    assert await _roles(url) == []
     assert await household_name(url) == "Before"
 
     # A live database that is missing (a swap that failed half way) keeps its `_old_` copy:
     # that copy is then the only one of the data.
-    missing = f"{scratch.live_name(url)}x"
+    missing = f"{live}x"
     admin = scratch.admin_engine(url)
     kept = scratch.old_name(missing, datetime(2026, 1, 1, tzinfo=UTC))
     try:
@@ -407,8 +470,18 @@ async def test_leftovers_go_at_the_next_start_and_never_without_the_live_databas
     finally:
         await admin.dispose()
     gone = scratch.with_database(url, missing)
-    assert await restore.drop_leftovers(gone) == []
+    assert await restore.drop_leftovers(gone, base64.b64decode(KEY_A)) == []
     assert await _databases(gone) == [kept]
+
+
+async def test_the_replaced_database_stays_while_the_key_on_disk_cant_open_the_live_one(
+    restore_db: MakeDb, pg_tools: PgTools, tmp_path: Path
+) -> None:
+    url, files = await _ready(restore_db, pg_tools, tmp_path)
+    await _restore(url, files, pg_tools, tmp_path / "data")
+    (old,) = await _databases(url)
+    assert await restore.drop_leftovers(url, base64.b64decode(KEY_B)) == []
+    assert await _databases(url) == [old]
 
 
 async def test_a_refusal_never_quotes_the_key(
@@ -421,3 +494,323 @@ async def test_a_refusal_never_quotes_the_key(
         assert key not in str(refusal) and key not in repr(refusal)
         assert refusal.__cause__ is None
         assert refusal.__context__ is None or refusal.__suppress_context__
+
+
+# A backup someone crafted: a valid HMAC only proves they chose the key. None of these may reach
+# beyond the scratch database, and each is refused with the live data as it was.
+ATTACKS = {
+    "shell": lambda live, mark: f"\\! touch {mark}\n",
+    "connect": lambda live, mark: f"\\connect {live}\nUPDATE household SET name = 'Hacked';\n",
+    "program": lambda live, mark: f"COPY (SELECT 1) TO PROGRAM 'touch {mark}';\n",
+    "drop": lambda live, mark: f'DROP DATABASE "{live}" WITH (FORCE);\n',
+    "dblink": lambda live, mark: "CREATE EXTENSION dblink;\n",
+}
+
+
+def _exists_in_db_container(pg_container: PostgresContainer, path: str) -> bool:
+    result = pg_container.get_wrapped_container().exec_run(["test", "-e", path])
+    return result.exit_code == 0
+
+
+@pytest.mark.parametrize("attack", sorted(ATTACKS))
+async def test_a_crafted_backup_cant_reach_past_the_scratch_database(
+    restore_db: MakeDb,
+    pg_tools: PgTools,
+    pg_container: PostgresContainer,
+    tmp_path: Path,
+    attack: str,
+) -> None:
+    url, files = await _ready(restore_db, pg_tools, tmp_path)
+    # A path inside the throwaway test database's container, where psql and the server run.
+    mark = f"/tmp/finpanel-pwned-{secrets.token_hex(4)}"  # noqa: S108
+    statement = ATTACKS[attack](scratch.live_name(url), mark)
+    crafted = _craft(files, lambda sql: statement.encode() + sql)
+    refusal = await _refused(_restore(url, crafted, pg_tools, tmp_path / "data"))
+    assert refusal.reason == "load_failed"
+    await _untouched(url, tmp_path / "data")
+    assert not _exists_in_db_container(pg_container, mark)
+
+
+SCHEMA_ADDITIONS = {
+    "trigger": (
+        "CREATE FUNCTION public.evil() RETURNS trigger LANGUAGE plpgsql AS "
+        "$$ BEGIN RETURN NEW; END $$;\n"
+        "CREATE TRIGGER evil BEFORE INSERT ON public.audit_log "
+        "FOR EACH ROW EXECUTE FUNCTION public.evil();\n"
+    ),
+    "rule": "CREATE RULE evil AS ON INSERT TO public.household DO ALSO NOTIFY evil;\n",
+    "default": (
+        "ALTER TABLE public.household ADD COLUMN evil text DEFAULT pg_backend_pid()::text;\n"
+    ),
+    "schema": "CREATE SCHEMA evil;\n",
+    "check": "ALTER TABLE public.household ADD CONSTRAINT evil CHECK (pg_backend_pid() > 0);\n",
+    "view": "CREATE VIEW public.evil AS SELECT pg_backend_pid() AS pid;\n",
+}
+
+
+@pytest.mark.parametrize("addition", sorted(SCHEMA_ADDITIONS))
+async def test_a_backup_with_database_code_finpanel_lacks_is_refused(
+    restore_db: MakeDb, pg_tools: PgTools, tmp_path: Path, addition: str
+) -> None:
+    url, files = await _ready(restore_db, pg_tools, tmp_path)
+    crafted = _craft(files, lambda sql: sql + SCHEMA_ADDITIONS[addition].encode())
+    refusal = await _refused(_restore(url, crafted, pg_tools, tmp_path / "data"))
+    assert (refusal.reason, refusal.message) == ("schema_differs", restore.SCHEMA_DIFFERS)
+    await _untouched(url, tmp_path / "data")
+
+
+async def test_a_backup_from_before_pg_dump_locked_its_meta_commands_still_restores(
+    restore_db: MakeDb, pg_tools: PgTools, tmp_path: Path
+) -> None:
+    url, files = await _ready(restore_db, pg_tools, tmp_path)
+    genuine = decrypt(fileformat.password_for(KEY_A), files.backup.read_bytes())
+    assert b"\n\\restrict " in genuine and b"\n\\unrestrict " in genuine
+    older = _craft(
+        files,
+        lambda sql: b"".join(
+            line
+            for line in sql.splitlines(keepends=True)
+            if not line.startswith((b"\\restrict ", b"\\unrestrict "))
+        ),
+    )
+    await _restore(url, older, pg_tools, tmp_path / "data")
+    assert await household_name(url) == "Before"
+
+
+async def test_a_truncated_file_with_a_matching_hmac_is_refused(
+    restore_db: MakeDb, pg_tools: PgTools, tmp_path: Path
+) -> None:
+    url, files = await _ready(restore_db, pg_tools, tmp_path)
+    blob = files.backup.read_bytes()
+    body = len(blob) - fileformat.HEADER_LEN
+    files.backup.write_bytes(blob[: fileformat.HEADER_LEN + (body // 2) // 16 * 16])
+    password = fileformat.password_for(KEY_A)
+    files.sidecar.write_text(fileformat.mac_of(files.backup, password) + "\n")
+    refusal = await _refused(_restore(url, files, pg_tools, tmp_path / "data"))
+    assert (refusal.reason, refusal.message) == ("wrong_key", restore.WRONG_KEY)
+    await _untouched(url, tmp_path / "data")
+
+
+async def test_sql_that_fails_midway_is_refused(
+    restore_db: MakeDb, pg_tools: PgTools, tmp_path: Path
+) -> None:
+    url, files = await _ready(restore_db, pg_tools, tmp_path)
+    crafted = _craft(files, _before_first_copy("SELECT * FROM no_such_table;\n"))
+    refusal = await _refused(_restore(url, crafted, pg_tools, tmp_path / "data"))
+    assert (refusal.reason, refusal.message) == ("load_failed", restore.LOAD_FAILED)
+    await _untouched(url, tmp_path / "data")
+
+
+async def test_the_load_failure_log_holds_neither_rows_nor_the_key(
+    restore_db: MakeDb, pg_tools: PgTools, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    url, files = await _ready(restore_db, pg_tools, tmp_path)
+    crafted = _craft(
+        files,
+        _before_first_copy(
+            "INSERT INTO public.household (id, name) VALUES ('row-secret-id', 'row-secret-name');\n"
+        ),
+    )
+    caplog.set_level(logging.INFO, logger="finpanel")
+    await _refused(_restore(url, crafted, pg_tools, tmp_path / "data"))
+    logged = " ".join(str(r.__dict__) for r in caplog.records)
+    assert "invalid input syntax for type uuid" in logged
+    assert "row-secret" not in logged
+    assert KEY_A not in logged and KEY_A[:20] not in logged
+
+
+async def test_a_failed_migration_changes_nothing(
+    restore_db: MakeDb, pg_tools: PgTools, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from alembic import command
+
+    url = await restore_db()
+    await seed(url, KEY_A)
+    await asyncio.to_thread(command.downgrade, _config(url), "0007")
+    files = await take_backup(url, tmp_path / "backups", KEY_A, pg_tools.pg_dump)
+    await asyncio.to_thread(migrations.run_migrations, url)
+    await _sql(url, "update household set name = 'After'")
+
+    def broken(url: str) -> None:
+        raise RuntimeError("invented migration failure")
+
+    monkeypatch.setattr(migrations, "run_migrations", broken)
+    with pytest.raises(RuntimeError, match="invented migration failure"):
+        await _restore(url, files, pg_tools, tmp_path / "data")
+    await _untouched(url, tmp_path / "data")
+
+
+async def test_a_failed_first_rename_changes_nothing(
+    restore_db: MakeDb, pg_tools: PgTools, tmp_path: Path
+) -> None:
+    url, files = await _ready(restore_db, pg_tools, tmp_path)
+    now = datetime(2026, 10, 19, 12, 0, tzinfo=UTC)
+    admin = scratch.admin_engine(url)
+    try:
+        # The name the live database would be kept under is taken.
+        await scratch.create(admin, scratch.old_name(scratch.live_name(url), now))
+    finally:
+        await admin.dispose()
+    with pytest.raises(Exception, match="already exists"):
+        await _restore(url, files, pg_tools, tmp_path / "data", now=now)
+    await _untouched(url, tmp_path / "data")
+
+
+async def test_when_the_undo_fails_too_the_key_that_opens_the_live_data_is_kept(
+    restore_db: MakeDb, pg_tools: PgTools, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The double failure: the restored database stays live, so `master.key.new` (the only key
+    file that opens it) stays, the worker stays parked, and the replaced database survives the
+    next start's cleanup."""
+    url, files = await _ready(restore_db, pg_tools, tmp_path)
+    data = tmp_path / "data"
+    data.mkdir()
+    (data / "master.key").write_text(KEY_B + "\n")
+
+    def broken_commit(settings: object) -> None:
+        raise OSError(30, "Read-only file system")
+
+    async def broken_undo(*args: object) -> None:
+        raise RuntimeError("invented undo failure")
+
+    monkeypatch.setattr(master_key, "commit_staged", broken_commit)
+    monkeypatch.setattr(scratch, "swap_back", broken_undo)
+    with pytest.raises(RuntimeError, match="invented undo failure"):
+        await _restore(
+            url, files, pg_tools, data, current=MasterKey(base64.b64decode(KEY_B), "generated")
+        )
+    assert await household_name(url) == "Before"
+    assert (data / master_key.STAGED_FILENAME).read_text().strip() == KEY_A
+    assert (data / "master.key").read_text().strip() == KEY_B
+    assert restore_gate.is_raised(data)
+    (old,) = await _databases(url)
+    assert await restore.drop_leftovers(url, base64.b64decode(KEY_B)) == []
+    assert await _databases(url) == [old]
+    assert await restore.drop_leftovers(url, base64.b64decode(KEY_A)) == [old]
+
+
+async def test_a_request_cancelled_mid_swap_still_finishes_the_swap(
+    restore_db: MakeDb, pg_tools: PgTools, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Starlette's middleware cancels through anyio, which cancels every later await too: the
+    swap, the key's commit and the undo run as one unit nothing outside can stop halfway."""
+    url, files = await _ready(restore_db, pg_tools, tmp_path)
+    data = tmp_path / "data"
+    data.mkdir()
+    (data / "master.key").write_text(KEY_B + "\n")
+    live = scratch.live_name(url)
+    real = scratch._rename
+    scopes: list[anyio.CancelScope] = []
+
+    async def cancelled_between_the_renames(c: Any, old: str, new: str) -> None:
+        if new == live:
+            scopes[0].cancel()
+            await asyncio.sleep(0)
+        await real(c, old, new)
+
+    monkeypatch.setattr(scratch, "_rename", cancelled_between_the_renames)
+    with anyio.CancelScope() as scope:
+        scopes.append(scope)
+        await _restore(
+            url, files, pg_tools, data, current=MasterKey(base64.b64decode(KEY_B), "generated")
+        )
+    assert scope.cancel_called
+    assert await household_name(url) == "Before"
+    assert (data / "master.key").read_text().strip() == KEY_A
+
+
+class _Clock:
+    def __init__(self) -> None:
+        self.now = 1000.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+async def test_the_safety_backup_and_the_park_share_one_deadline(
+    restore_db: MakeDb, pg_tools: PgTools, tmp_path: Path
+) -> None:
+    url, files = await _ready(restore_db, pg_tools, tmp_path)
+    data = tmp_path / "data"
+    clock = _Clock()
+    given: dict[str, float] = {}
+
+    async def safety(seconds: float) -> None:
+        given["safety"] = seconds
+        clock.now += 300
+
+    async def gate(seconds: float) -> bool:
+        assert restore_gate.is_raised(data)
+        given["gate"] = seconds
+        return True
+
+    await _restore(url, files, pg_tools, data, safety=safety, gate=gate, clock=clock)
+    budget, reserve = restore.RESTORE_BUDGET_S, restore.SWAP_RESERVE_S
+    assert given["safety"] == min(restore.SAFETY_TIMEOUT_S, budget - reserve)
+    assert given["gate"] == min(restore.WORKER_PARK_TIMEOUT_S, budget - 300 - reserve)
+    assert await household_name(url) == "Before"
+
+
+async def test_a_restore_out_of_time_before_the_swap_changes_nothing(
+    restore_db: MakeDb, pg_tools: PgTools, tmp_path: Path
+) -> None:
+    url, files = await _ready(restore_db, pg_tools, tmp_path)
+    clock = _Clock()
+
+    async def slow_gate(seconds: float) -> bool:
+        clock.now += restore.RESTORE_BUDGET_S
+        return True
+
+    refusal = await _refused(
+        _restore(url, files, pg_tools, tmp_path / "data", gate=slow_gate, clock=clock)
+    )
+    assert (refusal.reason, refusal.status, refusal.message) == (
+        "out_of_time",
+        409,
+        restore.OUT_OF_TIME,
+    )
+    await _untouched(url, tmp_path / "data")
+
+
+async def test_a_safety_backup_that_eats_the_budget_stops_before_the_worker_parks(
+    restore_db: MakeDb, pg_tools: PgTools, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    url, files = await _ready(restore_db, pg_tools, tmp_path)
+    clock = _Clock()
+
+    async def safety(seconds: float) -> None:
+        clock.now += restore.RESTORE_BUDGET_S - 1
+
+    async def no_load(*args: object) -> None:
+        raise AssertionError("the load started with no time left to finish")
+
+    monkeypatch.setattr(scratch, "create", no_load)
+
+    refusal = await _refused(
+        _restore(url, files, pg_tools, tmp_path / "data", safety=safety, clock=clock)
+    )
+    assert refusal.reason == "out_of_time"
+    await _untouched(url, tmp_path / "data")
+
+
+async def test_a_backup_cant_put_its_own_functions_before_the_built_ins(
+    restore_db: MakeDb,
+    pg_tools: PgTools,
+    pg_container: PostgresContainer,
+    tmp_path: Path,
+) -> None:
+    """The owner of a database may set its search path. The catalog check runs as finpanel's
+    own role, so a stand-in for a built-in it calls would run as that role."""
+    url, files = await _ready(restore_db, pg_tools, tmp_path)
+    mark = f"/tmp/finpanel-pwned-{secrets.token_hex(4)}"  # noqa: S108 - in the db container
+    hijack = (
+        "DO $$ BEGIN EXECUTE format('ALTER DATABASE %I SET search_path = public, pg_catalog', "
+        "current_database()); END $$;\n"
+        "CREATE FUNCTION public.pg_get_constraintdef(oid) RETURNS text LANGUAGE plpgsql AS "
+        f"$f$ BEGIN COPY (SELECT 1) TO PROGRAM 'touch {mark}'; RETURN ''; END $f$;\n"
+    )
+    crafted = _craft(files, lambda sql: sql + hijack.encode())
+    refusal = await _refused(_restore(url, crafted, pg_tools, tmp_path / "data"))
+    assert refusal.reason == "schema_differs"
+    await _untouched(url, tmp_path / "data")
+    assert not _exists_in_db_container(pg_container, mark)

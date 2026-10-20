@@ -17,7 +17,7 @@ from __future__ import annotations
 import base64
 import contextlib
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
 
@@ -30,7 +30,8 @@ GENERATED_FILENAME = "master.key"
 
 @dataclass(frozen=True)
 class MasterKey:
-    key: bytes
+    # Kept out of repr: a MasterKey in a log line or a traceback's locals must not print it.
+    key: bytes = field(repr=False)
     source: MasterKeySource
 
     @property

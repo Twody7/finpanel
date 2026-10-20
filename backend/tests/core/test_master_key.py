@@ -151,3 +151,10 @@ def test_a_discarded_stage_leaves_the_key_alone(
     master_key.discard_staged(settings)
     master_key.discard_staged(settings)  # twice is fine
     assert master_key.resolve(settings, create=False).key == old.key
+
+
+def test_a_master_keys_repr_never_shows_the_key() -> None:
+    from finpanel.core.master_key import MasterKey
+
+    key = MasterKey(b"\x07" * 32, "generated")
+    assert repr(key.key) not in repr(key) and key.encoded not in repr(key)

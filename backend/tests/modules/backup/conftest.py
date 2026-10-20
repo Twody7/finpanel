@@ -130,7 +130,9 @@ def docker_pg_tool(folder: Path, container_id: str, tool: str) -> Path:
     script.write_text(
         "#!/bin/sh\n"
         + exports
-        + f'exec {shlex.quote(docker)} exec -i -e PGPASSWORD="$PGPASSWORD" {container_id} '
+        # `-e PGPASSWORD` alone: docker copies the value from this environment, so it never
+        # sits on an argv `ps` shows.
+        + f"exec {shlex.quote(docker)} exec -i -e PGPASSWORD {container_id} "
         + f'{tool} -h 127.0.0.1 -p 5432 -U "$PGUSER" -d "$PGDATABASE" "$@"\n'
     )
     script.chmod(0o700)
@@ -247,7 +249,7 @@ def restore_settings(url: str, data_dir: Path, psql: Path) -> Settings:
     )
 
 
-async def instant_gate() -> bool:
+async def instant_gate(seconds: float) -> bool:
     """A worker that parks at once."""
     return True
 
