@@ -122,6 +122,17 @@ export const handlers = [
   http.get("/api/v1/plan/:month", ({ params }) =>
     HttpResponse.json(planFixture({ month: String(params.month) })),
   ),
+  // Google Drive not set up by default; tests that care override this.
+  http.get("/api/v1/integrations/google-drive/status", () =>
+    HttpResponse.json({
+      configured: false,
+      connected: false,
+      email: null,
+      folder_name: null,
+      folder_url: null,
+      connected_at: null,
+    }),
+  ),
   // The bell reads the backup status on every page: nothing to report by default.
   http.get("/api/v1/backup/status", () => HttpResponse.json(backupStatus())),
 ];

@@ -641,6 +641,7 @@
     },
     "groups": {
       "enable_banking": "Enable Banking",
+      "gdrive": "Google Drive",
       "pricing": "Price providers",
       "security": "Security",
       "general": "General",
@@ -651,6 +652,10 @@
       "engine": "Search engine",
       "brave_api_key": "Brave Search API key (optional)",
       "note": "Each entry in Expenses has a search button. It opens your search engine in a new tab with the entry’s cleaned-up description: card numbers, IBANs, dates and references are removed first, and nothing else about the entry is sent."
+    },
+    "gdrive": {
+      "client_id": "Client ID",
+      "client_secret": "Client secret"
     },
     "choices": {
       "search": {
@@ -1230,6 +1235,89 @@
     "pageInfo": "{{from}}–{{to}} of {{total}}",
     "title": "Audit log",
     "filters": "Filter events"
+  },
+  "gdrive": {
+    "card": {
+      "intro": "finpanel can send every backup to a folder in your own Google Drive, so losing this machine doesn't lose your data. Each backup is encrypted with your encryption key before it leaves: Google sees only the file names.",
+      "connection": "Connection",
+      "badge": {
+        "notSetUp": "Not set up",
+        "notConnected": "Not connected",
+        "connected": "Connected",
+        "notWorking": "Not working"
+      },
+      "notConnectedBody": "Connect once, and every backup also goes to a folder in your Google Drive.",
+      "notConfigured": "Add your client ID and secret above and save them, then connect.",
+      "saveFirst": "Save first: connecting uses the saved client ID and secret.",
+      "connect": "Connect Google Drive",
+      "account": "Google account",
+      "folderRow": "Folder",
+      "connectedOn": "Connected on",
+      "openFolder": "Open in Drive",
+      "reconnect": "Reconnect",
+      "disconnect": "Disconnect",
+      "disconnectTitle": "Disconnect Google Drive?",
+      "disconnectBody": "Backups stop going to Google Drive and stay on this machine only. The ones already in your Drive stay there.",
+      "disconnectConfirm": "Disconnect Google Drive",
+      "disconnected": "Google Drive disconnected",
+      "loadError": "Couldn't load the Google Drive connection. Reload the page to try again.",
+      "problem": {
+        "revoked": "Google Drive stopped accepting finpanel, so backups stay on this machine only. Choose Reconnect to approve finpanel again.",
+        "folder_missing": "The backup folder is gone from your Drive, so backups stay on this machine only. Choose Reconnect to create a new one.",
+        "client_rejected": "Google didn't accept this client ID and secret. Copy both again from your OAuth client, then save."
+      }
+    },
+    "connect": {
+      "title": "Connect Google Drive",
+      "titleReconnect": "Reconnect Google Drive",
+      "folderIntro": "finpanel puts each backup in a folder of your Google Drive. Choose its name; finpanel creates it when you connect.",
+      "folderLabel": "Folder name in your Drive",
+      "folderHint": "finpanel creates it when you connect and only ever changes its own backups in it. You can move or rename it in Drive later.",
+      "folderInvalid": "Give the folder a name of up to 100 characters.",
+      "reconnectIntro": "Google asks you to approve finpanel again. Backups keep going to \"{{folder}}\".",
+      "reconnectFolderMissing": "finpanel creates a new \"{{folder}}\" folder in your Drive when you continue.",
+      "continue": "Continue",
+      "starting": "Asking Google for a code",
+      "step1": "Copy this code.",
+      "step2": "Open Google's page and sign in with the Google account whose Drive should keep the backups.",
+      "step3": "Enter the code, then choose Allow. This window updates by itself.",
+      "copyLabel": "Copy the code",
+      "open": "Open Google's page",
+      "codeReady": "Your code is {{code}}. Waiting for you to approve in Google.",
+      "waiting": "Waiting for you to approve in Google",
+      "left_one": "The code works for 1 more minute.",
+      "left_other": "The code works for {{count}} more minutes.",
+      "leftUnderMinute": "The code works for less than a minute more.",
+      "elsewhere": "No new tab? Go to {{url}} on any phone or computer and enter the code there.",
+      "hiccup": "The connection dropped for a moment. finpanel keeps checking while the code works.",
+      "connected": "Connected as {{email}}. Backups now go to \"{{folder}}\" in your Drive.",
+      "connectedNoEmail": "Connected. Backups now go to \"{{folder}}\" in your Drive.",
+      "done": "Done",
+      "close": "Close",
+      "again": "Start again",
+      "denied": "Google access wasn't granted. Start again and choose Allow.",
+      "expired": "The code expired before it was approved. Start again.",
+      "offline": "finpanel didn't answer. Check that this device is online, then start again."
+    },
+    "probe": {
+      "ok": "Connected. Google accepted finpanel, and the backup folder is there.",
+      "not_configured": "Add your Google OAuth client ID and secret first.",
+      "not_connected": "Google Drive isn't connected yet. Choose Connect Google Drive below.",
+      "revoked": "Google Drive stopped accepting finpanel. Choose Reconnect below.",
+      "folder_missing": "The backup folder is gone from your Drive. Choose Reconnect to create a new one.",
+      "auth_rejected": "Google didn't accept this client ID and secret. Copy both again from your OAuth client, then save.",
+      "unreachable": "finpanel couldn't reach Google. Check that the computer finpanel runs on is online, then test again."
+    },
+    "problem": {
+      "not_configured": "Add your Google OAuth client ID and secret in Admin → Integrations.",
+      "client_rejected": "Google didn't accept the client ID and secret. Check them in Admin → Integrations.",
+      "revoked": "Google Drive stopped accepting finpanel. Reconnect in Admin → Integrations.",
+      "folder_missing": "The backup folder is gone from your Drive. Choose Reconnect in Admin → Integrations to create a new one.",
+      "quota_full": "Your Google Drive is full. Free some space there; finpanel tries again with the next backup.",
+      "unreachable": "finpanel couldn't reach Google Drive. It tries again {{when}}.",
+      "error": "The upload to Google Drive failed unexpectedly. finpanel tries again with the next backup; whoever set up finpanel can find the details in its worker log.",
+      "gave_up": "The last backup didn't reach Google Drive after three tries. The next backup tries again."
+    }
   },
   "common": {
     "showPassword": "Show password",

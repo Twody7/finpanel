@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { GuidePanelHost, useGuide } from "@/app/guide";
 import { IntegrationsForm } from "./IntegrationsForm";
@@ -529,5 +529,110 @@ describe("the Application ID field", () => {
       "id",
       "setting-enable_banking.app_id",
     );
+  });
+});
+
+describe("Google Drive", () => {
+  const item = (key: string, is_secret: boolean, is_set = true) => ({
+    key,
+    type: "string",
+    is_secret,
+    group: "gdrive",
+    label_key: `settings.${key}`,
+    is_set,
+    hint: null,
+    value: is_secret || !is_set ? null : "123-x.apps.googleusercontent.com",
+    choices: null,
+  });
+
+  test("Google Drive's test result reads in Drive's words, not Enable Banking's", async () => {
+    server.use(
+      http.get("/api/v1/settings/probes", () =>
+        HttpResponse.json({ groups: ["gdrive"] }),
+      ),
+    );
+    render(
+      <TestProviders>
+        <IntegrationsForm
+          items={[
+            item("gdrive.client_id", false),
+            item("gdrive.client_secret", true),
+          ]}
+          groups={["gdrive"]}
+          onSave={() => undefined}
+          onClear={async () => undefined}
+          onProbe={async () => ({
+            status: "failed",
+            detail: "x",
+            reason: "revoked",
+          })}
+        />
+      </TestProviders>,
+    );
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Test connection" }),
+    );
+    expect(
+      await screen.findByText(
+        "Google Drive stopped accepting finpanel. Choose Reconnect below.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  test("the card sits under its heading; Connect waits for Save, and a Save reads the connection again", async () => {
+    let reads = 0;
+    let configured = false;
+    server.use(
+      http.get("/api/v1/integrations/google-drive/status", () => {
+        reads += 1;
+        return HttpResponse.json({
+          configured,
+          connected: false,
+          email: null,
+          folder_name: null,
+          folder_url: null,
+          connected_at: null,
+        });
+      }),
+    );
+    const onSave = vi.fn(async () => {
+      configured = true;
+    });
+    render(
+      <TestProviders>
+        <IntegrationsForm
+          items={[
+            item("gdrive.client_id", false, false),
+            item("gdrive.client_secret", true, false),
+          ]}
+          groups={["gdrive"]}
+          onSave={onSave}
+          onClear={async () => undefined}
+          onProbe={vi.fn()}
+        />
+      </TestProviders>,
+    );
+    const user = userEvent.setup();
+    expect(
+      screen.getByRole("heading", { name: "Google Drive" }),
+    ).toBeInTheDocument();
+    const connect = await screen.findByRole("button", {
+      name: "Connect Google Drive",
+    });
+    expect(connect).toHaveAccessibleDescription(
+      "Add your client ID and secret above and save them, then connect.",
+    );
+    await user.type(
+      screen.getByLabelText("Client ID"),
+      "123-x.apps.googleusercontent.com",
+    );
+    expect(connect).toHaveAccessibleDescription(
+      "Save first: connecting uses the saved client ID and secret.",
+    );
+    const before = reads;
+    await user.click(screen.getByRole("button", { name: /^save$/i }));
+    expect(onSave).toHaveBeenCalled();
+    await waitFor(() => expect(reads).toBeGreaterThan(before));
+    await waitFor(() => expect(connect).toBeEnabled());
   });
 });
