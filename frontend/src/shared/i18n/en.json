@@ -1490,7 +1490,7 @@
         },
         "connect": {
           "title": "Connect Google Drive",
-          "why": "finpanel shows a short code, and you approve finpanel with it on Google's page. Google then lets finpanel see and change only the files and folders it creates in your Drive.",
+          "why": "finpanel shows a short code, and you approve finpanel with it on Google's page. Google then lets finpanel see and change only the files and folders it creates in your Drive. If Google refuses the client at first, wait a while and try again: a new client can take 5 minutes to a few hours to start working.",
           "do1": "On the card, choose Connect Google Drive. Keep the folder name or type another, then choose Continue.",
           "do2": "Copy the code finpanel shows, choose Open Google's page, and sign in with the Google account whose Drive should keep the backups.",
           "do3": "Enter the code, then choose \"{{allow}}\" (Google may show \"{{continue}}\" instead).",
@@ -1522,7 +1522,7 @@
         }
       },
       "alt": {
-        "gd-01-new-project": "Google Cloud's project picker with New project outlined.",
+        "gd-01-new-project": "Google Cloud's \"Select a project\" dialog with New project outlined.",
         "gd-02-enable-drive-api": "The Google Drive API page with Enable outlined.",
         "gd-03-get-started": "Google Auth Platform's setup at its Audience step, with External chosen.",
         "gd-04-scope-drive-file": "The scope panel filtered to drive.file, with its row ticked and Update outlined.",

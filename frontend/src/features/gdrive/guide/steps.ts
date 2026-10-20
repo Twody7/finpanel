@@ -74,8 +74,8 @@ export const DRIVE_STEPS: DriveStepDef[] = [
     why: true,
     shots: [
       shot("gd-01-new-project.webp", ["selectProject", "newProject"], {
-        width: 1568,
-        height: 559,
+        width: 700,
+        height: 465,
         capturedOn: OCT_2026,
       }),
     ],
@@ -87,7 +87,7 @@ export const DRIVE_STEPS: DriveStepDef[] = [
     why: true,
     shots: [
       shot("gd-02-enable-drive-api.webp", ["enable"], {
-        width: 1568,
+        width: 760,
         height: 340,
         capturedOn: OCT_2026,
       }),
@@ -132,7 +132,7 @@ export const DRIVE_STEPS: DriveStepDef[] = [
       shot(
         "gd-05-publish-app.webp",
         ["branding", "audience", "publishingStatus", "testing", "publishApp"],
-        { width: 1568, height: 598, capturedOn: OCT_2026 },
+        { width: 1000, height: 598, capturedOn: OCT_2026 },
       ),
     ],
   },
@@ -145,7 +145,7 @@ export const DRIVE_STEPS: DriveStepDef[] = [
       shot(
         "gd-06-client-type.webp",
         ["createClient", "appType", "tvsClient", "name", "aiAgent", "create"],
-        { width: 1568, height: 706, capturedOn: OCT_2026 },
+        { width: 1100, height: 706, capturedOn: OCT_2026 },
       ),
       // The ID and secret in the picture are example values.
       shot(

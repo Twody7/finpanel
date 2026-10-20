@@ -31,7 +31,7 @@ Google Cloud is where Google lets people register programs of their own. The pro
 3. Type finpanel as the **"Project name"**, then choose **"Create"**.
 4. If the top of the page doesn't show finpanel yet, open the project list there and pick finpanel.
 
-![Google Cloud's project picker with New project outlined.](../../frontend/public/guide/google-drive/gd-01-new-project.webp)
+![Google Cloud's "Select a project" dialog with New project outlined.](../../frontend/public/guide/google-drive/gd-01-new-project.webp)
 
 **Done when:** The top of the page shows finpanel as the project.
 
@@ -137,7 +137,7 @@ The type's name is Google's: finpanel isn't a TV, but it connects the same way, 
 <a id="step-8"></a>
 ## Step 8 of 8: Connect Google Drive
 
-finpanel shows a short code, and you approve finpanel with it on Google's page. Google then lets finpanel see and change only the files and folders it creates in your Drive.
+finpanel shows a short code, and you approve finpanel with it on Google's page. Google then lets finpanel see and change only the files and folders it creates in your Drive. If Google refuses the client at first, wait a while and try again: a new client can take 5 minutes to a few hours to start working.
 
 **Do this**
 
