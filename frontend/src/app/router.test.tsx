@@ -72,3 +72,53 @@ test("the old /transfers address lands on the Monthly plan", async () => {
   ).toBeInTheDocument();
   expect(router.state.location.pathname).toBe("/plan");
 });
+
+test("the restarting page needs no session, and lands on sign-in with the restored note", async () => {
+  // The default session answer is 401: after a restore the old session is gone.
+  const router = createRouter({
+    routeTree,
+    history: createMemoryHistory({
+      initialEntries: ["/restarting?state=restarting&boot=b0&via=admin"],
+    }),
+  });
+  render(
+    <TestProviders>
+      <RouterProvider router={router} />
+    </TestProviders>,
+  );
+  expect(
+    await screen.findByRole("heading", {
+      level: 1,
+      name: "finpanel is restarting with your restored data",
+    }),
+  ).toBeInTheDocument();
+  expect(router.state.location.pathname).toBe("/restarting");
+  await router.navigate({ to: "/login", search: { restored: 1 } });
+  expect(
+    await screen.findByText(
+      "Backup restored. Sign in as you did on the finpanel it came from.",
+    ),
+  ).toBeInTheDocument();
+  expect(router.state.location.searchStr).toBe("?restored=1");
+  expect(document.title).toBe("Sign in — finpanel");
+});
+
+test("an unknown restarting state reads as check", async () => {
+  const router = createRouter({
+    routeTree,
+    history: createMemoryHistory({
+      initialEntries: ["/restarting?state=bogus&boot=b0"],
+    }),
+  });
+  render(
+    <TestProviders>
+      <RouterProvider router={router} />
+    </TestProviders>,
+  );
+  expect(
+    await screen.findByRole("heading", {
+      level: 1,
+      name: "Checking on your restore",
+    }),
+  ).toBeInTheDocument();
+});

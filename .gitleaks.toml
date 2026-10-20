@@ -15,6 +15,10 @@ regexes = [
   '''JBSWY3DPEHPK3PXP''', # RFC 6238 example TOTP secret used in frontend tests
   # The made-up Brave Search key the web-search tests send to a mocked Brave.
   '''KEY = "BSA-invented-test-key-[0-9]+"''',
+  # The made-up CoinGecko key the restore tests store and read back through a backup.
+  '''"invented-key-1234"''',
+  # The e2e stack's throwaway login (scripts/e2e.sh), shared by the setup and restore specs.
+  '''password = "Correct-horse-battery-2026"''',
   # backend/Dockerfile pins the PostgreSQL apt repository's signing key by its sha256: a
   # public checksum (https://www.postgresql.org/media/keys/ACCC4CF8.asc), not a secret.
   '''PGDG_KEY_SHA256=[0-9a-f]{64}''',

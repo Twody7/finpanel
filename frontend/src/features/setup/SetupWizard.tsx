@@ -15,6 +15,7 @@ import {
 } from "@/features/auth/useSession";
 import { GuidePanelHost } from "@/app/guide";
 import { useNavigateFn } from "@/app/navigate";
+import { useDocumentTitle } from "@/app/useDocumentTitle";
 import {
   useHousehold,
   useSetSetupProgress,
@@ -26,6 +27,8 @@ import { IntegrationsStep } from "./steps/IntegrationsStep";
 import { CategoriesStep } from "./steps/CategoriesStep";
 import { ReviewStep } from "./steps/ReviewStep";
 import { TableSkeleton } from "@/shared/ui/TableSkeleton";
+import { SetupRestore } from "./SetupRestore";
+import { StartChoice, type StartOption } from "./StartChoice";
 
 // The account step carries the password-strength dictionaries; only a first run needs them.
 const AccountStep = lazy(() =>
@@ -98,6 +101,23 @@ export function SetupWizard() {
   };
   const [outcome, setOutcome] = useState<Outcome>({});
   const saveProgress = useSetSetupProgress();
+  // A fresh install asks first: a new finpanel, or one restored from a backup. The option the
+  // person came back from takes focus on the choice.
+  const [start, setStart] = useState<"choose" | StartOption>("choose");
+  const [returnedFrom, setReturnedFrom] = useState<StartOption>();
+  const backToChoice = (from: StartOption) => {
+    setReturnedFrom(from);
+    setStart("choose");
+  };
+  // Neither the choice nor the restore is one of the wizard's steps: no stepper, no step count.
+  const choosing = mode === "bootstrap" && index === 0 && start !== "new";
+  useDocumentTitle(
+    t(
+      choosing && start === "restore"
+        ? "setup.restore.title"
+        : "setup.documentTitle",
+    ),
+  );
 
   // On an instance that already has its account, pick up where the user left off: the
   // per-step outcome is stored on the household, and the wizard opens on the first step
@@ -178,8 +198,11 @@ export function SetupWizard() {
           theme toggle: stopping halfway used to leave closing the tab as the only exit. */}
         <header className="border-b border-border bg-surface">
           <div className="mx-auto flex min-h-16 max-w-content items-center py-3 justify-between gap-3 px-4 md:px-6">
-            {/* The artwork carries its own clear space, so it sits nearly flush. */}
-            <AnimatedLogo className="h-24 sm:h-28 lg:h-36 3xl:h-44" />
+            {/* The artwork carries its own clear space, so it sits nearly flush. On a phone it
+              shares 343px (375 minus px-4) with the gap, the theme toggle (~76px) and the
+              icon-only logout (32px): at most ~215px wide, so 64px tall (200px wide) from
+              375px, and 48px below it (a 320px phone). */}
+            <AnimatedLogo className="h-12 min-[375px]:h-16 sm:h-28 lg:h-36 3xl:h-44" />
             <div className="flex items-center gap-2">
               <ThemeToggle compact />
               {session.data && (
@@ -211,26 +234,47 @@ export function SetupWizard() {
           <PageHeader
             title={t("setup.title")}
             // Carries the progress on its own below sm, where the stepper is hidden.
-            description={t("common.stepOf", {
-              current: index + 1,
-              total: steps.length,
-              step: t(`setup.steps.${current}`),
-            })}
+            description={
+              choosing
+                ? t("setup.start.description")
+                : t("common.stepOf", {
+                    current: index + 1,
+                    total: steps.length,
+                    step: t(`setup.steps.${current}`),
+                  })
+            }
           />
           {reusedExisting && (
             <Alert tone="info" role="status">
               {t("setup.accountReset")}
             </Alert>
           )}
-          <Stepper
-            steps={stepperItems}
-            label={t("setup.progress")}
-            onSelect={(key) => goTo(steps.indexOf(key as StepKey))}
-          />
+          {!choosing && (
+            <Stepper
+              steps={stepperItems}
+              label={t("setup.progress")}
+              onSelect={(key) => goTo(steps.indexOf(key as StepKey))}
+            />
+          )}
           <Card as="section" padded={false} className="p-4 sm:p-8">
-            {current === "account" && (
+            {choosing && start === "choose" && (
+              <StartChoice
+                returnedFrom={returnedFrom}
+                onChoose={(option) => setStart(option)}
+              />
+            )}
+            {choosing && start === "restore" && (
+              <SetupRestore onBack={() => backToChoice("restore")} />
+            )}
+            {!choosing && current === "account" && (
               <Suspense fallback={<TableSkeleton rows={4} />}>
-                <AccountStep onDone={() => advance("done")} />
+                <AccountStep
+                  onDone={() => advance("done")}
+                  // Only a fresh install came from the choice.
+                  onBack={
+                    mode === "bootstrap" ? () => backToChoice("new") : undefined
+                  }
+                />
               </Suspense>
             )}
             {current === "encryption" && (

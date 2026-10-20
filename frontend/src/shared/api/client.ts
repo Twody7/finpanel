@@ -18,6 +18,58 @@ const PROBLEM_MEMBERS = new Set([
   "errors",
 ]);
 
+/** Retry-After as seconds from now: its delta-seconds form, or an HTTP date. */
+function retryAfterSeconds(value: string | null): number | null {
+  if (!value) return null;
+  if (/^\d+$/.test(value.trim())) return Number(value.trim());
+  const at = Date.parse(value);
+  return Number.isNaN(at)
+    ? null
+    : Math.max(0, Math.ceil((at - Date.now()) / 1000));
+}
+
+type ProblemBody = {
+  type?: unknown;
+  title?: unknown;
+  detail?: unknown;
+  errors?: unknown;
+  [member: string]: unknown;
+};
+
+/**
+ * An error response as an ApiError: an RFC 9457 problem's members, its extensions kept apart,
+ * and Retry-After in seconds. A body that isn't a JSON object (nginx's own HTML pages, an
+ * empty 502) still gives an ApiError with its status. Shared by this client and the restore
+ * upload, which needs XMLHttpRequest for its progress.
+ */
+export function problemToApiError(
+  status: number,
+  body: unknown,
+  retryAfter: string | null = null,
+): ApiError {
+  const problem: ProblemBody =
+    body !== null && typeof body === "object" && !Array.isArray(body)
+      ? (body as ProblemBody)
+      : {};
+  const text = (v: unknown) => (typeof v === "string" ? v : "");
+  const extensions = Object.fromEntries(
+    Object.entries(problem).filter(([k]) => !PROBLEM_MEMBERS.has(k)),
+  );
+  return new ApiError(
+    status,
+    text(problem.type).split("/").pop() || "error",
+    // Not response.statusText: HTTP/2 has none and HTTP/1.1's is English, so a body-less
+    // error reads the same either way (errorMessage then says which status came back).
+    text(problem.title),
+    text(problem.detail),
+    Array.isArray(problem.errors)
+      ? (problem.errors as { field: string; message: string }[])
+      : [],
+    extensions,
+    retryAfterSeconds(retryAfter),
+  );
+}
+
 const csrfAndErrors: Middleware = {
   onRequest({ request }) {
     if (request.method !== "GET" && request.method !== "HEAD" && csrf) {
@@ -27,30 +79,16 @@ const csrfAndErrors: Middleware = {
   },
   async onResponse({ response }) {
     if (response.ok) return response;
-    let body: {
-      type?: string;
-      title?: string;
-      detail?: string;
-      errors?: { field: string; message: string }[];
-      [member: string]: unknown;
-    } = {};
+    let body: unknown = null;
     try {
       body = await response.clone().json();
     } catch {
       /* not json */
     }
-    const extensions = Object.fromEntries(
-      Object.entries(body ?? {}).filter(([k]) => !PROBLEM_MEMBERS.has(k)),
-    );
-    throw new ApiError(
+    throw problemToApiError(
       response.status,
-      (body.type ?? "").split("/").pop() || "error",
-      // Not response.statusText: HTTP/2 has none and HTTP/1.1's is English, so a body-less
-      // error reads the same either way (errorMessage then says which status came back).
-      body.title ?? "",
-      body.detail ?? "",
-      Array.isArray(body.errors) ? body.errors : [],
-      extensions,
+      body,
+      response.headers.get("Retry-After"),
     );
   },
 };

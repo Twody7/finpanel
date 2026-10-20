@@ -211,7 +211,7 @@ export const shotsFor = (step: StepDef, env: Env): Shot[] =>
   step.shots.filter((s) => !s.only || s.only === env);
 
 /** The i18n key of a screenshot's alt text. */
-export const altKey = (s: Shot) =>
+export const altKey = (s: Pick<Shot, "file">) =>
   `settings.ebGuide.alt.${s.file.replace(/\.webp$/, "")}`;
 
 /** Every screenshot the guide shows, for the manifest checks. */

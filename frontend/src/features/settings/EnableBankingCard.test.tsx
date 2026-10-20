@@ -286,7 +286,7 @@ describe("when the signing key can't be read", () => {
     expect(await screen.findByText("Couldn't check")).toBeInTheDocument();
     await user.click(screen.getByText("Signing key"));
     expect(screen.getByRole("alert")).toHaveTextContent(
-      "finpanel couldn't read its signing key from the server, so it can't tell whether one exists.",
+      "finpanel couldn't read its signing key, so it can't tell whether one exists.",
     );
     expect(screen.queryByText("Not set yet")).not.toBeInTheDocument();
     expect(screen.queryByText(/has no signing key/)).not.toBeInTheDocument();

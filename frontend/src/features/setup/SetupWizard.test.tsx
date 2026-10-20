@@ -1,8 +1,18 @@
 import { render, screen } from "@testing-library/react";
+import { QueryClient } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
 import { SetupWizard } from "./SetupWizard";
 import { TestProviders } from "@/test/providers";
 import { server, http, HttpResponse } from "@/test/server";
+import {
+  FakeXhr,
+  installFakeXhr,
+  sentXhr,
+  XHR_TEST_TIMEOUT,
+} from "@/test/fakeXhr";
+
+// The upload tests wait on an MSW answer first: room for a loaded machine (fakeXhr.ts).
+vi.setConfig({ testTimeout: XHR_TEST_TIMEOUT });
 
 test("fresh instance starts at Account, bootstrap then moves to Household; skipping reaches Review", async () => {
   let bootstrapped = false;
@@ -54,6 +64,9 @@ test("fresh instance starts at Account, bootstrap then moves to Household; skipp
     </TestProviders>,
   );
   const user = userEvent.setup();
+  await user.click(
+    await screen.findByRole("button", { name: "Set up a new finpanel" }),
+  );
   expect(
     await screen.findByRole("heading", {
       name: /create your account/i,
@@ -385,4 +398,286 @@ test("the Enable Banking guide opens on the Integrations step and closes when th
     }),
   ).toBeInTheDocument();
   expect(panel()).not.toBeInTheDocument();
+});
+
+// A fresh install: no login, so no session and no household to read.
+function freshInstall() {
+  server.use(
+    http.get("/api/v1/setup/status", () =>
+      HttpResponse.json({ needs_bootstrap: true, setup_completed: false }),
+    ),
+  );
+}
+
+const KEY = "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=";
+const NAME = "finpanel-auto-20261019-030000-000001.sql.enc";
+const TOKEN = "fresh-setup-token";
+
+describe("a fresh install's first screen", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  test("asks how to start, with no stepper and no step count", async () => {
+    freshInstall();
+    render(
+      <TestProviders>
+        <SetupWizard />
+      </TestProviders>,
+    );
+    expect(
+      await screen.findByRole("heading", { name: "How do you want to start?" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Start a new finpanel, or bring back one you had from its backup.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/step 1 of 6/i)).toBeNull();
+    expect(screen.queryByRole("list", { name: "Setup progress" })).toBeNull();
+    // "New" first, and the context's one primary; the restore is secondary.
+    const buttons = screen
+      .getAllByRole("button")
+      .filter((b) => /finpanel$|backup$/.test(b.textContent ?? ""));
+    expect(buttons.map((b) => b.textContent)).toEqual([
+      "Set up a new finpanel",
+      "Restore from a backup",
+    ]);
+    expect(
+      screen.getByRole("heading", { name: "A new finpanel" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: "A finpanel you had before" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        /You need the backup's two files and your encryption key\./,
+      ),
+    ).toBeInTheDocument();
+    expect(document.title).toBe("Setup — finpanel");
+  });
+
+  test("a new setup shows the steps, and Back before the account exists returns to the choice", async () => {
+    freshInstall();
+    render(
+      <TestProviders>
+        <SetupWizard />
+      </TestProviders>,
+    );
+    const user = userEvent.setup();
+    await user.click(
+      await screen.findByRole("button", { name: "Set up a new finpanel" }),
+    );
+    const heading = await screen.findByRole("heading", {
+      name: "Create your account",
+    });
+    await vi.waitFor(() => expect(heading).toHaveFocus());
+    expect(screen.getByText("Step 1 of 6 — Account")).toBeInTheDocument();
+    expect(
+      screen.getByRole("list", { name: "Setup progress" }),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Back" }));
+    const again = await screen.findByRole("button", {
+      name: "Set up a new finpanel",
+    });
+    expect(again).toHaveFocus();
+    expect(screen.queryByText(/step 1 of 6/i)).toBeNull();
+  });
+
+  test("from the moment the account is being made, the account step offers no way back", async () => {
+    let bootstrapped = false;
+    let release = () => {};
+    const held = new Promise<void>((r) => (release = r));
+    server.use(
+      http.get("/api/v1/setup/status", () =>
+        HttpResponse.json({
+          needs_bootstrap: !bootstrapped,
+          setup_completed: false,
+        }),
+      ),
+      http.post("/api/v1/setup/bootstrap", async () => {
+        await held;
+        bootstrapped = true;
+        return HttpResponse.json({ status: "ok" });
+      }),
+    );
+    render(
+      <TestProviders>
+        <SetupWizard />
+      </TestProviders>,
+    );
+    const user = userEvent.setup();
+    await user.click(
+      await screen.findByRole("button", { name: "Set up a new finpanel" }),
+    );
+    await screen.findByRole("heading", { name: "Create your account" });
+    await user.type(screen.getByLabelText(/^username/i), "dave");
+    await user.type(
+      screen.getByLabelText(/^password/i),
+      "Correct-horse-battery-2026",
+    );
+    await user.type(
+      screen.getByLabelText(/confirm password/i),
+      "Correct-horse-battery-2026",
+    );
+    await user.type(screen.getByLabelText(/setup token/i), "test-setup-token");
+    expect(screen.getByRole("button", { name: "Back" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /set password/i }));
+    // Leaving now would hide a login that is about to exist.
+    await vi.waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Back" })).toBeNull(),
+    );
+    release();
+    expect(
+      await screen.findByRole("button", { name: /^continue$/i }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
+  });
+
+  test("the restore asks for the files, the key and the setup token, and Back returns to the choice", async () => {
+    freshInstall();
+    render(
+      <TestProviders>
+        <SetupWizard />
+      </TestProviders>,
+    );
+    const user = userEvent.setup();
+    await user.click(
+      await screen.findByRole("button", { name: "Restore from a backup" }),
+    );
+    const heading = screen.getByRole("heading", {
+      name: "Restore from a backup",
+    });
+    expect(heading).toHaveFocus();
+    expect(
+      screen.getByText(
+        /If this finpanel already holds data, the backup replaces it/,
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("group", { name: "Backup files" }),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText("Encryption key")).toBeInTheDocument();
+    expect(screen.getByLabelText("Setup token")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Your password")).toBeNull();
+    expect(screen.queryByText(/replace everything/i)).toBeNull();
+    // The key help is the form's own disclosure, not a loose paragraph.
+    expect(screen.getByText("Where do I find my key?")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Restore this backup" }),
+    ).toBeInTheDocument();
+    // Not a wizard step: no stepper, no step count, and the tab says what the page is.
+    expect(screen.queryByRole("list", { name: "Setup progress" })).toBeNull();
+    expect(screen.queryByText(/step 1 of 6/i)).toBeNull();
+    expect(document.title).toBe("Restore from a backup — finpanel");
+
+    await user.click(screen.getByRole("button", { name: "Back" }));
+    expect(
+      await screen.findByRole("button", { name: "Restore from a backup" }),
+    ).toHaveFocus();
+    expect(document.title).toBe("Setup — finpanel");
+  });
+
+  async function startRestore(queryClient?: QueryClient) {
+    installFakeXhr();
+    freshInstall();
+    const navigate = vi.fn();
+    render(
+      <TestProviders navigate={navigate} queryClient={queryClient}>
+        <SetupWizard />
+      </TestProviders>,
+    );
+    const user = userEvent.setup();
+    await user.click(
+      await screen.findByRole("button", { name: "Restore from a backup" }),
+    );
+    await user.upload(
+      screen.getByLabelText("Backup files", { selector: "input" }),
+      [
+        new File(["Salted__"], NAME),
+        new File(["a".repeat(64)], `${NAME}.hmac`),
+      ],
+    );
+    await user.type(screen.getByLabelText("Encryption key"), KEY);
+    await user.type(screen.getByLabelText("Setup token"), TOKEN);
+    await user.click(
+      screen.getByRole("button", { name: "Restore this backup" }),
+    );
+    await sentXhr();
+    return { navigate, xhr: FakeXhr.last! };
+  }
+
+  test("a restore from the first screen sends the token as a header only, then opens the restarting page", async () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    // Every query's key and data, as the cache sees them, for the whole test: the cache is
+    // cleared before the restarting page opens, so a look at the end would prove nothing.
+    const cached: string[] = [];
+    const unsubscribe = queryClient.getQueryCache().subscribe(({ query }) => {
+      cached.push(JSON.stringify([query.queryKey, query.state.data]));
+    });
+    const { navigate, xhr } = await startRestore(queryClient);
+    expect(new URL(xhr.url, "http://x").pathname).toBe("/api/v1/setup/restore");
+    expect(xhr.headers["X-Setup-Token"]).toBe(TOKEN);
+    const form = xhr.body as FormData;
+    expect([...form.keys()].sort()).toEqual(["backup", "key", "sidecar"]);
+    expect(xhr.url).not.toContain(TOKEN);
+    xhr.finishUpload();
+    xhr.respond(202, {
+      state: "restarting",
+      key_source: "generated",
+      boot_id: "b1",
+    });
+    await vi.waitFor(() =>
+      expect(navigate).toHaveBeenCalledWith({
+        to: "/restarting",
+        search: { state: "restarting", boot: "b1", via: "setup" },
+        replace: true,
+      }),
+    );
+    unsubscribe();
+    // The token lives in the form's state only: never stored, cached or put in a URL.
+    expect(cached.length).toBeGreaterThan(0);
+    const stored = [
+      ...Object.values(localStorage),
+      ...Object.values(sessionStorage),
+      ...cached,
+      JSON.stringify(navigate.mock.calls),
+    ].join(" ");
+    expect(stored).not.toContain(TOKEN);
+  });
+
+  test("a restart_required answer opens the page that says how to finish", async () => {
+    const { navigate, xhr } = await startRestore();
+    xhr.finishUpload();
+    xhr.respond(202, {
+      state: "restart_required",
+      key_source: "env",
+      boot_id: "b1",
+    });
+    await vi.waitFor(() =>
+      expect(navigate).toHaveBeenCalledWith({
+        to: "/restarting",
+        search: { state: "required", boot: "b1", via: "setup", source: "env" },
+        replace: true,
+      }),
+    );
+  });
+
+  test("an answer lost after the upload opens the page that checks how it ended", async () => {
+    const { navigate, xhr } = await startRestore();
+    xhr.finishUpload();
+    xhr.fail();
+    await vi.waitFor(() =>
+      expect(navigate).toHaveBeenCalledWith({
+        to: "/restarting",
+        search: expect.objectContaining({
+          state: "check",
+          boot: "b0",
+          via: "setup",
+          since: expect.any(Number),
+        }),
+        replace: true,
+      }),
+    );
+  });
 });

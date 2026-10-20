@@ -22,6 +22,9 @@ const README = "docs/images/readme";
 const NOW = new Date(Date.now() + 60_000);
 // The plan's Confirm button sits at the foot of its Split card: keep it in the window.
 const PLAN_VIEW = { width: 1280, height: 960 };
+// Wide enough for 2xl (1536px), where Google Drive and Restore sit side by side, and tall
+// enough that both are in the window without scrolling.
+const DRIVE_VIEW = { width: 1600, height: 1400 };
 // Specs run in Node, but tsconfig.json carries no Node types: declare the one global used here.
 declare const Buffer: { from(text: string): Uint8Array };
 
@@ -75,19 +78,50 @@ test("Rules: one with an amount, one with a month shift", async ({
   await context.close();
 });
 
-test("Backups: the last and the next run", async ({ browser }) => {
+test("Backups: the last and the next run, and the schedule", async ({
+  browser,
+}) => {
   const { context, page } = await open(browser, { session, now: NOW });
   await page.goto("/admin/backups");
-  await expect(page.getByText(/finpanel-auto-/)).toBeVisible();
+  // The file is named twice once Drive is connected: in Latest backup and on Drive.
+  await expect(
+    page
+      .getByRole("region", { name: "Latest backup", exact: true })
+      .getByText(/finpanel-auto-/),
+  ).toBeVisible();
   await settle(page);
-  const sections = page.getByRole("region");
-  const box = await around(page, [sections.last()]);
-  await still(page, `${APP}/backups`, {
-    x: 0,
-    y: 0,
-    width: 1440,
-    height: box.y + box.height,
+  // Down to the schedule's card: Google Drive and Restore follow it, in their own shot.
+  await still(
+    page,
+    `${APP}/backups`,
+    await downTo(page, "Latest backup", "Automatic backups"),
+  );
+  await context.close();
+});
+
+test("Google Drive backups and restore, side by side", async ({ browser }) => {
+  const { context, page } = await open(browser, {
+    session,
+    now: NOW,
+    viewport: DRIVE_VIEW,
   });
+  await page.goto("/admin/backups");
+  // seed.py connects an invented Google account and reports its backup there; nothing in
+  // this capture asks Google anything.
+  const drive = page.getByRole("region", { name: "Google Drive", exact: true });
+  const restore = page.getByRole("region", {
+    name: "Restore from a backup",
+    exact: true,
+  });
+  await expect(drive.getByText("Connected", { exact: true })).toBeVisible();
+  await expect(drive.getByText(/finpanel-auto-/)).toBeVisible();
+  await expect(restore).toBeVisible();
+  await settle(page);
+  await still(
+    page,
+    `${APP}/drive-backups`,
+    await around(page, [drive, restore]),
+  );
   await context.close();
 });
 

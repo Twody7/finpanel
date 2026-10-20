@@ -25,7 +25,7 @@ export function useEbCopy(env: Env) {
  * An action with the labels it quotes ("Register", "Application ID") set in medium weight, so
  * the words to look for on screen stand out. Labels are always quoted in the copy.
  */
-function withQuotedLabels(text: string): ReactNode {
+export function withQuotedLabels(text: string): ReactNode {
   return text.split(/("[^"]+")/).map((part, i) =>
     i % 2 === 1 ? (
       <span key={i} className="font-medium">
@@ -118,20 +118,28 @@ export function GuideStep({
   );
 }
 
-/** "Done when": the sentence, then either the person's tick or what finpanel sees. */
+/**
+ * "Done when": the sentence, then (in Enable Banking's guide) either the person's tick or
+ * what finpanel sees.
+ */
 export function DoneWhen({
   text,
+  label,
   children,
 }: {
-  text: string;
-  children: ReactNode;
+  text: ReactNode;
+  /** "Done when" in the guide's own copy; Enable Banking's by default. */
+  label?: string;
+  children?: ReactNode;
 }) {
   const { t } = useTranslation();
   return (
     // Body-colour text throughout: muted text on this fill falls short of AA.
     <div className="flex flex-col gap-2 rounded-md bg-surface-subtle p-3 text-sm text-text">
       <p>
-        <span className="font-medium">{t("settings.ebGuide.doneWhen")}:</span>{" "}
+        <span className="font-medium">
+          {label ?? t("settings.ebGuide.doneWhen")}:
+        </span>{" "}
         {text}
       </p>
       {children}

@@ -5,10 +5,11 @@ import secrets
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from typing import Any, cast
 
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
-from sqlalchemy import delete, func, select
+from sqlalchemy import CursorResult, delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
@@ -102,6 +103,12 @@ class AccountLocked:
 
 
 TotpOutcome = SessionCreated | PreAuthExpired | CodeRefused | AccountLocked
+
+
+async def verify_password_of(session: AsyncSession, user_id: uuid.UUID, password: str) -> bool:
+    """Whether `password` is that user's: Admin's restore asks for it again."""
+    user = await session.get(User, user_id)
+    return user is not None and await averify_password(user.password_hash, password)
 
 
 async def get_user_by_username(session: AsyncSession, username: str) -> User | None:
@@ -513,3 +520,13 @@ async def reset_account(session: AsyncSession) -> list[str]:
     )
     await session.flush()
     return usernames
+
+
+async def drop_all_sessions(session: AsyncSession) -> int:
+    """Deletes every session and pre-auth row. A restored database's belong to the machine it
+    was backed up on, so the restore drops them: everyone signs in again. Returns how many
+    sessions went."""
+    result = await session.execute(delete(Session))
+    await session.execute(delete(PreAuth))
+    await session.flush()
+    return int(cast(CursorResult[Any], result).rowcount)

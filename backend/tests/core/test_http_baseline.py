@@ -97,6 +97,8 @@ async def test_500_carries_security_headers_and_hides_detail(
     r = await client.get("/api/v1/_boom")
     assert r.status_code == 500
     assert r.headers["content-type"].startswith("application/problem+json")
+    # The page shows the title when there is no detail: plain words, no "server".
+    assert r.json()["title"] == "Something went wrong"
     assert r.headers["x-content-type-options"] == "nosniff"
     assert r.headers["referrer-policy"] == "no-referrer"
     assert "frame-ancestors 'none'" in r.headers["content-security-policy"]
@@ -118,3 +120,8 @@ async def test_422_carries_field_level_errors(client: httpx.AsyncClient) -> None
     # Human-readable summary without pydantic's "body." location prefix.
     assert "body." not in body["detail"]
     assert body["detail"].startswith("username: ")
+
+
+async def test_ready_names_the_process_that_answered(client: httpx.AsyncClient) -> None:
+    body = (await client.get("/api/v1/ready")).json()
+    assert len(body["boot_id"]) == 16 and body["status"] == "ok"

@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { ZxcvbnFactory } from "@zxcvbn-ts/core";
 import * as zxcvbnCommonPackage from "@zxcvbn-ts/language-common";
@@ -7,7 +7,8 @@ import { Check, ChevronRight } from "lucide-react";
 import { Alert } from "@/shared/ui/Alert";
 import { Input } from "@/shared/ui/Input";
 import { PasswordInput } from "@/shared/ui/PasswordInput";
-import { Button } from "@/shared/ui/Button";
+import { Button, buttonClass } from "@/shared/ui/Button";
+import { AppLink } from "@/app/AppLink";
 import { isApiError, splitFieldErrors } from "@/shared/api/errors";
 import { errorMessage } from "@/shared/api/errorMessage";
 import { useBootstrap } from "@/features/household/useHousehold";
@@ -47,10 +48,18 @@ const FIELDS = ["username", "password", "bootstrap_token"] as const;
 type Field = (typeof FIELDS)[number] | "confirm";
 type FieldErrors = Partial<Record<Field, string>>;
 
-type Props = { onDone: () => void };
+type Props = {
+  onDone: () => void;
+  /** Back to a fresh install's first screen. Offered only until the account exists: it can't
+   *  be undone. */
+  onBack?: () => void;
+};
 
-export function AccountStep({ onDone }: Props) {
+export function AccountStep({ onDone, onBack }: Props) {
   const { t } = useTranslation();
+  const heading = useRef<HTMLHeadingElement>(null);
+  // The step is reached by choosing "Set up a new finpanel": focus moves to its title.
+  useEffect(() => heading.current?.focus(), []);
   const bootstrap = useBootstrap();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -63,6 +72,8 @@ export function AccountStep({ onDone }: Props) {
   const needsToken =
     tokenRejected || (status.data?.bootstrap_token_required ?? true);
   const [error, setError] = useState<string | null>(null);
+  // A restore holds finpanel: its swap would replace any login made now.
+  const [restoreRunning, setRestoreRunning] = useState(false);
   const [serverErrors, setServerErrors] = useState<FieldErrors>({});
   const [touched, setTouched] = useState<Partial<Record<Field, boolean>>>({});
   const [submitted, setSubmitted] = useState(false);
@@ -110,6 +121,7 @@ export function AccountStep({ onDone }: Props) {
   async function submit(e: FormEvent) {
     e.preventDefault();
     setError(null);
+    setRestoreRunning(false);
     setSubmitted(true);
     if (Object.keys(clientErrors).length > 0) return;
     try {
@@ -126,6 +138,15 @@ export function AccountStep({ onDone }: Props) {
           ...prev,
           bootstrap_token: t("setup.account.tokenRequired"),
         }));
+        return;
+      }
+      if (
+        isApiError(err) &&
+        err.status === 409 &&
+        err.extensions.reason === "running"
+      ) {
+        // The server's sentence says to reload, which shows this same form: say what comes next.
+        setRestoreRunning(true);
         return;
       }
       // Server-side validation lands under the matching field; anything else shows once below.
@@ -179,7 +200,11 @@ export function AccountStep({ onDone }: Props) {
   return (
     <form onSubmit={submit} className="flex flex-col gap-5">
       <div className="flex flex-col gap-1">
-        <h2 className="text-lg font-semibold tracking-tight text-text">
+        <h2
+          ref={heading}
+          tabIndex={-1}
+          className="text-lg font-semibold tracking-tight text-text"
+        >
           {t("setup.account.title")}
         </h2>
         <p className="text-sm text-text-muted">{t("setup.account.intro")}</p>
@@ -264,7 +289,22 @@ export function AccountStep({ onDone }: Props) {
           {error}
         </Alert>
       )}
+      {restoreRunning && (
+        <Alert
+          tone="info"
+          role="alert"
+          action={
+            <AppLink to="/login" className={buttonClass("secondary", "sm")}>
+              {t("backup.restore.signIn")}
+            </AppLink>
+          }
+        >
+          {t("setup.account.restoreRunning")}
+        </Alert>
+      )}
       <WizardActions
+        // Not while the account is being made: leaving then would hide a login that exists.
+        onBack={bootstrap.isPending ? undefined : onBack}
         primary={
           <Button type="submit" loading={bootstrap.isPending}>
             {t("setup.account.submit")}

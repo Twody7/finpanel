@@ -14,4 +14,4 @@ It asks you to confirm (add `--yes` to skip the question), then:
 - keeps the household, its settings, categories and every other record;
 - prints a fresh setup token, and asks you to restart the api: `docker compose restart api`.
 
-Then open `/setup` on your finpanel's address and create the new login with that token. The reset is recorded in the audit log.
+Then open `/setup` on your finpanel's address, choose **Set up a new finpanel** (or **Restore from a backup** to bring back a backup instead), and create the new login with that token. The reset is recorded in the audit log.

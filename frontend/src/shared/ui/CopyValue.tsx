@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useId, useRef, useState } from "react";
+import { Fragment, useEffect, useId, useRef, useState, type Ref } from "react";
 import { useTranslation } from "react-i18next";
 import { Check, Copy } from "lucide-react";
 import { Button } from "./Button";
@@ -25,11 +25,16 @@ type Props = {
   /**
    * - `short` (default): one monospaced value with Copy beside it, wrapping at "/";
    * - `code`: a block such as a certificate, scrolling inside its box, Copy under it;
-   * - `text`: prose to paste somewhere, wrapping, Copy under it.
+   * - `text`: prose to paste somewhere, wrapping, Copy under it;
+   * - `display`: a short code to read and type elsewhere (a device code), large and
+   *   selectable as a whole, with Copy beside it (under it when narrow); Copy is described by
+   *   the value, so a screen reader hears the code with the button.
    */
-  kind?: "short" | "code" | "text";
+  kind?: "short" | "code" | "text" | "display";
   /** A visible label above the value. */
   label?: string;
+  /** The Copy button, for a dialog that puts focus on it. */
+  buttonRef?: Ref<HTMLButtonElement>;
 };
 
 const FEEDBACK_MS = 2000;
@@ -39,11 +44,18 @@ const FEEDBACK_MS = 2000;
  * check for two seconds (announced politely); a clipboard the browser refuses says so under
  * the value, which stays on screen to select by hand.
  */
-export function CopyValue({ value, copyLabel, kind = "short", label }: Props) {
+export function CopyValue({
+  value,
+  copyLabel,
+  kind = "short",
+  label,
+  buttonRef,
+}: Props) {
   const { t } = useTranslation();
   const [state, setState] = useState<"idle" | "copied" | "failed">("idle");
   const timer = useRef<ReturnType<typeof setTimeout>>();
   const labelId = useId();
+  const valueId = useId();
   useEffect(() => () => clearTimeout(timer.current), []);
 
   async function copy() {
@@ -60,6 +72,7 @@ export function CopyValue({ value, copyLabel, kind = "short", label }: Props) {
   const copied = state === "copied";
   const button = (
     <Button
+      ref={buttonRef}
       type="button"
       variant="secondary"
       size="sm"
@@ -73,6 +86,7 @@ export function CopyValue({ value, copyLabel, kind = "short", label }: Props) {
       }
       // The name stays put; the live region below says it worked.
       aria-label={copyLabel}
+      aria-describedby={kind === "display" ? valueId : undefined}
       onClick={() => void copy()}
     >
       {copied ? t("common.copied") : t("common.copy")}
@@ -91,6 +105,24 @@ export function CopyValue({ value, copyLabel, kind = "short", label }: Props) {
       {label}
     </p>
   );
+
+  if (kind === "display") {
+    return (
+      <div className="flex min-w-0 flex-col items-start gap-1.5">
+        {heading}
+        <div className="flex min-w-0 max-w-full flex-wrap items-center gap-3">
+          <code
+            id={valueId}
+            className="min-w-0 select-all break-all rounded-md bg-surface-subtle px-3 py-2 font-mono text-2xl font-semibold tracking-widest text-text sm:text-3xl"
+          >
+            {value}
+          </code>
+          {button}
+        </div>
+        {feedback}
+      </div>
+    );
+  }
 
   if (kind === "short") {
     return (

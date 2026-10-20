@@ -15,10 +15,16 @@ export FINPANEL_IMAGE_PREFIX=finpanel-e2e
 # The worker mounts a backups folder: a throwaway one, never the checkout's own.
 FINPANEL_BACKUP_DIR=$(mktemp -d "${TMPDIR:-/tmp}/finpanel-e2e-backups.XXXXXX")
 export FINPANEL_BACKUP_DIR
+# mktemp makes it 0700, ours alone. On Linux the worker writes as its own user (not ours), so
+# the restore spec's safety backup couldn't even look into it; Docker Desktop hides this. The
+# folder is a throwaway: open it to everyone rather than set up FINPANEL_BACKUP_GID, which
+# scripts/tests/backup-roundtrip.sh already proves.
+chmod 0777 "$FINPANEL_BACKUP_DIR"
 
 cleanup() {
   compose down -v --remove-orphans >/dev/null 2>&1 || true
   docker image rm "$FINPANEL_IMAGE_PREFIX-api" "$FINPANEL_IMAGE_PREFIX-web" >/dev/null 2>&1 || true
+  docker image rm "$FINPANEL_IMAGE_PREFIX-backup" >/dev/null 2>&1 || true
   rm -f .env.e2e
   rm -rf "$FINPANEL_BACKUP_DIR"
 }
@@ -72,3 +78,33 @@ fi
   cd frontend
   E2E_BASE_URL="http://localhost:${FINPANEL_HTTP_PORT:-8080}" pnpm exec playwright test
 )
+
+# The fresh-install restore (e2e/restore.spec.ts): back up the instance the specs above built,
+# remove its login as `reset-account` would, then restore it through the setup page. The api
+# restarts on its own (restart: unless-stopped) with the restored database. reset-account keeps
+# the household, so the restore takes a safety backup first. The glob takes the CLI's own file
+# (finpanel-<date>-<time>), never a worker's finpanel-auto-* or finpanel-manual-* one.
+compose run --rm --build backup
+backup_file=$(ls -t "$FINPANEL_BACKUP_DIR"/finpanel-[0-9]*.sql.enc | head -n 1)
+compose exec -T api python -m finpanel.cli reset-account --yes >/dev/null
+restore_key=$(compose exec -T api cat /data/master.key | tr -d '\r\n')
+if ! (
+  cd frontend
+  E2E_BASE_URL="http://localhost:${FINPANEL_HTTP_PORT:-8080}" \
+    E2E_RESTORE_BACKUP="$backup_file" E2E_RESTORE_KEY="$restore_key" \
+    pnpm exec playwright test --project restore
+); then
+  # What the restore did, for a run nobody can watch (CI): the api's and the worker's last
+  # lines and the backups folder the safety backup goes to.
+  echo "e2e failed: the restore spec; the api and worker said:" >&2
+  compose logs --no-color --tail 150 api worker >&2 || true
+  ls -la "$FINPANEL_BACKUP_DIR" >&2 || true
+  exit 1
+fi
+
+# reset-account kept the household, so the restore must have saved it first: a safety backup
+# in the worker's backups folder (its .sql.enc is renamed into place after its .hmac).
+if ! ls "$FINPANEL_BACKUP_DIR"/finpanel-manual-*.sql.enc; then
+  echo "e2e failed: the restore took no safety backup of the household reset-account kept" >&2
+  exit 1
+fi

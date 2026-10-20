@@ -15,11 +15,12 @@ import {
 import { useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
 import { SIDE_PANEL_DOCKED, type SidePanelHandle } from "@/shared/ui/SidePanel";
 import { useMediaQuery } from "@/shared/useMediaQuery";
+import { GdriveGuidePanel } from "@/features/gdrive/guide/GdriveGuidePanel";
 import { EbGuidePanel } from "@/features/settings/ebGuide/EbGuidePanel";
 import { GUIDE_SIGN_OUT_EVENT } from "./guideSignOut";
 
 /** The guides that open in the side panel. */
-export type GuideId = "enable-banking";
+export type GuideId = "enable-banking" | "google-drive";
 
 /** What a guide's own component gets from the host. */
 export type GuideContentProps = {
@@ -38,6 +39,7 @@ export type GuideContentProps = {
 
 const GUIDES: Record<GuideId, ComponentType<GuideContentProps>> = {
   "enable-banking": EbGuidePanel,
+  "google-drive": GdriveGuidePanel,
 };
 
 const isGuideId = (v: unknown): v is GuideId =>
@@ -53,6 +55,11 @@ const GUIDE_PAGES: Record<GuideId, { home: string; pages: readonly string[] }> =
     "enable-banking": {
       home: "/admin/integrations",
       pages: ["/admin/integrations", "/setup"],
+    },
+    // Only on Integrations: the setup wizard doesn't host the Google Drive card.
+    "google-drive": {
+      home: "/admin/integrations",
+      pages: ["/admin/integrations"],
     },
   };
 

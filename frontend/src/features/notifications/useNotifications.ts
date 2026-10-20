@@ -3,6 +3,10 @@ import { useTranslation } from "react-i18next";
 import { consentState, syncTone } from "@/features/accounts/status";
 import { useAccounts, useConnections } from "@/features/accounts/useAccounts";
 import { backupStaleTitle, useBackupStatus } from "@/features/backup/useBackup";
+import {
+  driveProblemKey,
+  fixedInIntegrations,
+} from "@/features/gdrive/messages";
 import { useHousehold } from "@/features/household/useHousehold";
 import { formatRelative } from "@/shared/format";
 
@@ -22,6 +26,7 @@ export type Notification = {
 
 const ACCOUNTS = "/admin/accounts";
 const BACKUPS = "/admin/backups";
+const INTEGRATIONS = "/admin/integrations";
 // Wizard steps that can be finished later, and where in Admin that happens.
 const RESUMABLE = [
   { step: "household", to: "/admin" },
@@ -186,6 +191,45 @@ export function useNotifications() {
         to: BACKUPS,
         dismissable: true,
       });
+    }
+    // After a restore whose key finpanel must be restarted with: nothing runs in the
+    // background until then, and only the Backups tab said so.
+    if (backupData?.paused) {
+      out.push({
+        key: "backup:paused",
+        tone: "critical",
+        title: t("notifications.backupPaused.title"),
+        body: t("notifications.backupPaused.body"),
+        to: BACKUPS,
+        // It clears when finpanel restarts with the restored key.
+        dismissable: false,
+      });
+    }
+    // Google Drive: only what waits for the person, or means a backup never got there. A
+    // retry under way, or old backups not deleted, fix themselves (the Backups tab shows them).
+    const drive = backupData?.drive;
+    if (drive?.connected && drive.error) {
+      const problem = drive.error;
+      const upload = drive.error_during !== "cleanup";
+      const down =
+        fixedInIntegrations(problem) || (problem === "quota_full" && upload);
+      const missed = (problem === "gave_up" || problem === "error") && upload;
+      if (down || missed) {
+        out.push({
+          // A dismissed "didn't reach Drive" comes back with the next failure (a new time).
+          key: `drive:${problem}:${drive.error_at ?? ""}`,
+          tone: down ? "critical" : "warning",
+          title: t(
+            down
+              ? "notifications.driveDown.title"
+              : "notifications.driveMissed.title",
+          ),
+          body: t(driveProblemKey(problem)),
+          to: fixedInIntegrations(problem) ? INTEGRATIONS : BACKUPS,
+          // Critical ones stay until fixed, like a failed automatic backup.
+          dismissable: !down,
+        });
+      }
     }
     // Most urgent first.
     const rank = { critical: 0, warning: 1, setup: 2 };

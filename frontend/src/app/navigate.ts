@@ -3,7 +3,11 @@ import { useNavigate } from "@tanstack/react-router";
 
 export type NavigateFn = (opts: {
   to: string;
-  search?: (prev: Record<string, unknown>) => Record<string, unknown>;
+  search?:
+    | Record<string, unknown>
+    | ((prev: Record<string, unknown>) => Record<string, unknown>);
+  /** Replace the current history entry, so Back doesn't return to it. */
+  replace?: boolean;
 }) => void;
 
 export const NavigateContext = createContext<NavigateFn | null>(null);

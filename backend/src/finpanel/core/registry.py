@@ -26,6 +26,10 @@ class SettingDescriptor:
     validator: Callable[[Any], None] | None = None
     # A fixed set of values (shown as a select). Validated on save, before `validator`.
     choices: tuple[str, ...] | None = None
+    # State a module keeps for itself (a refresh token, an id it was given): left out of
+    # GET /settings/schema and refused by PUT/DELETE /settings/{key}. Only its module's own
+    # service reads and writes it.
+    internal: bool = False
 
 
 ProbeReason = Literal[
@@ -36,6 +40,11 @@ ProbeReason = Literal[
     "unreachable",
     "rate_limited",
     "refused",
+    "not_configured",
+    "not_connected",
+    "revoked",
+    "folder_missing",
+    "api_disabled",
 ]
 
 

@@ -27,6 +27,15 @@ export const problem = (status: number, type: string, detail = "") =>
   );
 
 export const handlers = [
+  // The api process answering (the restore reads it before sending; the restarting page polls it).
+  http.get("/api/v1/ready", () =>
+    HttpResponse.json({
+      status: "ok",
+      database: "ok",
+      version: "test",
+      boot_id: "b0",
+    }),
+  ),
   http.get("/api/v1/setup/status", () =>
     HttpResponse.json({
       needs_bootstrap: false,
@@ -121,6 +130,17 @@ export const handlers = [
   http.get("/api/v1/plan/settings", () => HttpResponse.json(settingsFixture())),
   http.get("/api/v1/plan/:month", ({ params }) =>
     HttpResponse.json(planFixture({ month: String(params.month) })),
+  ),
+  // Google Drive not set up by default; tests that care override this.
+  http.get("/api/v1/integrations/google-drive/status", () =>
+    HttpResponse.json({
+      configured: false,
+      connected: false,
+      email: null,
+      folder_name: null,
+      folder_url: null,
+      connected_at: null,
+    }),
   ),
   // The bell reads the backup status on every page: nothing to report by default.
   http.get("/api/v1/backup/status", () => HttpResponse.json(backupStatus())),

@@ -209,3 +209,18 @@ def test_the_worker_entrypoint_registers_the_search_settings() -> None:
         cwd=BACKEND_DIR,
     )
     assert result.stdout.strip() == "ok"
+
+
+def test_the_worker_entrypoint_registers_drive_settings_and_the_retry_job() -> None:
+    code = (
+        "from finpanel.worker.__main__ import register_registries; "
+        "from finpanel.core.registry import settings_registry, job_registry; "
+        "register_registries(); "
+        "print(settings_registry.has('gdrive.client_id'), "
+        "settings_registry.has('backup.drive_keep'), "
+        "any(d.name == 'backup.drive_retry' for d in job_registry.all()))"
+    )
+    result = subprocess.run(  # noqa: S603
+        [sys.executable, "-c", code], capture_output=True, text=True, check=True, cwd=BACKEND_DIR
+    )
+    assert result.stdout.strip() == "True True True"

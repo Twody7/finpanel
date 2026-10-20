@@ -1,7 +1,9 @@
 import httpx
 from fastapi import FastAPI
+from sqlalchemy import func, select
 
-from finpanel.modules.auth.models import User
+from finpanel.modules.auth.models import PreAuth, Session, User
+from finpanel.modules.auth.service import create_pre_auth, drop_all_sessions
 
 
 async def test_mutations_require_csrf(logged_in: httpx.AsyncClient) -> None:
@@ -36,3 +38,18 @@ async def test_list_and_revoke_other_session(
     assert r.status_code == 204
     assert (await other.get("/api/v1/auth/session")).status_code == 401
     await other.aclose()
+
+
+async def test_drop_all_sessions_ends_every_session_and_pre_auth(
+    logged_in: httpx.AsyncClient, user: User, app: FastAPI
+) -> None:
+    async with app.state.session_factory() as s:
+        await create_pre_auth(s, await s.get(User, user.id))
+        await s.commit()
+    async with app.state.session_factory() as s:
+        assert await drop_all_sessions(s) >= 1
+        await s.commit()
+    async with app.state.session_factory() as s:
+        assert (await s.execute(select(func.count()).select_from(Session))).scalar_one() == 0
+        assert (await s.execute(select(func.count()).select_from(PreAuth))).scalar_one() == 0
+    assert (await logged_in.get("/api/v1/auth/session")).status_code == 401

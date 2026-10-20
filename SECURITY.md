@@ -17,7 +17,7 @@ you believe it has.
 In scope: everything in this repository — the API, the worker, the web front end, the
 Docker Compose stack, the nginx configuration and the helper scripts.
 
-Out of scope: vulnerabilities in third-party services finpanel talks to (Enable Banking,
+Out of scope: vulnerabilities in third-party services finpanel talks to (Enable Banking, Google Drive,
 price providers), and issues that require a misconfigured deployment that the docs
 explicitly warns against (for example exposing the API without the bundled nginx, or
 running with `FINPANEL_ENV=development` on a network-reachable host).

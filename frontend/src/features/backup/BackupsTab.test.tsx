@@ -95,19 +95,84 @@ const serveJobs = (activeRun: Record<string, unknown> | null) =>
 const stat = (label: string) =>
   within(screen.getByText(label, { selector: "dt" }).parentElement!);
 
-const saveButton = () => screen.getByRole("button", { name: "Save" });
+// Automatic backups' Save: the Google Drive card has its own.
+const saveButton = () =>
+  within(screen.getByRole("region", { name: "Automatic backups" })).getByRole(
+    "button",
+    { name: "Save" },
+  );
+
+/** A connected Drive, with what the test changes. */
+const withDrive = (
+  over: Partial<BackupStatus["drive"]> = {},
+  status: Partial<BackupStatus> = {},
+): BackupStatus =>
+  backupStatus({
+    ...status,
+    drive: {
+      ...backupStatus().drive,
+      connected: true,
+      folder_name: "Invented backups",
+      folder_url: "https://drive.google.com/drive/folders/f1",
+      ...over,
+    },
+  });
 
 describe("layout", () => {
-  test("Latest backup comes first, then Automatic backups", async () => {
+  test("Latest backup comes first, then Automatic backups, Google Drive and Restore from a backup", async () => {
     show(backupStatus({ last_success: backupRun() }));
     await screen.findByText("Last successful backup");
     expect(
       screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent),
-    ).toEqual(["Latest backup", "Automatic backups"]);
+    ).toEqual([
+      "Latest backup",
+      "Automatic backups",
+      "Google Drive",
+      "Restore from a backup",
+    ]);
+    expect(screen.getByRole("region", { name: "Google Drive" })).toBeVisible();
     expect(screen.getByRole("region", { name: "Latest backup" })).toBeVisible();
     expect(
       screen.getByRole("region", { name: "Automatic backups" }),
     ).toBeVisible();
+  });
+
+  test("the Restore card sits beside Google Drive, in the second row, with Drive not connected", async () => {
+    show(backupStatus());
+    const restore = await screen.findByRole("region", {
+      name: "Restore from a backup",
+    });
+    const drive = screen.getByRole("region", { name: "Google Drive" });
+    expect(backupStatus().drive.connected).toBe(false);
+    // Peers of one CardRow: the row holds exactly these two cards.
+    expect(restore.parentElement).toBe(drive.parentElement);
+    expect(restore.parentElement!.children).toHaveLength(2);
+    expect(
+      screen.getByRole("region", { name: "Latest backup" }).parentElement,
+    ).not.toBe(restore.parentElement);
+    expect(
+      within(restore).getByText(
+        "You need the backup's two files, as finpanel saved them, and the encryption key finpanel used when it made them.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  test("Restore from a backup opens the dialog, and closing it puts focus back on the button", async () => {
+    show(backupStatus());
+    const restore = await screen.findByRole("region", {
+      name: "Restore from a backup",
+    });
+    const open = within(restore).getByRole("button", {
+      name: "Restore from a backup",
+    });
+    const user = userEvent.setup();
+    await user.click(open);
+    const dialog = screen.getByRole("dialog", {
+      name: "Restore from a backup",
+    });
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(open).toHaveFocus();
   });
 
   test("nothing offers to reset or clear the backup settings", async () => {
@@ -339,11 +404,25 @@ describe("Latest backup", () => {
     ).toBeInTheDocument();
   });
 
-  test("the off-site reminder is always there", async () => {
+  test("the off-site reminder is there while Google Drive isn't connected, and points to it", async () => {
     show();
     expect(
-      await screen.findByText(/Copy the backups folder somewhere else too/),
+      await screen.findByText(
+        "These backups are on this machine. Copy the backups folder somewhere else too, or connect Google Drive in Admin → Integrations, and keep your encryption key apart from it: no backup can be restored without it.",
+      ),
     ).toBeInTheDocument();
+  });
+
+  test("with Google Drive connected, the reminder says backups go there", async () => {
+    show(withDrive());
+    expect(
+      await screen.findByText(
+        "Each backup also goes to Google Drive. Keep your encryption key somewhere apart from your backups: no backup can be restored without it.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText(/Copy the backups folder somewhere else too/),
+    ).toBeNull();
   });
 });
 
@@ -553,6 +632,164 @@ describe("Back up now", () => {
     await user.click(button);
     expect(posts).toEqual([]);
   });
+
+  test("is held while the number kept on Google Drive has an unsaved change", async () => {
+    const posts: string[] = [];
+    server.use(
+      http.post("/api/v1/jobs/:name/run", () => {
+        posts.push("run");
+        return HttpResponse.json(queuedRun(), { status: 202 });
+      }),
+    );
+    show(withDrive({ keep: 2 }));
+    const user = userEvent.setup();
+    const keep = await screen.findByLabelText("Backups kept on Google Drive");
+    const button = screen.getByRole("button", { name: "Back up now" });
+    await user.clear(keep);
+    await user.type(keep, "5");
+    expect(button).toHaveAttribute("aria-disabled", "true");
+    expect(button).toHaveAccessibleDescription(
+      "Save the new number kept on Google Drive first: Back up now deletes old backups there by the saved one.",
+    );
+    await user.click(button);
+    expect(posts).toEqual([]);
+    // Both edited: the local Keep's hint, which is the one Back up now waits on first.
+    const local = screen.getByLabelText("Automatic backups to keep");
+    await user.clear(local);
+    await user.type(local, "3");
+    expect(button).toHaveAccessibleDescription(
+      "Save the new Keep first: Back up now deletes old backups by the saved one.",
+    );
+  });
+
+  test("a run that finished here but missed Google Drive says so, not Backup finished", async () => {
+    const before = backupRun({ finished_at: ago(DAY) });
+    const finished = new Date().toISOString();
+    const after = backupRun({ finished_at: finished });
+    let phase: "idle" | "running" | "done" = "idle";
+    serve(() =>
+      phase === "done"
+        ? withDrive(
+            {
+              error: "quota_full",
+              error_during: "upload",
+              error_at: finished,
+            },
+            { last_run: after, last_success: after },
+          )
+        : withDrive(
+            {},
+            {
+              running: phase === "running",
+              last_run: before,
+              last_success: before,
+            },
+          ),
+    );
+    server.use(
+      http.post("/api/v1/jobs/:name/run", () => {
+        phase = "running";
+        return HttpResponse.json(queuedRun(), { status: 202 });
+      }),
+    );
+    serveJobs(queuedRun({ status: "running", started_at: ago(SECOND) }));
+    const qc = show();
+    const user = userEvent.setup();
+    await user.click(
+      await screen.findByRole("button", { name: "Back up now" }),
+    );
+    await screen.findByRole("button", { name: "Backing up" });
+    await waitFor(() =>
+      expect(qc.getQueryData<BackupStatus>(backupKeys.status)?.running).toBe(
+        true,
+      ),
+    );
+    phase = "done";
+    await act(() => qc.invalidateQueries({ queryKey: backupKeys.status }));
+    expect(
+      await screen.findByText(
+        "Backup finished on this machine, but it didn't reach Google Drive. The Google Drive section says why.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Backup finished")).toBeNull();
+  });
+
+  test("a run started elsewhere that missed Google Drive is announced so", async () => {
+    let done = false;
+    const finished = new Date().toISOString();
+    const after = backupRun({ finished_at: finished });
+    serve(() =>
+      done
+        ? withDrive(
+            { error: "gave_up", error_during: "upload", error_at: finished },
+            { last_run: after, last_success: after },
+          )
+        : withDrive({}, { running: true }),
+    );
+    serveJobs(queuedRun({ status: "running", started_at: ago(SECOND) }));
+    const qc = show();
+    await screen.findByRole("button", { name: "Backing up" });
+    done = true;
+    await act(() => qc.invalidateQueries({ queryKey: backupKeys.status }));
+    expect(
+      await screen.findByText(
+        "Backup finished on this machine, but it didn't reach Google Drive. The Google Drive section says why.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Backup finished.")).toBeNull();
+  });
+});
+
+describe("paused after a restore", () => {
+  test("says how to finish the restore, and holds Back up now", async () => {
+    const posts: string[] = [];
+    server.use(
+      http.post("/api/v1/jobs/:name/run", () => {
+        posts.push("run");
+        return HttpResponse.json(queuedRun(), { status: 202 });
+      }),
+    );
+    show(backupStatus({ paused: true }));
+    expect(await screen.findByText("Finish the restore")).toBeVisible();
+    // Danger, as the bell's critical entry: nothing runs until the person restarts finpanel.
+    expect(
+      screen.getByText("Finish the restore").closest(".border-danger\\/30"),
+    ).not.toBeNull();
+    expect(
+      screen.getByText(
+        "The restored data opens only with the encryption key used for the restore. In the finpanel folder, open .env and set FINPANEL_MASTER_KEY to that key (or, if .env sets FINPANEL_MASTER_KEY_FILE, put the key in that file). Then run this command there to restart finpanel.",
+      ),
+    ).toBeVisible();
+    expect(
+      screen.getByText("docker compose up -d --force-recreate api worker"),
+    ).toBeVisible();
+    expect(
+      screen.getByText(
+        "Until finpanel restarts with that key, automatic backups and bank syncs stay paused.",
+      ),
+    ).toBeVisible();
+    // Above the cards: it explains every one of them.
+    expect(
+      screen
+        .getByText("Finish the restore")
+        .compareDocumentPosition(
+          screen.getByRole("region", { name: "Latest backup" }),
+        ) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    const button = screen.getByRole("button", { name: "Back up now" });
+    expect(button).toHaveAttribute("aria-disabled", "true");
+    expect(button).toHaveAccessibleDescription(
+      "Backups are paused until the restore is finished.",
+    );
+    await userEvent.setup().click(button);
+    expect(posts).toEqual([]);
+  });
+
+  test("nothing about it while the worker runs", async () => {
+    show();
+    await screen.findByText("Last successful backup");
+    expect(screen.queryByText("Finish the restore")).toBeNull();
+  });
 });
 
 describe("Automatic backups", () => {
@@ -724,6 +961,15 @@ describe("Automatic backups", () => {
     );
   });
 
+  test("an invalid number kept on Google Drive is the Drive card's, not this card's", async () => {
+    show(
+      withDrive({ keep: null }, { invalid_settings: ["backup.drive_keep"] }),
+    );
+    await screen.findByLabelText("Backups kept on Google Drive");
+    expect(screen.queryByText("Saved settings need fixing")).toBeNull();
+    expect(saveButton()).toHaveAttribute("aria-disabled", "true");
+  });
+
   test("an invalid saved schedule names the default the worker uses", async () => {
     show(backupStatus({ invalid_settings: ["backup.schedule"] }));
     expect(
@@ -756,5 +1002,80 @@ describe("Automatic backups", () => {
     await waitFor(() =>
       expect(puts).toEqual([{ key: "backup.keep", value: 14 }]),
     );
+  });
+});
+
+describe("after a restore", () => {
+  const restored = (over: Partial<BackupStatus> = {}) =>
+    backupStatus({
+      restored_at: "2026-10-20T09:30:00Z",
+      drive: {
+        ...backupStatus().drive,
+        connected: true,
+        folder_name: "finpanel backups",
+        folder_url: "https://drive.google.com/drive/folders/invented",
+      },
+      ...over,
+    });
+
+  test("warns once about the old machine while Google Drive is connected, until dismissed", async () => {
+    let current = restored();
+    const deletes: string[] = [];
+    server.use(
+      http.delete("/api/v1/backup/restore-notice", () => {
+        deletes.push("notice");
+        current = { ...current, restored_at: null };
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    show(() => current);
+    const notice = (
+      await screen.findByText("This finpanel was restored from a backup")
+    ).closest<HTMLElement>("[role='status']")!;
+    expect(notice).toHaveTextContent(
+      "stop finpanel there (docker compose down in its finpanel folder)",
+    );
+    // Above the cards, like the paused notice: it is about all of them.
+    expect(
+      notice.compareDocumentPosition(
+        screen.getByRole("region", { name: "Latest backup" }),
+      ) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    await userEvent.click(
+      within(notice).getByRole("button", { name: "Dismiss" }),
+    );
+    await waitFor(() =>
+      expect(
+        screen.queryByText("This finpanel was restored from a backup"),
+      ).toBeNull(),
+    );
+    expect(deletes).toEqual(["notice"]);
+  });
+
+  test("says nothing while Google Drive isn't connected", async () => {
+    show(restored({ drive: backupStatus().drive }));
+    expect(
+      await screen.findByRole("region", { name: "Latest backup" }),
+    ).toBeVisible();
+    expect(screen.queryByText(/restored from a backup/)).toBeNull();
+  });
+
+  test("a dismissal that fails keeps the notice and says why", async () => {
+    server.use(
+      http.delete("/api/v1/backup/restore-notice", () =>
+        problem(500, "server_error", "Invented failure."),
+      ),
+    );
+    show(restored());
+    const notice = (
+      await screen.findByText("This finpanel was restored from a backup")
+    ).closest<HTMLElement>("[role='status']")!;
+    await userEvent.click(
+      within(notice).getByRole("button", { name: "Dismiss" }),
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Invented failure.",
+    );
+    expect(notice).toBeInTheDocument();
   });
 });

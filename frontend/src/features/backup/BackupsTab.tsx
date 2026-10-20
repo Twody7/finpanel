@@ -1,17 +1,11 @@
-import {
-  useEffect,
-  useId,
-  useRef,
-  useState,
-  type FormEvent,
-  type ReactNode,
-} from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { useQueryClient } from "@tanstack/react-query";
 import { DatabaseBackup } from "lucide-react";
 import { Alert } from "@/shared/ui/Alert";
 import { Button, Spinner } from "@/shared/ui/Button";
 import { CARD, CARD_PADDING, CardRow, SectionHeader } from "@/shared/ui/Card";
+import { CopyValue } from "@/shared/ui/CopyValue";
 import { Delayed } from "@/shared/ui/Delayed";
 import { Input } from "@/shared/ui/Input";
 import { Select } from "@/shared/ui/Select";
@@ -23,17 +17,22 @@ import { formatRelative } from "@/shared/format";
 import { useNow } from "@/shared/useNow";
 import { useLocale } from "@/features/household/useLocale";
 import { useJobs, useRunJob } from "@/features/jobs/useJobs";
+import { RESTART_COMMAND } from "@/features/restart/command";
 import {
   BACKUP_JOB,
   backupKeys,
   backupStaleTitle,
   useBackupStatus,
+  useDismissRestoreNotice,
   useSaveBackupSettings,
   type BackupSchedule,
   type BackupSettings,
   type BackupStatus,
 } from "./useBackup";
-import { deviceTime, formatSize, formatWhen } from "./time";
+import { DriveCard, keepText } from "./DriveCard";
+import { FileName, Relative, When } from "./parts";
+import { RestoreCard } from "./RestoreCard";
+import { deviceTime, formatSize } from "./time";
 
 // Each card sizes its insides by its own width: full width below 2xl, half beside its peer.
 const SECTION = `${CARD} ${CARD_PADDING} flex flex-col gap-4 [container-type:inline-size]`;
@@ -60,24 +59,6 @@ const draftOf = (s: BackupStatus): Draft => ({
 
 const keepValid = (keep: string) =>
   /^\d+$/.test(keep) && Number(keep) >= 1 && Number(keep) <= 365;
-
-/** "yesterday" reads "Yesterday" where it opens a Stat value. */
-function Relative({ children }: { children: ReactNode }) {
-  return (
-    <span className="inline-block first-letter:uppercase">{children}</span>
-  );
-}
-
-/** "13/10/2026, 03:00 UTC · 04:00 on this device": never a bare time in an unnamed zone. */
-function When({ iso }: { iso: string }) {
-  const { t } = useTranslation();
-  const locale = useLocale();
-  return (
-    <span className="block">
-      {t("backup.latest.when", formatWhen(iso, locale))}
-    </span>
-  );
-}
 
 /** At most one notice about the last run: a failure, then staleness, then a warning. */
 function StateAlert({ status, now }: { status: BackupStatus; now: Date }) {
@@ -144,15 +125,32 @@ function Elapsed({ now }: { now: Date }) {
   );
 }
 
+/** The run ended well here, but its own upload to Google Drive failed. */
+function missedDrive(
+  lastRun: NonNullable<BackupStatus["last_run"]>,
+  drive: BackupStatus["drive"],
+): boolean {
+  return (
+    drive.connected &&
+    !!drive.error &&
+    drive.error_during === "upload" &&
+    !!drive.error_at &&
+    !!lastRun.finished_at &&
+    Date.parse(drive.error_at) === Date.parse(lastRun.finished_at)
+  );
+}
+
 /**
  * What to say when a run starts or ends. A run Back up now started here ends with a toast;
  * one the schedule or Admin → Jobs started, or one that failed, is announced in the live
  * region (a failure's visible result is the danger Alert). Only a run whose end is in the
- * status counts: a refused POST ends "busy" with nothing new to report.
+ * status counts: a refused POST ends "busy" with nothing new to report. A run that missed
+ * Google Drive never ends on a green "Backup finished".
  */
 function useRunFeedback(
   busy: boolean,
   lastRun: BackupStatus["last_run"],
+  drive: BackupStatus["drive"],
   startedHere: { current: boolean },
 ): string {
   const { t } = useTranslation();
@@ -176,7 +174,11 @@ function useRunFeedback(
     const mine = startedHere.current;
     startedHere.current = false;
     if (!lastRun || finished === before.finished) return;
-    if (lastRun.status === "success") {
+    if (lastRun.status === "success" && missedDrive(lastRun, drive)) {
+      const message = t("backup.latest.doneNotOnDrive");
+      if (mine) toast.push({ kind: "info", message });
+      else setMessage(message);
+    } else if (lastRun.status === "success") {
       if (mine)
         toast.push({ kind: "success", message: t("backup.latest.done") });
       else setMessage(t("backup.latest.announceDone"));
@@ -187,7 +189,7 @@ function useRunFeedback(
         }),
       );
     }
-  }, [busy, lastRun, startedHere, t, toast]);
+  }, [busy, lastRun, drive, startedHere, t, toast]);
   return message;
 }
 
@@ -196,11 +198,12 @@ type RunJob = ReturnType<typeof useRunJob>;
 function LatestCard({
   status,
   runJob,
-  keepUnsaved,
+  holdHint,
 }: {
   status: BackupStatus;
   runJob: RunJob;
-  keepUnsaved: boolean;
+  /** Why Back up now waits (an unsaved Keep, a paused worker), or null when it doesn't. */
+  holdHint: string | null;
 }) {
   const { t, i18n } = useTranslation();
   const locale = useLocale();
@@ -213,10 +216,15 @@ function LatestCard({
   const inFlight = useRef(false);
   // The POST only queues the run: `running` carries "busy" from there until it has finished.
   const busy = runJob.isPending || status.running;
-  // A run prunes by the saved Keep, so it waits for an edited Keep to be saved.
-  const held = busy || keepUnsaved;
+  // A run prunes by the saved Keeps, so it waits for an edited one to be saved.
+  const held = busy || holdHint !== null;
   const now = useNow(busy ? SECOND_MS : MINUTE_MS);
-  const announcement = useRunFeedback(busy, status.last_run, startedHere);
+  const announcement = useRunFeedback(
+    busy,
+    status.last_run,
+    status.drive,
+    startedHere,
+  );
   const language = i18n.language;
   const last = status.last_success;
   const next = status.next_run_at;
@@ -271,7 +279,7 @@ function LatestCard({
                 <When iso={last.finished_at} />
                 {last.file && (
                   <span className="block">
-                    <span className="break-all font-mono">{last.file}</span>
+                    <FileName name={last.file} />
                     {last.size !== null &&
                       ` · ${formatSize(last.size, locale)}`}
                   </span>
@@ -299,15 +307,19 @@ function LatestCard({
         />
       </dl>
       <p className="border-t border-border pt-4 text-sm text-text-muted">
-        {t("backup.latest.offsite")}
+        {t(
+          status.drive.connected
+            ? "backup.latest.offsiteDrive"
+            : "backup.latest.offsite",
+        )}
       </p>
       <div className="mt-auto flex flex-wrap items-center justify-end gap-x-3 gap-y-2 pt-2">
         {busy ? (
           <Elapsed now={now} />
         ) : (
-          keepUnsaved && (
+          holdHint && (
             <span id={hintId} className="text-xs text-text-muted">
-              {t("backup.latest.saveKeepFirst")}
+              {holdHint}
             </span>
           )
         )}
@@ -322,7 +334,7 @@ function LatestCard({
           }
           aria-busy={busy}
           aria-disabled={held}
-          aria-describedby={!busy && keepUnsaved ? hintId : undefined}
+          aria-describedby={!busy && holdHint ? hintId : undefined}
           onClick={() => void backUpNow()}
         >
           {busy ? t("backup.latest.busy") : t("backup.latest.now")}
@@ -358,7 +370,10 @@ function ScheduleCard({
   const [keepLeft, setKeepLeft] = useState(false);
   const [attempted, setAttempted] = useState(false);
   const saved = draftOf(status);
-  const invalid = status.invalid_settings;
+  // The number kept on Google Drive is the Drive card's to show and to fix.
+  const invalid = status.invalid_settings.filter(
+    (key) => key !== "backup.drive_keep",
+  );
   const off = draft.schedule === "off";
 
   const keepOk = keepValid(draft.keep);
@@ -522,19 +537,115 @@ function ScheduleCard({
   );
 }
 
-/** Both cards share the draft: Back up now waits while Keep has an unsaved edit. */
+/**
+ * The worker is parked after a restore until finpanel restarts with the restored key. Danger,
+ * like the bell's critical entry for it: nothing runs again until the person acts.
+ */
+function PausedAlert() {
+  const { t } = useTranslation();
+  return (
+    <Alert tone="danger" title={t("backup.paused.title")}>
+      <div className="flex flex-col gap-2">
+        <p className="max-w-prose">{t("backup.paused.step")}</p>
+        <CopyValue
+          value={RESTART_COMMAND}
+          copyLabel={t("restarting.copyCommand")}
+        />
+        <p className="max-w-prose text-text-muted">
+          {t("restarting.notDocker")}
+        </p>
+        <p className="max-w-prose">{t("restarting.required.paused")}</p>
+      </div>
+    </Alert>
+  );
+}
+
+/**
+ * Once after a restore, while Google Drive is connected: the restored data carries the old
+ * machine's Drive access, so both would send to one folder and prune each other's backups.
+ */
+function RestoredAlert() {
+  const { t } = useTranslation();
+  const dismiss = useDismissRestoreNotice();
+  const [error, setError] = useState<string | null>(null);
+
+  async function onDismiss() {
+    if (dismiss.isPending) return;
+    setError(null);
+    try {
+      await dismiss.mutateAsync();
+    } catch (err) {
+      setError(errorMessage(err, t));
+      return;
+    }
+    // The button that had focus is gone with the notice: the page takes it, not the body.
+    document.getElementById("content")?.focus();
+  }
+
+  return (
+    <Alert
+      tone="info"
+      role="status"
+      title={t("backup.restored.title")}
+      action={
+        <Button
+          variant="secondary"
+          size="sm"
+          aria-busy={dismiss.isPending}
+          icon={dismiss.isPending ? <Spinner /> : undefined}
+          onClick={() => void onDismiss()}
+        >
+          {t("common.dismiss")}
+        </Button>
+      }
+    >
+      <p className="max-w-prose">{t("restarting.oldMachine")}</p>
+      {error && (
+        <p role="alert" className="mt-2 max-w-prose text-danger">
+          {error}
+        </p>
+      )}
+    </Alert>
+  );
+}
+
+/**
+ * The cards share the drafts: Back up now waits while Keep, or the number kept on Google
+ * Drive, has an unsaved edit.
+ */
 function Loaded({ status, runJob }: { status: BackupStatus; runJob: RunJob }) {
+  const { t } = useTranslation();
   // Seeded once; later reads of the status only move what counts as saved.
   const [draft, setDraft] = useState(() => draftOf(status));
+  const [driveKeep, setDriveKeep] = useState(() => keepText(status.drive.keep));
+  const localUnsaved = draft.keep !== draftOf(status).keep;
+  const driveKeepUnsaved =
+    status.drive.connected && driveKeep !== keepText(status.drive.keep);
+  const holdHint = status.paused
+    ? t("backup.latest.pausedFirst")
+    : localUnsaved
+      ? t("backup.latest.saveKeepFirst")
+      : driveKeepUnsaved
+        ? t("backup.latest.saveDriveKeepFirst")
+        : null;
   return (
-    <CardRow from="2xl">
-      <LatestCard
-        status={status}
-        runJob={runJob}
-        keepUnsaved={draft.keep !== draftOf(status).keep}
-      />
-      <ScheduleCard status={status} draft={draft} onChange={setDraft} />
-    </CardRow>
+    <div className="flex flex-col gap-6">
+      {status.paused && <PausedAlert />}
+      {status.restored_at && status.drive.connected && <RestoredAlert />}
+      <CardRow from="2xl">
+        <LatestCard status={status} runJob={runJob} holdHint={holdHint} />
+        <ScheduleCard status={status} draft={draft} onChange={setDraft} />
+      </CardRow>
+      {/* The first row makes backups; this one sends them away and brings them back. */}
+      <CardRow from="2xl">
+        <DriveCard
+          status={status}
+          keep={driveKeep}
+          onKeepChange={setDriveKeep}
+        />
+        <RestoreCard />
+      </CardRow>
+    </div>
   );
 }
 
@@ -580,6 +691,43 @@ function LoadingCards() {
             </div>
             <Skeleton className="h-4 w-3/4" />
             <Skeleton className="ml-auto mt-auto h-10 w-20" />
+          </div>
+        </CardRow>
+        <CardRow from="2xl" className="mt-6">
+          <div aria-hidden="true" className={SECTION}>
+            <div className="flex flex-col gap-1.5">
+              <div className="flex items-center gap-2">
+                <Skeleton className="h-5 w-40" />
+                <Skeleton className="h-5 w-24" />
+              </div>
+              <Skeleton className="h-4 w-80 max-w-full" />
+            </div>
+            <div className="grid grid-cols-1 gap-x-8 gap-y-5 [@container(min-width:48rem)]:grid-cols-2">
+              <div className="flex flex-col gap-4">
+                <div className={STATS}>
+                  {[0, 1].map((i) => (
+                    <div key={i} className="flex flex-col gap-1.5">
+                      <Skeleton className="h-4 w-36" />
+                      <Skeleton className="h-8 w-32" />
+                      <Skeleton className="h-3 w-64 max-w-full" />
+                    </div>
+                  ))}
+                </div>
+                <Skeleton className="h-4 w-64 max-w-full" />
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <Skeleton className="h-4 w-24" />
+                <Skeleton className="h-10 w-full max-w-xs" />
+                <Skeleton className="ml-auto mt-auto h-10 w-20" />
+              </div>
+            </div>
+          </div>
+          {/* Restore from a backup: a title, two lines, its button bottom right. */}
+          <div aria-hidden="true" className={SECTION}>
+            <Skeleton className="h-5 w-48" />
+            <Skeleton className="h-4 w-full max-w-prose" />
+            <Skeleton className="h-4 w-2/3 max-w-prose" />
+            <Skeleton className="ml-auto mt-auto h-10 w-52" />
           </div>
         </CardRow>
       </Delayed>

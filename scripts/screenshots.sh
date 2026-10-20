@@ -6,9 +6,10 @@
 #   2. scripts/demo/seed.py setup: the household, as the setup wizard leaves it.
 #   3. e2e/shots/guide.spec.ts: Enable Banking's guide, before any bank is connected.
 #   4. scripts/demo/seed.py bank --no-confirm: the Demo Bank's accounts, twelve months of
-#      entries, rules, roles, last month closed, a backup.
+#      entries, rules, roles, last month closed, a backup, and Google Drive shown connected
+#      (invented settings: nothing is ever sent to Google).
 #   5. e2e/shots/app.spec.ts: the README's screens and GIFs, dark (it confirms this month's
-#      plan).
+#      plan), Backups with Google Drive connected among them.
 #   6. e2e/shots/encode.mjs: PNG -> WebP and WebM -> GIF, into docs/images/ and
 #      frontend/public/guide/enable-banking/.
 # Then the stack, its volumes and its images are removed. Needs Docker, pnpm (with the

@@ -130,7 +130,7 @@ class RequestIdMiddleware(BaseHTTPMiddleware):
                     "user_id": getattr(request.state, "user_id", None),
                 },
             )
-            response = problem(500, "internal-error", "Internal server error", "", request)
+            response = problem(500, "internal-error", "Something went wrong", "", request)
             response.headers["X-Request-ID"] = rid
             return response
         response.headers["X-Request-ID"] = rid

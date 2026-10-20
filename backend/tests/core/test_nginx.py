@@ -5,6 +5,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+import pytest
+
 from finpanel.modules.expenses import importer
 
 TEMPLATE = Path(__file__).resolve().parents[3] / "deploy/nginx/default.conf.template"
@@ -64,10 +66,11 @@ def _limits() -> tuple[int, int]:
 def test_every_other_route_keeps_the_1m_body_limit() -> None:
     server, _ = _limits()
     assert server == 1024 * 1024
-    # Exactly two limits: the server's and the preview route's. A raise anywhere else (say in
-    # location /api/) would lift every route nested under it.
+    # Exactly four limits: the server's, the preview route's, and one each for the two restore
+    # routes. A raise anywhere else (say in location /api/) would lift every route nested
+    # under it.
     conf = TEMPLATE.read_text()
-    assert re.findall(r"client_max_body_size (\S+);", conf) == ["1m", "6m"]
+    assert re.findall(r"client_max_body_size (\S+);", conf) == ["1m", "6m", "210m", "210m"]
 
 
 def test_the_preview_route_takes_any_file_the_importer_accepts_and_no_more_than_8m() -> None:
@@ -100,3 +103,42 @@ def test_bare_legal_is_a_404_with_the_security_headers() -> None:
     body = _location(TEMPLATE.read_text(), "= /legal")
     assert re.search(r"^\s*return 404;$", body, flags=re.M), body
     assert "include /etc/nginx/security-headers.inc;" in body
+
+
+@pytest.mark.parametrize("path", ["/api/v1/backup/restore", "/api/v1/setup/restore"])
+def test_the_restore_routes_take_a_whole_backup_streamed_and_wait_for_the_swap(path: str) -> None:
+    from finpanel.modules.backup.restore import MAX_BACKUP_BYTES
+
+    conf = TEMPLATE.read_text()
+    block = re.search(rf"location = {re.escape(path)} \{{([^}}]*)\}}", conf)
+    assert block, path
+    body = block.group(1)
+    limit = re.search(r"client_max_body_size (\S+);", body)
+    assert (
+        limit and MAX_BACKUP_BYTES + 1024 + HEADROOM <= _bytes(limit.group(1)) <= 256 * 1024 * 1024
+    )
+    assert "proxy_request_buffering off;" in body
+    assert "proxy_read_timeout 600s;" in body and "proxy_send_timeout 600s;" in body
+
+
+@pytest.mark.parametrize("path", ["/api/v1/backup/restore", "/api/v1/setup/restore"])
+def test_the_proxy_waits_longer_than_a_restore_may_run(path: str) -> None:
+    """The restore answers within RESTORE_BUDGET_S of receiving the files, restart_required
+    included: the proxy must not cut it first. The rest is the files' copy into the api's temp
+    dir and the response."""
+    from finpanel.modules.backup.restore import RESTORE_BUDGET_S
+
+    conf = TEMPLATE.read_text()
+    block = re.search(rf"location = {re.escape(path)} \{{([^}}]*)\}}", conf)
+    assert block, path
+    read = re.search(r"proxy_read_timeout (\d+)s;", block.group(1))
+    assert read and int(read.group(1)) >= RESTORE_BUDGET_S + 60
+
+
+def test_no_proxy_limit_can_block_a_restore() -> None:
+    """The api's guard and slot let one restore body through and refuse the rest from their
+    headers alone. A proxy-wide connection limit would add nothing, and an early answer keeps
+    nginx's count held while the client goes on sending: a stranger could block every
+    restore."""
+    conf = TEMPLATE.read_text()
+    assert "limit_conn" not in conf

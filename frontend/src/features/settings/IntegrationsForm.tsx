@@ -1,4 +1,5 @@
 import { useId, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import type { SettingView, ProbeResult } from "./useSettings";
@@ -7,6 +8,9 @@ import { SettingField } from "./SettingField";
 import { SettingGuide } from "./SettingGuide";
 import { ProviderIcon, type ProviderId } from "./ProviderIcon";
 import { EnableBankingCard } from "./EnableBankingCard";
+import { GoogleDriveCard } from "@/features/gdrive/GoogleDriveCard";
+import { gdriveProbeText } from "@/features/gdrive/messages";
+import { gdriveKeys } from "@/features/gdrive/useGdrive";
 import { APP_ID_KEY } from "./ebGuide/useEbGuideStatus";
 import { stepNumber } from "./ebGuide/steps";
 import {
@@ -23,7 +27,8 @@ import { errorMessage } from "@/shared/api/errorMessage";
 // Which field gets an above-the-field SettingGuide, and under which i18n prefix.
 // The two price-provider keys share a "pricing" group but each gets its own guide.
 // Enable Banking's whole card (guide, certificate, callback URL, App ID, private key) is
-// owned by EnableBankingCard instead - see the group === "enable_banking" branch below.
+// owned by EnableBankingCard instead - see the group === "enable_banking" branch below - and
+// Google Drive's (client ID, secret, connection) by GoogleDriveCard.
 // No provider means no logo header: the Brave key's guide carries no Brave mark.
 const FIELD_GUIDES: Record<string, { i18nKey: string; provider?: ProviderId }> =
   {
@@ -86,13 +91,16 @@ function probeTextTone(result: ProbeResult): string {
  * What a test found, in a sentence that names the next step. A failure with a reason code
  * reads from the code, never from the provider's prose; one without (an older server, a
  * network error) falls back to the detail. `guideStep` is the number of the guide's
- * certificate step in the environment being followed.
+ * certificate step in the environment being followed. Google Drive's reads in its own words.
  */
 function probeResultText(
   t: TFunction,
   result: ProbeResult,
   guideStep: number,
+  group: string,
 ): string {
+  if (group === "gdrive" && result.status !== "not_implemented")
+    return gdriveProbeText(t, result);
   if (result.status === "ok") return t("settings.probe.ok");
   if (result.status === "not_implemented")
     return t("settings.probe.notImplemented");
@@ -202,6 +210,7 @@ export function IntegrationsForm({
 }: Props) {
   const { t } = useTranslation();
   const toast = useToast();
+  const qc = useQueryClient();
   const { openGuide } = useGuide();
   const guideEnv = useEbGuideProgress().env ?? "production";
   const certificateStep = stepNumber(guideEnv, "certificate")!;
@@ -294,7 +303,16 @@ export function IntegrationsForm({
       toast.push({ kind: "success", message: t("settings.cleared") });
     } catch (err) {
       setSaveErrors((e) => ({ ...e, [group]: errorMessage(err, t) }));
+    } finally {
+      refreshGroupStatus(group);
     }
+  }
+
+  // Google Drive's card says whether a client is saved (`configured`): read it again after
+  // the client changed, or Connect lags behind Save.
+  function refreshGroupStatus(group: string) {
+    if (group === "gdrive")
+      void qc.invalidateQueries({ queryKey: gdriveKeys.status });
   }
 
   async function saveGroup(group: string, groupItems: SettingView[]) {
@@ -344,6 +362,7 @@ export function IntegrationsForm({
       setSaveErrors((e) => ({ ...e, [group]: errorMessage(err, t) }));
     } finally {
       setSaving((s) => ({ ...s, [group]: false }));
+      refreshGroupStatus(group);
     }
   }
 
@@ -410,7 +429,12 @@ export function IntegrationsForm({
                 role="status"
                 className={`mr-auto max-w-prose text-sm ${probeTextTone(probeResults[group]!)}`}
               >
-                {probeResultText(t, probeResults[group]!, certificateStep)}
+                {probeResultText(
+                  t,
+                  probeResults[group]!,
+                  certificateStep,
+                  group,
+                )}
               </p>
             )}
             {guideStep && (
@@ -468,10 +492,35 @@ export function IntegrationsForm({
                 {group === "enable_banking" && (
                   <ProviderIcon provider="enable_banking" />
                 )}
+                {group === "gdrive" && <ProviderIcon provider="gdrive" />}
                 {t(`settings.groups.${group}`)}
               </Heading>
             )}
-            {group === "enable_banking" ? (
+            {group === "gdrive" ? (
+              (() => {
+                const field = (key: string) =>
+                  groupItems.find((i) => i.key === key);
+                const id = field("gdrive.client_id");
+                const secret = field("gdrive.client_secret");
+                return (
+                  <GoogleDriveCard
+                    clientIdField={id && renderField(id)}
+                    clientSecretField={secret && renderField(secret)}
+                    actions={actions}
+                    credentialsDirty={dirty}
+                    // A test of the old connection says nothing about the new one.
+                    onConnectionChange={() =>
+                      setProbeResults((r) => {
+                        if (!("gdrive" in r)) return r;
+                        const next = { ...r };
+                        delete next.gdrive;
+                        return next;
+                      })
+                    }
+                  />
+                );
+              })()
+            ) : group === "enable_banking" ? (
               (() => {
                 const appId = groupItems.find(
                   (i) => i.key === "enable_banking.app_id",

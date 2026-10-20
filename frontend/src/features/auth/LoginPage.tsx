@@ -13,9 +13,13 @@ import { useLogin, useSetupStatus, useTotpLogin } from "./useSession";
 import { formatLockedUntil } from "./lockedUntil";
 import { AppLink } from "@/app/AppLink";
 import { useNavigateFn } from "@/app/navigate";
+import { useDocumentTitle } from "@/app/useDocumentTitle";
 
-export function LoginPage() {
+/** `restored`: arrived from the restarting page after a restore (`/login?restored=1`). */
+export function LoginPage({ restored = false }: { restored?: boolean }) {
   const { t } = useTranslation();
+  // Its own tab title: after a sign-out or a restore the last page's would stay.
+  useDocumentTitle(t("login.title"));
   const navigate = useNavigateFn();
   const login = useLogin();
   const totp = useTotpLogin();
@@ -152,6 +156,15 @@ export function LoginPage() {
               {t(stage === "password" ? "login.intro" : "login.totpIntro")}
             </p>
           </div>
+          {/* On a new machine, says which login to use: the backup's. And, on the page that
+              stays until sign-in (the restarting one may pass in seconds), what to do about
+              the old machine. */}
+          {restored && !noAccount && (
+            <Alert tone="success" role="status" className="mt-6">
+              <p>{t("login.restored")}</p>
+              <p className="mt-2">{t("restarting.oldMachine")}</p>
+            </Alert>
+          )}
           {noAccount && (
             <Alert
               tone="info"

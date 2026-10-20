@@ -4,13 +4,13 @@ Real banks need HTTPS. Enable Banking accepts only an `https://` redirect URL fo
 
 finpanel doesn't handle certificates itself. You put a reverse proxy in front of it, which serves `https://` and passes requests to finpanel's web port (`127.0.0.1:8080`). Pick one:
 
-- [Caddy on a server](#caddy-on-a-server): a machine with its own domain name, reachable from wherever you are. Caddy gets and renews a real certificate.
+- [Caddy with a domain name](#caddy-with-a-domain-name): a machine with its own domain name, reachable from wherever you are. Caddy gets and renews a real certificate.
 - [Caddy on one computer](#caddy-on-one-computer): finpanel only on the computer it runs on, with Caddy's own certificate. Nothing is exposed to the network.
 - [Tailscale](#tailscale): a real `https://<machine>.<tailnet>.ts.net` address on your private Tailscale network, with no certificates to manage.
 
 Whichever you pick, finish with [Your address and the redirect URL](#your-address-and-the-redirect-url).
 
-## Caddy on a server
+## Caddy with a domain name
 
 With [Caddy](https://caddyserver.com) on the same machine as finpanel, and a domain name pointing at it, the whole `Caddyfile` is:
 

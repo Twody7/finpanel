@@ -2,7 +2,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from fastapi import FastAPI
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from finpanel.core.registry import JobDescriptor, JobRegistry, ScheduleFunc
 from finpanel.modules.auth.models import Session, User
@@ -234,3 +234,27 @@ async def test_the_scheduler_leaves_settings_driven_jobs_to_enqueue_due(app: Fas
     reg.register(JobDescriptor("t.settings", _noop, schedule=_daily_at(datetime.now(UTC))))
     sched = build_scheduler(_ctx(app), registry=reg)
     assert {j.id for j in sched.get_jobs()} == {"t.fixed", "_poll_queued", "_enqueue_due"}
+
+
+async def test_a_one_off_date_that_passed_before_the_start_is_still_due(app: FastAPI) -> None:
+    passed = datetime.now(UTC) - timedelta(hours=1)
+    ahead = datetime.now(UTC) + timedelta(hours=1)
+    dates = {"t.passed": passed, "t.ahead": ahead}
+
+    def once(name: str) -> ScheduleFunc:
+        async def schedule(_svc: SettingsService) -> dict[str, Any]:
+            return {"trigger": "date", "run_date": dates[name].isoformat()}
+
+        return schedule
+
+    reg = JobRegistry()
+    for name in dates:
+        reg.register(JobDescriptor(name, _noop, schedule=once(name)))
+    ctx = _ctx(app)  # started now, after `passed`
+    assert await enqueue_due(ctx, registry=reg) == ["t.passed"]
+    async with ctx.session_factory() as s:
+        await s.execute(
+            update(JobRun).where(JobRun.job_name == "t.passed").values(status="success")
+        )
+        await s.commit()
+    assert await enqueue_due(ctx, registry=reg) == []  # its run came after the date

@@ -106,7 +106,26 @@ async def test_a_folder_the_worker_cannot_write_says_how_to_fix_it(tmp_path: Pat
             await writer.write_backup(folder, PASSWORD, chunks(b"x"), NOW)
         # A folder Docker created on Linux belongs to root: chmod alone can't fix that one.
         assert 'sudo chown "$(id -u):$(id -g)" backups' in str(raised.value)
+        # g+w alone leaves a folder made under a umask of 077 at 0720: no way in for the group.
+        assert "chmod g+rwx backups" in str(raised.value)
         assert redact_text(str(raised.value)) == str(raised.value)
+    finally:
+        folder.chmod(0o700)
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads anywhere")
+async def test_a_folder_the_worker_cannot_even_look_into_says_how_to_fix_it(
+    tmp_path: Path,
+) -> None:
+    """A host folder mode 0700 owned by another uid (a `mktemp -d`, or a ./backups the worker's
+    user isn't the owner of) refuses even a stat of a name in it: that is the same fix, never
+    an "[Errno 13]" with the container's path."""
+    folder = tmp_path / "backups"
+    folder.mkdir(mode=0o000)
+    try:
+        with pytest.raises(BackupError, match="FINPANEL_BACKUP_GID") as raised:
+            await writer.write_backup(folder, PASSWORD, chunks(b"x"), NOW, manual=True)
+        assert "Errno" not in str(raised.value) and str(folder) not in str(raised.value)
     finally:
         folder.chmod(0o700)
 
@@ -210,3 +229,28 @@ def test_prune_orders_a_plain_stamp_before_a_later_one_in_the_same_second(
 def test_prune_refuses_to_keep_nothing(tmp_path: Path) -> None:
     with pytest.raises(ValueError):
         writer.prune(tmp_path, 0)
+
+
+async def test_a_manual_backup_gets_a_manual_name(tmp_path: Path) -> None:
+    written = await writer.write_backup(
+        tmp_path, PASSWORD, chunks(b"SELECT 1;\n"), NOW, manual=True
+    )
+    name = "finpanel-manual-20261013-030000-250000.sql.enc"
+    assert written.name == name
+    assert sorted(os.listdir(tmp_path)) == [name, f"{name}.hmac"]
+    assert decrypt(PASSWORD, (tmp_path / name).read_bytes()) == b"SELECT 1;\n"
+
+
+def test_prune_never_touches_a_manual_backup_and_sweeps_its_partials(tmp_path: Path) -> None:
+    _pair(tmp_path, "finpanel-manual-20261001-030000-000000.sql.enc")
+    for day in (2, 3):
+        _pair(tmp_path, f"finpanel-auto-2026100{day}-030000-000000.sql.enc")
+    (tmp_path / ".finpanel-manual-20261004-030000-000000.sql.enc.partial").write_bytes(b"cut")
+    (tmp_path / ".finpanel-manual-20261004-030000-000000.sql.enc.hmac.partial").write_bytes(b"x")
+    assert writer.prune(tmp_path, 1) == ["finpanel-auto-20261002-030000-000000.sql.enc"]
+    assert sorted(os.listdir(tmp_path)) == [
+        "finpanel-auto-20261003-030000-000000.sql.enc",
+        "finpanel-auto-20261003-030000-000000.sql.enc.hmac",
+        "finpanel-manual-20261001-030000-000000.sql.enc",
+        "finpanel-manual-20261001-030000-000000.sql.enc.hmac",
+    ]

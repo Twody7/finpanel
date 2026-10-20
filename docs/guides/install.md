@@ -5,7 +5,7 @@ finpanel runs in Docker. On macOS and Windows you need only two programs:
 - [Docker Desktop](https://www.docker.com/products/docker-desktop/). It includes Docker Compose; finpanel needs Compose 2.23 or later, which any current Docker Desktop has.
 - [Git](https://git-scm.com/downloads), to download finpanel and to update it later.
 
-Everything else (the database, the web server, the backup tools) runs inside containers. You don't need Python, Node, make, bash or openssl on your computer.
+Everything else (the database, the part that serves finpanel's pages, the backup tools) runs inside containers. You don't need Python, Node, make, bash or openssl on your computer.
 
 On Linux, see [Linux notes](#linux-notes) first.
 
@@ -61,11 +61,14 @@ docker compose up -d
 
 The first start builds finpanel's images, which takes a few minutes. Later starts take seconds.
 
-Open `http://localhost:8080` (or your `https://` address, once HTTPS is set up). The setup wizard opens.
+Open `http://localhost:8080` (or your `https://` address, once HTTPS is set up). finpanel's first screen asks how you want to start:
+
+- **Set up a new finpanel** opens the setup wizard, which creates your login. Follow the steps below.
+- **Restore from a backup** brings back a finpanel you had, from a backup and your encryption key. See [Restore on a new machine](backups.md#restore-on-a-new-machine).
 
 ## 4. Get the setup token
 
-Creating the login needs a **setup token**, so nobody else can claim a fresh finpanel. finpanel makes one on its first start and prints it in the api's log. The wizard asks for it on its first step.
+Both choices need a **setup token**, so nobody else can claim a fresh finpanel. finpanel makes one on its first start and prints it in the api's log. The wizard asks for it on its first step, and the restore screen asks for it beside the backup's files.
 
 On macOS:
 
@@ -89,13 +92,13 @@ To choose the token yourself instead, set `FINPANEL_BOOTSTRAP_TOKEN` in `.env` b
 
 ## 5. Save your encryption key
 
-The wizard shows finpanel's **encryption key** once and asks you to save it, for example in your password manager. Do it: if the key is ever lost, your backups can no longer be decrypted, and the secrets finpanel stores (the bank key, provider API keys and two-factor secrets) become unreadable. Two-factor sign-in then stops working, recovery codes included, and you [start over with a new login](reset-login.md). See [Backups and your encryption key](backups.md#your-encryption-key).
+The wizard shows finpanel's **encryption key** once and asks you to save it, for example in your password manager. Do it: if the key is ever lost, your backups can no longer be decrypted, and the secrets finpanel stores (the bank key, provider API keys, the Google Drive connection and two-factor secrets) become unreadable. Two-factor sign-in then stops working, recovery codes included, and you [start over with a new login](reset-login.md). See [Backups and your encryption key](backups.md#your-encryption-key).
 
 ## Next steps
 
 - [Set up HTTPS](https.md), needed for real banks.
 - [Connect your banks](enable-banking.md) with Enable Banking. finpanel shows the same guide under Admin → Integrations.
-- [Backups](backups.md): automatic from the first day; copy them somewhere else too.
+- [Backups](backups.md): automatic from the first day; copy them somewhere else too, or send them to your Google Drive ([guide](google-drive.md)).
 
 ## Who can reach finpanel
 
@@ -119,7 +122,7 @@ Before the first `docker compose up`, create the `backups` folder yourself and l
 ```bash
 mkdir -p backups
 echo "FINPANEL_BACKUP_GID=$(id -g)" >> .env
-chmod g+w backups
+chmod g+rwx backups
 docker compose up -d
 ```
 

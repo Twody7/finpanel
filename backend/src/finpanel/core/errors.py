@@ -54,6 +54,13 @@ class BadGateway(AppError):
     status, type, title = 502, "bad-gateway", "Upstream service failed"
 
 
+class ServerError(AppError):
+    """A failure the server can't put in a person's words: the detail is fixed copy, the cause
+    goes to the log, never into the response."""
+
+    status, type, title = 500, "server-error", "Something went wrong"
+
+
 class RateLimited(AppError):
     status, type, title = 429, "rate-limited", "Too many requests"
 

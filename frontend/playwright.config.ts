@@ -33,6 +33,8 @@ export default defineConfig({
         "setup-and-login.spec.ts",
         "monthly-plan.spec.ts",
         "expenses.spec.ts",
+        // Restores over the shared instance: its own project below, run last by e2e.sh.
+        "restore.spec.ts",
         // `make screenshots` captures, on their own demo stack (playwright.shots.config.ts).
         "shots/**",
       ],
@@ -55,5 +57,22 @@ export default defineConfig({
       dependencies: ["plan"],
       use: { ...devices["Desktop Chrome"], storageState: STORAGE_STATE },
     },
+    // The fresh-install restore: ./scripts/e2e.sh runs it on its own (`--project restore`),
+    // after the other specs and after taking a backup and removing the login. Defined only
+    // then, so a plain `playwright test` never restores over the shared instance.
+    ...(process.env.E2E_RESTORE_BACKUP
+      ? [
+          {
+            name: "restore",
+            testMatch: "restore.spec.ts",
+            timeout: 600_000,
+            use: { ...devices["Desktop Chrome"], storageState: STORAGE_STATE },
+            metadata: {
+              backup: process.env.E2E_RESTORE_BACKUP,
+              key: process.env.E2E_RESTORE_KEY,
+            },
+          },
+        ]
+      : []),
   ],
 });

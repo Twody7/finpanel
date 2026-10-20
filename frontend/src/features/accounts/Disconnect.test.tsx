@@ -353,7 +353,7 @@ test("a refused redirect URL shows inside the card that asked, with no toast, an
   });
   await user.click(reconnect[0]!);
   const alert = await screen.findByText(
-    "Enable Banking refused this server's redirect URL",
+    "Enable Banking refused finpanel's redirect URL",
   );
   // Inside the card that asked, below its header.
   expect(
@@ -375,7 +375,7 @@ test("a refused redirect URL shows inside the card that asked, with no toast, an
   await user.click(screen.getAllByRole("button", { name: /^reconnect$/i })[0]!);
   await waitFor(() =>
     expect(
-      screen.queryByText("Enable Banking refused this server's redirect URL"),
+      screen.queryByText("Enable Banking refused finpanel's redirect URL"),
     ).not.toBeInTheDocument(),
   );
 });

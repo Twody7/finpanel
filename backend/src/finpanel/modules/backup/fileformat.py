@@ -10,7 +10,8 @@ restore.sh read the worker's backups:
                and a newline
 
 The format is frozen: changing anything here strands every backup ever made.
-`scripts/tests/backup-roundtrip.sh` holds it to both restore tools.
+`scripts/tests/backup-roundtrip.sh` holds it to both restore tools. `Decryptor`, `mac_of` and
+`sidecar_matches` (the in-app restore's) only read it.
 """
 
 from __future__ import annotations
@@ -18,6 +19,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import os
+from pathlib import Path
 
 from cryptography.hazmat.primitives import padding
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
@@ -26,6 +28,8 @@ MAGIC = b"Salted__"
 SALT_LEN = 8
 ITERATIONS = 600_000
 _BLOCK_BITS = 128
+HEADER_LEN = len(MAGIC) + SALT_LEN
+_READ = 1024 * 1024
 
 
 def password_for(master_key_text: str) -> bytes:
@@ -79,3 +83,37 @@ class Encryptor:
         if not self._finished:
             raise RuntimeError("the sidecar is only known after finish()")
         return f"{self._mac.hexdigest()}\n".encode("ascii")
+
+
+class Decryptor:
+    """File bytes in, plaintext out: what `openssl enc -d` does with a backup. `header` is the
+    file's first 16 bytes. Constructing one runs the PBKDF2: build it off the event loop."""
+
+    def __init__(self, password: bytes, header: bytes) -> None:
+        if len(header) != HEADER_LEN or not header.startswith(MAGIC):
+            raise ValueError("not a backup file")
+        key, iv = derive(password, header[len(MAGIC) :])
+        self._cipher = Cipher(algorithms.AES(key), modes.CBC(iv)).decryptor()
+        self._unpadder = padding.PKCS7(_BLOCK_BITS).unpadder()
+
+    def update(self, data: bytes) -> bytes:
+        return self._unpadder.update(self._cipher.update(data))
+
+    def finish(self) -> bytes:
+        """Raises ValueError for a file whose padding is wrong (damaged, or another key)."""
+        return self._unpadder.update(self._cipher.finalize()) + self._unpadder.finalize()
+
+
+def mac_of(path: Path, password: bytes) -> str:
+    """The .hmac a backup file should have, read in chunks (a backup never sits whole in memory)."""
+    mac = hmac.new(password, digestmod=hashlib.sha256)
+    with path.open("rb") as f:
+        while chunk := f.read(_READ):
+            mac.update(chunk)
+    return mac.hexdigest()
+
+
+def sidecar_matches(path: Path, sidecar_text: str, password: bytes) -> bool:
+    expected = sidecar_text.strip().lower()
+    # compare_digest takes ASCII text only; anything else is no .hmac finpanel wrote.
+    return expected.isascii() and hmac.compare_digest(mac_of(path, password), expected)

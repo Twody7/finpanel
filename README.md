@@ -14,7 +14,7 @@
 
 <img src="docs/images/readme/hero-home.webp" alt="finpanel's Home page: everyday money, this month's plan, a 12-month chart and the biggest categories." width="100%">
 
-finpanel pulls your bank transactions, helps you categorise them, works out what's left to save or invest each month, and keeps your net worth in one place. It is for one household and runs entirely on a computer you control. Backend: FastAPI and PostgreSQL 16. Frontend: a React and TypeScript app served by nginx. Database, API, background worker and web server all start with one `docker compose up`.
+finpanel pulls your bank transactions, helps you categorise them, works out what's left to save or invest each month, and keeps your net worth in one place. It is for one household and runs entirely on a computer you control. Backend: FastAPI and PostgreSQL 16. Frontend: a React and TypeScript app served by nginx. Database, API, background worker and the web front end all start with one `docker compose up`.
 
 ## Built around a monthly routine
 
@@ -71,19 +71,28 @@ Bring in the year you tracked in a spreadsheet by mapping its columns to months,
 
 ### Backups
 
-Automatic, encrypted backups on a schedule you choose, with the last and the next run shown in Admin → Backups.
+Automatic, encrypted backups on a schedule you choose, with **Back up now** for one straight away. Admin → Backups shows the last and the next run.
 
-![Admin, Backups: the last and the next automatic backup.](docs/images/app/backups.webp)
+![Admin, Backups: the last and the next backup, Back up now, and the automatic backup schedule.](docs/images/app/backups.webp)
+
+### Google Drive backups and restore
+
+Connect your own Google Drive once and every backup is also copied to a folder there, encrypted with your key before it leaves, so losing this computer doesn't lose your data. finpanel sees only the files it put in that folder. If Google can't be reached it tries again, and the notification bell tells you when a backup didn't arrive. To go back, **Restore from a backup** in Admin → Backups, or on a fresh install's first screen, takes the backup's two files and your encryption key.
+
+![Admin, Backups: the Google Drive card with the last backup sent to Drive and how many are kept there, beside the Restore from a backup card.](docs/images/app/drive-backups.webp)
+
+Setting Drive up takes about ten minutes: follow the [Google Drive guide](docs/guides/google-drive.md), or the same guide inside finpanel under **Admin → Integrations**.
 
 ## Your data stays with you
 
-Your financial data is stored only in finpanel's own PostgreSQL database, on the machine you run it on. There is no finpanel cloud, no finpanel account, and no telemetry, analytics or crash reporting. finpanel never sends your data anywhere except through the connections you set up yourself:
+Your financial data is stored only in finpanel's own PostgreSQL database, on the machine you run it on, and, if you connect Google Drive, in encrypted backups there. There is no finpanel cloud, no finpanel account, and no telemetry, analytics or crash reporting. finpanel never sends your data anywhere except through the connections you set up yourself:
 
 - **Enable Banking**, to reach your banks. finpanel asks it for your accounts, balances and transactions, through the application you register and requests signed with a private key that stays on your computer. You authorise each bank by signing in at the bank, in your browser.
 - **Brave Search**, only if you add an API key in Admin → Integrations and open an entry's web search. finpanel sends Brave the first few words of that entry's description, with every word that holds a digit removed (card numbers, IBANs, dates, amounts, references). finpanel never logs the query.
+- **Google Drive**, only if you connect it in Admin → Integrations, through a client ID and secret you create in your own Google Cloud project. finpanel talks to `oauth2.googleapis.com` (to connect, to renew its access and, when you disconnect, to give that access back) and to `www.googleapis.com` (to read your Google account's email address, create its folder, upload each backup's `.sql.enc` and `.hmac`, and list and delete its own older backups). Google receives the backup files already encrypted with your key, and their names; finpanel sees only the files it created.
 - **The web-search link.** Without a key, the same cleaned words open a Google, DuckDuckGo or Bing search in a new tab. Your browser makes that request, not finpanel, and finpanel's pages send no referrer.
 
-Nothing else goes out. Prices are not fetched yet: the CoinGecko and Alpha Vantage keys in Admin → Integrations are kept for the planned investments feature, and nothing calls them today. Backups are written to a folder on the same machine; where you copy them is up to you.
+Nothing else goes out. Prices are not fetched yet: the CoinGecko and Alpha Vantage keys in Admin → Integrations are kept for the planned investments feature, and nothing calls them today. Backups are written to a folder on the same machine, and to Google Drive only if you connect it.
 
 ## Security
 
@@ -93,9 +102,9 @@ finpanel holds bank data, so it is built with security first. Each of these is i
 - **Sessions.** Cookies are `HttpOnly`, `Secure` and `SameSite=Strict`, with no tokens kept in the browser's storage, and every change needs a CSRF token.
 - **Browser.** A strict Content Security Policy (no outside scripts, styles, fonts or connections) and security headers: HSTS, no framing, no referrer.
 - **HTTPS.** In production mode finpanel won't start without an `https://` address, served by your own reverse proxy: see the [HTTPS guide](docs/guides/https.md).
-- **Secrets at rest.** The bank private key, provider API keys and two-factor secrets are encrypted (AES-256-GCM) with your encryption key. The private key that signs finpanel's requests to Enable Banking never leaves your computer.
+- **Secrets at rest.** The bank private key, provider API keys, Google Drive's client secret and connection, and two-factor secrets are encrypted (AES-256-GCM) with your encryption key. The private key that signs finpanel's requests to Enable Banking never leaves your computer.
 - **Bank connections.** The bank's redirect back to finpanel is checked against a single-use state token, stored only as a hash, and rate-limited.
-- **Backups.** Encrypted (AES-256) and authenticated (HMAC-SHA256) with a key derived from your encryption key, so a changed file won't restore: see the [backups guide](docs/guides/backups.md).
+- **Backups.** Encrypted (AES-256) and authenticated (HMAC-SHA256) with a key derived from your encryption key, so a changed file won't restore, and the copies in Google Drive are the same encrypted files. finpanel's Google Drive access reaches only the files it creates (`drive.file`). A restore from the browser needs your password (or the setup token on a fresh install), checks the files before it touches your data, and first saves a safety copy of the data it replaces: see the [backups guide](docs/guides/backups.md).
 - **Logs.** Card numbers, IBANs, passwords, tokens and keys are redacted from every log line.
 - **Audit log.** Sign-ins, lockouts, two-factor and password changes and settings changes are recorded, and readable in Admin → Audit.
 - **The code.** CI scans for leaked secrets (gitleaks), audits the Python and JavaScript dependencies (pip-audit, pnpm audit) and scans the Docker images (Trivy). Every pull request is reviewed against [`REVIEW.md`](REVIEW.md) before merge.
@@ -116,7 +125,7 @@ You need [Docker Desktop](https://www.docker.com/products/docker-desktop/) and [
 2. Copy the settings: `cp .env.example .env` on macOS, `Copy-Item .env.example .env` in PowerShell.
 3. In `.env`, set `POSTGRES_PASSWORD` (letters and digits). To try it on this computer before setting up HTTPS, also set `FINPANEL_ENV=development` and `FINPANEL_PUBLIC_URL=http://localhost:8080`.
 4. `docker compose up -d`, then open `http://localhost:8080`.
-5. The setup wizard asks for a setup token: it is in `docker compose logs api`, under "setup token".
+5. The first screen asks how you want to start: **Set up a new finpanel**, or **Restore from a backup** to bring back one you had. Both ask for a setup token: it is in `docker compose logs api`, under "setup token".
 
 The [install guide](docs/guides/install.md) has every step in detail, the Linux notes and how to update.
 
@@ -124,7 +133,7 @@ The [install guide](docs/guides/install.md) has every step in detail, the Linux 
 
 Real banks need it: Enable Banking only accepts an `https://` address for them, and finpanel in production mode requires one. The [HTTPS guide](docs/guides/https.md) covers two ways:
 
-- [Caddy](docs/guides/https.md#caddy-on-a-server), on a server with its own domain, or on one computer with `tls internal`.
+- [Caddy](docs/guides/https.md#caddy-with-a-domain-name), on a machine with its own domain name, or on one computer with `tls internal`.
 - [Tailscale](docs/guides/https.md#tailscale) (`tailscale serve`): a real `https://<machine>.<tailnet>.ts.net` with no certificates to manage. Connecting a bank works because your browser is on your tailnet.
 
 ## Connect your banks (Enable Banking)
@@ -139,8 +148,9 @@ Follow the [Enable Banking guide](docs/guides/enable-banking.md), or the same gu
 
 - finpanel backs up its database every day on its own, encrypted, and keeps the newest 14 (change it in Admin → Backups).
 - The files go to the `backups` folder beside finpanel. Copy them somewhere else too.
+- Connect Google Drive (Admin → Integrations, [guide](docs/guides/google-drive.md)) to keep the newest backups off this machine as well; 2 by default.
 - Keep your encryption key (shown once by the setup wizard) apart from the backups: without it they can't be decrypted.
-- To restore, stop the api and worker (`docker compose stop api worker`), run `docker compose run --rm --build restore --replace backups/<file>.sql.enc`, then start everything again with `docker compose up -d`. `--replace` swaps the current data for the backup's; leave it out only on a new, empty install. The [backups guide](docs/guides/backups.md#restore) has the details.
+- To restore, use **Admin → Backups → Restore from a backup**, or **Restore from a backup** on a fresh install's first screen; the command line works too: stop the api and worker (`docker compose stop api worker`), run `docker compose run --rm --build restore --replace backups/<file>.sql.enc`, then start everything again with `docker compose up -d`. `--replace` swaps the current data for the backup's; leave it out only on a new, empty install. The [backups guide](docs/guides/backups.md#restore) has the details.
 
 The [backups guide](docs/guides/backups.md) has the details, restoring on a new machine, and the Linux notes. Lost your login? See [Start over with a new login](docs/guides/reset-login.md).
 
@@ -151,19 +161,19 @@ make dev                        # docker compose stack with hot reload for api +
 cd frontend && pnpm dev         # Vite dev server, proxies /api to the compose api on :8000
 make test                       # backend (pytest) + frontend (vitest)
 make screenshots                # retake the README's, the docs' and the guide's finpanel images
-make gen-docs                   # regenerate docs/guides/enable-banking.md and the legal pages
+make gen-docs                   # regenerate the Enable Banking and Google Drive guides and the legal pages
 ```
 
 Commit what `make screenshots` and `make gen-docs` change: CI fails while a generated doc is out of date. See `CLAUDE.md` for architecture rules and conventions.
 
 ## Status
 
-finpanel is in active development. Bank sync, expenses and rules, the monthly plan, Home and backups are in place.
+finpanel is in active development. Bank sync, expenses and rules, the monthly plan, Home, and backups (on this computer and in your Google Drive, restorable from the browser) are in place.
 Investments and utilities come next.
 
 ## Trademarks
 
-Enable Banking, Alpha Vantage and CoinGecko are trademarks of their respective owners. Their logos appear in the integrations screens only to identify the services being configured; this project is not affiliated with or endorsed by them. Sources are listed in `frontend/src/features/settings/providerLogos.ts`.
+Enable Banking, Alpha Vantage, CoinGecko, Google Drive and Google Cloud are trademarks of their respective owners. Their names, and the Enable Banking, Alpha Vantage, CoinGecko and Google Drive logos, appear in the integrations screens only to identify the services being configured; this project is not affiliated with or endorsed by them. The logos' sources are listed in `frontend/src/features/settings/providerLogos.ts`.
 
 ## License
 

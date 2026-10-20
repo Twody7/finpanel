@@ -23,6 +23,9 @@ class Settings(BaseSettings):
     # PostgreSQL 16's pg_dump, installed by backend/Dockerfile; called by absolute path so
     # Debian's version-picking wrapper is never involved.
     pg_dump: str = "/usr/lib/postgresql/16/bin/pg_dump"
+    # psql from the same postgresql-client-16 package: the in-app restore loads a backup into
+    # a scratch database with it (modules/backup/scratch.py).
+    psql: str = "/usr/lib/postgresql/16/bin/psql"
     database_url: SecretStr = Field(validation_alias="DATABASE_URL")
     session_idle_minutes: int = 30
     session_max_hours: int = 12

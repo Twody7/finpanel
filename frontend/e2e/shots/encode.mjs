@@ -49,6 +49,7 @@ const SHOTS = [
   "docs/images/readme/hero-home.webp",
   "docs/images/app/accounts.webp",
   "docs/images/app/backups.webp",
+  "docs/images/app/drive-backups.webp",
   "docs/images/app/eb-guide-docked.webp",
   "docs/images/app/expenses-triage.gif",
   "docs/images/app/home.webp",

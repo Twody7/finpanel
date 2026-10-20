@@ -299,3 +299,77 @@ test("schedules read in words, in UTC, including a weekly and a switched-off one
   ).toBeInTheDocument();
   expect(screen.queryByText(/Monday/)).toBeNull();
 });
+
+test("a one-off retry reads as its date and time in UTC, in the household's format", async () => {
+  server.use(
+    http.get("/api/v1/jobs", () =>
+      HttpResponse.json([
+        {
+          name: "backup.drive_retry",
+          description:
+            "Try again to send a backup that didn't reach Google Drive",
+          trigger: { trigger: "date", run_date: "2026-10-19T03:10:00+00:00" },
+          last_run: null,
+          active_run: null,
+        },
+      ]),
+    ),
+    http.get("/api/v1/jobs/:name/runs", () => HttpResponse.json([])),
+  );
+  render(
+    <TestProviders>
+      <JobsTab />
+    </TestProviders>,
+  );
+  expect(
+    await screen.findByText("Once, 19/10/2026, 03:10 UTC"),
+  ).toBeInTheDocument();
+});
+
+test("a one-off with a date that isn't one is shown as it is", async () => {
+  const trigger = { trigger: "date", run_date: "not a date" };
+  server.use(
+    http.get("/api/v1/jobs", () =>
+      HttpResponse.json([
+        {
+          name: "x.once",
+          description: "x.once",
+          trigger,
+          last_run: null,
+          active_run: null,
+        },
+      ]),
+    ),
+  );
+  render(
+    <TestProviders>
+      <JobsTab />
+    </TestProviders>,
+  );
+  expect(await screen.findByText(JSON.stringify(trigger))).toBeInTheDocument();
+});
+
+test("the Drive retry with nothing to retry reads as waiting for a failure, not Off", async () => {
+  const job = (name: string) => ({
+    name,
+    description: name,
+    trigger: { trigger: "off" },
+    last_run: null,
+    active_run: null,
+  });
+  server.use(
+    http.get("/api/v1/jobs", () =>
+      HttpResponse.json([job("backup.drive_retry"), job("backup.run")]),
+    ),
+  );
+  render(
+    <TestProviders>
+      <JobsTab />
+    </TestProviders>,
+  );
+  expect(
+    await screen.findByText("Only after a failed upload"),
+  ).toBeInTheDocument();
+  // Another settings-driven job switched off still reads Off.
+  expect(screen.getByText("Off")).toBeInTheDocument();
+});

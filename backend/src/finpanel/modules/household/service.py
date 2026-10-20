@@ -19,6 +19,8 @@ from finpanel.modules.settings.service import DataKeyProvider
 # serialise concurrent callers (see bootstrap() for why).
 _BOOTSTRAP_LOCK_ID = 727_002
 
+ALREADY_SET_UP = "This finpanel has already been set up."
+
 
 async def get_household(session: AsyncSession) -> Household | None:
     return (await session.execute(select(Household))).scalar_one_or_none()
@@ -54,7 +56,7 @@ async def bootstrap(
     # released automatically when this transaction commits or rolls back.
     await session.execute(text("select pg_advisory_xact_lock(:id)"), {"id": _BOOTSTRAP_LOCK_ID})
     if await has_users(session):
-        raise Conflict("This instance has already been set up")
+        raise Conflict(ALREADY_SET_UP)
     try:
         async with session.begin_nested():
             household = await get_household(session)
@@ -76,7 +78,7 @@ async def bootstrap(
     except IntegrityError:
         # Lost the race to a concurrent bootstrap request (duplicate household singleton
         # or duplicate username): treat it the same as the up-front has_users check.
-        raise Conflict("This instance has already been set up") from None
+        raise Conflict(ALREADY_SET_UP) from None
     return created
 
 

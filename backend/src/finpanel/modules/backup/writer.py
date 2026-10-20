@@ -16,7 +16,7 @@ import contextlib
 import errno
 import os
 import re
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -25,6 +25,9 @@ from finpanel.modules.backup.errors import NOT_MOUNTED, NOT_WRITABLE, BackupErro
 from finpanel.modules.backup.fileformat import Encryptor
 
 PREFIX = "finpanel-auto-"
+# The safety copy a restore takes first: never counted towards Keep, never pruned, never sent
+# to Google Drive, so "you can go back" stays true however many backups follow.
+MANUAL_PREFIX = "finpanel-manual-"
 # UTC date and time, then the microseconds: two runs in the same second (two Run now clicks
 # processed back to back) get their own names, and the names still sort in run order. The
 # plain YYYYMMDD-HHMMSS stamp, without them, is an automatic name too. Restore takes any
@@ -33,8 +36,10 @@ PREFIX = "finpanel-auto-"
 # \d, which takes any script's digits. Names finpanel never wrote are never pruned.
 _STAMP = r"([0-9]{8}-[0-9]{6})(?:-([0-9]{6}))?"
 AUTOMATIC = re.compile(rf"\Afinpanel-auto-{_STAMP}\.sql\.enc\Z")
-_SIDECAR = re.compile(rf"\Afinpanel-auto-{_STAMP}\.sql\.enc\.hmac\Z")
-_PARTIAL = re.compile(rf"\A\.finpanel-auto-{_STAMP}\.sql\.enc(?:\.hmac)?\.partial\Z")
+# Shared with offsite.py: Drive retention matches exactly these names.
+SIDECAR = re.compile(rf"\Afinpanel-auto-{_STAMP}\.sql\.enc\.hmac\Z")
+# What a killed run of either kind leaves behind.
+_PARTIAL = re.compile(rf"\A\.finpanel-(?:auto|manual)-{_STAMP}\.sql\.enc(?:\.hmac)?\.partial\Z")
 
 
 @dataclass(frozen=True)
@@ -43,28 +48,37 @@ class Written:
     size: int
 
 
-def backup_name(now: datetime) -> str:
-    """finpanel-auto-<UTC timestamp>-<microseconds>.sql.enc; the backup service's are
-    finpanel-<timestamp>.sql.enc."""
-    return f"{PREFIX}{now.astimezone(UTC):%Y%m%d-%H%M%S-%f}.sql.enc"
+def backup_name(now: datetime, *, manual: bool = False) -> str:
+    """finpanel-auto-<UTC timestamp>-<microseconds>.sql.enc (finpanel-manual-… for a restore's
+    safety copy); the backup service's are finpanel-<timestamp>.sql.enc."""
+    prefix = MANUAL_PREFIX if manual else PREFIX
+    return f"{prefix}{now.astimezone(UTC):%Y%m%d-%H%M%S-%f}.sql.enc"
 
 
-def _age(name: str) -> tuple[str, str]:
+def age(name: str) -> tuple[str, str]:
     """An automatic name's place in time: a plain stamp counts as its second's start."""
     match = AUTOMATIC.fullmatch(name)
     assert match is not None
     return match.group(1), match.group(2) or "000000"
 
 
-def _create(path: Path) -> int:
+@contextlib.contextmanager
+def _folder_errors() -> Iterator[None]:
+    """The folder's own refusals, worded for the household: a run's error reaches the Backups
+    tab, the bell and a restore's refusal, so never an "[Errno 13]" with the worker's path."""
     try:
-        return os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        yield
     except OSError as exc:
         if exc.errno == errno.ENOENT:
             raise BackupError(NOT_MOUNTED) from exc
         if exc.errno in (errno.EACCES, errno.EPERM, errno.EROFS):
             raise BackupError(NOT_WRITABLE) from exc
         raise
+
+
+def _create(path: Path) -> int:
+    with _folder_errors():
+        return os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
 
 
 def _share_with_folder_group(fd: int, folder: Path) -> None:
@@ -120,14 +134,23 @@ def _discard(*paths: Path) -> None:
 
 
 def _taken(*paths: Path) -> bool:
-    return any(path.exists() or path.is_symlink() for path in paths)
+    # A folder the worker can't search (mode 0700, another uid's) refuses even this look,
+    # before anything is created: the same fix as a folder it can't write to.
+    with _folder_errors():
+        return any(path.exists() or path.is_symlink() for path in paths)
 
 
 async def write_backup(
-    folder: Path, password: bytes, chunks: AsyncIterator[bytes], now: datetime
+    folder: Path,
+    password: bytes,
+    chunks: AsyncIterator[bytes],
+    now: datetime,
+    *,
+    manual: bool = False,
 ) -> Written:
-    """Encrypts `chunks` into a new automatic backup in `folder`; see the module docstring."""
-    name = backup_name(now)
+    """Encrypts `chunks` into a new backup in `folder`, automatic unless `manual`; see the
+    module docstring."""
+    name = backup_name(now, manual=manual)
     final, sidecar = folder / name, folder / f"{name}.hmac"
     tmp, tmp_sidecar = folder / f".{name}.partial", folder / f".{name}.hmac.partial"
     if _taken(final, sidecar):
@@ -163,12 +186,12 @@ def prune(folder: Path, keep: int) -> list[str]:
     if keep < 1:
         raise ValueError("keep at least one backup")
     files = {p.name: p for p in folder.iterdir() if p.is_file() and not p.is_symlink()}
-    backups = sorted((name for name in files if AUTOMATIC.fullmatch(name)), key=_age)
+    backups = sorted((name for name in files if AUTOMATIC.fullmatch(name)), key=age)
     doomed = backups[:-keep]
     for name in doomed:
         _discard(folder / name, folder / f"{name}.hmac")
     for name, path in files.items():
-        orphan = _SIDECAR.fullmatch(name) and name.removesuffix(".hmac") not in backups
+        orphan = SIDECAR.fullmatch(name) and name.removesuffix(".hmac") not in backups
         if orphan or _PARTIAL.fullmatch(name):
             path.unlink(missing_ok=True)
     return doomed

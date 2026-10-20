@@ -25,11 +25,16 @@ BOOTSTRAP_TOKEN = "test-setup-token"
 
 
 @pytest.fixture(scope="session")
-def pg_url() -> Iterator[str]:
+def pg_container() -> Iterator[PostgresContainer]:
     with PostgresContainer("postgres:16-alpine", driver="asyncpg") as pg:
-        url = pg.get_connection_url()
-        run_migrations(url)
-        yield url
+        yield pg
+
+
+@pytest.fixture(scope="session")
+def pg_url(pg_container: PostgresContainer) -> str:
+    url = pg_container.get_connection_url()
+    run_migrations(url)
+    return url
 
 
 @pytest.fixture(autouse=True)
@@ -43,6 +48,16 @@ def _env(monkeypatch: pytest.MonkeyPatch, pg_url: str) -> None:
     # later tasks monkeypatch this back down to exercise the real limit.
     monkeypatch.setenv("FINPANEL_RATE_LIMIT_AUTH_PER_MINUTE", "1000")
     reset_settings_cache()
+
+
+@pytest.fixture(autouse=True)
+def _restore_slot_free() -> Iterator[None]:
+    """The restore slot is one per process (modules/backup/slot.py): whatever a test leaves in
+    it, failing or not, never reaches the next one."""
+    yield
+    from finpanel.modules.backup.slot import SLOT
+
+    SLOT._held = None
 
 
 @pytest.fixture

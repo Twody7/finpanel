@@ -63,3 +63,12 @@ def test_refuses_what_it_does_not_understand() -> None:
         schedule.latest_slot({**DAILY, "day_of_week": "funday"}, at(13, 3))
     with pytest.raises(ValueError):
         schedule.latest_slot(DAILY, datetime(2026, 10, 13, 3))  # naive
+
+
+def test_a_one_off_slot_is_its_date_once_it_has_come() -> None:
+    at = datetime(2026, 10, 19, 3, 10, tzinfo=UTC)
+    trigger = {"trigger": "date", "run_date": at.isoformat()}
+    assert schedule.latest_slot(trigger, at + timedelta(seconds=1)) == at
+    assert schedule.latest_slot(trigger, at - timedelta(seconds=1)) == schedule.NEVER
+    with pytest.raises(ValueError):
+        schedule.latest_slot({"trigger": "date", "run_date": "2026-10-19T03:10:00"}, at)

@@ -80,11 +80,13 @@ mkdir "$backups"
 # The api/worker env_file and the backups bind mount both point into the sandbox.
 export FINPANEL_ENV_FILE="$env_file" FINPANEL_BACKUP_DIR="$backups"
 # The worker writes automatic backups as its own user. Docker Desktop maps that to the host
-# user; a Linux host hands the worker the folder's group and group write on it, as
-# docs/guides/backups.md ("On Linux") tells people to.
+# user; a Linux host hands the worker the folder's group and group read, write and search
+# on it, as docs/guides/backups.md ("On Linux") tells people to.
 export FINPANEL_BACKUP_GID
 FINPANEL_BACKUP_GID=$(id -g)
-chmod g+w "$backups"
+# g+rwx, not g+w alone: under a umask of 077 mkdir makes it 0700, and g+w then leaves the
+# worker a folder it can't even look into.
+chmod g+rwx "$backups"
 
 # The legacy scripts `cd` to their parent folder, `source .env` there and run plain
 # `docker compose exec`; give them a copy of the repo layout inside the sandbox, aimed at the

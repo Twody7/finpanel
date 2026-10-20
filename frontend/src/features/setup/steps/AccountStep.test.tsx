@@ -162,3 +162,97 @@ test("a server error with no message still says which HTTP status came back", as
     await screen.findByText(/^Something went wrong \(HTTP 500\)\. Try again\./),
   ).toBeInTheDocument();
 });
+
+test("a restore running on this finpanel says no login was made and what comes next, never 'reload this page'", async () => {
+  server.use(
+    http.post("/api/v1/setup/bootstrap", () =>
+      HttpResponse.json(
+        {
+          type: "https://finpanel.dev/problems/conflict",
+          title: "Conflict",
+          status: 409,
+          detail:
+            "A backup is being restored on this finpanel. Wait for it to finish, then reload this page.",
+          reason: "running",
+        },
+        {
+          status: 409,
+          headers: { "Content-Type": "application/problem+json" },
+        },
+      ),
+    ),
+  );
+  render(
+    <TestProviders>
+      <AccountStep onDone={() => {}} />
+    </TestProviders>,
+  );
+  const user = userEvent.setup();
+  await user.type(screen.getByLabelText(/^username/i), "valid.name");
+  await user.type(
+    screen.getByLabelText(/^password/i),
+    "Correct-horse-battery-2026",
+  );
+  await user.type(
+    screen.getByLabelText(/confirm password/i),
+    "Correct-horse-battery-2026",
+  );
+  await user.type(screen.getByLabelText(/setup token/i), "test-setup-token");
+  await user.click(screen.getByRole("button", { name: /set password/i }));
+  const alert = await screen.findByRole("alert");
+  expect(alert).toHaveTextContent(
+    "A backup is being restored on this finpanel, so no login was made. When it finishes, sign in with the login from the backup.",
+  );
+  expect(alert).not.toHaveTextContent(/reload/i);
+  // Once the restore has finished, sign-in is where that login works.
+  expect(within(alert).getByRole("link", { name: "Sign in" })).toHaveAttribute(
+    "href",
+    "/login",
+  );
+});
+
+test("the setup token's hint and refusal name finpanel's api log", async () => {
+  server.use(
+    http.post("/api/v1/setup/bootstrap", () =>
+      HttpResponse.json(
+        {
+          type: "https://finpanel.dev/problems/forbidden",
+          title: "Forbidden",
+          status: 403,
+          detail: "Setup token required",
+        },
+        {
+          status: 403,
+          headers: { "Content-Type": "application/problem+json" },
+        },
+      ),
+    ),
+  );
+  render(
+    <TestProviders>
+      <AccountStep onDone={() => {}} />
+    </TestProviders>,
+  );
+  expect(
+    screen.getByText(
+      "Printed in finpanel's api log when it started: docker compose logs api",
+    ),
+  ).toBeInTheDocument();
+  const user = userEvent.setup();
+  await user.type(screen.getByLabelText(/^username/i), "valid.name");
+  await user.type(
+    screen.getByLabelText(/^password/i),
+    "Correct-horse-battery-2026",
+  );
+  await user.type(
+    screen.getByLabelText(/confirm password/i),
+    "Correct-horse-battery-2026",
+  );
+  await user.type(screen.getByLabelText(/setup token/i), "wrong");
+  await user.click(screen.getByRole("button", { name: /set password/i }));
+  expect(
+    await screen.findByText(
+      "That setup token is not right. It is in finpanel's api log (docker compose logs api) and in the api container at /data/bootstrap-token.",
+    ),
+  ).toBeInTheDocument();
+});

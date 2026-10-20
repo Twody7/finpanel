@@ -3,20 +3,42 @@ code under test to check itself, and the values the backup tests share."""
 
 from __future__ import annotations
 
+import asyncio
+import base64
 import hashlib
-from collections.abc import AsyncIterator
+import os
+import secrets
+import shlex
+import shutil
+from collections.abc import AsyncIterator, Awaitable, Callable
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+import pytest
 from cryptography.hazmat.primitives import padding
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from fastapi import FastAPI
+from pydantic import SecretStr
+from sqlalchemy import text
+from testcontainers.postgres import PostgresContainer
 
+from finpanel.core.config import Settings, get_settings
+from finpanel.core.db import make_engine, make_session_factory
+from finpanel.core.migrations import run_migrations
+from finpanel.modules.auth.models import Session
+from finpanel.modules.auth.service import create_user
+from finpanel.modules.backup import scratch, service
+from finpanel.modules.backup.restore import RestoreFiles
+from finpanel.modules.household.models import Household
 from finpanel.modules.jobs.models import JobRun
 from finpanel.modules.settings.models import Setting
+from finpanel.modules.settings.service import DataKeyProvider, SettingsService
 from finpanel.worker.runner import JobContext
+from tests.conftest import PASSWORD as LOGIN_PASSWORD
 from tests.modules.expenses.conftest import csrf  # noqa: F401 (re-exported for this package)
+from tests.modules.gdrive.conftest import fake_drive  # noqa: F401 (a fixture for this package)
 
 # The backup password of an invented key (test_fileformat's KEY_TEXT): sha256 hex of its text.
 PASSWORD = b"9d7032a81a4759803fd46d974e594bcd4f7a3b8a5c07270e58e9e12c14fd4cf0"
@@ -64,12 +86,13 @@ async def add_run(
     finished_ago: timedelta | None = None,
     error: str | None = None,
     meta: dict[str, Any] | None = None,
+    job: str = "backup.run",
 ) -> None:
     now = datetime.now(UTC)
     async with app.state.session_factory() as s:
         s.add(
             JobRun(
-                job_name="backup.run",
+                job_name=job,
                 status=status,
                 created_at=now - created_ago,
                 started_at=None if status == "queued" else now - created_ago,
@@ -90,3 +113,159 @@ async def store_raw(app: FastAPI, key: str, value: object, *, ago: timedelta | N
             row.created_at = row.updated_at = datetime.now(UTC) - ago
         s.add(row)
         await s.commit()
+
+
+def docker_pg_tool(folder: Path, container_id: str, tool: str) -> Path:
+    """`tool` (psql or pg_dump), run inside the test database's own container. It is the same
+    PostgreSQL 16 the api image pins. It gets the libpq variables finpanel passes, plus only
+    what the docker CLI itself needs to find the daemon."""
+    docker = shutil.which("docker")
+    assert docker, "the backup tests need the docker CLI, as testcontainers does"
+    keep = {
+        k: os.environ[k]
+        for k in ("HOME", "DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_CONFIG")
+        if k in os.environ
+    }
+    exports = "".join(f"export {k}={shlex.quote(v)}\n" for k, v in keep.items())
+    script = folder / tool
+    script.write_text(
+        "#!/bin/sh\n"
+        + exports
+        # `-e PGPASSWORD` alone: docker copies the value from this environment, so it never
+        # sits on an argv `ps` shows.
+        + f"exec {shlex.quote(docker)} exec -i -e PGPASSWORD {container_id} "
+        + f'{tool} -h 127.0.0.1 -p 5432 -U "$PGUSER" -d "$PGDATABASE" "$@"\n'
+    )
+    script.chmod(0o700)
+    return script
+
+
+@dataclass(frozen=True)
+class PgTools:
+    psql: Path
+    pg_dump: Path
+
+
+@pytest.fixture
+def pg_tools(tmp_path: Path, pg_container: PostgresContainer) -> PgTools:
+    folder = tmp_path / "bin"
+    folder.mkdir()
+    cid = pg_container.get_wrapped_container().id
+    return PgTools(docker_pg_tool(folder, cid, "psql"), docker_pg_tool(folder, cid, "pg_dump"))
+
+
+@pytest.fixture
+async def restore_db(pg_url: str) -> AsyncIterator[Callable[[], Awaitable[str]]]:
+    """Makes migrated databases on the test server, `rt_<hex>_<n>`, for a restore to replace.
+    Afterwards it drops all of them, and what a swap left (`…_old_…`, `…_restore_…`). The
+    session's own database is never swapped."""
+    prefix = f"rt_{secrets.token_hex(4)}"
+    admin = scratch.admin_engine(pg_url)
+    made = 0
+
+    async def make() -> str:
+        nonlocal made
+        made += 1
+        name = f"{prefix}_{made}"
+        await scratch.create(admin, name)
+        url = scratch.with_database(pg_url, name)
+        await asyncio.to_thread(run_migrations, url)
+        return url
+
+    yield make
+    async with admin.connect() as c:
+        names = (
+            await c.execute(
+                text("select datname from pg_database where datname like :p"),
+                {"p": f"{prefix}%"},
+            )
+        ).scalars()
+        doomed = list(names)
+    for name in doomed:
+        await scratch.drop(admin, name)
+    await admin.dispose()
+
+
+async def seed(url: str, data_key_text: str, *, household: str = "Before") -> None:
+    """A household, a login, a secret encrypted under `data_key_text` and a live session."""
+    engine = make_engine(url)
+    try:
+        async with make_session_factory(engine)() as s:
+            h = Household(name=household)
+            s.add(h)
+            await s.flush()
+            user = await create_user(s, h.id, "dave", LOGIN_PASSWORD)
+            keys = DataKeyProvider(base64.b64decode(data_key_text))
+            await SettingsService(s, keys).set(
+                "pricing.coingecko.api_key", "invented-key-1234", None
+            )
+            later = datetime.now(UTC) + timedelta(hours=1)
+            s.add(
+                Session(
+                    user_id=user.id,
+                    token_hash="t" * 64,
+                    csrf_token="c",
+                    expires_at=later,
+                    idle_expires_at=later,
+                    last_seen_at=datetime.now(UTC),
+                )
+            )
+            await s.commit()
+    finally:
+        await engine.dispose()
+
+
+async def take_backup(
+    url: str,
+    folder: Path,
+    key_text: str,
+    pg_dump: Path,
+    payload: dict[str, Any] | None = None,
+) -> RestoreFiles:
+    """A real `backup.run` of `url`, encrypted with `key_text`'s password (`payload` as the job
+    gets it: `{"reason": "before_restore"}` makes a restore's safety copy)."""
+    await asyncio.to_thread(folder.mkdir, parents=True, exist_ok=True)
+    settings = get_settings().model_copy(
+        update={
+            "database_url": SecretStr(url),
+            "backups_path": folder,
+            "pg_dump": str(pg_dump),
+            "master_key": SecretStr(key_text),
+            "master_key_file": None,
+        }
+    )
+    engine = make_engine(url)
+    try:
+        ctx = JobContext(
+            make_session_factory(engine), settings, DataKeyProvider(base64.b64decode(key_text))
+        )
+        result = await service.run_backup(ctx, payload or {"drive": False})
+    finally:
+        await engine.dispose()
+    name = str(result["file"])
+    return RestoreFiles(folder / name, folder / f"{name}.hmac", name)
+
+
+def restore_settings(url: str, data_dir: Path, psql: Path) -> Settings:
+    return get_settings().model_copy(
+        update={
+            "database_url": SecretStr(url),
+            "data_dir": data_dir,
+            "psql": str(psql),
+            "master_key": None,
+        }
+    )
+
+
+async def instant_gate(seconds: float) -> bool:
+    """A worker that parks at once."""
+    return True
+
+
+async def household_name(url: str) -> str | None:
+    engine = make_engine(url)
+    try:
+        async with engine.connect() as c:
+            return (await c.execute(text("select name from household"))).scalar_one_or_none()
+    finally:
+        await engine.dispose()

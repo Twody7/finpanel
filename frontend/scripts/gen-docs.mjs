@@ -10,14 +10,15 @@ import { runnerImport } from "vite";
 
 const frontend = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const repo = resolve(frontend, "..");
-const shots = join(frontend, "public/guide/enable-banking");
+const guides = join(frontend, "public/guide");
 
 const { module } = await runnerImport(join(frontend, "src/docsgen/render.ts"), {
   root: frontend,
   logLevel: "warn",
 });
 
-const files = module.renderDocs((file) => existsSync(join(shots, file)));
+// Each screenshot by its path under public/guide/ (`google-drive/gd-01-new-project.webp`).
+const files = module.renderDocs((path) => existsSync(join(guides, path)));
 for (const [path, text] of Object.entries(files)) {
   const target = join(repo, path);
   const before = existsSync(target) ? readFileSync(target, "utf8") : null;

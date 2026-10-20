@@ -118,3 +118,25 @@ test("closeDisabled disables the close button and ignores Escape and the backdro
   expect(cancel.defaultPrevented).toBe(true);
   expect(onClose).not.toHaveBeenCalled();
 });
+
+test("dismissOnBackdrop={false} ignores a backdrop press and release; Escape and the close button still close", async () => {
+  const onClose = vi.fn();
+  render(
+    <TestProviders>
+      <Dialog open onClose={onClose} title="Waiting" dismissOnBackdrop={false}>
+        <button type="button">inside</button>
+      </Dialog>
+    </TestProviders>,
+  );
+  const dialog = screen.getByRole("dialog");
+  fireEvent.pointerDown(dialog);
+  fireEvent.pointerUp(dialog);
+  fireEvent.click(dialog);
+  expect(onClose).not.toHaveBeenCalled();
+  const cancel = new Event("cancel", { cancelable: true });
+  fireEvent(dialog, cancel);
+  expect(cancel.defaultPrevented).toBe(false);
+  expect(onClose).toHaveBeenCalledTimes(1);
+  await userEvent.setup().click(screen.getByRole("button", { name: "Close" }));
+  expect(onClose).toHaveBeenCalledTimes(2);
+});

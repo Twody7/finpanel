@@ -34,8 +34,8 @@
     "backHome": "Back to home",
     "notFoundTitle": "Page not found",
     "notFoundBody": "There is no page at this address.",
-    "offlineTitle": "Can't reach the server",
-    "offlineBody": "finpanel could not load your session. Check that the server is running, then try again.",
+    "offlineTitle": "Can't reach finpanel",
+    "offlineBody": "finpanel could not load your session. Check that the computer finpanel runs on is switched on and finpanel is running, then try again.",
     "retry": "Retry"
   },
   "login": {
@@ -50,11 +50,12 @@
     "totpExpired": "Your sign-in timed out. Enter your password again.",
     "locked": "Too many failed attempts. Try again after {{time}}.",
     "lockedNoTime": "Too many failed attempts. Try again later.",
-    "noAccount": "This instance has no login yet.",
-    "createAccount": "Create it in the setup wizard",
+    "noAccount": "This finpanel has no login yet.",
+    "createAccount": "Set it up, or restore a backup",
     "intro": "Use the account you created during setup.",
     "totpIntro": "Two-factor authentication is on for this account.",
-    "differentAccount": "Use a different account"
+    "differentAccount": "Use a different account",
+    "restored": "Backup restored. Sign in as you did on the finpanel it came from."
   },
   "home": {
     "kpi": {
@@ -176,6 +177,21 @@
       "review": "Review"
     },
     "accountReset": "Your household data is still here — only the login was reset.",
+    "documentTitle": "Setup",
+    "start": {
+      "title": "How do you want to start?",
+      "description": "Start a new finpanel, or bring back one you had from its backup.",
+      "newTitle": "A new finpanel",
+      "newBody": "Create your login, save your encryption key, and set up your household.",
+      "new": "Set up a new finpanel",
+      "restoreTitle": "A finpanel you had before",
+      "restoreBody": "Bring back everything from a backup, for example one in your Google Drive folder, and sign in as before. You need the backup's two files and your encryption key.",
+      "restore": "Restore from a backup"
+    },
+    "restore": {
+      "title": "Restore from a backup",
+      "intro": "Choose the backup's two files, from the backups folder of your old finpanel or downloaded from your Google Drive folder. If this finpanel already holds data, the backup replaces it, after a safety backup of it."
+    },
     "account": {
       "title": "Create your account",
       "created": "Account created — you're signed in as {{username}}",
@@ -200,11 +216,12 @@
       "needsDigit": "Include at least one digit.",
       "needsSymbol": "Include at least one symbol (for example ! or -).",
       "bootstrapToken": "Setup token",
-      "tokenRequired": "That setup token is not right. It is in the api log (docker compose logs api) and in the api container at /data/bootstrap-token.",
+      "tokenRequired": "That setup token is not right. It is in finpanel's api log (docker compose logs api) and in the api container at /data/bootstrap-token.",
       "submit": "Set password",
       "totpPrompt": "Set up two-factor authentication now (optional)",
       "continue": "Continue",
-      "tokenHint": "Printed in the api log when the instance started: docker compose logs api"
+      "tokenHint": "Printed in finpanel's api log when it started: docker compose logs api",
+      "restoreRunning": "A backup is being restored on this finpanel, so no login was made. When it finishes, sign in with the login from the backup."
     },
     "household": {
       "title": "Household",
@@ -233,10 +250,10 @@
     "finish": "Finish setup",
     "encryption": {
       "title": "Save your encryption key",
-      "intro1": "finpanel created a key that scrambles the sensitive things it stores for you: bank connection credentials, price-provider API keys, and your two-factor secrets and recovery codes. It is also required to restore an encrypted backup.",
-      "intro2": "The key lives in a single file on this server. If that disk is lost and you have no copy, those secrets are gone for good — the rest of your data survives. This is the only time the key is shown, so reveal or copy it now — this step can't be skipped.",
-      "envIntro1": "This server's encryption key was supplied by you, through the FINPANEL_MASTER_KEY environment variable, so there is nothing to show here.",
-      "envIntro2": "It scrambles your bank connection credentials, price-provider API keys, and your two-factor secrets and recovery codes, and is required to restore an encrypted backup. Keep your copy somewhere safe and separate from your backups — without it, none of those can be read again.",
+      "intro1": "finpanel created a key that scrambles the sensitive things it stores for you: bank connection credentials, price-provider API keys, your Google Drive connection, and your two-factor secrets and recovery codes. It is also required to restore an encrypted backup.",
+      "intro2": "The key lives in a single file on the computer finpanel runs on. If that disk is lost and you have no copy, those secrets are gone for good — the rest of your data survives. This is the only time the key is shown, so reveal or copy it now — this step can't be skipped.",
+      "envIntro1": "finpanel's encryption key was supplied by you, through the FINPANEL_MASTER_KEY environment variable, so there is nothing to show here.",
+      "envIntro2": "It scrambles your bank connection credentials, price-provider API keys, your Google Drive connection, and your two-factor secrets and recovery codes, and is required to restore an encrypted backup. Keep your copy somewhere safe and separate from your backups — without it, none of those can be read again.",
       "keyLabel": "Encryption key",
       "copy": "Copy key",
       "copied": "Key copied",
@@ -247,7 +264,7 @@
       "hide": "Hide key",
       "hidden": "Key hidden.",
       "handleFirst": "Reveal or copy the key first.",
-      "expired": "The key can no longer be shown here: setup has finished, or more than a day has passed since the login was created. On the server, run `docker compose exec api cat /data/master.key` to read it, save it somewhere safe, then confirm below.",
+      "expired": "The key can no longer be shown here: setup has finished, or more than a day has passed since the login was created. On the computer finpanel runs on, in the finpanel folder, run `docker compose exec api cat /data/master.key` to read it, save it somewhere safe, then confirm below.",
       "onceTitle": "Shown only once"
     }
   },
@@ -485,7 +502,7 @@
     },
     "error": {
       "cancelled": "You cancelled at the bank. Nothing was connected.",
-      "redirectUrl": "Enable Banking refused this server's redirect URL",
+      "redirectUrl": "Enable Banking refused finpanel's redirect URL",
       "timedOut": "Your session with the bank timed out before you finished signing in. Try again.",
       "linkUsed": "That sign-in link has already been used. Try again.",
       "providerUnavailable": "The bank couldn't be reached. Try again in a few minutes.",
@@ -493,7 +510,7 @@
       "tryAgain": "Try again",
       "goToIntegrations": "Go to Integrations",
       "codeLabel": "Error code: {{code}}",
-      "redirectRefusedTitle": "Enable Banking refused this server's redirect URL",
+      "redirectRefusedTitle": "Enable Banking refused finpanel's redirect URL",
       "redirectRefusedBody": "Add this address to your application's \"{{field}}\" in Enable Banking (⋮ menu, then \"{{edit}}\"), then try again.",
       "providerConfigTitle": "Enable Banking refused the request"
     },
@@ -612,7 +629,7 @@
       "advancedReplaceHelp": "Store a different private key; the certificate above changes with it.",
       "advancedClearHelp": "Remove the stored key; Enable Banking calls stop working until a new one is set.",
       "redirectLoading": "Loading your redirect URL",
-      "redirectError": "finpanel couldn't read its redirect URL from the server. Reload the page. If it still fails, check that the api container is running.",
+      "redirectError": "finpanel couldn't read its redirect URL. Reload the page. If it still fails, check that the api container is running.",
       "appIdInvalid": "That isn't an Application ID. Copy the code in brackets after your application's name, such as 0f8e2c1a-5b7d-4e3f-9a6b-2c4d8e1f0a3b.",
       "copyLabel": {
         "redirect": "Copy redirect URL",
@@ -632,7 +649,7 @@
         "ownKey": "Use your own private key",
         "unknown": "Couldn't check"
       },
-      "certificateError": "finpanel couldn't read its signing key from the server, so it can't tell whether one exists. Try again. If it still fails, check that the api container is running.",
+      "certificateError": "finpanel couldn't read its signing key, so it can't tell whether one exists. Try again. If it still fails, check that the api container is running.",
       "certificateRetry": "Try again"
     },
     "pricing": {
@@ -641,6 +658,7 @@
     },
     "groups": {
       "enable_banking": "Enable Banking",
+      "gdrive": "Google Drive",
       "pricing": "Price providers",
       "security": "Security",
       "general": "General",
@@ -651,6 +669,10 @@
       "engine": "Search engine",
       "brave_api_key": "Brave Search API key (optional)",
       "note": "Each entry in Expenses has a search button. It opens your search engine in a new tab with the entry’s cleaned-up description: card numbers, IBANs, dates and references are removed first, and nothing else about the entry is sent."
+    },
+    "gdrive": {
+      "client_id": "Client ID",
+      "client_secret": "Client secret"
     },
     "choices": {
       "search": {
@@ -667,7 +689,8 @@
     "backup": {
       "schedule": "Schedule",
       "time": "Time (UTC)",
-      "keep": "Automatic backups to keep"
+      "keep": "Automatic backups to keep",
+      "drive_keep": "Backups kept on Google Drive"
     },
     "navigation": {
       "pages": "Visible pages"
@@ -692,7 +715,7 @@
         "missing_key": "finpanel has no signing key yet. Generate one in step {{n}} of the setup guide, then test again.",
         "missing_both": "finpanel has no signing key and no Application ID yet. Start at step {{n}} of the setup guide: it makes the key, and the steps after it get the Application ID.",
         "auth_rejected": "Enable Banking didn't accept this Application ID with this key. Check that the ID comes from the application you registered with this finpanel's certificate, then test again.",
-        "unreachable": "finpanel couldn't reach Enable Banking. Check this server's internet connection, then test again in a minute.",
+        "unreachable": "finpanel couldn't reach Enable Banking. Check that the computer finpanel runs on is online, then test again in a minute.",
         "rate_limited": "Enable Banking asked finpanel to slow down. Test again in {{seconds}} seconds.",
         "rate_limitedMinutes": "Enable Banking asked finpanel to slow down. Test again in about {{minutes}} minutes.",
         "rate_limitedNoWait": "Enable Banking asked finpanel to slow down. Test again in a minute.",
@@ -711,7 +734,7 @@
         "policies": {
           "privacy": {
             "label": "Privacy policy",
-            "text": "finpanel is a personal, self-hosted finance panel used only by its owner's household. Bank data fetched through Enable Banking (accounts, balances and transactions) is stored only on the owner's own server. It is never shared with or sold to anyone else, and it isn't used for advertising or profiling. If the owner sets a Brave Search API key, the cleaned-up description of an entry they choose to look up is sent to Brave Search. The owner can disconnect a bank and delete its data at any time."
+            "text": "finpanel is a personal, self-hosted finance panel used only by its owner's household. Bank data fetched through Enable Banking (accounts, balances and transactions) is stored on a computer the owner controls. If the owner turns on Google Drive backups, encrypted copies of that data are also kept in the owner's own Google Drive; they are encrypted before they leave, with a key Google never receives. The data is never shared with or sold to anyone else, and it isn't used for advertising or profiling. If the owner sets a Brave Search API key, the cleaned-up description of an entry they choose to look up is sent to Brave Search. The owner can disconnect a bank and delete its data at any time."
           },
           "terms": {
             "label": "Terms",
@@ -747,7 +770,7 @@
       },
       "search": {
         "brave": {
-          "intro": "Optional. With a Brave Search API key, the search button shows results inside finpanel instead of opening a new tab. finpanel’s server then sends that cleaned-up description to Brave, and each search counts against your Brave plan.",
+          "intro": "Optional. With a Brave Search API key, the search button shows results inside finpanel instead of opening a new tab. finpanel itself then sends that cleaned-up description to Brave, and each search counts against your Brave plan.",
           "link": {
             "text": "Get a Brave Search API key",
             "href": "https://brave.com/search/api/"
@@ -858,7 +881,7 @@
           "title": "Tell Enable Banking that finpanel makes the key",
           "do1": "Under step 2 of the form, select \"{{outside}}\".",
           "do1note": "The other option is selected at first, so change it.",
-          "why": "finpanel makes its own key and keeps the private half on this server.",
+          "why": "finpanel makes its own key and keeps the private half on the computer it runs on.",
           "done": "\"{{outside}}\" is selected."
         },
         "details": {
@@ -916,7 +939,7 @@
       "troubleshoot": {
         "title": "If something goes wrong",
         "redirect": {
-          "q": "Connecting a bank fails with \"Enable Banking refused this server's redirect URL\"",
+          "q": "Connecting a bank fails with \"Enable Banking refused finpanel's redirect URL\"",
           "a": "The address Enable Banking has on file differs from this finpanel's. On your application's card, open the ⋮ menu, choose \"{{edit}}\", and add this redirect URL on its own line. Then try again."
         },
         "auth": {
@@ -1075,11 +1098,15 @@
       "failedNoReason": "No reason was recorded. Admin → Jobs → History has the run's details.",
       "failedNext": "Once it's fixed, press Back up now to check.",
       "warningTitle": "The last backup worked, with a problem",
-      "offsite": "These backups are on this machine. Copy the backups folder somewhere else too, and keep your encryption key apart from it: no backup can be restored without it.",
+      "offsite": "These backups are on this machine. Copy the backups folder somewhere else too, or connect Google Drive in Admin → Integrations, and keep your encryption key apart from it: no backup can be restored without it.",
+      "offsiteDrive": "Each backup also goes to Google Drive. Keep your encryption key somewhere apart from your backups: no backup can be restored without it.",
       "now": "Back up now",
       "busy": "Backing up",
       "saveKeepFirst": "Save the new Keep first: Back up now deletes old backups by the saved one.",
+      "saveDriveKeepFirst": "Save the new number kept on Google Drive first: Back up now deletes old backups there by the saved one.",
+      "pausedFirst": "Backups are paused until the restore is finished.",
       "done": "Backup finished",
+      "doneNotOnDrive": "Backup finished on this machine, but it didn't reach Google Drive. The Google Drive section says why.",
       "announceStart": "Backing up.",
       "announceDone": "Backup finished.",
       "announceFailed": "Backup failed: {{reason}}",
@@ -1107,6 +1134,147 @@
         "schedule": "The saved schedule isn't valid, so the worker uses the default ({{value}}). Save to keep it, or choose another.",
         "time": "The saved time isn't valid, so the worker uses {{value}} UTC. Save to keep it, or choose another.",
         "keep": "The saved Keep isn't a whole number from 1 to 365, so no old automatic backups are deleted. Enter one and save."
+      }
+    },
+    "drive": {
+      "title": "Google Drive",
+      "description": "Each backup also goes to a folder in your Google Drive, encrypted with your encryption key.",
+      "descriptionOff": "Send each backup to your own Google Drive too, so losing this machine doesn't lose your data.",
+      "notConnected": "Backups stay on this machine only. Connect Google Drive in Admin → Integrations to keep a copy somewhere else.",
+      "goToIntegrations": "Go to Integrations",
+      "badge": {
+        "retrying": "Trying again",
+        "notSent": "Last backup not sent"
+      },
+      "last": "Last backup on Google Drive",
+      "lastNone": "Nothing sent yet. The next backup goes there, or press Back up now.",
+      "count": "Backups on Google Drive",
+      "countUnknown": "Not known yet",
+      "countUnknownNote": "Counted when the next backup arrives.",
+      "countNote": "Keeps the newest {{count}}",
+      "folder": "Folder",
+      "cleanupFailed": "The newest backup reached Google Drive, but older ones there couldn't be deleted. finpanel tries again after the next backup.",
+      "keep": "Backups kept on Google Drive",
+      "keepHint": "1 to 30, counted apart from the backups kept on this machine. After each new backup arrives, older ones in the folder are deleted.",
+      "keepRange": "Enter a whole number from 1 to 30.",
+      "invalid": "The saved number of backups kept on Google Drive isn't a whole number from 1 to 30, so nothing is deleted from Drive. Enter one and save."
+    },
+    "paused": {
+      "title": "Finish the restore",
+      "step": "The restored data opens only with the encryption key used for the restore. In the finpanel folder, open .env and set FINPANEL_MASTER_KEY to that key (or, if .env sets FINPANEL_MASTER_KEY_FILE, put the key in that file). Then run this command there to restart finpanel."
+    },
+    "restored": {
+      "title": "This finpanel was restored from a backup"
+    },
+    "restore": {
+      "card": {
+        "title": "Restore from a backup",
+        "description": "Put a backup back in place of this finpanel's data: one from the backups folder on this machine, or one downloaded from your Google Drive folder.",
+        "needs": "You need the backup's two files, as finpanel saved them, and the encryption key finpanel used when it made them.",
+        "open": "Restore from a backup"
+      },
+      "dialog": {
+        "title": "Restore from a backup"
+      },
+      "warning": {
+        "title": "This replaces all of finpanel's data",
+        "body": "Accounts, transactions, rules, plans, settings and logins all become what they were in the backup, and anything added since is lost. finpanel first saves a safety backup of today's data in the backups folder, so you can go back. It opens with today's encryption key: if finpanel made that key itself, it keeps it for you, as /data/master.key.before-restore-… in the api container. If you set the key in .env yourself, save a copy of today's key before you restore. Afterwards, everyone signs in with the backup's logins."
+      },
+      "files": {
+        "label": "Backup files",
+        "choose": "Choose files",
+        "backup": "Backup",
+        "check": "Check file",
+        "notChosen": "Not chosen yet",
+        "hint": "The backup ends in .sql.enc and its check file in .sql.enc.hmac, with the same name. Choose both at once, or one after the other.",
+        "zipHint": "Downloaded both from Google Drive as one .zip? Open it first, then choose the two files inside.",
+        "mismatch": "These names don't match. Check that the check file is the one saved with this backup.",
+        "notBackup": "{{name}} isn't one of a backup's files. Choose the files that end in .sql.enc and .sql.enc.hmac.",
+        "tooMany": "Choose two files: one backup and its check file.",
+        "missingBoth": "Choose the backup's two files.",
+        "missingBackup": "Choose the backup file too: it ends in .sql.enc.",
+        "missingCheck": "Choose the backup's check file too: it ends in .sql.enc.hmac."
+      },
+      "key": {
+        "label": "Encryption key",
+        "hint": "44 characters ending in =. Use the key finpanel had when it made this backup.",
+        "show": "Show key",
+        "hide": "Hide key",
+        "help": {
+          "summary": "Where do I find my key?",
+          "body": "finpanel showed it once, when it was first set up, and asked you to save it, often in a password manager. If you set FINPANEL_MASTER_KEY in .env yourself, it's that value. Without the key, a backup can't be opened."
+        },
+        "required": "Paste the encryption key."
+      },
+      "password": {
+        "label": "Your password",
+        "hint": "The one you sign in with. It's asked again because a restore replaces everything.",
+        "required": "Type your password."
+      },
+      "confirm": {
+        "label": "To confirm, type \"replace everything\"",
+        "missing": "Type \"replace everything\" to confirm that the backup replaces all your data."
+      },
+      "token": {
+        "required": "Paste the setup token."
+      },
+      "submitAdmin": "Restore and replace everything",
+      "submitSetup": "Restore this backup",
+      "stop": "Stop upload",
+      "waitForIt": "Wait for it",
+      "signIn": "Sign in",
+      "stage": {
+        "label": "Restore progress",
+        "upload": "Upload the backup",
+        "uploaded": "Backup uploaded ({{total}})",
+        "restore": "Check it and restore",
+        "restart": "Restart finpanel",
+        "done": "done",
+        "current": "in progress",
+        "todo": "to do"
+      },
+      "uploading": "{{loaded}} of {{total}} ({{percent}}%)",
+      "restoring": "Checking the backup and restoring it. This can take up to 10 minutes.",
+      "keepOpen": "Keep this page open: it moves on by itself. If it closes, the restore carries on anyway.",
+      "cantStop": "A restore can't be stopped once the upload is done.",
+      "announce": {
+        "uploading": "Uploading the backup.",
+        "progress": "Uploaded {{percent}}%.",
+        "uploaded": "Upload finished. Checking the backup and restoring it.",
+        "stopped": "Upload stopped. Nothing was restored."
+      },
+      "errors": {
+        "network": "The upload stopped because the connection dropped, so nothing was restored. Check that this device is online, then restore again.",
+        "noAnswer": "finpanel didn't answer, so nothing was sent. Check that this device is online, then try again.",
+        "tooLarge": "This backup is over 200 MB, more than finpanel restores from the browser. Restore it with docker compose run --rm restore instead (docs/guides/backups.md).",
+        "tooMany_one": "That's 5 restore attempts in the last hour, the most finpanel allows. Try again in 1 minute.",
+        "tooMany_other": "That's 5 restore attempts in the last hour, the most finpanel allows. Try again in {{count}} minutes.",
+        "tooManyNoTime": "That's 5 restore attempts in the last hour, the most finpanel allows. Try again in an hour.",
+        "signedOut": "You were signed out, so nothing was restored. Sign in again, then restore.",
+        "stale": "This page is out of date, so nothing was restored. Reload it, then restore again."
+      },
+      "reason": {
+        "password": "That isn't your current password, so nothing was restored. Type it again.",
+        "confirm": "Type \"replace everything\" to confirm that the backup replaces all your data.",
+        "not_a_key": "That isn't a finpanel encryption key. Paste the whole key setup asked you to save: 44 characters ending in =.",
+        "key_mismatch": "This key opens the backup file but not the data in it. Paste the key finpanel had when it made this backup.",
+        "wrong_key": "This key doesn't open this backup, or the file is damaged. Check you chose the .sql.enc with its .hmac and pasted the whole key.",
+        "not_a_backup": "{{name}} isn't a finpanel backup. Choose the file that ends in .sql.enc.",
+        "not_a_sidecar": "{{name}} isn't this backup's check file. Choose the file with the backup's name plus .hmac, saved beside it.",
+        "too_large": "This backup is over 200 MB, more than finpanel restores from the browser. Restore it with docker compose run --rm restore instead (docs/guides/backups.md).",
+        "not_finpanel": "This backup holds no finpanel data. Choose a backup finpanel made.",
+        "schema_differs": "This backup contains changes finpanel didn't make, so nothing was restored. Choose a backup finpanel made itself.",
+        "newer": "This backup is from a newer finpanel. Update finpanel first, then restore.",
+        "load_failed": "finpanel couldn't read this backup in, so nothing changed. The reason is in finpanel's api log (docker compose logs api).",
+        "other_user": "This backup belongs to another database user. Set POSTGRES_USER in .env to the one the old machine used, run docker compose up -d, then restore again.",
+        "no_createdb": "finpanel's database user can't create databases, which restoring needs. Use the database user docker-compose.yml creates, or restore with docker compose run --rm restore.",
+        "worker_busy": "A bank sync or backup was still running and didn't pause in time, so nothing changed. Try again in a few minutes.",
+        "out_of_time": "The restore ran out of time before it could put your data in place, so nothing changed. Try again, or restore with docker compose run --rm restore instead (docs/guides/backups.md).",
+        "running": "A restore is already running on this finpanel. Wait for it here: this page shows how it ends.",
+        "restart_needed": "An earlier restore needs finpanel to restart before it can finish, so nothing new was restored. Restart finpanel: in its folder, run docker compose up -d --force-recreate api worker. Then sign in.",
+        "upload_failed": "finpanel ran out of room to receive the backup, so nothing was restored. Try again in a few minutes. If it happens again, restore it with docker compose run --rm restore instead (docs/guides/backups.md).",
+        "failed": "The restore stopped on an unexpected error, and your data is as it was. The reason is in finpanel's api log (docker compose logs api): fix it, then restore again.",
+        "setup_done": "This finpanel is already set up. Sign in and restore from Admin → Backups."
       }
     }
   },
@@ -1175,8 +1343,10 @@
     "empty": "No scheduled jobs are registered.",
     "details": "Details",
     "off": "Off",
+    "offUntilNeeded": "Only after a failed upload",
     "dailyAt": "Daily at {{time}} UTC",
     "weeklyAt": "Every {{day}} at {{time}} UTC",
+    "onceAt": "Once, {{when}} UTC",
     "weekdays": {
       "mon": "Monday",
       "tue": "Tuesday",
@@ -1230,6 +1400,223 @@
     "pageInfo": "{{from}}–{{to}} of {{total}}",
     "title": "Audit log",
     "filters": "Filter events"
+  },
+  "gdrive": {
+    "guide": {
+      "title": "Set up Google Drive",
+      "open": "Set up Google Drive: step by step",
+      "openActive": "Guide open on the right",
+      "close": "Close the guide",
+      "loading": "Loading the setup guide",
+      "intro": "Before finpanel can put backups in your Google Drive, you register it with Google, in a free Google Cloud project of your own. Only you hold the access it gets. It takes about 10 minutes, once.",
+      "stepList": "Setup steps",
+      "stepOf": "Step {{n}} of {{total}}",
+      "showAll": "Show all steps",
+      "hideAll": "Hide the steps",
+      "phoneTip": "Easier on a computer, with Google's pages and finpanel side by side.",
+      "heading": "Step {{n}} of {{total}}: {{title}}",
+      "doThis": "Do this",
+      "doneWhen": "Done when",
+      "back": "Back",
+      "next": "Next step",
+      "finish": "Done",
+      "shotMissing": "Screenshot coming soon. On Google's page, look for the words in quotes.",
+      "checkedOn": "Checked against Google's pages in {{month}}. If a page looks different, look for the words in quotes.",
+      "onGithub": "Read this guide on GitHub",
+      "steps": {
+        "project": {
+          "title": "Create a Google Cloud project",
+          "open": "Open Google Cloud",
+          "why": "Google Cloud is where Google lets people register programs of their own. The project holds finpanel's settings there. It's free.",
+          "do1": "Sign in with the Google account whose Drive should keep the backups. If Google asks you to accept its terms of service, accept them.",
+          "do2": "Open \"{{selectProject}}\" at the top of the page (or the project name shown there), and choose \"{{newProject}}\".",
+          "do3": "Type finpanel as the \"{{projectName}}\", then choose \"{{create}}\".",
+          "do4": "If the top of the page doesn't show finpanel yet, open the project list there and pick finpanel.",
+          "done": "The top of the page shows finpanel as the project."
+        },
+        "api": {
+          "title": "Turn on the Google Drive API",
+          "open": "Open the Google Drive API page",
+          "why": "An API is the way a program like finpanel talks to a Google service. This one is for Google Drive.",
+          "do1": "Check that the top of the page shows finpanel as the project.",
+          "do2": "Choose \"{{enable}}\".",
+          "done": "The Google Drive API page no longer offers \"{{enable}}\"."
+        },
+        "app": {
+          "title": "Register finpanel with Google",
+          "open": "Open {{authPlatform}}",
+          "why": "The app name you type here is what Google shows when you approve finpanel at the end. \"{{external}}\" is the choice for a personal Google account: it doesn't make anything public.",
+          "do1": "Choose \"{{getStarted}}\".",
+          "do2": "Type finpanel as the \"{{appName}}\", pick your email address as the \"{{supportEmail}}\", then choose \"{{next}}\".",
+          "do3": "Choose \"{{external}}\", then \"{{next}}\".",
+          "do4": "Type your email address as the contact, then choose \"{{next}}\".",
+          "do5": "Agree to Google's user data policy, choose \"{{continue}}\", then \"{{create}}\".",
+          "done": "Google shows the overview of \"{{authPlatform}}\", with no \"{{getStarted}}\" button left."
+        },
+        "access": {
+          "title": "Let finpanel see only its own files",
+          "open": "Open the {{dataAccess}} page",
+          "why": "Google calls the kinds of access a program may ask for \"scopes\". This one lets finpanel see and change only the files and folders it creates itself, never the rest of your Drive.",
+          "do1": "Choose \"{{addScopes}}\".",
+          "do2": "Type drive.file in the filter box, then tick the scope that ends in /auth/drive.file.",
+          "do3": "Choose \"{{update}}\", then \"{{save}}\" at the bottom of the page.",
+          "done": "Under \"{{nonSensitive}}\", Google lists the scope ending in /auth/drive.file."
+        },
+        "publish": {
+          "title": "Publish the app",
+          "open": "Open the {{branding}} page",
+          "why": "While the status is \"{{testing}}\", Google ends finpanel's access after 7 days, and backups stop reaching your Drive. Google keeps \"{{publishApp}}\" greyed out until the app has a home page, a privacy policy and terms of service: finpanel's own pages on GitHub will do. \"{{inProduction}}\" doesn't make anything public. Google doesn't need to review the app either: finpanel only sees its own files, and only you use it.",
+          "do1": "Leave \"{{appLogo}}\" empty: with a logo, Google reviews the app before it can be published.",
+          "do2": "Under \"{{appDomain}}\", type https://github.com/Twody7/finpanel as the \"{{homePage}}\", https://github.com/Twody7/finpanel/blob/main/docs/legal/privacy.md as the \"{{privacyLink}}\", and https://github.com/Twody7/finpanel/blob/main/docs/legal/terms.md as the \"{{termsLink}}\". If your finpanel has its own public https address (your own domain, or a Tailscale one such as https://<machine>.<tailnet>.ts.net), you can type that address, <address>/legal/privacy and <address>/legal/terms instead.",
+          "do3": "Add github.com as the \"{{authorizedDomain}}\" (or your own address's domain, if you used it), then choose \"{{save}}\" at the bottom of the page.",
+          "do4": "In the menu on the left, open \"{{audience}}\". Under \"{{publishingStatus}}\", choose \"{{publishApp}}\", then \"{{confirm}}\".",
+          "done": "\"{{publishingStatus}}\" says \"{{inProduction}}\"."
+        },
+        "client": {
+          "title": "Create a client ID and secret",
+          "open": "Open the {{clients}} page",
+          "why": "The type's name is Google's: finpanel isn't a TV, but it connects the same way, with a short code you enter at Google. So finpanel needs no web address of its own and works wherever it runs.",
+          "do1": "Choose \"{{createClient}}\".",
+          "do2": "As the \"{{appType}}\", choose \"{{tvsClient}}\". Type finpanel as the \"{{name}}\", leave \"{{aiAgent}}\" unticked, then choose \"{{create}}\".",
+          "do3": "Google shows the secret only this once: keep its window open for the next step, and choose \"{{downloadJson}}\" to keep a copy (or copy both values somewhere safe) before you choose \"{{ok}}\".",
+          "done": "Google shows the new client's \"{{clientId}}\" and \"{{clientSecret}}\"."
+        },
+        "paste": {
+          "title": "Paste the ID and secret into finpanel",
+          "do1": "Copy the \"{{clientId}}\" from Google and paste it into Client ID on the Google Drive card.",
+          "do2": "Copy the \"{{clientSecret}}\" the same way into Client secret, then choose Save on the card.",
+          "goToField": "Go to the Client ID field",
+          "done": "Next to Connection, the card says Not connected, and Connect Google Drive is no longer greyed out."
+        },
+        "connect": {
+          "title": "Connect Google Drive",
+          "why": "finpanel shows a short code, and you approve finpanel with it on Google's page. Google then lets finpanel see and change only the files and folders it creates in your Drive. If Google refuses the client at first, wait a while and try again: a new client can take 5 minutes to a few hours to start working.",
+          "do1": "On the card, choose Connect Google Drive. Keep the folder name or type another, then choose Continue.",
+          "do2": "Copy the code finpanel shows, choose Open Google's page, and sign in with the Google account whose Drive should keep the backups.",
+          "do3": "Enter the code, then choose \"{{allow}}\" (Google may show \"{{continue}}\" instead).",
+          "done": "The card says Connected, with your Google account under it.",
+          "after": "From now on, every backup also goes to that folder in your Drive. Admin → Backups shows when the last one arrived."
+        }
+      },
+      "troubleshoot": {
+        "title": "If something goes wrong",
+        "weekly": {
+          "q": "Backups stopped reaching Google Drive after about a week",
+          "a": "The app is probably still in \"{{testing}}\", where Google ends finpanel's access after 7 days. Do the step Publish the app, then choose Reconnect on the card."
+        },
+        "rejected": {
+          "q": "Google didn't accept the client ID and secret",
+          "a": "If you've just created the client, wait and try again: Google notes that a new client can take 5 minutes to a few hours to start working. Otherwise, paste the ID and secret again from Google's page or your copy, and save. If that doesn't help, check the client's type: only \"{{tvsClient}}\" works. Create a client of that type and use its ID and secret."
+        },
+        "unverified": {
+          "q": "Google says it hasn't verified the app",
+          "a": "Google may say this about an app it hasn't reviewed. This one is your own, so it's safe to go on: choose \"{{advanced}}\", then \"{{goToApp}}\"."
+        },
+        "apiOff": {
+          "q": "finpanel says the Google Drive API is off",
+          "a": "Do the step Turn on the Google Drive API, with finpanel as the project at the top of Google's page. Google lets you approve finpanel without it, but finpanel can't make its folder or send a backup until it is on. Then choose Connect Google Drive again, or Back up now if finpanel is already connected."
+        },
+        "lostSecret": {
+          "q": "I closed Google's window before copying the secret",
+          "a": "If you chose \"{{downloadJson}}\", the secret is in that file. If not, create another client the same way (the step Create a client ID and secret) and use its ID and secret. You can delete the unused one on the \"{{clients}}\" page."
+        }
+      },
+      "alt": {
+        "gd-01-new-project": "Google Cloud's \"Select a project\" dialog with New project outlined.",
+        "gd-02-enable-drive-api": "The Google Drive API page with Enable outlined.",
+        "gd-03-get-started": "Google Auth Platform's setup at its Audience step, with External chosen.",
+        "gd-04-scope-drive-file": "The scope panel filtered to drive.file, with its row ticked and Update outlined.",
+        "gd-05-publish-app": "The Audience page, status Testing, with Publish app outlined.",
+        "gd-06-client-type": "Create client with the TVs and Limited Input devices type chosen and finpanel as the name.",
+        "gd-07-client-created": "Google's window with the new client's ID and secret (example values here), Download JSON and OK."
+      }
+    },
+    "card": {
+      "intro": "finpanel can send every backup to a folder in your own Google Drive, so losing this machine doesn't lose your data. Each backup is encrypted with your encryption key before it leaves: Google sees only the file names.",
+      "connection": "Connection",
+      "badge": {
+        "notSetUp": "Not set up",
+        "notConnected": "Not connected",
+        "connected": "Connected",
+        "notWorking": "Not working"
+      },
+      "notConnectedBody": "Connect once, and every backup also goes to a folder in your Google Drive.",
+      "notConfigured": "Add your client ID and secret above and save them, then connect.",
+      "saveFirst": "Save first: connecting uses the saved client ID and secret.",
+      "connect": "Connect Google Drive",
+      "account": "Google account",
+      "folderRow": "Folder",
+      "connectedOn": "Connected on",
+      "openFolder": "Open in Drive",
+      "reconnect": "Reconnect",
+      "disconnect": "Disconnect",
+      "disconnectTitle": "Disconnect Google Drive?",
+      "disconnectBody": "Backups stop going to Google Drive and stay on this machine only. The ones already in your Drive stay there.",
+      "disconnectConfirm": "Disconnect Google Drive",
+      "disconnected": "Google Drive disconnected",
+      "loadError": "Couldn't load the Google Drive connection. Reload the page to try again.",
+      "problem": {
+        "revoked": "Google Drive stopped accepting finpanel, so backups stay on this machine only. Choose Reconnect to approve finpanel again.",
+        "folder_missing": "The backup folder is gone from your Drive, so backups stay on this machine only. Choose Reconnect to create a new one.",
+        "client_rejected": "Google didn't accept this client ID and secret. Copy both again from Google Cloud, then save.",
+        "api_disabled": "The Google Drive API is off in your Google Cloud project, so backups stay on this machine only. Turn it on (step 2 of the setup guide, Turn on the Google Drive API), then choose Back up now in Admin → Backups."
+      }
+    },
+    "connect": {
+      "title": "Connect Google Drive",
+      "titleReconnect": "Reconnect Google Drive",
+      "folderIntro": "finpanel puts each backup in a folder of your Google Drive. Choose its name; finpanel creates it when you connect.",
+      "folderLabel": "Folder name in your Drive",
+      "folderHint": "finpanel creates it when you connect and only ever changes its own backups in it. You can move or rename it in Drive later.",
+      "folderInvalid": "Give the folder a name of up to 100 characters.",
+      "reconnectIntro": "Google asks you to approve finpanel again. Backups keep going to \"{{folder}}\".",
+      "reconnectFolderMissing": "finpanel creates a new \"{{folder}}\" folder in your Drive when you continue.",
+      "continue": "Continue",
+      "starting": "Asking Google for a code",
+      "step1": "Copy this code.",
+      "step2": "Open Google's page and sign in with the Google account whose Drive should keep the backups.",
+      "step3": "Enter the code, then choose Allow. This window updates by itself.",
+      "copyLabel": "Copy the code",
+      "open": "Open Google's page",
+      "codeReady": "Your code is {{code}}. Waiting for you to approve in Google.",
+      "waiting": "Waiting for you to approve in Google",
+      "left_one": "The code works for 1 more minute.",
+      "left_other": "The code works for {{count}} more minutes.",
+      "leftUnderMinute": "The code works for less than a minute more.",
+      "elsewhere": "No new tab? Go to {{url}} on any phone or computer and enter the code there.",
+      "hiccup": "The connection dropped for a moment. finpanel keeps checking while the code works.",
+      "connected": "Connected as {{email}}. Backups now go to \"{{folder}}\" in your Drive.",
+      "connectedNoEmail": "Connected. Backups now go to \"{{folder}}\" in your Drive.",
+      "done": "Done",
+      "close": "Close",
+      "again": "Start again",
+      "denied": "Google access wasn't granted. Start again and choose Allow.",
+      "expired": "The code expired before it was approved. Start again.",
+      "offline": "finpanel didn't answer. Check that this device is online, then start again."
+    },
+    "probe": {
+      "ok": "Connected. Google accepted finpanel, and the backup folder is there.",
+      "not_configured": "Add the client ID and secret you created in Google Cloud first.",
+      "not_connected": "Google Drive isn't connected yet. Choose Connect Google Drive below.",
+      "revoked": "Google Drive stopped accepting finpanel. Choose Reconnect below.",
+      "folder_missing": "The backup folder is gone from your Drive. Choose Reconnect to create a new one.",
+      "auth_rejected": "Google didn't accept this client ID and secret. Copy both again from Google Cloud, then save.",
+      "api_disabled": "The Google Drive API is off in your Google Cloud project. Turn it on (step 2 of the setup guide, Turn on the Google Drive API), then test again.",
+      "unreachable": "finpanel couldn't reach Google. Check that the computer finpanel runs on is online, then test again."
+    },
+    "problem": {
+      "not_configured": "In Admin → Integrations, add the client ID and secret you created in Google Cloud.",
+      "client_rejected": "Google didn't accept the client ID and secret. Copy both again from Google Cloud into Admin → Integrations, then save.",
+      "revoked": "Google Drive stopped accepting finpanel. Reconnect in Admin → Integrations.",
+      "folder_missing": "The backup folder is gone from your Drive. Choose Reconnect in Admin → Integrations to create a new one.",
+      "quota_full": "Your Google Drive is full. Free some space there; finpanel tries again with the next backup.",
+      "api_disabled": "The Google Drive API is off in your Google Cloud project. Turn it on (step 2 of the setup guide, Turn on the Google Drive API), then choose Back up now.",
+      "unreachable": "finpanel couldn't reach Google Drive. It tries again {{when}}.",
+      "unreachableNow": "finpanel couldn't reach Google Drive. It's trying again now.",
+      "unreachableNext": "finpanel couldn't reach Google Drive. It tries again with the next backup.",
+      "error": "The upload to Google Drive failed unexpectedly. finpanel tries again with the next backup; whoever set up finpanel can find the details in its worker log.",
+      "gave_up": "A backup didn't reach Google Drive, and finpanel has stopped retrying it. Check that the computer finpanel runs on is online, then press Back up now or wait for the next backup."
+    }
   },
   "common": {
     "showPassword": "Show password",
@@ -1550,7 +1937,7 @@
       "stepsLabel": "Import progress",
       "file": "Spreadsheet (.xlsx or .csv)",
       "tooLarge": "The file is {{size}}, and the import takes files up to {{max}}. To make it smaller, delete pictures, charts or sheets you don't need, or save just the sheet you want to import as .csv. Then choose the smaller file.",
-      "serverTooLarge": "The server refused the file as too large, although the import takes files up to {{max}}: its upload limit is set lower. Whoever set up finpanel can raise it. Until then, save just the sheet you want to import as .csv and choose that file.",
+      "serverTooLarge": "The file is larger than an upload limit set in front of finpanel allows, although the import itself takes files up to {{max}}. Whoever set up finpanel can raise that limit. Until then, save just the sheet you want to import as .csv and choose that file.",
       "interrupted": "The file didn't finish uploading. If it's in Google Drive, iCloud Drive, OneDrive or Dropbox, make it available offline or copy it to this device. Close it in any app that has it open. Then choose it again.",
       "sheets": "Sheets to include",
       "orientationColumns": "Months go across (one per column)",
@@ -1746,6 +2133,16 @@
     },
     "backupNever": {
       "title": "No automatic backup has succeeded yet"
+    },
+    "driveDown": {
+      "title": "Backups aren't reaching Google Drive"
+    },
+    "driveMissed": {
+      "title": "A backup didn't reach Google Drive"
+    },
+    "backupPaused": {
+      "title": "Backups and bank syncs are paused",
+      "body": "A restore is waiting for finpanel to restart with the restored encryption key. Admin → Backups says how."
     },
     "critical": "Needs fixing"
   },
@@ -1953,6 +2350,55 @@
       "notCounted_one": "{{count}} planned transfer wasn’t done, so it isn’t counted.",
       "notCounted_other": "{{count}} planned transfers weren’t done, so they aren’t counted.",
       "empty": "Nothing came in or went out in {{month}}."
+    }
+  },
+  "restarting": {
+    "title": "finpanel is restarting with your restored data",
+    "documentTitle": "Restoring a backup",
+    "body": "This usually takes a minute. Then this page opens sign-in: sign in as you did on the finpanel the backup came from.",
+    "waiting": "Waiting for finpanel to come back",
+    "finishing": "The restore needed a restart to finish, so finpanel is restarting now. This usually takes a minute. Then this page opens sign-in.",
+    "slow": {
+      "title": "finpanel hasn't come back yet",
+      "body_one": "It's been 1 minute. Restart finpanel: in the finpanel folder, run this command. This page moves on by itself once finpanel is back.",
+      "body_other": "It's been {{count}} minutes. Restart finpanel: in the finpanel folder, run this command. This page moves on by itself once finpanel is back."
+    },
+    "notDocker": "Not running finpanel with Docker? Stop it and start it again.",
+    "copyCommand": "Copy the command",
+    "required": {
+      "title": "Finish the restore",
+      "lead": {
+        "env": "Restored. finpanel takes its key from FINPANEL_MASTER_KEY: set it to the key you used here and restart finpanel.",
+        "file": "Restored. finpanel takes its key from FINPANEL_MASTER_KEY_FILE: put the key you used here in that file and restart finpanel."
+      },
+      "step1": {
+        "env": "In the finpanel folder, open .env and set FINPANEL_MASTER_KEY to the key you pasted here.",
+        "file": "Open the file that FINPANEL_MASTER_KEY_FILE names in .env, and replace what's in it with the key you pasted here."
+      },
+      "step2": "Then restart finpanel: in the finpanel folder, run this command.",
+      "step3": "This page opens sign-in by itself once finpanel is back.",
+      "paused": "Until finpanel restarts with that key, automatic backups and bank syncs stay paused.",
+      "waiting": "Waiting for the restart"
+    },
+    "check": {
+      "title": "Checking on your restore",
+      "body": "The connection dropped while finpanel was restoring. The restore carries on without this page, which checks on it and shows how it ended. This can take up to 10 minutes.",
+      "waiting": "Checking"
+    },
+    "finish": {
+      "title": "Finish the restore with a restart",
+      "body": "Your data was replaced, but finpanel hasn't restarted to finish. If you set FINPANEL_MASTER_KEY or FINPANEL_MASTER_KEY_FILE in .env, first change it to the key you used for this restore. Then, in the finpanel folder, run this command."
+    },
+    "notRestored": {
+      "title": "The restore didn't go through",
+      "body": "Your data is as it was. The connection dropped before finpanel could say why: restore again, and if it stops again, the reason is in finpanel's api log (docker compose logs api).",
+      "stillRunning": "If restoring again still says a restore is running, restart finpanel: in the finpanel folder, run this command.",
+      "backAdmin": "Back to Backups",
+      "backSetup": "Back to setup"
+    },
+    "oldMachine": "If the old machine still runs finpanel with Google Drive connected, stop finpanel there (docker compose down in its finpanel folder): two finpanels sending to one folder delete each other's backups. Don't choose Disconnect on the old one: both use the same access, so it would end this one's too, and you would then choose Reconnect here.",
+    "announce": {
+      "back": "finpanel is back. Opening sign-in."
     }
   }
 }

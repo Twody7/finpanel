@@ -47,7 +47,7 @@ test("says what to do when the server can't tell, and never guesses from the bro
   );
   renderUrl();
   expect(await screen.findByRole("alert")).toHaveTextContent(
-    "finpanel couldn't read its redirect URL from the server. Reload the page.",
+    "finpanel couldn't read its redirect URL. Reload the page.",
   );
   expect(
     screen.queryByText(window.location.origin, { exact: false }),

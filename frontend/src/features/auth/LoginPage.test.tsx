@@ -346,7 +346,7 @@ test("a locked answer at the password step reads the same way", async () => {
   );
 });
 
-test("links to the setup wizard when the instance has no login", async () => {
+test("links to the setup, which also restores a backup, when finpanel has no login", async () => {
   server.use(
     http.get("/api/v1/setup/status", () =>
       HttpResponse.json({ needs_bootstrap: true, setup_completed: false }),
@@ -359,9 +359,13 @@ test("links to the setup wizard when the instance has no login", async () => {
     </TestProviders>,
   );
   const user = userEvent.setup();
-  // A move to another page: a real, underlined link.
-  const create = await screen.findByRole("link", {
-    name: /create it in the setup wizard/i,
+  expect(
+    await screen.findByText("This finpanel has no login yet."),
+  ).toBeInTheDocument();
+  // A move to another page: a real, underlined link. A person on a new machine learns here
+  // that the setup also brings a backup back.
+  const create = screen.getByRole("link", {
+    name: "Set it up, or restore a backup",
   });
   expect(create).toHaveAttribute("href", "/setup");
   expect(create).toHaveClass("link");
@@ -474,4 +478,30 @@ test("a code rejected with no message still says which HTTP status came back", a
     /^Something went wrong \(HTTP 400\)\. Try again\./,
   );
   expect(screen.getByLabelText(/authentication code/i)).toHaveFocus();
+});
+
+test("after a restore, sign-in says which login to use", () => {
+  const { unmount } = render(
+    <TestProviders>
+      <LoginPage restored />
+    </TestProviders>,
+  );
+  const note = screen.getByText(
+    "Backup restored. Sign in as you did on the finpanel it came from.",
+  );
+  expect(note.closest("[role='status']")).not.toBeNull();
+  // The page that stays until sign-in says it too: the restarting page may pass in seconds.
+  expect(note.closest("[role='status']")).toHaveTextContent(
+    /stop finpanel there \(docker compose down in its finpanel folder\)/,
+  );
+  // Its own tab title: after a sign-out or a restore, not the last page's.
+  expect(document.title).toBe("Sign in — finpanel");
+  unmount();
+  render(
+    <TestProviders>
+      <LoginPage />
+    </TestProviders>,
+  );
+  expect(screen.queryByText(/Backup restored/)).toBeNull();
+  expect(screen.queryByText(/stop finpanel there/)).toBeNull();
 });

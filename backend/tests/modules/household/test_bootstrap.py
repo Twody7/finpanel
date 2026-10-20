@@ -102,6 +102,7 @@ async def test_bootstrap_disabled_once_a_user_exists(client: httpx.AsyncClient, 
         json={"username": "xyz", "password": "Pa55word!x-long", "bootstrap_token": BOOTSTRAP_TOKEN},
     )
     assert r.status_code == 409
+    assert r.json()["detail"] == "This finpanel has already been set up."
 
 
 async def test_bootstrap_serialises_concurrent_callers_via_advisory_lock(

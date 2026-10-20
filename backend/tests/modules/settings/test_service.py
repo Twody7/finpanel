@@ -1,4 +1,5 @@
 import pytest
+from sqlalchemy import delete as sa_delete
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -8,6 +9,7 @@ from finpanel.modules.settings.models import DataKey, Setting
 from finpanel.modules.settings.service import (
     DataKeyProvider,
     SettingsService,
+    data_key_unwraps,
     rotate_master_key,
 )
 
@@ -98,3 +100,14 @@ async def test_a_setting_with_choices_takes_only_one_of_them(db: AsyncSession) -
         await svc.set("demo.engine", "c", actor_user_id=None)
     (view,) = await svc.describe()
     assert (view.value, view.choices) == ("b", ["a", "b"])
+
+
+async def test_the_data_key_unwraps_with_its_own_master_key_only(db: AsyncSession) -> None:
+    await DataKeyProvider(MASTER).get(db)
+    assert await data_key_unwraps(db, MASTER) is True
+    assert await data_key_unwraps(db, b"\x02" * 32) is False
+
+
+async def test_a_database_with_no_data_key_opens_with_any_key(db: AsyncSession) -> None:
+    await db.execute(sa_delete(DataKey))
+    assert await data_key_unwraps(db, b"\x02" * 32) is True

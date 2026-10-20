@@ -2,14 +2,18 @@ from __future__ import annotations
 
 import logging
 from datetime import UTC, datetime, timedelta, timezone
+from pathlib import Path
 
 import httpx
 import pytest
 from fastapi import FastAPI
 from sqlalchemy import update
 
+from finpanel.core import restore_gate
 from finpanel.core.schedule import next_slot
 from finpanel.modules.backup import service
+from finpanel.modules.backup.slot import SLOT
+from finpanel.modules.gdrive import service as gdrive_service
 from finpanel.modules.household.models import Household
 from finpanel.modules.jobs.models import JobRun
 from finpanel.modules.settings.models import Setting
@@ -17,6 +21,7 @@ from finpanel.modules.settings.service import SettingsService
 from finpanel.worker.__main__ import start
 from finpanel.worker.runner import INTERRUPTED, JobContext
 from tests.modules.backup.conftest import add_run, csrf, store_raw
+from tests.modules.gdrive.conftest import FakeDriveProvider, configure
 
 DAY = timedelta(days=1)
 FILE = {"file": "finpanel-auto-20261012-030000.sql.enc", "size": 48213}
@@ -40,6 +45,7 @@ async def test_a_fresh_install(logged_in: httpx.AsyncClient) -> None:
     assert body["running"] is False and body["alert"] is None
     assert body["last_run"] is None and body["last_success"] is None
     assert body["invalid_settings"] == []
+    assert body["paused"] is False
 
 
 async def test_a_recent_success(logged_in: httpx.AsyncClient, app: FastAPI) -> None:
@@ -252,3 +258,110 @@ async def test_an_invalid_stored_setting_is_logged_once_not_every_minute(
         await service.status(s, svc, datetime.now(UTC))
     warned = [r for r in caplog.records if getattr(r, "setting", None) == service.SCHEDULE_KEY]
     assert len(warned) == 1
+
+
+async def test_paused_while_the_worker_waits_for_the_restored_key(
+    logged_in: httpx.AsyncClient, app: FastAPI, tmp_path: Path
+) -> None:
+    """After a restart_required restore the flag stays up until a start with the right key:
+    the worker runs nothing (backups, bank syncs) until then."""
+    app.state.settings = app.state.settings.model_copy(update={"data_dir": tmp_path})
+    assert (await _status(logged_in))["paused"] is False
+    restore_gate.raise_flag(tmp_path)
+    assert (await _status(logged_in))["paused"] is True
+    # A restore under way raises it too, for its few minutes: not the pause to explain.
+    ticket = SLOT.take()
+    assert ticket is not None
+    try:
+        assert (await _status(logged_in))["paused"] is False
+    finally:
+        SLOT.release(ticket)
+    restore_gate.lower_flag(tmp_path)
+    assert (await _status(logged_in))["paused"] is False
+
+
+async def test_an_unreadable_flag_reads_as_not_paused_and_is_logged(
+    logged_in: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The bell polls the status on every page: a data dir it can't stat must not 500 it."""
+
+    def unreadable(_data_dir: Path) -> bool:
+        raise PermissionError("invented: permission denied")
+
+    monkeypatch.setattr(restore_gate, "is_raised", unreadable)
+    caplog.set_level(logging.WARNING, logger="finpanel.backup")
+    assert (await _status(logged_in))["paused"] is False
+    assert any("restore-in-progress flag" in r.getMessage() for r in caplog.records)
+
+
+async def test_a_restore_is_reported_until_someone_dismisses_it(
+    logged_in: httpx.AsyncClient, app: FastAPI
+) -> None:
+    assert (await _status(logged_in))["restored_at"] is None
+    await store_raw(app, service.RESTORED_KEY, "2026-10-20T09:30:00+00:00")
+    body = await _status(logged_in)
+    assert datetime.fromisoformat(str(body["restored_at"])) == datetime(
+        2026, 10, 20, 9, 30, tzinfo=UTC
+    )
+    r = await logged_in.delete("/api/v1/backup/restore-notice", headers=await csrf(logged_in))
+    assert r.status_code == 204
+    assert (await _status(logged_in))["restored_at"] is None
+    # Twice is fine: the notice is simply gone.
+    r = await logged_in.delete("/api/v1/backup/restore-notice", headers=await csrf(logged_in))
+    assert r.status_code == 204
+
+
+async def test_the_restore_notice_ends_with_a_new_connection(
+    logged_in: httpx.AsyncClient, app: FastAPI, fake_drive: FakeDriveProvider
+) -> None:
+    """Restore, Disconnect, Connect again: the Drive then connected is the person's own, not
+    the old machine's, so the notice about that machine's grant does not come back."""
+    restored = datetime.now(UTC) - timedelta(hours=1)
+    await configure(app, connected=True, fake=fake_drive)
+    async with app.state.session_factory() as s:
+        # The restored grant: written before the restore, on the old machine.
+        await s.execute(
+            update(Setting)
+            .where(Setting.key.like("gdrive.%"))
+            .values(updated_at=restored - timedelta(days=3))
+        )
+        await s.commit()
+    await store_raw(app, service.RESTORED_KEY, restored.isoformat())
+    assert (await _status(logged_in))["restored_at"] is not None
+    # A new Connect writes the grant and the folder again, after the restore.
+    async with app.state.session_factory() as s:
+        svc = SettingsService(s, app.state.data_keys)
+        await svc.set(gdrive_service.REFRESH_TOKEN, "invented-new-refresh", None)
+        await s.commit()
+    assert (await _status(logged_in))["restored_at"] is None
+
+
+async def test_an_unreadable_restore_time_reads_as_no_restore(
+    logged_in: httpx.AsyncClient, app: FastAPI
+) -> None:
+    await store_raw(app, service.RESTORED_KEY, "not a time")
+    assert (await _status(logged_in))["restored_at"] is None
+
+
+async def test_dismissing_the_restore_notice_needs_csrf(
+    logged_in: httpx.AsyncClient, app: FastAPI
+) -> None:
+    await store_raw(app, service.RESTORED_KEY, "2026-10-20T09:30:00+00:00")
+    assert (await logged_in.delete("/api/v1/backup/restore-notice")).status_code == 403
+    assert (await _status(logged_in))["restored_at"] is not None
+
+
+async def test_the_restore_notice_is_internal(logged_in: httpx.AsyncClient) -> None:
+    """Never in the settings form, and never written through the generic settings route."""
+    schema = (await logged_in.get("/api/v1/settings/schema")).json()
+    assert service.RESTORED_KEY not in str(schema)
+    r = await logged_in.put(
+        f"/api/v1/settings/{service.RESTORED_KEY}",
+        json={"value": "2026-10-20T09:30:00+00:00"},
+        headers=await csrf(logged_in),
+    )
+    assert r.status_code == 404
+
+
+async def test_dismissing_the_restore_notice_needs_a_login(client: httpx.AsyncClient) -> None:
+    assert (await client.delete("/api/v1/backup/restore-notice")).status_code == 401
