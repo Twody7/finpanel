@@ -215,8 +215,15 @@ async def seed(url: str, data_key_text: str, *, household: str = "Before") -> No
         await engine.dispose()
 
 
-async def take_backup(url: str, folder: Path, key_text: str, pg_dump: Path) -> RestoreFiles:
-    """A real `backup.run` of `url`, encrypted with `key_text`'s password."""
+async def take_backup(
+    url: str,
+    folder: Path,
+    key_text: str,
+    pg_dump: Path,
+    payload: dict[str, Any] | None = None,
+) -> RestoreFiles:
+    """A real `backup.run` of `url`, encrypted with `key_text`'s password (`payload` as the job
+    gets it: `{"reason": "before_restore"}` makes a restore's safety copy)."""
     await asyncio.to_thread(folder.mkdir, parents=True, exist_ok=True)
     settings = get_settings().model_copy(
         update={
@@ -232,7 +239,7 @@ async def take_backup(url: str, folder: Path, key_text: str, pg_dump: Path) -> R
         ctx = JobContext(
             make_session_factory(engine), settings, DataKeyProvider(base64.b64decode(key_text))
         )
-        result = await service.run_backup(ctx, {"drive": False})
+        result = await service.run_backup(ctx, payload or {"drive": False})
     finally:
         await engine.dispose()
     name = str(result["file"])

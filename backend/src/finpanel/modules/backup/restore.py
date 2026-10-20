@@ -14,7 +14,9 @@ The steps, each a reason to stop with nothing changed:
    one does (functions, triggers, rules, defaults…: `scratch.catalog`). Only
    then does finpanel's own role run anything in it: its data key must open with the key, its
    sessions go (they are the old machine's), and `backup.restored` joins its audit log;
-5. a generated key is staged beside the current one;
+5. a generated key is staged beside the current one; when it replaces that key and a safety
+   copy was taken, the current key is kept for good as `master.key.before-restore-<the safety
+   copy's timestamp>` (`master_key.keep_generated`): it is the only key that opens that copy;
 6. once the worker has parked: the databases swap by rename, and the staged key goes in place,
    as one unit a cancelled request can't stop halfway.
 The router then lets the api exit, and Docker starts it again on the restored data. All of it
@@ -51,7 +53,7 @@ from finpanel.core.errors import AppError, BadRequest, Conflict
 from finpanel.core.master_key import MasterKey, MasterKeySource
 from finpanel.modules.auth import service as auth_service
 from finpanel.modules.backup import fileformat, scratch
-from finpanel.modules.backup.service import _EXCEPTION_PREFIX, JOB_NAME
+from finpanel.modules.backup.service import _EXCEPTION_PREFIX, JOB_NAME, _text
 from finpanel.modules.jobs import service as jobs_service
 from finpanel.modules.settings import service as settings_service
 
@@ -59,7 +61,8 @@ log = logging.getLogger("finpanel.backup")
 
 MAX_BACKUP_BYTES = 200 * 1024 * 1024
 RESTORE_RATE_PER_HOUR = 5
-# The two routes that run a restore (restore_router.py); main.py rate-limits them together.
+# The two routes that run a restore (restore_router.py). Each has its own 5 an hour: per IP for
+# the setup route (main.py), per signed-in person for Admin's (guard.py).
 RESTORE_PATHS = ("/api/v1/backup/restore", "/api/v1/setup/restore")
 # The whole restore, from the request to the swap: below nginx's 600 s proxy_read_timeout, so
 # the person always gets the answer (restart_required names the setting to change).
@@ -190,7 +193,8 @@ class Outcome:
 
 # Each takes the seconds it may use: what is left of the restore's budget, capped.
 Gate = Callable[[float], Awaitable[bool]]
-Safety = Callable[[float], Awaitable[None]]
+# The safety step returns its copy's file name (None when the run didn't record one).
+Safety = Callable[[float], Awaitable[str | None]]
 # Runs once the worker has parked, right before the swap: raises RestoreRefused to stop.
 Check = Callable[[], Awaitable[None]]
 
@@ -198,6 +202,16 @@ Check = Callable[[], Awaitable[None]]
 _LOCK = asyncio.Lock()
 _SIDECAR_TEXT = re.compile(r"[0-9a-fA-F]{64}\s*")
 _TAKEN = re.compile(r"([0-9]{8})-([0-9]{6})")
+_SAFETY_COPY = re.compile(r"\Afinpanel-manual-([0-9]{8}-[0-9]{6}-[0-9]{6})\.sql\.enc\Z")
+
+
+def kept_key_stamp(safety_copy: str | None, now: datetime) -> str:
+    """The timestamp the replaced key is kept under: the safety copy's own, so the two pair up
+    by name; the restore's time when the copy's name wasn't recorded."""
+    match = _SAFETY_COPY.fullmatch(safety_copy or "")
+    if match is not None:
+        return match.group(1)
+    return f"{now.astimezone(UTC):%Y%m%d-%H%M%S-%f}"
 
 
 def taken_at(name: str) -> str | None:
@@ -381,12 +395,19 @@ async def _restore(
     # Only a key finpanel generated is finpanel's to replace. FINPANEL_MASTER_KEY(_FILE) is the
     # operator's: nothing is staged or written for it.
     adopt = current.source == "generated"
+    now = now or datetime.now(UTC)
     admin = scratch.admin_engine(url)
     try:
         if not await scratch.can_create_databases(admin):
             raise RestoreRefused("no_createdb", NO_CREATEDB, 409)
+        # The key a restore replaces opens the safety copy, and only it: when finpanel generated
+        # that key (env and file keys are the person's own) and there is a safety copy (a fresh
+        # install takes none), it is kept beside master.key, under the copy's timestamp.
+        keep_as: str | None = None
         if safety is not None:
-            await safety(deadline.allow(SAFETY_TIMEOUT_S))
+            copy = await safety(deadline.allow(SAFETY_TIMEOUT_S))
+            if adopt and key != current.key:
+                keep_as = kept_key_stamp(copy, now)
         deadline.allow(WORKER_PARK_TIMEOUT_S)
         restore_gate.raise_flag(settings.data_dir)
         try:
@@ -401,9 +422,10 @@ async def _restore(
                 url=url,
                 live=live,
                 adopt=adopt,
+                keep_as=keep_as,
                 via=via,
                 before_swap=before_swap,
-                now=now or datetime.now(UTC),
+                now=now,
                 deadline=deadline,
                 state=state,
             )
@@ -437,6 +459,7 @@ async def _load_and_swap(
     url: str,
     live: str,
     adopt: bool,
+    keep_as: str | None,
     via: str,
     before_swap: Check | None,
     now: datetime,
@@ -461,6 +484,11 @@ async def _load_and_swap(
             # Before the write: a write that fails half way leaves a file this run must remove.
             state.staged = True
             master_key.stage(settings, key)
+        if keep_as is not None:
+            # Before the swap: a key-data volume that can't take the copy refuses the restore
+            # while nothing has changed. Kept for good, whatever happens next.
+            kept = master_key.keep_generated(settings, keep_as)
+            log.info("kept the key this restore replaces", extra={"file": kept.name})
         if not await gate(deadline.allow(WORKER_PARK_TIMEOUT_S)):
             raise RestoreRefused("worker_busy", WORKER_BUSY, 409)
         if before_swap is not None:
@@ -603,7 +631,7 @@ def safety_backup(
     or (before sign-in) the backups folder."""
     failed = SAFETY_FAILED if via == "admin" else SAFETY_FAILED_SETUP
 
-    async def run(seconds: float) -> None:
+    async def run(seconds: float) -> str | None:
         async with factory() as s:
             queued = await jobs_service.enqueue(
                 s, JOB_NAME, {"drive": False, "reason": "before_restore"}
@@ -615,9 +643,9 @@ def safety_backup(
             await asyncio.sleep(poll)
             async with factory() as s:
                 row = await jobs_service.get_run(s, run_id)
-                status, error = row.status, row.error
+                status, error, meta = row.status, row.error, row.metadata_
             if status == "success":
-                return
+                return _text(meta.get("file"))
             if status == "failed":
                 reason = _EXCEPTION_PREFIX.sub("", error or "").strip() or "No reason was recorded."
                 raise RestoreRefused("safety_failed", failed.format(reason=reason), 409)

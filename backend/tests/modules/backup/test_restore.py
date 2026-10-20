@@ -387,8 +387,10 @@ async def test_the_safety_backup_waits_for_the_worker_and_reports_its_failure(
     task = asyncio.create_task(run(10.0))
     await asyncio.sleep(0.1)
     assert await poll_queued(good) == 1
-    await asyncio.wait_for(task, 10)
-    assert len([p for p in folder.iterdir() if p.name.endswith(".sql.enc")]) == 1
+    copy = await asyncio.wait_for(task, 10)
+    (written,) = [p.name for p in folder.iterdir() if p.name.endswith(".sql.enc")]
+    # The safety copy's name: the key a restore replaces is kept under its timestamp.
+    assert copy == written and written.startswith("finpanel-manual-")
 
     bad = job_ctx(
         app, folder, fake_pg_dump(tmp_path / "bad", "echo 'invented failure' >&2\nexit 2")
@@ -998,3 +1000,198 @@ async def test_a_schema_named_like_a_system_one_is_compared_too(
     refusal = await _refused(_restore(url, crafted, pg_tools, tmp_path / "data"))
     assert refusal.reason == "schema_differs"
     await _untouched(url, tmp_path / "data")
+
+
+# The key a restore replaces, kept beside master.key under the safety copy's timestamp.
+KEPT = "master.key.before-restore-"
+
+
+def _kept(data: Path) -> list[Path]:
+    return sorted(data.glob(f"{KEPT}*")) if data.exists() else []
+
+
+async def _this_machine(
+    make_db: MakeDb, pg_tools: PgTools, tmp_path: Path
+) -> tuple[str, RestoreFiles, Path, restore.Safety]:
+    """Another machine's backup, made under KEY_A; this machine's live data, under its own
+    generated KEY_B; and a safety step that makes the real safety copy of it, under KEY_B."""
+    other = await make_db()
+    await seed(other, KEY_A, household="Other machine")
+    backup = await take_backup(other, tmp_path / "incoming", KEY_A, pg_tools.pg_dump)
+    url = await make_db()
+    await seed(url, KEY_B, household="This machine")
+    data = tmp_path / "data"
+    data.mkdir()
+    (data / "master.key").write_text(KEY_B + "\n")
+    folder = tmp_path / "backups"
+
+    async def safety(seconds: float) -> str | None:
+        files = await take_backup(
+            url, folder, KEY_B, pg_tools.pg_dump, {"drive": False, "reason": "before_restore"}
+        )
+        return files.name
+
+    return url, backup, data, safety
+
+
+async def test_the_key_kept_before_a_restore_brings_the_safety_copy_back(
+    restore_db: MakeDb, pg_tools: PgTools, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The round trip "so you can go back" promises: the restore takes on the backup's key, and
+    the generated key it replaces stays beside it, named after the safety copy it opens."""
+    caplog.set_level(logging.DEBUG)
+    url, backup, data, safety = await _this_machine(restore_db, pg_tools, tmp_path)
+    this_key = MasterKey(base64.b64decode(KEY_B), "generated")
+    outcome = await _restore(url, backup, pg_tools, data, current=this_key, safety=safety)
+    assert outcome == restore.Outcome("restarting", "generated")
+    assert await household_name(url) == "Other machine"
+    assert (data / "master.key").read_text().strip() == KEY_A
+
+    (copy,) = [p for p in (tmp_path / "backups").iterdir() if p.name.endswith(".sql.enc")]
+    stamp = copy.name.removeprefix("finpanel-manual-").removesuffix(".sql.enc")
+    (kept,) = _kept(data)
+    assert kept.name == f"{KEPT}{stamp}"
+    assert kept.read_text().strip() == KEY_B
+    assert stat.S_IMODE(kept.stat().st_mode) == 0o600
+    # Only the kept key opens the safety copy.
+    sidecar = copy.with_name(copy.name + ".hmac")
+    assert fileformat.sidecar_matches(copy, sidecar.read_text(), fileformat.password_for(KEY_B))
+    assert not fileformat.sidecar_matches(copy, sidecar.read_text(), fileformat.password_for(KEY_A))
+    # Neither key reached a log line.
+    assert KEY_A not in caplog.text and KEY_B not in caplog.text
+
+    # Going back: the safety copy, with the kept key, restores this machine as it was.
+    back = await _restore(
+        url,
+        RestoreFiles(copy, sidecar, copy.name),
+        pg_tools,
+        data,
+        key=kept.read_text(),
+        current=MasterKey(base64.b64decode(KEY_A), "generated"),
+        now=datetime(2030, 1, 1, tzinfo=UTC),
+    )
+    assert back == restore.Outcome("restarting", "generated")
+    assert await household_name(url) == "This machine"
+    assert (data / "master.key").read_text().strip() == KEY_B
+    # Never deleted by finpanel; that second restore had no safety step, so it kept nothing.
+    assert _kept(data) == [kept]
+
+
+async def test_an_env_key_is_the_persons_own_and_nothing_is_kept(
+    restore_db: MakeDb, pg_tools: PgTools, tmp_path: Path
+) -> None:
+    url, backup, data, safety = await _this_machine(restore_db, pg_tools, tmp_path)
+    for source in ("env", "file"):
+        refusal_free = await _restore(
+            url,
+            backup,
+            pg_tools,
+            data,
+            current=MasterKey(base64.b64decode(KEY_B), source),  # type: ignore[arg-type]
+            safety=safety,
+            now=datetime(2030, 1, 1 if source == "env" else 2, tzinfo=UTC),
+        )
+        assert refusal_free.state == "restart_required"
+        assert _kept(data) == []
+        assert (data / "master.key").read_text().strip() == KEY_B
+        restore_gate.lower_flag(data)
+
+
+async def test_a_fresh_install_takes_no_safety_copy_and_keeps_no_key(
+    restore_db: MakeDb, pg_tools: PgTools, tmp_path: Path
+) -> None:
+    url, backup, data, _ = await _this_machine(restore_db, pg_tools, tmp_path)
+    await _restore(
+        url, backup, pg_tools, data, current=MasterKey(base64.b64decode(KEY_B), "generated")
+    )
+    assert (data / "master.key").read_text().strip() == KEY_A
+    assert _kept(data) == []
+
+
+async def test_the_same_key_replaces_nothing_and_keeps_nothing(
+    restore_db: MakeDb, pg_tools: PgTools, tmp_path: Path
+) -> None:
+    url, files = await _ready(restore_db, pg_tools, tmp_path)
+    data = tmp_path / "data"
+    data.mkdir()
+    (data / "master.key").write_text(KEY_A + "\n")
+
+    async def safety(seconds: float) -> str | None:
+        return "finpanel-manual-20261019-031500-123456.sql.enc"
+
+    await _restore(url, files, pg_tools, data, safety=safety)
+    assert await household_name(url) == "Before"
+    assert _kept(data) == []
+
+
+async def test_a_safety_copy_without_a_name_keeps_the_key_under_the_restores_time(
+    restore_db: MakeDb, pg_tools: PgTools, tmp_path: Path
+) -> None:
+    url, backup, data, _ = await _this_machine(restore_db, pg_tools, tmp_path)
+
+    async def nameless(seconds: float) -> str | None:
+        return None
+
+    await _restore(
+        url,
+        backup,
+        pg_tools,
+        data,
+        current=MasterKey(base64.b64decode(KEY_B), "generated"),
+        safety=nameless,
+        now=datetime(2026, 10, 19, 3, 15, 0, 123456, tzinfo=UTC),
+    )
+    assert [p.name for p in _kept(data)] == [f"{KEPT}20261019-031500-123456"]
+
+
+async def test_a_key_that_cant_be_kept_refuses_the_restore_before_anything_changes(
+    restore_db: MakeDb, pg_tools: PgTools, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    url, backup, data, safety = await _this_machine(restore_db, pg_tools, tmp_path)
+
+    def full(settings: object, stamp: str) -> Path:
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(master_key, "keep_generated", full)
+    with pytest.raises(OSError):
+        await _restore(
+            url,
+            backup,
+            pg_tools,
+            data,
+            current=MasterKey(base64.b64decode(KEY_B), "generated"),
+            safety=safety,
+        )
+    assert await household_name(url) == "This machine"
+    assert (data / "master.key").read_text().strip() == KEY_B
+    assert not (data / master_key.STAGED_FILENAME).exists()
+    assert not restore_gate.is_raised(data)
+    assert [n for n in await _databases(url) if "_restore_" in n] == []
+
+
+async def test_a_commit_that_fails_after_the_key_was_kept_still_puts_everything_back(
+    restore_db: MakeDb, pg_tools: PgTools, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The undo after a failed commit: the live data and master.key are as they were, and the
+    kept copy (of that same key) stays."""
+    url, backup, data, safety = await _this_machine(restore_db, pg_tools, tmp_path)
+
+    def broken(settings: object) -> None:
+        raise OSError(30, "Read-only file system")
+
+    monkeypatch.setattr(master_key, "commit_staged", broken)
+    with pytest.raises(OSError):
+        await _restore(
+            url,
+            backup,
+            pg_tools,
+            data,
+            current=MasterKey(base64.b64decode(KEY_B), "generated"),
+            safety=safety,
+        )
+    assert await household_name(url) == "This machine"
+    assert (data / "master.key").read_text().strip() == KEY_B
+    (kept,) = _kept(data)
+    assert kept.read_text().strip() == KEY_B
+    assert not (data / master_key.STAGED_FILENAME).exists()
+    assert [n for n in await _databases(url) if "_old_" in n] == []

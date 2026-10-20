@@ -28,6 +28,8 @@ from tests.modules.backup.conftest import household_name, seed
 MakeDb = Callable[[], Awaitable[str]]
 KEY_A = MASTER_KEY
 KEY_B = base64.b64encode(b"\x02" * 32).decode()
+KEY_C = base64.b64encode(b"\x03" * 32).decode()
+KEPT = "master.key.before-restore-"
 ENTRYPOINT = Path(__file__).resolve().parents[3] / "entrypoint.sh"
 
 
@@ -164,10 +166,14 @@ async def test_a_staged_key_that_opens_the_live_data_goes_in_place_before_leftov
     data.mkdir()
     (data / master_key.GENERATED_FILENAME).write_text(KEY_B + "\n")
     (data / master_key.STAGED_FILENAME).write_text(KEY_A + "\n")
+    kept = data / f"{KEPT}20260101-000000-000000"
+    kept.write_text(KEY_C + "\n")
     await _admin_sql(url, f'CREATE DATABASE "{scratch.live_name(url)}_old_20260101000000"')
     restore_gate.raise_flag(data)
     app = await _start(url, data, monkeypatch, env_key=False)
     assert (data / master_key.GENERATED_FILENAME).read_text().strip() == KEY_A
+    # A key kept before a restore is never committed, discarded or used.
+    assert kept.read_text().strip() == KEY_C
     assert not (data / master_key.STAGED_FILENAME).exists()
     assert app.state.master_key.key == base64.b64decode(KEY_A)
     assert not restore_gate.is_raised(data)
@@ -183,9 +189,12 @@ async def test_a_staged_key_goes_when_the_current_one_opens_the_live_data(
     data.mkdir()
     (data / master_key.GENERATED_FILENAME).write_text(KEY_A + "\n")
     (data / master_key.STAGED_FILENAME).write_text(KEY_B + "\n")
+    kept = data / f"{KEPT}20260101-000000-000000"
+    kept.write_text(KEY_B + "\n")
     await _start(url, data, monkeypatch, env_key=False)
     assert (data / master_key.GENERATED_FILENAME).read_text().strip() == KEY_A
     assert not (data / master_key.STAGED_FILENAME).exists()
+    assert kept.read_text().strip() == KEY_B
 
 
 async def test_a_file_the_start_cant_remove_is_a_warning_not_a_silence(

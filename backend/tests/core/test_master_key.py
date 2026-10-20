@@ -158,3 +158,90 @@ def test_a_master_keys_repr_never_shows_the_key() -> None:
 
     key = MasterKey(b"\x07" * 32, "generated")
     assert repr(key.key) not in repr(key) and key.encoded not in repr(key)
+
+
+STAMP = "20261019-031500-123456"
+
+
+def test_a_restore_keeps_the_generated_key_it_replaces_privately_and_synced(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _env(monkeypatch, tmp_path)
+    settings = Settings()
+    old = master_key.resolve(settings, create=True)
+    synced: list[int] = []
+    real_fsync = master_key.os.fsync
+
+    def fsync(fd: int) -> None:
+        synced.append(fd)
+        real_fsync(fd)
+
+    monkeypatch.setattr(master_key.os, "fsync", fsync)
+    kept = master_key.keep_generated(settings, STAMP)
+    assert kept == tmp_path / "data" / f"master.key.before-restore-{STAMP}"
+    assert kept.read_text().strip() == old.encoded
+    assert stat.S_IMODE(kept.stat().st_mode) == 0o600
+    assert len(synced) == 2  # the file, then its directory
+    # The key in use is untouched, and committing a new one never takes the kept copy along.
+    master_key.stage(settings, b"n" * 32)
+    master_key.commit_staged(settings)
+    assert master_key.resolve(settings, create=False).key == b"n" * 32
+    assert kept.read_text().strip() == old.encoded
+    # Neither clearing a stage nor anything else here removes it.
+    master_key.discard_staged(settings)
+    assert kept.exists()
+
+
+def test_a_kept_key_is_never_the_key_in_use(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """With master.key gone, a kept copy beside it is not picked up: no key, or a new one."""
+    _env(monkeypatch, tmp_path)
+    settings = Settings()
+    old = master_key.resolve(settings, create=True)
+    kept = master_key.keep_generated(settings, STAMP)
+    master_key.generated_key_path(settings).unlink()
+    with pytest.raises(ValueError, match="no master key"):
+        master_key.resolve(settings, create=False)
+    fresh = master_key.resolve(settings, create=True)
+    assert fresh.key != old.key
+    assert kept.read_text().strip() == old.encoded
+
+
+@pytest.mark.parametrize("stamp", ["../master", "20261019", "20261019-031500-1234567", ""])
+def test_a_kept_keys_name_is_only_ever_a_backups_timestamp(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, stamp: str
+) -> None:
+    _env(monkeypatch, tmp_path)
+    settings = Settings()
+    master_key.resolve(settings, create=True)
+    with pytest.raises(ValueError):
+        master_key.keep_generated(settings, stamp)
+    assert sorted(p.name for p in (tmp_path / "data").iterdir()) == ["master.key"]
+
+
+def test_a_kept_key_is_never_overwritten(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    _env(monkeypatch, tmp_path)
+    settings = Settings()
+    old = master_key.resolve(settings, create=True)
+    kept = master_key.keep_generated(settings, STAMP)
+    master_key.generated_key_path(settings).write_text(base64.b64encode(b"z" * 32).decode() + "\n")
+    with pytest.raises(FileExistsError):
+        master_key.keep_generated(settings, STAMP)
+    assert kept.read_text().strip() == old.encoded
+
+
+def test_a_kept_copy_that_cant_be_written_leaves_no_half_file(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _env(monkeypatch, tmp_path)
+    settings = Settings()
+    master_key.resolve(settings, create=True)
+
+    def full(fd: int, data: bytes) -> int:
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(master_key.os, "write", full)
+    with pytest.raises(OSError):
+        master_key.keep_generated(settings, STAMP)
+    assert sorted(p.name for p in (tmp_path / "data").iterdir()) == ["master.key"]
