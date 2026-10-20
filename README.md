@@ -73,7 +73,7 @@ Bring in the year you tracked in a spreadsheet by mapping its columns to months,
 
 Automatic, encrypted backups on a schedule you choose, copied to your own Google Drive if you like, and restored from the browser, on a fresh install too. Admin → Backups shows the last and the next run.
 
-![Admin, Backups: the last and the next automatic backup.](docs/images/app/backups.webp)
+![Admin, Backups: the last and the next backup, Back up now, and the automatic backup schedule.](docs/images/app/backups.webp)
 
 ## Your data stays with you
 

@@ -75,19 +75,20 @@ test("Rules: one with an amount, one with a month shift", async ({
   await context.close();
 });
 
-test("Backups: the last and the next run", async ({ browser }) => {
+test("Backups: the last and the next run, and the schedule", async ({
+  browser,
+}) => {
   const { context, page } = await open(browser, { session, now: NOW });
   await page.goto("/admin/backups");
   await expect(page.getByText(/finpanel-auto-/)).toBeVisible();
   await settle(page);
-  const sections = page.getByRole("region");
-  const box = await around(page, [sections.last()]);
-  await still(page, `${APP}/backups`, {
-    x: 0,
-    y: 0,
-    width: 1440,
-    height: box.y + box.height,
-  });
+  // Down to the schedule's card: Google Drive and Restore follow it, and the shot's household
+  // has no Drive connected.
+  await still(
+    page,
+    `${APP}/backups`,
+    await downTo(page, "Latest backup", "Automatic backups"),
+  );
   await context.close();
 });
 
