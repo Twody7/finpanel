@@ -370,7 +370,7 @@ describe("the Google Drive guide", () => {
     expect(drive).toContain(
       `## ${g("troubleshoot.title")}\n\n### ${g("troubleshoot.weekly.q")}\n\n`,
     );
-    for (const q of ["rejected", "lostSecret"])
+    for (const q of ["rejected", "apiOff", "lostSecret"])
       expect(drive).toContain(`### ${g(`troubleshoot.${q}.q`)}`);
     const month = new Intl.DateTimeFormat("en-GB", {
       month: "long",

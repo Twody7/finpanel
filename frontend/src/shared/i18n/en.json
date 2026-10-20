@@ -1502,6 +1502,10 @@
           "q": "Google didn't accept the client ID and secret",
           "a": "Copy both again from Google, paste them, and save. If that doesn't help, check the client's type: only \"{{tvsClient}}\" works. Create a client of that type and use its ID and secret."
         },
+        "apiOff": {
+          "q": "finpanel says the Google Drive API is off",
+          "a": "Do the step Turn on the Google Drive API, with finpanel as the project at the top of Google's page. Google lets you approve finpanel without it, but finpanel can't make its folder or send a backup until it is on. Then choose Connect Google Drive again, or Back up now if finpanel is already connected."
+        },
         "lostSecret": {
           "q": "I closed Google's window before copying the secret",
           "a": "Create another client the same way (the step Create a client ID and secret) and use its ID and secret. You can delete the unused one on the \"{{clients}}\" page."
@@ -1544,7 +1548,8 @@
       "problem": {
         "revoked": "Google Drive stopped accepting finpanel, so backups stay on this machine only. Choose Reconnect to approve finpanel again.",
         "folder_missing": "The backup folder is gone from your Drive, so backups stay on this machine only. Choose Reconnect to create a new one.",
-        "client_rejected": "Google didn't accept this client ID and secret. Copy both again from Google Cloud, then save."
+        "client_rejected": "Google didn't accept this client ID and secret. Copy both again from Google Cloud, then save.",
+        "api_disabled": "The Google Drive API is off in your Google Cloud project, so backups stay on this machine only. Turn it on (step 2 of the setup guide, Turn on the Google Drive API), then choose Back up now in Admin → Backups."
       }
     },
     "connect": {
@@ -1586,6 +1591,7 @@
       "revoked": "Google Drive stopped accepting finpanel. Choose Reconnect below.",
       "folder_missing": "The backup folder is gone from your Drive. Choose Reconnect to create a new one.",
       "auth_rejected": "Google didn't accept this client ID and secret. Copy both again from Google Cloud, then save.",
+      "api_disabled": "The Google Drive API is off in your Google Cloud project. Turn it on (step 2 of the setup guide, Turn on the Google Drive API), then test again.",
       "unreachable": "finpanel couldn't reach Google. Check that the computer finpanel runs on is online, then test again."
     },
     "problem": {
@@ -1594,6 +1600,7 @@
       "revoked": "Google Drive stopped accepting finpanel. Reconnect in Admin → Integrations.",
       "folder_missing": "The backup folder is gone from your Drive. Choose Reconnect in Admin → Integrations to create a new one.",
       "quota_full": "Your Google Drive is full. Free some space there; finpanel tries again with the next backup.",
+      "api_disabled": "The Google Drive API is off in your Google Cloud project. Turn it on (step 2 of the setup guide, Turn on the Google Drive API), then choose Back up now.",
       "unreachable": "finpanel couldn't reach Google Drive. It tries again {{when}}.",
       "unreachableNow": "finpanel couldn't reach Google Drive. It's trying again now.",
       "unreachableNext": "finpanel couldn't reach Google Drive. It tries again with the next backup.",

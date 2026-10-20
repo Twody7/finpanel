@@ -142,6 +142,10 @@ The app is probably still in **"Testing"**, where Google ends finpanel's access 
 
 Copy both again from Google, paste them, and save. If that doesn't help, check the client's type: only **"TVs and Limited Input devices"** works. Create a client of that type and use its ID and secret.
 
+### finpanel says the Google Drive API is off
+
+Do the step Turn on the Google Drive API, with finpanel as the project at the top of Google's page. Google lets you approve finpanel without it, but finpanel can't make its folder or send a backup until it is on. Then choose Connect Google Drive again, or Back up now if finpanel is already connected.
+
 ### I closed Google's window before copying the secret
 
 Create another client the same way (the step Create a client ID and secret) and use its ID and secret. You can delete the unused one on the **"Clients"** page.

@@ -111,7 +111,7 @@ test("each Google step opens its own page of the Google Cloud site", () => {
 });
 
 test("the troubleshooting questions each have an answer", () => {
-  for (const q of ["weekly", "rejected", "lostSecret"]) {
+  for (const q of ["weekly", "rejected", "apiOff", "lostSecret"]) {
     expect(keys.has(`gdrive.guide.troubleshoot.${q}.q`), q).toBe(true);
     expect(keys.has(`gdrive.guide.troubleshoot.${q}.a`), q).toBe(true);
   }

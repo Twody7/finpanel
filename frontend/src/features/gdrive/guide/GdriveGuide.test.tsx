@@ -244,6 +244,12 @@ test("the troubleshooting and the colophon sit under the step", async () => {
       name: "Backups stopped reaching Google Drive after about a week",
     }),
   ).toBeInTheDocument();
+  // The likeliest setup slip: connecting works without the API, uploading doesn't.
+  expect(
+    screen.getByRole("heading", {
+      name: "finpanel says the Google Drive API is off",
+    }),
+  ).toBeInTheDocument();
   expect(
     screen.getByRole("link", { name: /Read this guide on GitHub/ }),
   ).toHaveAttribute(

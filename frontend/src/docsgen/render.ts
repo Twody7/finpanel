@@ -390,7 +390,12 @@ const DRIVE_SHOTS_FROM_DOCS = "../../frontend/public/guide/google-drive/";
 const DRIVE_IN_APP =
   "finpanel shows this same guide under Admin → Integrations, beside the Google Drive card.";
 
-const DRIVE_TROUBLESHOOT = ["weekly", "rejected", "lostSecret"] as const;
+const DRIVE_TROUBLESHOOT = [
+  "weekly",
+  "rejected",
+  "apiOff",
+  "lostSecret",
+] as const;
 
 /** The guide's copy with Google's labels filled in (`useDriveCopy`), as Markdown text. */
 function driveCopy() {

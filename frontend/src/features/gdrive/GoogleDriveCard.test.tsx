@@ -229,6 +229,10 @@ test.each([
     "client_rejected",
     "Google didn't accept this client ID and secret. Copy both again from Google Cloud, then save.",
   ],
+  [
+    "api_disabled",
+    "The Google Drive API is off in your Google Cloud project, so backups stay on this machine only. Turn it on (step 2 of the setup guide, Turn on the Google Drive API), then choose Back up now in Admin → Backups.",
+  ],
 ])(
   "a %s connection reads Not working and says what to do",
   async (error, sentence) => {

@@ -42,7 +42,7 @@ import {
 /** The card's Client ID field (SettingField's id for `gdrive.client_id`). */
 const CLIENT_ID_FIELD = "setting-gdrive.client_id";
 
-const TROUBLESHOOT = ["weekly", "rejected", "lostSecret"] as const;
+const TROUBLESHOOT = ["weekly", "rejected", "apiOff", "lostSecret"] as const;
 
 /** The guide's copy with Google's labels filled in, as they read on Google's pages. */
 function useDriveCopy() {

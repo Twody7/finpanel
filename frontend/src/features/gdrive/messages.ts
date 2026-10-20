@@ -8,6 +8,7 @@ const PROBE_REASONS = [
   "revoked",
   "folder_missing",
   "auth_rejected",
+  "api_disabled",
   "unreachable",
 ] as const;
 
@@ -28,13 +29,15 @@ export const driveProblemKey = (problem: DriveProblem) =>
 
 /**
  * The Drive problems that are the connection's, not an upload's: the Integrations card reads
- * "Not working" for these. The others (a full Drive, Google out of reach, an unexpected
- * failure, the retries given up) are the Backups tab's.
+ * "Not working" for these (a Drive API turned off in the Google Cloud project included: the
+ * setup guide there is where it is fixed). The others (a full Drive, Google out of reach, an
+ * unexpected failure, the retries given up) are the Backups tab's.
  */
 export const CONNECTION_PROBLEMS = [
   "revoked",
   "folder_missing",
   "client_rejected",
+  "api_disabled",
 ] as const satisfies readonly DriveProblem[];
 export type ConnectionProblem = (typeof CONNECTION_PROBLEMS)[number];
 
