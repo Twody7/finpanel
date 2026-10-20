@@ -53,6 +53,7 @@ export type BackupSettings = Partial<{
   "backup.schedule": BackupSchedule;
   "backup.time": string;
   "backup.keep": number;
+  "backup.drive_keep": number;
 }>;
 
 /**

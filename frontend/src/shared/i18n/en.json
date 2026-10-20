@@ -672,7 +672,8 @@
     "backup": {
       "schedule": "Schedule",
       "time": "Time (UTC)",
-      "keep": "Automatic backups to keep"
+      "keep": "Automatic backups to keep",
+      "drive_keep": "Backups kept on Google Drive"
     },
     "navigation": {
       "pages": "Visible pages"
@@ -1081,10 +1082,14 @@
       "failedNext": "Once it's fixed, press Back up now to check.",
       "warningTitle": "The last backup worked, with a problem",
       "offsite": "These backups are on this machine. Copy the backups folder somewhere else too, and keep your encryption key apart from it: no backup can be restored without it.",
+      "offsiteDrive": "Each backup also goes to Google Drive. Keep your encryption key somewhere apart from your backups: no backup can be restored without it.",
       "now": "Back up now",
       "busy": "Backing up",
       "saveKeepFirst": "Save the new Keep first: Back up now deletes old backups by the saved one.",
+      "saveDriveKeepFirst": "Save the new number kept on Google Drive first: Back up now deletes old backups there by the saved one.",
+      "pausedFirst": "Backups are paused until the restore is finished.",
       "done": "Backup finished",
+      "doneNotOnDrive": "Backup finished on this machine, but it didn't reach Google Drive. The Google Drive section says why.",
       "announceStart": "Backing up.",
       "announceDone": "Backup finished.",
       "announceFailed": "Backup failed: {{reason}}",
@@ -1113,6 +1118,33 @@
         "time": "The saved time isn't valid, so the worker uses {{value}} UTC. Save to keep it, or choose another.",
         "keep": "The saved Keep isn't a whole number from 1 to 365, so no old automatic backups are deleted. Enter one and save."
       }
+    },
+    "drive": {
+      "title": "Google Drive",
+      "description": "Each backup also goes to a folder in your Google Drive, encrypted with your encryption key.",
+      "descriptionOff": "Send each backup to your own Google Drive too, so losing this machine doesn't lose your data.",
+      "notConnected": "Backups stay on this machine only. Connect Google Drive in Admin → Integrations to keep a copy somewhere else.",
+      "goToIntegrations": "Go to Integrations",
+      "badge": {
+        "retrying": "Trying again",
+        "notSent": "Last backup not sent"
+      },
+      "last": "Last backup on Google Drive",
+      "lastNone": "Nothing sent yet. The next backup goes there, or press Back up now.",
+      "count": "Backups on Google Drive",
+      "countUnknown": "Not known yet",
+      "countUnknownNote": "Counted when the next backup arrives.",
+      "countNote": "Keeps the newest {{count}}",
+      "folder": "Folder",
+      "cleanupFailed": "The newest backup reached Google Drive, but older ones there couldn't be deleted. finpanel tries again after the next backup.",
+      "keep": "Backups kept on Google Drive",
+      "keepHint": "1 to 30, counted apart from the backups kept on this machine. After each new backup arrives, older ones in the folder are deleted.",
+      "keepRange": "Enter a whole number from 1 to 30.",
+      "invalid": "The saved number of backups kept on Google Drive isn't a whole number from 1 to 30, so nothing is deleted from Drive. Enter one and save."
+    },
+    "paused": {
+      "title": "Finish the restore",
+      "step": "The restored data opens only with the encryption key you entered for the restore. In the finpanel folder, open .env and set FINPANEL_MASTER_KEY to that key, or, if .env sets FINPANEL_MASTER_KEY_FILE instead, put the key in that file. Then restart finpanel: in the finpanel folder, run this command."
     }
   },
   "security": {
@@ -1180,8 +1212,10 @@
     "empty": "No scheduled jobs are registered.",
     "details": "Details",
     "off": "Off",
+    "offUntilNeeded": "Only after a failed upload",
     "dailyAt": "Daily at {{time}} UTC",
     "weeklyAt": "Every {{day}} at {{time}} UTC",
+    "onceAt": "Once, {{when}} UTC",
     "weekdays": {
       "mon": "Monday",
       "tue": "Tuesday",
@@ -1310,13 +1344,15 @@
     },
     "problem": {
       "not_configured": "Add your Google OAuth client ID and secret in Admin → Integrations.",
-      "client_rejected": "Google didn't accept the client ID and secret. Check them in Admin → Integrations.",
+      "client_rejected": "Google didn't accept the client ID and secret. Copy both again from your Google OAuth client into Admin → Integrations, then save.",
       "revoked": "Google Drive stopped accepting finpanel. Reconnect in Admin → Integrations.",
       "folder_missing": "The backup folder is gone from your Drive. Choose Reconnect in Admin → Integrations to create a new one.",
       "quota_full": "Your Google Drive is full. Free some space there; finpanel tries again with the next backup.",
       "unreachable": "finpanel couldn't reach Google Drive. It tries again {{when}}.",
+      "unreachableNow": "finpanel couldn't reach Google Drive. It's trying again now.",
+      "unreachableNext": "finpanel couldn't reach Google Drive. It tries again with the next backup.",
       "error": "The upload to Google Drive failed unexpectedly. finpanel tries again with the next backup; whoever set up finpanel can find the details in its worker log.",
-      "gave_up": "The last backup didn't reach Google Drive after three tries. The next backup tries again."
+      "gave_up": "A backup didn't reach Google Drive, and finpanel has stopped retrying it. Check that the computer finpanel runs on is online, then press Back up now or wait for the next backup."
     }
   },
   "common": {
@@ -1835,6 +1871,12 @@
     "backupNever": {
       "title": "No automatic backup has succeeded yet"
     },
+    "driveDown": {
+      "title": "Backups aren't reaching Google Drive"
+    },
+    "driveMissed": {
+      "title": "A backup didn't reach Google Drive"
+    },
     "critical": "Needs fixing"
   },
   "plan": {
@@ -2041,6 +2083,13 @@
       "notCounted_one": "{{count}} planned transfer wasn’t done, so it isn’t counted.",
       "notCounted_other": "{{count}} planned transfers weren’t done, so they aren’t counted.",
       "empty": "Nothing came in or went out in {{month}}."
+    }
+  },
+  "restarting": {
+    "copyCommand": "Copy the command",
+    "notDocker": "Not running finpanel with Docker? Stop it and start it again.",
+    "required": {
+      "paused": "Until finpanel restarts with that key, automatic backups and bank syncs stay paused."
     }
   }
 }

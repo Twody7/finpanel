@@ -10,7 +10,12 @@ import { CARD, CARD_PADDING, SectionHeader, CardRow } from "@/shared/ui/Card";
 import { Dialog } from "@/shared/ui/Dialog";
 import { TableSkeleton } from "@/shared/ui/TableSkeleton";
 import { errorMessage } from "@/shared/api/errorMessage";
-import { formatDate, formatDuration, formatRelative } from "@/shared/format";
+import {
+  DATE_TIME,
+  formatDate,
+  formatDuration,
+  formatRelative,
+} from "@/shared/format";
 import { useNow } from "@/shared/useNow";
 import { useLocale } from "@/features/household/useLocale";
 import {
@@ -36,6 +41,11 @@ function statusLabel(t: TFunction, status: string): string {
   return t(`jobs.status.${status}`, { defaultValue: status });
 }
 
+// Settings-driven jobs whose "off" means "nothing to do yet", not "switched off".
+const OFF_LABEL: Partial<Record<string, string>> = {
+  "backup.drive_retry": "jobs.offUntilNeeded",
+};
+
 const WEEKDAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] as const;
 type Weekday = (typeof WEEKDAYS)[number];
 const isWeekday = (v: unknown): v is Weekday => WEEKDAYS.includes(v as Weekday);
@@ -43,16 +53,23 @@ const isWeekday = (v: unknown): v is Weekday => WEEKDAYS.includes(v as Weekday);
 /**
  * Turns a scheduler trigger into a sentence. The shapes come straight from APScheduler's
  * descriptors - `{trigger: "interval", hours: 1}`, `{trigger: "cron", hour: 3, minute: 0}`,
- * optionally with one `day_of_week` - plus `{trigger: "off"}` for a settings-driven job that is
- * switched off. Scheduler times are UTC, and say so. Anything else (a day range such as
- * "mon-fri", say) is shown as it is rather than guessed at.
+ * optionally with one `day_of_week`, and `{trigger: "date", run_date}` for a one-off run - plus
+ * `{trigger: "off"}` for a settings-driven job that is switched off (or, per `OFF_LABEL`, has
+ * nothing to do yet). Scheduler times are UTC, and say so. Anything else (a day range such as
+ * "mon-fri", say) is shown as it is rather than guessed at. `locale` is the household's
+ * (typography).
  */
-function triggerLabel(t: TFunction, trigger: unknown): string {
+function triggerLabel(
+  t: TFunction,
+  trigger: unknown,
+  locale: string,
+  jobName: string,
+): string {
   if (!trigger || typeof trigger !== "object") return t("common.notAvailable");
   const spec = trigger as Record<string, unknown>;
   const num = (k: string) =>
     typeof spec[k] === "number" ? (spec[k] as number) : undefined;
-  if (spec.trigger === "off") return t("jobs.off");
+  if (spec.trigger === "off") return t(OFF_LABEL[jobName] ?? "jobs.off");
   if (spec.trigger === "interval") {
     for (const unit of ["days", "hours", "minutes", "seconds"] as const) {
       const value = num(unit);
@@ -72,6 +89,19 @@ function triggerLabel(t: TFunction, trigger: unknown): string {
         });
       }
     }
+  }
+  // A one-off run (the Google Drive retry), in UTC like every scheduler time.
+  if (
+    spec.trigger === "date" &&
+    typeof spec.run_date === "string" &&
+    !Number.isNaN(Date.parse(spec.run_date))
+  ) {
+    return t("jobs.onceAt", {
+      when: formatDate(spec.run_date, locale, {
+        ...DATE_TIME,
+        timeZone: "UTC",
+      }),
+    });
   }
   return JSON.stringify(trigger);
 }
@@ -265,6 +295,7 @@ function useRunAnnouncement(jobs: Job[] | undefined): string {
 
 export function JobsTab() {
   const { t } = useTranslation();
+  const locale = useLocale();
   const jobs = useJobs();
   const runJob = useRunJob();
   const [openJob, setOpenJob] = useState<Job | null>(null);
@@ -329,7 +360,7 @@ export function JobsTab() {
                 header: t("jobs.trigger"),
                 render: (j) => (
                   <span className="whitespace-nowrap text-text-muted">
-                    {triggerLabel(t, j.trigger)}
+                    {triggerLabel(t, j.trigger, locale, j.name)}
                   </span>
                 ),
               },

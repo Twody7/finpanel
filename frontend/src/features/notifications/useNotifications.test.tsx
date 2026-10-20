@@ -228,3 +228,108 @@ test.each([
   );
   expect(backupNote(result.current.notifications)).toBeUndefined();
 });
+
+/* ---- Google Drive ---- */
+
+const driveStatus = (over: Partial<BackupStatus["drive"]>) =>
+  backupStatus({
+    drive: { ...backupStatus().drive, connected: true, ...over },
+  });
+const driveNote = (list: Notification[]) =>
+  list.find((n) => n.key.startsWith("drive:"));
+
+test("Google Drive refusing finpanel is critical and points to Integrations", async () => {
+  serveBackup(
+    driveStatus({
+      error: "revoked",
+      error_during: "upload",
+      error_at: "2026-10-19T03:00:41Z",
+    }),
+  );
+  const { result } = setup([]);
+  await waitFor(() =>
+    expect(driveNote(result.current.notifications)).toBeDefined(),
+  );
+  const drive = driveNote(result.current.notifications)!;
+  expect(drive.tone).toBe("critical");
+  expect(drive.dismissable).toBe(false);
+  expect(drive.to).toBe("/admin/integrations");
+  expect(drive.title).toBe("Backups aren't reaching Google Drive");
+  expect(drive.body).toBe(
+    "Google Drive stopped accepting finpanel. Reconnect in Admin → Integrations.",
+  );
+});
+
+test("a full Google Drive is critical and points to Backups", async () => {
+  serveBackup(
+    driveStatus({
+      error: "quota_full",
+      error_during: "upload",
+      error_at: "2026-10-19T03:00:41Z",
+    }),
+  );
+  const { result } = setup([]);
+  await waitFor(() =>
+    expect(driveNote(result.current.notifications)).toBeDefined(),
+  );
+  expect(driveNote(result.current.notifications)).toMatchObject({
+    tone: "critical",
+    dismissable: false,
+    to: "/admin/backups",
+    title: "Backups aren't reaching Google Drive",
+  });
+});
+
+test.each([
+  [
+    "a retry is on its way",
+    driveStatus({
+      error: "unreachable",
+      error_during: "upload",
+      error_at: "2026-10-19T03:00:41Z",
+      retry_at: new Date(Date.now() + 600_000).toISOString(),
+    }),
+  ],
+  [
+    "only deleting old backups failed",
+    driveStatus({
+      error: "error",
+      error_during: "cleanup",
+      error_at: "2026-10-19T03:00:41Z",
+    }),
+  ],
+  ["Drive isn't connected", backupStatus({ last_success: backupRun() })],
+])("nothing about Google Drive when %s", async (_, status) => {
+  serveBackup(status);
+  const { result, queryClient } = setup([]);
+  await waitFor(() =>
+    expect(queryClient.getQueryData(backupKeys.status)).toEqual(status),
+  );
+  expect(driveNote(result.current.notifications)).toBeUndefined();
+});
+
+test("a backup that missed Google Drive is a dismissable warning, back with the next failure", async () => {
+  const missed = (at: string) =>
+    driveStatus({ error: "gave_up", error_during: "upload", error_at: at });
+  serveBackup(missed("2026-10-19T03:00:41Z"));
+  const { result, queryClient } = setup([]);
+  await waitFor(() =>
+    expect(driveNote(result.current.notifications)).toBeDefined(),
+  );
+  const note = driveNote(result.current.notifications)!;
+  expect(note).toMatchObject({
+    tone: "warning",
+    dismissable: true,
+    to: "/admin/backups",
+    title: "A backup didn't reach Google Drive",
+  });
+  act(() => result.current.dismiss(note.key));
+  expect(driveNote(result.current.notifications)).toBeUndefined();
+  serveBackup(missed("2026-10-20T03:00:41Z"));
+  await act(() =>
+    queryClient.invalidateQueries({ queryKey: backupKeys.status }),
+  );
+  await waitFor(() =>
+    expect(driveNote(result.current.notifications)).toBeDefined(),
+  );
+});
