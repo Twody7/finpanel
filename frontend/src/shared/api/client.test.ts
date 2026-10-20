@@ -128,3 +128,24 @@ test("a non-JSON error carries no title, whatever reason phrase HTTP/1.1 sent", 
     detail: "",
   });
 });
+
+test("a Retry-After in seconds rides on the ApiError; none reads as null", async () => {
+  server.use(
+    http.get("/api/v1/household", () =>
+      HttpResponse.json(
+        { title: "Too many requests", status: 429, detail: "Slow down" },
+        { status: 429, headers: { "Retry-After": "30" } },
+      ),
+    ),
+    http.get("/api/v1/setup/status", () =>
+      HttpResponse.json({ title: "Bad gateway" }, { status: 502 }),
+    ),
+  );
+  await expect(api.GET("/household")).rejects.toMatchObject<Partial<ApiError>>({
+    status: 429,
+    retryAfter: 30,
+  });
+  await expect(api.GET("/setup/status")).rejects.toMatchObject<
+    Partial<ApiError>
+  >({ status: 502, retryAfter: null });
+});

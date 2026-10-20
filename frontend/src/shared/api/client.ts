@@ -18,6 +18,16 @@ const PROBLEM_MEMBERS = new Set([
   "errors",
 ]);
 
+/** Retry-After as seconds from now: its delta-seconds form, or an HTTP date. */
+function retryAfterSeconds(value: string | null): number | null {
+  if (!value) return null;
+  if (/^\d+$/.test(value.trim())) return Number(value.trim());
+  const at = Date.parse(value);
+  return Number.isNaN(at)
+    ? null
+    : Math.max(0, Math.ceil((at - Date.now()) / 1000));
+}
+
 const csrfAndErrors: Middleware = {
   onRequest({ request }) {
     if (request.method !== "GET" && request.method !== "HEAD" && csrf) {
@@ -51,6 +61,7 @@ const csrfAndErrors: Middleware = {
       body.detail ?? "",
       Array.isArray(body.errors) ? body.errors : [],
       extensions,
+      retryAfterSeconds(response.headers.get("Retry-After")),
     );
   },
 };

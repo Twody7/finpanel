@@ -9,6 +9,8 @@ export class ApiError extends Error {
   errors: FieldError[];
   /** RFC 9457 extension members other than `errors` (e.g. `locked_until`), as sent. */
   extensions: Record<string, unknown>;
+  /** The response's Retry-After, in seconds from now; null when it sent none. */
+  retryAfter: number | null;
 
   constructor(
     status: number,
@@ -17,6 +19,7 @@ export class ApiError extends Error {
     detail: string,
     errors: FieldError[] = [],
     extensions: Record<string, unknown> = {},
+    retryAfter: number | null = null,
   ) {
     super(detail || title);
     this.status = status;
@@ -25,6 +28,7 @@ export class ApiError extends Error {
     this.detail = detail;
     this.errors = errors;
     this.extensions = extensions;
+    this.retryAfter = retryAfter;
   }
 }
 
