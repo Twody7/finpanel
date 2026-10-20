@@ -47,6 +47,14 @@ _OTHER_USER = re.compile(r'role ".*" does not exist')
 _ERROR_LINE = re.compile(r"\b(?:ERROR|FATAL|PANIC|error):")
 _QUOTED = re.compile(r"\"[^\"]*(?:\"|$)|'[^']*(?:'|$)")
 _RENAME_TRIES = 10
+# The longest line a backup may hold. pg_dump writes one row of COPY data, or one statement's
+# line, per line: finpanel's longest are far below this. A longer one is refused rather than
+# held whole in the api's memory.
+MAX_LINE_BYTES = 64 * 1024 * 1024
+
+
+class LineTooLong(Exception):  # noqa: N818 - an outcome `load` maps to LoadFailed
+    """A line of the backup is longer than MAX_LINE_BYTES."""
 
 
 class LoadFailed(Exception):  # noqa: N818 - an outcome restore maps to its refusals
@@ -235,6 +243,28 @@ async def swap(admin: AsyncEngine, live: str, scratch: str, old: str) -> None:
             raise
 
 
+async def put_back(admin: AsyncEngine, old: str, live: str) -> None:
+    """`old` becomes `live` again and takes connections: what a swap cut between its two
+    renames left."""
+    async with admin.connect() as c:
+        await _rename(c, old, live)
+        await c.execute(text(f"ALTER DATABASE {_ident(live)} ALLOW_CONNECTIONS true"))
+
+
+async def reopen(admin: AsyncEngine, name: str) -> bool:
+    """Lets `name` take connections again if it refuses them. True when it did."""
+    async with admin.connect() as c:
+        allowed = (
+            await c.execute(
+                text("select datallowconn from pg_database where datname = :n"), {"n": name}
+            )
+        ).scalar_one_or_none()
+        if allowed is not False:
+            return False
+        await c.execute(text(f"ALTER DATABASE {_ident(name)} ALLOW_CONNECTIONS true"))
+    return True
+
+
 async def swap_back(admin: AsyncEngine, live: str, old: str, restored: str) -> None:
     """Undoes a `swap` whose restore can't finish: `old` is `live` again and takes connections
     (the swap closed it to them), and the restored database goes back to `restored`."""
@@ -302,13 +332,13 @@ _CATALOG = {
         "where n.nspname !~ '^(pg_|information_schema)'"
     ),
     "triggers": (
-        "select n.nspname, c.relname, t.tgname, pg_get_triggerdef(t.oid) "
+        "select n.nspname, c.relname, t.tgname, t.tgenabled, pg_get_triggerdef(t.oid) "
         "from pg_trigger t join pg_class c on c.oid = t.tgrelid "
         "join pg_namespace n on n.oid = c.relnamespace "
         "where not t.tgisinternal and n.nspname !~ '^(pg_|information_schema)'"
     ),
     "rules": (
-        "select n.nspname, c.relname, r.rulename, pg_get_ruledef(r.oid) "
+        "select n.nspname, c.relname, r.rulename, r.ev_enabled, pg_get_ruledef(r.oid) "
         "from pg_rewrite r join pg_class c on c.oid = r.ev_class "
         "join pg_namespace n on n.oid = c.relnamespace "
         "where n.nspname !~ '^(pg_|information_schema)'"
@@ -323,8 +353,10 @@ _CATALOG = {
     ),
     # A dump and reload parses a CHECK again, and its text comes back spelled differently
     # (`ARRAY[...]::text[]` as `ARRAY[(...)::text]`): `_calls` keeps what can run instead.
+    # Each with its table (`-` for a domain's), so none moves to another under its name.
     "constraints": (
-        "select n.nspname, con.conname, con.contype, pg_get_constraintdef(con.oid) "
+        "select n.nspname, con.conrelid::regclass::text, con.conname, con.contype, "
+        "pg_get_constraintdef(con.oid) "
         "from pg_constraint con join pg_namespace n on n.oid = con.connamespace "
         "where n.nspname !~ '^(pg_|information_schema)'"
     ),
@@ -371,10 +403,10 @@ def _row(kind: str, row: tuple[Any, ...]) -> tuple[Any, ...]:
 
 
 async def catalog(database_url: str) -> dict[str, frozenset[tuple[Any, ...]]]:
-    """Every schema, relation, function, trigger, rule, event trigger, extension, column
-    default, constraint (by the functions it calls), operator, type, cast and policy outside the
-    system schemas. It reads system catalogs only, with `pg_catalog` alone on the search path,
-    so nothing the backup made runs."""
+    """Every schema, relation, function, trigger and rule (with whether it is enabled), event
+    trigger, extension, column default, constraint (with its table, by the functions it calls),
+    operator, type, cast and policy outside the system schemas. It reads system catalogs only,
+    with `pg_catalog` alone on the search path, so nothing the backup made runs."""
     engine = _pinned(database_url)
     try:
         async with engine.connect() as c:
@@ -403,20 +435,35 @@ class DumpFilter:
 
     def __init__(self) -> None:
         self._parts: list[bytes] = []
+        self._size = 0
         self._copy = False
 
     def feed(self, data: bytes) -> bytes:
+        """Raises LineTooLong as soon as a line, whole or in part, is over MAX_LINE_BYTES."""
         if b"\n" not in data:
+            self._grow(len(data))
             self._parts.append(data)
             return b""
         head, *middle, tail = data.split(b"\n")
+        self._grow(len(head))
+        if any(len(line) > MAX_LINE_BYTES for line in middle):
+            raise LineTooLong
         first = b"".join([*self._parts, head])
-        self._parts = [tail] if tail else []
+        self._parts, self._size = [], 0
+        if tail:
+            self._grow(len(tail))
+            self._parts.append(tail)
         return b"".join(line + b"\n" for line in [first, *middle] if self._keep(line))
+
+    def _grow(self, more: int) -> None:
+        # Read at call time, so a test can lower it.
+        self._size += more
+        if self._size > MAX_LINE_BYTES:
+            raise LineTooLong
 
     def finish(self) -> bytes:
         last = b"".join(self._parts)
-        self._parts = []
+        self._parts, self._size = [], 0
         return last if last and self._keep(last) else b""
 
     def _keep(self, line: bytes) -> bool:
@@ -450,8 +497,9 @@ def error_detail(stderr: str) -> str:
 async def load(binary: str, url: str, chunks: AsyncIterator[bytes]) -> None:
     """Feeds the decrypted SQL to psql against `url`, restricted and filtered (`DumpFilter`),
     stopping at the first error. Plaintext goes through psql's stdin only, never to disk.
-    Raises LoadFailed; an error from `chunks` itself (a bad final block) kills psql and
-    propagates as it is."""
+    Raises LoadFailed, also for a line over MAX_LINE_BYTES; an error from `chunks` itself (a
+    bad final block), or a cancellation (the restore's deadline), kills psql and propagates as
+    it is."""
     try:
         proc = await asyncio.create_subprocess_exec(
             binary,
@@ -482,6 +530,12 @@ async def load(binary: str, url: str, chunks: AsyncIterator[bytes]) -> None:
         proc.stdin.close()
         code = await proc.wait()
         stderr = (await errors).decode(errors="replace")
+    except LineTooLong:
+        log.warning(
+            "restore could not load the backup: a line is longer than finpanel loads",
+            extra={"limit": MAX_LINE_BYTES},
+        )
+        raise LoadFailed(other_user=False) from None
     finally:
         if proc.returncode is None:
             with contextlib.suppress(ProcessLookupError):

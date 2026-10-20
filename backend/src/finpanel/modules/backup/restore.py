@@ -8,8 +8,10 @@ The steps, each a reason to stop with nothing changed:
 4. the backup is loaded into a scratch database, by a restricted psql logged in as a throwaway
    role that owns that database alone (`scratch.add_loader`, `scratch.load`). Its Alembic
    revision must be one this release knows (newer: refused), and is migrated to head, as that
-   role still. Then finpanel's role takes everything over, and the database must hold exactly
-   the code the live one does (functions, triggers, rules, defaults…: `scratch.catalog`). Only
+   role still. The load and the migrations get what is left of the deadline, no more: SQL that
+   never ends is stopped, psql killed, and the restore refused with nothing changed. Then
+   finpanel's role takes everything over, and the database must hold exactly the code the live
+   one does (functions, triggers, rules, defaults…: `scratch.catalog`). Only
    then does finpanel's own role run anything in it: its data key must open with the key, its
    sessions go (they are the old machine's), and `backup.restored` joins its audit log;
 5. a generated key is staged beside the current one;
@@ -57,6 +59,8 @@ log = logging.getLogger("finpanel.backup")
 
 MAX_BACKUP_BYTES = 200 * 1024 * 1024
 RESTORE_RATE_PER_HOUR = 5
+# The two routes that run a restore (restore_router.py); main.py rate-limits them together.
+RESTORE_PATHS = ("/api/v1/backup/restore", "/api/v1/setup/restore")
 # The whole restore, from the request to the swap: below nginx's 600 s proxy_read_timeout, so
 # the person always gets the answer (restart_required names the setting to change).
 RESTORE_BUDGET_S = 540.0
@@ -405,7 +409,8 @@ async def _load_and_swap(
     try:
         await scratch.create(admin, name)
         created = True
-        await _load_as_loader(files, password, settings, admin, url, name, role)
+        seconds = deadline.allow(RESTORE_BUDGET_S)
+        await _load_as_loader(files, password, settings, admin, url, name, role, seconds)
         target = scratch.with_database(url, name)
         if await scratch.catalog(target) != await scratch.catalog(url):
             raise RestoreRefused("schema_differs", SCHEMA_DIFFERS)
@@ -440,23 +445,23 @@ async def _load_as_loader(
     url: str,
     name: str,
     role: str,
+    seconds: float,
 ) -> None:
-    """Loads, checks the revision and migrates as the loader role, then hands the database to
-    finpanel's role and drops the loader. On a failure the refusal is kept, and the clean-up
-    is best effort (the caller drops the database, then the role)."""
+    """Loads, checks the revision and migrates as the loader role, within `seconds`, then hands
+    the database to finpanel's role and drops the loader. On a failure the refusal is kept, and
+    the clean-up is best effort (the caller drops the database, then the role).
+
+    Past `seconds`, psql is killed (`scratch.load`'s clean-up) and a migration still running in
+    its thread is left to fail: `remove_loader` ends the loader's sessions, and the caller drops
+    the database."""
     loader_url = await scratch.add_loader(admin, url, name, role)
     try:
         try:
-            async with contextlib.aclosing(_decrypted(files.backup, password)) as chunks:
-                await scratch.load(settings.psql, loader_url, chunks)
-        except scratch.LoadFailed as exc:
-            if exc.other_user:
-                raise RestoreRefused("other_user", OTHER_USER) from None
-            raise RestoreRefused("load_failed", LOAD_FAILED) from None
-        except ValueError:
-            # Bad padding after a good HMAC: a truncated file, or one changed under us.
-            raise RestoreRefused("wrong_key", WRONG_KEY) from None
-        await _check_revision(loader_url)
+            async with asyncio.timeout(seconds):
+                await _load_and_migrate(files, password, settings, loader_url)
+        except TimeoutError:
+            log.warning("restore ran out of time loading the backup", extra={"seconds": seconds})
+            raise RestoreRefused("out_of_time", OUT_OF_TIME, 409) from None
     except BaseException:
         try:
             await scratch.remove_loader(admin, url, name, role)
@@ -464,6 +469,22 @@ async def _load_as_loader(
             log.warning("could not hand the scratch database back", exc_info=True)
         raise
     await scratch.remove_loader(admin, url, name, role)
+
+
+async def _load_and_migrate(
+    files: RestoreFiles, password: bytes, settings: Settings, loader_url: str
+) -> None:
+    try:
+        async with contextlib.aclosing(_decrypted(files.backup, password)) as chunks:
+            await scratch.load(settings.psql, loader_url, chunks)
+    except scratch.LoadFailed as exc:
+        if exc.other_user:
+            raise RestoreRefused("other_user", OTHER_USER) from None
+        raise RestoreRefused("load_failed", LOAD_FAILED) from None
+    except ValueError:
+        # Bad padding after a good HMAC: a truncated file, or one changed under us.
+        raise RestoreRefused("wrong_key", WRONG_KEY) from None
+    await _check_revision(loader_url)
 
 
 async def _swap_in(

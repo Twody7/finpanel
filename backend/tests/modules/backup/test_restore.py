@@ -814,3 +814,128 @@ async def test_a_backup_cant_put_its_own_functions_before_the_built_ins(
     assert refusal.reason == "schema_differs"
     await _untouched(url, tmp_path / "data")
     assert not _exists_in_db_container(pg_container, mark)
+
+
+# Changes that run no new code but weaken what finpanel relies on: the audit log's rules turned
+# off, or a constraint carried from its table to another under the same name.
+SCHEMA_CHANGES = {
+    "disabled_rule": "ALTER TABLE public.audit_log DISABLE RULE audit_log_no_update;\n",
+    "moved_check": (
+        "ALTER TABLE public.household DROP CONSTRAINT household_singleton;\n"
+        "ALTER TABLE public.audit_log ADD CONSTRAINT household_singleton CHECK (true);\n"
+    ),
+}
+
+
+@pytest.mark.parametrize("change", sorted(SCHEMA_CHANGES))
+async def test_a_backup_that_weakens_finpanels_own_database_code_is_refused(
+    restore_db: MakeDb, pg_tools: PgTools, tmp_path: Path, change: str
+) -> None:
+    url, files = await _ready(restore_db, pg_tools, tmp_path)
+    crafted = _craft(files, lambda sql: sql + SCHEMA_CHANGES[change].encode())
+    refusal = await _refused(_restore(url, crafted, pg_tools, tmp_path / "data"))
+    assert refusal.reason == "schema_differs"
+    await _untouched(url, tmp_path / "data")
+
+
+async def test_a_backup_with_a_trigger_turned_off_is_refused(
+    restore_db: MakeDb, pg_tools: PgTools, tmp_path: Path
+) -> None:
+    """finpanel has no trigger today: the live database gets one, so both hold it, and the
+    backup's alone is disabled."""
+    url = await restore_db()
+    await seed(url, KEY_A)
+    await _sql(
+        url,
+        "CREATE FUNCTION public.guard() RETURNS trigger LANGUAGE plpgsql AS "
+        "$$ BEGIN RETURN NEW; END $$",
+    )
+    await _sql(
+        url,
+        "CREATE TRIGGER guard BEFORE INSERT ON public.audit_log "
+        "FOR EACH ROW EXECUTE FUNCTION public.guard()",
+    )
+    files = await take_backup(url, tmp_path / "backups", KEY_A, pg_tools.pg_dump)
+    await _sql(url, "update household set name = 'After'")
+    crafted = _craft(
+        files, lambda sql: sql + b"ALTER TABLE public.audit_log DISABLE TRIGGER guard;\n"
+    )
+    refusal = await _refused(_restore(url, crafted, pg_tools, tmp_path / "data"))
+    assert refusal.reason == "schema_differs"
+    await _untouched(url, tmp_path / "data")
+
+
+def _short_of_time(monkeypatch: pytest.MonkeyPatch, clock: _Clock, seconds: float) -> None:
+    """Leaves `seconds` for the load (and the migrations) once the scratch database exists."""
+    real = scratch.create
+
+    async def late_create(admin: Any, name: str) -> None:
+        await real(admin, name)
+        clock.now += restore.RESTORE_BUDGET_S - restore.SWAP_RESERVE_S - seconds
+
+    monkeypatch.setattr(scratch, "create", late_create)
+
+
+async def _sleeping(url: str) -> int:
+    count = await _scalar(
+        url,
+        "select count(*) from pg_stat_activity "
+        "where query like '%pg_sleep(3600)%' and pid <> pg_backend_pid()",
+    )
+    assert isinstance(count, int)
+    return count
+
+
+async def test_sql_that_never_ends_stops_at_the_deadline_and_changes_nothing(
+    restore_db: MakeDb, pg_tools: PgTools, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    url, files = await _ready(restore_db, pg_tools, tmp_path)
+    crafted = _craft(files, lambda sql: b"SELECT pg_sleep(3600);\n" + sql)
+    clock = _Clock()
+    _short_of_time(monkeypatch, clock, 3.0)
+    started = asyncio.get_running_loop().time()
+    refusal = await _refused(_restore(url, crafted, pg_tools, tmp_path / "data", clock=clock))
+    assert asyncio.get_running_loop().time() - started < 60
+    assert (refusal.reason, refusal.status) == ("out_of_time", 409)
+    await _untouched(url, tmp_path / "data")
+    assert await _sleeping(url) == 0
+
+
+async def test_migrations_that_never_end_stop_at_the_deadline_and_change_nothing(
+    restore_db: MakeDb, pg_tools: PgTools, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import threading
+
+    from alembic import command
+
+    url = await restore_db()
+    await seed(url, KEY_A)
+    await asyncio.to_thread(command.downgrade, _config(url), "0007")
+    files = await take_backup(url, tmp_path / "backups", KEY_A, pg_tools.pg_dump)
+    await asyncio.to_thread(migrations.run_migrations, url)
+    await _sql(url, "update household set name = 'After'")
+    stuck = threading.Event()
+
+    def never_ending(url: str) -> None:
+        stuck.wait(120)
+
+    monkeypatch.setattr(migrations, "run_migrations", never_ending)
+    clock = _Clock()
+    _short_of_time(monkeypatch, clock, 20.0)
+    try:
+        refusal = await _refused(_restore(url, files, pg_tools, tmp_path / "data", clock=clock))
+    finally:
+        stuck.set()
+    assert refusal.reason == "out_of_time"
+    await _untouched(url, tmp_path / "data")
+
+
+async def test_a_line_longer_than_finpanel_loads_is_refused(
+    restore_db: MakeDb, pg_tools: PgTools, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    url, files = await _ready(restore_db, pg_tools, tmp_path)
+    monkeypatch.setattr(scratch, "MAX_LINE_BYTES", 1024 * 1024)
+    crafted = _craft(files, lambda sql: b"-- " + b"x" * (2 * 1024 * 1024) + b"\n" + sql)
+    refusal = await _refused(_restore(url, crafted, pg_tools, tmp_path / "data"))
+    assert refusal.reason == "load_failed"
+    await _untouched(url, tmp_path / "data")

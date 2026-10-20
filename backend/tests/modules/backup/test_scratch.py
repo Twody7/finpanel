@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from finpanel.modules.backup import scratch
 
 
@@ -68,3 +70,17 @@ def test_a_check_compares_by_what_it_calls_not_how_it_is_spelled() -> None:
     smuggled = "CHECK ((((source)::text = 'bank'::text) OR (lo_export(0, '/tmp/x'::text) > 0)))"
     assert "lo_export" in scratch._calls(smuggled)
     assert 'public."evil fn"' in scratch._calls('CHECK (public."evil fn"(x))')
+
+
+def test_a_line_over_the_cap_stops_the_filter_whole_or_in_pieces(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(scratch, "MAX_LINE_BYTES", 10)
+    assert _through(b"0123456789\n", b"abc\n") == b"0123456789\nabc\n"
+    for chunks in ([b"01234567890\n"], [b"012345", b"67890"], [b"0123\n012345", b"67890\n"]):
+        with pytest.raises(scratch.LineTooLong):
+            _through(*chunks)
+
+
+def test_the_line_cap_leaves_room_for_any_genuine_dump_line() -> None:
+    assert scratch.MAX_LINE_BYTES == 64 * 1024 * 1024
