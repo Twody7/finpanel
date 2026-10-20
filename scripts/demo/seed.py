@@ -13,6 +13,12 @@ the manual account, plan roles, rules (applied), hand-sorted entries, the month 
 plan's Confirm. Only what a real bank would bring is written straight to the database: the
 "Demo Bank" connection, its four accounts, their balances and their entries, as a sync would.
 
+Google Drive is shown connected without ever asking Google: its settings are written straight
+to the database after the demo's one backup has run (so the worker found Drive off and sent
+nothing), with that run's result saying it reached Drive. Reading the connection and the
+Backups tab never calls Google; only a backup, Test connection, Connect and Disconnect do, and
+the capture uses none of them.
+
 Every figure, name and merchant is invented. Dates follow the day it runs: twelve months of
 entries up to today (so Home's 12-month chart is full), last month closed, this month's plan
 confirmed with the Rainy-day savings transfer (half of the money) matched. `--no-confirm`
@@ -34,8 +40,9 @@ from decimal import Decimal
 from typing import Any
 
 import httpx
-from sqlalchemy import select
+from sqlalchemy import select, update
 
+from finpanel.core import master_key
 from finpanel.core.config import get_settings
 from finpanel.core.db import make_engine, make_session_factory
 from finpanel.core.models_registry import import_all_models
@@ -49,13 +56,28 @@ from finpanel.modules.banking.models import (  # noqa: E402
     BankTransaction,
 )
 from finpanel.modules.expenses import transfers  # noqa: E402
+from finpanel.modules.gdrive import descriptors as gdrive_descriptors  # noqa: E402
+from finpanel.modules.gdrive import service as gdrive  # noqa: E402
 from finpanel.modules.household.models import Household  # noqa: E402
+from finpanel.modules.jobs.models import JobRun  # noqa: E402
+from finpanel.modules.settings.models import Setting  # noqa: E402
+from finpanel.modules.settings.service import DataKeyProvider, SettingsService  # noqa: E402
 
 API = "http://127.0.0.1:8000/api/v1"
 DEMO_USER = "demo"
 # A throwaway stack's, published on purpose: scripts/screenshots.sh and the capture use them.
 DEMO_PASSWORD = "Demo-household-2026!"  # noqa: S105
 DEMO_TOKEN = "demo-setup-token"  # noqa: S105
+
+# Google Drive, as connecting would have left it. Invented: Google never sees any of these.
+DRIVE = {
+    gdrive.CLIENT_ID: "123456789012-example.apps.googleusercontent.com",
+    gdrive.CLIENT_SECRET: "demo-client-secret-not-real",
+    gdrive.REFRESH_TOKEN: "demo-refresh-token-not-real",
+    gdrive.FOLDER_ID: "demo-folder-id",
+    gdrive.FOLDER_NAME_KEY: "finpanel backups",
+    gdrive.ACCOUNT_EMAIL: "you@example.com",
+}
 
 HOUSEHOLD = "Example household"
 BANK = "Demo Bank"
@@ -430,6 +452,40 @@ async def store_transfer(account_ids: dict[str, str], value: Decimal, day: date)
     await engine.dispose()
 
 
+async def store_drive(run_id: str) -> None:
+    """Google Drive connected, and the demo's backup run (`run_id`, already finished) reported
+    as uploaded there. Written after that run, so the worker never had Drive to send to."""
+    gdrive_descriptors.register()
+    settings = get_settings()
+    keys = DataKeyProvider(master_key.resolve(settings, create=False).key)
+    engine = make_engine(settings.database_url.get_secret_value())
+    async with make_session_factory(engine)() as s:
+        svc = SettingsService(s, keys)
+        for key, value in DRIVE.items():
+            await svc.set(key, value, None)
+        run = await s.get(JobRun, uuid.UUID(run_id))
+        if run is None or run.finished_at is None:
+            raise SystemExit("the demo backup run is missing")
+        # Connected before the backup ran: the Backups tab reads only runs since then.
+        await s.execute(
+            update(Setting)
+            .where(Setting.key.in_(list(DRIVE)))
+            .values(updated_at=run.finished_at - timedelta(minutes=10))
+        )
+        run.metadata_ = {
+            **run.metadata_,
+            "drive": {
+                "status": "uploaded",
+                "file": run.metadata_["file"],
+                "count": 1,
+                "deleted": [],
+                "reason": None,
+            },
+        }
+        await s.commit()
+    await engine.dispose()
+
+
 # --- the household, through the API ------------------------------------------------------
 
 
@@ -533,6 +589,11 @@ def bank(*, confirm: bool) -> None:
     if run["status"] != "success":
         raise SystemExit(f"the backup ended {run['status']}: {run['error']}")
     log("a backup taken")
+    asyncio.run(store_drive(run["id"]))
+    drive = api.get("/backup/status")["drive"]
+    if not drive["connected"] or drive["last_file"] != run["metadata"]["file"]:
+        raise SystemExit(f"Google Drive doesn't read as connected with that backup: {drive}")
+    log("Google Drive connected (invented), the backup on it")
 
     plan = api.get(f"/plan/{this_month:%Y-%m}")
     if plan["status"] != "ready":
