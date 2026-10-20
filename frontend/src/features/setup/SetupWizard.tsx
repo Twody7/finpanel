@@ -198,8 +198,11 @@ export function SetupWizard() {
           theme toggle: stopping halfway used to leave closing the tab as the only exit. */}
         <header className="border-b border-border bg-surface">
           <div className="mx-auto flex min-h-16 max-w-content items-center py-3 justify-between gap-3 px-4 md:px-6">
-            {/* The artwork carries its own clear space, so it sits nearly flush. */}
-            <AnimatedLogo className="h-24 sm:h-28 lg:h-36 3xl:h-44" />
+            {/* The artwork carries its own clear space, so it sits nearly flush. On a phone it
+              shares 343px (375 minus px-4) with the gap, the theme toggle (~76px) and the
+              icon-only logout (32px): at most ~215px wide, so 64px tall (200px wide) from
+              375px, and 48px below it (a 320px phone). */}
+            <AnimatedLogo className="h-12 min-[375px]:h-16 sm:h-28 lg:h-36 3xl:h-44" />
             <div className="flex items-center gap-2">
               <ThemeToggle compact />
               {session.data && (
