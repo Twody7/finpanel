@@ -61,11 +61,14 @@ docker compose up -d
 
 The first start builds finpanel's images, which takes a few minutes. Later starts take seconds.
 
-Open `http://localhost:8080` (or your `https://` address, once HTTPS is set up). The setup wizard opens.
+Open `http://localhost:8080` (or your `https://` address, once HTTPS is set up). finpanel's first screen asks how you want to start:
+
+- **Set up a new finpanel** opens the setup wizard, which creates your login. Follow the steps below.
+- **Restore from a backup** brings back a finpanel you had, from a backup and your encryption key. See [Restore on a new machine](backups.md#restore-on-a-new-machine).
 
 ## 4. Get the setup token
 
-Creating the login needs a **setup token**, so nobody else can claim a fresh finpanel. finpanel makes one on its first start and prints it in the api's log. The wizard asks for it on its first step.
+Both choices need a **setup token**, so nobody else can claim a fresh finpanel. finpanel makes one on its first start and prints it in the api's log. The wizard asks for it on its first step, and the restore screen asks for it beside the backup's files.
 
 On macOS:
 
@@ -95,7 +98,7 @@ The wizard shows finpanel's **encryption key** once and asks you to save it, for
 
 - [Set up HTTPS](https.md), needed for real banks.
 - [Connect your banks](enable-banking.md) with Enable Banking. finpanel shows the same guide under Admin → Integrations.
-- [Backups](backups.md): automatic from the first day; copy them somewhere else too.
+- [Backups](backups.md): automatic from the first day; copy them somewhere else too, or send them to your Google Drive ([guide](google-drive.md)).
 
 ## Who can reach finpanel
 
