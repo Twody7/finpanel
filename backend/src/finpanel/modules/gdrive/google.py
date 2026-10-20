@@ -70,11 +70,15 @@ CHUNK = 8 * 256 * 1024
 _TIMEOUT = httpx.Timeout(60.0, connect=10.0)
 # Failed tries in a row (a dropped connection, a 5xx) before an upload gives up for this run.
 _RESUME_TRIES = 3
-_RETRY_STATUSES = (500, 502, 503, 504)
+# A request Google timed out (408) or a 5xx: worth another try.
+_RETRY_STATUSES = (408, 500, 502, 503, 504)
 # Seconds to wait before each retry of a failed chunk: 1, 2, 4.
 _BACKOFF_S = (1.0, 2.0, 4.0)
 _RATE_LIMIT_WAIT_S = 2.0
 _RATE_LIMIT_REASONS = {"rateLimitExceeded", "userRateLimitExceeded"}
+# Limits that lift by themselves (a rate, or the project's daily quota): unreachable, so a
+# failed upload is tried again later. Not "storageQuotaExceeded", a full Drive, which stays.
+_PASSING_LIMIT_REASONS = _RATE_LIMIT_REASONS | {"dailyLimitExceeded", "quotaExceeded"}
 # Rounds in a row without the confirmed offset moving forward before an upload gives up.
 _STALL_TRIES = 3
 # Fetch a new access token a minute before Google says the old one ends.
@@ -234,7 +238,7 @@ class GoogleDriveProvider:
         if code == "invalid_grant":
             return DriveAuthRevoked("Google no longer accepts finpanel's authorisation")
         suffix = f" ({code})" if code else ""
-        if status >= 500 or status == 429:
+        if status >= 500 or status in (408, 429):
             return DriveUnreachable(f"Google answered {status}{suffix}")
         return DriveRefused(f"Google answered {status}{suffix}")
 
@@ -360,8 +364,8 @@ class GoogleDriveProvider:
 
     @staticmethod
     def _drive_error(response: httpx.Response, *, folder: bool) -> DriveError:
-        """Only a 5xx or a rate limit that lasted is worth retrying; any other refusal stays
-        until someone changes something."""
+        """Only a 5xx, a timeout or a limit that lifts by itself is worth retrying; any other
+        refusal stays until someone changes something."""
         status = response.status_code
         reasons = _reasons(response)
         if "storageQuotaExceeded" in reasons:
@@ -370,8 +374,12 @@ class GoogleDriveProvider:
             return DriveFolderMissing("The backup folder is gone")
         if status == 403 and reasons & _API_OFF_REASONS:
             return DriveApiDisabled("The Google Drive API is turned off in the Cloud project")
-        if status >= 500 or _is_rate_limited(response):
+        if status >= 500 or status == 408 or _is_rate_limited(response):
             return DriveUnreachable(f"Google Drive answered {status}")
+        if reasons & _PASSING_LIMIT_REASONS:
+            return DriveUnreachable(
+                f"Google Drive answered {status} ({', '.join(sorted(reasons))})"
+            )
         named = f" ({', '.join(sorted(reasons))})" if reasons else ""
         return DriveRefused(f"Google Drive answered {status}{named}")
 

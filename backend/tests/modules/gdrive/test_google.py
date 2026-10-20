@@ -639,11 +639,62 @@ async def test_any_other_lasting_refusal_is_not_called_unreachable(
         await provider.delete("file-1")
 
 
-@pytest.mark.parametrize("status", [500, 502, 503, 504, 429])
-async def test_a_server_error_or_a_lasting_rate_limit_is_still_unreachable(status: int) -> None:
+def _reason(status: int, reason: str) -> dict[str, Any]:
+    return {"error": {"code": status, "errors": [{"reason": reason}]}}
+
+
+@pytest.mark.parametrize(
+    ("status", "body"),
+    [
+        (500, None),
+        (502, None),
+        (503, None),
+        (504, None),
+        (429, None),
+        # A request Google timed out, and the quotas and rate limits that lift by themselves:
+        # unreachable, so a failed upload is tried again (offsite's backup.drive_retry).
+        (408, None),
+        (403, _reason(403, "dailyLimitExceeded")),
+        (403, _reason(403, "quotaExceeded")),
+        (403, _reason(403, "userRateLimitExceeded")),
+        (403, _reason(403, "rateLimitExceeded")),
+        (429, _reason(429, "quotaExceeded")),
+    ],
+)
+async def test_a_server_error_a_timeout_or_a_lasting_limit_is_still_unreachable(
+    status: int, body: dict[str, Any] | None
+) -> None:
     sleeps: list[float] = []
     with pytest.raises(DriveUnreachable):
-        await _provider(_drive_answers(status), sleeps=sleeps).account_email()
+        await _provider(_drive_answers(status, body), sleeps=sleeps).account_email()
+    with pytest.raises(DriveUnreachable):
+        await _provider(_drive_answers(status, body), sleeps=sleeps).delete("file-1")
+
+
+async def test_a_full_drive_is_not_mistaken_for_a_passing_quota() -> None:
+    with pytest.raises(DriveQuotaFull):
+        await _provider(_drive_answers(403, _reason(403, "storageQuotaExceeded"))).account_email()
+
+
+async def test_a_408_on_a_chunk_is_retried_like_a_5xx(tmp_path: Path) -> None:
+    path = _small_file(tmp_path)
+    puts = {"n": 0}
+    sleeps: list[float] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/token":
+            return _token()
+        if request.method == "POST":
+            return httpx.Response(200, headers={"Location": SESSION})
+        puts["n"] += 1
+        if puts["n"] == 1:
+            return httpx.Response(408)
+        if request.headers["Content-Range"].startswith("bytes */"):
+            return httpx.Response(308)  # Google kept nothing: no Range header
+        return httpx.Response(200, json={"id": "f", "name": "b", "size": "10"})
+
+    out = await _provider(handler, sleeps=sleeps).upload("folder-1", "b.sql.enc", path)
+    assert out.id == "f" and sleeps == [1.0]
 
 
 async def test_a_refusal_names_googles_reason_but_never_its_message() -> None:
@@ -668,6 +719,7 @@ async def test_a_refusal_names_googles_reason_but_never_its_message() -> None:
         (500, None, DriveUnreachable),
         (503, "backend_error", DriveUnreachable),
         (429, None, DriveUnreachable),
+        (408, None, DriveUnreachable),
     ],
 )
 async def test_an_oauth_refusal_is_lasting_and_a_server_error_is_not(
