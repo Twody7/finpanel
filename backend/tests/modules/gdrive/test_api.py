@@ -4,11 +4,12 @@ import asyncio
 import re
 import uuid
 from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
 from fastapi import FastAPI
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from finpanel.modules.gdrive import errors, service
 from finpanel.modules.gdrive.deps import get_clock
@@ -86,13 +87,17 @@ async def test_the_whole_connect_flow_paces_itself_and_stores_the_grant_encrypte
     clock.now += 5
     done = await _poll(logged_in)
     assert done["state"] == "connected"
-    assert done["status"] == {
+    status = done["status"]
+    assert isinstance(status, dict)
+    connected_at = status.pop("connected_at")
+    assert status == {
         "configured": True,
         "connected": True,
         "email": "person@example.com",
         "folder_name": "Family backups",
         "folder_url": "https://drive.google.com/drive/folders/folder1",
     }
+    assert isinstance(connected_at, str) and connected_at
     keys = {i["key"] for i in (await logged_in.get("/api/v1/settings/schema")).json()}
     assert "gdrive.client_id" in keys and "gdrive.client_secret" in keys
     assert not {"gdrive.refresh_token", "gdrive.folder_id", "gdrive.account_email"} & keys
@@ -184,7 +189,45 @@ async def test_disconnect_revokes_and_forgets_the_grant_but_keeps_the_client(
         "email": None,
         "folder_name": None,
         "folder_url": None,
+        "connected_at": None,
     }
+
+
+async def test_the_status_says_when_the_connection_was_made(
+    app: FastAPI, logged_in: httpx.AsyncClient, fake_drive: FakeDriveProvider
+) -> None:
+    await configure(app, connected=False)
+    assert (await logged_in.get(f"{BASE}/status")).json()["connected_at"] is None
+    await configure(app, connected=True, fake=fake_drive)
+    made = datetime(2026, 10, 1, 9, 30, tzinfo=UTC)
+    async with app.state.session_factory() as s:
+        await s.execute(
+            update(Setting).where(Setting.key == service.REFRESH_TOKEN).values(updated_at=made)
+        )
+        # A Reconnect writes the folder too: the newer of the two is when it was made.
+        await s.execute(
+            update(Setting)
+            .where(Setting.key == service.FOLDER_ID)
+            .values(updated_at=made + timedelta(minutes=1))
+        )
+        await s.commit()
+    status = (await logged_in.get(f"{BASE}/status")).json()
+    assert status["connected"] is True
+    assert datetime.fromisoformat(status["connected_at"]) == made + timedelta(minutes=1)
+
+
+def test_no_drive_message_mentions_a_server_or_a_time_of_day() -> None:
+    # The person may run finpanel on a laptop, and backups may run weekly or at noon.
+    for text in errors.MESSAGES.values():
+        assert "server" not in text and "tonight" not in text
+    assert errors.UNREACHABLE == (
+        "finpanel couldn't reach Google. Check that the computer finpanel runs on is online, "
+        "then try again."
+    )
+    assert errors.QUOTA_FULL == (
+        "Your Google Drive is full. Free some space there; finpanel tries again with the next "
+        "backup."
+    )
 
 
 async def test_disconnect_works_while_google_is_unreachable(

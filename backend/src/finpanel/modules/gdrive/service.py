@@ -268,7 +268,12 @@ async def status(svc: SettingsService) -> GdriveStatusOut:
     connected = configured and bool(folder_id) and await svc.is_set(REFRESH_TOKEN)
     if not connected:
         return GdriveStatusOut(
-            configured=configured, connected=False, email=None, folder_name=None, folder_url=None
+            configured=configured,
+            connected=False,
+            email=None,
+            folder_name=None,
+            folder_url=None,
+            connected_at=None,
         )
     return GdriveStatusOut(
         configured=True,
@@ -276,6 +281,7 @@ async def status(svc: SettingsService) -> GdriveStatusOut:
         email=str(await svc.get(ACCOUNT_EMAIL) or "") or None,
         folder_name=str(await svc.get(FOLDER_NAME_KEY) or "") or None,
         folder_url=FOLDER_URL.format(folder_id),
+        connected_at=await connected_at(svc),
     )
 
 

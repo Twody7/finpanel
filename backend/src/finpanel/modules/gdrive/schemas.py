@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+from datetime import datetime
 from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
@@ -27,6 +28,9 @@ class GdriveStatusOut(BaseModel):
     email: str | None
     folder_name: str | None
     folder_url: str | None
+    # When the current connection was made (its grant or folder last written); None while
+    # not connected.
+    connected_at: datetime | None
 
 
 class ConnectIn(BaseModel):

@@ -2259,6 +2259,8 @@ export interface components {
       folder_name: string | null;
       /** Folder Url */
       folder_url: string | null;
+      /** Connected At */
+      connected_at: string | null;
     };
     /** HTTPValidationError */
     HTTPValidationError: {

@@ -28,9 +28,14 @@ CLIENT_REJECTED = (
 )
 REVOKED = "Google Drive stopped accepting finpanel. Reconnect in Admin → Integrations."
 FOLDER_MISSING = "The backup folder is gone from your Drive. Choose Reconnect to create a new one."
-QUOTA_FULL = "Your Google Drive is full. Free some space; finpanel will try again tonight."
+# Backups may run weekly or in the daytime: no "tonight". finpanel may run on a laptop: no
+# "server".
+QUOTA_FULL = (
+    "Your Google Drive is full. Free some space there; finpanel tries again with the next backup."
+)
 UNREACHABLE = (
-    "finpanel couldn't reach Google. Check this server's internet connection, then try again."
+    "finpanel couldn't reach Google. Check that the computer finpanel runs on is online, "
+    "then try again."
 )
 EXPIRED = "The code expired before it was approved. Start again."
 DENIED = "Google access wasn't granted. Start again and choose Allow."
