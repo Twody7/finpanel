@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import base64
 import contextlib
+import errno
 import os
 import re
 from dataclasses import dataclass, field
@@ -107,19 +108,33 @@ def staged_key_path(settings: Settings) -> Path:
     return settings.data_dir / STAGED_FILENAME
 
 
+def _write_key(fd: int, key: bytes) -> None:
+    """The key as base64 and a newline, all of it: os.write may write less than it is given
+    (a full disk, a signal), and a truncated key file would be installed as the key."""
+    view = memoryview((base64.b64encode(key).decode() + "\n").encode())
+    while view:
+        written = os.write(fd, view)
+        if written <= 0:
+            raise OSError(errno.EIO, "the key file could not be written")
+        view = view[written:]
+    os.fsync(fd)
+
+
 def stage(settings: Settings, key: bytes) -> None:
     """Writes `key` beside the generated key file, synced, for `commit_staged` to put in
     place. A restore stages before it swaps the database, so a key-data volume it can't write
-    refuses the restore while nothing has changed yet."""
+    refuses the restore while nothing has changed yet. A write that fails leaves no half file."""
     path = staged_key_path(settings)
     path.parent.mkdir(parents=True, exist_ok=True)
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     try:
         os.fchmod(fd, 0o600)
-        os.write(fd, (base64.b64encode(key).decode() + "\n").encode())
-        os.fsync(fd)
-    finally:
+        _write_key(fd, key)
+    except BaseException:
         os.close(fd)
+        path.unlink(missing_ok=True)
+        raise
+    os.close(fd)
 
 
 def _sync_dir(settings: Settings) -> None:
@@ -159,8 +174,7 @@ def keep_generated(settings: Settings, stamp: str) -> Path:
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     try:
         os.fchmod(fd, 0o600)
-        os.write(fd, (base64.b64encode(key).decode() + "\n").encode())
-        os.fsync(fd)
+        _write_key(fd, key)
     except BaseException:
         os.close(fd)
         path.unlink(missing_ok=True)

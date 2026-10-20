@@ -245,3 +245,57 @@ def test_a_kept_copy_that_cant_be_written_leaves_no_half_file(
     with pytest.raises(OSError):
         master_key.keep_generated(settings, STAMP)
     assert sorted(p.name for p in (tmp_path / "data").iterdir()) == ["master.key"]
+
+
+def _short_writes(monkeypatch: pytest.MonkeyPatch, sizes: list[int]) -> None:
+    """os.write as a full disk or a signal can make it: a few bytes at a time."""
+    real_write = master_key.os.write
+
+    def short(fd: int, data: bytes) -> int:
+        n = real_write(fd, bytes(data[:3]))
+        sizes.append(n)
+        return n
+
+    monkeypatch.setattr(master_key.os, "write", short)
+
+
+def test_a_staged_key_is_written_whole_even_a_few_bytes_at_a_time(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _env(monkeypatch, tmp_path)
+    settings = Settings()
+    master_key.resolve(settings, create=True)
+    sizes: list[int] = []
+    _short_writes(monkeypatch, sizes)
+    master_key.stage(settings, b"n" * 32)
+    assert len(sizes) > 1
+    master_key.commit_staged(settings)
+    assert master_key.resolve(settings, create=False).key == b"n" * 32
+
+
+def test_a_kept_key_is_written_whole_even_a_few_bytes_at_a_time(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _env(monkeypatch, tmp_path)
+    settings = Settings()
+    old = master_key.resolve(settings, create=True)
+    sizes: list[int] = []
+    _short_writes(monkeypatch, sizes)
+    kept = master_key.keep_generated(settings, STAMP)
+    assert len(sizes) > 1
+    assert kept.read_text() == old.encoded + "\n"
+
+
+def test_a_write_that_makes_no_progress_fails_rather_than_spin(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _env(monkeypatch, tmp_path)
+    settings = Settings()
+    master_key.resolve(settings, create=True)
+    monkeypatch.setattr(master_key.os, "write", lambda fd, data: 0)
+    with pytest.raises(OSError):
+        master_key.keep_generated(settings, STAMP)
+    with pytest.raises(OSError):
+        master_key.stage(settings, b"n" * 32)
+    # No half file either way: neither a kept copy nor a stage that commit_staged could install.
+    assert sorted(p.name for p in (tmp_path / "data").iterdir()) == ["master.key"]
