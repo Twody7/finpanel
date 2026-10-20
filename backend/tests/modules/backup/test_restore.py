@@ -25,6 +25,7 @@ from finpanel.modules.auth.models import Session
 from finpanel.modules.backup import fileformat, offsite, restore, scratch, startup
 from finpanel.modules.backup import service as backup_service
 from finpanel.modules.backup.restore import RestoreFiles, RestoreRefused
+from finpanel.modules.gdrive import service as gdrive_service
 from finpanel.modules.household.models import Household
 from finpanel.modules.settings.service import DataKeyProvider, SettingsService
 from finpanel.worker.runner import poll_queued
@@ -1252,36 +1253,83 @@ async def test_a_flag_that_cant_be_lowered_after_the_swap_still_reports_the_rest
     assert restore_gate.is_raised(data)
 
 
-async def test_a_restore_drops_the_old_machines_pending_drive_retry_and_says_it_restored(
-    restore_db: MakeDb, pg_tools: PgTools, tmp_path: Path
-) -> None:
-    """The backup's waiting retry names a file on the old machine: here it could only end in a
-    false "didn't reach Google Drive". And Admin → Backups learns that a restore happened."""
-    url = await restore_db()
-    await seed(url, KEY_A)
-    engine = make_engine(url)
-    try:
-        async with make_session_factory(engine)() as s:
-            await SettingsService(s, DataKeyProvider(base64.b64decode(KEY_A))).set(
-                offsite.PENDING_KEY,
-                {
-                    "file": "finpanel-auto-20261019-030000-000001.sql.enc",
-                    "failed_at": "2026-10-19T03:00:05+00:00",
-                    "attempts": 1,
-                },
-                None,
-            )
-            await s.commit()
-    finally:
-        await engine.dispose()
-    files = await take_backup(url, tmp_path / "backups", KEY_A, pg_tools.pg_dump)
-    now = datetime(2026, 10, 20, 9, 30, tzinfo=UTC)
-    await _restore(url, files, pg_tools, tmp_path / "data", now=now)
+async def _store_settings(url: str, values: dict[str, Any]) -> None:
     engine = make_engine(url)
     try:
         async with make_session_factory(engine)() as s:
             svc = SettingsService(s, DataKeyProvider(base64.b64decode(KEY_A)))
-            assert not await svc.is_set(offsite.PENDING_KEY)
-            assert await svc.get(backup_service.RESTORED_KEY) == now.isoformat()
+            for key, value in values.items():
+                await svc.set(key, value, None)
+            await s.commit()
     finally:
         await engine.dispose()
+
+
+async def _restored_settings(url: str, *keys: str) -> dict[str, Any]:
+    """Each key's value after the restore, None when unset."""
+    engine = make_engine(url)
+    try:
+        async with make_session_factory(engine)() as s:
+            svc = SettingsService(s, DataKeyProvider(base64.b64decode(KEY_A)))
+            return {k: await svc.get(k) if await svc.is_set(k) else None for k in keys}
+    finally:
+        await engine.dispose()
+
+
+# A Drive connection as the old machine stored it (invented values).
+DRIVE_CONNECTED = {
+    gdrive_service.CLIENT_ID: "123456789012-example.apps.googleusercontent.com",
+    gdrive_service.CLIENT_SECRET: "invented-secret",
+    gdrive_service.REFRESH_TOKEN: "invented-refresh",
+    gdrive_service.FOLDER_ID: "invented-folder",
+}
+
+
+async def test_a_restore_drops_the_old_machines_pending_drive_retry_and_says_it_restored(
+    restore_db: MakeDb, pg_tools: PgTools, tmp_path: Path
+) -> None:
+    """The backup's waiting retry names a file on the old machine: here it could only end in a
+    false "didn't reach Google Drive". And Admin → Backups learns that a restore happened, to
+    warn about the old machine sharing the Drive connection."""
+    url = await restore_db()
+    await seed(url, KEY_A)
+    await _store_settings(
+        url,
+        {
+            **DRIVE_CONNECTED,
+            offsite.PENDING_KEY: {
+                "file": "finpanel-auto-20261019-030000-000001.sql.enc",
+                "failed_at": "2026-10-19T03:00:05+00:00",
+                "attempts": 1,
+            },
+        },
+    )
+    files = await take_backup(url, tmp_path / "backups", KEY_A, pg_tools.pg_dump)
+    now = datetime(2026, 10, 20, 9, 30, tzinfo=UTC)
+    await _restore(url, files, pg_tools, tmp_path / "data", now=now)
+    after = await _restored_settings(url, offsite.PENDING_KEY, backup_service.RESTORED_KEY)
+    assert after == {offsite.PENDING_KEY: None, backup_service.RESTORED_KEY: now.isoformat()}
+
+
+@pytest.mark.parametrize("carried", [False, True], ids=["fresh", "carried_by_the_backup"])
+async def test_a_restore_without_a_drive_connection_leaves_no_old_machine_notice(
+    restore_db: MakeDb, pg_tools: PgTools, tmp_path: Path, carried: bool
+) -> None:
+    """The notice shows only while Drive is connected: set without one, nobody could dismiss
+    it, and it would surface months later on the first Connect. One the backup itself carried
+    (an earlier restore's, never dismissed) goes too."""
+    url = await restore_db()
+    await seed(url, KEY_A)
+    # Configured but never connected: no grant, no folder.
+    stored: dict[str, Any] = {
+        gdrive_service.CLIENT_ID: DRIVE_CONNECTED[gdrive_service.CLIENT_ID],
+        gdrive_service.CLIENT_SECRET: DRIVE_CONNECTED[gdrive_service.CLIENT_SECRET],
+    }
+    if carried:
+        stored[backup_service.RESTORED_KEY] = "2026-09-01T08:00:00+00:00"
+    await _store_settings(url, stored)
+    files = await take_backup(url, tmp_path / "backups", KEY_A, pg_tools.pg_dump)
+    now = datetime(2026, 10, 20, 9, 30, tzinfo=UTC)
+    await _restore(url, files, pg_tools, tmp_path / "data", now=now)
+    after = await _restored_settings(url, backup_service.RESTORED_KEY)
+    assert after == {backup_service.RESTORED_KEY: None}

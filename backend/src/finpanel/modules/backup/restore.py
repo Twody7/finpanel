@@ -55,6 +55,7 @@ from finpanel.modules.auth import service as auth_service
 from finpanel.modules.backup import fileformat, scratch
 from finpanel.modules.backup.offsite import PENDING_KEY
 from finpanel.modules.backup.service import _EXCEPTION_PREFIX, JOB_NAME, RESTORED_KEY, _text
+from finpanel.modules.gdrive import service as gdrive_service
 from finpanel.modules.jobs import service as jobs_service
 from finpanel.modules.settings import service as settings_service
 
@@ -278,8 +279,14 @@ async def _prepare(url: str, key: bytes, files: RestoreFiles, via: str, now: dat
             # A retry the backup was waiting on sends a file of the machine it came from: here
             # it would only end in a false "didn't reach Google Drive".
             await svc.unset(PENDING_KEY, None)
-            # Admin → Backups warns once about the old machine, until someone dismisses it.
-            await svc.set(RESTORED_KEY, now.isoformat(), None)
+            # Admin → Backups warns once about the old machine sharing the Drive connection,
+            # until someone dismisses it. It shows only while Drive is connected: without a
+            # connection nobody could dismiss it, and it would surface on a Connect months
+            # later. So none is set then, and one the backup carried goes too.
+            if (await gdrive_service.status(svc)).connected:
+                await svc.set(RESTORED_KEY, now.isoformat(), None)
+            else:
+                await svc.unset(RESTORED_KEY, None)
             await audit(
                 s,
                 "backup.restored",
