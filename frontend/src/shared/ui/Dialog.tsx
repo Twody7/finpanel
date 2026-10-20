@@ -26,6 +26,12 @@ type Props = {
   size?: "auto" | "md" | "image";
   /** Opt-in: while something is being saved, the close button is disabled and Escape and the backdrop do nothing. */
   closeDisabled?: boolean;
+  /**
+   * False: a press and release on the backdrop does nothing, while Escape and the close
+   * button still close. For a step a stray click must not throw away, such as waiting for an
+   * approval in another tab.
+   */
+  dismissOnBackdrop?: boolean;
 };
 
 export function Dialog({
@@ -36,6 +42,7 @@ export function Dialog({
   initialFocus,
   size = "auto",
   closeDisabled = false,
+  dismissOnBackdrop = true,
 }: Props) {
   const { t } = useTranslation();
   const ref = useRef<HTMLDialogElement>(null);
@@ -63,7 +70,7 @@ export function Dialog({
   // its box close it.
   const backdrop = useBackdropDismiss(
     () => {
-      if (!closeDisabled) onClose();
+      if (!closeDisabled && dismissOnBackdrop) onClose();
     },
     { outsideBox: true },
   );
