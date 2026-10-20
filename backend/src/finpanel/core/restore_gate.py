@@ -47,12 +47,16 @@ def acknowledge(data_dir: Path) -> None:
         _touch(data_dir / ACK)
 
 
+# ASYNC109: the timeout is the thing being waited out (a file another process writes), not a
+# cap on an awaitable a caller could wrap in asyncio.timeout; the answer False is the result.
 async def wait_for_ack(data_dir: Path, timeout: float, poll: float = 1.0) -> bool:  # noqa: ASYNC109
-    """True once the worker has acknowledged, False when `timeout` seconds pass first."""
+    """True once the worker has acknowledged, False when `timeout` seconds pass first. No sleep
+    runs past the deadline: the last one is cut to the time left."""
     deadline = time.monotonic() + timeout
     while True:
         if (data_dir / ACK).exists():
             return True
-        if time.monotonic() >= deadline:
+        left = deadline - time.monotonic()
+        if left <= 0:
             return False
-        await asyncio.sleep(poll)
+        await asyncio.sleep(min(poll, left))

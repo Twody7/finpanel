@@ -25,11 +25,16 @@ BOOTSTRAP_TOKEN = "test-setup-token"
 
 
 @pytest.fixture(scope="session")
-def pg_url() -> Iterator[str]:
+def pg_container() -> Iterator[PostgresContainer]:
     with PostgresContainer("postgres:16-alpine", driver="asyncpg") as pg:
-        url = pg.get_connection_url()
-        run_migrations(url)
-        yield url
+        yield pg
+
+
+@pytest.fixture(scope="session")
+def pg_url(pg_container: PostgresContainer) -> str:
+    url = pg_container.get_connection_url()
+    run_migrations(url)
+    return url
 
 
 @pytest.fixture(autouse=True)

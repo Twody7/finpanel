@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import stat
+import time
 from pathlib import Path
 
 from finpanel.core import restore_gate
@@ -48,3 +49,10 @@ def test_a_missing_data_dir_reads_as_no_flag(tmp_path: Path) -> None:
     gone = tmp_path / "nowhere"
     assert not restore_gate.is_raised(gone)
     restore_gate.lower_flag(gone)
+
+
+async def test_waiting_never_sleeps_past_the_timeout(tmp_path: Path) -> None:
+    restore_gate.raise_flag(tmp_path)
+    started = time.monotonic()
+    assert await restore_gate.wait_for_ack(tmp_path, timeout=0.05, poll=30.0) is False
+    assert time.monotonic() - started < 5.0

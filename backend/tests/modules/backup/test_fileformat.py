@@ -121,3 +121,28 @@ def test_openssl_decrypts_and_authenticates_what_python_wrote(tmp_path: Path) ->
         check=True,
     ).stdout.split()[0]
     assert f"{mac}\n".encode() == sidecar
+
+
+def test_the_decryptor_reads_what_the_encryptor_wrote() -> None:
+    from finpanel.modules.backup.fileformat import HEADER_LEN, Decryptor
+
+    enc = fileformat.Encryptor(PASSWORD, salt=b"\x07" * 8)
+    blob = enc.update(b"SELECT 1;\n" * 1000) + enc.finish()
+    dec = Decryptor(PASSWORD, blob[:HEADER_LEN])
+    body = blob[HEADER_LEN:]
+    assert dec.update(body[:100]) + dec.update(body[100:]) + dec.finish() == b"SELECT 1;\n" * 1000
+
+
+def test_the_sidecar_check_refuses_a_changed_byte_and_another_key(tmp_path: Path) -> None:
+    from finpanel.modules.backup.fileformat import password_for, sidecar_matches
+
+    enc = fileformat.Encryptor(PASSWORD)
+    path = tmp_path / "b.sql.enc"
+    path.write_bytes(enc.update(b"SELECT 1;\n") + enc.finish())
+    mac = enc.sidecar().decode()
+    assert sidecar_matches(path, mac.upper(), PASSWORD)
+    assert not sidecar_matches(path, mac, password_for("another key text"))
+    data = bytearray(path.read_bytes())
+    data[-1] ^= 1
+    path.write_bytes(bytes(data))
+    assert not sidecar_matches(path, mac, PASSWORD)
