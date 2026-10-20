@@ -53,7 +53,13 @@ test("a fresh start restores a backup and signs in as before", async ({
   await page.getByLabel(/^password/i).fill(password);
   await page.getByRole("button", { name: /sign in/i }).click();
   const totp = new TOTP({ secret: secret!, digits: 6, period: 30 });
-  await page.getByLabel(/authentication code/i).fill(totp.generate());
+  // The next window's code, as the setup spec's second sign-in: the backup carries that sign-in's
+  // counter (a code is never accepted twice), and when this spec follows it within a minute the
+  // current window's code is at or below it. More than 30 s have passed since (the other specs,
+  // the backup, the restore), so the next window is always past it.
+  await page
+    .getByLabel(/authentication code/i)
+    .fill(totp.generate({ timestamp: Date.now() + 30_000 }));
   await page.getByRole("button", { name: /verify/i }).click();
   await expect(page).toHaveURL(/\/$/);
 
