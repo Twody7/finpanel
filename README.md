@@ -77,7 +77,7 @@ Automatic, encrypted backups on a schedule you choose, copied to your own Google
 
 ## Your data stays with you
 
-Your financial data is stored only in finpanel's own PostgreSQL database, on the machine you run it on. There is no finpanel cloud, no finpanel account, and no telemetry, analytics or crash reporting. finpanel never sends your data anywhere except through the connections you set up yourself:
+Your financial data is stored only in finpanel's own PostgreSQL database, on the machine you run it on, and, if you connect Google Drive, in encrypted backups there. There is no finpanel cloud, no finpanel account, and no telemetry, analytics or crash reporting. finpanel never sends your data anywhere except through the connections you set up yourself:
 
 - **Enable Banking**, to reach your banks. finpanel asks it for your accounts, balances and transactions, through the application you register and requests signed with a private key that stays on your computer. You authorise each bank by signing in at the bank, in your browser.
 - **Brave Search**, only if you add an API key in Admin → Integrations and open an entry's web search. finpanel sends Brave the first few words of that entry's description, with every word that holds a digit removed (card numbers, IBANs, dates, amounts, references). finpanel never logs the query.
