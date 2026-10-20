@@ -15,12 +15,12 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Any, Final, get_args
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finpanel.modules.backup import writer
-from finpanel.modules.backup.schemas import BackupDriveOut
+from finpanel.modules.backup.schemas import BackupDriveOut, DriveProblem
 from finpanel.modules.gdrive import errors as gdrive_errors
 from finpanel.modules.gdrive import service as gdrive_service
 from finpanel.modules.gdrive.provider import DriveError, DriveFile
@@ -40,18 +40,7 @@ RETRY_JOB = "backup.drive_retry"
 _BACKUP_JOB = "backup.run"
 RETRY_AFTER = (timedelta(minutes=10), timedelta(minutes=25), timedelta(minutes=45))
 _EARLIEST = datetime.min.replace(tzinfo=UTC)
-_PROBLEMS = frozenset(
-    {
-        "not_configured",
-        "client_rejected",
-        "revoked",
-        "folder_missing",
-        "quota_full",
-        "unreachable",
-        "error",
-        "gave_up",
-    }
-)
+_PROBLEMS = frozenset(get_args(DriveProblem))
 
 Report = dict[str, Any]
 
@@ -254,10 +243,11 @@ async def run_drive_retry(ctx: JobContext, _payload: dict[str, Any]) -> dict[str
             return {"drive": {"status": "skipped"}}
         folder = ctx.settings.backups_path
         if not (folder / p.file).is_file() or not (folder / f"{p.file}.hmac").is_file():
-            # Pruned locally since: there is nothing left to send.
+            # Pruned locally since: there is nothing left to send, and the upload never will
+            # reach Drive. Saying so replaces the earlier "unreachable" in the status.
             await svc.unset(PENDING_KEY, None)
             await s.commit()
-            return {"drive": {"status": "skipped", "file": p.file}}
+            return {"drive": {"status": "failed", "file": p.file, "reason": "gave_up"}}
         report = await _send(svc, folder, p.file, await drive_keep(svc))
         attempts = p.attempts + 1
         unreachable = report["status"] == "failed" and report["reason"] == "unreachable"
@@ -290,8 +280,13 @@ async def drive_status(session: AsyncSession, svc: SettingsService) -> BackupDri
             error=None,
             retry_at=None,
         )
+    # A run that finished before the current connection describes a grant or folder that has
+    # since been replaced (a Reconnect): its error is fixed and its figures are another folder's.
+    since = await gdrive_service.connected_at(svc)
     reports: list[tuple[datetime | None, dict[str, Any]]] = []
     for run in await jobs_service.finished_runs(session, (_BACKUP_JOB, RETRY_JOB)):
+        if since is not None and (run.finished_at is None or run.finished_at < since):
+            continue
         d = run.metadata_.get("drive")
         if isinstance(d, dict) and d.get("status") in ("uploaded", "failed"):
             reports.append((run.finished_at, d))

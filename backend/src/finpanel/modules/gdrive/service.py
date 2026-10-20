@@ -13,6 +13,7 @@ import contextlib
 import uuid
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Final, Literal
 
@@ -276,6 +277,13 @@ async def status(svc: SettingsService) -> GdriveStatusOut:
         folder_name=str(await svc.get(FOLDER_NAME_KEY) or "") or None,
         folder_url=FOLDER_URL.format(folder_id),
     )
+
+
+async def connected_at(svc: SettingsService) -> datetime | None:
+    """When the current connection was made: the newest write of its grant or its folder
+    (a Reconnect writes both). None while neither is stored."""
+    marks = [t for t in (await svc.stored_at(REFRESH_TOKEN), await svc.stored_at(FOLDER_ID)) if t]
+    return max(marks) if marks else None
 
 
 @dataclass(frozen=True)

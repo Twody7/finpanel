@@ -1,16 +1,31 @@
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 import httpx
 from fastapi import FastAPI
+from sqlalchemy import update
 
 from finpanel.modules.backup import offsite
+from finpanel.modules.gdrive import service as gdrive_service
+from finpanel.modules.settings.models import Setting
 from finpanel.modules.settings.service import SettingsService
 from tests.modules.backup.conftest import add_run, store_raw
 from tests.modules.gdrive.conftest import FakeDriveProvider, configure
 
 NAME = "finpanel-auto-20261018-030000-000000.sql.enc"
+
+
+async def _connected_days_ago(app: FastAPI, fake: FakeDriveProvider, days: int = 3) -> None:
+    """A connection made `days` ago, before the runs each test adds."""
+    await configure(app, connected=True, fake=fake)
+    async with app.state.session_factory() as s:
+        await s.execute(
+            update(Setting)
+            .where(Setting.key.in_((gdrive_service.REFRESH_TOKEN, gdrive_service.FOLDER_ID)))
+            .values(updated_at=datetime.now(UTC) - timedelta(days=days))
+        )
+        await s.commit()
 
 
 async def _drive(client: httpx.AsyncClient) -> dict[str, object]:
@@ -34,7 +49,7 @@ async def test_without_drive_the_block_says_not_connected(logged_in: httpx.Async
 async def test_the_last_upload_and_the_count_come_from_the_runs(
     app: FastAPI, logged_in: httpx.AsyncClient, fake_drive: FakeDriveProvider
 ) -> None:
-    await configure(app, connected=True, fake=fake_drive)
+    await _connected_days_ago(app, fake_drive)
     drive = {"status": "uploaded", "file": NAME, "count": 2, "deleted": [], "reason": None}
     await add_run(
         app,
@@ -56,7 +71,7 @@ async def test_the_last_upload_and_the_count_come_from_the_runs(
 async def test_a_failure_after_an_upload_shows_its_reason_and_the_retry(
     app: FastAPI, logged_in: httpx.AsyncClient, fake_drive: FakeDriveProvider
 ) -> None:
-    await configure(app, connected=True, fake=fake_drive)
+    await _connected_days_ago(app, fake_drive)
     ok = {"status": "uploaded", "file": NAME, "count": 2, "deleted": [], "reason": None}
     later = "finpanel-auto-20261019-030000-000000.sql.enc"
     bad = {"status": "failed", "file": later, "reason": "unreachable"}
@@ -83,3 +98,27 @@ async def test_an_invalid_stored_drive_keep_is_listed(
     await store_raw(app, "backup.drive_keep", 99)
     body = (await logged_in.get("/api/v1/backup/status")).json()
     assert body["drive"]["keep"] is None and "backup.drive_keep" in body["invalid_settings"]
+
+
+async def test_a_reconnect_clears_what_the_old_connection_left(
+    app: FastAPI, logged_in: httpx.AsyncClient, fake_drive: FakeDriveProvider
+) -> None:
+    """Reports from before the current connection describe a grant or folder that's gone."""
+    await _connected_days_ago(app, fake_drive)
+    ok = {"status": "uploaded", "file": NAME, "count": 2, "deleted": [], "reason": None}
+    bad = {"status": "failed", "file": NAME, "reason": "revoked"}
+    day, hour = timedelta(days=1), timedelta(hours=1)
+    await add_run(app, "success", created_ago=day, finished_ago=day, meta={"drive": ok})
+    await add_run(app, "success", created_ago=hour, finished_ago=hour, meta={"drive": bad})
+    assert (await _drive(logged_in))["error"] == "revoked"
+    # Reconnect: a new grant and a new folder, as the device flow stores them.
+    folder = fake_drive.add_folder()
+    async with app.state.session_factory() as s:
+        svc = SettingsService(s, app.state.data_keys)
+        await svc.set(gdrive_service.REFRESH_TOKEN, "invented-refresh-2", None)
+        await svc.set(gdrive_service.FOLDER_ID, folder.id, None)
+        await s.commit()
+    block = await _drive(logged_in)
+    assert (block["connected"], block["error"], block["retry_at"]) == (True, None, None)
+    assert (block["last_file"], block["last_uploaded_at"], block["count"]) == (None, None, None)
+    assert block["folder_url"] == f"https://drive.google.com/drive/folders/{folder.id}"

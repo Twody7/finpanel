@@ -189,7 +189,11 @@ async def run_backup(ctx: JobContext, payload: dict[str, Any]) -> dict[str, Any]
     )
     # {"drive": false}: the safety copy a restore takes first stays on this machine.
     if payload.get("drive", True) is not False:
-        report = await offsite.send(ctx, folder, written.name, datetime.now(UTC))
+        try:
+            report = await offsite.send(ctx, folder, written.name, datetime.now(UTC))
+        except Exception:  # noqa: BLE001 - nothing on Drive fails a backup that was written
+            log.exception("could not record the Google Drive upload", extra={"file": written.name})
+            report = {"status": "failed", "file": written.name, "reason": "error"}
         if report["status"] != "skipped":
             result["drive"] = report
     return result

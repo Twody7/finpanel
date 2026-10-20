@@ -239,3 +239,88 @@ async def test_the_retry_schedule_follows_the_attempts(
         trigger = await offsite.retry_trigger(svc)
     expected = failed + offsite.RETRY_AFTER[attempts]
     assert trigger == {"trigger": "date", "run_date": expected.isoformat()}
+
+
+async def test_a_newer_upload_clears_an_older_waiting_retry(
+    household: Household, app: FastAPI, tmp_path: Path, fake_drive: FakeDriveProvider
+) -> None:
+    await _connected(app, fake_drive, ())
+    folder = tmp_path / "backups"
+    folder.mkdir()
+    async with app.state.session_factory() as s:
+        svc = SettingsService(s, app.state.data_keys)
+        failed = datetime.now(UTC) - timedelta(minutes=5)
+        await svc.set(
+            offsite.PENDING_KEY,
+            {"file": _name(1), "failed_at": failed.isoformat(), "attempts": 0},
+            None,
+        )
+        await s.commit()
+    run = await run_job(job_ctx(app, folder, fake_pg_dump(tmp_path, DUMP)), "backup.run")
+    assert run.metadata_["drive"]["status"] == "uploaded"
+    async with app.state.session_factory() as s:
+        assert await offsite.retry_trigger(SettingsService(s, app.state.data_keys)) is None
+
+
+async def test_a_retry_that_meets_another_problem_reports_it_and_stops(
+    household: Household, app: FastAPI, tmp_path: Path, fake_drive: FakeDriveProvider
+) -> None:
+    await _connected(app, fake_drive, ())
+    folder = tmp_path / "backups"
+    folder.mkdir()
+    ctx = job_ctx(app, folder, fake_pg_dump(tmp_path, DUMP))
+    fake_drive.raise_on["upload"] = [DriveUnreachable("x")]
+    first = await run_job(ctx, "backup.run")
+    assert first.metadata_["drive"]["reason"] == "unreachable"
+    fake_drive.raise_on["upload"] = [DriveQuotaFull("full")]
+    retry = (await run_job(ctx, offsite.RETRY_JOB)).metadata_["drive"]
+    assert (retry["status"], retry["reason"]) == ("failed", "quota_full")
+    assert "retry_at" not in retry
+    async with app.state.session_factory() as s:
+        assert await offsite.retry_trigger(SettingsService(s, app.state.data_keys)) is None
+
+
+async def test_a_retry_whose_backup_was_pruned_locally_gives_up(
+    household: Household, app: FastAPI, tmp_path: Path, fake_drive: FakeDriveProvider
+) -> None:
+    """Nothing is left to send: the run says it gave up, so the earlier `unreachable` clears."""
+    await _connected(app, fake_drive, ())
+    folder = tmp_path / "backups"
+    folder.mkdir()
+    async with app.state.session_factory() as s:
+        svc = SettingsService(s, app.state.data_keys)
+        failed = datetime.now(UTC) - timedelta(minutes=15)
+        await svc.set(
+            offsite.PENDING_KEY,
+            {"file": _name(1), "failed_at": failed.isoformat(), "attempts": 0},
+            None,
+        )
+        await s.commit()
+    retry = await run_job(job_ctx(app, folder, fake_pg_dump(tmp_path, DUMP)), offsite.RETRY_JOB)
+    assert retry.metadata_["drive"] == {"status": "failed", "file": _name(1), "reason": "gave_up"}
+    assert fake_drive.uploaded == []
+    async with app.state.session_factory() as s:
+        assert await offsite.retry_trigger(SettingsService(s, app.state.data_keys)) is None
+
+
+async def test_nothing_on_the_drive_side_fails_a_written_backup(
+    household: Household,
+    app: FastAPI,
+    tmp_path: Path,
+    fake_drive: FakeDriveProvider,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Even a database error while recording the Drive outcome leaves the run a success."""
+    await _connected(app, fake_drive, ())
+    folder = tmp_path / "backups"
+    folder.mkdir()
+
+    async def broken(_svc: SettingsService) -> int | None:
+        raise RuntimeError("the database went away")
+
+    monkeypatch.setattr(offsite, "drive_keep", broken)
+    run = await run_job(job_ctx(app, folder, fake_pg_dump(tmp_path, DUMP)), "backup.run")
+    new = run.metadata_["file"]
+    assert run.status == "success"
+    assert run.metadata_["drive"] == {"status": "failed", "file": new, "reason": "error"}
+    assert (folder / new).is_file() and (folder / f"{new}.hmac").is_file()
