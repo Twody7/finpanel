@@ -13,6 +13,7 @@ from finpanel.core import restore_gate
 from finpanel.core.schedule import next_slot
 from finpanel.modules.backup import service
 from finpanel.modules.backup.slot import SLOT
+from finpanel.modules.gdrive import service as gdrive_service
 from finpanel.modules.household.models import Household
 from finpanel.modules.jobs.models import JobRun
 from finpanel.modules.settings.models import Setting
@@ -20,6 +21,7 @@ from finpanel.modules.settings.service import SettingsService
 from finpanel.worker.__main__ import start
 from finpanel.worker.runner import INTERRUPTED, JobContext
 from tests.modules.backup.conftest import add_run, csrf, store_raw
+from tests.modules.gdrive.conftest import FakeDriveProvider, configure
 
 DAY = timedelta(days=1)
 FILE = {"file": "finpanel-auto-20261012-030000.sql.enc", "size": 48213}
@@ -307,6 +309,31 @@ async def test_a_restore_is_reported_until_someone_dismisses_it(
     # Twice is fine: the notice is simply gone.
     r = await logged_in.delete("/api/v1/backup/restore-notice", headers=await csrf(logged_in))
     assert r.status_code == 204
+
+
+async def test_the_restore_notice_ends_with_a_new_connection(
+    logged_in: httpx.AsyncClient, app: FastAPI, fake_drive: FakeDriveProvider
+) -> None:
+    """Restore, Disconnect, Connect again: the Drive then connected is the person's own, not
+    the old machine's, so the notice about that machine's grant does not come back."""
+    restored = datetime.now(UTC) - timedelta(hours=1)
+    await configure(app, connected=True, fake=fake_drive)
+    async with app.state.session_factory() as s:
+        # The restored grant: written before the restore, on the old machine.
+        await s.execute(
+            update(Setting)
+            .where(Setting.key.like("gdrive.%"))
+            .values(updated_at=restored - timedelta(days=3))
+        )
+        await s.commit()
+    await store_raw(app, service.RESTORED_KEY, restored.isoformat())
+    assert (await _status(logged_in))["restored_at"] is not None
+    # A new Connect writes the grant and the folder again, after the restore.
+    async with app.state.session_factory() as s:
+        svc = SettingsService(s, app.state.data_keys)
+        await svc.set(gdrive_service.REFRESH_TOKEN, "invented-new-refresh", None)
+        await s.commit()
+    assert (await _status(logged_in))["restored_at"] is None
 
 
 async def test_an_unreadable_restore_time_reads_as_no_restore(

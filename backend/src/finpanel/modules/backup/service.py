@@ -33,6 +33,7 @@ from finpanel.modules.backup.errors import (
 )
 from finpanel.modules.backup.fileformat import password_for
 from finpanel.modules.backup.schemas import BackupRunOut, BackupSettingKey, BackupStatusOut
+from finpanel.modules.gdrive import service as gdrive_service
 from finpanel.modules.jobs import service as jobs_service
 from finpanel.modules.settings.service import SettingsService
 
@@ -306,7 +307,7 @@ async def status(
         invalid_settings=invalid,
         drive=await offsite.drive_status(session, svc),
         paused=paused,
-        restored_at=await restored_at(svc),
+        restored_at=await _notice_time(svc),
     )
 
 
@@ -319,6 +320,16 @@ async def restored_at(svc: SettingsService) -> datetime | None:
     except ValueError:
         return None
     return at if at is not None and at.tzinfo is not None else None
+
+
+async def _notice_time(svc: SettingsService) -> datetime | None:
+    """`restored_at`, while the Drive connection is still the restored one. A Connect made
+    after the restore is the person's own grant, not the old machine's, so the notice ends."""
+    at = await restored_at(svc)
+    if at is None:
+        return None
+    connected = await gdrive_service.connected_at(svc)
+    return None if connected is not None and connected > at else at
 
 
 async def dismiss_restore_notice(svc: SettingsService, actor_user_id: uuid.UUID) -> None:

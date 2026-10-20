@@ -539,3 +539,12 @@ async def test_a_connect_started_while_another_finishes_is_left_in_place(
         state, _ = await service.poll_connect(svc, s, store, None, now=10.0)
     assert state == "connected"
     assert store.flow is newer
+
+
+async def test_a_probe_with_no_client_logs_nothing_as_no_request_went_out(
+    logged_in: httpx.AsyncClient, caplog: pytest.LogCaptureFixture
+) -> None:
+    with caplog.at_level(logging.WARNING, logger="finpanel.gdrive"):
+        r = await logged_in.post("/api/v1/settings/probe/gdrive", headers=await csrf(logged_in))
+    assert r.json()["reason"] == "not_configured"
+    assert [x for x in caplog.records if x.name == "finpanel.gdrive"] == []
