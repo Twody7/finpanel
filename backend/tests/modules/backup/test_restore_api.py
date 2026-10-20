@@ -6,7 +6,9 @@ import contextlib
 import errno
 import json
 import logging
+import os
 import tempfile
+import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -225,6 +227,52 @@ async def test_a_setup_restores_failed_safety_backup_never_points_to_admin(
     assert "disk full" in detail and "Admin" not in detail
     assert "backups folder" in detail
     assert await household_name(rt.url) == "Kept" and rt.restarts == []
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads anywhere")
+@pytest.mark.parametrize("via", ["setup", "admin"])
+async def test_a_backups_folder_the_worker_cannot_use_refuses_at_once_and_says_so(
+    rt: Rt, backup_files: RestoreFiles, tmp_path: Path, via: str
+) -> None:
+    """CI's e2e: the host's folder was mode 0700 and another uid's, so the worker's safety
+    backup failed on its first look into it. The real job runs: the restore is refused within a
+    poll of the run failing, in words that name the backups folder, never "[Errno 13]" and the
+    worker's path."""
+    if via == "setup":
+        async with rt.app.state.session_factory() as s:
+            s.add(Household(name="Kept"))
+            await s.commit()
+        del rt.app.dependency_overrides[setup_safety]
+        request = asyncio.create_task(_setup_restore(rt, backup_files))
+    else:
+        h = await _admin(rt)
+        del rt.app.dependency_overrides[safety]
+        form = _multipart(backup_files, **ADMIN_FORM)
+        request = asyncio.create_task(
+            rt.client.post("/api/v1/backup/restore", headers=h, **form)
+        )
+    folder = tmp_path / "unusable-backups"
+    folder.mkdir(mode=0o000)
+    try:
+        worker = job_ctx(rt.app, folder, fake_pg_dump(tmp_path / "ok", "printf 'SELECT 1;\\n'"))
+        for _ in range(200):
+            if await poll_queued(worker):
+                break
+            await asyncio.sleep(0.05)
+        else:
+            raise AssertionError("the restore queued no safety backup")
+        failed_at = time.monotonic()
+        r = await asyncio.wait_for(request, 30)
+        answered_in = time.monotonic() - failed_at
+    finally:
+        folder.chmod(0o700)
+    assert (r.status_code, r.json()["reason"]) == (409, "safety_failed")
+    detail = r.json()["detail"]
+    assert "The worker can't write to the backups folder." in detail
+    assert "Errno" not in detail and "unusable-backups" not in detail
+    # The safety step polls the run every 2 s: one poll, never the 4-minute budget.
+    assert answered_in < 5, answered_in
+    assert rt.restarts == []
 
 
 async def test_the_setup_route_takes_five_tries_an_hour(rt: Rt, backup_files: RestoreFiles) -> None:

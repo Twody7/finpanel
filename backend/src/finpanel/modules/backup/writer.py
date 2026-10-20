@@ -16,7 +16,7 @@ import contextlib
 import errno
 import os
 import re
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -62,15 +62,23 @@ def age(name: str) -> tuple[str, str]:
     return match.group(1), match.group(2) or "000000"
 
 
-def _create(path: Path) -> int:
+@contextlib.contextmanager
+def _folder_errors() -> Iterator[None]:
+    """The folder's own refusals, worded for the household: a run's error reaches the Backups
+    tab, the bell and a restore's refusal, so never an "[Errno 13]" with the worker's path."""
     try:
-        return os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        yield
     except OSError as exc:
         if exc.errno == errno.ENOENT:
             raise BackupError(NOT_MOUNTED) from exc
         if exc.errno in (errno.EACCES, errno.EPERM, errno.EROFS):
             raise BackupError(NOT_WRITABLE) from exc
         raise
+
+
+def _create(path: Path) -> int:
+    with _folder_errors():
+        return os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
 
 
 def _share_with_folder_group(fd: int, folder: Path) -> None:
@@ -126,7 +134,10 @@ def _discard(*paths: Path) -> None:
 
 
 def _taken(*paths: Path) -> bool:
-    return any(path.exists() or path.is_symlink() for path in paths)
+    # A folder the worker can't search (mode 0700, another uid's) refuses even this look,
+    # before anything is created: the same fix as a folder it can't write to.
+    with _folder_errors():
+        return any(path.exists() or path.is_symlink() for path in paths)
 
 
 async def write_backup(

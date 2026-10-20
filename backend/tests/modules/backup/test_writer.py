@@ -111,6 +111,23 @@ async def test_a_folder_the_worker_cannot_write_says_how_to_fix_it(tmp_path: Pat
         folder.chmod(0o700)
 
 
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads anywhere")
+async def test_a_folder_the_worker_cannot_even_look_into_says_how_to_fix_it(
+    tmp_path: Path,
+) -> None:
+    """A host folder mode 0700 owned by another uid (a `mktemp -d`, or a ./backups the worker's
+    user isn't the owner of) refuses even a stat of a name in it: that is the same fix, never
+    an "[Errno 13]" with the container's path."""
+    folder = tmp_path / "backups"
+    folder.mkdir(mode=0o000)
+    try:
+        with pytest.raises(BackupError, match="FINPANEL_BACKUP_GID") as raised:
+            await writer.write_backup(folder, PASSWORD, chunks(b"x"), NOW, manual=True)
+        assert "Errno" not in str(raised.value) and str(folder) not in str(raised.value)
+    finally:
+        folder.chmod(0o700)
+
+
 async def test_files_go_to_the_folders_group_readable_by_it(tmp_path: Path) -> None:
     others = [g for g in os.getgroups() if g != os.getegid()]
     if not others:
