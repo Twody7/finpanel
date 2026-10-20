@@ -46,8 +46,8 @@ export type DriveStepDef = {
 };
 
 /**
- * A screenshot. To capture one (Task 13 of the plan), drop the WebP into
- * `public/guide/google-drive/` and pass its real size and month, e.g.
+ * A screenshot. To retake one, replace the WebP in `public/guide/google-drive/` (redacted, at
+ * most 250 KB) and pass its real size and month, e.g.
  * `shot("gd-01-new-project.webp", [...], { width: 1280, height: 720, capturedOn: "2026-11" })`.
  */
 const shot = (
@@ -63,48 +63,76 @@ const shot = (
   ...captured,
 });
 
+/** The month the screenshots below were taken. */
+const OCT_2026 = "2026-10";
+
 export const DRIVE_STEPS: DriveStepDef[] = [
   {
     id: "project",
     doCount: 4,
     url: GOOGLE_URLS.console,
     why: true,
-    shots: [shot("gd-01-new-project.webp", ["selectProject", "newProject"])],
+    shots: [
+      shot("gd-01-new-project.webp", ["selectProject", "newProject"], {
+        width: 1568,
+        height: 559,
+        capturedOn: OCT_2026,
+      }),
+    ],
   },
   {
     id: "api",
     doCount: 2,
     url: GOOGLE_URLS.driveApi,
     why: true,
-    shots: [shot("gd-02-enable-drive-api.webp", ["enable"])],
+    shots: [
+      shot("gd-02-enable-drive-api.webp", ["enable"], {
+        width: 1568,
+        height: 340,
+        capturedOn: OCT_2026,
+      }),
+    ],
   },
   {
     id: "app",
-    doCount: 4,
+    doCount: 5,
     url: GOOGLE_URLS.authPlatform,
     why: true,
-    shots: [shot("gd-03-get-started.webp", ["getStarted", "external"])],
+    // The wizard at its Audience part: App Information done above, Contact Information below.
+    shots: [
+      shot("gd-03-get-started.webp", ["audience", "external", "next"], {
+        width: 1400,
+        height: 847,
+        capturedOn: OCT_2026,
+      }),
+    ],
   },
   {
     id: "access",
     doCount: 3,
     url: GOOGLE_URLS.dataAccess,
     why: true,
-    shots: [shot("gd-04-scope-drive-file.webp", ["addScopes", "update"])],
+    // The panel "Add or remove scopes" opens.
+    shots: [
+      shot("gd-04-scope-drive-file.webp", ["update"], {
+        width: 1176,
+        height: 1019,
+        capturedOn: OCT_2026,
+      }),
+    ],
   },
   {
     id: "publish",
-    doCount: 1,
+    doCount: 5,
     url: GOOGLE_URLS.audience,
     why: true,
     // Taken before publishing: status Testing, with Publish app outlined.
     shots: [
-      shot("gd-05-publish-app.webp", [
-        "audience",
-        "publishingStatus",
-        "testing",
-        "publishApp",
-      ]),
+      shot(
+        "gd-05-publish-app.webp",
+        ["branding", "audience", "publishingStatus", "testing", "publishApp"],
+        { width: 1568, height: 598, capturedOn: OCT_2026 },
+      ),
     ],
   },
   {
@@ -113,13 +141,31 @@ export const DRIVE_STEPS: DriveStepDef[] = [
     url: GOOGLE_URLS.clients,
     why: true,
     shots: [
-      shot("gd-06-client-type.webp", ["createClient", "appType", "tvsClient"]),
-      shot("gd-07-client-created.webp", ["clientId", "clientSecret"]),
+      shot(
+        "gd-06-client-type.webp",
+        ["createClient", "appType", "tvsClient", "name", "aiAgent", "create"],
+        { width: 1568, height: 706, capturedOn: OCT_2026 },
+      ),
+      // The ID and secret in the picture are example values.
+      shot(
+        "gd-07-client-created.webp",
+        ["clientId", "clientSecret", "downloadJson", "ok"],
+        { width: 986, height: 1204, capturedOn: OCT_2026 },
+      ),
     ],
   },
   { id: "paste", doCount: 2, goToField: true, shots: [] },
-  { id: "connect", doCount: 4, why: true, after: true, shots: [] },
+  { id: "connect", doCount: 3, why: true, after: true, shots: [] },
 ];
+
+/** "If something goes wrong": its questions, in order (`troubleshoot.<id>.q` and `.a`). */
+export const DRIVE_TROUBLESHOOT = [
+  "weekly",
+  "rejected",
+  "unverified",
+  "apiOff",
+  "lostSecret",
+] as const;
 
 /** Where the screenshots are served from (`public/`); the docs read the same files. */
 export const DRIVE_SHOTS_BASE = "/guide/google-drive/";

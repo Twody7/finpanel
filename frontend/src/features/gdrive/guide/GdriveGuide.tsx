@@ -34,6 +34,7 @@ import { GOOGLE_LABELS, LABELS_CHECKED_ON } from "./googleLabels";
 import {
   DRIVE_SHOTS_BASE,
   DRIVE_STEPS,
+  DRIVE_TROUBLESHOOT,
   driveAltKey,
   isDriveStepId,
   type DriveStepId,
@@ -41,8 +42,6 @@ import {
 
 /** The card's Client ID field (SettingField's id for `gdrive.client_id`). */
 const CLIENT_ID_FIELD = "setting-gdrive.client_id";
-
-const TROUBLESHOOT = ["weekly", "rejected", "apiOff", "lostSecret"] as const;
 
 /** The guide's copy with Google's labels filled in, as they read on Google's pages. */
 function useDriveCopy() {
@@ -245,7 +244,7 @@ export function GdriveGuide({ stepId, setStep, footerEl }: Props) {
         <div
           className={`${DISCLOSURE_BODY} flex flex-col gap-5 text-sm text-text`}
         >
-          {TROUBLESHOOT.map((key) => (
+          {DRIVE_TROUBLESHOOT.map((key) => (
             <Question key={key} q={g(`troubleshoot.${key}.q`)}>
               <p>{withQuotedLabels(g(`troubleshoot.${key}.a`))}</p>
             </Question>

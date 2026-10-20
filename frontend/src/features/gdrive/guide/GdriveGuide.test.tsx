@@ -106,11 +106,17 @@ test("the card opens the guide beside it, which walks the eight steps", async ()
   expect(
     await heading("Step 2 of 8: Turn on the Google Drive API"),
   ).toBeInTheDocument();
-  // Not captured yet: a quiet placeholder stands in, with no request for the file.
-  expect(screen.getAllByText(/Screenshot coming soon/).length).toBeGreaterThan(
-    0,
+  // The step's screenshot, at its real size, with no placeholder left.
+  const shot = screen.getByRole("img", {
+    name: "The Google Drive API page with Enable outlined.",
+  });
+  expect(shot).toHaveAttribute(
+    "src",
+    "/guide/google-drive/gd-02-enable-drive-api.webp",
   );
-  expect(document.querySelector('img[src*="google-drive"]')).toBeNull();
+  expect(shot).toHaveAttribute("width", "1568");
+  expect(shot).toHaveAttribute("height", "340");
+  expect(screen.queryByText(/Screenshot coming soon/)).not.toBeInTheDocument();
   // The change of step is announced; Google's labels are set apart.
   await waitFor(() =>
     expect(

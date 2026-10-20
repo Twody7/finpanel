@@ -51,7 +51,7 @@ finpanel can send each automatic backup, and each **Back up now**, to a folder i
 
 Setting it up takes about ten minutes, once. The [Google Drive guide](google-drive.md) walks through it, and finpanel shows the same guide beside the Google Drive card in **Admin → Integrations**. In short:
 
-1. In a free Google Cloud project of your own, you register finpanel with Google and create a **client ID and secret** for it, of the type *TVs and Limited Input devices*. Google calls this pair an *OAuth client*, so you'll see that name on its pages. It is what lets finpanel ask Google for access to your Drive, and it is yours alone.
+1. In a free Google Cloud project of your own, you register finpanel with Google, publish it (Google first asks for a home page, a privacy policy and terms of service: finpanel's own pages on GitHub will do), and create a **client ID and secret** for it, of the type *TVs and Limited Input devices*. Google calls this pair an *OAuth client*, so you'll see that name on its pages. It is what lets finpanel ask Google for access to your Drive, and it is yours alone.
 2. You paste the client ID and secret into the Google Drive card in Admin → Integrations, and save.
 3. You choose **Connect Google Drive**, then approve on Google's page by entering the short code finpanel shows.
 

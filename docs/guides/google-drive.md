@@ -31,6 +31,8 @@ Google Cloud is where Google lets people register programs of their own. The pro
 3. Type finpanel as the **"Project name"**, then choose **"Create"**.
 4. If the top of the page doesn't show finpanel yet, open the project list there and pick finpanel.
 
+![Google Cloud's project picker with New project outlined.](../../frontend/public/guide/google-drive/gd-01-new-project.webp)
+
 **Done when:** The top of the page shows finpanel as the project.
 
 <a id="step-2"></a>
@@ -45,6 +47,8 @@ An API is the way a program like finpanel talks to a Google service. This one is
 1. Check that the top of the page shows finpanel as the project.
 2. Choose **"Enable"**.
 
+![The Google Drive API page with Enable outlined.](../../frontend/public/guide/google-drive/gd-02-enable-drive-api.webp)
+
 **Done when:** The Google Drive API page no longer offers **"Enable"**.
 
 <a id="step-3"></a>
@@ -57,9 +61,12 @@ The app name you type here is what Google shows when you approve finpanel at the
 **Do this**
 
 1. Choose **"Get started"**.
-2. Type finpanel as the **"App name"**, pick your email address as the **"User support email"**, and continue.
-3. Choose **"External"**, type your email address as the contact, and continue.
-4. Agree to Google's user data policy, then choose **"Create"**.
+2. Type finpanel as the **"App name"**, pick your email address as the **"User support email"**, then choose **"Next"**.
+3. Choose **"External"**, then **"Next"**.
+4. Type your email address as the contact, then choose **"Next"**.
+5. Agree to Google's user data policy, choose **"Continue"**, then **"Create"**.
+
+![Google Auth Platform's setup at its Audience step, with External chosen.](../../frontend/public/guide/google-drive/gd-03-get-started.webp)
 
 **Done when:** Google shows the overview of **"Google Auth Platform"**, with no **"Get started"** button left.
 
@@ -76,6 +83,8 @@ Google calls the kinds of access a program may ask for **"scopes"**. This one le
 2. Type drive.file in the filter box, then tick the scope that ends in /auth/drive.file.
 3. Choose **"Update"**, then **"Save"** at the bottom of the page.
 
+![The scope panel filtered to drive.file, with its row ticked and Update outlined.](../../frontend/public/guide/google-drive/gd-04-scope-drive-file.webp)
+
 **Done when:** Under **"Your non-sensitive scopes"**, Google lists the scope ending in /auth/drive.file.
 
 <a id="step-5"></a>
@@ -83,11 +92,17 @@ Google calls the kinds of access a program may ask for **"scopes"**. This one le
 
 [Open the Audience page](https://console.cloud.google.com/auth/audience)
 
-While the status is **"Testing"**, Google ends finpanel's access after 7 days, and backups stop reaching your Drive. **"In production"** doesn't make anything public. Google doesn't need to review the app either: finpanel only sees its own files, and only you use it.
+While the status is **"Testing"**, Google ends finpanel's access after 7 days, and backups stop reaching your Drive. Google keeps **"Publish app"** greyed out until the app has a home page, a privacy policy and terms of service: finpanel's own pages on GitHub will do. **"In production"** doesn't make anything public. Google doesn't need to review the app either: finpanel only sees its own files, and only you use it.
 
 **Do this**
 
-1. Under **"Publishing status"**, choose **"Publish app"**, then **"Confirm"**.
+1. In the menu on the left, open **"Branding"**.
+2. Leave **"App logo"** empty: with a logo, Google reviews the app before it can be published.
+3. Under **"App domain"**, type https://github.com/Twody7/finpanel as the **"Application home page"**, https://github.com/Twody7/finpanel/blob/main/docs/legal/privacy.md as the **"Application privacy policy link"**, and https://github.com/Twody7/finpanel/blob/main/docs/legal/terms.md as the **"Application terms of service link"**. If your finpanel has its own public https address (your own domain, or a Tailscale one such as https://\<machine\>.\<tailnet\>.ts.net), you can type that address, \<address\>/legal/privacy and \<address\>/legal/terms instead.
+4. Add github.com as the **"Authorized domain"** (or your own address's domain, if you used it), then choose **"Save"** at the bottom of the page.
+5. In the menu on the left, open **"Audience"**. Under **"Publishing status"**, choose **"Publish app"**, then **"Confirm"**.
+
+![The Audience page, status Testing, with Publish app outlined.](../../frontend/public/guide/google-drive/gd-05-publish-app.webp)
 
 **Done when:** **"Publishing status"** says **"In production"**.
 
@@ -101,8 +116,12 @@ The type's name is Google's: finpanel isn't a TV, but it connects the same way, 
 **Do this**
 
 1. Choose **"Create client"**.
-2. As the **"Application type"**, choose **"TVs and Limited Input devices"**. Type finpanel as the **"Name"**, then choose **"Create"**.
-3. Leave Google's window with the **"Client ID"** and **"Client secret"** open for the next step: Google shows the secret only this once.
+2. As the **"Application type"**, choose **"TVs and Limited Input devices"**. Type finpanel as the **"Name"**, leave **"Use this client for an AI-powered agent"** unticked, then choose **"Create"**.
+3. Google shows the secret only this once: keep its window open for the next step, and choose **"Download JSON"** to keep a copy (or copy both values somewhere safe) before you choose **"OK"**.
+
+![Create client with the TVs and Limited Input devices type chosen and finpanel as the name.](../../frontend/public/guide/google-drive/gd-06-client-type.webp)
+
+![Google's window with the new client's ID and secret (example values here), Download JSON and OK.](../../frontend/public/guide/google-drive/gd-07-client-created.webp)
 
 **Done when:** Google shows the new client's **"Client ID"** and **"Client secret"**.
 
@@ -119,14 +138,13 @@ The type's name is Google's: finpanel isn't a TV, but it connects the same way, 
 <a id="step-8"></a>
 ## Step 8 of 8: Connect Google Drive
 
-Google may warn that it hasn't verified the app. This one is your own, so it's safe to continue.
+finpanel shows a short code, and you approve finpanel with it on Google's page. Google then lets finpanel see and change only the files and folders it creates in your Drive.
 
 **Do this**
 
 1. On the card, choose Connect Google Drive. Keep the folder name or type another, then choose Continue.
 2. Copy the code finpanel shows, choose Open Google's page, and sign in with the Google account whose Drive should keep the backups.
-3. Enter the code, then choose **"Allow"**.
-4. If Google warns that it hasn't verified the app, choose **"Advanced"**, then **"Go to finpanel (unsafe)"**.
+3. Enter the code, then choose **"Allow"** (Google may show **"Continue"** instead).
 
 **Done when:** The card says Connected, with your Google account under it.
 
@@ -140,7 +158,11 @@ The app is probably still in **"Testing"**, where Google ends finpanel's access 
 
 ### Google didn't accept the client ID and secret
 
-Copy both again from Google, paste them, and save. If that doesn't help, check the client's type: only **"TVs and Limited Input devices"** works. Create a client of that type and use its ID and secret.
+If you've just created the client, wait and try again: Google notes that a new client can take 5 minutes to a few hours to start working. Otherwise, paste the ID and secret again from Google's page or your copy, and save. If that doesn't help, check the client's type: only **"TVs and Limited Input devices"** works. Create a client of that type and use its ID and secret.
+
+### Google says it hasn't verified the app
+
+Google may say this about an app it hasn't reviewed. This one is your own, so it's safe to go on: choose **"Advanced"**, then **"Go to finpanel (unsafe)"**.
 
 ### finpanel says the Google Drive API is off
 
@@ -148,6 +170,6 @@ Do the step Turn on the Google Drive API, with finpanel as the project at the to
 
 ### I closed Google's window before copying the secret
 
-Create another client the same way (the step Create a client ID and secret) and use its ID and secret. You can delete the unused one on the **"Clients"** page.
+If you chose **"Download JSON"**, the secret is in that file. If not, create another client the same way (the step Create a client ID and secret) and use its ID and secret. You can delete the unused one on the **"Clients"** page.
 
 *Checked against Google's pages in October 2026. If a page looks different, look for the words in quotes.*

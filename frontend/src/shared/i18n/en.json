@@ -1447,9 +1447,10 @@
           "open": "Open {{authPlatform}}",
           "why": "The app name you type here is what Google shows when you approve finpanel at the end. \"{{external}}\" is the choice for a personal Google account: it doesn't make anything public.",
           "do1": "Choose \"{{getStarted}}\".",
-          "do2": "Type finpanel as the \"{{appName}}\", pick your email address as the \"{{supportEmail}}\", and continue.",
-          "do3": "Choose \"{{external}}\", type your email address as the contact, and continue.",
-          "do4": "Agree to Google's user data policy, then choose \"{{create}}\".",
+          "do2": "Type finpanel as the \"{{appName}}\", pick your email address as the \"{{supportEmail}}\", then choose \"{{next}}\".",
+          "do3": "Choose \"{{external}}\", then \"{{next}}\".",
+          "do4": "Type your email address as the contact, then choose \"{{next}}\".",
+          "do5": "Agree to Google's user data policy, choose \"{{continue}}\", then \"{{create}}\".",
           "done": "Google shows the overview of \"{{authPlatform}}\", with no \"{{getStarted}}\" button left."
         },
         "access": {
@@ -1464,8 +1465,12 @@
         "publish": {
           "title": "Publish the app",
           "open": "Open the {{audience}} page",
-          "why": "While the status is \"{{testing}}\", Google ends finpanel's access after 7 days, and backups stop reaching your Drive. \"{{inProduction}}\" doesn't make anything public. Google doesn't need to review the app either: finpanel only sees its own files, and only you use it.",
-          "do1": "Under \"{{publishingStatus}}\", choose \"{{publishApp}}\", then \"{{confirm}}\".",
+          "why": "While the status is \"{{testing}}\", Google ends finpanel's access after 7 days, and backups stop reaching your Drive. Google keeps \"{{publishApp}}\" greyed out until the app has a home page, a privacy policy and terms of service: finpanel's own pages on GitHub will do. \"{{inProduction}}\" doesn't make anything public. Google doesn't need to review the app either: finpanel only sees its own files, and only you use it.",
+          "do1": "In the menu on the left, open \"{{branding}}\".",
+          "do2": "Leave \"{{appLogo}}\" empty: with a logo, Google reviews the app before it can be published.",
+          "do3": "Under \"{{appDomain}}\", type https://github.com/Twody7/finpanel as the \"{{homePage}}\", https://github.com/Twody7/finpanel/blob/main/docs/legal/privacy.md as the \"{{privacyLink}}\", and https://github.com/Twody7/finpanel/blob/main/docs/legal/terms.md as the \"{{termsLink}}\". If your finpanel has its own public https address (your own domain, or a Tailscale one such as https://<machine>.<tailnet>.ts.net), you can type that address, <address>/legal/privacy and <address>/legal/terms instead.",
+          "do4": "Add github.com as the \"{{authorizedDomain}}\" (or your own address's domain, if you used it), then choose \"{{save}}\" at the bottom of the page.",
+          "do5": "In the menu on the left, open \"{{audience}}\". Under \"{{publishingStatus}}\", choose \"{{publishApp}}\", then \"{{confirm}}\".",
           "done": "\"{{publishingStatus}}\" says \"{{inProduction}}\"."
         },
         "client": {
@@ -1473,8 +1478,8 @@
           "open": "Open the {{clients}} page",
           "why": "The type's name is Google's: finpanel isn't a TV, but it connects the same way, with a short code you enter at Google. So finpanel needs no web address of its own and works wherever it runs.",
           "do1": "Choose \"{{createClient}}\".",
-          "do2": "As the \"{{appType}}\", choose \"{{tvsClient}}\". Type finpanel as the \"{{name}}\", then choose \"{{create}}\".",
-          "do3": "Leave Google's window with the \"{{clientId}}\" and \"{{clientSecret}}\" open for the next step: Google shows the secret only this once.",
+          "do2": "As the \"{{appType}}\", choose \"{{tvsClient}}\". Type finpanel as the \"{{name}}\", leave \"{{aiAgent}}\" unticked, then choose \"{{create}}\".",
+          "do3": "Google shows the secret only this once: keep its window open for the next step, and choose \"{{downloadJson}}\" to keep a copy (or copy both values somewhere safe) before you choose \"{{ok}}\".",
           "done": "Google shows the new client's \"{{clientId}}\" and \"{{clientSecret}}\"."
         },
         "paste": {
@@ -1486,11 +1491,10 @@
         },
         "connect": {
           "title": "Connect Google Drive",
-          "why": "Google may warn that it hasn't verified the app. This one is your own, so it's safe to continue.",
+          "why": "finpanel shows a short code, and you approve finpanel with it on Google's page. Google then lets finpanel see and change only the files and folders it creates in your Drive.",
           "do1": "On the card, choose Connect Google Drive. Keep the folder name or type another, then choose Continue.",
           "do2": "Copy the code finpanel shows, choose Open Google's page, and sign in with the Google account whose Drive should keep the backups.",
-          "do3": "Enter the code, then choose \"{{allow}}\".",
-          "do4": "If Google warns that it hasn't verified the app, choose \"{{advanced}}\", then \"{{goToApp}}\".",
+          "do3": "Enter the code, then choose \"{{allow}}\" (Google may show \"{{continue}}\" instead).",
           "done": "The card says Connected, with your Google account under it.",
           "after": "From now on, every backup also goes to that folder in your Drive. Admin → Backups shows when the last one arrived."
         }
@@ -1503,7 +1507,11 @@
         },
         "rejected": {
           "q": "Google didn't accept the client ID and secret",
-          "a": "Copy both again from Google, paste them, and save. If that doesn't help, check the client's type: only \"{{tvsClient}}\" works. Create a client of that type and use its ID and secret."
+          "a": "If you've just created the client, wait and try again: Google notes that a new client can take 5 minutes to a few hours to start working. Otherwise, paste the ID and secret again from Google's page or your copy, and save. If that doesn't help, check the client's type: only \"{{tvsClient}}\" works. Create a client of that type and use its ID and secret."
+        },
+        "unverified": {
+          "q": "Google says it hasn't verified the app",
+          "a": "Google may say this about an app it hasn't reviewed. This one is your own, so it's safe to go on: choose \"{{advanced}}\", then \"{{goToApp}}\"."
         },
         "apiOff": {
           "q": "finpanel says the Google Drive API is off",
@@ -1511,17 +1519,17 @@
         },
         "lostSecret": {
           "q": "I closed Google's window before copying the secret",
-          "a": "Create another client the same way (the step Create a client ID and secret) and use its ID and secret. You can delete the unused one on the \"{{clients}}\" page."
+          "a": "If you chose \"{{downloadJson}}\", the secret is in that file. If not, create another client the same way (the step Create a client ID and secret) and use its ID and secret. You can delete the unused one on the \"{{clients}}\" page."
         }
       },
       "alt": {
         "gd-01-new-project": "Google Cloud's project picker with New project outlined.",
         "gd-02-enable-drive-api": "The Google Drive API page with Enable outlined.",
-        "gd-03-get-started": "Google Auth Platform's first setup, with External chosen as the audience.",
-        "gd-04-scope-drive-file": "The scope list filtered to drive.file, with its row ticked.",
+        "gd-03-get-started": "Google Auth Platform's setup at its Audience step, with External chosen.",
+        "gd-04-scope-drive-file": "The scope panel filtered to drive.file, with its row ticked and Update outlined.",
         "gd-05-publish-app": "The Audience page, status Testing, with Publish app outlined.",
-        "gd-06-client-type": "Create client with the TVs and Limited Input devices type chosen.",
-        "gd-07-client-created": "Google's window with the new client's ID and secret, both hidden here."
+        "gd-06-client-type": "Create client with the TVs and Limited Input devices type chosen and finpanel as the name.",
+        "gd-07-client-created": "Google's window with the new client's ID and secret (example values here), Download JSON and OK."
       }
     },
     "card": {

@@ -35,6 +35,7 @@ import {
 } from "../features/gdrive/guide/googleLabels";
 import {
   DRIVE_STEPS,
+  DRIVE_TROUBLESHOOT,
   driveAltKey,
   type DriveShot,
 } from "../features/gdrive/guide/steps";
@@ -389,13 +390,6 @@ const DRIVE_SHOTS_FROM_DOCS = "../../frontend/public/guide/google-drive/";
 /** The one sentence only the doc needs: the app shows the guide where this stands. */
 const DRIVE_IN_APP =
   "finpanel shows this same guide under Admin → Integrations, beside the Google Drive card.";
-
-const DRIVE_TROUBLESHOOT = [
-  "weekly",
-  "rejected",
-  "apiOff",
-  "lostSecret",
-] as const;
 
 /** The guide's copy with Google's labels filled in (`useDriveCopy`), as Markdown text. */
 function driveCopy() {

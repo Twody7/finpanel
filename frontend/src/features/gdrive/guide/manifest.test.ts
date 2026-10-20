@@ -1,6 +1,12 @@
 import en from "@/shared/i18n/en.json";
+import labelsSource from "./googleLabels.ts?raw";
 import { GOOGLE_LABELS, GOOGLE_URLS, LABELS_CHECKED_ON } from "./googleLabels";
-import { ALL_DRIVE_SHOTS, DRIVE_STEPS, driveAltKey } from "./steps";
+import {
+  ALL_DRIVE_SHOTS,
+  DRIVE_STEPS,
+  DRIVE_TROUBLESHOOT,
+  driveAltKey,
+} from "./steps";
 
 type Tree = { [k: string]: string | Tree };
 
@@ -111,7 +117,14 @@ test("each Google step opens its own page of the Google Cloud site", () => {
 });
 
 test("the troubleshooting questions each have an answer", () => {
-  for (const q of ["weekly", "rejected", "apiOff", "lostSecret"]) {
+  expect(DRIVE_TROUBLESHOOT).toEqual([
+    "weekly",
+    "rejected",
+    "unverified",
+    "apiOff",
+    "lostSecret",
+  ]);
+  for (const q of DRIVE_TROUBLESHOOT) {
     expect(keys.has(`gdrive.guide.troubleshoot.${q}.q`), q).toBe(true);
     expect(keys.has(`gdrive.guide.troubleshoot.${q}.a`), q).toBe(true);
   }
@@ -120,6 +133,112 @@ test("the troubleshooting questions each have an answer", () => {
 
 test("the labels were checked in a real month", () => {
   expect(LABELS_CHECKED_ON).toMatch(/^\d{4}-(0[1-9]|1[0-2])$/);
+});
+
+test("every label and page was checked on Google's live pages: no VERIFY marker is left", () => {
+  expect(labelsSource).not.toMatch(/\/\/.*\bVERIFY\b/);
+  expect(labelsSource).not.toMatch(/\bVERIFY\b\s*\*\//);
+});
+
+// ---------------------------------------------------------------------------------------------
+// What Google's pages ask for, as checked live
+
+/** A step's copy as the panel reads it, Google's labels filled in, in order. */
+const stepText = (id: string, keys: string[]) => {
+  const node = at(`gdrive.guide.steps.${id}`);
+  return keys
+    .map((k) =>
+      (node[k] as string).replace(
+        /\{\{(\w+)\}\}/g,
+        (_, n: string) => GOOGLE_LABELS[n as keyof typeof GOOGLE_LABELS],
+      ),
+    )
+    .join("\n");
+};
+const doLines = (id: string) => {
+  const step = DRIVE_STEPS.find((s) => s.id === id)!;
+  return stepText(
+    id,
+    Array.from({ length: step.doCount }, (_, i) => `do${i + 1}`),
+  );
+};
+/** Each needle found after the one before it. */
+function inOrder(text: string, needles: string[]) {
+  let from = 0;
+  for (const needle of needles) {
+    const at = text.indexOf(needle, from);
+    expect(at, `"${needle}" after position ${from}`).toBeGreaterThanOrEqual(0);
+    from = at + needle.length;
+  }
+}
+const L = GOOGLE_LABELS;
+
+test("registering follows the wizard's order: app information, audience, contact, finish", () => {
+  inOrder(doLines("app"), [
+    L.getStarted,
+    L.appName,
+    L.supportEmail,
+    L.next,
+    L.external,
+    L.next,
+    "contact",
+    L.next,
+    "user data policy",
+    L.continue,
+    L.create,
+  ]);
+});
+
+test("publishing first fills Branding's links, with finpanel's GitHub pages, and no logo", () => {
+  const text = doLines("publish");
+  inOrder(text, [
+    L.branding,
+    L.appLogo,
+    L.appDomain,
+    "https://github.com/Twody7/finpanel",
+    L.homePage,
+    "https://github.com/Twody7/finpanel/blob/main/docs/legal/privacy.md",
+    L.privacyLink,
+    "https://github.com/Twody7/finpanel/blob/main/docs/legal/terms.md",
+    L.termsLink,
+    "github.com",
+    L.authorizedDomain,
+    L.save,
+    L.audience,
+    L.publishApp,
+    L.confirm,
+  ]);
+  // A finpanel with its own https address may use its own pages instead.
+  expect(text).toContain("/legal/privacy");
+  expect(text).toContain("/legal/terms");
+  expect(text).toContain("ts.net");
+  // A logo makes Google review the app: it is left empty.
+  expect(text).toMatch(new RegExp(`"${L.appLogo}" empty`));
+});
+
+test("creating the client leaves the AI agent box alone and keeps the secret before OK", () => {
+  const text = doLines("client");
+  inOrder(text, [L.createClient, L.appType, L.tvsClient, L.name]);
+  expect(text).toMatch(new RegExp(`"${L.aiAgent}" unticked`));
+  expect(text).toContain("only this once");
+  inOrder(text, [L.downloadJson, L.ok]);
+});
+
+test("connecting goes straight to Allow; the unverified detour is a troubleshooting answer", () => {
+  const main = stepText("connect", ["why", "do1", "do2", "do3", "done"]);
+  expect(main).toContain(`"${L.allow}"`);
+  expect(main).toContain(`"${L.continue}"`);
+  expect(main).not.toContain(L.advanced);
+  expect(main).not.toContain(L.goToApp);
+  expect(main).not.toMatch(/verif/i);
+  const answer = at("gdrive.guide.troubleshoot.unverified");
+  expect(answer.a).toContain("{{advanced}}");
+  expect(answer.a).toContain("{{goToApp}}");
+});
+
+test("a client that was just created may take a while: the rejected answer says to wait", () => {
+  const answer = at("gdrive.guide.troubleshoot.rejected").a as string;
+  expect(answer).toMatch(/5 minutes to a few hours/);
 });
 
 test("every screenshot has alt text and a gd- WebP name, and lists only real labels", () => {
@@ -234,6 +353,10 @@ const present = new Map(
  * capture (Task 13 of the plan) adds the file and sets its month and real size in the same
  * change, so the manifest never claims a picture it doesn't have, nor the reverse.
  */
+test("every screenshot was taken", () => {
+  expect(ALL_DRIVE_SHOTS.filter((s) => s.capturedOn === null)).toEqual([]);
+});
+
 test("a captured screenshot exists at its real size and at most 250 KB; a pending one has no file", () => {
   for (const shot of ALL_DRIVE_SHOTS) {
     if (shot.capturedOn === null) {
