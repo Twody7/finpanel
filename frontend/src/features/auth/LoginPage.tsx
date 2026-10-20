@@ -14,7 +14,8 @@ import { formatLockedUntil } from "./lockedUntil";
 import { AppLink } from "@/app/AppLink";
 import { useNavigateFn } from "@/app/navigate";
 
-export function LoginPage() {
+/** `restored`: arrived from the restarting page after a restore (`/login?restored=1`). */
+export function LoginPage({ restored = false }: { restored?: boolean }) {
   const { t } = useTranslation();
   const navigate = useNavigateFn();
   const login = useLogin();
@@ -152,6 +153,12 @@ export function LoginPage() {
               {t(stage === "password" ? "login.intro" : "login.totpIntro")}
             </p>
           </div>
+          {/* On a new machine, says which login to use: the backup's. */}
+          {restored && !noAccount && (
+            <Alert tone="success" role="status" className="mt-6">
+              {t("login.restored")}
+            </Alert>
+          )}
           {noAccount && (
             <Alert
               tone="info"

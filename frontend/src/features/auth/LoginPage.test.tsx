@@ -475,3 +475,22 @@ test("a code rejected with no message still says which HTTP status came back", a
   );
   expect(screen.getByLabelText(/authentication code/i)).toHaveFocus();
 });
+
+test("after a restore, sign-in says which login to use", () => {
+  const { unmount } = render(
+    <TestProviders>
+      <LoginPage restored />
+    </TestProviders>,
+  );
+  const note = screen.getByText(
+    "Backup restored. Sign in as you did on the finpanel it came from.",
+  );
+  expect(note.closest("[role='status']")).not.toBeNull();
+  unmount();
+  render(
+    <TestProviders>
+      <LoginPage />
+    </TestProviders>,
+  );
+  expect(screen.queryByText(/Backup restored/)).toBeNull();
+});

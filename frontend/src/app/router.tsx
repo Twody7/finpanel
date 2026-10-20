@@ -10,6 +10,7 @@ import { LoginPage } from "@/features/auth/LoginPage";
 import { ComingSoon } from "@/features/placeholder/ComingSoon";
 import { validateExpensesSearch } from "@/features/expenses/search";
 import { validatePlanSearch } from "@/features/plan/search";
+import { validateRestartingSearch } from "@/features/restart/search";
 import { Delayed } from "@/shared/ui/Delayed";
 import { Skeleton } from "@/shared/ui/Skeleton";
 import { PAGE } from "@/shared/ui/PageHeader";
@@ -35,6 +36,10 @@ const PlanPage = named(() => import("@/features/plan/PlanPage"), "PlanPage");
 const AdminPage = named(
   () => import("@/features/admin/AdminPage"),
   "AdminPage",
+);
+const RestartingPage = named(
+  () => import("@/features/restart/RestartingPage"),
+  "RestartingPage",
 );
 const SetupWizard = named(
   () => import("@/features/setup/SetupWizard"),
@@ -105,7 +110,17 @@ function protectedRoute<T extends string>(
 const loginRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/login",
-  component: LoginPage,
+  // The restarting page lands here with ?restored=1 (parsed as a number, or a string).
+  validateSearch: (search: Record<string, unknown>) => ({
+    restored:
+      search.restored === "1" || search.restored === 1
+        ? ("1" as const)
+        : undefined,
+  }),
+  component: function LoginRoute() {
+    const { restored } = loginRoute.useSearch();
+    return <LoginPage restored={restored === "1"} />;
+  },
 });
 // Reachable without a session so a fresh install can complete bootstrap; Task 12 adds the
 // needs_bootstrap-aware logic that decides whether to require auth here.
@@ -115,6 +130,18 @@ const setupRoute = createRoute({
   component: () => (
     <Suspense fallback={<PageLoading />}>
       <SetupWizard />
+    </Suspense>
+  ),
+});
+
+// Public: after a restore the old session is gone, and the api may be down while it restarts.
+const restartingRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/restarting",
+  validateSearch: validateRestartingSearch,
+  component: () => (
+    <Suspense fallback={<PageLoading />}>
+      <RestartingPage />
     </Suspense>
   ),
 });
@@ -154,6 +181,7 @@ const adminRoute = protectedRoute("/admin/{-$tab}", AdminPage, {
 export const routeTree = rootRoute.addChildren([
   loginRoute,
   setupRoute,
+  restartingRoute,
   appRoute.addChildren([
     homeRoute,
     expensesRoute,

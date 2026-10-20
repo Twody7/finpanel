@@ -29,6 +29,7 @@ import {
 } from "./useBackup";
 import { DriveCard, keepText } from "./DriveCard";
 import { FileName, Relative, When } from "./parts";
+import { RestoreCard } from "./RestoreCard";
 import { deviceTime, formatSize } from "./time";
 
 // Each card sizes its insides by its own width: full width below 2xl, half beside its peer.
@@ -582,13 +583,14 @@ function Loaded({ status, runJob }: { status: BackupStatus; runJob: RunJob }) {
         <LatestCard status={status} runJob={runJob} holdHint={holdHint} />
         <ScheduleCard status={status} draft={draft} onChange={setDraft} />
       </CardRow>
-      {/* Task 10's Restore card joins the Drive card in this row. */}
+      {/* The first row makes backups; this one sends them away and brings them back. */}
       <CardRow from="2xl">
         <DriveCard
           status={status}
           keep={driveKeep}
           onKeepChange={setDriveKeep}
         />
+        <RestoreCard />
       </CardRow>
     </div>
   );
@@ -666,6 +668,13 @@ function LoadingCards() {
                 <Skeleton className="ml-auto mt-auto h-10 w-20" />
               </div>
             </div>
+          </div>
+          {/* Restore from a backup: a title, two lines, its button bottom right. */}
+          <div aria-hidden="true" className={SECTION}>
+            <Skeleton className="h-5 w-48" />
+            <Skeleton className="h-4 w-full max-w-prose" />
+            <Skeleton className="h-4 w-2/3 max-w-prose" />
+            <Skeleton className="ml-auto mt-auto h-10 w-52" />
           </div>
         </CardRow>
       </Delayed>

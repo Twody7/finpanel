@@ -27,6 +27,15 @@ export const problem = (status: number, type: string, detail = "") =>
   );
 
 export const handlers = [
+  // The api process answering (the restore reads it before sending; the restarting page polls it).
+  http.get("/api/v1/ready", () =>
+    HttpResponse.json({
+      status: "ok",
+      database: "ok",
+      version: "test",
+      boot_id: "b0",
+    }),
+  ),
   http.get("/api/v1/setup/status", () =>
     HttpResponse.json({
       needs_bootstrap: false,

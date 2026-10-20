@@ -119,17 +119,60 @@ const withDrive = (
   });
 
 describe("layout", () => {
-  test("Latest backup comes first, then Automatic backups, then Google Drive", async () => {
+  test("Latest backup comes first, then Automatic backups, Google Drive and Restore from a backup", async () => {
     show(backupStatus({ last_success: backupRun() }));
     await screen.findByText("Last successful backup");
     expect(
       screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent),
-    ).toEqual(["Latest backup", "Automatic backups", "Google Drive"]);
+    ).toEqual([
+      "Latest backup",
+      "Automatic backups",
+      "Google Drive",
+      "Restore from a backup",
+    ]);
     expect(screen.getByRole("region", { name: "Google Drive" })).toBeVisible();
     expect(screen.getByRole("region", { name: "Latest backup" })).toBeVisible();
     expect(
       screen.getByRole("region", { name: "Automatic backups" }),
     ).toBeVisible();
+  });
+
+  test("the Restore card sits beside Google Drive, in the second row, with Drive not connected", async () => {
+    show(backupStatus());
+    const restore = await screen.findByRole("region", {
+      name: "Restore from a backup",
+    });
+    const drive = screen.getByRole("region", { name: "Google Drive" });
+    expect(backupStatus().drive.connected).toBe(false);
+    // Peers of one CardRow: the row holds exactly these two cards.
+    expect(restore.parentElement).toBe(drive.parentElement);
+    expect(restore.parentElement!.children).toHaveLength(2);
+    expect(
+      screen.getByRole("region", { name: "Latest backup" }).parentElement,
+    ).not.toBe(restore.parentElement);
+    expect(
+      within(restore).getByText(
+        "You need the backup's two files, as finpanel saved them, and the encryption key finpanel used when it made them.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  test("Restore from a backup opens the dialog, and closing it puts focus back on the button", async () => {
+    show(backupStatus());
+    const restore = await screen.findByRole("region", {
+      name: "Restore from a backup",
+    });
+    const open = within(restore).getByRole("button", {
+      name: "Restore from a backup",
+    });
+    const user = userEvent.setup();
+    await user.click(open);
+    const dialog = screen.getByRole("dialog", {
+      name: "Restore from a backup",
+    });
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(open).toHaveFocus();
   });
 
   test("nothing offers to reset or clear the backup settings", async () => {

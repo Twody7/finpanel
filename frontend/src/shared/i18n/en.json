@@ -54,7 +54,8 @@
     "createAccount": "Create it in the setup wizard",
     "intro": "Use the account you created during setup.",
     "totpIntro": "Two-factor authentication is on for this account.",
-    "differentAccount": "Use a different account"
+    "differentAccount": "Use a different account",
+    "restored": "Backup restored. Sign in as you did on the finpanel it came from."
   },
   "home": {
     "kpi": {
@@ -1145,6 +1146,115 @@
     "paused": {
       "title": "Finish the restore",
       "step": "The restored data opens only with the encryption key used for the restore. In the finpanel folder, open .env and set FINPANEL_MASTER_KEY to that key (or, if .env sets FINPANEL_MASTER_KEY_FILE, put the key in that file). Then run this command there to restart finpanel."
+    },
+    "restore": {
+      "card": {
+        "title": "Restore from a backup",
+        "description": "Put a backup back in place of this finpanel's data: one from the backups folder on this machine, or one downloaded from your Google Drive folder.",
+        "needs": "You need the backup's two files, as finpanel saved them, and the encryption key finpanel used when it made them.",
+        "open": "Restore from a backup"
+      },
+      "dialog": {
+        "title": "Restore from a backup"
+      },
+      "warning": {
+        "title": "This replaces all of finpanel's data",
+        "body": "Accounts, transactions, rules, plans, settings and logins all become what they were in the backup, and anything added since is lost. finpanel first saves a safety backup of today's data in the backups folder, so you can go back. Afterwards, everyone signs in with the backup's logins."
+      },
+      "files": {
+        "label": "Backup files",
+        "choose": "Choose files",
+        "backup": "Backup",
+        "check": "Check file",
+        "notChosen": "Not chosen yet",
+        "hint": "The backup ends in .sql.enc and its check file in .sql.enc.hmac, with the same name. Choose both at once, or one after the other.",
+        "zipHint": "Downloaded both from Google Drive as one .zip? Open it first, then choose the two files inside.",
+        "mismatch": "These names don't match. Check that the check file is the one saved with this backup.",
+        "notBackup": "{{name}} isn't one of a backup's files. Choose the files that end in .sql.enc and .sql.enc.hmac.",
+        "tooMany": "Choose two files: one backup and its check file.",
+        "missingBoth": "Choose the backup's two files.",
+        "missingBackup": "Choose the backup file too: it ends in .sql.enc.",
+        "missingCheck": "Choose the backup's check file too: it ends in .sql.enc.hmac."
+      },
+      "key": {
+        "label": "Encryption key",
+        "hint": "44 characters ending in =. Use the key finpanel had when it made this backup.",
+        "help": {
+          "summary": "Where do I find my key?",
+          "body": "finpanel showed it once, when it was first set up, and asked you to save it, often in a password manager. If you set FINPANEL_MASTER_KEY in .env yourself, it's that value. Without the key, a backup can't be opened."
+        },
+        "required": "Paste the encryption key."
+      },
+      "password": {
+        "label": "Your password",
+        "hint": "The one you sign in with. It's asked again because a restore replaces everything.",
+        "required": "Type your password."
+      },
+      "confirm": {
+        "label": "To confirm, type \"replace everything\"",
+        "missing": "Type \"replace everything\" to confirm that the backup replaces all your data."
+      },
+      "token": {
+        "required": "Paste the setup token."
+      },
+      "submitAdmin": "Restore and replace everything",
+      "submitSetup": "Restore this backup",
+      "stop": "Stop upload",
+      "waitForIt": "Wait for it",
+      "signIn": "Sign in",
+      "stage": {
+        "label": "Restore progress",
+        "upload": "Upload the backup",
+        "uploaded": "Backup uploaded ({{total}})",
+        "restore": "Check it and restore",
+        "restart": "Restart finpanel",
+        "done": "done",
+        "current": "in progress",
+        "todo": "to do"
+      },
+      "uploading": "{{loaded}} of {{total}} ({{percent}}%)",
+      "restoring": "Checking the backup and restoring it. This can take up to 10 minutes.",
+      "keepOpen": "Keep this page open: it moves on by itself. If it closes, the restore carries on anyway.",
+      "cantStop": "A restore can't be stopped once the upload is done.",
+      "announce": {
+        "uploading": "Uploading the backup.",
+        "progress": "Uploaded {{percent}}%.",
+        "uploaded": "Upload finished. Checking the backup and restoring it.",
+        "stopped": "Upload stopped. Nothing was restored."
+      },
+      "errors": {
+        "network": "The upload stopped because the connection dropped, so nothing was restored. Check that this device is online, then restore again.",
+        "noAnswer": "finpanel didn't answer, so nothing was sent. Check that this device is online, then try again.",
+        "tooLarge": "This backup is over 200 MB, more than finpanel restores from the browser. Restore it with docker compose run --rm restore instead (docs/guides/backups.md).",
+        "tooMany_one": "That's 5 restore attempts in the last hour, the most finpanel allows. Try again in 1 minute.",
+        "tooMany_other": "That's 5 restore attempts in the last hour, the most finpanel allows. Try again in {{count}} minutes.",
+        "tooManyNoTime": "That's 5 restore attempts in the last hour, the most finpanel allows. Try again in an hour.",
+        "signedOut": "You were signed out, so nothing was restored. Sign in again, then restore.",
+        "stale": "This page is out of date, so nothing was restored. Reload it, then restore again."
+      },
+      "reason": {
+        "password": "That isn't your current password, so nothing was restored. Type it again.",
+        "confirm": "Type \"replace everything\" to confirm that the backup replaces all your data.",
+        "not_a_key": "That isn't a finpanel encryption key. Paste the whole key setup asked you to save: 44 characters ending in =.",
+        "key_mismatch": "This key opens the backup file but not the data in it. Paste the key finpanel had when it made this backup.",
+        "wrong_key": "This key doesn't open this backup, or the file is damaged. Check you chose the .sql.enc with its .hmac and pasted the whole key.",
+        "not_a_backup": "{{name}} isn't a finpanel backup. Choose the file that ends in .sql.enc.",
+        "not_a_sidecar": "{{name}} isn't this backup's check file. Choose the file with the backup's name plus .hmac, saved beside it.",
+        "too_large": "This backup is over 200 MB, more than finpanel restores from the browser. Restore it with docker compose run --rm restore instead (docs/guides/backups.md).",
+        "not_finpanel": "This backup holds no finpanel data. Choose a backup finpanel made.",
+        "schema_differs": "This backup contains changes finpanel didn't make, so nothing was restored. Choose a backup finpanel made itself.",
+        "newer": "This backup is from a newer finpanel. Update finpanel first, then restore.",
+        "load_failed": "finpanel couldn't read this backup in, so nothing changed. The reason is in finpanel's api log (docker compose logs api).",
+        "other_user": "This backup belongs to another database user. Set POSTGRES_USER in .env to the one the old machine used, run docker compose up -d, then restore again.",
+        "no_createdb": "finpanel's database user can't create databases, which restoring needs. Use the database user docker-compose.yml creates, or restore with docker compose run --rm restore.",
+        "worker_busy": "A bank sync or backup was still running and didn't pause in time, so nothing changed. Try again in a few minutes.",
+        "out_of_time": "The restore ran out of time before it could put your data in place, so nothing changed. Try again, or restore with docker compose run --rm restore instead (docs/guides/backups.md).",
+        "running": "A restore is already running on this finpanel. Wait for it here: this page shows how it ends.",
+        "restart_needed": "An earlier restore needs finpanel to restart before it can finish, so nothing new was restored. Restart finpanel: in its folder, run docker compose up -d --force-recreate api worker. Then sign in.",
+        "upload_failed": "finpanel ran out of room to receive the backup, so nothing was restored. Try again in a few minutes. If it happens again, restore it with docker compose run --rm restore instead (docs/guides/backups.md).",
+        "failed": "The restore stopped on an unexpected error, and your data is as it was. The reason is in finpanel's api log (docker compose logs api): fix it, then restore again.",
+        "setup_done": "This finpanel is already set up. Sign in and restore from Admin → Backups."
+      }
     }
   },
   "security": {
@@ -2086,10 +2196,50 @@
     }
   },
   "restarting": {
-    "copyCommand": "Copy the command",
+    "title": "finpanel is restarting with your restored data",
+    "body": "This usually takes a minute. Then this page opens sign-in: sign in as you did on the finpanel the backup came from.",
+    "waiting": "Waiting for finpanel to come back",
+    "finishing": "The restore needed a restart to finish, so finpanel is restarting now. This usually takes a minute. Then this page opens sign-in.",
+    "slow": {
+      "title": "finpanel hasn't come back yet",
+      "body_one": "It's been 1 minute. Restart finpanel: in the finpanel folder, run this command. This page moves on by itself once finpanel is back.",
+      "body_other": "It's been {{count}} minutes. Restart finpanel: in the finpanel folder, run this command. This page moves on by itself once finpanel is back."
+    },
     "notDocker": "Not running finpanel with Docker? Stop it and start it again.",
+    "copyCommand": "Copy the command",
     "required": {
-      "paused": "Until finpanel restarts with that key, automatic backups and bank syncs stay paused."
+      "title": "Finish the restore",
+      "lead": {
+        "env": "Restored. finpanel takes its key from FINPANEL_MASTER_KEY: set it to the key you used here and restart finpanel.",
+        "file": "Restored. finpanel takes its key from FINPANEL_MASTER_KEY_FILE: put the key you used here in that file and restart finpanel."
+      },
+      "step1": {
+        "env": "In the finpanel folder, open .env and set FINPANEL_MASTER_KEY to the key you pasted here.",
+        "file": "Open the file that FINPANEL_MASTER_KEY_FILE names in .env, and replace what's in it with the key you pasted here."
+      },
+      "step2": "Then restart finpanel: in the finpanel folder, run this command.",
+      "step3": "This page opens sign-in by itself once finpanel is back.",
+      "paused": "Until finpanel restarts with that key, automatic backups and bank syncs stay paused.",
+      "waiting": "Waiting for the restart"
+    },
+    "check": {
+      "title": "Checking on your restore",
+      "body": "The connection dropped while finpanel was restoring. The restore carries on without this page, which checks on it and shows how it ended. This can take up to 10 minutes.",
+      "waiting": "Checking"
+    },
+    "finish": {
+      "title": "Finish the restore with a restart",
+      "body": "Your data was replaced, but finpanel hasn't restarted to finish. If you set FINPANEL_MASTER_KEY or FINPANEL_MASTER_KEY_FILE in .env, first change it to the key you used for this restore. Then, in the finpanel folder, run this command."
+    },
+    "notRestored": {
+      "title": "The restore didn't go through",
+      "body": "Your data is as it was. The connection dropped before finpanel could say why: restore again, and if it stops again, the reason is in finpanel's api log (docker compose logs api).",
+      "backAdmin": "Back to Backups",
+      "backSetup": "Back to setup"
+    },
+    "oldMachine": "If the old machine still runs finpanel with Google Drive connected, disconnect it there: two finpanels sending to one folder delete each other's backups.",
+    "announce": {
+      "back": "finpanel is back. Opening sign-in."
     }
   }
 }
