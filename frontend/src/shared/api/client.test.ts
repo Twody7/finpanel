@@ -1,4 +1,4 @@
-import { api, setCsrfToken } from "./client";
+import { api, problemToApiError, setCsrfToken } from "./client";
 import { ApiError } from "./errors";
 import { server, http, HttpResponse } from "@/test/server";
 
@@ -148,4 +148,33 @@ test("a Retry-After in seconds rides on the ApiError; none reads as null", async
   await expect(api.GET("/setup/status")).rejects.toMatchObject<
     Partial<ApiError>
   >({ status: 502, retryAfter: null });
+});
+
+test("problemToApiError reads a problem body the way the client does, for callers outside it", () => {
+  const err = problemToApiError(
+    409,
+    {
+      type: "https://finpanel.dev/problems/conflict",
+      title: "Conflict",
+      status: 409,
+      detail: "A restore is already running.",
+      instance: "/x",
+      errors: [{ field: "key", message: "bad" }],
+      reason: "running",
+    },
+    "120",
+  );
+  expect(err).toBeInstanceOf(ApiError);
+  expect(err.status).toBe(409);
+  expect(err.type).toBe("conflict");
+  expect(err.detail).toBe("A restore is already running.");
+  expect(err.errors).toEqual([{ field: "key", message: "bad" }]);
+  expect(err.extensions).toEqual({ reason: "running" });
+  expect(err.retryAfter).toBe(120);
+  // nginx's HTML pages, or nothing at all: still an ApiError with the status.
+  const bare = problemToApiError(502, "<html>Bad Gateway</html>");
+  expect(bare.type).toBe("error");
+  expect(bare.title).toBe("");
+  expect(bare.extensions).toEqual({});
+  expect(bare.retryAfter).toBeNull();
 });
