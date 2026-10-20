@@ -38,7 +38,6 @@ _STAMP = r"([0-9]{8}-[0-9]{6})(?:-([0-9]{6}))?"
 AUTOMATIC = re.compile(rf"\Afinpanel-auto-{_STAMP}\.sql\.enc\Z")
 # Shared with offsite.py: Drive retention matches exactly these names.
 SIDECAR = re.compile(rf"\Afinpanel-auto-{_STAMP}\.sql\.enc\.hmac\Z")
-MANUAL = re.compile(rf"\Afinpanel-manual-{_STAMP}\.sql\.enc\Z")
 # What a killed run of either kind leaves behind.
 _PARTIAL = re.compile(rf"\A\.finpanel-(?:auto|manual)-{_STAMP}\.sql\.enc(?:\.hmac)?\.partial\Z")
 

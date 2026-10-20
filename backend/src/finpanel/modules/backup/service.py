@@ -202,7 +202,8 @@ async def run_backup(ctx: JobContext, payload: dict[str, Any]) -> dict[str, Any]
         extra={"file": written.name, "size": written.size, "pruned": len(result["pruned"])},
     )
     # {"drive": false}: the safety copy a restore takes first stays on this machine.
-    if payload.get("drive", True) is not False:
+    # A safety copy stays here too, whatever its payload says about Drive.
+    if not manual and payload.get("drive", True) is not False:
         try:
             report = await offsite.send(ctx, folder, written.name, datetime.now(UTC))
         except Exception:  # noqa: BLE001 - nothing on Drive fails a backup that was written

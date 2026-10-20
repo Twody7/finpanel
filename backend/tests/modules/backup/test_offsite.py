@@ -223,6 +223,20 @@ async def test_the_safety_backup_before_a_restore_never_goes_to_drive(
     assert len([n for n in os.listdir(folder) if writer.AUTOMATIC.fullmatch(n)]) == 2
 
 
+async def test_a_safety_copy_never_goes_to_drive_even_without_the_drive_flag(
+    household: Household, app: FastAPI, tmp_path: Path, fake_drive: FakeDriveProvider
+) -> None:
+    await _connected(app, fake_drive, ())
+    folder = tmp_path / "backups"
+    folder.mkdir()
+    ctx = job_ctx(app, folder, fake_pg_dump(tmp_path, DUMP))
+    async with app.state.session_factory() as s:
+        await enqueue(s, "backup.run", {"reason": "before_restore"})
+        await s.commit()
+    assert await poll_queued(ctx) == 1
+    assert fake_drive.uploaded == []
+
+
 async def test_without_drive_a_backup_reads_as_before(
     household: Household, app: FastAPI, tmp_path: Path, fake_drive: FakeDriveProvider
 ) -> None:
