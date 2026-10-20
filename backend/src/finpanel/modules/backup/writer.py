@@ -33,7 +33,8 @@ PREFIX = "finpanel-auto-"
 # \d, which takes any script's digits. Names finpanel never wrote are never pruned.
 _STAMP = r"([0-9]{8}-[0-9]{6})(?:-([0-9]{6}))?"
 AUTOMATIC = re.compile(rf"\Afinpanel-auto-{_STAMP}\.sql\.enc\Z")
-_SIDECAR = re.compile(rf"\Afinpanel-auto-{_STAMP}\.sql\.enc\.hmac\Z")
+# Shared with offsite.py: Drive retention matches exactly these names.
+SIDECAR = re.compile(rf"\Afinpanel-auto-{_STAMP}\.sql\.enc\.hmac\Z")
 _PARTIAL = re.compile(rf"\A\.finpanel-auto-{_STAMP}\.sql\.enc(?:\.hmac)?\.partial\Z")
 
 
@@ -49,7 +50,7 @@ def backup_name(now: datetime) -> str:
     return f"{PREFIX}{now.astimezone(UTC):%Y%m%d-%H%M%S-%f}.sql.enc"
 
 
-def _age(name: str) -> tuple[str, str]:
+def age(name: str) -> tuple[str, str]:
     """An automatic name's place in time: a plain stamp counts as its second's start."""
     match = AUTOMATIC.fullmatch(name)
     assert match is not None
@@ -163,12 +164,12 @@ def prune(folder: Path, keep: int) -> list[str]:
     if keep < 1:
         raise ValueError("keep at least one backup")
     files = {p.name: p for p in folder.iterdir() if p.is_file() and not p.is_symlink()}
-    backups = sorted((name for name in files if AUTOMATIC.fullmatch(name)), key=_age)
+    backups = sorted((name for name in files if AUTOMATIC.fullmatch(name)), key=age)
     doomed = backups[:-keep]
     for name in doomed:
         _discard(folder / name, folder / f"{name}.hmac")
     for name, path in files.items():
-        orphan = _SIDECAR.fullmatch(name) and name.removesuffix(".hmac") not in backups
+        orphan = SIDECAR.fullmatch(name) and name.removesuffix(".hmac") not in backups
         if orphan or _PARTIAL.fullmatch(name):
             path.unlink(missing_ok=True)
     return doomed

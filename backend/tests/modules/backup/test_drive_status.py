@@ -1,0 +1,85 @@
+from __future__ import annotations
+
+from datetime import timedelta
+
+import httpx
+from fastapi import FastAPI
+
+from finpanel.modules.backup import offsite
+from finpanel.modules.settings.service import SettingsService
+from tests.modules.backup.conftest import add_run, store_raw
+from tests.modules.gdrive.conftest import FakeDriveProvider, configure
+
+NAME = "finpanel-auto-20261018-030000-000000.sql.enc"
+
+
+async def _drive(client: httpx.AsyncClient) -> dict[str, object]:
+    return dict((await client.get("/api/v1/backup/status")).json()["drive"])
+
+
+async def test_without_drive_the_block_says_not_connected(logged_in: httpx.AsyncClient) -> None:
+    assert await _drive(logged_in) == {
+        "connected": False,
+        "folder_name": None,
+        "folder_url": None,
+        "keep": 2,
+        "last_file": None,
+        "last_uploaded_at": None,
+        "count": None,
+        "error": None,
+        "retry_at": None,
+    }
+
+
+async def test_the_last_upload_and_the_count_come_from_the_runs(
+    app: FastAPI, logged_in: httpx.AsyncClient, fake_drive: FakeDriveProvider
+) -> None:
+    await configure(app, connected=True, fake=fake_drive)
+    drive = {"status": "uploaded", "file": NAME, "count": 2, "deleted": [], "reason": None}
+    await add_run(
+        app,
+        "success",
+        created_ago=timedelta(hours=2),
+        finished_ago=timedelta(hours=2),
+        meta={"file": NAME, "size": 10, "drive": drive},
+    )
+    block = await _drive(logged_in)
+    assert (block["connected"], block["last_file"], block["count"], block["error"]) == (
+        True,
+        NAME,
+        2,
+        None,
+    )
+    assert block["folder_url"] == "https://drive.google.com/drive/folders/folder1"
+
+
+async def test_a_failure_after_an_upload_shows_its_reason_and_the_retry(
+    app: FastAPI, logged_in: httpx.AsyncClient, fake_drive: FakeDriveProvider
+) -> None:
+    await configure(app, connected=True, fake=fake_drive)
+    ok = {"status": "uploaded", "file": NAME, "count": 2, "deleted": [], "reason": None}
+    later = "finpanel-auto-20261019-030000-000000.sql.enc"
+    bad = {"status": "failed", "file": later, "reason": "unreachable"}
+    day, hour = timedelta(days=1), timedelta(hours=1)
+    await add_run(app, "success", created_ago=day, finished_ago=day, meta={"drive": ok})
+    await add_run(app, "success", created_ago=hour, finished_ago=hour, meta={"drive": bad})
+    # The record `offsite.send` leaves after an upload that couldn't reach Google.
+    async with app.state.session_factory() as s:
+        svc = SettingsService(s, app.state.data_keys)
+        await svc.set(
+            offsite.PENDING_KEY,
+            {"file": later, "failed_at": "2026-10-19T03:00:00+00:00", "attempts": 0},
+            None,
+        )
+        await s.commit()
+    block = await _drive(logged_in)
+    assert (block["last_file"], block["error"]) == (NAME, "unreachable")
+    assert block["retry_at"] == "2026-10-19T03:10:00Z"
+
+
+async def test_an_invalid_stored_drive_keep_is_listed(
+    logged_in: httpx.AsyncClient, app: FastAPI
+) -> None:
+    await store_raw(app, "backup.drive_keep", 99)
+    body = (await logged_in.get("/api/v1/backup/status")).json()
+    assert body["drive"]["keep"] is None and "backup.drive_keep" in body["invalid_settings"]

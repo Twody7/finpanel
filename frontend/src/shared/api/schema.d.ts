@@ -1676,6 +1676,38 @@ export interface components {
       /** Url */
       url: string;
     };
+    /** BackupDriveOut */
+    BackupDriveOut: {
+      /** Connected */
+      connected: boolean;
+      /** Folder Name */
+      folder_name: string | null;
+      /** Folder Url */
+      folder_url: string | null;
+      /** Keep */
+      keep: number | null;
+      /** Last File */
+      last_file: string | null;
+      /** Last Uploaded At */
+      last_uploaded_at: string | null;
+      /** Count */
+      count: number | null;
+      /** Error */
+      error:
+        | (
+            | "not_configured"
+            | "client_rejected"
+            | "revoked"
+            | "folder_missing"
+            | "quota_full"
+            | "unreachable"
+            | "error"
+            | "gave_up"
+          )
+        | null;
+      /** Retry At */
+      retry_at: string | null;
+    };
     /** BackupRunOut */
     BackupRunOut: {
       /** Status */
@@ -1711,7 +1743,10 @@ export interface components {
       /** Alert */
       alert: ("failed" | "stale") | null;
       /** Invalid Settings */
-      invalid_settings: ("backup.schedule" | "backup.time" | "backup.keep")[];
+      invalid_settings: (
+        "backup.schedule" | "backup.time" | "backup.keep" | "backup.drive_keep"
+      )[];
+      drive: components["schemas"]["BackupDriveOut"];
     };
     /** BalanceIn */
     BalanceIn: {

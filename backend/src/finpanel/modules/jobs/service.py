@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import Sequence
 from datetime import datetime
 from typing import Any
 
@@ -135,3 +136,16 @@ async def first_run_at(session: AsyncSession, job_name: str) -> datetime | None:
     """When the job's oldest kept run was queued (runs older than 90 days are pruned)."""
     q = select(func.min(JobRun.created_at)).where(JobRun.job_name == job_name)
     return (await session.execute(q)).scalar_one_or_none()
+
+
+async def finished_runs(
+    session: AsyncSession, job_names: Sequence[str], limit: int = 20
+) -> list[JobRun]:
+    """These jobs' newest finished runs, newest first: what a module reads its results from."""
+    q = (
+        select(JobRun)
+        .where(JobRun.job_name.in_(job_names), JobRun.status.not_in(ACTIVE))
+        .order_by(JobRun.finished_at.desc().nulls_last(), JobRun.created_at.desc())
+        .limit(limit)
+    )
+    return list((await session.execute(q)).scalars())

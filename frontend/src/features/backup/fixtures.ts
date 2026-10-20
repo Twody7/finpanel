@@ -22,5 +22,16 @@ export const backupStatus = (
   last_success: null,
   alert: null,
   invalid_settings: [],
+  drive: {
+    connected: false,
+    folder_name: null,
+    folder_url: null,
+    keep: 2,
+    last_file: null,
+    last_uploaded_at: null,
+    count: null,
+    error: null,
+    retry_at: null,
+  },
   ...over,
 });

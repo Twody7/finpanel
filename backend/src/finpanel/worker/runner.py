@@ -16,7 +16,7 @@ from finpanel.core import restore_gate
 from finpanel.core.config import Settings
 from finpanel.core.logging import redact_text
 from finpanel.core.registry import JobRegistry, job_registry
-from finpanel.core.schedule import latest_slot
+from finpanel.core.schedule import NEVER, latest_slot
 from finpanel.modules.jobs import service as jobs_service
 from finpanel.modules.jobs.models import JobRun
 from finpanel.modules.settings.service import DataKeyProvider, SettingsService
@@ -180,7 +180,12 @@ async def _enqueue_due(ctx: JobContext, now: datetime, registry: JobRegistry) ->
                 last = await jobs_service.latest_run(s, desc.name)
                 if last is not None and last.status in jobs_service.ACTIVE:
                     continue
-                since = last.created_at if last is not None else ctx.started_at
+                # A recurring slot waits for after this worker started; a one-off date that
+                # passed while it was down (a Drive retry) is still due.
+                one_off = trigger.get("trigger") == "date"
+                since = (
+                    last.created_at if last is not None else (NEVER if one_off else ctx.started_at)
+                )
                 if latest_slot(trigger, now) <= since:
                     continue
                 await jobs_service.enqueue(s, desc.name, registry=registry)

@@ -19,7 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from finpanel.core import master_key
 from finpanel.core.config import Settings
 from finpanel.core.schedule import next_slot, period
-from finpanel.modules.backup import dump, writer
+from finpanel.modules.backup import dump, offsite, writer
 from finpanel.modules.backup.errors import (
     KEY_NOT_CANONICAL,
     KEY_ONLY_IN_FILE,
@@ -147,7 +147,7 @@ async def _keep(ctx: JobContext) -> int | None:
     return int(value)
 
 
-async def run_backup(ctx: JobContext, _payload: dict[str, Any]) -> dict[str, Any]:
+async def run_backup(ctx: JobContext, payload: dict[str, Any]) -> dict[str, Any]:
     """Dumps, encrypts and writes one automatic backup, then prunes beyond `backup.keep`.
 
     Pruning runs only after the backup is written, so a failing schedule never eats into the
@@ -187,6 +187,11 @@ async def run_backup(ctx: JobContext, _payload: dict[str, Any]) -> dict[str, Any
         "backup written",
         extra={"file": written.name, "size": written.size, "pruned": len(result["pruned"])},
     )
+    # {"drive": false}: the safety copy a restore takes first stays on this machine.
+    if payload.get("drive", True) is not False:
+        report = await offsite.send(ctx, folder, written.name, datetime.now(UTC))
+        if report["status"] != "skipped":
+            result["drive"] = report
     return result
 
 
@@ -241,6 +246,11 @@ async def status(session: AsyncSession, svc: SettingsService, now: datetime) -> 
         # The worker prunes nothing then (see `_keep`), so neither is 14 shown.
         keep = None
         invalid.append(KEEP_KEY)
+    drive_keep = await svc.get(offsite.DRIVE_KEEP_KEY)
+    try:
+        offsite.validate_drive_keep(drive_keep)
+    except ValueError:
+        invalid.append(offsite.DRIVE_KEEP_KEY)
     trigger = trigger_for(schedule, time)
     last = await jobs_service.last_run(session, JOB_NAME)
     success = await jobs_service.last_success(session, JOB_NAME)
@@ -269,6 +279,7 @@ async def status(session: AsyncSession, svc: SettingsService, now: datetime) -> 
         else _run_out(success.status, success.finished_at, success.error, success.metadata_),
         alert=alert,
         invalid_settings=invalid,
+        drive=await offsite.drive_status(session, svc),
     )
 
 

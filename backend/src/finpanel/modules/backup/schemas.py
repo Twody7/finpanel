@@ -5,7 +5,17 @@ from typing import Literal
 
 from pydantic import BaseModel
 
-BackupSettingKey = Literal["backup.schedule", "backup.time", "backup.keep"]
+BackupSettingKey = Literal["backup.schedule", "backup.time", "backup.keep", "backup.drive_keep"]
+DriveProblem = Literal[
+    "not_configured",
+    "client_rejected",
+    "revoked",
+    "folder_missing",
+    "quota_full",
+    "unreachable",
+    "error",
+    "gave_up",
+]
 
 
 class BackupRunOut(BaseModel):
@@ -17,6 +27,23 @@ class BackupRunOut(BaseModel):
     size: int | None
     # A run that succeeded but left something to fix (old backups not pruned).
     warning: str | None
+
+
+class BackupDriveOut(BaseModel):
+    connected: bool
+    folder_name: str | None
+    folder_url: str | None
+    # None while the stored value is out of range: nothing is deleted from Drive then.
+    keep: int | None
+    # The newest backup that reached Drive, and when.
+    last_file: str | None
+    last_uploaded_at: datetime | None
+    # Complete backups (with their .hmac) on Drive after that upload's retention.
+    count: int | None
+    # The newest Drive outcome's problem, if it had one.
+    error: DriveProblem | None
+    # When finpanel tries the failed upload again.
+    retry_at: datetime | None
 
 
 class BackupStatusOut(BaseModel):
@@ -37,3 +64,4 @@ class BackupStatusOut(BaseModel):
     # Stored settings that fail their validator (an older release's value, a hand edit).
     # Saving them again fixes them.
     invalid_settings: list[BackupSettingKey]
+    drive: BackupDriveOut

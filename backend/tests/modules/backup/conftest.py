@@ -17,6 +17,7 @@ from finpanel.modules.jobs.models import JobRun
 from finpanel.modules.settings.models import Setting
 from finpanel.worker.runner import JobContext
 from tests.modules.expenses.conftest import csrf  # noqa: F401 (re-exported for this package)
+from tests.modules.gdrive.conftest import fake_drive  # noqa: F401 (a fixture for this package)
 
 # The backup password of an invented key (test_fileformat's KEY_TEXT): sha256 hex of its text.
 PASSWORD = b"9d7032a81a4759803fd46d974e594bcd4f7a3b8a5c07270e58e9e12c14fd4cf0"
