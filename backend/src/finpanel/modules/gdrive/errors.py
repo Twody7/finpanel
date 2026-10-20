@@ -117,9 +117,16 @@ def probe_reason(exc: DriveError) -> ProbeReason:
     return _PROBE[reason_of(exc)]
 
 
-def http_error(exc: DriveError) -> AppError:
+def log_failure(exc: DriveError) -> DriveReason:
+    """Writes Google's answer to the api's log, where REFUSED sends the person, and returns the
+    reason. The adapter's messages never quote a response body: a status and Google's reason
+    codes, never a token, a secret or an address."""
     reason = reason_of(exc)
-    # The adapter's messages never quote a response body: a status and Google's reason codes.
     log.warning("Google Drive request failed", extra={"reason": reason, "detail": str(exc)})
+    return reason
+
+
+def http_error(exc: DriveError) -> AppError:
+    reason = log_failure(exc)
     cls = BadGateway if reason == "unreachable" else Conflict
     return cls(MESSAGES[reason], extra={"reason": reason})

@@ -341,6 +341,7 @@ async def probe_gdrive(svc: SettingsService) -> ProbeResult:
                 )
             email = await drive.provider.account_email()
     except DriveError as exc:
+        errors.log_failure(exc)
         return ProbeResult(
             status="failed", detail=errors.message(exc), reason=errors.probe_reason(exc)
         )

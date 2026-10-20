@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import re
 import uuid
 from collections.abc import Iterator
@@ -460,6 +461,39 @@ async def test_the_probe_checks_the_whole_chain(
     assert refused["detail"] == errors.REFUSED
     fake_drive.folders.clear()
     assert (await probe())["reason"] == "folder_missing"
+
+
+async def test_a_refused_probe_logs_googles_reason_and_nothing_secret(
+    app: FastAPI,
+    logged_in: httpx.AsyncClient,
+    fake_drive: FakeDriveProvider,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Test connection's "refused" copy sends the person to the api's log for Google's reason:
+    the probe writes it there, as Connect does, with the status and reason codes only."""
+    await configure(app, connected=True, fake=fake_drive)
+    fake_drive.raise_on["folder_info"] = [
+        DriveRefused("Google Drive answered 403 (insufficientPermissions)")
+    ]
+    with caplog.at_level(logging.WARNING, logger="finpanel.gdrive"):
+        r = await logged_in.post("/api/v1/settings/probe/gdrive", headers=await csrf(logged_in))
+    assert r.json()["reason"] == "refused"
+    (record,) = [r for r in caplog.records if r.name == "finpanel.gdrive"]
+    assert record.levelno == logging.WARNING
+    assert getattr(record, "reason", None) == "error"
+    assert "insufficientPermissions" in str(getattr(record, "detail", ""))
+    for secret in ("invented-secret", "invented-refresh", "person@example.com"):
+        assert secret not in caplog.text
+
+
+async def test_a_probe_that_finds_drive_unconnected_logs_nothing(
+    app: FastAPI, logged_in: httpx.AsyncClient, caplog: pytest.LogCaptureFixture
+) -> None:
+    await configure(app)
+    with caplog.at_level(logging.WARNING, logger="finpanel.gdrive"):
+        r = await logged_in.post("/api/v1/settings/probe/gdrive", headers=await csrf(logged_in))
+    assert r.json()["reason"] == "not_connected"
+    assert not [r for r in caplog.records if r.name == "finpanel.gdrive"]
 
 
 def _routes(app: FastAPI) -> list[tuple[str, str]]:
