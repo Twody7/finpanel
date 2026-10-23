@@ -121,9 +121,9 @@ async def _upsert(session: AsyncSession, rows: list[tuple[date, str, Decimal]]) 
     return len(rows)
 
 
-async def refresh_rates(session: AsyncSession, *, full: bool, today: date | None = None) -> int:
+async def refresh_rates(session: AsyncSession, *, full: bool) -> int:
     """Store the ECB's rates: all of history when `full`, else today's. Returns rows written.
-    The daily file is stored under the day the run happens (its own date can lag a holiday)."""
+    The daily file is stored under its own date, which can lag the day the run happens."""
     source = FACTORY()
     try:
         if full:

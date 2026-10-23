@@ -1,0 +1,158 @@
+"""Stored prices: refreshing them, reading the latest or one day's, and when one is stale.
+
+Two kinds of row share the `price` table: intraday quotes (`is_close=False`, the day's latest
+replaces its earlier ones) and daily closes (`is_close=True`, from `fetch_history`).
+"""
+
+from __future__ import annotations
+
+import uuid
+from collections.abc import Iterable
+from dataclasses import dataclass
+from datetime import UTC, date, datetime, time, timedelta
+from decimal import Decimal
+from typing import Any
+
+from sqlalchemy import func, select
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from finpanel.modules.investments.instruments import listing_of
+from finpanel.modules.investments.models import Instrument, Price
+from finpanel.modules.investments.pricing.provider import Listing
+from finpanel.modules.investments.pricing.service import Pricing
+
+STALE_AFTER = {"crypto": timedelta(hours=6), "default": timedelta(days=4)}
+
+
+@dataclass(frozen=True)
+class PriceRow:
+    price: Decimal
+    currency: str
+    as_of: datetime
+    day: date
+    provider: str
+    is_close: bool
+
+
+@dataclass(frozen=True)
+class RefreshResult:
+    refreshed: int
+    failed: int
+
+
+def is_stale(kind: str, as_of: datetime, now: datetime) -> bool:
+    return now - as_of > STALE_AFTER.get(kind, STALE_AFTER["default"])
+
+
+def _row(price: Price) -> PriceRow:
+    return PriceRow(
+        price.price, price.currency, price.as_of, price.day, price.provider, price.is_close
+    )
+
+
+async def latest_prices(
+    session: AsyncSession, instrument_ids: Iterable[uuid.UUID]
+) -> dict[uuid.UUID, PriceRow]:
+    """Each instrument's newest price by `as_of`; instruments with none are left out."""
+    ids = list(instrument_ids)
+    if not ids:
+        return {}
+    rows = (
+        await session.execute(
+            select(Price)
+            .where(Price.instrument_id.in_(ids))
+            .order_by(Price.instrument_id, Price.as_of.desc())
+            .distinct(Price.instrument_id)
+        )
+    ).scalars()
+    return {price.instrument_id: _row(price) for price in rows}
+
+
+async def price_on(session: AsyncSession, instrument_id: uuid.UUID, day: date) -> PriceRow | None:
+    """The newest price with `day <=` the given day; on its day a close beats an intraday quote."""
+    price = (
+        await session.execute(
+            select(Price)
+            .where(Price.instrument_id == instrument_id, Price.day <= day)
+            .order_by(Price.day.desc(), Price.is_close.desc(), Price.as_of.desc())
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+    return None if price is None else _row(price)
+
+
+async def _upsert(session: AsyncSession, rows: list[dict[str, Any]]) -> None:
+    if not rows:
+        return
+    stmt = insert(Price).values(rows)
+    stmt = stmt.on_conflict_do_update(
+        constraint="price_instrument_day_uq",
+        set_={
+            "as_of": stmt.excluded.as_of,
+            "price": stmt.excluded.price,
+            "currency": stmt.excluded.currency,
+            "provider": stmt.excluded.provider,
+            "updated_at": func.now(),
+        },
+    )
+    await session.execute(stmt)
+
+
+async def refresh(
+    session: AsyncSession,
+    svc: Pricing,
+    household_id: uuid.UUID,
+    *,
+    kinds: set[str] | None = None,
+) -> RefreshResult:
+    """Ask for the latest price of the household's instruments (of `kinds`, or all) and store
+    what came back as intraday rows. An instrument the sources couldn't price keeps its old
+    row and counts as failed; the rest is kept either way. Flushes; the caller commits."""
+    query = select(Instrument).where(Instrument.household_id == household_id)
+    if kinds is not None:
+        query = query.where(Instrument.kind.in_(kinds))
+    found = list((await session.execute(query)).scalars())
+    if not found:
+        return RefreshResult(0, 0)
+    by_listing: dict[Listing, Instrument] = {listing_of(i): i for i in found}
+    quotes = await svc.latest(list(by_listing))
+    rows = [
+        {
+            "instrument_id": by_listing[item].id,
+            "as_of": quote.as_of,
+            "day": quote.as_of.astimezone(UTC).date(),
+            "price": quote.price,
+            "currency": quote.currency,
+            "provider": quote.provider,
+            "is_close": False,
+        }
+        for item, quote in quotes.items()
+        if item in by_listing
+    ]
+    await _upsert(session, rows)
+    return RefreshResult(refreshed=len(rows), failed=len(found) - len(rows))
+
+
+async def fetch_history(
+    session: AsyncSession, svc: Pricing, instrument: Instrument, start: date
+) -> int:
+    """Store the daily closes from `start` to today; returns how many rows. Raises what
+    `Pricing.history` raises when no source could answer."""
+    now = datetime.now(UTC)
+    history = await svc.history(listing_of(instrument), start, now.date())
+    rows = [
+        {
+            "instrument_id": instrument.id,
+            # A close is the end of its day, but never in the future.
+            "as_of": min(datetime.combine(day, time(23, 59, 59), UTC), now),
+            "day": day,
+            "price": price,
+            "currency": currency,
+            "provider": "history",
+            "is_close": True,
+        }
+        for day, price, currency in history
+    ]
+    await _upsert(session, rows)
+    return len(rows)

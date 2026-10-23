@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from finpanel.core.registry import SettingDescriptor, SettingsRegistry, settings_registry
+from finpanel.modules.investments import jobs
 from finpanel.modules.investments.pricing.service import GROUP, USAGE_KEY
 
 SETTINGS = (
@@ -16,3 +17,4 @@ def register(reg: SettingsRegistry = settings_registry) -> None:
     for desc in SETTINGS:
         if not reg.has(desc.key):
             reg.register(desc)
+    jobs.register()

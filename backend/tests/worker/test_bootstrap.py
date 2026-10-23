@@ -240,3 +240,18 @@ def test_the_worker_entrypoint_registers_the_alpha_vantage_budget_setting() -> N
         [sys.executable, "-c", code], capture_output=True, text=True, check=True, cwd=BACKEND_DIR
     )
     assert result.stdout.strip() == "json True"
+
+
+def test_the_worker_entrypoint_registers_the_investments_jobs() -> None:
+    """Prices refresh in the worker, which never imports finpanel.main."""
+    code = (
+        "from finpanel.worker.__main__ import register_registries; "
+        "from finpanel.core.registry import job_registry; "
+        "register_registries(); "
+        "print(','.join(sorted(d.name for d in job_registry.all())))"
+    )
+    # S603: the command is a literal defined just above and this interpreter's own path.
+    result = subprocess.run(  # noqa: S603
+        [sys.executable, "-c", code], capture_output=True, text=True, check=True, cwd=BACKEND_DIR
+    )
+    assert "investments.refresh_prices" in result.stdout.strip().split(",")

@@ -99,6 +99,10 @@ class Pricing:
         self.alpha_vantage = alpha_vantage
         self._settings = settings
         self._today = today
+        # Called after each write to the Alpha Vantage budget. A caller that makes many requests
+        # builds the facade on a settings session of its own and passes that session's `commit`,
+        # so the budget row's lock is released before any request is made.
+        self.after_budget_write: Callable[[], Awaitable[None]] | None = None
 
     async def __aenter__(self) -> Pricing:
         return self
@@ -121,8 +125,8 @@ class Pricing:
 
     async def search(self, query: str, *, crypto_currency: str | None = None) -> list[Listing]:
         """Yahoo's listings and CoinGecko's coins, ETFs and stocks first, each (kind, symbol,
-        exchange) once. Coins are listed in `crypto_currency` when given. Raises only when both
-        sources fail."""
+        exchange) once (coins also by CoinGecko id). Coins are listed in `crypto_currency` when
+        given. Raises only when both sources fail."""
         outcomes = await asyncio.gather(
             self.yahoo.search(query), self.coingecko.search(query), return_exceptions=True
         )
@@ -138,11 +142,14 @@ class Pricing:
                 found.extend(outcome)
         if len(errors) == len(outcomes):
             raise next((e for e in errors if isinstance(e, PriceRateLimited)), errors[0])
-        unique: dict[tuple[str, str, str], Listing] = {}
+        unique: dict[tuple[str, str, str, str], Listing] = {}
         for listing in found:
             if listing.kind == "crypto" and crypto_currency:
                 listing = dataclasses.replace(listing, currency=crypto_currency.upper())
-            unique.setdefault((listing.kind, listing.symbol, listing.exchange), listing)
+            # Two coins can share a ticker; CoinGecko's id tells them apart.
+            coin_id = (listing.coingecko_id or "") if listing.kind == "crypto" else ""
+            key = (listing.kind, listing.symbol, listing.exchange, coin_id)
+            unique.setdefault(key, listing)
         return sorted(unique.values(), key=lambda listing: _KIND_ORDER.get(listing.kind, 3))
 
     # Quotes
@@ -175,6 +182,7 @@ class Pricing:
             return {}
         today = self._today()
         granted = await budget_reserve(self._settings, today, len(wanted))
+        await self._budget_written()
         quotes: dict[Listing, Quote] = {}
         # One listing per call, so a limit hit midway keeps what was priced before it.
         for item in wanted[:granted]:
@@ -183,10 +191,20 @@ class Pricing:
             except PriceRateLimited as exc:
                 _failed(source, exc)
                 await budget_spend(self._settings, today)
+                await self._budget_written()
                 break
             except PriceUnavailable:
                 continue
         return quotes
+
+    async def _take_budget(self) -> bool:
+        taken = await budget_take(self._settings, self._today())
+        await self._budget_written()
+        return taken
+
+    async def _budget_written(self) -> None:
+        if self.after_budget_write is not None:
+            await self.after_budget_write()
 
     # History
 
@@ -204,11 +222,7 @@ class Pricing:
             except PriceError as exc:
                 _failed(self.yahoo, exc)
                 error = exc
-        if (
-            self.alpha_vantage is not None
-            and listing.av_symbol
-            and await budget_take(self._settings, self._today())
-        ):
+        if self.alpha_vantage is not None and listing.av_symbol and await self._take_budget():
             try:
                 return await self.alpha_vantage.history(listing, start, end)
             except PriceError as exc:

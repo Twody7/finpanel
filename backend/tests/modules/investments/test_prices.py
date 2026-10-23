@@ -1,0 +1,295 @@
+"""Instruments, the price refresh and its job, and staleness. Sources are fakes (conftest.py)."""
+
+from __future__ import annotations
+
+import base64
+from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
+from typing import Any
+
+import pytest
+from fastapi import FastAPI
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from finpanel.modules.household.models import Household
+from finpanel.modules.investments import instruments, jobs, prices
+from finpanel.modules.investments.models import FxRate, Instrument, Price
+from finpanel.modules.investments.prices import RefreshResult
+from finpanel.modules.investments.pricing.provider import PriceRateLimited
+from finpanel.modules.investments.pricing.service import USAGE_KEY
+from finpanel.modules.settings.service import DataKeyProvider, SettingsService
+from finpanel.worker.runner import JobContext
+from tests.conftest import MASTER_KEY
+from tests.modules.investments.conftest import FakeEcb, FakePricing, listing
+
+NOW = datetime(2026, 10, 23, 15, 30, tzinfo=UTC)  # a Friday
+
+
+@pytest.fixture
+def svc(db: AsyncSession) -> SettingsService:
+    return SettingsService(db, DataKeyProvider(base64.b64decode(MASTER_KEY)))
+
+
+async def _three(db: AsyncSession, household: Household) -> list[Instrument]:
+    out = []
+    for sym in ("AAA", "BBB", "CCC"):
+        out.append(
+            await instruments.get_or_create_instrument(
+                db,
+                household.id,
+                listing(symbol=sym, yahoo_symbol=f"{sym}.DE", av_symbol=f"{sym}.DEX"),
+            )
+        )
+    return out
+
+
+async def test_get_or_create_instrument_is_idempotent(
+    household: Household, db: AsyncSession
+) -> None:
+    item = listing(isin="IE00AAAA0001")
+    first = await instruments.get_or_create_instrument(db, household.id, item)
+    second = await instruments.get_or_create_instrument(db, household.id, item)
+    assert first.id == second.id
+    assert instruments.listing_of(first) == item
+    count = (await db.execute(select(func.count()).select_from(Instrument))).scalar_one()
+    assert count == 1
+
+
+async def test_refresh_keeps_what_it_priced_when_the_provider_runs_out_midway(
+    household: Household, db: AsyncSession, svc: SettingsService, fake_pricing: FakePricing
+) -> None:
+    a, b, c = await _three(db, household)
+    fake_pricing.alpha_vantage.default_price = Decimal("10")
+    # The third Alpha Vantage request hits its limit; Yahoo knows nothing of it.
+    fake_pricing.alpha_vantage.raise_on["latest"] = [None, None, PriceRateLimited(1)]
+    old = Price(
+        instrument_id=c.id,
+        as_of=NOW - timedelta(days=1),
+        day=NOW.date() - timedelta(days=1),
+        price=Decimal("7"),
+        currency="EUR",
+        provider="yahoo",
+        is_close=False,
+    )
+    db.add(old)
+    await db.flush()
+
+    pricing = await fake_pricing_factory(svc)
+    result = await prices.refresh(db, pricing, household.id)
+
+    assert result == RefreshResult(refreshed=2, failed=1)
+    latest = await prices.latest_prices(db, [a.id, b.id, c.id])
+    assert latest[a.id].price == Decimal("10")
+    assert latest[b.id].price == Decimal("10")
+    assert latest[c.id].price == Decimal("7")
+
+
+async def fake_pricing_factory(svc: SettingsService) -> Any:
+    from finpanel.modules.investments.pricing import service
+
+    return await service.FACTORY(svc)
+
+
+async def test_a_second_quote_the_same_day_replaces_the_first(
+    household: Household, db: AsyncSession, svc: SettingsService, fake_pricing: FakePricing
+) -> None:
+    (a,) = (await _three(db, household))[:1]
+    pricing = await fake_pricing_factory(svc)
+    fake_pricing.alpha_vantage.default_price = Decimal("10")
+    fake_pricing.alpha_vantage.as_of = datetime(2026, 10, 23, 9, 0, tzinfo=UTC)
+    await prices.refresh(db, pricing, household.id)
+    fake_pricing.alpha_vantage.default_price = Decimal("11.5")
+    fake_pricing.alpha_vantage.as_of = datetime(2026, 10, 23, 13, 0, tzinfo=UTC)
+    await prices.refresh(db, pricing, household.id)
+
+    rows = (await db.execute(select(Price).where(Price.instrument_id == a.id))).scalars().all()
+    assert [(r.price, r.is_close, r.day) for r in rows] == [
+        (Decimal("11.5"), False, date(2026, 10, 23))
+    ]
+    assert rows[0].as_of == datetime(2026, 10, 23, 13, 0, tzinfo=UTC)
+
+
+async def test_price_on_takes_the_newest_row_up_to_the_day_and_a_close_wins_its_day(
+    household: Household, db: AsyncSession
+) -> None:
+    (a,) = (await _three(db, household))[:1]
+    for day, price, close in [
+        (date(2026, 10, 20), "1", True),
+        (date(2026, 10, 22), "2", False),
+        (date(2026, 10, 22), "3", True),
+    ]:
+        db.add(
+            Price(
+                instrument_id=a.id,
+                as_of=datetime.combine(day, datetime.min.time(), UTC),
+                day=day,
+                price=Decimal(price),
+                currency="EUR",
+                provider="yahoo",
+                is_close=close,
+            )
+        )
+    await db.flush()
+    assert (await prices.price_on(db, a.id, date(2026, 10, 21))).price == Decimal("1")  # type: ignore[union-attr]
+    assert (await prices.price_on(db, a.id, date(2026, 10, 25))).price == Decimal("3")  # type: ignore[union-attr]
+    assert await prices.price_on(db, a.id, date(2026, 10, 19)) is None
+
+
+async def test_fetch_history_stores_closes_and_is_repeatable(
+    household: Household, db: AsyncSession, svc: SettingsService, fake_pricing: FakePricing
+) -> None:
+    (a,) = (await _three(db, household))[:1]
+    fake_pricing.yahoo.histories[instruments.listing_of(a)] = [
+        (date(2026, 10, 21), Decimal("5"), "EUR"),
+        (date(2026, 10, 22), Decimal("6"), "EUR"),
+    ]
+    pricing = await fake_pricing_factory(svc)
+    assert await prices.fetch_history(db, pricing, a, date(2026, 10, 21)) == 2
+    assert await prices.fetch_history(db, pricing, a, date(2026, 10, 21)) == 2
+    count = (await db.execute(select(func.count()).select_from(Price))).scalar_one()
+    assert count == 2
+    got = await prices.price_on(db, a.id, date(2026, 10, 22))
+    assert got is not None and got.is_close and got.price == Decimal("6")
+
+
+async def test_refresh_only_asks_for_the_kinds_it_was_given(
+    household: Household, db: AsyncSession, svc: SettingsService, fake_pricing: FakePricing
+) -> None:
+    await _three(db, household)
+    coin = await instruments.get_or_create_instrument(
+        db,
+        household.id,
+        listing(
+            kind="crypto",
+            symbol="EXC",
+            exchange="CRYPTO",
+            currency="EUR",
+            yahoo_symbol=None,
+            av_symbol=None,
+            coingecko_id="examplecoin",
+        ),
+    )
+    fake_pricing.coingecko.default_price = Decimal("3")
+    pricing = await fake_pricing_factory(svc)
+    result = await prices.refresh(db, pricing, household.id, kinds={"crypto"})
+    assert result == RefreshResult(refreshed=1, failed=0)
+    assert fake_pricing.alpha_vantage.asked == [] and fake_pricing.yahoo.asked == []
+    assert (await prices.latest_prices(db, [coin.id]))[coin.id].price == Decimal("3")
+
+
+def test_crypto_goes_stale_after_six_hours_and_etfs_after_four_days() -> None:
+    assert prices.STALE_AFTER == {"crypto": timedelta(hours=6), "default": timedelta(days=4)}
+    assert not prices.is_stale("crypto", NOW - timedelta(hours=6), NOW)
+    assert prices.is_stale("crypto", NOW - timedelta(hours=6, seconds=1), NOW)
+    assert not prices.is_stale("etf", NOW - timedelta(days=4), NOW)
+    assert prices.is_stale("etf", NOW - timedelta(days=4, seconds=1), NOW)
+    assert not prices.is_stale("etf", NOW - timedelta(hours=7), NOW)
+
+
+def _ctx(app: FastAPI) -> JobContext:
+    return JobContext(app.state.session_factory, app.state.settings, app.state.data_keys)
+
+
+async def _committed_instruments(app: FastAPI, household: Household) -> None:
+    async with app.state.session_factory() as s:
+        await _three(s, household)
+        await instruments.get_or_create_instrument(
+            s,
+            household.id,
+            listing(
+                kind="crypto",
+                symbol="EXC",
+                exchange="CRYPTO",
+                yahoo_symbol=None,
+                av_symbol=None,
+                coingecko_id="examplecoin",
+            ),
+        )
+        await s.commit()
+
+
+async def test_refresh_job_never_fails_the_run_when_nothing_could_be_priced(
+    app: FastAPI,
+    household: Household,
+    fake_pricing: FakePricing,
+    fake_ecb: FakeEcb,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(jobs, "_now", lambda: datetime(2026, 10, 23, 12, 10, tzinfo=UTC))
+    await _committed_instruments(app, household)  # the fakes know no price
+    result = await jobs.refresh_prices(_ctx(app), {})
+    assert result["status"] == "ok"
+    assert result["refreshed"] == 0
+    assert result["failed"] == 4
+
+
+async def test_the_job_prices_crypto_every_hour_and_the_rest_at_market_hours(
+    app: FastAPI,
+    household: Household,
+    fake_pricing: FakePricing,
+    fake_ecb: FakeEcb,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await _committed_instruments(app, household)
+    fake_pricing.coingecko.default_price = Decimal("3")
+    fake_pricing.yahoo.default_price = Decimal("9")
+
+    monkeypatch.setattr(jobs, "_now", lambda: datetime(2026, 10, 23, 13, 10, tzinfo=UTC))
+    off_hours = await jobs.refresh_prices(_ctx(app), {})
+    assert (off_hours["refreshed"], off_hours["failed"]) == (1, 0)
+    assert fake_pricing.yahoo.asked == []
+
+    monkeypatch.setattr(jobs, "_now", lambda: datetime(2026, 10, 24, 12, 10, tzinfo=UTC))  # Sat
+    weekend = await jobs.refresh_prices(_ctx(app), {})
+    assert (weekend["refreshed"], weekend["failed"]) == (1, 0)
+    assert fake_pricing.yahoo.asked == []
+
+    monkeypatch.setattr(jobs, "_now", lambda: datetime(2026, 10, 23, 12, 10, tzinfo=UTC))
+    market = await jobs.refresh_prices(_ctx(app), {})
+    assert (market["refreshed"], market["failed"]) == (4, 0)
+
+
+async def test_the_job_backfills_fx_once_then_refreshes_it_daily_at_16(
+    app: FastAPI,
+    household: Household,
+    fake_pricing: FakePricing,
+    fake_ecb: FakeEcb,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fake_ecb.days = {date(2026, 10, 22): {"USD": Decimal("1.1")}}
+    fake_ecb.today = {"USD": Decimal("1.2")}
+    monkeypatch.setattr(jobs, "_now", lambda: datetime(2026, 10, 23, 13, 10, tzinfo=UTC))
+    await jobs.refresh_prices(_ctx(app), {})
+    assert fake_ecb.calls == ["history"]
+    await jobs.refresh_prices(_ctx(app), {})
+    assert fake_ecb.calls == ["history"]  # not empty any more, and not 16:10
+
+    monkeypatch.setattr(jobs, "_now", lambda: datetime(2026, 10, 23, 16, 10, tzinfo=UTC))
+    await jobs.refresh_prices(_ctx(app), {})
+    assert fake_ecb.calls == ["history", "daily"]
+    async with app.state.session_factory() as s:
+        n = (await s.execute(select(func.count()).select_from(FxRate))).scalar_one()
+    assert n == 2
+
+
+async def test_the_job_commits_the_alpha_vantage_budget_before_its_requests(
+    app: FastAPI,
+    household: Household,
+    fake_pricing: FakePricing,
+    fake_ecb: FakeEcb,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The reservation is visible to another session while the requests are still running."""
+    await _committed_instruments(app, household)
+    seen: list[Any] = []
+
+    async def latest(listings: list[Any]) -> dict[Any, Any]:
+        async with app.state.session_factory() as other:
+            seen.append(await SettingsService(other, app.state.data_keys).get(USAGE_KEY))
+        return {}
+
+    monkeypatch.setattr(fake_pricing.alpha_vantage, "latest", latest)
+    monkeypatch.setattr(jobs, "_now", lambda: datetime(2026, 10, 23, 12, 10, tzinfo=UTC))
+    await jobs.refresh_prices(_ctx(app), {})
+    assert seen and all(s == {"day": "2026-10-23", "count": 3} for s in seen)

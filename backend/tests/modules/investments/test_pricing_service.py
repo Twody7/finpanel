@@ -217,9 +217,15 @@ async def test_search_merges_and_deduplicates(svc: SettingsService) -> None:
         ("etf", "ABC", "LSE"),
         ("fund", "FND", "FRA"),
         ("crypto", "EXC", "CoinGecko"),
+        ("crypto", "EXC", "CoinGecko"),
         ("other", "IDX", "GER"),
     ]
     assert results[1] is etf
+    # Two coins sharing a ticker stay apart; CoinGecko's id is what differs.
+    assert [r.coingecko_id for r in results if r.kind == "crypto"] == [
+        "examplecoin",
+        "examplecoin-bridged",
+    ]
 
 
 async def test_search_prices_crypto_in_the_currency_asked_for(svc: SettingsService) -> None:
@@ -310,3 +316,22 @@ async def test_fake_pricing_fixture_patches_the_factory(
         quotes = await pricing.latest([listing(av_symbol=None)])
     assert next(iter(quotes.values())).price == Decimal("7")
     assert fake_pricing.yahoo.closed
+
+
+async def test_a_commit_hook_releases_the_budget_before_the_first_request(
+    svc: SettingsService,
+) -> None:
+    fake = FakePricing()
+    etf = listing()
+    fake.alpha_vantage.price(etf, "10")
+    pricing = fake.build(svc)
+    seen: list[object] = []
+
+    async def hook() -> None:
+        # At this point nothing was requested yet and the reservation is written.
+        seen.append((list(fake.alpha_vantage.calls), await svc.get(USAGE_KEY)))
+
+    pricing.after_budget_write = hook
+    await pricing.latest([etf])
+
+    assert seen == [([], {"day": "2026-10-23", "count": 1})]
