@@ -165,3 +165,30 @@ def listing(**overrides: Any) -> Listing:
     }
     values.update(overrides)
     return Listing(**values)
+
+
+class FakeEcb:
+    """An in-memory `EcbSource`: `today` answers `daily`, `days` answers `history`."""
+
+    def __init__(self) -> None:
+        self.today: dict[str, Decimal] = {}
+        self.days: dict[date, dict[str, Decimal]] = {}
+        self.calls: list[str] = []
+
+    async def daily(self) -> dict[str, Decimal]:
+        self.calls.append("daily")
+        return dict(self.today)
+
+    async def history(self) -> dict[date, dict[str, Decimal]]:
+        self.calls.append("history")
+        return {day: dict(rates) for day, rates in self.days.items()}
+
+
+@pytest.fixture
+def fake_ecb(monkeypatch: pytest.MonkeyPatch) -> FakeEcb:
+    """`fx.FACTORY` builds this instead of the real source: nothing reaches the ECB."""
+    from finpanel.modules.investments import fx
+
+    fake = FakeEcb()
+    monkeypatch.setattr(fx, "FACTORY", lambda: fake)
+    return fake
