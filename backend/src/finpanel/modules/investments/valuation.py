@@ -235,6 +235,14 @@ class _Pass:
             self._prices[key] = await prices.price_on(self.session, instrument_id, day)
         return self._prices[key]
 
+    async def worth(
+        self, price: prices.PriceRow | None, day: date, units: Decimal
+    ) -> Decimal | None:
+        """`units` at `price`, in the base currency; None without a price or a rate."""
+        if price is None:
+            return None
+        return await self.to_base(day, units * price.price, price.currency)
+
     async def to_base(self, day: date, amount: Decimal, currency: str) -> Decimal | None:
         key = (day, currency)
         if key not in self._rates:
@@ -267,23 +275,35 @@ async def _value(
     value, added = ZERO, ZERO
     by_kind: dict[str, Decimal] = {}
     missing: set[uuid.UUID] = set()
+    yesterday = day - timedelta(days=1)
     for instrument_id in every:
-        now = held.get(instrument_id, ZERO)
-        moved = now - before.get(instrument_id, ZERO)
-        if now == 0 and moved == 0:
+        now, was = held.get(instrument_id, ZERO), before.get(instrument_id, ZERO)
+        if now == 0 and was == 0:
             continue
         price = await p.price(instrument_id, day, live, every)
-        worth = None if price is None else await p.to_base(day, now * price.price, price.currency)
+        # What yesterday's total counted of this line: nothing when it was left out then.
+        counted: Decimal | None = None
+        if was != 0:
+            counted = await p.worth(
+                await p.price(instrument_id, yesterday, False, every), yesterday, was
+            )
+        worth = await p.worth(price, day, now)
         if price is None or worth is None:
             if now != 0:
                 missing.add(instrument_id)
+            if counted is not None:
+                # Leaving the totals: removed at what it counted for.
+                added -= counted
             continue
         if now != 0:
             value += worth
             kind = kinds[instrument_id]
             by_kind[kind] = by_kind.get(kind, ZERO) + worth
-        if moved != 0:
-            added += await p.to_base(day, moved * price.price, price.currency) or ZERO
+        # Entering the totals (no price or rate yesterday) adds the whole line, so the
+        # change minus added stays what the market did.
+        entered = now - (was if counted is not None else ZERO)
+        if entered != 0:
+            added += await p.worth(price, day, entered) or ZERO
     return DayValue(value, by_kind, added, len(missing), p.currency), missing
 
 
@@ -321,7 +341,12 @@ async def _write(
     priced_only: bool = False,
 ) -> int:
     """Value every owner on each day and upsert the snapshots. With `priced_only`, a day on
-    which a listing held then had no price yet, though it has one now, is not written."""
+    which a listing held then had no price yet, though it has one now, is not written.
+
+    Holds the snapshots' lock until the transaction ends, and values only once it has it: a
+    scheduled run, a recompute and a backfill never interleave, so none of them puts back rows
+    computed before another's commit."""
+    await session.execute(select(func.pg_advisory_xact_lock(func.hashtext(JOB_NAME))))
     p = _Pass(session, await _base_currency(session))
     owners: list[Owner] = [None, *await household_service.child_ids(session, household_id)]
     written = 0

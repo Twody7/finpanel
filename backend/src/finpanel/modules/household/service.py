@@ -33,6 +33,11 @@ async def require_household(session: AsyncSession) -> Household:
     return household
 
 
+async def household_ids(session: AsyncSession) -> list[uuid.UUID]:
+    """Every household's id (there is one), for jobs that walk them all."""
+    return list((await session.execute(select(Household.id))).scalars())
+
+
 async def child_ids(session: AsyncSession, household_id: uuid.UUID) -> list[uuid.UUID]:
     """The household's children, oldest first."""
     rows = await session.execute(

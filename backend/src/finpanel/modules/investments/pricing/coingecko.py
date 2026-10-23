@@ -5,8 +5,9 @@ URL); without one the keyless public API is used, with lower limits. Both serve 
 days of history. Prices are read as exact decimals: a coin worth 0.0000042 keeps each digit.
 
 History: CoinGecko's daily points sit at 00:00 UTC, and the one stamped D is the price as D
-began, i.e. the close of D - 1. It is stored under D - 1, so a month's last day is valued at
-that day's close. The one point that isn't at midnight is the latest price, under today.
+began, i.e. the close of D - 1. It is returned under D - 1, so a month's last day is valued at
+that day's close. The one point that isn't at midnight is the price now, no close: it is left
+out (today's price is the refresh's).
 """
 
 from __future__ import annotations
@@ -42,11 +43,12 @@ def _now() -> datetime:
     return datetime.now(UTC)
 
 
-def _close_day(moment: datetime) -> date:
-    """The day a point's price closes: the day before for a point at 00:00 UTC."""
-    if moment.time() == time(0):
-        return moment.date() - timedelta(days=1)
-    return moment.date()
+def _close_day(moment: datetime) -> date | None:
+    """The day a point closes: the day before, for a point at 00:00 UTC; None for any other
+    point, which is a price during its day."""
+    if moment.time() != time(0):
+        return None
+    return moment.date() - timedelta(days=1)
 
 
 class CoinGeckoSource:
@@ -180,7 +182,7 @@ class CoinGeckoSource:
             if at is None or price is None:
                 continue
             day = _close_day(datetime.fromtimestamp(int(at) / 1000, UTC))
-            if start <= day <= end:
-                # The last point of a day wins (today's is the latest price, not a close).
+            if day is not None and start <= day <= end:
+                # One close a day: a repeated stamp replaces it.
                 by_day[day] = (day, price, listing.currency.upper())
         return [by_day[day] for day in sorted(by_day)]

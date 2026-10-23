@@ -12,7 +12,8 @@ result, and the next run asks again.
 last one written (a missed day, or an entry recorded after the run). `{"from": "YYYY-MM-DD"}`
 recomputes from that day to today, after a backdated entry; `{"backfill": true}` values the
 year so far (`valuation.backfill`). A recompute rewrites `valuation_snapshot` only: a closed
-month's `investment_month_close` stays the figure it was closed with.
+month's `investment_month_close` stays the figure it was closed with. Snapshot writes hold one
+advisory lock (`valuation._write`), so two runs never interleave.
 """
 
 from __future__ import annotations
@@ -28,7 +29,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finpanel.core.registry import JobDescriptor, job_registry
-from finpanel.modules.household.models import Household
+from finpanel.modules.household import service as household_service
 from finpanel.modules.investments import fx, prices, valuation
 from finpanel.modules.investments.models import FxRate
 from finpanel.modules.investments.pricing import service as pricing_service
@@ -95,13 +96,16 @@ async def _pricing(ctx: JobContext) -> AsyncIterator[Pricing]:
 
 
 async def _households(session: AsyncSession) -> list[uuid.UUID]:
-    return list((await session.execute(select(Household.id))).scalars().all())
+    return await household_service.household_ids(session)
 
 
-def _from(payload: dict[str, Any], today: date) -> date:
+def _from(payload: dict[str, Any], today: date) -> date | None:
     """The day a recompute starts: within the last `valuation.MAX_DAYS` days, never after
-    today. A payload that isn't a date fails the run, as a tampered one should."""
-    start = date.fromisoformat(str(payload["from"]))
+    today. None when the payload's `from` isn't a date."""
+    try:
+        start = date.fromisoformat(str(payload["from"]))
+    except ValueError:
+        return None
     return min(max(start, today - timedelta(days=valuation.MAX_DAYS)), today)
 
 
@@ -116,6 +120,11 @@ async def snapshot(ctx: JobContext, payload: dict[str, Any]) -> dict[str, Any]:
         return {"status": "ok", "written": written}
     if "from" in payload:
         start = _from(payload, today)
+        if start is None:
+            # Only finpanel queues these: a bad one is a bug or tampering, and recomputes
+            # nothing. The next daily run still writes the day.
+            log.warning("snapshot recompute ignored: from is not a date")
+            return {"status": "ignored", "written": 0}
         async with _pricing(ctx) as pricing, ctx.session_factory() as session:
             for household_id in await _households(session):
                 # A backdated entry may be in a listing whose closes don't go back that far.

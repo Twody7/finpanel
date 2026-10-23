@@ -137,15 +137,20 @@ async def refresh(
 async def fetch_history(
     session: AsyncSession, svc: Pricing, instrument: Instrument, start: date
 ) -> int:
-    """Store the daily closes from `start` to today; returns how many rows. Raises what
-    `Pricing.history` raises when no source could answer."""
+    """Store the daily closes from `start` to yesterday; returns how many rows. Raises what
+    `Pricing.history` raises when no source could answer.
+
+    Never today's: its bar is still moving, and stored as a close it would beat every later
+    quote that day (`price_on` prefers a close on its day). Today is the refresh's."""
     now = datetime.now(UTC)
-    history = await svc.history(listing_of(instrument), start, now.date())
+    yesterday = now.date() - timedelta(days=1)
+    if start > yesterday:
+        return 0
+    history = await svc.history(listing_of(instrument), start, yesterday)
     rows = [
         {
             "instrument_id": instrument.id,
-            # A close is the end of its day, but never in the future.
-            "as_of": min(datetime.combine(day, time(23, 59, 59), UTC), now),
+            "as_of": datetime.combine(day, time(23, 59, 59), UTC),
             "day": day,
             "price": price,
             "currency": currency,
@@ -153,6 +158,7 @@ async def fetch_history(
             "is_close": True,
         }
         for day, price, currency in history
+        if day <= yesterday
     ]
     await _upsert(session, rows)
     return len(rows)

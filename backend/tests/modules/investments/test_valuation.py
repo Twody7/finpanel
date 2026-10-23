@@ -17,7 +17,8 @@ from typing import Any
 
 import pytest
 from fastapi import FastAPI
-from sqlalchemy import select, update
+from sqlalchemy import func, select, text, update
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finpanel.modules.banking import service as banking
@@ -690,3 +691,108 @@ async def test_backfill_asks_coingecko_for_no_more_than_a_year(
     pricing = await pricing_service.FACTORY(_svc(db))
     await valuation.backfill(db, pricing, household.id)
     assert asked == [late - timedelta(days=364)]
+
+
+# Entering and leaving the totals (fix round 1)
+
+
+async def test_a_buy_priced_only_from_the_next_day_counts_as_added_not_as_a_gain(
+    household: Household, db: AsyncSession
+) -> None:
+    broker = await _account(db, household, "Broker")
+    held = await _instrument(db, household, "OLD")
+    await _entry(db, await _holding(db, broker, held), "1", date(2026, 9, 1))
+    await _price(db, held, date(2026, 9, 1), "5")
+    new = await _instrument(db, household, "NEW")
+    await _entry(db, await _holding(db, broker, new), "2", date(2026, 10, 20))
+    await _price(db, new, date(2026, 10, 21), "10")
+    await _price(db, new, TODAY, "10", close=False)
+    await valuation.write_snapshots(db, household.id, date(2026, 9, 30), date(2026, 10, 22))
+
+    bought = await _snapshot(db, household, date(2026, 10, 20))
+    assert bought is not None and (bought.missing, bought.added) == (1, _d("0.0000"))
+    priced = await _snapshot(db, household, date(2026, 10, 21))
+    assert priced is not None and (priced.missing, priced.added) == (0, _d("20.0000"))
+
+    month = (await valuation.variation(db, household.id, None, TODAY)).since_month
+    assert month is not None
+    assert (month.change, month.added) == (_d("20.0000"), _d("20.0000"))
+
+
+async def test_a_line_that_loses_its_rate_leaves_the_totals_as_removed(
+    household: Household, db: AsyncSession
+) -> None:
+    broker = await _account(db, household, "Broker")
+    usd = await _instrument(db, household, "USS", kind="stock", currency="USD")
+    await _entry(db, await _holding(db, broker, usd), "1", date(2026, 9, 1))
+    await _price(db, usd, date(2026, 10, 1), "10")
+    # The only rate: it serves a week at most.
+    db.add(FxRate(day=date(2026, 10, 1), currency="USD", per_eur=Decimal("1.25")))
+    await db.flush()
+    last = await valuation.value_on(db, household.id, None, date(2026, 10, 8))
+    assert (last.value, last.missing, last.added) == (_d("8.0000"), 0, _d("0.0000"))
+    gone = await valuation.value_on(db, household.id, None, date(2026, 10, 9))
+    assert (gone.value, gone.missing, gone.added) == (_d("0.0000"), 1, _d("-8.0000"))
+
+
+async def test_each_day_is_valued_at_that_days_rate(household: Household, db: AsyncSession) -> None:
+    broker = await _account(db, household, "Broker")
+    usd = await _instrument(db, household, "USS", kind="stock", currency="USD")
+    await _entry(db, await _holding(db, broker, usd), "1", date(2026, 9, 1))
+    await _price(db, usd, date(2026, 10, 1), "10")
+    db.add_all(
+        [
+            FxRate(day=date(2026, 10, 19), currency="USD", per_eur=Decimal("1.25")),
+            FxRate(day=date(2026, 10, 20), currency="USD", per_eur=Decimal("2")),
+        ]
+    )
+    await db.flush()
+    await valuation.write_snapshots(db, household.id, date(2026, 10, 19), date(2026, 10, 20))
+    first = await _snapshot(db, household, date(2026, 10, 19))
+    second = await _snapshot(db, household, date(2026, 10, 20))
+    assert first is not None and first.value == _d("8.0000")
+    assert second is not None and second.value == _d("5.0000")
+
+
+async def test_a_childs_variation_ignores_the_households_frozen_close(
+    household: Household, db: AsyncSession, family: Family
+) -> None:
+    await _price(db, family.etf, date(2026, 9, 1), "10")
+    await valuation.write_snapshots(db, household.id, date(2026, 9, 30), date(2026, 10, 22))
+    db.add(
+        InvestmentMonthClose(
+            household_id=household.id,
+            month=date(2026, 9, 1),
+            value=Decimal("999"),
+            currency="EUR",
+        )
+    )
+    await db.flush()
+    kid = (await valuation.variation(db, household.id, family.child, TODAY)).since_month
+    assert kid is not None and (kid.base_day, kid.change) == (date(2026, 9, 30), _d("0.0000"))
+    own = (await valuation.variation(db, household.id, None, TODAY)).since_month
+    assert own is not None and own.change == _d("-949.0000")
+
+
+async def test_a_from_that_is_not_a_date_is_ignored_without_failing_the_run(
+    app: FastAPI, household: Household, fake_pricing: FakePricing, fake_ecb: FakeEcb
+) -> None:
+    result = await jobs.snapshot(_ctx(app), {"from": "not-a-date"})
+    assert result["status"] == "ignored"
+    async with app.state.session_factory() as s:
+        assert (await s.execute(select(ValuationSnapshot))).first() is None
+
+
+async def test_snapshot_writes_wait_for_each_other(app: FastAPI, household: Household) -> None:
+    """A scheduled run and a recompute never interleave: each write holds the same lock until
+    its transaction ends."""
+    factory = app.state.session_factory
+    async with factory() as holder, factory() as waiter:
+        await holder.execute(
+            select(func.pg_advisory_xact_lock(func.hashtext("investments.snapshot")))
+        )
+        await waiter.execute(text("set local lock_timeout = '200ms'"))
+        with pytest.raises(DBAPIError):
+            await valuation.write_snapshots(waiter, household.id, TODAY, TODAY)
+        await waiter.rollback()
+        await holder.rollback()

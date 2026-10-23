@@ -153,6 +153,30 @@ async def test_fetch_history_stores_closes_and_is_repeatable(
     assert got is not None and got.is_close and got.price == Decimal("6")
 
 
+async def test_a_history_fetch_stores_no_close_for_today_so_later_quotes_win(
+    household: Household, db: AsyncSession, svc: SettingsService, fake_pricing: FakePricing
+) -> None:
+    """Today's bar is still moving: stored as a close it would beat every later quote that day
+    (a close wins on its day), up to a month-end's frozen value."""
+    (a,) = (await _three(db, household))[:1]
+    now = datetime.now(UTC)
+    today, yesterday = now.date(), now.date() - timedelta(days=1)
+    fake_pricing.yahoo.histories[instruments.listing_of(a)] = [
+        (yesterday, Decimal("4"), "EUR"),
+        (today, Decimal("5"), "EUR"),
+    ]
+    pricing = await fake_pricing_factory(svc)
+    assert await prices.fetch_history(db, pricing, a, yesterday) == 1
+    stored = (await db.execute(select(Price.day, Price.is_close))).all()
+    assert [tuple(row) for row in stored] == [(yesterday, True)]
+
+    fake_pricing.yahoo.as_of = now
+    fake_pricing.yahoo.price(instruments.listing_of(a), "6")
+    await prices.refresh(db, pricing, household.id)
+    got = await prices.price_on(db, a.id, today)
+    assert got is not None and (got.price, got.is_close) == (Decimal("6"), False)
+
+
 async def test_refresh_only_asks_for_the_kinds_it_was_given(
     household: Household, db: AsyncSession, svc: SettingsService, fake_pricing: FakePricing
 ) -> None:

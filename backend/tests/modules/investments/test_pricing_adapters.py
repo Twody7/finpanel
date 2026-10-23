@@ -629,8 +629,7 @@ async def test_coingecko_rate_limit() -> None:
 
 
 async def test_coingecko_history_is_one_close_per_day_in_range() -> None:
-    """A daily point at 00:00 UTC is the close of the day before it; any other point is a price
-    during its own day, and the last one of a day wins."""
+    """A daily point at 00:00 UTC is the close of the day before it."""
     seen: dict[str, str] = {}
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -645,7 +644,7 @@ async def test_coingecko_history_is_one_close_per_day_in_range() -> None:
                     [base, 10.0],  # 7 October's close
                     [base + day, 11.5],  # 8 October's
                     [base + 2 * day, 12.25],  # 9 October's
-                    [base + 2 * day + 3_600_000, 12.5],  # during 10 October
+                    [base + 2 * day + 3_600_000, 12.5],  # not at midnight: no close
                     [base + 3 * day, 13.0],  # 10 October's close
                     [base + 4 * day, 14.0],  # 11 October's: out of range
                 ],
@@ -666,7 +665,9 @@ async def test_coingecko_history_is_one_close_per_day_in_range() -> None:
     ]
 
 
-async def test_coingecko_history_keeps_todays_latest_price_under_today() -> None:
+async def test_coingecko_history_leaves_out_todays_latest_price() -> None:
+    """The one point that isn't at midnight is the price now, not a close: history is closes
+    only, and today's price comes from the refresh."""
     day = 86_400_000
     midnight = int(datetime(2025, 10, 20, tzinfo=UTC).timestamp() * 1000)
 
@@ -677,7 +678,4 @@ async def test_coingecko_history_keeps_todays_latest_price_under_today() -> None
     rows = await source.history(
         _crypto("examplecoin", "EXC", "EUR"), date(2025, 10, 19), date(2025, 10, 20)
     )
-    assert rows == [
-        (date(2025, 10, 19), Decimal("20.0"), "EUR"),
-        (date(2025, 10, 20), Decimal("21.0"), "EUR"),
-    ]
+    assert rows == [(date(2025, 10, 19), Decimal("20.0"), "EUR")]
