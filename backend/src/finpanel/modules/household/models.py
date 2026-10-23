@@ -1,9 +1,10 @@
 from __future__ import annotations
 
+import uuid
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import Boolean, CheckConstraint, DateTime, String
+from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, Index, String, func
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -26,3 +27,20 @@ class Household(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     )
     # Exactly one row: constant TRUE with a unique index.
     singleton: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, unique=True)
+
+
+class HouseholdChild(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """A child whose savings the household tracks apart from its own."""
+
+    __tablename__ = "household_child"
+    household_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("household.id"), nullable=False)
+    name: Mapped[str] = mapped_column(String(60), nullable=False)
+
+
+# One name per household, whatever its case.
+Index(
+    "household_child_name_uq",
+    HouseholdChild.household_id,
+    func.lower(HouseholdChild.name),
+    unique=True,
+)
