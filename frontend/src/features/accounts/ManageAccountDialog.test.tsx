@@ -189,7 +189,11 @@ test("with Hide amounts on, the balance being replaced says hidden instead", () 
     render(<ManageAccountDialog account={manual} onClose={() => {}} />, {
       wrapper: TestProviders,
     });
-    expect(screen.getByText("Currently hidden")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Currently hidden. Set it to what Cash at a broker shows.",
+      ),
+    ).toBeInTheDocument();
     expect(screen.queryByText(/5,120\.00/)).not.toBeInTheDocument();
   } finally {
     localStorage.removeItem("finpanel.hideAmounts");
@@ -262,6 +266,37 @@ test("the manual balance field shows two decimals, and Save waits for a real cha
   expect(save).toBeDisabled();
   await user.type(field, "5");
   expect(save).toBeEnabled();
+});
+
+test("the balance field is the shared one: its currency in the label, and a typo caught on blur and on Save", async () => {
+  const puts: unknown[] = [];
+  server.use(
+    http.put("/api/v1/accounts/:id/balance", async ({ request }) => {
+      puts.push(await request.json());
+      return HttpResponse.json(manual.balance);
+    }),
+  );
+  const user = userEvent.setup();
+  render(<ManageAccountDialog account={manual} onClose={() => {}} />, {
+    wrapper: TestProviders,
+  });
+  const field = screen.getByLabelText("Balance in USD");
+  expect(field).toHaveAccessibleDescription(
+    "Currently $5,120.00. Set it to what Cash at a broker shows.",
+  );
+  await user.clear(field);
+  await user.type(field, "5,200.50");
+  await user.tab();
+  const problem = "Enter the balance as a number, like 3685.50.";
+  expect(field).toHaveAccessibleDescription(problem);
+  await user.click(screen.getByRole("button", { name: /^save$/i }));
+  expect(puts).toHaveLength(0);
+  // Editing clears the error; a decimal comma is a decimal point.
+  await user.clear(field);
+  expect(screen.queryByText(problem)).not.toBeInTheDocument();
+  await user.type(field, "5200,50");
+  await user.click(screen.getByRole("button", { name: /^save$/i }));
+  expect(puts).toEqual([{ amount: "5200.50" }]);
 });
 
 test("a balance with more than two decimals is shown whole, so an edit never shortens it", () => {

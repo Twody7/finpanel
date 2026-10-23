@@ -1,0 +1,391 @@
+import { useState, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
+import { AlertCircle, Plus } from "lucide-react";
+import { RowMenu } from "@/features/expenses/transactions/RowMenu";
+import { useLocale } from "@/features/household/useLocale";
+import { sign } from "@/shared/decimal";
+import { displayLocale, formatMoney } from "@/shared/format";
+import { Badge } from "@/shared/ui/Badge";
+import { Button } from "@/shared/ui/Button";
+import { Sensitive } from "@/shared/ui/Sensitive";
+import type { Group, Line } from "./api";
+import type { MenuAction } from "./HoldingDialog";
+import {
+  age,
+  formatPrice,
+  lineUnits,
+  listingLabel,
+  shortDay,
+  when,
+} from "./units";
+
+/**
+ * The table's grid from 52rem of its own width (container query on the Holdings table):
+ * Holding, Units, Price, Value, Paid vs worth, Actions. Every row group and row is a subgrid
+ * of it, so the columns line up across the kinds.
+ */
+export const WIDE_GRID =
+  "[@container(min-width:52rem)]:grid [@container(min-width:52rem)]:grid-cols-[minmax(16rem,1fr)_repeat(4,auto)_auto] [@container(min-width:52rem)]:gap-x-6";
+export const SUBGRID =
+  "[@container(min-width:52rem)]:col-span-full [@container(min-width:52rem)]:grid [@container(min-width:52rem)]:grid-cols-subgrid [@container(min-width:52rem)]:gap-x-6";
+
+// Below 52rem a line stacks: the holding (name, then "GIX · Xetra · 12 × €100.00", then its
+// accounts) on the left, the value and Paid vs worth on the right, the buttons on their own
+// line, and a never-priced line's notice under everything. From 52rem it takes the table's
+// columns. Cells align to the top, so whatever grows grows downward.
+const ROW = `grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-4 gap-y-1 border-t border-border px-4 py-2.5 transition-colors hover:bg-surface-subtle/40 [grid-template-areas:'id_value'_'id_pvw'_'actions_actions'_'note_note'] sm:px-5 ${SUBGRID} [@container(min-width:52rem)]:[grid-template-areas:none]`;
+
+/** A column cell on the table's grid; `area` is its place in the stacked layout. */
+const AT_WIDE = "[@container(min-width:52rem)]:[grid-area:auto]";
+/** The Units and Price cells: for screen readers only while stacked (the holding's second
+ *  line shows them), a column from 52rem. Same cells, same order, at every width. */
+const WIDE_ONLY =
+  "sr-only [@container(min-width:52rem)]:not-sr-only [@container(min-width:52rem)]:text-right";
+
+export type LineHandlers = {
+  onBuyMore: (line: Line) => void;
+  onMenu: (line: Line, action: MenuAction) => void;
+  onRelist: (line: Line) => void;
+  /** Whether an account the line is held in is archived (known once accounts load). */
+  isArchived: (accountId: string) => boolean;
+};
+
+/** One kind's lines: a row group headed by the kind (an h3) and its total, under Value. */
+export function HoldingGroup({
+  group,
+  currency,
+  ...handlers
+}: {
+  group: Group;
+  /** The base currency the values are in. */
+  currency: string;
+} & LineHandlers) {
+  const { t } = useTranslation();
+  const locale = useLocale();
+  return (
+    <div role="rowgroup" className={SUBGRID}>
+      <div
+        role="row"
+        className={`border-t border-border bg-surface-subtle/60 px-4 py-2 text-sm font-semibold text-text sm:px-5 ${SUBGRID}`}
+      >
+        <div
+          role="rowheader"
+          aria-colspan={6}
+          className={`flex items-baseline justify-between gap-4 ${SUBGRID}`}
+        >
+          <h3>{t(`investments.kinds.${group.kind}`)}</h3>
+          <span className="whitespace-nowrap text-right tabular-nums [@container(min-width:52rem)]:col-start-4">
+            <Sensitive>{formatMoney(group.value, currency, locale)}</Sensitive>
+          </span>
+        </div>
+      </div>
+      {group.lines.map((line) => (
+        <HoldingLine
+          key={line.instrument.id}
+          line={line}
+          currency={currency}
+          {...handlers}
+        />
+      ))}
+    </div>
+  );
+}
+
+function HoldingLine({
+  line,
+  currency,
+  onBuyMore,
+  onMenu,
+  onRelist,
+  isArchived,
+}: { line: Line; currency: string } & LineHandlers) {
+  const { t, i18n } = useTranslation();
+  const locale = useLocale();
+  const vocab = displayLocale(i18n.language, locale);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const now = new Date();
+  const { instrument, price } = line;
+  const name = instrument.name;
+  const listing = listingLabel(instrument);
+  const units = (
+    <Sensitive>{lineUnits(line.units, instrument.kind, locale)}</Sensitive>
+  );
+  const upcoming = line.upcoming
+    ? t("investments.line.upcoming", {
+        units: lineUnits(
+          line.upcoming.units,
+          instrument.kind,
+          locale,
+          "exceptZero",
+        ),
+        day: shortDay(line.upcoming.day, vocab),
+      })
+    : null;
+
+  // When the price is from, said once per line for screen readers and on hover.
+  const priceWhen = price ? when(price.as_of, now, vocab, locale) : null;
+  const priceFrom = priceWhen
+    ? t(`investments.line.priceFrom.${priceWhen.kind}`, priceWhen)
+    : undefined;
+  const staleAge = price?.stale ? age(price.as_of, now) : null;
+  const staleBadge = staleAge && (
+    <span title={priceFrom}>
+      <Badge tone="warning">
+        {t(`investments.line.age.${staleAge.unit}`, { count: staleAge.count })}
+      </Badge>
+    </span>
+  );
+  const priceText = price
+    ? formatPrice(price.amount, price.currency, locale)
+    : null;
+
+  const byHand = line.accounts.some((a) => a.by_hand);
+  const named = { name, symbol: instrument.symbol };
+  const menu: { label: string; onSelect: () => void }[] = byHand
+    ? (
+        [
+          ["sold", "investments.line.sold"],
+          ["edit", "investments.line.editUnits"],
+          ["history", "investments.line.history"],
+        ] as const
+      ).map(([action, key]) => ({
+        label: t(key),
+        onSelect: () => onMenu(line, action),
+      }))
+    : [];
+
+  return (
+    <div role="row" className={ROW}>
+      {/* The holding: its name, then (stacked only, shown to the eye) units × price, then the
+          accounts it is held in. */}
+      <div
+        role="cell"
+        className={`flex min-w-0 flex-col gap-0.5 [grid-area:id] ${AT_WIDE}`}
+      >
+        <div className="flex min-w-0 items-baseline gap-2">
+          <span
+            title={name}
+            className="min-w-0 truncate text-sm font-medium text-text"
+          >
+            {name}
+          </span>
+          <span className="sr-only shrink-0 whitespace-nowrap text-xs text-text-muted [@container(min-width:52rem)]:not-sr-only">
+            {listing}
+          </span>
+        </div>
+        <div
+          aria-hidden="true"
+          className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-text-muted [@container(min-width:52rem)]:hidden"
+        >
+          <span className="tabular-nums">
+            {listing} · {units}
+            {priceText ? (
+              <> × {priceText}</>
+            ) : (
+              <> · {t("investments.line.noPrice")}</>
+            )}
+            {upcoming && ` · ${upcoming}`}
+          </span>
+          {staleBadge}
+        </div>
+        <Accounts line={line} isArchived={isArchived} />
+      </div>
+
+      <div
+        role="cell"
+        className={`${WIDE_ONLY} text-sm tabular-nums text-text`}
+      >
+        {units}
+        {upcoming && (
+          <span className="block text-xs text-text-muted">{upcoming}</span>
+        )}
+      </div>
+
+      <div
+        role="cell"
+        className={`${WIDE_ONLY} text-sm tabular-nums text-text`}
+      >
+        {priceText ? (
+          <>
+            <span title={priceFrom} className="whitespace-nowrap">
+              {priceText}
+            </span>
+            <span className="sr-only">{priceFrom}</span>
+            {staleBadge && <span className="mt-0.5 block">{staleBadge}</span>}
+          </>
+        ) : (
+          <span className="text-text-muted">
+            {t("investments.line.noPrice")}
+          </span>
+        )}
+      </div>
+
+      <div
+        role="cell"
+        className={`justify-self-end whitespace-nowrap text-right [grid-area:value] ${AT_WIDE}`}
+      >
+        {line.value !== null ? (
+          <span className="text-sm font-semibold tabular-nums text-text">
+            <Sensitive>{formatMoney(line.value, currency, locale)}</Sensitive>
+          </span>
+        ) : (
+          <span className="text-sm text-text-muted">
+            {t("investments.line.notCounted")}
+          </span>
+        )}
+      </div>
+
+      <div
+        role="cell"
+        className={`flex flex-col items-end text-right [grid-area:pvw] ${AT_WIDE}`}
+      >
+        {line.paid_vs_worth ? (
+          <>
+            <span
+              className={`whitespace-nowrap text-sm tabular-nums ${
+                sign(line.paid_vs_worth.amount) > 0
+                  ? "text-success"
+                  : "text-text"
+              }`}
+            >
+              <Sensitive>
+                {formatMoney(line.paid_vs_worth.amount, currency, locale, {
+                  signDisplay: "exceptZero",
+                })}
+              </Sensitive>
+            </span>
+            {line.paid_vs_worth.partial && (
+              <span className="text-xs text-text-muted">
+                {t("investments.line.partial")}
+              </span>
+            )}
+          </>
+        ) : (
+          <span className="text-sm text-text-muted">
+            <span aria-hidden="true">—</span>
+            <span className="sr-only">{t("investments.line.paidUnknown")}</span>
+          </span>
+        )}
+      </div>
+
+      {/* Bought more, then the menu in the outer slot. The cell keeps both buttons' width
+          from 52rem, so a line with fewer actions keeps the column steady. */}
+      <div
+        role="cell"
+        className={`flex items-center justify-end gap-2 [grid-area:actions] ${AT_WIDE} [@container(min-width:52rem)]:min-w-[11.5rem]`}
+      >
+        {line.can_buy_more && (
+          <Button
+            variant="secondary"
+            size="sm"
+            icon={<Plus aria-hidden="true" className="h-4 w-4" />}
+            aria-label={t("investments.line.boughtMoreNamed", named)}
+            onClick={() => onBuyMore(line)}
+          >
+            {t("investments.line.boughtMore")}
+          </Button>
+        )}
+        {menu.length > 0 && (
+          <RowMenu
+            label={t("investments.line.more", named)}
+            items={menu}
+            tabbable
+            open={menuOpen}
+            onOpenChange={setMenuOpen}
+          />
+        )}
+      </div>
+
+      {price === null && (
+        <div
+          role="cell"
+          aria-colspan={6}
+          className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-text [grid-area:note] [@container(min-width:52rem)]:[grid-area:auto/1/auto/-1]"
+        >
+          <span className="flex items-start gap-1.5">
+            <AlertCircle
+              aria-hidden="true"
+              className="mt-0.5 h-4 w-4 shrink-0 text-warning"
+            />
+            <NextTry line={line} now={now} vocab={vocab} locale={locale} />
+          </span>
+          <Button variant="secondary" size="sm" onClick={() => onRelist(line)}>
+            {t("investments.line.relist")}
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** "No price for ABC on GER yet. finpanel will try again at 12:10.", with the server's time. */
+function NextTry({
+  line,
+  now,
+  vocab,
+  locale,
+}: {
+  line: Line;
+  now: Date;
+  vocab: string;
+  locale: string;
+}) {
+  const { t } = useTranslation();
+  const { instrument } = line;
+  const listing =
+    instrument.kind === "crypto"
+      ? instrument.symbol
+      : t("investments.line.listingOn", {
+          symbol: instrument.symbol,
+          exchange: instrument.exchange,
+        });
+  if (!line.next_price_at) {
+    // Never worked out here: the schedule is the server's.
+    return (
+      <span>
+        {t(
+          instrument.kind === "crypto"
+            ? "investments.line.noPriceHour"
+            : "investments.line.noPriceMarket",
+          { listing },
+        )}
+      </span>
+    );
+  }
+  const next = when(line.next_price_at, now, vocab, locale);
+  return (
+    <span>
+      {t("investments.line.noPriceAt", {
+        listing,
+        time: next.kind === "today" ? next.time : `${next.date}, ${next.time}`,
+      })}
+    </span>
+  );
+}
+
+/** The accounts a line is held in: one by name; several, each with its units. */
+function Accounts({
+  line,
+  isArchived,
+}: {
+  line: Line;
+  isArchived: (accountId: string) => boolean;
+}) {
+  const { t } = useTranslation();
+  const locale = useLocale();
+  const label = (a: Line["accounts"][number]) =>
+    !a.by_hand && isArchived(a.account_id)
+      ? t("investments.line.archived", { name: a.display_name })
+      : a.display_name;
+  const parts: ReactNode[] =
+    line.accounts.length === 1
+      ? [label(line.accounts[0]!)]
+      : line.accounts.flatMap((a, i) => [
+          i > 0 ? " · " : "",
+          `${label(a)} `,
+          <Sensitive key={a.account_id}>
+            {lineUnits(a.units, line.instrument.kind, locale)}
+          </Sensitive>,
+        ]);
+  return <p className="text-xs text-text-muted">{parts}</p>;
+}

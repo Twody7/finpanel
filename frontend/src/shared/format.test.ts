@@ -4,6 +4,7 @@ import {
   formatDuration,
   formatMoney,
   formatRelative,
+  formatUnits,
 } from "./format";
 
 test("dates follow the household's locale, not the browser's", () => {
@@ -80,5 +81,18 @@ test("relative times read the way a person would say them", () => {
 test("formatMoney can opt in to an explicit plus sign", () => {
   expect(formatMoney("12.5", "EUR", "pt-PT", { signDisplay: "always" })).toBe(
     "+12,50\u00a0€",
+  );
+});
+
+test("formatUnits keeps every decimal and trims trailing zeros", () => {
+  expect(formatUnits("0.0004650900", "en-GB")).toBe("0.00046509");
+  expect(formatUnits("1737726.0000000000", "en-GB")).toBe("1,737,726");
+  // Typography is the household's; the sign is a true minus, or an explicit plus on request.
+  expect(formatUnits("1234.5000000000", "pt-PT")).toBe("1234,5");
+  expect(formatUnits("-2.0000000000", "en-GB")).toBe("\u22122");
+  expect(formatUnits("2", "en-GB", { signDisplay: "exceptZero" })).toBe("+2");
+  // A cap rounds the shown figure, by the decimal string, never through a float.
+  expect(formatUnits("0.12345678901", "en-GB", { maxDecimals: 4 })).toBe(
+    "0.1235",
   );
 });

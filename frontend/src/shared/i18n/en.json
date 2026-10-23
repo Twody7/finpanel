@@ -468,8 +468,10 @@
       "historyHint": "Only used the first time an account syncs.",
       "transactionCount_one": "{{count}} transaction synced",
       "transactionCount_other": "{{count}} transactions synced",
-      "balance": "Balance",
-      "previousBalance": "Currently {{amount}}",
+      "balance": "Balance in {{currency}}",
+      "previousBalance": "Currently {{amount}}. Set it to what {{account}} shows.",
+      "balanceHint": "Set it to what {{account}} shows.",
+      "balanceInvalid": "Enter the balance as a number, like 3685.50.",
       "archive": "Archive",
       "archiveTitle": "Archive {{name}}?",
       "archiveWarning": "Its history is kept, and you can restore it later.",
@@ -2350,6 +2352,115 @@
       "notCounted_one": "{{count}} planned transfer wasn’t done, so it isn’t counted.",
       "notCounted_other": "{{count}} planned transfers weren’t done, so they aren’t counted.",
       "empty": "Nothing came in or went out in {{month}}."
+    }
+  },
+  "investments": {
+    "title": "Investments",
+    "prices": {
+      "today": "Prices from today, <time>{{time}}</time>",
+      "yesterday": "Prices from yesterday, <time>{{time}}</time>",
+      "date": "Prices from {{date}}, <time>{{time}}</time>",
+      "outOfDate_one": "{{count}} price is out of date",
+      "outOfDate_other": "{{count}} prices are out of date",
+      "waiting": "Waiting for the first prices"
+    },
+    "kpi": {
+      "title": "Your investments at a glance",
+      "worth": "Worth today",
+      "accounts_one": "Across {{count}} account",
+      "accounts_other": "Across {{count}} accounts",
+      "unpriced_one": "{{count}} holding has no price yet and isn't counted",
+      "unpriced_other": "{{count}} holdings have no price yet and aren't counted",
+      "sinceClose": "Since {{month}} close",
+      "sinceStart": "Since {{month}}",
+      "sinceDay": "Since {{date}}",
+      "added": "<amount>{{amount}}</amount> added",
+      "takenOut": "<amount>{{amount}}</amount> taken out",
+      "readyTonight": "Ready after tonight's valuation",
+      "paidVsWorth": "Paid vs worth",
+      "paidNote": "Worth today minus what you paid",
+      "paidPartial": "Only where the price paid is known",
+      "paidNone": "Add a price when you record a buy to see this"
+    },
+    "kinds": {
+      "etf": "ETFs",
+      "stock": "Stocks",
+      "fund": "Funds",
+      "crypto": "Crypto",
+      "other": "Other"
+    },
+    "split": {
+      "title": "Split by kind"
+    },
+    "holdings": {
+      "title": "Holdings",
+      "recordBuy": "Record a buy",
+      "columns": {
+        "holding": "Holding",
+        "units": "Units",
+        "price": "Price",
+        "value": "Value",
+        "paidVsWorth": "Paid vs worth",
+        "actions": "Actions"
+      }
+    },
+    "line": {
+      "partial": "Some prices paid unknown",
+      "paidUnknown": "Price paid not known",
+      "priceFrom": {
+        "today": "Price from today, {{time}}",
+        "yesterday": "Price from yesterday, {{time}}",
+        "date": "Price from {{date}}, {{time}}"
+      },
+      "age": {
+        "hours_one": "{{count}} hour old",
+        "hours_other": "{{count}} hours old",
+        "days_one": "{{count}} day old",
+        "days_other": "{{count}} days old",
+        "weeks_one": "{{count}} week old",
+        "weeks_other": "{{count}} weeks old"
+      },
+      "noPrice": "No price yet",
+      "notCounted": "Not counted",
+      "noPriceAt": "No price for {{listing}} yet. finpanel will try again at {{time}}.",
+      "noPriceHour": "No price for {{listing}} yet. finpanel will try again within the hour.",
+      "noPriceMarket": "No price for {{listing}} yet. finpanel will try again at the next market-hours refresh.",
+      "listingOn": "{{symbol}} on {{exchange}}",
+      "relist": "Choose another market",
+      "archived": "{{name}} (archived)",
+      "upcoming": "{{units}} from {{day}}",
+      "boughtMore": "Bought more",
+      "boughtMoreNamed": "Bought more {{name}} · {{symbol}}",
+      "more": "More for {{name}} · {{symbol}}",
+      "sold": "Sold",
+      "editUnits": "Edit units",
+      "history": "History"
+    },
+    "cash": {
+      "title": "Cash at brokers and exchanges",
+      "description": "Not in the investments total. It counts in Cash available on your Dashboard.",
+      "updated": "Updated <time>{{relative}}</time>",
+      "noBalance": "No balance yet",
+      "update": "Update",
+      "updateNamed": "Update the cash at {{account}}",
+      "dialogTitle": "Cash at {{account}}",
+      "saved": "Cash at {{account}} set to {{amount}}."
+    },
+    "empty": {
+      "title": "No investments yet",
+      "body": "Record what you hold and finpanel keeps its value current: prices arrive on their own during the day."
+    },
+    "dialog": {
+      "title": {
+        "buy": "Record a buy",
+        "more": "Bought more {{symbol}}",
+        "sold": "Sold {{symbol}}",
+        "edit": "Edit units of {{symbol}}",
+        "history": "History of {{symbol}}",
+        "relist": "Choose another market for {{symbol}}"
+      },
+      "youHold": "You hold <units>{{units}}</units>",
+      "today": "today {{price}}"
     }
   },
   "restarting": {

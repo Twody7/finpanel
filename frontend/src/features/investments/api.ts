@@ -1,0 +1,143 @@
+import {
+  type QueryClient,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
+import { api, unwrap } from "@/shared/api/client";
+import type { components } from "@/shared/api/schema";
+
+type S = components["schemas"];
+export type Overview = S["OverviewOut"];
+export type Group = S["GroupOut"];
+export type Line = S["LineOut"];
+export type LineAccount = S["LineAccountOut"];
+export type Change = S["ChangeOut"];
+export type Kind = S["InstrumentOut"]["kind"];
+export type BrokerCash = S["BrokerCashOut"];
+export type Listing = S["ListingOut"];
+export type ListingIn = S["ListingIn"];
+export type Instrument = S["InstrumentOut"];
+export type EntryIn = S["EntryIn"];
+export type Entry = S["EntryOut"];
+export type Recorded = S["RecordOut"];
+export type DeletedEntry = S["DeletedEntryOut-Output"];
+
+/** The household's own figures when `owner` is absent; a child's (phase 2) with their id. */
+const ownerKey = (owner?: string) => owner ?? "household";
+const ownerQuery = (owner?: string) => (owner ? { owner } : undefined);
+
+export const investmentsKeys = {
+  all: ["investments"] as const,
+  /** Every owner's overview: the page's, the Accounts tab's line and Home's tile share it. */
+  overviews: ["investments", "overview"] as const,
+  overview: (owner?: string) =>
+    ["investments", "overview", ownerKey(owner)] as const,
+  entries: (instrumentId: string, owner?: string) =>
+    ["investments", "entries", instrumentId, ownerKey(owner)] as const,
+  search: (q: string) => ["investments", "search", q] as const,
+};
+
+/** How often the page reads the overview again: prices arrive on their own during the day. */
+const REFRESH_MS = 60_000;
+
+/** Holdings by kind, their value and change; refreshed every minute and on focus, in place. */
+export const useOverview = (owner?: string) =>
+  useQuery({
+    queryKey: investmentsKeys.overview(owner),
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/investments/overview", {
+          params: { query: ownerQuery(owner) },
+        }),
+      ),
+    refetchInterval: REFRESH_MS,
+    refetchOnWindowFocus: true,
+  });
+
+/** Listings matching a name, ticker or ISIN; the API needs at least two characters. */
+export const useSearch = (q: string) =>
+  useQuery({
+    queryKey: investmentsKeys.search(q),
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/investments/search", { params: { query: { q } } }),
+      ),
+    enabled: q.trim().length >= 2,
+    // A search answer stays good for the dialog's life: the sources are rate-limited.
+    staleTime: 5 * 60_000,
+    // The previous results stay until new ones arrive.
+    placeholderData: (previous) => previous,
+  });
+
+/** An instrument's entries, newest first, for History. */
+export const useEntries = (instrumentId: string, owner?: string) =>
+  useQuery({
+    queryKey: investmentsKeys.entries(instrumentId, owner),
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/investments/instruments/{instrument_id}/entries", {
+          params: {
+            path: { instrument_id: instrumentId },
+            query: ownerQuery(owner),
+          },
+        }),
+      ),
+  });
+
+/**
+ * Everything an entry can change: the overview (and with it the Accounts tab's and Home's
+ * figures), the entries, and the accounts' cash. Never the searches: their sources are
+ * rate-limited and an entry changes none of their answers.
+ */
+export function refreshAfterEntry(qc: QueryClient) {
+  return Promise.all([
+    qc.invalidateQueries({ queryKey: investmentsKeys.overviews }),
+    qc.invalidateQueries({ queryKey: ["investments", "entries"] }),
+    qc.invalidateQueries({ queryKey: ["accounts"] }),
+  ]);
+}
+
+/** The household's instrument for a listing, created on first use. */
+export const useCreateInstrument = () =>
+  useMutation({
+    mutationFn: async (body: ListingIn) =>
+      unwrap(await api.POST("/investments/instruments", { body })),
+  });
+
+/**
+ * A buy, a sale or a unit edit. No toasts here: the dialog says what was saved, with its Undo
+ * (`useDeleteEntry`). Callers use `mutateAsync`.
+ */
+export function useRecordEntry() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (body: EntryIn) =>
+      unwrap(await api.POST("/investments/entries", { body })),
+    onSuccess: () => refreshAfterEntry(qc),
+  });
+}
+
+/** Deletes an entry; the answer is the snapshot `useRestoreEntry` puts back on Undo. */
+export function useDeleteEntry() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (id: string) =>
+      unwrap(
+        await api.DELETE("/investments/entries/{entry_id}", {
+          params: { path: { entry_id: id } },
+        }),
+      ),
+    onSuccess: () => refreshAfterEntry(qc),
+  });
+}
+
+/** Undo of a delete: the entry comes back under its own id, its cash move included. */
+export function useRestoreEntry() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (body: DeletedEntry) =>
+      unwrap(await api.POST("/investments/entries/restore", { body })),
+    onSuccess: () => refreshAfterEntry(qc),
+  });
+}
