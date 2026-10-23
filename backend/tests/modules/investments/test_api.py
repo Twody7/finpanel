@@ -22,8 +22,9 @@ from fastapi import FastAPI
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from finpanel.core.audit import AuditLog
 from finpanel.modules.banking import service as banking
-from finpanel.modules.banking.models import Account
+from finpanel.modules.banking.models import Account, AccountBalance
 from finpanel.modules.household.models import Household, HouseholdChild
 from finpanel.modules.investments import instruments, service, valuation
 from finpanel.modules.investments.models import (
@@ -907,3 +908,214 @@ async def test_choosing_the_same_market_changes_nothing(
     )
     assert r.status_code == 200, r.text
     assert r.json()["id"] == str(listing.id)
+
+
+# What the screens need: the next price attempt, the preview and tomorrow's units
+
+
+async def test_a_never_priced_line_says_when_the_next_refresh_runs(
+    app: FastAPI,
+    logged_in: httpx.AsyncClient,
+    seeded: Seeded,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Friday 16:30 UTC, after that hour's run: a fund waits for the 20:10 market-hours run, a
+    # coin for the next hourly one. Priced lines say nothing.
+    monkeypatch.setattr(service, "now", lambda: datetime(2026, 10, 23, 16, 30, tzinfo=UTC))
+    async with _committed(app) as s:
+        household = await s.get(Household, seeded.broker.household_id)
+        assert household is not None
+        coin = await _instrument(s, household, "NEW", kind="crypto")
+        broker = await s.get(Account, seeded.broker.id)
+        assert broker is not None
+        await _entry(s, broker, coin, "1", date(2026, 9, 6))
+    body = (await logged_in.get(f"{BASE}/overview")).json()
+    assert _line(body, "NOP")["next_price_at"] == "2026-10-23T20:10:00Z"
+    assert _line(body, "NEW")["next_price_at"] == "2026-10-23T17:10:00Z"
+    assert _line(body, "EXW")["next_price_at"] is None
+    assert _line(body, "CNX")["next_price_at"] is None
+
+
+def test_the_refresh_schedule_is_one_function_for_the_job_and_the_overview() -> None:
+    from finpanel.modules.investments import jobs
+
+    friday_late = datetime(2026, 10, 23, 21, 0, tzinfo=UTC)
+    assert jobs.next_refresh_at("etf", friday_late) == datetime(2026, 10, 26, 8, 10, tzinfo=UTC)
+    assert jobs.next_refresh_at("crypto", friday_late) == datetime(2026, 10, 23, 21, 10, tzinfo=UTC)
+    # On the dot of a run, the next one is the one after.
+    run = datetime(2026, 10, 23, 16, 10, tzinfo=UTC)
+    assert jobs.next_refresh_at("stock", run) == datetime(2026, 10, 23, 20, 10, tzinfo=UTC)
+    for hour in range(24):
+        for weekday in range(7):
+            at = datetime(2026, 10, 19 + weekday, hour, 10, tzinfo=UTC)
+            assert jobs.refreshes("fund", at) == (weekday < 5 and hour in (8, 12, 16, 20))
+            assert jobs.refreshes("crypto", at)
+
+
+async def test_preview_returns_the_cash_before_and_after_without_writing(
+    app: FastAPI, logged_in: httpx.AsyncClient, broker: Account, listing: Instrument
+) -> None:
+    payload = {
+        "type": "buy",
+        "instrument_id": str(listing.id),
+        "account_id": str(broker.id),
+        "day": "2026-10-21",
+        "units": "2",
+        "price": "131.80",
+        "fees": "1.00",
+    }
+
+    async def counts() -> list[int]:
+        async with _committed(app) as s:
+            return [
+                (await s.execute(select(func.count()).select_from(model))).scalar_one()
+                for model in (LedgerEntry, AccountBalance, JobRun, AuditLog, Holding)
+            ]
+
+    before = await counts()
+    r = await logged_in.post(
+        f"{BASE}/entries/preview", json=payload, headers=await _csrf(logged_in)
+    )
+    assert r.status_code == 200, r.text
+    assert r.json() == {
+        "units_after": "2",
+        "cash": {
+            "account_id": str(broker.id),
+            "currency": "EUR",
+            "before": "1000.0000",
+            "after": "735.4000",
+        },
+        "converted": False,
+    }
+    assert await counts() == before
+
+    # The real save answers the same figures.
+    saved = await logged_in.post(f"{BASE}/entries", json=payload, headers=await _csrf(logged_in))
+    assert saved.json()["cash"]["before"] == "1000.0000"
+    assert saved.json()["cash"]["after"] == "735.4000"
+    # Without a price nothing moves and no cash is promised.
+    r = await logged_in.post(
+        f"{BASE}/entries/preview",
+        json={**payload, "price": None, "fees": None, "units": "1.5"},
+        headers=await _csrf(logged_in),
+    )
+    assert r.json() == {"units_after": "3.5", "cash": None, "converted": False}
+
+
+async def test_preview_says_when_the_cost_was_converted(
+    app: FastAPI, logged_in: httpx.AsyncClient, seeded: Seeded
+) -> None:
+    r = await logged_in.post(
+        f"{BASE}/entries/preview",
+        json={
+            "type": "buy",
+            "instrument_id": str(seeded.stock.id),
+            "account_id": str(seeded.broker.id),
+            "day": "2026-10-21",
+            "units": "1",
+            "price": "50",
+        },
+        headers=await _csrf(logged_in),
+    )
+    assert r.status_code == 200, r.text
+    # 50 USD at 0.80 euro; the broker held 1000.
+    assert r.json()["converted"] is True
+    assert r.json()["cash"]["after"] == "960.0000"
+    assert r.json()["units_after"] == "5"
+
+
+async def test_preview_needs_a_session(client: httpx.AsyncClient) -> None:
+    r = await client.post(f"{BASE}/entries/preview", json={})
+    assert r.status_code in (401, 403)
+
+
+async def test_preview_needs_a_csrf_token(logged_in: httpx.AsyncClient) -> None:
+    r = await logged_in.post(f"{BASE}/entries/preview", json={})
+    assert r.status_code == 403
+
+
+async def test_preview_refuses_exactly_what_record_refuses(
+    app: FastAPI, logged_in: httpx.AsyncClient, broker: Account, listing: Instrument
+) -> None:
+    h = await _csrf(logged_in)
+    base = {
+        "type": "buy",
+        "instrument_id": str(listing.id),
+        "account_id": str(broker.id),
+        "day": "2026-10-21",
+        "units": "1",
+    }
+    async with _committed(app) as s:
+        archived = await _manual(s, await s.get(Household, broker.household_id), "Old broker")
+        await banking.archive_account(s, ACTOR, archived.id, archived.household_id)
+        archived_id = archived.id
+    cases = [
+        {**base, "type": "sell"},
+        {**base, "day": "2026-10-25"},
+        {**base, "account_id": str(archived_id)},
+        {**base, "price": "1000000000", "units": "100000"},
+        {**base, "account_id": str(uuid.uuid4())},
+        {**base, "instrument_id": str(uuid.uuid4())},
+    ]
+    seen = set()
+    for body in cases:
+        want = await logged_in.post(f"{BASE}/entries", json=body, headers=h)
+        got = await logged_in.post(f"{BASE}/entries/preview", json=body, headers=h)
+        assert want.status_code >= 400, body
+        assert (got.status_code, got.json()["detail"]) == (
+            want.status_code,
+            want.json()["detail"],
+        ), body
+        seen.add(got.status_code)
+    assert seen == {400, 404, 409, 422}
+    sale = await logged_in.post(f"{BASE}/entries/preview", json=cases[0], headers=h)
+    assert sale.json()["detail"] == "You hold 0 there"
+    future = await logged_in.post(f"{BASE}/entries/preview", json=cases[1], headers=h)
+    assert future.json()["detail"] == "The date is in the future: pick today or an earlier day"
+
+
+async def test_a_tomorrow_dated_buy_shows_as_upcoming_and_not_in_worth(
+    app: FastAPI, logged_in: httpx.AsyncClient, seeded: Seeded
+) -> None:
+    before = (await logged_in.get(f"{BASE}/overview")).json()
+    r = await logged_in.post(
+        f"{BASE}/entries",
+        json={
+            "type": "buy",
+            "instrument_id": str(seeded.etf.id),
+            "account_id": str(seeded.broker.id),
+            "day": "2026-10-24",
+            "units": "2",
+        },
+        headers=await _csrf(logged_in),
+    )
+    assert r.status_code == 200, r.text
+    after = (await logged_in.get(f"{BASE}/overview")).json()
+    line = _line(after, "EXW")
+    assert line["upcoming"]["day"] == "2026-10-24"
+    assert Decimal(line["upcoming"]["units"]) == 2
+    assert Decimal(line["units"]) == 2
+    assert _line(before, "EXW")["upcoming"] is None
+    for key in ("worth", "split", "since_month", "since_year", "paid_vs_worth"):
+        assert after[key] == before[key], key
+    assert _line(after, "EXW")["value"] == _line(before, "EXW")["value"]
+
+
+async def test_a_holding_with_only_upcoming_units_still_has_a_line(
+    app: FastAPI, logged_in: httpx.AsyncClient, seeded: Seeded
+) -> None:
+    async with _committed(app) as s:
+        household = await s.get(Household, seeded.broker.household_id)
+        assert household is not None
+        fresh = await _instrument(s, household, "FRS")
+        broker = await s.get(Account, seeded.broker.id)
+        assert broker is not None
+        await _price(s, fresh, _at(TODAY, 12), "20")
+        await _entry(s, broker, fresh, "3", date(2026, 10, 24))
+    body = (await logged_in.get(f"{BASE}/overview")).json()
+    line = _line(body, "FRS")
+    assert Decimal(line["units"]) == 0
+    assert Decimal(line["value"]) == 0
+    assert line["price"]["amount"] is not None
+    assert Decimal(line["upcoming"]["units"]) == 3 and line["upcoming"]["day"] == "2026-10-24"
+    assert body["worth"] == "1580.0000"

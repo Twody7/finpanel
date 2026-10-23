@@ -45,8 +45,30 @@ MARKET_HOURS = (8, 12, 16, 20)
 FX_DAILY_HOUR = 16
 
 
+RUN_MINUTE = 10
+
+
 def _now() -> datetime:
     return datetime.now(UTC)
+
+
+def refreshes(kind: str, at: datetime) -> bool:
+    """Whether a run at `at` (UTC) prices instruments of this kind: crypto every run, the
+    others only in market hours on weekdays. The one place the schedule lives."""
+    if kind == "crypto":
+        return True
+    return at.weekday() < 5 and at.hour in MARKET_HOURS
+
+
+def next_refresh_at(kind: str, now: datetime) -> datetime:
+    """The first run after `now` that prices this kind."""
+    at = now.astimezone(UTC).replace(minute=RUN_MINUTE, second=0, microsecond=0)
+    if at <= now:
+        at += timedelta(hours=1)
+    # Crypto is the next run; a market kind at most a weekend away.
+    while not refreshes(kind, at):
+        at += timedelta(hours=1)
+    return at
 
 
 async def _refresh_fx(ctx: JobContext, now: datetime) -> int:
@@ -65,9 +87,8 @@ async def _refresh_fx(ctx: JobContext, now: datetime) -> int:
 
 async def refresh_prices(ctx: JobContext, payload: dict[str, Any]) -> dict[str, Any]:
     now = _now()
-    kinds: set[str] | None = {"crypto"}
-    if now.weekday() < 5 and now.hour in MARKET_HOURS:
-        kinds = None
+    # None: every kind. Off market hours only the kinds that trade round the clock.
+    kinds: set[str] | None = None if refreshes("stock", now) else {"crypto"}
     fx_rows = await _refresh_fx(ctx, now)
 
     refreshed = failed = 0
@@ -155,7 +176,7 @@ def register() -> None:
             JobDescriptor(
                 JOB_NAME,
                 refresh_prices,
-                {"trigger": "cron", "minute": 10},
+                {"trigger": "cron", "minute": RUN_MINUTE},
                 "Refresh investment prices and exchange rates",
             )
         )

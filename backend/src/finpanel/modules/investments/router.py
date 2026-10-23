@@ -15,6 +15,7 @@ from finpanel.modules.investments.schemas import (
     DeletedEntryOut,
     EntryIn,
     EntryOut,
+    EntryPreviewOut,
     InstrumentOut,
     ListingIn,
     ListingOut,
@@ -77,6 +78,19 @@ async def record_entry(
     out = await service.record_entry(db, user.id, user.household_id, body)
     await db.commit()
     return out
+
+
+@router.post(
+    "/entries/preview", response_model=EntryPreviewOut, dependencies=[Depends(require_csrf)]
+)
+async def preview_entry(
+    body: EntryIn,
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_session),
+) -> EntryPreviewOut:
+    """What `POST /entries` would do with this body, with the same refusals. Writes nothing:
+    nothing is committed, queued or audited."""
+    return await service.preview_entry(db, user.household_id, body)
 
 
 @router.get("/instruments/{instrument_id}/entries", response_model=list[EntryOut])

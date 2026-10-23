@@ -1666,6 +1666,27 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/investments/entries/preview": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Preview Entry
+     * @description What `POST /entries` would do with this body, with the same refusals. Writes nothing:
+     *     nothing is committed, queued or audited.
+     */
+    post: operations["preview_entry_api_v1_investments_entries_preview_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/investments/instruments/{instrument_id}/entries": {
     parameters: {
       query?: never;
@@ -2665,6 +2686,17 @@ export interface components {
       created_at: string;
     };
     /**
+     * EntryPreviewOut
+     * @description What recording the entry would do, worked out the way recording works it out.
+     */
+    EntryPreviewOut: {
+      /** Units After */
+      units_after: string;
+      cash: components["schemas"]["PreviewCashOut"] | null;
+      /** Converted */
+      converted: boolean;
+    };
+    /**
      * EverydayCashOut
      * @description What sits in the everyday accounts now, for Home's Cash available.
      */
@@ -3035,6 +3067,9 @@ export interface components {
       accounts: components["schemas"]["LineAccountOut"][];
       /** Can Buy More */
       can_buy_more: boolean;
+      /** Next Price At */
+      next_price_at?: string | null;
+      upcoming?: components["schemas"]["UpcomingOut"] | null;
     };
     /**
      * ListingIn
@@ -3542,6 +3577,20 @@ export interface components {
       /** Interval */
       interval: number;
       status: components["schemas"]["GdriveStatusOut"];
+    };
+    /** PreviewCashOut */
+    PreviewCashOut: {
+      /**
+       * Account Id
+       * Format: uuid
+       */
+      account_id: string;
+      /** Currency */
+      currency: string;
+      /** Before */
+      before: string;
+      /** After */
+      after: string;
     };
     /** PreviewRowOut */
     PreviewRowOut: {
@@ -4152,6 +4201,19 @@ export interface components {
       counts_in_month?: string | null;
       /** Counts In Source */
       counts_in_source?: ("manual" | "rule") | null;
+    };
+    /**
+     * UpcomingOut
+     * @description Units in entries dated after today (UTC): not in the worth, the split or the change.
+     */
+    UpcomingOut: {
+      /** Units */
+      units: string;
+      /**
+       * Day
+       * Format: date
+       */
+      day: string;
     };
     /** UserOut */
     UserOut: {
@@ -7327,6 +7389,39 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["RecordOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  preview_entry_api_v1_investments_entries_preview_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["EntryIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["EntryPreviewOut"];
         };
       };
       /** @description Validation Error */

@@ -916,6 +916,27 @@ async def set_manual_balance(
 MAX_BALANCE = Decimal("1e14")
 
 
+async def manual_balance(session: AsyncSession, account_id: uuid.UUID) -> Decimal:
+    """A manual account's latest balance; none recorded counts as 0."""
+    latest = (
+        await session.execute(
+            select(AccountBalance.amount)
+            .where(AccountBalance.account_id == account_id, AccountBalance.balance_type == "manual")
+            .order_by(AccountBalance.captured_at.desc(), AccountBalance.id.desc())
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+    return latest if latest is not None else Decimal(0)
+
+
+def manual_balance_after(before: Decimal, delta: Decimal) -> Decimal:
+    """The balance once `delta` moves it, refused when either is too large to store."""
+    balance = before + delta
+    if abs(delta) >= MAX_BALANCE or abs(balance) >= MAX_BALANCE:
+        raise BadRequest("That is more money than an account can hold")
+    return balance
+
+
 async def adjust_manual_balance(
     session: AsyncSession,
     actor_id: uuid.UUID,
@@ -935,17 +956,7 @@ async def adjust_manual_balance(
     if account.archived_at is not None:
         raise Conflict("The account is archived: restore it to update its balance")
     await session.execute(select(Account.id).where(Account.id == account.id).with_for_update())
-    latest = (
-        await session.execute(
-            select(AccountBalance.amount)
-            .where(AccountBalance.account_id == account.id, AccountBalance.balance_type == "manual")
-            .order_by(AccountBalance.captured_at.desc(), AccountBalance.id.desc())
-            .limit(1)
-        )
-    ).scalar_one_or_none()
-    balance = (latest if latest is not None else Decimal(0)) + delta
-    if abs(delta) >= MAX_BALANCE or abs(balance) >= MAX_BALANCE:
-        raise BadRequest("That is more money than an account can hold")
+    balance = manual_balance_after(await manual_balance(session, account.id), delta)
     return await set_manual_balance(
         session, actor_id, account_id, household_id, balance, reason=reason
     )

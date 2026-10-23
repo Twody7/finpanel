@@ -364,6 +364,12 @@ class HoldingPosition:
 
 
 @dataclass(frozen=True)
+class Upcoming:
+    units: Decimal
+    day: date
+
+
+@dataclass(frozen=True)
 class Position:
     """One instrument, summed across the owner's holdings of it."""
 
@@ -378,8 +384,11 @@ class Position:
     paid_vs_worth: Decimal | None
     # True when some units' price paid isn't known.
     partial: bool
-    # Only the holdings that hold something.
+    # Only the holdings that hold something (or have units coming).
     holdings: list[HoldingPosition]
+    # Net units in entries dated after `day`, and the first such day; None when none. They are
+    # in no figure here: not the units, the value, the worth or the total.
+    upcoming: Upcoming | None = None
 
 
 @dataclass(frozen=True)
@@ -387,6 +396,41 @@ class Positions:
     # The same figure as `value_on(..., live=True)`: the lines' values add up to it.
     total: DayValue
     lines: list[Position]
+
+
+@dataclass(frozen=True)
+class _Coming:
+    # The holdings with entries after the day, and each instrument's net upcoming units.
+    holdings: set[tuple[uuid.UUID, uuid.UUID]]
+    by_instrument: dict[uuid.UUID, Upcoming]
+
+
+async def _upcoming(
+    session: AsyncSession, scopes: Sequence[HoldingScope], owner: Owner, day: date
+) -> _Coming:
+    """Entries dated after `day` that count for `owner` (tomorrow's, for a person ahead of
+    UTC). A net of none (a buy and a sale of the same units) says nothing."""
+    counted = _counted(scopes, owner)
+    if counted is None:
+        return _Coming(set(), {})
+    rows = await session.execute(
+        select(LedgerEntry.holding_id, LedgerEntry.day, LedgerEntry.units).where(
+            counted, LedgerEntry.day > day
+        )
+    )
+    instrument_of = {s.holding_id: s.instrument_id for s in scopes}
+    net: dict[uuid.UUID, Decimal] = defaultdict(Decimal)
+    first: dict[uuid.UUID, date] = {}
+    holdings: set[tuple[uuid.UUID, uuid.UUID]] = set()
+    for holding_id, entry_day, units in rows.tuples():
+        instrument_id = instrument_of[holding_id]
+        net[instrument_id] += units
+        first[instrument_id] = min(first.get(instrument_id, entry_day), entry_day)
+        holdings.add((holding_id, instrument_id))
+    return _Coming(
+        holdings,
+        {i: Upcoming(total, first[i]) for i, total in net.items() if total != 0},
+    )
 
 
 async def positions(
@@ -404,6 +448,8 @@ async def positions(
     held: dict[uuid.UUID, Decimal] = defaultdict(Decimal)
     by_instrument: dict[uuid.UUID, list[LedgerEntry]] = defaultdict(list)
     instrument_of = {s.holding_id: s.instrument_id for s in scopes}
+    coming = await _upcoming(session, scopes, owner, day)
+    coming_holdings = {h for h, i in coming.holdings if i in coming.by_instrument}
     for entry in entries:
         held[entry.holding_id] += entry.units
         by_instrument[instrument_of[entry.holding_id]].append(entry)
@@ -421,12 +467,13 @@ async def positions(
     every = sorted(currencies)
     grouped: dict[uuid.UUID, list[HoldingScope]] = defaultdict(list)
     for s in scopes:
-        if held.get(s.holding_id, ZERO) != 0:
+        if held.get(s.holding_id, ZERO) != 0 or s.holding_id in coming_holdings:
             grouped[s.instrument_id].append(s)
     lines: list[Position] = []
     for instrument_id, holding_scopes in grouped.items():
         line_units = sum((held[s.holding_id] for s in holding_scopes), ZERO)
-        if line_units == 0:
+        upcoming = coming.by_instrument.get(instrument_id)
+        if line_units == 0 and upcoming is None:
             continue
         price = await p.price(instrument_id, day, True, every)
         value = await p.worth(price, day, line_units)
@@ -459,6 +506,7 @@ async def positions(
                 gain,
                 basis.known_units != line_units,
                 holdings,
+                upcoming,
             )
         )
     return Positions(total, lines)

@@ -833,3 +833,74 @@ async def test_deleting_and_restoring_a_backdated_entry_queue_the_recompute(
     await db.flush()
     await ledger.restore_entry(db, ACTOR, household.id, deleted)
     assert await _queued(db) == [{"from": "2026-08-03"}]
+
+
+# The preview: the same plan as record, without the writing
+
+
+async def _writes(db: AsyncSession) -> list[int]:
+    return [
+        (await db.execute(select(func.count()).select_from(model))).scalar_one()
+        for model in (LedgerEntry, AccountBalance, AuditLog, Holding)
+    ]
+
+
+async def test_preview_says_what_record_then_does_and_writes_nothing(
+    household: Household, db: AsyncSession, broker: Account, listing: Instrument
+) -> None:
+    entry = _entry(broker, listing)
+    before = await _writes(db)
+    preview = await ledger.preview(db, household.id, entry)
+    assert await _writes(db) == before
+    assert preview.units_after == Decimal("2")
+    assert preview.cash is not None
+    assert (preview.cash.before, preview.cash.after) == (Decimal("1000"), Decimal("735.4"))
+    assert preview.converted is False
+
+    result = await _record(db, household, entry)
+    assert result.cash is not None
+    assert result.cash.balance == preview.cash.after
+    assert result.cash.balance - result.cash.amount == preview.cash.before
+    assert await _held(db, broker, listing) == preview.units_after
+
+
+async def test_preview_of_a_sale_counts_what_is_held_and_converts_a_foreign_price(
+    household: Household,
+    db: AsyncSession,
+    broker: Account,
+    usd_listing: Instrument,
+    rates: None,
+) -> None:
+    await _record(
+        db, household, _entry(broker, usd_listing, units=Decimal("5"), price=None, fees=None)
+    )
+    sale = _entry(broker, usd_listing, type="sell", units=Decimal("2"), fees=None)
+    preview = await ledger.preview(db, household.id, sale)
+    assert preview.units_after == Decimal("3")
+    assert preview.converted is True
+    assert preview.cash is not None
+    # 2 x 131.80 USD at 0.80 euro.
+    assert preview.cash.after - preview.cash.before == Decimal("210.88")
+
+
+async def test_preview_refuses_exactly_what_record_refuses(
+    household: Household,
+    db: AsyncSession,
+    broker: Account,
+    listing: Instrument,
+    exchange_account: Account,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(valuation, "today", lambda: DAY)
+    cases: list[EntryIn] = [
+        _entry(broker, listing, type="sell"),
+        _entry(broker, listing, day=date(2026, 10, 23)),
+        _entry(exchange_account, listing),
+        _entry(broker, listing, units=Decimal("100000"), price=Decimal("9999999999")),
+    ]
+    for entry in cases:
+        with pytest.raises((Unprocessable, Conflict, BadRequest)) as want:
+            await _record(db, household, entry)
+        with pytest.raises(type(want.value)) as got:
+            await ledger.preview(db, household.id, entry)
+        assert got.value.detail == want.value.detail

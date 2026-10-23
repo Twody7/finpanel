@@ -22,7 +22,7 @@ from finpanel.core.audit import record as audit
 from finpanel.core.errors import BadGateway, Conflict, NotFound
 from finpanel.modules.banking import service as banking
 from finpanel.modules.household import service as household_service
-from finpanel.modules.investments import instruments, ledger, prices, valuation
+from finpanel.modules.investments import instruments, jobs, ledger, prices, valuation
 from finpanel.modules.investments.models import Holding, Instrument, LedgerEntry
 from finpanel.modules.investments.pricing import service as pricing_service
 from finpanel.modules.investments.pricing.provider import Listing, PriceError, PriceRateLimited
@@ -36,6 +36,7 @@ from finpanel.modules.investments.schemas import (
     DeletedEntryOut,
     EntryIn,
     EntryOut,
+    EntryPreviewOut,
     ExchangeOut,
     GroupOut,
     InstrumentOut,
@@ -45,9 +46,11 @@ from finpanel.modules.investments.schemas import (
     OverviewOut,
     OwnedAccountOut,
     PaidVsWorthOut,
+    PreviewCashOut,
     PriceOut,
     RecordOut,
     SplitOut,
+    UpcomingOut,
 )
 from finpanel.modules.jobs import service as jobs_service
 from finpanel.modules.settings.service import SettingsService
@@ -217,6 +220,16 @@ async def overview(
                 paid_vs_worth=pvw,
                 accounts=line_accounts,
                 can_buy_more=any(a.by_hand for a in line_accounts),
+                next_price_at=(
+                    jobs.next_refresh_at(position.kind, at) if position.price is None else None
+                ),
+                upcoming=(
+                    None
+                    if position.upcoming is None
+                    else UpcomingOut(
+                        units=position.upcoming.units.quantize(UNITS), day=position.upcoming.day
+                    )
+                ),
             )
         )
 
@@ -397,6 +410,24 @@ async def _account_name(
     session: AsyncSession, household_id: uuid.UUID, account_id: uuid.UUID
 ) -> str:
     return (await banking.get_account(session, account_id, household_id)).display_name
+
+
+async def preview_entry(
+    session: AsyncSession, household_id: uuid.UUID, entry: EntryIn
+) -> EntryPreviewOut:
+    """What `record_entry` would do, refusing what it would refuse; writes nothing."""
+    plan = await ledger.preview(session, household_id, entry)
+    cash = None
+    if plan.cash is not None:
+        cash = PreviewCashOut(
+            account_id=plan.cash.account_id,
+            currency=plan.cash.currency,
+            before=_money(plan.cash.before),
+            after=_money(plan.cash.after),
+        )
+    return EntryPreviewOut(
+        units_after=ledger.plain(plan.units_after), cash=cash, converted=plan.converted
+    )
 
 
 async def record_entry(

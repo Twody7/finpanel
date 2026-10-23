@@ -54,7 +54,7 @@ class RecordResult:
     cash: CashMove | None
 
 
-def _plain(units: Decimal) -> str:
+def plain(units: Decimal) -> str:
     """2.0000000000 as "2", 0.5000000000 as "0.5", never in exponent form."""
     return format(units.normalize(), "f")
 
@@ -159,7 +159,7 @@ async def units_held(
 
 
 def _hold_none() -> Conflict:
-    return Conflict(f"You hold {_plain(ZERO)} there")
+    return Conflict(f"You hold {plain(ZERO)} there")
 
 
 async def _refuse_below_zero(
@@ -170,7 +170,7 @@ async def _refuse_below_zero(
         return
     held = await units_held(session, holding_id, owner_child_id)
     if held + units < 0:
-        raise Conflict(f"You hold {_plain(held)} there")
+        raise Conflict(f"You hold {plain(held)} there")
 
 
 def _cash_or_none(cash: Decimal | None) -> Decimal | None:
@@ -255,24 +255,86 @@ async def _entry_in_household(
     )
 
 
-async def record(
-    session: AsyncSession, actor_id: uuid.UUID, household_id: uuid.UUID, entry: EntryIn
-) -> RecordResult:
-    """Record a buy, a sale or a unit edit, finding or creating the holding, and move the
-    broker cash a priced buy or sale moves. Every refusal comes before anything is written."""
+@dataclass(frozen=True)
+class _Plan:
+    """What recording an entry would do. Everything a refusal depends on is read here, so
+    the preview and the save cannot disagree."""
+
+    account: _Account
+    instrument: Instrument
+    # Signed as stored: a sale is negative.
+    units: Decimal
+    # The account's holding of the instrument; None before a first buy.
+    holding: Holding | None
+    # What the owner holds of it before the entry.
+    held: Decimal
+    # In the account's currency, signed; None when no cash moves.
+    cash: Decimal | None
+    cash_before: Decimal | None
+    cash_after: Decimal | None
+
+
+async def _plan(session: AsyncSession, household_id: uuid.UUID, entry: EntryIn) -> _Plan:
+    """Validate the entry and work out its effect, writing nothing. Every refusal is here."""
     _refuse_future(entry.day)
     account = await _account(session, household_id, entry.account_id)
     instrument = await _instrument(session, household_id, entry.instrument_id)
     units = -entry.units if entry.type == "sell" else entry.units
     cash = await _cash_amount(session, account, instrument, entry)
-    if units < 0:
-        found = await _find_holding(session, account.id, instrument.id)
-        if found is None:
-            raise _hold_none()
-        holding = found
-    else:
-        holding = await _holding(session, account.id, instrument.id)
-    await _refuse_below_zero(session, holding.id, entry.owner_child_id, units)
+    holding = await _find_holding(session, account.id, instrument.id)
+    if units < 0 and holding is None:
+        raise _hold_none()
+    held = (
+        await units_held(session, holding.id, entry.owner_child_id) if holding is not None else ZERO
+    )
+    if units < 0 and held + units < 0:
+        raise Conflict(f"You hold {plain(held)} there")
+    before = after = None
+    if cash is not None:
+        # The balance's own bound, so a balance too large to store refuses the entry.
+        before = await banking.manual_balance(session, account.id)
+        after = banking.manual_balance_after(before, cash)
+    return _Plan(account, instrument, units, holding, held, cash, before, after)
+
+
+@dataclass(frozen=True)
+class PreviewCash:
+    account_id: uuid.UUID
+    currency: str
+    before: Decimal
+    after: Decimal
+
+
+@dataclass(frozen=True)
+class Preview:
+    units_after: Decimal
+    cash: PreviewCash | None
+    converted: bool
+
+
+async def preview(session: AsyncSession, household_id: uuid.UUID, entry: EntryIn) -> Preview:
+    """What `record` would do with this entry, refusing what it would refuse. Writes nothing."""
+    plan = await _plan(session, household_id, entry)
+    cash = None
+    if plan.cash is not None and plan.cash_before is not None and plan.cash_after is not None:
+        cash = PreviewCash(
+            plan.account.id, plan.account.currency, plan.cash_before, plan.cash_after
+        )
+    return Preview(
+        plan.held + plan.units,
+        cash,
+        converted=cash is not None and plan.instrument.currency != plan.account.currency,
+    )
+
+
+async def record(
+    session: AsyncSession, actor_id: uuid.UUID, household_id: uuid.UUID, entry: EntryIn
+) -> RecordResult:
+    """Record a buy, a sale or a unit edit, finding or creating the holding, and move the
+    broker cash a priced buy or sale moves. Every refusal comes before anything is written."""
+    plan = await _plan(session, household_id, entry)
+    account, instrument, units, cash = plan.account, plan.instrument, plan.units, plan.cash
+    holding = plan.holding or await _holding(session, account.id, instrument.id)
     move = None
     if cash is not None:
         # First, so a balance too large to store refuses the entry with it.
@@ -317,7 +379,7 @@ async def delete_entry(
         held = await units_held(session, holding.id, row.owner_child_id)
         if held - row.units < 0:
             raise Conflict(
-                f"Later sales or edits took some of these units: you hold {_plain(held)} there"
+                f"Later sales or edits took some of these units: you hold {plain(held)} there"
             )
     deleted = DeletedEntry(
         id=row.id,

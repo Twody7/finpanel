@@ -193,6 +193,23 @@ class CashMoveOut(BaseModel):
     after: Decimal
 
 
+class PreviewCashOut(BaseModel):
+    account_id: uuid.UUID
+    currency: str
+    before: Decimal
+    after: Decimal
+
+
+class EntryPreviewOut(BaseModel):
+    """What recording the entry would do, worked out the way recording works it out."""
+
+    # What the account holds of the instrument (for the owner) once the entry is in.
+    units_after: str
+    cash: PreviewCashOut | None
+    # True when the cash is the price converted into the account's currency.
+    converted: bool
+
+
 class RecordOut(BaseModel):
     entries: list[EntryOut]
     cash: CashMoveOut | None
@@ -241,6 +258,14 @@ class LineAccountOut(BaseModel):
     by_hand: bool
 
 
+class UpcomingOut(BaseModel):
+    """Units in entries dated after today (UTC): not in the worth, the split or the change."""
+
+    units: Decimal
+    # The first such day.
+    day: date
+
+
 class LineOut(BaseModel):
     instrument: InstrumentOut
     units: Decimal
@@ -250,6 +275,9 @@ class LineOut(BaseModel):
     paid_vs_worth: PaidVsWorthOut | None
     accounts: list[LineAccountOut]
     can_buy_more: bool
+    # Only on a never-priced line: when finpanel next tries to price it.
+    next_price_at: datetime | None = None
+    upcoming: UpcomingOut | None = None
 
 
 class GroupOut(BaseModel):
