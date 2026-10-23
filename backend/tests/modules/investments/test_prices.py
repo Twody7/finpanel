@@ -12,9 +12,10 @@ from fastapi import FastAPI
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from finpanel.modules.banking.models import Account
 from finpanel.modules.household.models import Household
 from finpanel.modules.investments import instruments, jobs, prices
-from finpanel.modules.investments.models import FxRate, Instrument, Price
+from finpanel.modules.investments.models import FxRate, Holding, Instrument, Price
 from finpanel.modules.investments.prices import RefreshResult
 from finpanel.modules.investments.pricing.provider import PriceRateLimited
 from finpanel.modules.investments.pricing.service import USAGE_KEY
@@ -31,6 +32,22 @@ def svc(db: AsyncSession) -> SettingsService:
     return SettingsService(db, DataKeyProvider(base64.b64decode(MASTER_KEY)))
 
 
+async def _hold(db: AsyncSession, household: Household, *held: Instrument) -> None:
+    """Something holds these: the refresh only asks for instruments that are held."""
+    account = Account(
+        household_id=household.id,
+        kind="manual",
+        manual_kind="broker_cash",
+        display_name=f"Test broker {len(held)}",
+        currency="EUR",
+    )
+    db.add(account)
+    await db.flush()
+    for instrument in held:
+        db.add(Holding(account_id=account.id, instrument_id=instrument.id, source="manual"))
+    await db.flush()
+
+
 async def _three(db: AsyncSession, household: Household) -> list[Instrument]:
     out = []
     for sym in ("AAA", "BBB", "CCC"):
@@ -41,6 +58,7 @@ async def _three(db: AsyncSession, household: Household) -> list[Instrument]:
                 listing(symbol=sym, yahoo_symbol=f"{sym}.DE", av_symbol=f"{sym}.DEX"),
             )
         )
+    await _hold(db, household, *out)
     return out
 
 
@@ -194,12 +212,32 @@ async def test_refresh_only_asks_for_the_kinds_it_was_given(
             coingecko_id="examplecoin",
         ),
     )
+    await _hold(db, household, coin)
     fake_pricing.coingecko.default_price = Decimal("3")
     pricing = await fake_pricing_factory(svc)
     result = await prices.refresh(db, pricing, household.id, kinds={"crypto"})
     assert result == RefreshResult(refreshed=1, failed=0)
     assert fake_pricing.alpha_vantage.asked == [] and fake_pricing.yahoo.asked == []
     assert (await prices.latest_prices(db, [coin.id]))[coin.id].price == Decimal("3")
+
+
+async def test_refresh_skips_an_instrument_nothing_holds_unless_asked_for_it(
+    household: Household, db: AsyncSession, svc: SettingsService, fake_pricing: FakePricing
+) -> None:
+    held, _, _ = await _three(db, household)
+    orphan = await instruments.get_or_create_instrument(
+        db, household.id, listing(symbol="ORP", yahoo_symbol="ORP.DE", av_symbol="ORP.DEX")
+    )
+    fake_pricing.alpha_vantage.default_price = Decimal("10")
+    pricing = await fake_pricing_factory(svc)
+    result = await prices.refresh(db, pricing, household.id)
+    assert result == RefreshResult(refreshed=3, failed=0)
+    assert orphan.av_symbol not in {item.av_symbol for item in fake_pricing.alpha_vantage.asked}
+    assert orphan.id not in await prices.latest_prices(db, [held.id, orphan.id])
+
+    result = await prices.refresh(db, pricing, household.id, instrument_ids=[orphan.id])
+    assert result == RefreshResult(refreshed=1, failed=0)
+    assert (await prices.latest_prices(db, [orphan.id]))[orphan.id].price == Decimal("10")
 
 
 def test_crypto_goes_stale_after_six_hours_and_etfs_after_four_days() -> None:
@@ -218,7 +256,7 @@ def _ctx(app: FastAPI) -> JobContext:
 async def _committed_instruments(app: FastAPI, household: Household) -> None:
     async with app.state.session_factory() as s:
         await _three(s, household)
-        await instruments.get_or_create_instrument(
+        coin = await instruments.get_or_create_instrument(
             s,
             household.id,
             listing(
@@ -230,6 +268,7 @@ async def _committed_instruments(app: FastAPI, household: Household) -> None:
                 coingecko_id="examplecoin",
             ),
         )
+        await _hold(s, household, coin)
         await s.commit()
 
 

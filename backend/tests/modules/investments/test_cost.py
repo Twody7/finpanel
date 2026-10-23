@@ -20,6 +20,7 @@ def _entries(*specs: tuple[str, str, str | None]) -> list[LedgerEntry]:
     for i, (kind, units, price) in enumerate(specs):
         out.append(
             LedgerEntry(
+                id=uuid.uuid4(),
                 holding_id=HOLDING,
                 day=START + timedelta(days=i),
                 type=kind,
@@ -35,6 +36,15 @@ def _entries(*specs: tuple[str, str, str | None]) -> list[LedgerEntry]:
 def test_average_cost_survives_a_partial_sale() -> None:
     entries = _entries(("buy", "10", "10"), ("buy", "10", "20"), ("sell", "-5", "30"))
     assert position_cost(entries) == CostBasis(Decimal(15), Decimal(225), Decimal(0))
+
+
+def test_given_costs_replace_price_times_units_and_a_missing_one_is_unknown() -> None:
+    # Costs already converted (say, to euros at each buy's own day rate).
+    first, second, sale = _entries(("buy", "10", "10"), ("buy", "10", "20"), ("sell", "-5", "30"))
+    costs = {first.id: Decimal("90"), second.id: None}
+    basis = position_cost([first, second, sale], costs)
+    # 20 units, half of known cost: the sale takes 2.5 known (average 9) and 2.5 unknown.
+    assert basis == CostBasis(Decimal("7.5"), Decimal("67.5"), Decimal("7.5"))
 
 
 def test_unpriced_units_are_tracked_apart_and_sold_in_proportion() -> None:
@@ -123,6 +133,6 @@ def test_known_and_unknown_always_add_up_to_what_is_held() -> None:
             assert basis.known_units >= 0 and basis.unknown_units >= 0, specs
             assert basis.known_units == basis.known_units.quantize(GRID), specs
             assert basis.unknown_units == basis.unknown_units.quantize(GRID), specs
-            assert basis.known_cost_ccy >= 0, specs
+            assert basis.known_cost >= 0, specs
             if basis.known_units == 0:
-                assert basis.known_cost_ccy == 0, specs
+                assert basis.known_cost == 0, specs

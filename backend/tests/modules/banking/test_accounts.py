@@ -371,3 +371,15 @@ async def test_every_account_counts_in_totals_so_none_says_otherwise(
     assert "include_in_totals" not in account
     (listed,) = (await banking_client.get("/api/v1/accounts")).json()
     assert "include_in_totals" not in listed
+
+
+async def test_adjust_manual_balance_refuses_an_archived_account(
+    household: Household, db: AsyncSession
+) -> None:
+    account = await _seed_account(db, household)
+    await service.archive_account(db, uuid.uuid4(), account.id, household.id)
+    with pytest.raises(Conflict) as refused:
+        await service.adjust_manual_balance(
+            db, uuid.uuid4(), account.id, household.id, Decimal("1"), reason="test"
+        )
+    assert refused.value.detail == "The account is archived: restore it to update its balance"

@@ -461,11 +461,12 @@ async def relist(
     instrument_id: uuid.UUID,
     listing: Listing,
 ) -> Instrument:
-    """Move every holding of `instrument_id`, with its entries, to the listing's instrument
-    (created if needed). A holding meeting one already there in the same account becomes one
-    with it. The old instrument, used by nothing after, is deleted with its prices. The
-    snapshots are queued for a recompute from the earliest entry moved. Flushes; the caller
-    commits, then prices the new listing (`price_now`)."""
+    """Move every hand-kept holding of `instrument_id`, with its entries, to the listing's
+    instrument (created if needed). A holding meeting a hand-kept one already there in the same
+    account becomes one with it. A Kraken holding is never moved or merged: which instrument it
+    is follows Kraken's asset code. The old instrument, once nothing holds it, is deleted with
+    its prices. The snapshots are queued for a recompute from the earliest entry moved.
+    Flushes; the caller commits, then prices the new listing (`price_now`)."""
     old = await _instrument(session, household_id, instrument_id)
     new = await instruments.get_or_create_instrument(session, household_id, listing)
     if new.id == old.id:
@@ -474,7 +475,7 @@ async def relist(
         (
             await session.execute(
                 select(Holding)
-                .where(Holding.instrument_id == old.id)
+                .where(Holding.instrument_id == old.id, Holding.source == "manual")
                 .order_by(Holding.created_at, Holding.id)
                 .with_for_update()
             )
@@ -494,7 +495,8 @@ async def relist(
                 .where(
                     Holding.account_id == holding.account_id,
                     Holding.instrument_id == new.id,
-                    Holding.exchange_asset.is_not_distinct_from(holding.exchange_asset),
+                    Holding.source == "manual",
+                    Holding.exchange_asset.is_(None),
                 )
                 .with_for_update()
             )
@@ -512,8 +514,12 @@ async def relist(
         target_id=str(new.id),
         metadata={"from": str(old.id), "holdings": len(moving)},
     )
-    await session.delete(old)
-    await session.flush()
+    still_held = await session.execute(
+        select(Holding.id).where(Holding.instrument_id == old.id).limit(1)
+    )
+    if still_held.first() is None:
+        await session.delete(old)
+        await session.flush()
     if earliest is not None:
         await valuation.queue_recompute(session, household_id, earliest)
     return new

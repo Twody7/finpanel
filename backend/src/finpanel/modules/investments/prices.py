@@ -13,12 +13,12 @@ from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import exists, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finpanel.modules.investments.instruments import listing_of
-from finpanel.modules.investments.models import Instrument, Price
+from finpanel.modules.investments.models import Holding, Instrument, Price
 from finpanel.modules.investments.pricing.provider import Listing
 from finpanel.modules.investments.pricing.service import Pricing
 
@@ -107,15 +107,19 @@ async def refresh(
     kinds: set[str] | None = None,
     instrument_ids: Iterable[uuid.UUID] | None = None,
 ) -> RefreshResult:
-    """Ask for the latest price of the household's instruments (of `kinds` and among
-    `instrument_ids`, or all) and store what came back as intraday rows. An instrument the
-    sources couldn't price keeps its old row and counts as failed; the rest is kept either
-    way. Flushes; the caller commits."""
+    """Ask for the latest price of the household's instruments (of `kinds`, or all) and store
+    what came back as intraday rows. Only instruments something holds are asked for: one added
+    and never held (a buy that was cancelled) would spend Alpha Vantage's 25 a day for nothing.
+    `instrument_ids` asks for exactly those instead, held or not (a listing just added is
+    priced at once). An instrument the sources couldn't price keeps its old row and counts as
+    failed; the rest is kept either way. Flushes; the caller commits."""
     query = select(Instrument).where(Instrument.household_id == household_id)
     if kinds is not None:
         query = query.where(Instrument.kind.in_(kinds))
     if instrument_ids is not None:
         query = query.where(Instrument.id.in_(list(instrument_ids)))
+    else:
+        query = query.where(exists().where(Holding.instrument_id == Instrument.id))
     found = list((await session.execute(query)).scalars())
     if not found:
         return RefreshResult(0, 0)

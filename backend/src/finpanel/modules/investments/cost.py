@@ -1,13 +1,16 @@
-"""What a position cost: average cost, in the instrument's currency.
+"""What a position cost: average cost, in the instrument's currency or, given each priced buy's
+cost already converted, in that currency (valuation passes base-currency costs, each converted
+at its own day's rate, so the figure keeps the gain or loss on the exchange rate).
 
-Units nobody knows the price of (an unpriced buy, an opening balance, coins moved in) are kept
-apart as `unknown_units` instead of being given a made-up cost; valuation converts the known
-cost to the base currency and says how much of the position it covers.
+Units nobody knows the price of (an unpriced buy, an opening balance, coins moved in, or a buy
+whose day had no rate to convert it) are kept apart as `unknown_units` instead of being given a
+made-up cost; valuation says how much of the position the known cost covers.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+import uuid
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from decimal import Decimal
 
@@ -21,8 +24,9 @@ GRID = Decimal("1e-10")
 @dataclass(frozen=True)
 class CostBasis:
     known_units: Decimal
-    # What the known units cost, fees included, in the instrument's currency.
-    known_cost_ccy: Decimal
+    # What the known units cost, fees included: in the instrument's currency, or in the
+    # currency of the `costs` given.
+    known_cost: Decimal
     unknown_units: Decimal
 
 
@@ -31,13 +35,16 @@ def _order(entry: LedgerEntry) -> tuple[object, ...]:
     return (entry.day, entry.created_at, entry.id)
 
 
-def position_cost(entries: Iterable[LedgerEntry]) -> CostBasis:
+def position_cost(
+    entries: Iterable[LedgerEntry], costs: Mapping[uuid.UUID, Decimal | None] | None = None
+) -> CostBasis:
     """Walk the entries by (day, created_at).
 
-    A priced buy adds its units and `units x price + fees` to known. An unpriced buy, an opening
-    or a positive adjustment adds to unknown. A negative adjustment takes from unknown first,
-    then from known at average cost. A sale takes from known and unknown in proportion to their
-    shares, the known part at average cost.
+    A priced buy adds its units and `units x price + fees` to known; with `costs`, it adds
+    `costs[entry.id]` instead, and a buy with no cost there (None or missing) counts as
+    unknown. An unpriced buy, an opening or a positive adjustment adds to unknown. A negative
+    adjustment takes from unknown first, then from known at average cost. A sale takes from
+    known and unknown in proportion to their shares, the known part at average cost.
 
     Both buckets stay on the ledger's 10-place grid: a proportional share is rounded there and
     the other bucket takes the remainder, so known + unknown is always exactly the units held,
@@ -59,9 +66,15 @@ def position_cost(entries: Iterable[LedgerEntry]) -> CostBasis:
 
     for entry in sorted(entries, key=_order):
         units = entry.units
+        paid: Decimal | None = None
         if entry.type == "buy" and entry.price is not None:
+            if costs is None:
+                paid = units * entry.price + (entry.fees or ZERO)
+            else:
+                paid = costs.get(entry.id)
+        if paid is not None:
             known += units
-            cost += units * entry.price + (entry.fees or ZERO)
+            cost += paid
         elif units > 0:
             unknown += units
         elif entry.type == "sell":

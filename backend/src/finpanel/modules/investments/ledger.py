@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
 from sqlalchemy import func, select
@@ -21,6 +21,7 @@ from finpanel.core.audit import record as audit
 from finpanel.core.errors import BadRequest, Conflict, NotFound
 from finpanel.modules.banking import service as banking
 from finpanel.modules.investments import fx, valuation
+from finpanel.modules.investments.errors import Unprocessable
 from finpanel.modules.investments.models import Holding, Instrument, LedgerEntry
 from finpanel.modules.investments.schemas import MAX_CASH, DeletedEntry, EntryIn
 
@@ -30,6 +31,9 @@ TOO_MUCH = "That is more money than an account can hold"
 ENTRY_NOT_FOUND = "Entry not found"
 ARCHIVED = "The account is archived: restore it to record entries"
 FUTURE = "The date is in the future: pick today or an earlier day"
+# finpanel keeps no household time zone, and days are UTC days: a person ahead of UTC is
+# already on tomorrow's date for a few hours of each day.
+FUTURE_SLACK = timedelta(days=1)
 
 
 @dataclass(frozen=True)
@@ -62,6 +66,7 @@ class _Account:
     id: uuid.UUID
     kind: str
     currency: str
+    archived: bool
 
 
 async def _account(
@@ -73,13 +78,14 @@ async def _account(
         raise Conflict(FROM_KRAKEN)
     if account.archived_at is not None:
         raise Conflict(ARCHIVED)
-    return _Account(account.id, account.kind, account.currency)
+    return _Account(account.id, account.kind, account.currency, archived=False)
 
 
 def _refuse_future(day: date) -> None:
-    """Days are UTC days, as prices' and snapshots' are (`valuation.today`)."""
-    if day > valuation.today():
-        raise Conflict(FUTURE)
+    """A day after tomorrow (UTC, as prices' and snapshots' days are) is refused; tomorrow
+    is someone's today somewhere ahead of UTC."""
+    if day > valuation.today() + FUTURE_SLACK:
+        raise Unprocessable(FUTURE)
 
 
 async def _instrument(
@@ -240,7 +246,13 @@ async def _entry_in_household(
         account = await banking.get_account(session, holding.account_id, household_id)
     except NotFound:
         raise NotFound(ENTRY_NOT_FOUND) from None
-    return row, holding, _Account(account.id, account.kind, account.currency)
+    return (
+        row,
+        holding,
+        _Account(
+            account.id, account.kind, account.currency, archived=account.archived_at is not None
+        ),
+    )
 
 
 async def record(
@@ -297,6 +309,9 @@ async def delete_entry(
     row, holding, account = await _entry_in_household(session, household_id, entry_id, lock=True)
     if holding.source == "exchange" or account.kind == "exchange":
         raise Conflict(FROM_KRAKEN)
+    if account.archived:
+        # Read-only, as for new entries: an archived account's undo would be refused anyway.
+        raise Conflict(ARCHIVED)
     await session.execute(select(Holding.id).where(Holding.id == holding.id).with_for_update())
     if row.units > 0:
         held = await units_held(session, holding.id, row.owner_child_id)

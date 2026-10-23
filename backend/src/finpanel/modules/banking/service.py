@@ -929,9 +929,11 @@ async def adjust_manual_balance(
 
     For what another module moves on its own (a buy paid from broker cash): `reason` names it
     in the audit log. The account row is locked first, so two moves at once add up instead of
-    one overwriting the other.
+    one overwriting the other. An archived account's balance stays as it was archived.
     """
     account = await get_account(session, account_id, household_id)
+    if account.archived_at is not None:
+        raise Conflict("The account is archived: restore it to update its balance")
     await session.execute(select(Account.id).where(Account.id == account.id).with_for_update())
     latest = (
         await session.execute(

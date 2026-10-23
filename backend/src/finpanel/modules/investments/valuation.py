@@ -393,8 +393,9 @@ async def positions(
     session: AsyncSession, household_id: uuid.UUID, owner: Owner, day: date
 ) -> Positions:
     """What `owner` holds at the end of `day`, line by line, at each listing's latest quote:
-    units per holding, value, and paid vs worth (cost converted at the day's rate, as the
-    value is). Lines that hold nothing are left out."""
+    units per holding, value, and paid vs worth (each buy's cost converted at its own day's
+    rate, so the figure keeps the gain or loss on the exchange rate). Lines that hold nothing
+    are left out."""
     p = _Pass(session, await _base_currency(session))
     scopes = await scope(session, household_id, owner)
     units = await _ledger_units(session, scopes, owner, day)
@@ -433,13 +434,21 @@ async def positions(
             HoldingPosition(s, held[s.holding_id], await p.worth(price, day, held[s.holding_id]))
             for s in holding_scopes
         ]
-        basis = cost.position_cost(by_instrument.get(instrument_id, []))
+        own = by_instrument.get(instrument_id, [])
+        # Each priced buy's cost at its own day's rate; without one, its units' cost is unknown.
+        paid = {
+            e.id: await p.to_base(
+                e.day, e.units * e.price + (e.fees or ZERO), currencies[instrument_id]
+            )
+            for e in own
+            if e.type == "buy" and e.price is not None
+        }
+        basis = cost.position_cost(own, paid)
         gain: Decimal | None = None
         if value is not None and basis.known_units > 0:
             known = await p.worth(price, day, basis.known_units)
-            paid = await p.to_base(day, basis.known_cost_ccy, currencies[instrument_id])
-            if known is not None and paid is not None:
-                gain = known - paid
+            if known is not None:
+                gain = known - basis.known_cost
         lines.append(
             Position(
                 instrument_id,

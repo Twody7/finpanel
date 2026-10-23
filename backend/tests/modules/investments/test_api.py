@@ -225,7 +225,8 @@ async def seeded(app: FastAPI, household: Household) -> Seeded:
         await _price(s, stock, _at(date(2026, 10, 15), 20), "50")
         await _price(s, coin, datetime(2026, 10, 22, 23, 59, 59, tzinfo=UTC), "39000", close=True)
         await _price(s, coin, _at(TODAY, 15), "40000")
-        # A dollar is 0.80 euro.
+        # A dollar was a euro when the stock was bought, and is 0.80 euro now.
+        s.add(FxRate(day=date(2026, 9, 1), currency="USD", per_eur=Decimal("1")))
         s.add(FxRate(day=date(2026, 10, 20), currency="USD", per_eur=Decimal("1.25")))
         await _snapshot(s, household, date(2026, 9, 30), "1000.0000")
         await _snapshot(s, household, date(2026, 10, 10), "1100.0000", added="50.0000")
@@ -335,9 +336,9 @@ async def test_overview_groups_by_kind_and_lists_accounts_under_each_line(
         "added": "50.0000",
     }
     assert body["since_year"]["base_day"] == "2026-09-30"
-    # Worth less cost over the units whose price paid is known: 19 + 32 + 200; the coin's
-    # unpriced units make it partial.
-    assert body["paid_vs_worth"] == {"amount": "251.0000", "partial": True}
+    # Worth less cost over the units whose price paid is known: 19 + 0 + 200 (the stock's
+    # 40 USD gain is what the dollar lost); the coin's unpriced units make it partial.
+    assert body["paid_vs_worth"] == {"amount": "219.0000", "partial": True}
     assert body["split"] == [
         {"kind": "etf", "value": "220.0000", "pct": "13.92"},
         {"kind": "stock", "value": "160.0000", "pct": "10.13"},
@@ -379,7 +380,8 @@ async def test_overview_groups_by_kind_and_lists_accounts_under_each_line(
     stk = _line(body, "STK")
     assert stk["price"]["stale"] is True and stk["price"]["currency"] == "USD"
     assert stk["value"] == "160.0000"
-    assert stk["paid_vs_worth"] == {"amount": "32.0000", "partial": False}
+    # Bought for 160 USD = 160 EUR then; worth 200 USD = 160 EUR now.
+    assert stk["paid_vs_worth"] == {"amount": "0.0000", "partial": False}
 
     coin = _line(body, "CNX")
     assert coin["units"] == "0.0300000000"
@@ -447,6 +449,44 @@ async def test_overview_leaves_children_out_entirely(
             "holdings_value": "550.0000",
         }
     ]
+
+
+async def test_paid_vs_worth_counts_what_the_exchange_rate_did(
+    app: FastAPI, logged_in: httpx.AsyncClient, broker: Account, household: Household
+) -> None:
+    async with _committed(app) as s:
+        at_broker = await s.get(Account, broker.id)
+        assert at_broker is not None
+        stock = await _instrument(s, household, "USX", kind="stock", currency="USD")
+        await _entry(s, at_broker, stock, "10", date(2026, 10, 1), price="10")
+        await _price(s, stock, _at(date(2026, 10, 22), 20), "10")
+        # A dollar was 0.90 euro on the day of the buy, and is 0.80 euro now.
+        s.add(FxRate(day=date(2026, 10, 1), currency="USD", per_eur=Decimal("1.1111111111")))
+        s.add(FxRate(day=date(2026, 10, 20), currency="USD", per_eur=Decimal("1.25")))
+
+    body = (await logged_in.get(f"{BASE}/overview")).json()
+    usx = _line(body, "USX")
+    # The price didn't move: paid 90 EUR, worth 80 EUR, all of it the dollar's fall.
+    assert usx["value"] == "80.0000"
+    assert usx["paid_vs_worth"] == {"amount": "-10.0000", "partial": False}
+    assert body["paid_vs_worth"] == {"amount": "-10.0000", "partial": False}
+
+
+async def test_a_buy_with_no_rate_on_its_day_counts_as_unknown_cost(
+    app: FastAPI, logged_in: httpx.AsyncClient, broker: Account, household: Household
+) -> None:
+    async with _committed(app) as s:
+        at_broker = await s.get(Account, broker.id)
+        assert at_broker is not None
+        stock = await _instrument(s, household, "USY", kind="stock", currency="USD")
+        await _entry(s, at_broker, stock, "4", date(2026, 3, 2), price="10")
+        await _entry(s, at_broker, stock, "6", date(2026, 10, 21), price="10")
+        await _price(s, stock, _at(date(2026, 10, 22), 20), "10")
+        s.add(FxRate(day=date(2026, 10, 20), currency="USD", per_eur=Decimal("1.25")))
+
+    usy = _line((await logged_in.get(f"{BASE}/overview")).json(), "USY")
+    # Only the October buy is known: 6 units, 48 EUR then and now.
+    assert usy["paid_vs_worth"] == {"amount": "0.0000", "partial": True}
 
 
 async def test_an_unknown_owner_is_not_found(logged_in: httpx.AsyncClient, seeded: Seeded) -> None:
@@ -535,6 +575,50 @@ async def test_a_refused_entry_answers_with_the_reason(
     r = await logged_in.post(f"{BASE}/entries", json=sale, headers=await _csrf(logged_in))
     assert r.status_code == 409
     assert r.json()["detail"] == "You hold 0 there"
+
+
+async def test_an_entry_after_tomorrow_is_refused_and_tomorrow_taken(
+    logged_in: httpx.AsyncClient, broker: Account, listing: Instrument
+) -> None:
+    h = await _csrf(logged_in)
+    buy = {
+        "type": "buy",
+        "instrument_id": str(listing.id),
+        "account_id": str(broker.id),
+        "units": "1",
+    }
+    r = await logged_in.post(f"{BASE}/entries", json={**buy, "day": "2026-10-25"}, headers=h)
+    assert r.status_code == 422
+    assert r.json()["detail"] == "The date is in the future: pick today or an earlier day"
+    # Tomorrow in UTC is today ahead of UTC: finpanel keeps no household time zone.
+    r = await logged_in.post(f"{BASE}/entries", json={**buy, "day": "2026-10-24"}, headers=h)
+    assert r.status_code == 200, r.text
+
+
+async def test_an_archived_accounts_entries_cannot_be_deleted(
+    app: FastAPI, logged_in: httpx.AsyncClient, broker: Account, listing: Instrument
+) -> None:
+    h = await _csrf(logged_in)
+    buy = {
+        "type": "buy",
+        "instrument_id": str(listing.id),
+        "account_id": str(broker.id),
+        "day": "2026-10-21",
+        "units": "2",
+        "price": "10",
+    }
+    entry = (await logged_in.post(f"{BASE}/entries", json=buy, headers=h)).json()["entries"][0]
+    assert (
+        await logged_in.post(f"/api/v1/accounts/{broker.id}/archive", headers=h)
+    ).status_code < 300
+
+    r = await logged_in.delete(f"{BASE}/entries/{entry['id']}", headers=h)
+    assert r.status_code == 409
+    assert r.json()["detail"] == "The account is archived: restore it to record entries"
+    r = await logged_in.post(f"{BASE}/entries", json=buy, headers=h)
+    assert r.status_code == 409
+    entries = (await logged_in.get(f"{BASE}/instruments/{listing.id}/entries")).json()
+    assert [e["id"] for e in entries] == [entry["id"]]
 
 
 async def test_delete_then_restore_an_entry(
@@ -754,6 +838,63 @@ async def test_choosing_another_market_moves_the_units_and_their_history(
     assert (await logged_in.get(f"{BASE}/instruments/{listing.id}/entries")).status_code == 404
     # The snapshots are recomputed from the earliest entry moved.
     assert await _queued(app) == [{"from": "2026-10-12"}]
+
+
+async def test_choosing_another_market_never_moves_a_kraken_holding(
+    app: FastAPI,
+    logged_in: httpx.AsyncClient,
+    household: Household,
+    broker: Account,
+    listing: Instrument,
+    other_listing: Listing,
+    pricing: FakePricing,
+) -> None:
+    async with _committed(app) as s:
+        kraken = Account(
+            household_id=household.id, kind="exchange", display_name="Kraken", currency="EUR"
+        )
+        s.add(kraken)
+        await s.flush()
+        other = await instruments.get_or_create_instrument(s, household.id, other_listing)
+        # Kraken holds both listings: neither holding is moved nor merged.
+        s.add(
+            Holding(
+                account_id=kraken.id,
+                instrument_id=listing.id,
+                source="exchange",
+                exchange_asset="XABC",
+            )
+        )
+        s.add(
+            Holding(
+                account_id=kraken.id,
+                instrument_id=other.id,
+                source="exchange",
+                exchange_asset="XABC.S",
+            )
+        )
+        old = await s.get(Instrument, listing.id)
+        at_broker = await s.get(Account, broker.id)
+        assert old is not None and at_broker is not None
+        await _entry(s, at_broker, old, "2", date(2026, 10, 12))
+
+    r = await logged_in.post(
+        f"{BASE}/holdings/relist",
+        json={"instrument_id": str(listing.id), "listing": _listing_body(other_listing)},
+        headers=await _csrf(logged_in),
+    )
+    assert r.status_code == 200, r.text
+    async with app.state.session_factory() as s:
+        rows = (
+            await s.execute(select(Holding.source, Holding.instrument_id, Holding.exchange_asset))
+        ).all()
+        assert sorted((src, iid == other.id, asset or "") for src, iid, asset in rows) == [
+            ("exchange", False, "XABC"),
+            ("exchange", True, "XABC.S"),
+            ("manual", True, ""),
+        ]
+        # Kraken still holds the old listing, so it stays.
+        assert await s.get(Instrument, listing.id) is not None
 
 
 async def test_choosing_the_same_market_changes_nothing(
