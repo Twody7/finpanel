@@ -1,11 +1,19 @@
 from __future__ import annotations
 
+from datetime import UTC, date, datetime
+from decimal import Decimal
+from typing import Any
+
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finpanel.modules.banking.models import Account
 from finpanel.modules.household.models import Household
 from finpanel.modules.investments.models import Holding, Instrument
+from finpanel.modules.investments.pricing import service as pricing_service
+from finpanel.modules.investments.pricing.provider import Listing, PriceUnavailable, Quote
+from finpanel.modules.investments.pricing.service import Pricing
+from finpanel.modules.settings.service import SettingsService
 
 
 @pytest.fixture
@@ -43,3 +51,117 @@ async def holding(account: Account, instrument: Instrument, db: AsyncSession) ->
     db.add(h)
     await db.flush()
     return h
+
+
+class FakePriceSource:
+    """An in-memory `PriceSource`. `quotes` and `histories` hold what it knows; with
+    `default_price` set it prices any listing it is asked about. `asked` records every listing
+    `latest` was asked for, `calls` every call. `raise_on["latest"] = [None, PriceRateLimited(1)]`
+    lets the next call through and makes the one after raise; the list empties as it is used."""
+
+    def __init__(self, name: str) -> None:
+        self.name = name
+        self.quotes: dict[Listing, Quote] = {}
+        self.histories: dict[Listing, list[tuple[date, Decimal, str]]] = {}
+        self.results: list[Listing] = []
+        self.default_price: Decimal | None = None
+        self.as_of = datetime(2026, 10, 23, 15, 30, tzinfo=UTC)
+        self.raise_on: dict[str, list[Exception | None]] = {}
+        self.asked: list[Listing] = []
+        self.calls: list[str] = []
+        self.closed = False
+
+    def _check(self, name: str) -> None:
+        self.calls.append(name)
+        queue = self.raise_on.get(name)
+        if queue:
+            exc = queue.pop(0)
+            if exc is not None:
+                raise exc
+
+    def price(self, listing: Listing, price: str, currency: str | None = None) -> Quote:
+        quote = Quote(Decimal(price), currency or listing.currency, self.as_of, self.name)
+        self.quotes[listing] = quote
+        return quote
+
+    async def search(self, query: str) -> list[Listing]:
+        self._check("search")
+        return list(self.results)
+
+    async def latest(self, listings: list[Listing]) -> dict[Listing, Quote]:
+        self._check("latest")
+        if not listings:
+            raise PriceUnavailable(f"{self.name}: nothing to ask")
+        self.asked.extend(listings)
+        out: dict[Listing, Quote] = {}
+        for listing in listings:
+            quote = self.quotes.get(listing)
+            if quote is None and self.default_price is not None:
+                quote = Quote(self.default_price, listing.currency, self.as_of, self.name)
+            if quote is not None:
+                out[listing] = quote
+        return out
+
+    async def history(
+        self, listing: Listing, start: date, end: date
+    ) -> list[tuple[date, Decimal, str]]:
+        self._check("history")
+        rows = self.histories.get(listing)
+        if rows is None:
+            raise PriceUnavailable(f"{self.name}: no history")
+        return [row for row in rows if start <= row[0] <= end]
+
+    async def aclose(self) -> None:
+        self.closed = True
+
+
+class FakePricing:
+    """Three fake sources behind a real `Pricing`, so the facade's routing and the Alpha Vantage
+    budget run as they do in production while nothing reaches the network."""
+
+    def __init__(self) -> None:
+        self.yahoo = FakePriceSource("yahoo")
+        self.alpha_vantage = FakePriceSource("alpha_vantage")
+        self.coingecko = FakePriceSource("coingecko")
+        # False builds the facade as FACTORY does when no Alpha Vantage key is saved.
+        self.alpha_vantage_key = True
+        self.today = date(2026, 10, 23)
+
+    def build(self, settings: SettingsService) -> Pricing:
+        return Pricing(
+            yahoo=self.yahoo,
+            coingecko=self.coingecko,
+            alpha_vantage=self.alpha_vantage if self.alpha_vantage_key else None,
+            settings=settings,
+            today=lambda: self.today,
+        )
+
+
+@pytest.fixture
+def fake_pricing(monkeypatch: pytest.MonkeyPatch) -> FakePricing:
+    """Everything that prices goes through `pricing.service.FACTORY`: one patch reaches all of
+    it, and nothing reaches Yahoo, Alpha Vantage or CoinGecko."""
+    fake = FakePricing()
+
+    async def factory(settings: SettingsService) -> Pricing:
+        return fake.build(settings)
+
+    monkeypatch.setattr(pricing_service, "FACTORY", factory)
+    return fake
+
+
+def listing(**overrides: Any) -> Listing:
+    """An invented Xetra ETF listing; any field can be overridden."""
+    values: dict[str, Any] = {
+        "kind": "etf",
+        "name": "Example ETF",
+        "symbol": "ABC",
+        "exchange": "GER",
+        "currency": "EUR",
+        "isin": None,
+        "yahoo_symbol": "ABC.DE",
+        "av_symbol": "ABC.DEX",
+        "coingecko_id": None,
+    }
+    values.update(overrides)
+    return Listing(**values)

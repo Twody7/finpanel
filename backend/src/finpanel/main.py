@@ -37,6 +37,7 @@ from finpanel.modules.banking.service import CALLBACK_RATE_PER_MINUTE
 from finpanel.modules.expenses import descriptors as expenses_descriptors
 from finpanel.modules.expenses.websearch import RATE_PER_MINUTE as WEB_SEARCH_RATE_PER_MINUTE
 from finpanel.modules.gdrive import descriptors as gdrive_descriptors
+from finpanel.modules.investments import descriptors as investments_descriptors
 from finpanel.modules.plan import descriptors as plan_descriptors
 from finpanel.modules.settings.descriptors import register_all
 from finpanel.modules.settings.service import DataKeyProvider
@@ -62,6 +63,7 @@ expenses_descriptors.register()
 plan_descriptors.register()
 backup_descriptors.register()
 gdrive_descriptors.register()
+investments_descriptors.register()
 
 
 @asynccontextmanager

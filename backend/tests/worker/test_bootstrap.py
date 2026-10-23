@@ -224,3 +224,19 @@ def test_the_worker_entrypoint_registers_drive_settings_and_the_retry_job() -> N
         [sys.executable, "-c", code], capture_output=True, text=True, check=True, cwd=BACKEND_DIR
     )
     assert result.stdout.strip() == "True True True"
+
+
+def test_the_worker_entrypoint_registers_the_alpha_vantage_budget_setting() -> None:
+    """The worker's price refreshes count Alpha Vantage requests in this internal setting."""
+    code = (
+        "from finpanel.worker.__main__ import register_registries; "
+        "from finpanel.core.registry import settings_registry; "
+        "register_registries(); "
+        "d = settings_registry.get('pricing.alpha_vantage.usage'); "
+        "print(d.type, d.internal)"
+    )
+    # S603: the command is a literal defined just above and this interpreter's own path.
+    result = subprocess.run(  # noqa: S603
+        [sys.executable, "-c", code], capture_output=True, text=True, check=True, cwd=BACKEND_DIR
+    )
+    assert result.stdout.strip() == "json True"

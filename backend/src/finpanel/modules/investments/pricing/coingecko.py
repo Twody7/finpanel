@@ -1,0 +1,175 @@
+"""CoinGecko: the only module that knows its URLs and fields.
+
+The household's demo key, when saved, goes in the `x-cg-demo-api-key` header (never in the
+URL); without one the keyless public API is used, with lower limits. Both serve at most 365
+days of history. Prices are read as exact decimals: a coin worth 0.0000042 keeps each digit.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from datetime import UTC, date, datetime
+from typing import Any
+from urllib.parse import quote as urlquote
+
+import httpx
+
+from finpanel.modules.investments.pricing._common import TIMEOUT_S, body, decimal, retry_after
+from finpanel.modules.investments.pricing.provider import (
+    HistoryRow,
+    Listing,
+    PriceRateLimited,
+    PriceUnavailable,
+    Quote,
+)
+
+BASE = "https://api.coingecko.com/api/v3"
+KEY_HEADER = "x-cg-demo-api-key"
+EXCHANGE = "CoinGecko"
+# Search results are listed in this currency; `Pricing.search` can ask for another.
+SEARCH_CURRENCY = "USD"
+SEARCH_RESULTS = 10
+# Ids per /simple/price request, to keep the URL short.
+IDS_PER_REQUEST = 50
+MAX_HISTORY_DAYS = 365
+
+
+def _now() -> datetime:
+    return datetime.now(UTC)
+
+
+class CoinGeckoSource:
+    name = "coingecko"
+
+    def __init__(
+        self,
+        api_key: str | None,
+        *,
+        client: httpx.AsyncClient | None = None,
+        now: Callable[[], datetime] = _now,
+        today: Callable[[], date] | None = None,
+    ) -> None:
+        self.api_key = api_key or None
+        self._owns_client = client is None
+        self._client = client or httpx.AsyncClient(timeout=TIMEOUT_S)
+        self._now = now
+        self._today = today or (lambda: self._now().date())
+
+    def __repr__(self) -> str:
+        return f"CoinGeckoSource(keyed={self.api_key is not None})"
+
+    async def aclose(self) -> None:
+        if self._owns_client:
+            await self._client.aclose()
+
+    async def _get(self, path: str, params: dict[str, str]) -> Any:
+        headers = {"Accept": "application/json"}
+        if self.api_key:
+            headers[KEY_HEADER] = self.api_key
+        try:
+            response = await self._client.get(
+                BASE + path, params=params, headers=headers, timeout=TIMEOUT_S
+            )
+        except httpx.HTTPError:
+            raise PriceUnavailable("CoinGecko did not answer") from None
+        if response.status_code == 429:
+            raise PriceRateLimited(retry_after(response), "CoinGecko answered 429")
+        if response.status_code != 200:
+            raise PriceUnavailable(f"CoinGecko answered {response.status_code}")
+        try:
+            return body(response)
+        except ValueError:
+            raise PriceUnavailable("CoinGecko sent an answer finpanel can't read") from None
+
+    async def search(self, query: str) -> list[Listing]:
+        payload = await self._get("/search", {"query": query})
+        coins = payload.get("coins") if isinstance(payload, dict) else None
+        listings: list[Listing] = []
+        for coin in coins if isinstance(coins, list) else []:
+            if not isinstance(coin, dict):
+                continue
+            cid, name, symbol = coin.get("id"), coin.get("name"), coin.get("symbol")
+            if not (isinstance(cid, str) and isinstance(name, str) and isinstance(symbol, str)):
+                continue
+            listings.append(
+                Listing(
+                    kind="crypto",
+                    name=name.strip(),
+                    symbol=symbol.strip().upper(),
+                    exchange=EXCHANGE,
+                    currency=SEARCH_CURRENCY,
+                    coingecko_id=cid,
+                )
+            )
+            if len(listings) == SEARCH_RESULTS:
+                break
+        return listings
+
+    async def latest(self, listings: list[Listing]) -> dict[Listing, Quote]:
+        askable = [listing for listing in listings if listing.coingecko_id]
+        if not askable:
+            raise PriceUnavailable("No listing has a CoinGecko id")
+        by_currency: dict[str, list[Listing]] = {}
+        for listing in askable:
+            by_currency.setdefault(listing.currency.lower(), []).append(listing)
+        quotes: dict[Listing, Quote] = {}
+        for currency, group in by_currency.items():
+            ids = list(dict.fromkeys(listing.coingecko_id or "" for listing in group))
+            prices: dict[str, Any] = {}
+            for i in range(0, len(ids), IDS_PER_REQUEST):
+                try:
+                    payload = await self._get(
+                        "/simple/price",
+                        {
+                            "ids": ",".join(ids[i : i + IDS_PER_REQUEST]),
+                            "vs_currencies": currency,
+                            "include_last_updated_at": "true",
+                            "precision": "full",
+                        },
+                    )
+                except PriceRateLimited:
+                    if not quotes and not prices:
+                        raise
+                    break
+                except PriceUnavailable:
+                    continue
+                if isinstance(payload, dict):
+                    prices.update(payload)
+            for listing in group:
+                entry = prices.get(listing.coingecko_id or "")
+                quote = self._quote(entry, currency) if isinstance(entry, dict) else None
+                if quote is not None:
+                    quotes[listing] = quote
+        return quotes
+
+    def _quote(self, entry: dict[str, Any], currency: str) -> Quote | None:
+        price = decimal(entry.get(currency))
+        if price is None:
+            return None
+        updated = decimal(entry.get("last_updated_at"))
+        as_of = datetime.fromtimestamp(int(updated), UTC) if updated else self._now()
+        return Quote(price, currency.upper(), as_of, self.name)
+
+    async def history(self, listing: Listing, start: date, end: date) -> list[HistoryRow]:
+        if not listing.coingecko_id:
+            raise PriceUnavailable("This listing has no CoinGecko id")
+        days = min(max((self._today() - start).days + 1, 1), MAX_HISTORY_DAYS)
+        payload = await self._get(
+            f"/coins/{urlquote(listing.coingecko_id, safe='')}/market_chart",
+            {"vs_currency": listing.currency.lower(), "days": str(days), "interval": "daily"},
+        )
+        points = payload.get("prices") if isinstance(payload, dict) else None
+        if not isinstance(points, list):
+            raise PriceUnavailable("CoinGecko has no price history for this coin")
+        by_day: dict[date, HistoryRow] = {}
+        for point in points:
+            if not isinstance(point, list) or len(point) != 2:
+                continue
+            at, price = decimal(point[0]), decimal(point[1])
+            if at is None or price is None:
+                continue
+            day = datetime.fromtimestamp(int(at) / 1000, UTC).date()
+            if start <= day <= end:
+                # The last point of a day wins (today's is the latest price, not a close).
+                by_day[day] = (day, price, listing.currency.upper())
+        return [by_day[day] for day in sorted(by_day)]
