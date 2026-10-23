@@ -67,6 +67,23 @@ async def active_runs_by(
     return {str(run.payload[key]): run for run in (await session.execute(q)).scalars()}
 
 
+async def queued_runs_held(
+    session: AsyncSession, job_name: str, registry: JobRegistry = job_registry
+) -> list[JobRun]:
+    """A job's runs still waiting in the queue, oldest first, locked until this transaction
+    ends. The worker claims a run with SKIP LOCKED, so none of these can start before what
+    this transaction adds for it is committed: work a waiting run will pick up is not lost to
+    a run that started a moment too early."""
+    _ensure_registered(job_name, registry)
+    q = (
+        select(JobRun)
+        .where(JobRun.job_name == job_name, JobRun.status == "queued")
+        .order_by(JobRun.created_at, JobRun.id)
+        .with_for_update()
+    )
+    return list((await session.execute(q)).scalars())
+
+
 async def list_runs(session: AsyncSession, job_name: str, limit: int = 20) -> list[JobRun]:
     _ensure_registered(job_name, job_registry)
     q = (

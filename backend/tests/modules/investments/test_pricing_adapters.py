@@ -629,6 +629,8 @@ async def test_coingecko_rate_limit() -> None:
 
 
 async def test_coingecko_history_is_one_close_per_day_in_range() -> None:
+    """A daily point at 00:00 UTC is the close of the day before it; any other point is a price
+    during its own day, and the last one of a day wins."""
     seen: dict[str, str] = {}
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -640,11 +642,12 @@ async def test_coingecko_history_is_one_close_per_day_in_range() -> None:
             200,
             json={
                 "prices": [
-                    [base, 10.0],
-                    [base + day, 11.5],
-                    [base + 2 * day, 12.25],
-                    [base + 2 * day + 3_600_000, 12.5],
-                    [base + 3 * day, 13.0],
+                    [base, 10.0],  # 7 October's close
+                    [base + day, 11.5],  # 8 October's
+                    [base + 2 * day, 12.25],  # 9 October's
+                    [base + 2 * day + 3_600_000, 12.5],  # during 10 October
+                    [base + 3 * day, 13.0],  # 10 October's close
+                    [base + 4 * day, 14.0],  # 11 October's: out of range
                 ],
                 "market_caps": [],
                 "total_volumes": [],
@@ -658,6 +661,23 @@ async def test_coingecko_history_is_one_close_per_day_in_range() -> None:
 
     assert (seen["vs_currency"], seen["interval"], seen["days"]) == ("eur", "daily", "12")
     assert rows == [
-        (date(2025, 10, 9), Decimal("11.5"), "EUR"),
-        (date(2025, 10, 10), Decimal("12.5"), "EUR"),
+        (date(2025, 10, 9), Decimal("12.25"), "EUR"),
+        (date(2025, 10, 10), Decimal("13.0"), "EUR"),
+    ]
+
+
+async def test_coingecko_history_keeps_todays_latest_price_under_today() -> None:
+    day = 86_400_000
+    midnight = int(datetime(2025, 10, 20, tzinfo=UTC).timestamp() * 1000)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"prices": [[midnight, 20.0], [midnight + day // 2, 21.0]]})
+
+    source = CoinGeckoSource(None, client=_client(handler), today=lambda: date(2025, 10, 20))
+    rows = await source.history(
+        _crypto("examplecoin", "EXC", "EUR"), date(2025, 10, 19), date(2025, 10, 20)
+    )
+    assert rows == [
+        (date(2025, 10, 19), Decimal("20.0"), "EUR"),
+        (date(2025, 10, 20), Decimal("21.0"), "EUR"),
     ]

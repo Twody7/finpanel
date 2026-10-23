@@ -3,12 +3,16 @@
 The household's demo key, when saved, goes in the `x-cg-demo-api-key` header (never in the
 URL); without one the keyless public API is used, with lower limits. Both serve at most 365
 days of history. Prices are read as exact decimals: a coin worth 0.0000042 keeps each digit.
+
+History: CoinGecko's daily points sit at 00:00 UTC, and the one stamped D is the price as D
+began, i.e. the close of D - 1. It is stored under D - 1, so a month's last day is valued at
+that day's close. The one point that isn't at midnight is the latest price, under today.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 from urllib.parse import quote as urlquote
 
@@ -36,6 +40,13 @@ MAX_HISTORY_DAYS = 365
 
 def _now() -> datetime:
     return datetime.now(UTC)
+
+
+def _close_day(moment: datetime) -> date:
+    """The day a point's price closes: the day before for a point at 00:00 UTC."""
+    if moment.time() == time(0):
+        return moment.date() - timedelta(days=1)
+    return moment.date()
 
 
 class CoinGeckoSource:
@@ -168,7 +179,7 @@ class CoinGeckoSource:
             at, price = decimal(point[0]), decimal(point[1])
             if at is None or price is None:
                 continue
-            day = datetime.fromtimestamp(int(at) / 1000, UTC).date()
+            day = _close_day(datetime.fromtimestamp(int(at) / 1000, UTC))
             if start <= day <= end:
                 # The last point of a day wins (today's is the latest price, not a close).
                 by_day[day] = (day, price, listing.currency.upper())

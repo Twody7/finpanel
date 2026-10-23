@@ -254,4 +254,6 @@ def test_the_worker_entrypoint_registers_the_investments_jobs() -> None:
     result = subprocess.run(  # noqa: S603
         [sys.executable, "-c", code], capture_output=True, text=True, check=True, cwd=BACKEND_DIR
     )
-    assert "investments.refresh_prices" in result.stdout.strip().split(",")
+    names = result.stdout.strip().split(",")
+    assert "investments.refresh_prices" in names
+    assert "investments.snapshot" in names

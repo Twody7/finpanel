@@ -1,0 +1,667 @@
+"""What the holdings are worth: on a day and per owner, the daily snapshots, the change since
+last month and since January, a closed month's frozen figure, and the backfill.
+
+Investments means the holdings only: broker cash is cash, and never in these figures.
+
+- **Owner.** None is the household; a child's id is that child. An account a child owns makes
+  everything in it the child's; in the household's own accounts each entry's owner decides.
+  A Kraken holding counts for whoever owns its account.
+- **Value.** Units at the end of the day times the newest price on or before it, converted at
+  that day's ECB rate. A stale price still counts at its last value. A listing never priced by
+  that day (or whose price has no rate to convert it) is left out and counted in `missing`:
+  never as a silent zero.
+- **Added.** Per instrument and owner, the change in units over the day times that day's price:
+  a move between two accounts of one owner adds nothing, and units at Kraken count without a
+  ledger. Value change minus added is what the market did.
+- **Snapshots** keep a day's figures per owner (`valuation_snapshot`); a month close keeps the
+  household's last-day value apart (`investment_month_close`), which a recompute never touches.
+"""
+
+from __future__ import annotations
+
+import bisect
+import logging
+import uuid
+from collections import defaultdict
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass, field
+from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
+from typing import Any
+
+from sqlalchemy import ColumnElement, and_, func, or_, select
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from finpanel.modules.banking import service as banking
+from finpanel.modules.household import service as household_service
+from finpanel.modules.investments import fx, prices
+from finpanel.modules.investments.models import (
+    FxRate,
+    Holding,
+    Instrument,
+    InvestmentMonthClose,
+    LedgerEntry,
+    Price,
+    ValuationSnapshot,
+)
+from finpanel.modules.investments.pricing.alphavantage import COMPACT_DAYS
+from finpanel.modules.investments.pricing.coingecko import MAX_HISTORY_DAYS
+from finpanel.modules.investments.pricing.provider import PriceError
+from finpanel.modules.investments.pricing.service import Pricing
+from finpanel.modules.jobs import service as jobs_service
+
+log = logging.getLogger("finpanel.investments")
+
+Owner = uuid.UUID | None
+
+JOB_NAME = "investments.snapshot"
+ZERO = Decimal(0)
+MONEY = Decimal("0.0001")
+PERCENT = Decimal("0.01")
+# How far back a recompute or the daily catch-up goes at most.
+MAX_DAYS = 366
+# History is fetched from a week before the day it is needed for: a close on or before a day
+# that fell on a weekend or a market holiday.
+HISTORY_MARGIN = timedelta(days=7)
+
+
+def today() -> date:
+    """Days are UTC days, as prices' are. Tests patch this."""
+    return datetime.now(UTC).date()
+
+
+@dataclass(frozen=True)
+class HoldingScope:
+    """A holding whose units count for an owner."""
+
+    holding_id: uuid.UUID
+    account_id: uuid.UUID
+    instrument_id: uuid.UUID
+    kind: str
+    # manual: units from the ledger; exchange: units from Kraken.
+    source: str
+    # True: all of the holding's units count (the owner's own account). False: only the
+    # owner's entries (the household's account).
+    whole: bool
+
+
+@dataclass(frozen=True)
+class DayValue:
+    value: Decimal
+    by_kind: dict[str, Decimal]
+    added: Decimal
+    # Listings held that day and left out: never priced by then, or no rate to convert.
+    missing: int
+    currency: str
+
+
+@dataclass(frozen=True)
+class Change:
+    # The day compared with: the base's last day, or the first snapshot after it.
+    base_day: date
+    change: Decimal
+    # Percent of the base value, to 2 places; None when the base was worth nothing.
+    pct: Decimal | None
+    # What units bought or brought in added since the base day, at the prices of their days.
+    added: Decimal
+
+
+@dataclass(frozen=True)
+class Variation:
+    since_month: Change | None
+    since_year: Change | None
+
+
+# Who counts
+
+
+async def scope(session: AsyncSession, household_id: uuid.UUID, owner: Owner) -> list[HoldingScope]:
+    """The holdings whose units count for `owner`.
+
+    The household: its own entries (no child) in accounts no child owns. A child: their
+    entries in the household's accounts, and everything in accounts they own. A Kraken holding
+    counts for its account's owner.
+    """
+    owners = await banking.account_owners(session, household_id)
+    if not owners:
+        return []
+    rows = await session.execute(
+        select(Holding, Instrument.kind)
+        .join(Instrument, Instrument.id == Holding.instrument_id)
+        .where(Instrument.household_id == household_id, Holding.account_id.in_(owners))
+        .order_by(Holding.created_at, Holding.id)
+    )
+    found: list[HoldingScope] = []
+    for holding, kind in rows.tuples():
+        account_owner = owners[holding.account_id]
+        if account_owner == owner and (owner is not None or holding.source == "exchange"):
+            whole = True
+        elif account_owner is None and holding.source == "manual":
+            whole = False
+        else:
+            continue
+        found.append(
+            HoldingScope(
+                holding.id, holding.account_id, holding.instrument_id, kind, holding.source, whole
+            )
+        )
+    return found
+
+
+async def exchange_units(
+    session: AsyncSession, holding_ids: Sequence[uuid.UUID], day: date
+) -> dict[uuid.UUID, Decimal]:
+    """Units each Kraken holding held at the end of `day`. Seam: phase 4 (Task 17) reads them
+    from `exchange_balance`, the balances as first seen standing for the days before. Until
+    then a Kraken holding holds nothing."""
+    return {}
+
+
+class _Units:
+    """Units per instrument at the end of any day, from the owner's ledger entries."""
+
+    def __init__(self, rows: Iterable[tuple[uuid.UUID, date, Decimal]]) -> None:
+        deltas: dict[uuid.UUID, dict[date, Decimal]] = defaultdict(lambda: defaultdict(Decimal))
+        for instrument_id, day, units in rows:
+            deltas[instrument_id][day] += units
+        self._days: dict[uuid.UUID, list[date]] = {}
+        self._totals: dict[uuid.UUID, list[Decimal]] = {}
+        for instrument_id, by_day in deltas.items():
+            days = sorted(by_day)
+            running, totals = ZERO, []
+            for day in days:
+                running += by_day[day]
+                totals.append(running)
+            self._days[instrument_id], self._totals[instrument_id] = days, totals
+
+    def on(self, day: date) -> dict[uuid.UUID, Decimal]:
+        held: dict[uuid.UUID, Decimal] = {}
+        for instrument_id, days in self._days.items():
+            i = bisect.bisect_right(days, day)
+            if i:
+                held[instrument_id] = self._totals[instrument_id][i - 1]
+        return held
+
+
+async def _ledger_units(
+    session: AsyncSession, scopes: Sequence[HoldingScope], owner: Owner, until: date
+) -> _Units:
+    instrument_of = {s.holding_id: s.instrument_id for s in scopes}
+    whole = [s.holding_id for s in scopes if s.source == "manual" and s.whole]
+    partial = [s.holding_id for s in scopes if s.source == "manual" and not s.whole]
+    owned = (
+        LedgerEntry.owner_child_id.is_(None)
+        if owner is None
+        else LedgerEntry.owner_child_id == owner
+    )
+    counted: list[ColumnElement[bool]] = []
+    if whole:
+        counted.append(LedgerEntry.holding_id.in_(whole))
+    if partial:
+        counted.append(and_(LedgerEntry.holding_id.in_(partial), owned))
+    if not counted:
+        return _Units([])
+    rows = await session.execute(
+        select(LedgerEntry.holding_id, LedgerEntry.day, LedgerEntry.units).where(
+            or_(*counted), LedgerEntry.day <= until
+        )
+    )
+    return _Units((instrument_of[h], day, units) for h, day, units in rows.tuples())
+
+
+# Valuing
+
+
+@dataclass
+class _Pass:
+    """Prices and rates read once per valuation pass: `fx.rate` costs two queries a call."""
+
+    session: AsyncSession
+    currency: str
+    _prices: dict[tuple[uuid.UUID, date], prices.PriceRow | None] = field(default_factory=dict)
+    _latest: dict[uuid.UUID, prices.PriceRow] | None = None
+    _rates: dict[tuple[date, str], Decimal | None] = field(default_factory=dict)
+
+    async def price(
+        self, instrument_id: uuid.UUID, day: date, live: bool, every: Sequence[uuid.UUID]
+    ) -> prices.PriceRow | None:
+        if live:
+            if self._latest is None:
+                self._latest = await prices.latest_prices(self.session, every)
+            return self._latest.get(instrument_id)
+        key = (instrument_id, day)
+        if key not in self._prices:
+            self._prices[key] = await prices.price_on(self.session, instrument_id, day)
+        return self._prices[key]
+
+    async def to_base(self, day: date, amount: Decimal, currency: str) -> Decimal | None:
+        key = (day, currency)
+        if key not in self._rates:
+            self._rates[key] = await fx.rate(self.session, day, currency, self.currency)
+        factor = self._rates[key]
+        return None if factor is None else (amount * factor).quantize(fx.MONEY)
+
+
+async def _value(
+    p: _Pass,
+    scopes: Sequence[HoldingScope],
+    units: _Units,
+    day: date,
+    *,
+    live: bool = False,
+) -> tuple[DayValue, set[uuid.UUID]]:
+    """The day's value, and the instruments left out of it."""
+    kinds = {s.instrument_id: s.kind for s in scopes}
+    every = sorted(kinds)
+    held, before = units.on(day), units.on(day - timedelta(days=1))
+    kraken = [s for s in scopes if s.source == "exchange"]
+    if kraken:
+        ids = [s.holding_id for s in kraken]
+        for at, into in ((day, held), (day - timedelta(days=1), before)):
+            found = await exchange_units(p.session, ids, at)
+            for s in kraken:
+                into[s.instrument_id] = into.get(s.instrument_id, ZERO) + found.get(
+                    s.holding_id, ZERO
+                )
+    value, added = ZERO, ZERO
+    by_kind: dict[str, Decimal] = {}
+    missing: set[uuid.UUID] = set()
+    for instrument_id in every:
+        now = held.get(instrument_id, ZERO)
+        moved = now - before.get(instrument_id, ZERO)
+        if now == 0 and moved == 0:
+            continue
+        price = await p.price(instrument_id, day, live, every)
+        worth = None if price is None else await p.to_base(day, now * price.price, price.currency)
+        if price is None or worth is None:
+            if now != 0:
+                missing.add(instrument_id)
+            continue
+        if now != 0:
+            value += worth
+            kind = kinds[instrument_id]
+            by_kind[kind] = by_kind.get(kind, ZERO) + worth
+        if moved != 0:
+            added += await p.to_base(day, moved * price.price, price.currency) or ZERO
+    return DayValue(value, by_kind, added, len(missing), p.currency), missing
+
+
+async def _base_currency(session: AsyncSession) -> str:
+    return (await household_service.require_household(session)).base_currency
+
+
+async def value_on(
+    session: AsyncSession, household_id: uuid.UUID, owner: Owner, day: date, *, live: bool = False
+) -> DayValue:
+    """What `owner`'s holdings were worth at the end of `day`, in the base currency. `live`
+    takes each listing's latest quote instead of the newest one on or before the day."""
+    p = _Pass(session, await _base_currency(session))
+    scopes = await scope(session, household_id, owner)
+    units = await _ledger_units(session, scopes, owner, day)
+    return (await _value(p, scopes, units, day, live=live))[0]
+
+
+# Snapshots
+
+
+def _days(start: date, end: date) -> Iterable[date]:
+    day = start
+    while day <= end:
+        yield day
+        day += timedelta(days=1)
+
+
+async def _write(
+    session: AsyncSession,
+    household_id: uuid.UUID,
+    start: date,
+    end: date,
+    *,
+    priced_only: bool = False,
+) -> int:
+    """Value every owner on each day and upsert the snapshots. With `priced_only`, a day on
+    which a listing held then had no price yet, though it has one now, is not written."""
+    p = _Pass(session, await _base_currency(session))
+    owners: list[Owner] = [None, *await household_service.child_ids(session, household_id)]
+    written = 0
+    for owner in owners:
+        scopes = await scope(session, household_id, owner)
+        if not scopes:
+            continue
+        units = await _ledger_units(session, scopes, owner, end)
+        priced_now: set[uuid.UUID] = set()
+        if priced_only:
+            priced_now = set(await prices.latest_prices(session, {s.instrument_id for s in scopes}))
+        rows: list[dict[str, Any]] = []
+        for day in _days(start, end):
+            got, missing = await _value(p, scopes, units, day)
+            if missing & priced_now:
+                continue
+            rows.append(
+                {
+                    "household_id": household_id,
+                    "owner_child_id": owner,
+                    "day": day,
+                    "value": got.value,
+                    "currency": got.currency,
+                    "added": got.added,
+                    "by_kind": {kind: str(amount) for kind, amount in got.by_kind.items()},
+                    "missing": got.missing,
+                }
+            )
+        await _upsert_snapshots(session, rows)
+        written += len(rows)
+    return written
+
+
+async def _upsert_snapshots(session: AsyncSession, rows: list[dict[str, Any]]) -> None:
+    # 8 columns a row: well under the driver's parameter limit for a year of days.
+    for i in range(0, len(rows), 1000):
+        stmt = insert(ValuationSnapshot).values(rows[i : i + 1000])
+        stmt = stmt.on_conflict_do_update(
+            constraint="valuation_snapshot_owner_day_uq",
+            set_={
+                "value": stmt.excluded.value,
+                "currency": stmt.excluded.currency,
+                "added": stmt.excluded.added,
+                "by_kind": stmt.excluded.by_kind,
+                "missing": stmt.excluded.missing,
+                "updated_at": func.now(),
+            },
+        )
+        await session.execute(stmt)
+
+
+async def write_snapshots(
+    session: AsyncSession, household_id: uuid.UUID, start: date, end: date
+) -> int:
+    """Write (or rewrite) the snapshots of the household and of each child from `start` to
+    `end`, both included; returns how many. An owner with no holdings gets none. A closed
+    month's `investment_month_close` is never touched. Flushes; the caller commits."""
+    return await _write(session, household_id, start, end)
+
+
+async def last_snapshot_day(session: AsyncSession, household_id: uuid.UUID) -> date | None:
+    return (
+        await session.execute(
+            select(func.max(ValuationSnapshot.day)).where(
+                ValuationSnapshot.household_id == household_id
+            )
+        )
+    ).scalar_one()
+
+
+async def queue_recompute(session: AsyncSession, household_id: uuid.UUID, day: date) -> None:
+    """The holdings' history changed from `day` on: when that is before today, queue the
+    snapshots' recompute from it (today's is written at the day's end anyway). A recompute
+    already waiting from as early covers it, and is held so it can't start before this
+    transaction commits."""
+    if day >= today():
+        return
+    start = day.isoformat()
+    for run in await jobs_service.queued_runs_held(session, JOB_NAME):
+        waiting = run.payload.get("from")
+        if isinstance(waiting, str) and waiting <= start:
+            return
+    await jobs_service.enqueue(session, JOB_NAME, {"from": start})
+
+
+# Variation
+
+
+@dataclass(frozen=True)
+class _Figure:
+    day: date
+    value: Decimal
+    currency: str
+
+
+# Columns, not entities: snapshots and closes are written by upserts, which an ORM object
+# already loaded in the session would not see.
+_FIGURE = (ValuationSnapshot.day, ValuationSnapshot.value, ValuationSnapshot.currency)
+
+
+async def _snapshot(
+    session: AsyncSession, household_id: uuid.UUID, owner: Owner, day: date
+) -> _Figure | None:
+    row = (
+        await session.execute(
+            select(*_FIGURE).where(
+                ValuationSnapshot.household_id == household_id,
+                _owned(owner),
+                ValuationSnapshot.day == day,
+            )
+        )
+    ).one_or_none()
+    return None if row is None else _Figure(*row)
+
+
+def _owned(owner: Owner) -> Any:
+    if owner is None:
+        return ValuationSnapshot.owner_child_id.is_(None)
+    return ValuationSnapshot.owner_child_id == owner
+
+
+async def _base(
+    session: AsyncSession,
+    household_id: uuid.UUID,
+    owner: Owner,
+    day: date,
+    current: DayValue,
+    until: date,
+    *,
+    frozen: bool,
+) -> tuple[date, Decimal] | None:
+    """The figure to compare with: a month's frozen close, else the day's snapshot, else the
+    first snapshot after it (before `until`). None when there is nothing to compare with."""
+    if frozen:
+        close = (
+            await session.execute(
+                select(InvestmentMonthClose.value, InvestmentMonthClose.currency).where(
+                    InvestmentMonthClose.household_id == household_id,
+                    InvestmentMonthClose.month == day.replace(day=1),
+                )
+            )
+        ).one_or_none()
+        if close is not None and close.currency == current.currency:
+            return day, close.value
+    snap = await _snapshot(session, household_id, owner, day)
+    if snap is None:
+        row = (
+            await session.execute(
+                select(*_FIGURE)
+                .where(
+                    ValuationSnapshot.household_id == household_id,
+                    _owned(owner),
+                    ValuationSnapshot.day > day,
+                    ValuationSnapshot.day < until,
+                )
+                .order_by(ValuationSnapshot.day)
+                .limit(1)
+            )
+        ).one_or_none()
+        snap = None if row is None else _Figure(*row)
+    if snap is None or snap.currency != current.currency:
+        return None
+    return snap.day, snap.value
+
+
+async def _change(
+    session: AsyncSession,
+    household_id: uuid.UUID,
+    owner: Owner,
+    current: DayValue,
+    on: date,
+    base_day: date,
+    *,
+    frozen: bool,
+) -> Change | None:
+    base = await _base(session, household_id, owner, base_day, current, on, frozen=frozen)
+    if base is None:
+        return None
+    day, value = base
+    before_today = (
+        await session.execute(
+            select(func.coalesce(func.sum(ValuationSnapshot.added), ZERO)).where(
+                ValuationSnapshot.household_id == household_id,
+                _owned(owner),
+                ValuationSnapshot.day > day,
+                ValuationSnapshot.day < on,
+            )
+        )
+    ).scalar_one()
+    change = current.value - value
+    pct = None if value == 0 else (change * 100 / value).quantize(PERCENT)
+    return Change(day, change, pct, Decimal(before_today) + current.added)
+
+
+async def variation(
+    session: AsyncSession, household_id: uuid.UUID, owner: Owner, today: date
+) -> Variation:
+    """Today's live value against the previous month's last day (its frozen close once the
+    month is closed: the household's only) and against 31 December. Without a snapshot of that
+    day, the first one after it is the base, and its day says so ("Since 23 Oct")."""
+    current = await value_on(session, household_id, owner, today, live=True)
+    month_end = today.replace(day=1) - timedelta(days=1)
+    year_end = date(today.year - 1, 12, 31)
+    return Variation(
+        since_month=await _change(
+            session, household_id, owner, current, today, month_end, frozen=owner is None
+        ),
+        since_year=await _change(
+            session, household_id, owner, current, today, year_end, frozen=False
+        ),
+    )
+
+
+# Month close
+
+
+def _last_day(month: date) -> date:
+    first = month.replace(day=1)
+    return (first + timedelta(days=32)).replace(day=1) - timedelta(days=1)
+
+
+async def freeze_month(session: AsyncSession, household_id: uuid.UUID, month: date) -> None:
+    """Keep the household's investments value on the month's last day, from that day's
+    snapshot (computed first when missing). Closing a month again takes the figure anew; a
+    recompute of snapshots never changes it."""
+    last = _last_day(month)
+    snap = await _snapshot(session, household_id, None, last)
+    if snap is None:
+        await write_snapshots(session, household_id, last, last)
+        snap = await _snapshot(session, household_id, None, last)
+    value = snap.value if snap is not None else ZERO
+    currency = snap.currency if snap is not None else await _base_currency(session)
+    stmt = insert(InvestmentMonthClose).values(
+        household_id=household_id, month=month.replace(day=1), value=value, currency=currency
+    )
+    await session.execute(
+        stmt.on_conflict_do_update(
+            constraint="investment_month_close_month_uq",
+            set_={"value": value, "currency": currency, "updated_at": func.now()},
+        )
+    )
+
+
+# History and backfill
+
+
+async def _has_close(session: AsyncSession, instrument_id: uuid.UUID, day: date) -> bool:
+    found = await session.execute(
+        select(Price.id)
+        .where(Price.instrument_id == instrument_id, Price.is_close.is_(True), Price.day <= day)
+        .limit(1)
+    )
+    return found.first() is not None
+
+
+async def _fetch(session: AsyncSession, svc: Pricing, instrument: Instrument, start: date) -> None:
+    """Closes from `start` on, as far as the sources go.
+
+    - CoinGecko serves 365 days at most, and silently less when asked for more: the start is
+      clamped to that.
+    - Alpha Vantage's free key serves only its compact series (130 days): when Yahoo can't
+      serve a longer range, the last 130 days are asked for instead, so the figures run from
+      there rather than not at all.
+    """
+    now = today()
+    if instrument.kind == "crypto":
+        start = max(start, now - timedelta(days=MAX_HISTORY_DAYS - 1))
+    try:
+        await prices.fetch_history(session, svc, instrument, start)
+        return
+    except PriceError as exc:
+        error: PriceError = exc
+    compact = now - timedelta(days=COMPACT_DAYS)
+    if instrument.kind != "crypto" and start < compact:
+        try:
+            await prices.fetch_history(session, svc, instrument, compact)
+            return
+        except PriceError as exc:
+            error = exc
+    log.info(
+        "price history unavailable",
+        extra={"instrument_id": str(instrument.id), "error": type(error).__name__},
+    )
+
+
+async def load_history(
+    session: AsyncSession, svc: Pricing, household_id: uuid.UUID, start: date, end: date
+) -> None:
+    """Make sure each listing held between `start` and `end` has its closes from `start` (or
+    its first entry, if later), and the ECB's rates that far back. A source that can't answer
+    is logged and skipped: those days are valued without it."""
+    rows = await session.execute(
+        select(Holding.instrument_id, func.min(LedgerEntry.day))
+        .join(LedgerEntry, LedgerEntry.holding_id == Holding.id)
+        .join(Instrument, Instrument.id == Holding.instrument_id)
+        .where(Instrument.household_id == household_id)
+        .group_by(Holding.instrument_id)
+    )
+    firsts = {instrument_id: first for instrument_id, first in rows.tuples()}
+    kraken = set(
+        (
+            await session.execute(
+                select(Holding.instrument_id)
+                .join(Instrument, Instrument.id == Holding.instrument_id)
+                .where(Instrument.household_id == household_id, Holding.source == "exchange")
+            )
+        ).scalars()
+    )
+    wanted = set(firsts) | kraken
+    if not wanted:
+        return
+    instruments = (
+        await session.execute(select(Instrument).where(Instrument.id.in_(wanted)))
+    ).scalars()
+    currency = await _base_currency(session)
+    foreign = False
+    for instrument in sorted(instruments, key=lambda i: i.symbol):
+        first = firsts.get(instrument.id)
+        needed = max(start, first) if first is not None else start
+        if needed > end:
+            continue
+        foreign = foreign or instrument.currency != currency
+        if not await _has_close(session, instrument.id, needed):
+            await _fetch(session, svc, instrument, needed - HISTORY_MARGIN)
+    if foreign:
+        oldest = (await session.execute(select(func.min(FxRate.day)))).scalar_one()
+        if oldest is None or oldest > start - HISTORY_MARGIN:
+            try:
+                await fx.refresh_rates(session, full=True)
+            except fx.FxUnavailable:
+                log.warning("ecb rates unavailable")
+
+
+async def backfill(session: AsyncSession, svc: Pricing, household_id: uuid.UUID) -> int:
+    """Value every day of the year so far, from the ledger's units then and the closes and
+    rates of each day: from 31 December, so that "since January" has its base, to yesterday
+    (the daily run writes today). Days before a listing held then had any price, where its
+    history couldn't be had, are not written: the figures run from the first snapshot
+    instead. Returns how many snapshots were written. Flushes; the caller commits."""
+    now = today()
+    start, end = date(now.year - 1, 12, 31), now - timedelta(days=1)
+    await load_history(session, svc, household_id, start, end)
+    return await _write(session, household_id, start, end, priced_only=True)

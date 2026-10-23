@@ -20,7 +20,7 @@ from uuid6 import uuid7
 from finpanel.core.audit import record as audit
 from finpanel.core.errors import BadRequest, Conflict, NotFound
 from finpanel.modules.banking import service as banking
-from finpanel.modules.investments import fx
+from finpanel.modules.investments import fx, valuation
 from finpanel.modules.investments.models import Holding, Instrument, LedgerEntry
 from finpanel.modules.investments.schemas import MAX_CASH, DeletedEntry, EntryIn
 
@@ -207,8 +207,9 @@ async def _audit(
 
 
 async def _history_changed(session: AsyncSession, household_id: uuid.UUID, day: date) -> None:
-    """The holdings' history changed from `day` on. Valuation (Task 6) recomputes the snapshots
-    of a backdated change from here; until it registers its job there is nothing to do."""
+    """The holdings' history changed from `day` on: a backdated change queues the snapshots'
+    recompute from that day."""
+    await valuation.queue_recompute(session, household_id, day)
 
 
 async def _entry_in_household(

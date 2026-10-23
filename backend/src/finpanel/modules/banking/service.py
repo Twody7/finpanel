@@ -683,6 +683,17 @@ async def account_names(session: AsyncSession, household_id: uuid.UUID) -> dict[
     return {account_id: name for account_id, name in rows.tuples()}
 
 
+async def account_owners(
+    session: AsyncSession, household_id: uuid.UUID
+) -> dict[uuid.UUID, uuid.UUID | None]:
+    """Every account's owner by id, archived ones included: the child it belongs to, or None
+    for the household's own."""
+    rows = await session.execute(
+        select(Account.id, Account.owner_child_id).where(Account.household_id == household_id)
+    )
+    return {account_id: owner for account_id, owner in rows.tuples()}
+
+
 async def balances_as_of(
     session: AsyncSession, household_id: uuid.UUID, day: date
 ) -> list[BalanceAsOf]:

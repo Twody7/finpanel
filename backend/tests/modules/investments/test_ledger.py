@@ -683,3 +683,83 @@ def test_entry_in_takes_a_signed_adjustment() -> None:
     entry = EntryIn(**_body(type="adjust", units="-0.25"))
     assert entry.units == Decimal("-0.25") and entry.children == []
     assert ChildUnitsIn(child_id=uuid.uuid4(), units=Decimal("1")).units == Decimal(1)
+
+
+# A backdated change queues the snapshot recompute (valuation.py)
+
+
+async def _queued(db: AsyncSession) -> list[dict[str, Any]]:
+    from finpanel.modules.jobs.models import JobRun
+
+    runs = (
+        await db.execute(
+            select(JobRun)
+            .where(JobRun.job_name == "investments.snapshot", JobRun.status == "queued")
+            .order_by(JobRun.created_at, JobRun.id)
+        )
+    ).scalars()
+    return [run.payload for run in runs]
+
+
+@pytest.fixture
+def today_is(monkeypatch: pytest.MonkeyPatch) -> None:
+    from finpanel.modules.investments import valuation
+
+    monkeypatch.setattr(valuation, "today", lambda: date(2026, 10, 23))
+
+
+async def test_a_backdated_buy_queues_a_snapshot_recompute_from_its_day(
+    household: Household, db: AsyncSession, broker: Account, listing: Instrument, today_is: None
+) -> None:
+    await _record(
+        db, household, _entry(broker, listing, day=date(2026, 9, 15), price=None, fees=None)
+    )
+    assert await _queued(db) == [{"from": "2026-09-15"}]
+
+
+async def test_an_entry_dated_today_queues_nothing(
+    household: Household, db: AsyncSession, broker: Account, listing: Instrument, today_is: None
+) -> None:
+    await _record(
+        db, household, _entry(broker, listing, day=date(2026, 10, 23), price=None, fees=None)
+    )
+    assert await _queued(db) == []
+
+
+async def test_a_recompute_already_waiting_from_as_early_is_not_queued_again(
+    household: Household, db: AsyncSession, broker: Account, listing: Instrument, today_is: None
+) -> None:
+    await _record(
+        db, household, _entry(broker, listing, day=date(2026, 9, 15), price=None, fees=None)
+    )
+    await _record(
+        db, household, _entry(broker, listing, day=date(2026, 9, 20), price=None, fees=None)
+    )
+    await _record(
+        db, household, _entry(broker, listing, day=date(2026, 9, 15), price=None, fees=None)
+    )
+    assert await _queued(db) == [{"from": "2026-09-15"}]
+    await _record(
+        db, household, _entry(broker, listing, day=date(2026, 9, 1), price=None, fees=None)
+    )
+    assert await _queued(db) == [{"from": "2026-09-15"}, {"from": "2026-09-01"}]
+
+
+async def test_deleting_and_restoring_a_backdated_entry_queue_the_recompute(
+    household: Household, db: AsyncSession, broker: Account, listing: Instrument, today_is: None
+) -> None:
+    recorded = await _record(
+        db, household, _entry(broker, listing, day=date(2026, 10, 23), price=None, fees=None)
+    )
+    (row,) = recorded.entries
+    row.day = date(2026, 8, 3)
+    await db.flush()
+    deleted = await ledger.delete_entry(db, ACTOR, household.id, row.id)
+    assert await _queued(db) == [{"from": "2026-08-03"}]
+    from finpanel.modules.jobs.models import JobRun
+
+    run = (await db.execute(select(JobRun))).scalar_one()
+    run.status = "success"
+    await db.flush()
+    await ledger.restore_entry(db, ACTOR, household.id, deleted)
+    assert await _queued(db) == [{"from": "2026-08-03"}]
