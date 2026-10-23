@@ -14,6 +14,7 @@ from finpanel.core.errors import Conflict
 from finpanel.modules.banking import service as banking
 from finpanel.modules.banking import transaction_service as tx
 from finpanel.modules.expenses import summary as expenses_summary
+from finpanel.modules.investments import valuation as investments_valuation
 from finpanel.modules.plan import months
 from finpanel.modules.plan.compute import ZERO
 from finpanel.modules.plan.context import Ctx
@@ -135,6 +136,7 @@ async def close_month(
     for c in live.categories:
         session.add(MonthCloseCategory(close_id=row.id, category_id=c.category_id, amount=c.total))
     await session.flush()
+    await investments_valuation.freeze_month(session, household_id, month)
     await audit(
         session,
         "plan.month_reclosed" if again else "plan.month_closed",

@@ -369,6 +369,19 @@ async def price_now(
 # Entries
 
 
+async def holds_investments(
+    session: AsyncSession, account_id: uuid.UUID, household_id: uuid.UUID
+) -> bool:
+    """Whether an account is a broker's or exchange's: it has a holding, or its kind says so."""
+    account = await banking.get_account(session, account_id, household_id)
+    if account.manual_kind in ("broker_cash", "exchange_cash"):
+        return True
+    found = await session.execute(
+        select(Holding.id).where(Holding.account_id == account_id).limit(1)
+    )
+    return found.first() is not None
+
+
 async def _has_entries(session: AsyncSession, household_id: uuid.UUID) -> bool:
     found = await session.execute(
         select(LedgerEntry.id)

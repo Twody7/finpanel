@@ -31,13 +31,14 @@ async def manual_account(
     name: str = "Exchange",
     amount: str = "0",
     currency: str = "EUR",
+    manual_kind: str = "other",
 ) -> Account:
     return await banking.create_manual_account(
         db,
         household_id=household.id,
         actor_id=household.id,
         display_name=name,
-        manual_kind="exchange_cash",
+        manual_kind=manual_kind,
         currency=currency,
         amount=Decimal(amount),
     )

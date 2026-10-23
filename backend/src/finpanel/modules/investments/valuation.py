@@ -488,7 +488,7 @@ async def _write(
     Holds the snapshots' lock until the transaction ends, and values only once it has it: a
     scheduled run, a recompute and a backfill never interleave, so none of them puts back rows
     computed before another's commit."""
-    await session.execute(select(func.pg_advisory_xact_lock(func.hashtext(JOB_NAME))))
+    await _lock(session)
     p = _Pass(session, await _base_currency(session))
     owners: list[Owner] = [None, *await household_service.child_ids(session, household_id)]
     written = 0
@@ -710,10 +710,16 @@ def _last_day(month: date) -> date:
     return (first + timedelta(days=32)).replace(day=1) - timedelta(days=1)
 
 
+async def _lock(session: AsyncSession) -> None:
+    """The snapshots' lock, held until the transaction ends (re-taking it is free)."""
+    await session.execute(select(func.pg_advisory_xact_lock(func.hashtext(JOB_NAME))))
+
+
 async def freeze_month(session: AsyncSession, household_id: uuid.UUID, month: date) -> None:
     """Keep the household's investments value on the month's last day, from that day's
     snapshot (computed first when missing). Closing a month again takes the figure anew; a
     recompute of snapshots never changes it."""
+    await _lock(session)  # before reading: a recompute in flight finishes first
     last = _last_day(month)
     snap = await _snapshot(session, household_id, None, last)
     if snap is None:

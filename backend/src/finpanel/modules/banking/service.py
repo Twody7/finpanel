@@ -861,7 +861,7 @@ async def set_in_expenses(session: AsyncSession, account: Account, shown: bool) 
 
 async def set_manual_balance(
     session: AsyncSession,
-    actor_id: uuid.UUID,
+    actor_id: uuid.UUID | None,
     account_id: uuid.UUID,
     household_id: uuid.UUID,
     amount: Decimal,

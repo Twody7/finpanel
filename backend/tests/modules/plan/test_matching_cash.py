@@ -1,0 +1,84 @@
+from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from finpanel.core.audit import AuditLog
+from finpanel.modules.banking import service as banking
+from finpanel.modules.household.models import Household
+from tests.modules.plan.conftest import add_tx
+from tests.modules.plan.test_matching import _confirmed, _match
+
+D = Decimal
+
+
+async def _balance(db: AsyncSession, household: Household, account: object) -> Decimal:
+    rows = {r.account.id: r for r in await banking.list_accounts(db, household.id)}
+    row = rows[account.id]  # type: ignore[attr-defined]
+    assert row.balance is not None
+    return row.balance.amount
+
+
+async def _audits(db: AsyncSession) -> list[AuditLog]:
+    return list(
+        (await db.execute(select(AuditLog).where(AuditLog.action == "plan.balance_recorded")))
+        .scalars()
+        .all()
+    )
+
+
+async def test_a_matched_transfer_to_a_broker_adds_to_its_cash_once(
+    household: Household, db: AsyncSession
+) -> None:
+    s = await _confirmed(household, db, crypto_kind="broker_cash")
+    await add_tx(db, s["joint"], "-402", date(2026, 10, 5), counterparty="Crypto X", remittance="R")
+    assert await _match(db, household, s["plan"]) == 1
+    assert await _match(db, household, s["plan"]) == 0
+    line = s["crypto_line"]
+    await db.refresh(line)
+    assert line.balance_recorded_at is not None  # type: ignore[attr-defined]
+    assert await _balance(db, household, s["crypto"]) == D("1402")
+    (entry,) = await _audits(db)
+    assert entry.actor_user_id is None
+
+
+async def test_an_unticked_and_re_matched_line_is_not_added_twice(
+    household: Household, db: AsyncSession
+) -> None:
+    s = await _confirmed(household, db, crypto_kind="exchange_cash")
+    await add_tx(db, s["joint"], "-400", date(2026, 10, 5), counterparty="Crypto X", remittance="R")
+    await _match(db, household, s["plan"])
+    line = s["crypto_line"]
+    line.state, line.transaction_id = "todo", None  # type: ignore[attr-defined]
+    await db.flush()
+    await _match(db, household, s["plan"])
+    assert await _balance(db, household, s["crypto"]) == D("1400")
+
+
+async def test_other_manual_accounts_keep_the_button(
+    household: Household, db: AsyncSession
+) -> None:
+    s = await _confirmed(household, db)  # a manual account of kind "other"
+    await add_tx(db, s["joint"], "-400", date(2026, 10, 5), counterparty="Crypto X", remittance="R")
+    assert await _match(db, household, s["plan"]) == 1
+    line = s["crypto_line"]
+    await db.refresh(line)
+    assert line.balance_recorded_at is None  # type: ignore[attr-defined]
+    assert await _balance(db, household, s["crypto"]) == D("1000")
+    assert await _audits(db) == []
+
+
+async def test_an_archived_broker_is_skipped_without_failing_the_match(
+    household: Household, db: AsyncSession
+) -> None:
+    s = await _confirmed(household, db, crypto_kind="broker_cash")
+    await banking.archive_account(db, household.id, s["crypto"].id, household.id)  # type: ignore[attr-defined]
+    await add_tx(db, s["joint"], "-400", date(2026, 10, 5), counterparty="Crypto X", remittance="R")
+    assert await _match(db, household, s["plan"]) == 1
+    line = s["crypto_line"]
+    await db.refresh(line)
+    assert (line.state, line.balance_recorded_at) == ("matched", None)  # type: ignore[attr-defined]
+    assert await _audits(db) == []

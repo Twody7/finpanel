@@ -15,7 +15,9 @@ from finpanel.core.audit import record as audit
 from finpanel.core.errors import Conflict, NotFound
 from finpanel.modules.banking import service as banking
 from finpanel.modules.banking import transaction_service as tx
+from finpanel.modules.banking.models import Account
 from finpanel.modules.household import service as household_service
+from finpanel.modules.investments import service as investments_service
 from finpanel.modules.plan import accounts, months
 from finpanel.modules.plan.compute import ZERO
 from finpanel.modules.plan.models import MonthClose, MonthlyPlan, PlanTransfer
@@ -155,6 +157,14 @@ async def match_plan(
                 continue
             line.state, line.transaction_id, line.matched_at = "matched", row_id, now
             matched += 1
+            dest = listed[line.account_id]
+            if (
+                manual
+                and line.balance_recorded_at is None
+                and dest.archived_at is None
+                and await investments_service.holds_investments(session, dest.id, household_id)
+            ):
+                await _add_to_balance(session, None, line, dest)
             break
     await session.flush()
     return matched
@@ -282,6 +292,44 @@ async def set_state(
     )
 
 
+async def _month_of(session: AsyncSession, line: PlanTransfer) -> date:
+    return (
+        await session.execute(select(MonthlyPlan.month).where(MonthlyPlan.id == line.plan_id))
+    ).scalar_one()
+
+
+async def _add_to_balance(
+    session: AsyncSession, actor_id: uuid.UUID | None, line: PlanTransfer, account: Account
+) -> None:
+    """Add what a ticked line moved to its manual destination's balance, once. The system
+    (no actor) does it for brokers and exchanges; a person does it with the button."""
+    amount = line.amount
+    if line.transaction_id is not None:
+        (entry,) = await tx.rows_by_ids(session, account.household_id, [line.transaction_id])
+        amount = -entry.amount
+    now_balance = next(
+        (
+            r.balance.amount
+            for r in await banking.list_accounts(session, account.household_id)
+            if r.account.id == account.id and r.balance is not None
+        ),
+        ZERO,
+    )
+    await banking.set_manual_balance(
+        session, actor_id, account.id, account.household_id, now_balance + amount
+    )
+    line.balance_recorded_at = datetime.now(UTC)
+    await session.flush()
+    await audit(
+        session,
+        "plan.balance_recorded",
+        actor_user_id=actor_id,
+        target_type="plan_transfer",
+        target_id=str(line.id),
+        metadata={"month": months.text(await _month_of(session, line)), "amount": str(amount)},
+    )
+
+
 async def record_balance(
     session: AsyncSession,
     actor_id: uuid.UUID,
@@ -301,28 +349,4 @@ async def record_balance(
         raise Conflict("Tick the transfer first")
     if line.balance_recorded_at is not None:
         raise Conflict("This transfer is already in the balance")
-    amount = line.amount
-    if line.transaction_id is not None:
-        (entry,) = await tx.rows_by_ids(session, household_id, [line.transaction_id])
-        amount = -entry.amount
-    now_balance = next(
-        (
-            r.balance.amount
-            for r in await banking.list_accounts(session, household_id)
-            if r.account.id == account.id and r.balance is not None
-        ),
-        ZERO,
-    )
-    await banking.set_manual_balance(
-        session, actor_id, account.id, household_id, now_balance + amount
-    )
-    line.balance_recorded_at = datetime.now(UTC)
-    await session.flush()
-    await audit(
-        session,
-        "plan.balance_recorded",
-        actor_user_id=actor_id,
-        target_type="plan_transfer",
-        target_id=str(line.id),
-        metadata={"month": months.text(month), "amount": str(amount)},
-    )
+    await _add_to_balance(session, actor_id, line, account)

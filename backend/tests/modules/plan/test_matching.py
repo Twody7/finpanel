@@ -35,11 +35,14 @@ async def _confirmed(
     *,
     crypto_text: str = "crypto x",
     extra_manual: bool = False,
+    crypto_kind: str = "other",
 ) -> dict[str, object]:
     """Joint everyday at 1000; Saving (bank) 60% → 600; Crypto (manual) 40% → 400."""
     joint = await bank_account(household, db, name="Joint")
     saving = await bank_account(household, db, name="Saving", uid="u2")
-    crypto = await manual_account(household, db, name="Crypto", amount="1000")
+    crypto = await manual_account(
+        household, db, name="Crypto", amount="1000", manual_kind=crypto_kind
+    )
     await balance(db, joint, "1000")
     await role(db, household, joint, "everyday")
     await role(db, household, saving, "savings", share="60")
