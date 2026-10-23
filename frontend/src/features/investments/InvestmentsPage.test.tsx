@@ -417,6 +417,15 @@ test("broker cash sits under its own heading and is not in Worth today", async (
   expect(
     dialog.getByText("Enter the balance as a number, like 3685.50."),
   ).toBeInTheDocument();
+  // A thousands separator is no decimal comma: "3,685" is refused, never saved as 3.685.
+  await user.clear(field);
+  await user.type(field, "3,685");
+  await user.tab();
+  expect(
+    dialog.getByText("Enter the balance as a number, like 3685.50."),
+  ).toBeInTheDocument();
+  await user.click(dialog.getByRole("button", { name: "Save" }));
+  expect(puts).toEqual([]);
   await user.clear(field);
   await user.type(field, "400");
   await user.click(dialog.getByRole("button", { name: "Save" }));
@@ -607,7 +616,29 @@ test("a line in an archived account has no buttons and says the account is archi
 
 test("Hide amounts blurs units as well as money", async () => {
   localStorage.setItem("finpanel.hideAmounts", "true");
-  renderPage();
+  renderPage(
+    overviewFixture({
+      groups: [
+        {
+          kind: "etf",
+          value: "1200.00",
+          lines: [
+            lineFixture({
+              upcoming: { units: "2.0000000000", day: "2026-10-25" },
+            }),
+          ],
+        },
+        { kind: "crypto", value: "500.00", lines: [coinLine()] },
+      ],
+    }),
+  );
+  // Units dated after today too: "+2" is a unit count like any other.
+  const index = await rowOf("Global Index Fund");
+  const upcoming = index.getAllByText("+2");
+  expect(upcoming.length).toBeGreaterThan(0);
+  for (const units of upcoming) {
+    expect(units.closest('[aria-hidden="true"]')).not.toBe(null);
+  }
   const coin = await rowOf("Example Coin");
   // Units times the visible price would give the amount away: they blur too, and screen
   // readers hear "hidden" in their place.

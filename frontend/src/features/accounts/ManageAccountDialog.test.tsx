@@ -291,6 +291,14 @@ test("the balance field is the shared one: its currency in the label, and a typo
   expect(field).toHaveAccessibleDescription(problem);
   await user.click(screen.getByRole("button", { name: /^save$/i }));
   expect(puts).toHaveLength(0);
+  // A comma before exactly three digits is a thousands separator, not a decimal comma:
+  // "3,685" is refused rather than saved as 3.685.
+  await user.clear(field);
+  await user.type(field, "3,685");
+  await user.tab();
+  expect(field).toHaveAccessibleDescription(problem);
+  await user.click(screen.getByRole("button", { name: /^save$/i }));
+  expect(puts).toHaveLength(0);
   // Editing clears the error; a decimal comma is a decimal point.
   await user.clear(field);
   expect(screen.queryByText(problem)).not.toBeInTheDocument();

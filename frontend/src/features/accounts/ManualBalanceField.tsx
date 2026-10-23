@@ -6,8 +6,13 @@ import { useHideAmounts } from "@/shared/privacy";
 import { Input } from "@/shared/ui/Input";
 import { amountForInput } from "./amount";
 
-/** An optional sign (a real minus too), digits, then up to four decimals after "." or ",". */
-const TYPED = /^([+\-−])?\s*(\d+)(?:[.,](\d{1,4}))?$/;
+/**
+ * An optional sign (a real minus too), digits, then up to four decimals after "." or up to
+ * two after a decimal ",". A comma before three digits ("3,685") is a thousands separator,
+ * so it is refused rather than read as 3.685. (Not `expenses/amountInput`: a balance may be
+ * zero and keeps the stored four decimals.)
+ */
+const TYPED = /^([+\-−])?\s*(\d+)(?:\.(\d{1,4})|,(\d{1,2}))?$/;
 
 /**
  * A typed balance as the decimal string the API takes ("-12.5"), or null when it isn't one
@@ -18,7 +23,8 @@ export function parseBalance(text: string): string | null {
   if (!m) return null;
   const negative = m[1] === "-" || m[1] === "−";
   const whole = m[2]!.replace(/^0+(?=\d)/, "");
-  return `${negative ? "-" : ""}${whole}${m[3] ? `.${m[3]}` : ""}`;
+  const fraction = m[3] ?? m[4];
+  return `${negative ? "-" : ""}${whole}${fraction ? `.${fraction}` : ""}`;
 }
 
 /**

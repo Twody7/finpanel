@@ -2428,7 +2428,7 @@
       "listingOn": "{{symbol}} on {{exchange}}",
       "relist": "Choose another market",
       "archived": "{{name}} (archived)",
-      "upcoming": "{{units}} from {{day}}",
+      "upcoming": "<units>{{units}}</units> from {{day}}",
       "boughtMore": "Bought more",
       "boughtMoreNamed": "Bought more {{name}} · {{symbol}}",
       "more": "More for {{name}} · {{symbol}}",

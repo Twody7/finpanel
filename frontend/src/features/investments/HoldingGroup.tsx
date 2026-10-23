@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { useTranslation } from "react-i18next";
+import { Trans, useTranslation } from "react-i18next";
 import { AlertCircle, Plus } from "lucide-react";
 import { RowMenu } from "@/features/expenses/transactions/RowMenu";
 import { useLocale } from "@/features/household/useLocale";
@@ -110,8 +110,11 @@ function HoldingLine({
   const units = (
     <Sensitive>{lineUnits(line.units, instrument.kind, locale)}</Sensitive>
   );
-  const upcoming = line.upcoming
-    ? t("investments.line.upcoming", {
+  // A unit count like any other: blurred under "Hide amounts".
+  const upcoming = line.upcoming ? (
+    <Trans
+      i18nKey="investments.line.upcoming"
+      values={{
         units: lineUnits(
           line.upcoming.units,
           instrument.kind,
@@ -119,8 +122,10 @@ function HoldingLine({
           "exceptZero",
         ),
         day: shortDay(line.upcoming.day, vocab),
-      })
-    : null;
+      }}
+      components={{ units: <Sensitive>{null}</Sensitive> }}
+    />
+  ) : null;
 
   // When the price is from, said once per line for screen readers and on hover.
   const priceWhen = price ? when(price.as_of, now, vocab, locale) : null;
@@ -184,7 +189,7 @@ function HoldingLine({
             ) : (
               <> · {t("investments.line.noPrice")}</>
             )}
-            {upcoming && ` · ${upcoming}`}
+            {upcoming && <> · {upcoming}</>}
           </span>
           {staleBadge}
         </div>
