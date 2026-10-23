@@ -1,0 +1,544 @@
+"""What the investments API serves: the overview, the listing search, adding an instrument,
+the ledger's entries, and choosing another market for a holding.
+
+Investments means the holdings only. Broker cash is listed apart and never counts in the worth,
+the split or the variation. A stale price still counts and is flagged, and a listing never
+priced is left out and counted. A child's units and accounts appear only in that child's own
+overview, never in the household's.
+"""
+
+from __future__ import annotations
+
+import logging
+import uuid
+from collections import defaultdict
+from datetime import UTC, datetime
+from decimal import Decimal
+
+from sqlalchemy import delete, func, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from finpanel.core.audit import record as audit
+from finpanel.core.errors import BadGateway, Conflict, NotFound
+from finpanel.modules.banking import service as banking
+from finpanel.modules.household import service as household_service
+from finpanel.modules.investments import instruments, ledger, prices, valuation
+from finpanel.modules.investments.models import Holding, Instrument, LedgerEntry
+from finpanel.modules.investments.pricing import service as pricing_service
+from finpanel.modules.investments.pricing.provider import Listing, PriceError, PriceRateLimited
+from finpanel.modules.investments.schemas import (
+    AccountValueOut,
+    BrokerCashOut,
+    CashMoveOut,
+    CashOut,
+    ChangeOut,
+    DeletedEntry,
+    DeletedEntryOut,
+    EntryIn,
+    EntryOut,
+    ExchangeOut,
+    GroupOut,
+    InstrumentOut,
+    LineAccountOut,
+    LineOut,
+    ListingOut,
+    OverviewOut,
+    OwnedAccountOut,
+    PaidVsWorthOut,
+    PriceOut,
+    RecordOut,
+    SplitOut,
+)
+from finpanel.modules.jobs import service as jobs_service
+from finpanel.modules.settings.service import SettingsService
+
+log = logging.getLogger("finpanel.investments")
+
+# GET /investments/search, per client (main.py): each search asks Yahoo and CoinGecko.
+SEARCH_RATE_PER_MINUTE = 60
+# Groups and the split, in this order.
+KINDS = ("etf", "stock", "fund", "crypto", "other")
+# Manual accounts whose balance is cash at a broker or an exchange.
+CASH_KINDS = ("broker_cash", "exchange_cash")
+MONEY = Decimal("0.0001")
+PERCENT = Decimal("0.01")
+# Units are stored as Numeric(28, 10).
+UNITS = Decimal("1e-10")
+ZERO = Decimal(0)
+INSTRUMENT_NOT_FOUND = "Instrument not found"
+
+
+def now() -> datetime:
+    """When staleness is judged from. Tests patch this."""
+    return datetime.now(UTC)
+
+
+def _money(amount: Decimal) -> Decimal:
+    return amount.quantize(MONEY)
+
+
+async def _instrument(
+    session: AsyncSession, household_id: uuid.UUID, instrument_id: uuid.UUID
+) -> Instrument:
+    instrument = await session.get(Instrument, instrument_id)
+    if instrument is None or instrument.household_id != household_id:
+        raise NotFound(INSTRUMENT_NOT_FOUND)
+    return instrument
+
+
+async def _check_owner(
+    session: AsyncSession, household_id: uuid.UUID, owner: uuid.UUID | None
+) -> None:
+    if owner is not None and owner not in await household_service.child_ids(session, household_id):
+        raise NotFound("Child not found")
+
+
+def instrument_out(instrument: Instrument) -> InstrumentOut:
+    return InstrumentOut(
+        id=instrument.id,
+        kind=instrument.kind,
+        name=instrument.name,
+        symbol=instrument.symbol,
+        exchange=instrument.exchange,
+        currency=instrument.currency,
+        isin=instrument.isin,
+    )
+
+
+def _entry_out(
+    row: LedgerEntry, account_id: uuid.UUID, account_name: str, instrument_id: uuid.UUID
+) -> EntryOut:
+    return EntryOut(
+        id=row.id,
+        holding_id=row.holding_id,
+        account_id=account_id,
+        account_name=account_name,
+        instrument_id=instrument_id,
+        owner_child_id=row.owner_child_id,
+        day=row.day,
+        type=row.type,
+        units=row.units,
+        price=row.price,
+        fees=row.fees,
+        cash_amount=row.cash_amount,
+        cash_currency=row.cash_currency,
+        source=row.source,
+        note=row.note,
+        created_at=row.created_at,
+    )
+
+
+# The overview
+
+
+def _change(change: valuation.Change | None) -> ChangeOut | None:
+    if change is None:
+        return None
+    return ChangeOut(
+        base_day=change.base_day,
+        change=_money(change.change),
+        pct=change.pct,
+        added=_money(change.added),
+    )
+
+
+def _line_order(line: LineOut) -> tuple[bool, Decimal, str]:
+    # By value, highest first; never-priced lines last.
+    return (line.value is None, -(line.value or ZERO), line.instrument.name.lower())
+
+
+async def overview(
+    session: AsyncSession, household_id: uuid.UUID, owner: uuid.UUID | None
+) -> OverviewOut:
+    """The owner's holdings today (`owner` None: the household's), grouped by kind."""
+    await _check_owner(session, household_id, owner)
+    today = valuation.today()
+    at = now()
+    found = await valuation.positions(session, household_id, owner, today)
+    variation = await valuation.variation(session, household_id, owner, today)
+    accounts = {
+        row.account.id: row
+        for row in await banking.list_accounts(session, household_id, include_archived=True)
+    }
+    held = (
+        await session.execute(
+            select(Instrument).where(Instrument.id.in_([p.instrument_id for p in found.lines]))
+        )
+    ).scalars()
+    by_id = {i.id: i for i in held}
+
+    lines: dict[str, list[LineOut]] = defaultdict(list)
+    per_account: dict[uuid.UUID, Decimal] = defaultdict(Decimal)
+    stale = 0
+    as_of: datetime | None = None
+    gain, partial, any_gain = ZERO, False, False
+    for position in found.lines:
+        price: PriceOut | None = None
+        if position.price is not None:
+            is_stale = prices.is_stale(position.kind, position.price.as_of, at)
+            stale += is_stale
+            as_of = max(as_of, position.price.as_of) if as_of else position.price.as_of
+            price = PriceOut(
+                amount=position.price.price,
+                currency=position.price.currency,
+                as_of=position.price.as_of,
+                stale=is_stale,
+            )
+        line_accounts: list[LineAccountOut] = []
+        for h in position.holdings:
+            account = accounts[h.scope.account_id].account
+            per_account[account.id] += h.value or ZERO
+            line_accounts.append(
+                LineAccountOut(
+                    account_id=account.id,
+                    display_name=account.display_name,
+                    units=h.units.quantize(UNITS),
+                    by_hand=(
+                        h.scope.source == "manual"
+                        and account.kind != "exchange"
+                        and account.archived_at is None
+                    ),
+                )
+            )
+        line_accounts.sort(key=lambda a: (a.display_name.lower(), str(a.account_id)))
+        pvw: PaidVsWorthOut | None = None
+        if position.paid_vs_worth is not None:
+            pvw = PaidVsWorthOut(amount=_money(position.paid_vs_worth), partial=position.partial)
+            gain += position.paid_vs_worth
+            any_gain = True
+        if position.value is not None and (pvw is None or pvw.partial):
+            partial = True
+        lines[position.kind].append(
+            LineOut(
+                instrument=instrument_out(by_id[position.instrument_id]),
+                units=position.units.quantize(UNITS),
+                price=price,
+                value=None if position.value is None else _money(position.value),
+                paid_vs_worth=pvw,
+                accounts=line_accounts,
+                can_buy_more=any(a.by_hand for a in line_accounts),
+            )
+        )
+
+    total = found.total
+    worth = _money(total.value)
+    split = [
+        SplitOut(
+            kind=kind,
+            value=_money(total.by_kind[kind]),
+            pct=None if worth == 0 else (total.by_kind[kind] * 100 / worth).quantize(PERCENT),
+        )
+        for kind in KINDS
+        if kind in total.by_kind
+    ]
+    groups = [
+        GroupOut(
+            kind=kind,
+            value=_money(total.by_kind.get(kind, ZERO)),
+            lines=sorted(lines[kind], key=_line_order),
+        )
+        for kind in KINDS
+        if lines.get(kind)
+    ]
+    open_accounts = [
+        row
+        for row in accounts.values()
+        if row.account.archived_at is None and row.account.owner_child_id == owner
+    ]
+    broker_cash = [
+        BrokerCashOut(
+            account_id=row.account.id,
+            display_name=row.account.display_name,
+            amount=None if row.balance is None else row.balance.amount,
+            currency=row.balance.currency if row.balance is not None else row.account.currency,
+        )
+        for row in open_accounts
+        if owner is None
+        and (row.account.manual_kind in CASH_KINDS or row.account.kind == "exchange")
+    ]
+    owned = [
+        OwnedAccountOut(
+            account_id=row.account.id,
+            display_name=row.account.display_name,
+            cash=(
+                None
+                if row.balance is None
+                else CashOut(amount=row.balance.amount, currency=row.balance.currency)
+            ),
+            holdings_value=_money(per_account.get(row.account.id, ZERO)),
+        )
+        for row in open_accounts
+        if owner is not None
+    ]
+    exchanges = [
+        ExchangeOut(
+            account_id=row.account.id,
+            display_name=row.account.display_name,
+            last_synced_at=row.account.last_synced_at,
+            last_sync_status=row.account.last_sync_status,
+        )
+        for row in open_accounts
+        if row.account.kind == "exchange"
+    ]
+    return OverviewOut(
+        currency=total.currency,
+        prices_as_of=as_of,
+        stale=stale,
+        unpriced=sum(1 for p in found.lines if p.value is None),
+        worth=worth,
+        since_month=_change(variation.since_month),
+        since_year=_change(variation.since_year),
+        paid_vs_worth=(PaidVsWorthOut(amount=_money(gain), partial=partial) if any_gain else None),
+        split=split,
+        groups=groups,
+        broker_cash=broker_cash,
+        owned_accounts=owned,
+        accounts=[
+            AccountValueOut(account_id=account_id, value=_money(value))
+            for account_id, value in per_account.items()
+        ],
+        exchanges=exchanges,
+    )
+
+
+# Search and instruments
+
+
+def _listing_out(listing: Listing) -> ListingOut:
+    return ListingOut(
+        kind=listing.kind,
+        name=listing.name,
+        symbol=listing.symbol,
+        exchange=listing.exchange,
+        currency=listing.currency,
+        isin=listing.isin,
+        yahoo_symbol=listing.yahoo_symbol,
+        av_symbol=listing.av_symbol,
+        coingecko_id=listing.coingecko_id,
+    )
+
+
+async def search(session: AsyncSession, settings: SettingsService, query: str) -> list[ListingOut]:
+    """Listings matching a name, ticker or ISIN; coins in the household's currency."""
+    currency = (await household_service.require_household(session)).base_currency
+    async with await pricing_service.FACTORY(settings) as pricing:
+        try:
+            found = await pricing.search(query, crypto_currency=currency)
+        except PriceRateLimited:
+            raise BadGateway("The price sources are busy: try again in a minute") from None
+        except PriceError:
+            raise BadGateway("The price sources aren't answering: try again in a minute") from None
+    return [_listing_out(listing) for listing in found]
+
+
+async def add_instrument(
+    session: AsyncSession, household_id: uuid.UUID, listing: Listing
+) -> Instrument:
+    """The household's instrument for this listing, created on first use. Flushes; the caller
+    commits before pricing it (`price_now`), so no lock waits on a price source."""
+    return await instruments.get_or_create_instrument(session, household_id, listing)
+
+
+async def price_now(
+    session: AsyncSession,
+    settings: SettingsService,
+    household_id: uuid.UUID,
+    instrument_id: uuid.UUID,
+) -> None:
+    """Ask for the instrument's latest price at once. A source that can't answer leaves it
+    unpriced until the next scheduled refresh, and never fails the caller. Commits."""
+    try:
+        async with await pricing_service.FACTORY(settings) as pricing:
+            # The Alpha Vantage budget is written on this session: committed before the request.
+            pricing.after_budget_write = session.commit
+            result = await prices.refresh(
+                session, pricing, household_id, instrument_ids=[instrument_id]
+            )
+    except PriceError as exc:
+        log.info(
+            "price on add unavailable",
+            extra={"instrument_id": str(instrument_id), "error": type(exc).__name__},
+        )
+        await session.rollback()
+        return
+    if result.failed:
+        log.info("price on add unavailable", extra={"instrument_id": str(instrument_id)})
+    await session.commit()
+
+
+# Entries
+
+
+async def _has_entries(session: AsyncSession, household_id: uuid.UUID) -> bool:
+    found = await session.execute(
+        select(LedgerEntry.id)
+        .join(Holding, Holding.id == LedgerEntry.holding_id)
+        .join(Instrument, Instrument.id == Holding.instrument_id)
+        .where(Instrument.household_id == household_id)
+        .limit(1)
+    )
+    return found.first() is not None
+
+
+async def _account_name(
+    session: AsyncSession, household_id: uuid.UUID, account_id: uuid.UUID
+) -> str:
+    return (await banking.get_account(session, account_id, household_id)).display_name
+
+
+async def record_entry(
+    session: AsyncSession, actor_id: uuid.UUID, household_id: uuid.UUID, entry: EntryIn
+) -> RecordOut:
+    """Record a buy, a sale or a unit edit. The household's first entry ever queues the
+    backfill of the year's snapshots (`investments.snapshot {"backfill": true}`): from then on
+    it holds something whose history can be valued."""
+    first = not await _has_entries(session, household_id)
+    result = await ledger.record(session, actor_id, household_id, entry)
+    if first:
+        await jobs_service.enqueue(session, valuation.JOB_NAME, {"backfill": True})
+    name = await _account_name(session, household_id, entry.account_id)
+    cash = None
+    if result.cash is not None:
+        cash = CashMoveOut(
+            account_id=result.cash.account_id,
+            before=_money(result.cash.balance - result.cash.amount),
+            after=_money(result.cash.balance),
+        )
+    return RecordOut(
+        entries=[
+            _entry_out(row, entry.account_id, name, entry.instrument_id) for row in result.entries
+        ],
+        cash=cash,
+    )
+
+
+async def list_entries(
+    session: AsyncSession,
+    household_id: uuid.UUID,
+    instrument_id: uuid.UUID,
+    owner: uuid.UUID | None,
+) -> list[EntryOut]:
+    """The owner's entries in the instrument, across accounts, newest first."""
+    await _check_owner(session, household_id, owner)
+    instrument = await _instrument(session, household_id, instrument_id)
+    scopes = [
+        s
+        for s in await valuation.scope(session, household_id, owner)
+        if s.instrument_id == instrument.id
+    ]
+    names = await banking.account_names(session, household_id)
+    account_of = {s.holding_id: s.account_id for s in scopes}
+    return [
+        _entry_out(
+            row, account_of[row.holding_id], names[account_of[row.holding_id]], instrument.id
+        )
+        for row in await valuation.owner_entries(session, scopes, owner)
+    ]
+
+
+async def delete_entry(
+    session: AsyncSession, actor_id: uuid.UUID, household_id: uuid.UUID, entry_id: uuid.UUID
+) -> DeletedEntryOut:
+    deleted = await ledger.delete_entry(session, actor_id, household_id, entry_id)
+    return DeletedEntryOut(**deleted.model_dump())
+
+
+async def restore_entry(
+    session: AsyncSession, actor_id: uuid.UUID, household_id: uuid.UUID, deleted: DeletedEntry
+) -> EntryOut:
+    row = await ledger.restore_entry(session, actor_id, household_id, deleted)
+    name = await _account_name(session, household_id, deleted.account_id)
+    return _entry_out(row, deleted.account_id, name, deleted.instrument_id)
+
+
+# Choosing another market
+
+
+async def relist(
+    session: AsyncSession,
+    actor_id: uuid.UUID,
+    household_id: uuid.UUID,
+    instrument_id: uuid.UUID,
+    listing: Listing,
+) -> Instrument:
+    """Move every holding of `instrument_id`, with its entries, to the listing's instrument
+    (created if needed). A holding meeting one already there in the same account becomes one
+    with it. The old instrument, used by nothing after, is deleted with its prices. The
+    snapshots are queued for a recompute from the earliest entry moved. Flushes; the caller
+    commits, then prices the new listing (`price_now`)."""
+    old = await _instrument(session, household_id, instrument_id)
+    new = await instruments.get_or_create_instrument(session, household_id, listing)
+    if new.id == old.id:
+        return new
+    moving = list(
+        (
+            await session.execute(
+                select(Holding)
+                .where(Holding.instrument_id == old.id)
+                .order_by(Holding.created_at, Holding.id)
+                .with_for_update()
+            )
+        ).scalars()
+    )
+    earliest = (
+        await session.execute(
+            select(func.min(LedgerEntry.day)).where(
+                LedgerEntry.holding_id.in_([h.id for h in moving])
+            )
+        )
+    ).scalar_one()
+    for holding in moving:
+        target = (
+            await session.execute(
+                select(Holding)
+                .where(
+                    Holding.account_id == holding.account_id,
+                    Holding.instrument_id == new.id,
+                    Holding.exchange_asset.is_not_distinct_from(holding.exchange_asset),
+                )
+                .with_for_update()
+            )
+        ).scalar_one_or_none()
+        if target is None:
+            holding.instrument_id = new.id
+            continue
+        await _merge(session, holding, target)
+    await session.flush()
+    await audit(
+        session,
+        "investments.relisted",
+        actor_user_id=actor_id,
+        target_type="instrument",
+        target_id=str(new.id),
+        metadata={"from": str(old.id), "holdings": len(moving)},
+    )
+    await session.delete(old)
+    await session.flush()
+    if earliest is not None:
+        await valuation.queue_recompute(session, household_id, earliest)
+    return new
+
+
+async def _merge(session: AsyncSession, holding: Holding, target: Holding) -> None:
+    """Move `holding`'s entries into `target`, in the same account, and drop `holding`."""
+    theirs = select(LedgerEntry.external_id).where(
+        LedgerEntry.holding_id == target.id, LedgerEntry.external_id.is_not(None)
+    )
+    clash = await session.execute(
+        select(LedgerEntry.id)
+        .where(LedgerEntry.holding_id == holding.id, LedgerEntry.external_id.in_(theirs))
+        .limit(1)
+    )
+    if clash.first() is not None:
+        raise Conflict(
+            "That market already holds the same imported entries in this account: delete one "
+            "of them first"
+        )
+    await session.execute(
+        update(LedgerEntry)
+        .where(LedgerEntry.holding_id == holding.id)
+        .values(holding_id=target.id)
+        .execution_options(synchronize_session=False)
+    )
+    await session.execute(delete(Holding).where(Holding.id == holding.id))
+    session.expunge(holding)

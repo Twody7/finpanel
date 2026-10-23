@@ -38,6 +38,9 @@ from finpanel.modules.expenses import descriptors as expenses_descriptors
 from finpanel.modules.expenses.websearch import RATE_PER_MINUTE as WEB_SEARCH_RATE_PER_MINUTE
 from finpanel.modules.gdrive import descriptors as gdrive_descriptors
 from finpanel.modules.investments import descriptors as investments_descriptors
+from finpanel.modules.investments.service import (
+    SEARCH_RATE_PER_MINUTE as INVESTMENTS_SEARCH_RATE_PER_MINUTE,
+)
 from finpanel.modules.plan import descriptors as plan_descriptors
 from finpanel.modules.settings.descriptors import register_all
 from finpanel.modules.settings.service import DataKeyProvider
@@ -183,6 +186,12 @@ def create_app() -> FastAPI:
                 by_client_ip,
                 RateLimiter(WEB_SEARCH_RATE_PER_MINUTE),
             ),
+            # Each listing search asks Yahoo and CoinGecko.
+            (
+                lambda r: r.url.path == "/api/v1/investments/search",
+                by_client_ip,
+                RateLimiter(INVESTMENTS_SEARCH_RATE_PER_MINUTE),
+            ),
             (
                 lambda r: r.url.path.startswith("/api/v1/"),
                 by_client_ip,
@@ -234,6 +243,7 @@ def _include_module_routers(api: APIRouter) -> None:
     from finpanel.modules.expenses.rules_router import router as rules_router
     from finpanel.modules.gdrive.router import router as gdrive_router
     from finpanel.modules.household.router import router as household_router
+    from finpanel.modules.investments.router import router as investments_router
     from finpanel.modules.jobs.router import router as jobs_router
     from finpanel.modules.plan.router import router as plan_router
     from finpanel.modules.settings.router import router as settings_router
@@ -253,3 +263,4 @@ def _include_module_routers(api: APIRouter) -> None:
     api.include_router(rules_router)
     api.include_router(expenses_router)
     api.include_router(plan_router)
+    api.include_router(investments_router)

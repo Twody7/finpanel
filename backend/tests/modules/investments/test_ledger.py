@@ -21,7 +21,7 @@ from finpanel.core.errors import BadRequest, Conflict, NotFound
 from finpanel.modules.banking import service as banking
 from finpanel.modules.banking.models import Account, AccountBalance
 from finpanel.modules.household.models import Household
-from finpanel.modules.investments import instruments, ledger
+from finpanel.modules.investments import instruments, ledger, valuation
 from finpanel.modules.investments.models import FxRate, Holding, Instrument, LedgerEntry
 from finpanel.modules.investments.schemas import ChildUnitsIn, DeletedEntry, EntryIn
 from tests.modules.investments.conftest import listing as make_listing
@@ -119,7 +119,7 @@ def _entry(account: Account, instrument: Instrument, **over: Any) -> EntryIn:
 async def _cash(db: AsyncSession, account: Account) -> Decimal:
     (row,) = [
         r
-        for r in await banking.list_accounts(db, account.household_id)
+        for r in await banking.list_accounts(db, account.household_id, include_archived=True)
         if r.account.id == account.id
     ]
     assert row.balance is not None
@@ -150,7 +150,9 @@ async def test_buying_more_adds_units_and_takes_the_cost_off_the_brokers_cash(
     (entry,) = result.entries
     assert entry.type == "buy" and entry.units == Decimal(2) and entry.source == "manual"
     assert entry.cash_amount == Decimal("-264.6000") and entry.cash_currency == "EUR"
-    assert result.cash == ledger.CashMove(broker.id, Decimal("-264.6000"), "EUR")
+    assert result.cash == ledger.CashMove(
+        broker.id, Decimal("-264.6000"), "EUR", Decimal("735.4000")
+    )
     assert await _held(db, broker, listing) == Decimal(2)
     assert await _cash(db, broker) == Decimal("735.4000")
     holding = await db.get(Holding, entry.holding_id)
@@ -181,7 +183,9 @@ async def test_a_usd_buy_converts_its_cost_at_that_days_rate(
         household,
         _entry(broker, usd_listing, price=Decimal("100"), fees=Decimal("0.50")),
     )
-    assert result.cash == ledger.CashMove(broker.id, Decimal("-160.4000"), "EUR")
+    assert result.cash == ledger.CashMove(
+        broker.id, Decimal("-160.4000"), "EUR", Decimal("839.6000")
+    )
     assert await _cash(db, broker) == Decimal("839.6000")
 
 
@@ -207,7 +211,9 @@ async def test_a_sale_adds_what_it_fetched_less_fees(
     )
     (entry,) = result.entries
     assert entry.units == Decimal(-1)
-    assert result.cash == ledger.CashMove(broker.id, Decimal("148.0000"), "EUR")
+    assert result.cash == ledger.CashMove(
+        broker.id, Decimal("148.0000"), "EUR", Decimal("948.0000")
+    )
     assert await _held(db, broker, listing) == Decimal(1)
     assert await _cash(db, broker) == Decimal("948.0000")
 
@@ -371,6 +377,48 @@ async def test_another_households_account_instrument_or_entry_is_not_found(
         await ledger.record(
             db, ACTOR, household.id, _entry(broker, listing, instrument_id=uuid.uuid4())
         )
+
+
+async def test_an_entry_dated_in_the_future_is_refused(
+    household: Household,
+    db: AsyncSession,
+    broker: Account,
+    listing: Instrument,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(valuation, "today", lambda: DAY)
+    tomorrow = date(2026, 10, 22)
+    with pytest.raises(Conflict) as refused:
+        await _record(db, household, _entry(broker, listing, day=tomorrow))
+    assert refused.value.detail == ledger.FUTURE
+    assert await _held(db, broker, listing) == Decimal(0)
+    assert await _cash(db, broker) == Decimal("1000.0000")
+
+    (entry,) = (await _record(db, household, _entry(broker, listing))).entries
+    deleted = await ledger.delete_entry(db, ACTOR, household.id, entry.id)
+    with pytest.raises(Conflict) as refused:
+        await ledger.restore_entry(
+            db, ACTOR, household.id, deleted.model_copy(update={"day": tomorrow})
+        )
+    assert refused.value.detail == ledger.FUTURE
+    assert await db.get(LedgerEntry, entry.id) is None
+    assert await _cash(db, broker) == Decimal("1000.0000")
+
+
+async def test_an_archived_account_takes_no_entries(
+    household: Household, db: AsyncSession, broker: Account, listing: Instrument
+) -> None:
+    (entry,) = (await _record(db, household, _entry(broker, listing))).entries
+    deleted = await ledger.delete_entry(db, ACTOR, household.id, entry.id)
+    await banking.archive_account(db, ACTOR, broker.id, household.id)
+    with pytest.raises(Conflict) as refused:
+        await _record(db, household, _entry(broker, listing))
+    assert refused.value.detail == "The account is archived: restore it to record entries"
+    with pytest.raises(Conflict) as refused:
+        await ledger.restore_entry(db, ACTOR, household.id, deleted)
+    assert refused.value.detail == "The account is archived: restore it to record entries"
+    assert await _held(db, broker, listing) == Decimal(0)
+    assert await _cash(db, broker) == Decimal("1000.0000")
 
 
 async def test_tiny_prices_and_long_decimals_stay_exact(

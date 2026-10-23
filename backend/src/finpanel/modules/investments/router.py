@@ -1,0 +1,130 @@
+from __future__ import annotations
+
+import uuid
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Query
+from pydantic import StringConstraints
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from finpanel.core.db import get_session
+from finpanel.core.deps import current_user, require_csrf, settings_service
+from finpanel.modules.auth.models import User
+from finpanel.modules.investments import service
+from finpanel.modules.investments.schemas import (
+    DeletedEntryOut,
+    EntryIn,
+    EntryOut,
+    InstrumentOut,
+    ListingIn,
+    ListingOut,
+    OverviewOut,
+    RecordOut,
+    RelistIn,
+)
+from finpanel.modules.settings.service import SettingsService
+
+router = APIRouter(prefix="/investments", tags=["investments"])
+
+# A name, ticker or ISIN: two characters at least, once trimmed.
+SearchQuery = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=2, max_length=80), Query()
+]
+
+
+@router.get("/overview", response_model=OverviewOut)
+async def overview(
+    owner: uuid.UUID | None = None,
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_session),
+) -> OverviewOut:
+    """The household's holdings (or, with `owner`, a child's), grouped by kind."""
+    return await service.overview(db, user.household_id, owner)
+
+
+@router.get("/search", response_model=list[ListingOut])
+async def search(
+    q: SearchQuery,
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_session),
+    settings: SettingsService = Depends(settings_service),
+) -> list[ListingOut]:
+    # Rate-limited in main.py.
+    return await service.search(db, settings, q)
+
+
+@router.post("/instruments", response_model=InstrumentOut, dependencies=[Depends(require_csrf)])
+async def add_instrument(
+    body: ListingIn,
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_session),
+    settings: SettingsService = Depends(settings_service),
+) -> InstrumentOut:
+    """The household's instrument for this listing (created on first use), priced at once."""
+    instrument = await service.add_instrument(db, user.household_id, body.to_listing())
+    out = service.instrument_out(instrument)
+    await db.commit()
+    await service.price_now(db, settings, user.household_id, out.id)
+    return out
+
+
+@router.post("/entries", response_model=RecordOut, dependencies=[Depends(require_csrf)])
+async def record_entry(
+    body: EntryIn,
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_session),
+) -> RecordOut:
+    out = await service.record_entry(db, user.id, user.household_id, body)
+    await db.commit()
+    return out
+
+
+@router.get("/instruments/{instrument_id}/entries", response_model=list[EntryOut])
+async def list_entries(
+    instrument_id: uuid.UUID,
+    owner: uuid.UUID | None = None,
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_session),
+) -> list[EntryOut]:
+    return await service.list_entries(db, user.household_id, instrument_id, owner)
+
+
+@router.post("/holdings/relist", response_model=InstrumentOut, dependencies=[Depends(require_csrf)])
+async def relist(
+    body: RelistIn,
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_session),
+    settings: SettingsService = Depends(settings_service),
+) -> InstrumentOut:
+    """Choose another market: everything held on `instrument_id` moves to `listing`."""
+    instrument = await service.relist(
+        db, user.id, user.household_id, body.instrument_id, body.listing.to_listing()
+    )
+    out = service.instrument_out(instrument)
+    await db.commit()
+    await service.price_now(db, settings, user.household_id, out.id)
+    return out
+
+
+@router.delete(
+    "/entries/{entry_id}", response_model=DeletedEntryOut, dependencies=[Depends(require_csrf)]
+)
+async def delete_entry(
+    entry_id: uuid.UUID,
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_session),
+) -> DeletedEntryOut:
+    out = await service.delete_entry(db, user.id, user.household_id, entry_id)
+    await db.commit()
+    return out
+
+
+@router.post("/entries/restore", response_model=EntryOut, dependencies=[Depends(require_csrf)])
+async def restore_entry(
+    body: DeletedEntryOut,
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_session),
+) -> EntryOut:
+    out = await service.restore_entry(db, user.id, user.household_id, body)
+    await db.commit()
+    return out

@@ -35,7 +35,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from finpanel.modules.banking import service as banking
 from finpanel.modules.household import service as household_service
-from finpanel.modules.investments import fx, prices
+from finpanel.modules.investments import cost, fx, prices
 from finpanel.modules.investments.models import (
     FxRate,
     Holding,
@@ -184,10 +184,9 @@ class _Units:
         return held
 
 
-async def _ledger_units(
-    session: AsyncSession, scopes: Sequence[HoldingScope], owner: Owner, until: date
-) -> _Units:
-    instrument_of = {s.holding_id: s.instrument_id for s in scopes}
+def _counted(scopes: Sequence[HoldingScope], owner: Owner) -> ColumnElement[bool] | None:
+    """The ledger entries that count for `owner` in these holdings: all of a holding the owner
+    has whole, only the owner's own in the others. None when no entry can count."""
     whole = [s.holding_id for s in scopes if s.source == "manual" and s.whole]
     partial = [s.holding_id for s in scopes if s.source == "manual" and not s.whole]
     owned = (
@@ -200,14 +199,43 @@ async def _ledger_units(
         counted.append(LedgerEntry.holding_id.in_(whole))
     if partial:
         counted.append(and_(LedgerEntry.holding_id.in_(partial), owned))
-    if not counted:
+    return or_(*counted) if counted else None
+
+
+async def _ledger_units(
+    session: AsyncSession, scopes: Sequence[HoldingScope], owner: Owner, until: date
+) -> _Units:
+    instrument_of = {s.holding_id: s.instrument_id for s in scopes}
+    counted = _counted(scopes, owner)
+    if counted is None:
         return _Units([])
     rows = await session.execute(
         select(LedgerEntry.holding_id, LedgerEntry.day, LedgerEntry.units).where(
-            or_(*counted), LedgerEntry.day <= until
+            counted, LedgerEntry.day <= until
         )
     )
     return _Units((instrument_of[h], day, units) for h, day, units in rows.tuples())
+
+
+async def owner_entries(
+    session: AsyncSession,
+    scopes: Sequence[HoldingScope],
+    owner: Owner,
+    *,
+    until: date | None = None,
+) -> list[LedgerEntry]:
+    """The ledger entries that count for `owner` in these holdings (up to `until`), newest
+    first: what a line's History lists and its cost is worked out from."""
+    counted = _counted(scopes, owner)
+    if counted is None:
+        return []
+    query = select(LedgerEntry).where(counted)
+    if until is not None:
+        query = query.where(LedgerEntry.day <= until)
+    rows = await session.execute(
+        query.order_by(LedgerEntry.day.desc(), LedgerEntry.created_at.desc(), LedgerEntry.id.desc())
+    )
+    return list(rows.scalars())
 
 
 # Valuing
@@ -320,6 +348,111 @@ async def value_on(
     scopes = await scope(session, household_id, owner)
     units = await _ledger_units(session, scopes, owner, day)
     return (await _value(p, scopes, units, day, live=live))[0]
+
+
+# Lines
+
+
+@dataclass(frozen=True)
+class HoldingPosition:
+    """What one holding holds for the owner, and its worth in the base currency (None without
+    a price or a rate)."""
+
+    scope: HoldingScope
+    units: Decimal
+    value: Decimal | None
+
+
+@dataclass(frozen=True)
+class Position:
+    """One instrument, summed across the owner's holdings of it."""
+
+    instrument_id: uuid.UUID
+    kind: str
+    units: Decimal
+    price: prices.PriceRow | None
+    # In the base currency; None when left out of the totals.
+    value: Decimal | None
+    # Worth less cost over the units whose price paid is known; None when there are none, or
+    # no price or rate to value them.
+    paid_vs_worth: Decimal | None
+    # True when some units' price paid isn't known.
+    partial: bool
+    # Only the holdings that hold something.
+    holdings: list[HoldingPosition]
+
+
+@dataclass(frozen=True)
+class Positions:
+    # The same figure as `value_on(..., live=True)`: the lines' values add up to it.
+    total: DayValue
+    lines: list[Position]
+
+
+async def positions(
+    session: AsyncSession, household_id: uuid.UUID, owner: Owner, day: date
+) -> Positions:
+    """What `owner` holds at the end of `day`, line by line, at each listing's latest quote:
+    units per holding, value, and paid vs worth (cost converted at the day's rate, as the
+    value is). Lines that hold nothing are left out."""
+    p = _Pass(session, await _base_currency(session))
+    scopes = await scope(session, household_id, owner)
+    units = await _ledger_units(session, scopes, owner, day)
+    total, _ = await _value(p, scopes, units, day, live=True)
+    entries = await owner_entries(session, scopes, owner, until=day)
+    held: dict[uuid.UUID, Decimal] = defaultdict(Decimal)
+    by_instrument: dict[uuid.UUID, list[LedgerEntry]] = defaultdict(list)
+    instrument_of = {s.holding_id: s.instrument_id for s in scopes}
+    for entry in entries:
+        held[entry.holding_id] += entry.units
+        by_instrument[instrument_of[entry.holding_id]].append(entry)
+    kraken = [s.holding_id for s in scopes if s.source == "exchange"]
+    if kraken:
+        for holding_id, found in (await exchange_units(session, kraken, day)).items():
+            held[holding_id] += found
+    rows = await session.execute(
+        select(Instrument.id, Instrument.currency).where(
+            Instrument.id.in_({s.instrument_id for s in scopes})
+        )
+    )
+    # A Result has keys(): dict() would read it as a mapping.
+    currencies = {instrument_id: currency for instrument_id, currency in rows.tuples()}
+    every = sorted(currencies)
+    grouped: dict[uuid.UUID, list[HoldingScope]] = defaultdict(list)
+    for s in scopes:
+        if held.get(s.holding_id, ZERO) != 0:
+            grouped[s.instrument_id].append(s)
+    lines: list[Position] = []
+    for instrument_id, holding_scopes in grouped.items():
+        line_units = sum((held[s.holding_id] for s in holding_scopes), ZERO)
+        if line_units == 0:
+            continue
+        price = await p.price(instrument_id, day, True, every)
+        value = await p.worth(price, day, line_units)
+        holdings = [
+            HoldingPosition(s, held[s.holding_id], await p.worth(price, day, held[s.holding_id]))
+            for s in holding_scopes
+        ]
+        basis = cost.position_cost(by_instrument.get(instrument_id, []))
+        gain: Decimal | None = None
+        if value is not None and basis.known_units > 0:
+            known = await p.worth(price, day, basis.known_units)
+            paid = await p.to_base(day, basis.known_cost_ccy, currencies[instrument_id])
+            if known is not None and paid is not None:
+                gain = known - paid
+        lines.append(
+            Position(
+                instrument_id,
+                holding_scopes[0].kind,
+                line_units,
+                price,
+                value,
+                gain,
+                basis.known_units != line_units,
+                holdings,
+            )
+        )
+    return Positions(total, lines)
 
 
 # Snapshots

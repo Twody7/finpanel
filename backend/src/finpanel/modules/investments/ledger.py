@@ -28,6 +28,8 @@ ZERO = Decimal(0)
 FROM_KRAKEN = "Kraken's units come from Kraken"
 TOO_MUCH = "That is more money than an account can hold"
 ENTRY_NOT_FOUND = "Entry not found"
+ARCHIVED = "The account is archived: restore it to record entries"
+FUTURE = "The date is in the future: pick today or an earlier day"
 
 
 @dataclass(frozen=True)
@@ -36,6 +38,8 @@ class CashMove:
     # Signed, in the account's currency: a buy is negative, a sale positive.
     amount: Decimal
     currency: str
+    # The account's balance once moved.
+    balance: Decimal
 
 
 @dataclass(frozen=True)
@@ -63,10 +67,19 @@ class _Account:
 async def _account(
     session: AsyncSession, household_id: uuid.UUID, account_id: uuid.UUID
 ) -> _Account:
+    """The account an entry goes into: this household's, open, and not an exchange's."""
     account = await banking.get_account(session, account_id, household_id)
     if account.kind == "exchange":
         raise Conflict(FROM_KRAKEN)
+    if account.archived_at is not None:
+        raise Conflict(ARCHIVED)
     return _Account(account.id, account.kind, account.currency)
+
+
+def _refuse_future(day: date) -> None:
+    """Days are UTC days, as prices' and snapshots' are (`valuation.today`)."""
+    if day > valuation.today():
+        raise Conflict(FUTURE)
 
 
 async def _instrument(
@@ -187,10 +200,12 @@ async def _move_cash(
     account_id: uuid.UUID,
     amount: Decimal,
     reason: str,
-) -> None:
-    await banking.adjust_manual_balance(
+) -> Decimal:
+    """Move the account's cash; returns its balance after."""
+    row = await banking.adjust_manual_balance(
         session, actor_id, account_id, household_id, amount, reason=reason
     )
+    return row.amount
 
 
 async def _audit(
@@ -233,6 +248,7 @@ async def record(
 ) -> RecordResult:
     """Record a buy, a sale or a unit edit, finding or creating the holding, and move the
     broker cash a priced buy or sale moves. Every refusal comes before anything is written."""
+    _refuse_future(entry.day)
     account = await _account(session, household_id, entry.account_id)
     instrument = await _instrument(session, household_id, entry.instrument_id)
     units = -entry.units if entry.type == "sell" else entry.units
@@ -248,10 +264,10 @@ async def record(
     move = None
     if cash is not None:
         # First, so a balance too large to store refuses the entry with it.
-        await _move_cash(
+        balance = await _move_cash(
             session, actor_id, household_id, account.id, cash, f"investments.{entry.type}"
         )
-        move = CashMove(account.id, cash, account.currency)
+        move = CashMove(account.id, cash, account.currency, balance)
     row = LedgerEntry(
         holding_id=holding.id,
         owner_child_id=entry.owner_child_id,
@@ -327,6 +343,7 @@ async def restore_entry(
     """Put a deleted entry back under its own id, in the holding it was in, and move its cash
     again. The payload comes back from the client, so all of it is checked before anything is
     written: the account and instrument are this household's, and the holding is theirs."""
+    _refuse_future(deleted.day)
     account = await _account(session, household_id, deleted.account_id)
     instrument = await _instrument(session, household_id, deleted.instrument_id)
     if await session.get(LedgerEntry, deleted.id) is not None:

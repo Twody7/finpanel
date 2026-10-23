@@ -1592,6 +1592,151 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/investments/overview": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Overview
+     * @description The household's holdings (or, with `owner`, a child's), grouped by kind.
+     */
+    get: operations["overview_api_v1_investments_overview_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/investments/search": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Search */
+    get: operations["search_api_v1_investments_search_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/investments/instruments": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Add Instrument
+     * @description The household's instrument for this listing (created on first use), priced at once.
+     */
+    post: operations["add_instrument_api_v1_investments_instruments_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/investments/entries": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Record Entry */
+    post: operations["record_entry_api_v1_investments_entries_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/investments/instruments/{instrument_id}/entries": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List Entries */
+    get: operations["list_entries_api_v1_investments_instruments__instrument_id__entries_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/investments/holdings/relist": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Relist
+     * @description Choose another market: everything held on `instrument_id` moves to `listing`.
+     */
+    post: operations["relist_api_v1_investments_holdings_relist_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/investments/entries/{entry_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /** Delete Entry */
+    delete: operations["delete_entry_api_v1_investments_entries__entry_id__delete"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/investments/entries/restore": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Restore Entry */
+    post: operations["restore_entry_api_v1_investments_entries_restore_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1687,6 +1832,16 @@ export interface components {
        * @enum {string}
        */
       reason: "rate_limited" | "reconnect";
+    };
+    /** AccountValueOut */
+    AccountValueOut: {
+      /**
+       * Account Id
+       * Format: uuid
+       */
+      account_id: string;
+      /** Value */
+      value: string;
     };
     /** AuditOut */
     AuditOut: {
@@ -1940,6 +2095,20 @@ export interface components {
       /** Remainder */
       remainder: string;
     };
+    /** BrokerCashOut */
+    BrokerCashOut: {
+      /**
+       * Account Id
+       * Format: uuid
+       */
+      account_id: string;
+      /** Display Name */
+      display_name: string;
+      /** Amount */
+      amount: string | null;
+      /** Currency */
+      currency: string;
+    };
     /** BulkTriageIn */
     BulkTriageIn: {
       /** Ids */
@@ -1954,6 +2123,28 @@ export interface components {
     CallbackUrlOut: {
       /** Url */
       url: string;
+    };
+    /**
+     * CashMoveOut
+     * @description The account's cash before and after the entry, in the account's currency.
+     */
+    CashMoveOut: {
+      /**
+       * Account Id
+       * Format: uuid
+       */
+      account_id: string;
+      /** Before */
+      before: string;
+      /** After */
+      after: string;
+    };
+    /** CashOut */
+    CashOut: {
+      /** Amount */
+      amount: string;
+      /** Currency */
+      currency: string;
     };
     /** CategoryAmountOut */
     CategoryAmountOut: {
@@ -2033,12 +2224,39 @@ export interface components {
       /** Is Utility */
       is_utility?: boolean | null;
     };
+    /** ChangeOut */
+    ChangeOut: {
+      /**
+       * Base Day
+       * Format: date
+       */
+      base_day: string;
+      /** Change */
+      change: string;
+      /** Pct */
+      pct: string | null;
+      /** Added */
+      added: string;
+    };
     /** ChangePassword */
     ChangePassword: {
       /** Current Password */
       current_password: string;
       /** New Password */
       new_password: string;
+    };
+    /**
+     * ChildUnitsIn
+     * @description Part of an entry's units set aside for one child (phase 2: refused until then).
+     */
+    ChildUnitsIn: {
+      /**
+       * Child Id
+       * Format: uuid
+       */
+      child_id: string;
+      /** Units */
+      units: number | string;
     };
     /** CloseOut */
     CloseOut: {
@@ -2200,6 +2418,120 @@ export interface components {
        */
       account_id: string;
     };
+    /**
+     * DeletedEntryOut
+     * @description What `DELETE /investments/entries/{id}` answers, and what its undo sends back.
+     */
+    "DeletedEntryOut-Input": {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /**
+       * Holding Id
+       * Format: uuid
+       */
+      holding_id: string;
+      /**
+       * Account Id
+       * Format: uuid
+       */
+      account_id: string;
+      /**
+       * Instrument Id
+       * Format: uuid
+       */
+      instrument_id: string;
+      /** Owner Child Id */
+      owner_child_id: string | null;
+      /**
+       * Day
+       * Format: date
+       */
+      day: string;
+      /**
+       * Type
+       * @enum {string}
+       */
+      type: "buy" | "sell" | "adjust" | "opening";
+      /** Units */
+      units: number | string;
+      /** Price */
+      price: number | string | null;
+      /** Fees */
+      fees: number | string | null;
+      /** Cash Amount */
+      cash_amount: number | string | null;
+      /** Cash Currency */
+      cash_currency: string | null;
+      /**
+       * Source
+       * @enum {string}
+       */
+      source: "manual" | "import_xtb" | "import_degiro";
+      /** External Id */
+      external_id: string | null;
+      /** Note */
+      note: string | null;
+    };
+    /**
+     * DeletedEntryOut
+     * @description What `DELETE /investments/entries/{id}` answers, and what its undo sends back.
+     */
+    "DeletedEntryOut-Output": {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /**
+       * Holding Id
+       * Format: uuid
+       */
+      holding_id: string;
+      /**
+       * Account Id
+       * Format: uuid
+       */
+      account_id: string;
+      /**
+       * Instrument Id
+       * Format: uuid
+       */
+      instrument_id: string;
+      /** Owner Child Id */
+      owner_child_id: string | null;
+      /**
+       * Day
+       * Format: date
+       */
+      day: string;
+      /**
+       * Type
+       * @enum {string}
+       */
+      type: "buy" | "sell" | "adjust" | "opening";
+      /** Units */
+      units: string;
+      /** Price */
+      price: string | null;
+      /** Fees */
+      fees: string | null;
+      /** Cash Amount */
+      cash_amount: string | null;
+      /** Cash Currency */
+      cash_currency: string | null;
+      /**
+       * Source
+       * @enum {string}
+       */
+      source: "manual" | "import_xtb" | "import_degiro";
+      /** External Id */
+      external_id: string | null;
+      /** Note */
+      note: string | null;
+    };
     /** DeletionItemOut */
     DeletionItemOut: {
       /** Key */
@@ -2232,6 +2564,107 @@ export interface components {
       otpauth_uri: string;
     };
     /**
+     * EntryIn
+     * @description A buy, a sale or a unit edit someone records by hand.
+     *
+     *     `units` is what changes hands: above zero for a buy or a sale (the ledger stores a sale
+     *     negative), signed and other than zero for an adjustment. `price` and `fees` are in the
+     *     instrument's currency; an adjustment has neither, as it never moves cash.
+     */
+    EntryIn: {
+      /**
+       * Type
+       * @enum {string}
+       */
+      type: "buy" | "sell" | "adjust";
+      /**
+       * Instrument Id
+       * Format: uuid
+       */
+      instrument_id: string;
+      /**
+       * Account Id
+       * Format: uuid
+       */
+      account_id: string;
+      /**
+       * Day
+       * Format: date
+       */
+      day: string;
+      /** Units */
+      units: number | string;
+      /** Price */
+      price?: number | string | null;
+      /** Fees */
+      fees?: number | string | null;
+      /** Owner Child Id */
+      owner_child_id?: string | null;
+      /** Children */
+      children?: components["schemas"]["ChildUnitsIn"][];
+      /** Note */
+      note?: string | null;
+    };
+    /** EntryOut */
+    EntryOut: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /**
+       * Holding Id
+       * Format: uuid
+       */
+      holding_id: string;
+      /**
+       * Account Id
+       * Format: uuid
+       */
+      account_id: string;
+      /** Account Name */
+      account_name: string;
+      /**
+       * Instrument Id
+       * Format: uuid
+       */
+      instrument_id: string;
+      /** Owner Child Id */
+      owner_child_id: string | null;
+      /**
+       * Day
+       * Format: date
+       */
+      day: string;
+      /**
+       * Type
+       * @enum {string}
+       */
+      type: "buy" | "sell" | "adjust" | "opening";
+      /** Units */
+      units: string;
+      /** Price */
+      price: string | null;
+      /** Fees */
+      fees: string | null;
+      /** Cash Amount */
+      cash_amount: string | null;
+      /** Cash Currency */
+      cash_currency: string | null;
+      /**
+       * Source
+       * @enum {string}
+       */
+      source: "manual" | "import_xtb" | "import_degiro";
+      /** Note */
+      note: string | null;
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+    };
+    /**
      * EverydayCashOut
      * @description What sits in the everyday accounts now, for Home's Cash available.
      */
@@ -2248,6 +2681,20 @@ export interface components {
       buffers: string;
       /** After Buffers */
       after_buffers: string;
+    };
+    /** ExchangeOut */
+    ExchangeOut: {
+      /**
+       * Account Id
+       * Format: uuid
+       */
+      account_id: string;
+      /** Display Name */
+      display_name: string;
+      /** Last Synced At */
+      last_synced_at: string | null;
+      /** Last Sync Status */
+      last_sync_status: string | null;
     };
     /** ExpectationOut */
     ExpectationOut: {
@@ -2290,6 +2737,18 @@ export interface components {
       folder_url: string | null;
       /** Connected At */
       connected_at: string | null;
+    };
+    /** GroupOut */
+    GroupOut: {
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: "etf" | "stock" | "fund" | "crypto" | "other";
+      /** Value */
+      value: string;
+      /** Lines */
+      lines: components["schemas"]["LineOut"][];
     };
     /** HTTPValidationError */
     HTTPValidationError: {
@@ -2465,6 +2924,29 @@ export interface components {
       /** Counted As Estimate */
       counted_as_estimate: boolean;
     };
+    /** InstrumentOut */
+    InstrumentOut: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: "etf" | "stock" | "fund" | "crypto" | "other";
+      /** Name */
+      name: string;
+      /** Symbol */
+      symbol: string;
+      /** Exchange */
+      exchange: string;
+      /** Currency */
+      currency: string;
+      /** Isin */
+      isin: string | null;
+    };
     /** JobOut */
     JobOut: {
       /** Name */
@@ -2516,6 +2998,20 @@ export interface components {
       /** Fingerprint */
       fingerprint: string;
     };
+    /** LineAccountOut */
+    LineAccountOut: {
+      /**
+       * Account Id
+       * Format: uuid
+       */
+      account_id: string;
+      /** Display Name */
+      display_name: string;
+      /** Units */
+      units: string;
+      /** By Hand */
+      by_hand: boolean;
+    };
     /** LineIn */
     LineIn: {
       /** Amount */
@@ -2525,6 +3021,71 @@ export interface components {
        * @default true
        */
       included: boolean;
+    };
+    /** LineOut */
+    LineOut: {
+      instrument: components["schemas"]["InstrumentOut"];
+      /** Units */
+      units: string;
+      price: components["schemas"]["PriceOut"] | null;
+      /** Value */
+      value: string | null;
+      paid_vs_worth: components["schemas"]["PaidVsWorthOut"] | null;
+      /** Accounts */
+      accounts: components["schemas"]["LineAccountOut"][];
+      /** Can Buy More */
+      can_buy_more: boolean;
+    };
+    /**
+     * ListingIn
+     * @description A listing from the search, sent back to add it: held to the instrument's columns.
+     */
+    ListingIn: {
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: "etf" | "stock" | "fund" | "crypto" | "other";
+      /** Name */
+      name: string;
+      /** Symbol */
+      symbol: string;
+      /** Exchange */
+      exchange: string;
+      /** Currency */
+      currency: string;
+      /** Isin */
+      isin?: string | null;
+      /** Yahoo Symbol */
+      yahoo_symbol?: string | null;
+      /** Av Symbol */
+      av_symbol?: string | null;
+      /** Coingecko Id */
+      coingecko_id?: string | null;
+    };
+    /** ListingOut */
+    ListingOut: {
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: "etf" | "stock" | "fund" | "crypto" | "other";
+      /** Name */
+      name: string;
+      /** Symbol */
+      symbol: string;
+      /** Exchange */
+      exchange: string;
+      /** Currency */
+      currency: string;
+      /** Isin */
+      isin: string | null;
+      /** Yahoo Symbol */
+      yahoo_symbol: string | null;
+      /** Av Symbol */
+      av_symbol: string | null;
+      /** Coingecko Id */
+      coingecko_id: string | null;
     };
     /** LoginRequest */
     LoginRequest: {
@@ -2767,6 +3328,64 @@ export interface components {
       /** Peer Id */
       peer_id?: string | null;
     };
+    /**
+     * OverviewOut
+     * @description The owner's holdings (never broker cash), in the base currency.
+     */
+    OverviewOut: {
+      /** Currency */
+      currency: string;
+      /** Prices As Of */
+      prices_as_of: string | null;
+      /** Stale */
+      stale: number;
+      /** Unpriced */
+      unpriced: number;
+      /** Worth */
+      worth: string;
+      since_month: components["schemas"]["ChangeOut"] | null;
+      since_year: components["schemas"]["ChangeOut"] | null;
+      paid_vs_worth: components["schemas"]["PaidVsWorthOut"] | null;
+      /** Split */
+      split: components["schemas"]["SplitOut"][];
+      /** Groups */
+      groups: components["schemas"]["GroupOut"][];
+      /** Broker Cash */
+      broker_cash: components["schemas"]["BrokerCashOut"][];
+      /** Owned Accounts */
+      owned_accounts: components["schemas"]["OwnedAccountOut"][];
+      /** Accounts */
+      accounts: components["schemas"]["AccountValueOut"][];
+      /** Exchanges */
+      exchanges: components["schemas"]["ExchangeOut"][];
+    };
+    /**
+     * OwnedAccountOut
+     * @description An account in a child's name.
+     */
+    OwnedAccountOut: {
+      /**
+       * Account Id
+       * Format: uuid
+       */
+      account_id: string;
+      /** Display Name */
+      display_name: string;
+      cash: components["schemas"]["CashOut"] | null;
+      /** Holdings Value */
+      holdings_value: string;
+    };
+    /**
+     * PaidVsWorthOut
+     * @description Worth less cost, over the units whose price paid is known; `partial` when some units'
+     *     price paid isn't.
+     */
+    PaidVsWorthOut: {
+      /** Amount */
+      amount: string;
+      /** Partial */
+      partial: boolean;
+    };
     /** PasswordOnly */
     PasswordOnly: {
       /** Password */
@@ -2947,6 +3566,23 @@ export interface components {
       /** Category Id */
       category_id: string | null;
     };
+    /**
+     * PriceOut
+     * @description The price followed, in the listing's currency.
+     */
+    PriceOut: {
+      /** Amount */
+      amount: string;
+      /** Currency */
+      currency: string;
+      /**
+       * As Of
+       * Format: date-time
+       */
+      as_of: string;
+      /** Stale */
+      stale: boolean;
+    };
     /** ProbeGroupsOut */
     ProbeGroupsOut: {
       /** Groups */
@@ -2991,10 +3627,28 @@ export interface components {
       /** Boot Id */
       boot_id: string;
     };
+    /** RecordOut */
+    RecordOut: {
+      /** Entries */
+      entries: components["schemas"]["EntryOut"][];
+      cash: components["schemas"]["CashMoveOut"] | null;
+    };
     /** RecoveryCodes */
     RecoveryCodes: {
       /** Recovery Codes */
       recovery_codes: string[];
+    };
+    /**
+     * RelistIn
+     * @description Choose another market: move everything held on `instrument_id` to `listing`.
+     */
+    RelistIn: {
+      /**
+       * Instrument Id
+       * Format: uuid
+       */
+      instrument_id: string;
+      listing: components["schemas"]["ListingIn"];
     };
     /** RestoreIn */
     RestoreIn: {
@@ -3307,6 +3961,18 @@ export interface components {
       setup_completed: boolean;
       /** Bootstrap Token Required */
       bootstrap_token_required: boolean;
+    };
+    /** SplitOut */
+    SplitOut: {
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: "etf" | "stock" | "fund" | "crypto" | "other";
+      /** Value */
+      value: string;
+      /** Pct */
+      pct: string | null;
     };
     /**
      * SyncAllOut
@@ -6533,6 +7199,264 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["PlanOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  overview_api_v1_investments_overview_get: {
+    parameters: {
+      query?: {
+        owner?: string | null;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["OverviewOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  search_api_v1_investments_search_get: {
+    parameters: {
+      query: {
+        q: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ListingOut"][];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  add_instrument_api_v1_investments_instruments_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ListingIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["InstrumentOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  record_entry_api_v1_investments_entries_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["EntryIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RecordOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  list_entries_api_v1_investments_instruments__instrument_id__entries_get: {
+    parameters: {
+      query?: {
+        owner?: string | null;
+      };
+      header?: never;
+      path: {
+        instrument_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["EntryOut"][];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  relist_api_v1_investments_holdings_relist_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["RelistIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["InstrumentOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  delete_entry_api_v1_investments_entries__entry_id__delete: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        entry_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DeletedEntryOut-Output"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  restore_entry_api_v1_investments_entries_restore_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["DeletedEntryOut-Input"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["EntryOut"];
         };
       };
       /** @description Validation Error */

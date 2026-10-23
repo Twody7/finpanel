@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import uuid
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, model_validator
+
+from finpanel.modules.investments.pricing.provider import Listing
 
 # Units and prices are stored as Numeric(28, 10), fees and cash as Numeric(18, 4).
 Units = Annotated[Decimal, Field(max_digits=28, decimal_places=10, allow_inf_nan=False)]
@@ -18,6 +20,7 @@ Cash = Annotated[
     Field(gt=-MAX_CASH, lt=MAX_CASH, max_digits=18, decimal_places=4, allow_inf_nan=False),
 ]
 Currency = Annotated[str, Field(pattern=r"^[A-Z]{3}$")]
+Kind = Literal["etf", "stock", "fund", "crypto", "other"]
 
 # Children's own holdings arrive in phase 2; until then everything is the household's.
 NO_CHILDREN_YET = "Holdings for a child aren't available yet"
@@ -102,3 +105,212 @@ class DeletedEntry(BaseModel):
         if self.owner_child_id is not None:
             raise ValueError(NO_CHILDREN_YET)
         return self
+
+
+class DeletedEntryOut(DeletedEntry):
+    """What `DELETE /investments/entries/{id}` answers, and what its undo sends back."""
+
+
+# Listings and instruments
+
+
+class ListingIn(BaseModel):
+    """A listing from the search, sent back to add it: held to the instrument's columns."""
+
+    kind: Kind
+    name: Annotated[str, Field(min_length=1, max_length=140)]
+    symbol: Annotated[str, Field(min_length=1, max_length=32)]
+    exchange: Annotated[str, Field(min_length=1, max_length=32)]
+    currency: Currency
+    isin: Annotated[str, Field(pattern=r"^[A-Z0-9]{12}$")] | None = None
+    yahoo_symbol: Annotated[str, Field(min_length=1, max_length=40)] | None = None
+    av_symbol: Annotated[str, Field(min_length=1, max_length=40)] | None = None
+    coingecko_id: Annotated[str, Field(min_length=1, max_length=80)] | None = None
+
+    def to_listing(self) -> Listing:
+        return Listing(**self.model_dump())
+
+
+class ListingOut(BaseModel):
+    kind: Kind
+    name: str
+    symbol: str
+    exchange: str
+    currency: str
+    isin: str | None
+    yahoo_symbol: str | None
+    av_symbol: str | None
+    coingecko_id: str | None
+
+
+class InstrumentOut(BaseModel):
+    id: uuid.UUID
+    kind: Kind
+    name: str
+    symbol: str
+    exchange: str
+    currency: str
+    isin: str | None
+
+
+class RelistIn(BaseModel):
+    """Choose another market: move everything held on `instrument_id` to `listing`."""
+
+    instrument_id: uuid.UUID
+    listing: ListingIn
+
+
+# Entries
+
+
+class EntryOut(BaseModel):
+    id: uuid.UUID
+    holding_id: uuid.UUID
+    account_id: uuid.UUID
+    account_name: str
+    instrument_id: uuid.UUID
+    owner_child_id: uuid.UUID | None
+    day: date
+    type: Literal["buy", "sell", "adjust", "opening"]
+    # Signed: a sale is negative.
+    units: Decimal
+    # In the instrument's currency.
+    price: Decimal | None
+    fees: Decimal | None
+    # What moved in the account's cash, signed, in `cash_currency`.
+    cash_amount: Decimal | None
+    cash_currency: str | None
+    source: Literal["manual", "import_xtb", "import_degiro"]
+    note: str | None
+    created_at: datetime
+
+
+class CashMoveOut(BaseModel):
+    """The account's cash before and after the entry, in the account's currency."""
+
+    account_id: uuid.UUID
+    before: Decimal
+    after: Decimal
+
+
+class RecordOut(BaseModel):
+    entries: list[EntryOut]
+    cash: CashMoveOut | None
+
+
+# The overview
+
+
+class ChangeOut(BaseModel):
+    # The day compared with: the base's last day, or the first snapshot after it.
+    base_day: date
+    change: Decimal
+    # None when the base was worth nothing.
+    pct: Decimal | None
+    added: Decimal
+
+
+class PaidVsWorthOut(BaseModel):
+    """Worth less cost, over the units whose price paid is known; `partial` when some units'
+    price paid isn't."""
+
+    amount: Decimal
+    partial: bool
+
+
+class SplitOut(BaseModel):
+    kind: Kind
+    value: Decimal
+    pct: Decimal | None
+
+
+class PriceOut(BaseModel):
+    """The price followed, in the listing's currency."""
+
+    amount: Decimal
+    currency: str
+    as_of: datetime
+    stale: bool
+
+
+class LineAccountOut(BaseModel):
+    account_id: uuid.UUID
+    display_name: str
+    units: Decimal
+    # Units recorded by hand in an open account: entries can be recorded there.
+    by_hand: bool
+
+
+class LineOut(BaseModel):
+    instrument: InstrumentOut
+    units: Decimal
+    price: PriceOut | None
+    # In the base currency; None when never priced (left out of the totals).
+    value: Decimal | None
+    paid_vs_worth: PaidVsWorthOut | None
+    accounts: list[LineAccountOut]
+    can_buy_more: bool
+
+
+class GroupOut(BaseModel):
+    kind: Kind
+    value: Decimal
+    lines: list[LineOut]
+
+
+class BrokerCashOut(BaseModel):
+    account_id: uuid.UUID
+    display_name: str
+    # None when no balance was ever recorded.
+    amount: Decimal | None
+    currency: str
+
+
+class CashOut(BaseModel):
+    amount: Decimal
+    currency: str
+
+
+class OwnedAccountOut(BaseModel):
+    """An account in a child's name."""
+
+    account_id: uuid.UUID
+    display_name: str
+    cash: CashOut | None
+    holdings_value: Decimal
+
+
+class AccountValueOut(BaseModel):
+    account_id: uuid.UUID
+    # What the owner's holdings in the account are worth, in the base currency.
+    value: Decimal
+
+
+class ExchangeOut(BaseModel):
+    account_id: uuid.UUID
+    display_name: str
+    last_synced_at: datetime | None
+    last_sync_status: str | None
+
+
+class OverviewOut(BaseModel):
+    """The owner's holdings (never broker cash), in the base currency."""
+
+    currency: str
+    # The newest price among the lines held.
+    prices_as_of: datetime | None
+    # Lines whose price is stale (still counted) and lines never priced (left out).
+    stale: int
+    unpriced: int
+    worth: Decimal
+    since_month: ChangeOut | None
+    since_year: ChangeOut | None
+    paid_vs_worth: PaidVsWorthOut | None
+    split: list[SplitOut]
+    groups: list[GroupOut]
+    # The household's only: manual broker/exchange cash and exchange accounts, outside the total.
+    broker_cash: list[BrokerCashOut]
+    # A child's only: the accounts in their name.
+    owned_accounts: list[OwnedAccountOut]
+    accounts: list[AccountValueOut]
+    exchanges: list[ExchangeOut]

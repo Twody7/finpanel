@@ -1,0 +1,768 @@
+"""The investments API: the overview, search, adding an instrument, recording, listing,
+deleting and restoring entries, and choosing another market.
+
+The app's own sessions serve these routes, so what a test sets up is committed (`_committed`)
+and the household fixture's TRUNCATE clears it. Dates sit around a fixed today and now
+(`valuation.today` and `service.now` are patched); every figure is invented.
+"""
+
+from __future__ import annotations
+
+import uuid
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from dataclasses import dataclass
+from datetime import UTC, date, datetime, time
+from decimal import Decimal
+from typing import Any
+
+import httpx
+import pytest
+from fastapi import FastAPI
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from finpanel.modules.banking import service as banking
+from finpanel.modules.banking.models import Account
+from finpanel.modules.household.models import Household, HouseholdChild
+from finpanel.modules.investments import instruments, service, valuation
+from finpanel.modules.investments.models import (
+    FxRate,
+    Holding,
+    Instrument,
+    LedgerEntry,
+    Price,
+    ValuationSnapshot,
+)
+from finpanel.modules.investments.pricing.provider import Listing, PriceUnavailable
+from finpanel.modules.jobs.models import JobRun
+from tests.modules.investments.conftest import FakePricing
+from tests.modules.investments.conftest import listing as make_listing
+
+TODAY = date(2026, 10, 23)
+NOW = datetime(2026, 10, 23, 16, 0, tzinfo=UTC)
+ACTOR = uuid.uuid4()
+BASE = "/api/v1/investments"
+
+
+@pytest.fixture(autouse=True)
+def _clock(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(valuation, "today", lambda: TODAY)
+    monkeypatch.setattr(service, "now", lambda: NOW)
+
+
+@asynccontextmanager
+async def _committed(app: FastAPI) -> AsyncIterator[AsyncSession]:
+    async with app.state.session_factory() as s:
+        yield s
+        await s.commit()
+
+
+async def _csrf(client: httpx.AsyncClient) -> dict[str, str]:
+    return {"X-CSRF-Token": (await client.get("/api/v1/auth/session")).json()["csrf_token"]}
+
+
+# Builders
+
+
+async def _manual(
+    s: AsyncSession,
+    household: Household,
+    name: str,
+    *,
+    manual_kind: str = "broker_cash",
+    amount: str = "1000.0000",
+    owner: uuid.UUID | None = None,
+) -> Account:
+    account = await banking.create_manual_account(
+        s,
+        household_id=household.id,
+        actor_id=ACTOR,
+        display_name=name,
+        manual_kind=manual_kind,
+        currency="EUR",
+        amount=Decimal(amount),
+    )
+    account.owner_child_id = owner
+    await s.flush()
+    return account
+
+
+async def _instrument(
+    s: AsyncSession, household: Household, symbol: str, *, kind: str = "etf", currency: str = "EUR"
+) -> Instrument:
+    instrument = Instrument(
+        household_id=household.id,
+        kind=kind,
+        name=f"Example {symbol}",
+        symbol=symbol,
+        exchange="CRYPTO" if kind == "crypto" else "AMS",
+        currency=currency,
+        yahoo_symbol=None if kind == "crypto" else f"{symbol}.AS",
+        coingecko_id=f"coin-{symbol.lower()}" if kind == "crypto" else None,
+    )
+    s.add(instrument)
+    await s.flush()
+    return instrument
+
+
+async def _entry(
+    s: AsyncSession,
+    account: Account,
+    instrument: Instrument,
+    units: str,
+    day: date,
+    *,
+    price: str | None = None,
+    fees: str | None = None,
+    owner: uuid.UUID | None = None,
+) -> LedgerEntry:
+    """An entry written straight to the ledger: no cash moves and nothing is queued."""
+    holding = (
+        await s.execute(
+            select(Holding).where(
+                Holding.account_id == account.id, Holding.instrument_id == instrument.id
+            )
+        )
+    ).scalar_one_or_none()
+    if holding is None:
+        holding = Holding(account_id=account.id, instrument_id=instrument.id, source="manual")
+        s.add(holding)
+        await s.flush()
+    row = LedgerEntry(
+        holding_id=holding.id,
+        owner_child_id=owner,
+        day=day,
+        type="buy",
+        units=Decimal(units),
+        price=None if price is None else Decimal(price),
+        fees=None if fees is None else Decimal(fees),
+        source="manual",
+    )
+    s.add(row)
+    await s.flush()
+    return row
+
+
+async def _price(
+    s: AsyncSession, instrument: Instrument, at: datetime, price: str, *, close: bool = False
+) -> None:
+    s.add(
+        Price(
+            instrument_id=instrument.id,
+            as_of=at,
+            day=at.date(),
+            price=Decimal(price),
+            currency=instrument.currency,
+            provider="history" if close else "yahoo",
+            is_close=close,
+        )
+    )
+    await s.flush()
+
+
+async def _snapshot(
+    s: AsyncSession, household: Household, day: date, value: str, added: str = "0"
+) -> None:
+    s.add(
+        ValuationSnapshot(
+            household_id=household.id,
+            day=day,
+            value=Decimal(value),
+            currency="EUR",
+            added=Decimal(added),
+            by_kind={},
+            missing=0,
+        )
+    )
+    await s.flush()
+
+
+async def _queued(app: FastAPI) -> list[dict[str, Any]]:
+    async with app.state.session_factory() as s:
+        rows = await s.execute(
+            select(JobRun.payload)
+            .where(JobRun.job_name == valuation.JOB_NAME, JobRun.status == "queued")
+            .order_by(JobRun.created_at)
+        )
+        return [dict(p) for p in rows.scalars()]
+
+
+def _at(day: date, hour: int) -> datetime:
+    return datetime.combine(day, time(hour), UTC)
+
+
+# Fixtures
+
+
+@dataclass
+class Seeded:
+    broker: Account
+    wallet: Account
+    etf: Instrument
+    stock: Instrument
+    coin: Instrument
+    unpriced: Instrument
+
+
+@pytest.fixture
+async def seeded(app: FastAPI, household: Household) -> Seeded:
+    """Two accounts: an ETF and a dollar stock at the broker, a coin in both, and an ETF that
+    was never priced. The stock's price is a week old."""
+    async with _committed(app) as s:
+        broker = await _manual(s, household, "Test broker")
+        wallet = await _manual(s, household, "Test wallet", manual_kind="other", amount="0")
+        etf = await _instrument(s, household, "EXW")
+        stock = await _instrument(s, household, "STK", kind="stock", currency="USD")
+        coin = await _instrument(s, household, "CNX", kind="crypto")
+        unpriced = await _instrument(s, household, "NOP")
+        await _entry(s, broker, etf, "2", date(2026, 9, 1), price="100", fees="1")
+        await _entry(s, broker, stock, "4", date(2026, 9, 2), price="40")
+        await _entry(s, broker, coin, "0.01", date(2026, 9, 3))
+        await _entry(s, wallet, coin, "0.02", date(2026, 9, 4), price="30000")
+        await _entry(s, broker, unpriced, "3", date(2026, 9, 5))
+        await _price(s, etf, _at(date(2026, 10, 22), 20), "110")
+        await _price(s, stock, _at(date(2026, 10, 15), 20), "50")
+        await _price(s, coin, datetime(2026, 10, 22, 23, 59, 59, tzinfo=UTC), "39000", close=True)
+        await _price(s, coin, _at(TODAY, 15), "40000")
+        # A dollar is 0.80 euro.
+        s.add(FxRate(day=date(2026, 10, 20), currency="USD", per_eur=Decimal("1.25")))
+        await _snapshot(s, household, date(2026, 9, 30), "1000.0000")
+        await _snapshot(s, household, date(2026, 10, 10), "1100.0000", added="50.0000")
+    return Seeded(broker, wallet, etf, stock, coin, unpriced)
+
+
+@dataclass
+class WithChild(Seeded):
+    child: uuid.UUID
+    childs_account: Account
+
+
+@pytest.fixture
+async def seeded_with_child(app: FastAPI, household: Household, seeded: Seeded) -> WithChild:
+    """The seeded household, plus a child who owns an account of their own (with ETF units and
+    cash) and one ETF unit inside the household's broker account."""
+    async with _committed(app) as s:
+        child = HouseholdChild(household_id=household.id, name="Kiddo")
+        s.add(child)
+        await s.flush()
+        childs = await _manual(s, household, "Kiddo savings", amount="75.5000", owner=child.id)
+        etf = await s.get(Instrument, seeded.etf.id)
+        broker = await s.get(Account, seeded.broker.id)
+        assert etf is not None and broker is not None
+        await _entry(s, childs, etf, "5", date(2026, 9, 6), price="100")
+        await _entry(s, broker, etf, "1", date(2026, 9, 7), price="100", owner=child.id)
+        child_id = child.id
+    return WithChild(**vars(seeded), child=child_id, childs_account=childs)
+
+
+@pytest.fixture
+async def broker(app: FastAPI, household: Household) -> Account:
+    async with _committed(app) as s:
+        return await _manual(s, household, "Test broker")
+
+
+@pytest.fixture
+async def listing(app: FastAPI, household: Household) -> Instrument:
+    async with _committed(app) as s:
+        return await instruments.get_or_create_instrument(s, household.id, make_listing())
+
+
+@pytest.fixture
+def other_listing() -> Listing:
+    """The same invented fund on another market."""
+    return make_listing(
+        name="Example ETF (Amsterdam)",
+        symbol="ABCA",
+        exchange="AMS",
+        yahoo_symbol="ABCA.AS",
+        av_symbol=None,
+    )
+
+
+@pytest.fixture
+def pricing(fake_pricing: FakePricing) -> FakePricing:
+    """Yahoo only (no Alpha Vantage key), pricing anything it is asked about at 12.5."""
+    fake_pricing.alpha_vantage_key = False
+    fake_pricing.yahoo.default_price = Decimal("12.5")
+    return fake_pricing
+
+
+def _listing_body(item: Listing) -> dict[str, Any]:
+    return {
+        "kind": item.kind,
+        "name": item.name,
+        "symbol": item.symbol,
+        "exchange": item.exchange,
+        "currency": item.currency,
+        "isin": item.isin,
+        "yahoo_symbol": item.yahoo_symbol,
+        "av_symbol": item.av_symbol,
+        "coingecko_id": item.coingecko_id,
+    }
+
+
+def _line(body: dict[str, Any], symbol: str) -> dict[str, Any]:
+    (found,) = [
+        line
+        for group in body["groups"]
+        for line in group["lines"]
+        if line["instrument"]["symbol"] == symbol
+    ]
+    return found
+
+
+# The overview
+
+
+async def test_overview_groups_by_kind_and_lists_accounts_under_each_line(
+    logged_in: httpx.AsyncClient, seeded: Seeded
+) -> None:
+    r = await logged_in.get(f"{BASE}/overview")
+    assert r.status_code == 200, r.text
+    body = r.json()
+
+    # Holdings only: 2 x 110 + 4 x 50 USD at 0.80 + 0.03 x 40000. The never-priced ETF is left
+    # out and counted; the week-old stock price still counts and is flagged.
+    assert body["currency"] == "EUR"
+    assert body["worth"] == "1580.0000"
+    assert body["unpriced"] == 1 and body["stale"] == 1
+    assert body["prices_as_of"] == "2026-10-23T15:00:00Z"
+    assert body["since_month"] == {
+        "base_day": "2026-09-30",
+        "change": "580.0000",
+        "pct": "58.00",
+        "added": "50.0000",
+    }
+    assert body["since_year"]["base_day"] == "2026-09-30"
+    # Worth less cost over the units whose price paid is known: 19 + 32 + 200; the coin's
+    # unpriced units make it partial.
+    assert body["paid_vs_worth"] == {"amount": "251.0000", "partial": True}
+    assert body["split"] == [
+        {"kind": "etf", "value": "220.0000", "pct": "13.92"},
+        {"kind": "stock", "value": "160.0000", "pct": "10.13"},
+        {"kind": "crypto", "value": "1200.0000", "pct": "75.95"},
+    ]
+
+    assert [(g["kind"], g["value"]) for g in body["groups"]] == [
+        ("etf", "220.0000"),
+        ("stock", "160.0000"),
+        ("crypto", "1200.0000"),
+    ]
+    etfs = body["groups"][0]["lines"]
+    # By value, the unpriced one last.
+    assert [line["instrument"]["symbol"] for line in etfs] == ["EXW", "NOP"]
+    assert etfs[1]["price"] is None and etfs[1]["value"] is None
+    assert etfs[1]["paid_vs_worth"] is None
+
+    exw = _line(body, "EXW")
+    assert exw["instrument"] == {
+        "id": str(seeded.etf.id),
+        "kind": "etf",
+        "name": "Example EXW",
+        "symbol": "EXW",
+        "exchange": "AMS",
+        "currency": "EUR",
+        "isin": None,
+    }
+    assert exw["units"] == "2.0000000000"
+    assert exw["price"] == {
+        "amount": "110.0000000000",
+        "currency": "EUR",
+        "as_of": "2026-10-22T20:00:00Z",
+        "stale": False,
+    }
+    assert exw["value"] == "220.0000"
+    assert exw["paid_vs_worth"] == {"amount": "19.0000", "partial": False}
+    assert exw["can_buy_more"] is True
+
+    stk = _line(body, "STK")
+    assert stk["price"]["stale"] is True and stk["price"]["currency"] == "USD"
+    assert stk["value"] == "160.0000"
+    assert stk["paid_vs_worth"] == {"amount": "32.0000", "partial": False}
+
+    coin = _line(body, "CNX")
+    assert coin["units"] == "0.0300000000"
+    assert coin["value"] == "1200.0000"
+    assert coin["paid_vs_worth"] == {"amount": "200.0000", "partial": True}
+    assert coin["accounts"] == [
+        {
+            "account_id": str(seeded.broker.id),
+            "display_name": "Test broker",
+            "units": "0.0100000000",
+            "by_hand": True,
+        },
+        {
+            "account_id": str(seeded.wallet.id),
+            "display_name": "Test wallet",
+            "units": "0.0200000000",
+            "by_hand": True,
+        },
+    ]
+
+    # Broker cash is listed apart, outside the total; the wallet isn't broker cash.
+    assert body["broker_cash"] == [
+        {
+            "account_id": str(seeded.broker.id),
+            "display_name": "Test broker",
+            "amount": "1000.0000",
+            "currency": "EUR",
+        }
+    ]
+    assert sorted((a["account_id"], a["value"]) for a in body["accounts"]) == sorted(
+        [(str(seeded.broker.id), "780.0000"), (str(seeded.wallet.id), "800.0000")]
+    )
+    assert body["owned_accounts"] == [] and body["exchanges"] == []
+
+
+async def test_overview_leaves_children_out_entirely(
+    logged_in: httpx.AsyncClient, seeded_with_child: WithChild
+) -> None:
+    family = seeded_with_child
+    r = await logged_in.get(f"{BASE}/overview")
+    assert r.status_code == 200, r.text
+    body = r.json()
+    # No line, unit, value or account of the child's in the household overview.
+    assert body["worth"] == "1580.0000"
+    exw = _line(body, "EXW")
+    assert exw["units"] == "2.0000000000" and exw["value"] == "220.0000"
+    assert [a["units"] for a in exw["accounts"]] == ["2.0000000000"]
+    assert str(family.childs_account.id) not in r.text
+    assert str(family.child) not in r.text
+    assert "Kiddo" not in r.text
+
+    # The child's own overview has them: their account's 5 and their 1 at the broker.
+    r = await logged_in.get(f"{BASE}/overview", params={"owner": str(family.child)})
+    assert r.status_code == 200, r.text
+    child = r.json()
+    assert child["worth"] == "660.0000"
+    assert [line["instrument"]["symbol"] for g in child["groups"] for line in g["lines"]] == ["EXW"]
+    assert _line(child, "EXW")["units"] == "6.0000000000"
+    assert child["broker_cash"] == []
+    assert child["owned_accounts"] == [
+        {
+            "account_id": str(family.childs_account.id),
+            "display_name": "Kiddo savings",
+            "cash": {"amount": "75.5000", "currency": "EUR"},
+            "holdings_value": "550.0000",
+        }
+    ]
+
+
+async def test_an_unknown_owner_is_not_found(logged_in: httpx.AsyncClient, seeded: Seeded) -> None:
+    r = await logged_in.get(f"{BASE}/overview", params={"owner": str(uuid.uuid4())})
+    assert r.status_code == 404
+
+
+async def test_an_empty_household_has_nothing_to_show(
+    logged_in: httpx.AsyncClient, household: Household
+) -> None:
+    r = await logged_in.get(f"{BASE}/overview")
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["worth"] == "0.0000"
+    assert body["groups"] == [] and body["split"] == []
+    assert body["since_month"] is None and body["paid_vs_worth"] is None
+    assert body["prices_as_of"] is None
+
+
+# Recording
+
+
+async def test_record_a_buy_returns_the_cash_move(
+    app: FastAPI, logged_in: httpx.AsyncClient, broker: Account, listing: Instrument
+) -> None:
+    payload = {
+        "type": "buy",
+        "instrument_id": str(listing.id),
+        "account_id": str(broker.id),
+        "day": "2026-10-21",
+        "units": "2",
+        "price": "131.80",
+        "fees": "1.00",
+    }
+    r = await logged_in.post(f"{BASE}/entries", json=payload, headers=await _csrf(logged_in))
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["cash"] == {
+        "account_id": str(broker.id),
+        "before": "1000.0000",
+        "after": "735.4000",
+    }
+    (entry,) = body["entries"]
+    assert entry["type"] == "buy" and entry["units"] == "2.0000000000"
+    assert entry["price"] == "131.8000000000" and entry["fees"] == "1.0000"
+    assert entry["cash_amount"] == "-264.6000" and entry["cash_currency"] == "EUR"
+    assert entry["account_id"] == str(broker.id) and entry["account_name"] == "Test broker"
+    assert entry["instrument_id"] == str(listing.id) and entry["day"] == "2026-10-21"
+
+    r = await logged_in.get(f"{BASE}/instruments/{listing.id}/entries")
+    assert r.status_code == 200
+    assert [e["id"] for e in r.json()] == [entry["id"]]
+
+
+async def test_the_households_first_entry_queues_the_backfill_once(
+    app: FastAPI, logged_in: httpx.AsyncClient, broker: Account, listing: Instrument
+) -> None:
+    h = await _csrf(logged_in)
+    first = {
+        "type": "buy",
+        "instrument_id": str(listing.id),
+        "account_id": str(broker.id),
+        "day": TODAY.isoformat(),
+        "units": "1",
+    }
+    r = await logged_in.post(f"{BASE}/entries", json=first, headers=h)
+    assert r.status_code == 200, r.text
+    assert r.json()["cash"] is None
+    assert await _queued(app) == [{"backfill": True}]
+
+    r = await logged_in.post(f"{BASE}/entries", json=first, headers=h)
+    assert r.status_code == 200
+    assert await _queued(app) == [{"backfill": True}]
+
+
+async def test_a_refused_entry_answers_with_the_reason(
+    logged_in: httpx.AsyncClient, broker: Account, listing: Instrument
+) -> None:
+    sale = {
+        "type": "sell",
+        "instrument_id": str(listing.id),
+        "account_id": str(broker.id),
+        "day": "2026-10-21",
+        "units": "1",
+    }
+    r = await logged_in.post(f"{BASE}/entries", json=sale, headers=await _csrf(logged_in))
+    assert r.status_code == 409
+    assert r.json()["detail"] == "You hold 0 there"
+
+
+async def test_delete_then_restore_an_entry(
+    logged_in: httpx.AsyncClient, broker: Account, listing: Instrument
+) -> None:
+    h = await _csrf(logged_in)
+    buy = {
+        "type": "buy",
+        "instrument_id": str(listing.id),
+        "account_id": str(broker.id),
+        "day": "2026-10-21",
+        "units": "2",
+        "price": "10",
+    }
+    entry = (await logged_in.post(f"{BASE}/entries", json=buy, headers=h)).json()["entries"][0]
+
+    r = await logged_in.delete(f"{BASE}/entries/{entry['id']}", headers=h)
+    assert r.status_code == 200, r.text
+    deleted = r.json()
+    assert deleted["id"] == entry["id"] and deleted["units"] == "2.0000000000"
+    assert deleted["cash_amount"] == "-20.0000"
+    assert (await logged_in.get(f"{BASE}/instruments/{listing.id}/entries")).json() == []
+
+    r = await logged_in.post(f"{BASE}/entries/restore", json=deleted, headers=h)
+    assert r.status_code == 200, r.text
+    assert r.json()["id"] == entry["id"] and r.json()["cash_amount"] == "-20.0000"
+    entries = (await logged_in.get(f"{BASE}/instruments/{listing.id}/entries")).json()
+    assert [e["id"] for e in entries] == [entry["id"]]
+
+    r = await logged_in.post(f"{BASE}/entries/restore", json=deleted, headers=h)
+    assert r.status_code == 409
+
+
+async def test_entries_of_another_households_instrument_are_not_found(
+    logged_in: httpx.AsyncClient, household: Household
+) -> None:
+    r = await logged_in.get(f"{BASE}/instruments/{uuid.uuid4()}/entries")
+    assert r.status_code == 404
+    r = await logged_in.delete(f"{BASE}/entries/{uuid.uuid4()}", headers=await _csrf(logged_in))
+    assert r.status_code == 404
+
+
+# Search and instruments
+
+
+async def test_search_is_refused_under_two_characters(logged_in: httpx.AsyncClient) -> None:
+    for q in ("", "a", " b "):
+        r = await logged_in.get(f"{BASE}/search", params={"q": q})
+        assert r.status_code == 422, (q, r.status_code)
+
+
+async def test_search_returns_listings(
+    logged_in: httpx.AsyncClient, household: Household, pricing: FakePricing
+) -> None:
+    pricing.yahoo.results = [make_listing(isin="IE00EXAMPLE1")]
+    pricing.coingecko.results = [
+        make_listing(
+            kind="crypto",
+            name="Example coin",
+            symbol="EXC",
+            exchange="CRYPTO",
+            currency="USD",
+            yahoo_symbol=None,
+            av_symbol=None,
+            coingecko_id="example-coin",
+        )
+    ]
+    r = await logged_in.get(f"{BASE}/search", params={"q": "example"})
+    assert r.status_code == 200, r.text
+    assert r.json() == [
+        {
+            "kind": "etf",
+            "name": "Example ETF",
+            "symbol": "ABC",
+            "exchange": "GER",
+            "currency": "EUR",
+            "isin": "IE00EXAMPLE1",
+            "yahoo_symbol": "ABC.DE",
+            "av_symbol": "ABC.DEX",
+            "coingecko_id": None,
+        },
+        {
+            "kind": "crypto",
+            "name": "Example coin",
+            "symbol": "EXC",
+            "exchange": "CRYPTO",
+            # Coins come in the household's currency.
+            "currency": "EUR",
+            "isin": None,
+            "yahoo_symbol": None,
+            "av_symbol": None,
+            "coingecko_id": "example-coin",
+        },
+    ]
+
+
+async def test_search_says_so_when_no_source_answers(
+    logged_in: httpx.AsyncClient, household: Household, pricing: FakePricing
+) -> None:
+    pricing.yahoo.raise_on["search"] = [PriceUnavailable("down")]
+    pricing.coingecko.raise_on["search"] = [PriceUnavailable("down")]
+    r = await logged_in.get(f"{BASE}/search", params={"q": "example"})
+    assert r.status_code == 502
+
+
+async def test_search_is_rate_limited(
+    logged_in: httpx.AsyncClient, household: Household, pricing: FakePricing
+) -> None:
+    statuses = [
+        (await logged_in.get(f"{BASE}/search", params={"q": "ex"})).status_code for _ in range(61)
+    ]
+    assert statuses.count(200) == service.SEARCH_RATE_PER_MINUTE == 60
+    assert statuses[-1] == 429
+
+
+async def test_adding_an_instrument_prices_it_at_once(
+    app: FastAPI, logged_in: httpx.AsyncClient, household: Household, pricing: FakePricing
+) -> None:
+    h = await _csrf(logged_in)
+    r = await logged_in.post(f"{BASE}/instruments", json=_listing_body(make_listing()), headers=h)
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert {k: body[k] for k in ("kind", "symbol", "exchange", "currency")} == {
+        "kind": "etf",
+        "symbol": "ABC",
+        "exchange": "GER",
+        "currency": "EUR",
+    }
+    async with app.state.session_factory() as s:
+        price = (
+            await s.execute(select(Price).where(Price.instrument_id == uuid.UUID(body["id"])))
+        ).scalar_one()
+        assert price.price == Decimal("12.5") and price.is_close is False
+    # Adding it again is the same instrument.
+    again = await logged_in.post(
+        f"{BASE}/instruments", json=_listing_body(make_listing()), headers=h
+    )
+    assert again.json()["id"] == body["id"]
+    # An instrument alone is no holding: nothing to backfill yet.
+    assert await _queued(app) == []
+
+
+async def test_adding_an_instrument_survives_a_price_source_failure(
+    app: FastAPI, logged_in: httpx.AsyncClient, household: Household, pricing: FakePricing
+) -> None:
+    pricing.yahoo.default_price = None
+    pricing.yahoo.raise_on["latest"] = [PriceUnavailable("down")]
+    r = await logged_in.post(
+        f"{BASE}/instruments", json=_listing_body(make_listing()), headers=await _csrf(logged_in)
+    )
+    assert r.status_code == 200, r.text
+    async with app.state.session_factory() as s:
+        assert (await s.execute(select(func.count()).select_from(Instrument))).scalar_one() == 1
+        assert (await s.execute(select(func.count()).select_from(Price))).scalar_one() == 0
+
+
+async def test_a_listing_out_of_bounds_is_refused(
+    logged_in: httpx.AsyncClient, household: Household, pricing: FakePricing
+) -> None:
+    h = await _csrf(logged_in)
+    for over in ({"kind": "bond"}, {"currency": "euro"}, {"symbol": "X" * 33}):
+        body = {**_listing_body(make_listing()), **over}
+        r = await logged_in.post(f"{BASE}/instruments", json=body, headers=h)
+        assert r.status_code == 422, over
+
+
+# Choosing another market
+
+
+async def test_choosing_another_market_moves_the_units_and_their_history(
+    app: FastAPI,
+    logged_in: httpx.AsyncClient,
+    household: Household,
+    broker: Account,
+    listing: Instrument,
+    other_listing: Listing,
+    pricing: FakePricing,
+) -> None:
+    async with _committed(app) as s:
+        wallet = await _manual(s, household, "Test wallet", manual_kind="other", amount="0")
+        old = await s.get(Instrument, listing.id)
+        at_broker = await s.get(Account, broker.id)
+        assert old is not None and at_broker is not None
+        # The broker already holds the other market's listing: the two holdings become one.
+        other = await instruments.get_or_create_instrument(s, household.id, other_listing)
+        moved = await _entry(s, at_broker, old, "2", date(2026, 10, 12), price="10")
+        await _entry(s, at_broker, other, "1", date(2026, 10, 20))
+        await _entry(s, wallet, old, "0.5", date(2026, 10, 14))
+        await _price(s, old, _at(date(2026, 10, 22), 12), "9")
+        other_id, moved_id = other.id, moved.id
+
+    r = await logged_in.post(
+        f"{BASE}/holdings/relist",
+        json={"instrument_id": str(listing.id), "listing": _listing_body(other_listing)},
+        headers=await _csrf(logged_in),
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["id"] == str(other_id) and r.json()["symbol"] == "ABCA"
+
+    body = (await logged_in.get(f"{BASE}/overview")).json()
+    (line,) = [line for g in body["groups"] for line in g["lines"]]
+    assert line["instrument"]["id"] == str(other_id)
+    assert line["units"] == "3.5000000000"
+    # Priced at once from the new market: 3.5 x 12.5.
+    assert line["value"] == "43.7500"
+    assert [(a["display_name"], a["units"]) for a in line["accounts"]] == [
+        ("Test broker", "3.0000000000"),
+        ("Test wallet", "0.5000000000"),
+    ]
+    entries = (await logged_in.get(f"{BASE}/instruments/{other_id}/entries")).json()
+    assert len(entries) == 3 and moved_id in {uuid.UUID(e["id"]) for e in entries}
+
+    # Nothing else used the old listing: it is gone, its prices with it.
+    async with app.state.session_factory() as s:
+        assert await s.get(Instrument, listing.id) is None
+        assert (await s.execute(select(func.count()).select_from(Holding))).scalar_one() == 2
+    assert (await logged_in.get(f"{BASE}/instruments/{listing.id}/entries")).status_code == 404
+    # The snapshots are recomputed from the earliest entry moved.
+    assert await _queued(app) == [{"from": "2026-10-12"}]
+
+
+async def test_choosing_the_same_market_changes_nothing(
+    logged_in: httpx.AsyncClient, household: Household, listing: Instrument, pricing: FakePricing
+) -> None:
+    r = await logged_in.post(
+        f"{BASE}/holdings/relist",
+        json={"instrument_id": str(listing.id), "listing": _listing_body(make_listing())},
+        headers=await _csrf(logged_in),
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["id"] == str(listing.id)
