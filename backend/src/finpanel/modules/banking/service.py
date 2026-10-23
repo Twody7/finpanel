@@ -854,6 +854,8 @@ async def set_manual_balance(
     account_id: uuid.UUID,
     household_id: uuid.UUID,
     amount: Decimal,
+    *,
+    reason: str | None = None,
 ) -> AccountBalance:
     account = await get_account(session, account_id, household_id)
     if account.kind != "manual":
@@ -893,10 +895,45 @@ async def set_manual_balance(
         actor_user_id=actor_id,
         target_type="account",
         target_id=str(account.id),
-        metadata={},
+        metadata={"reason": reason} if reason is not None else {},
     )
     await session.flush()
     return row
+
+
+async def adjust_manual_balance(
+    session: AsyncSession,
+    actor_id: uuid.UUID,
+    account_id: uuid.UUID,
+    household_id: uuid.UUID,
+    delta: Decimal,
+    *,
+    reason: str,
+) -> AccountBalance:
+    """Move a manual account's balance by `delta` from its latest snapshot (none counts as 0).
+
+    For what another module moves on its own (a buy paid from broker cash): `reason` names it
+    in the audit log. The account row is locked first, so two moves at once add up instead of
+    one overwriting the other.
+    """
+    account = await get_account(session, account_id, household_id)
+    await session.execute(select(Account.id).where(Account.id == account.id).with_for_update())
+    latest = (
+        await session.execute(
+            select(AccountBalance.amount)
+            .where(AccountBalance.account_id == account.id, AccountBalance.balance_type == "manual")
+            .order_by(AccountBalance.captured_at.desc(), AccountBalance.id.desc())
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+    return await set_manual_balance(
+        session,
+        actor_id,
+        account_id,
+        household_id,
+        (latest if latest is not None else Decimal(0)) + delta,
+        reason=reason,
+    )
 
 
 async def archive_account(
