@@ -22,12 +22,12 @@ from finpanel.core.errors import BadRequest, Conflict, NotFound
 from finpanel.modules.banking import service as banking
 from finpanel.modules.investments import fx
 from finpanel.modules.investments.models import Holding, Instrument, LedgerEntry
-from finpanel.modules.investments.schemas import DeletedEntry, EntryIn
+from finpanel.modules.investments.schemas import MAX_CASH, DeletedEntry, EntryIn
 
 ZERO = Decimal(0)
 FROM_KRAKEN = "Kraken's units come from Kraken"
-# Cash is stored as Numeric(18, 4).
-MAX_CASH = Decimal("1e14")
+TOO_MUCH = "That is more money than an account can hold"
+ENTRY_NOT_FOUND = "Entry not found"
 
 
 @dataclass(frozen=True)
@@ -78,16 +78,11 @@ async def _instrument(
     return instrument
 
 
-async def _holding(
+async def _find_holding(
     session: AsyncSession, account_id: uuid.UUID, instrument_id: uuid.UUID
-) -> Holding:
-    """The account's holding of the instrument, created on first use, and locked: two entries
-    at once on one holding are checked against each other's units, not around them."""
-    await session.execute(
-        insert(Holding)
-        .values(id=uuid7(), account_id=account_id, instrument_id=instrument_id, source="manual")
-        .on_conflict_do_nothing(constraint="holding_account_instrument_uq")
-    )
+) -> Holding | None:
+    """The account's hand-kept holding of the instrument, locked: two entries at once on one
+    holding are checked against each other's units, not around them."""
     return (
         await session.execute(
             select(Holding)
@@ -98,7 +93,31 @@ async def _holding(
             )
             .with_for_update()
         )
-    ).scalar_one()
+    ).scalar_one_or_none()
+
+
+async def _holding(
+    session: AsyncSession,
+    account_id: uuid.UUID,
+    instrument_id: uuid.UUID,
+    *,
+    holding_id: uuid.UUID | None = None,
+) -> Holding:
+    """The holding, created on first use (under `holding_id` when one is given), and locked."""
+    await session.execute(
+        insert(Holding)
+        .values(
+            id=holding_id or uuid7(),
+            account_id=account_id,
+            instrument_id=instrument_id,
+            source="manual",
+        )
+        .on_conflict_do_nothing()
+    )
+    holding = await _find_holding(session, account_id, instrument_id)
+    if holding is None:
+        raise NotFound(ENTRY_NOT_FOUND)
+    return holding
 
 
 async def units_held(
@@ -120,6 +139,10 @@ async def units_held(
     return Decimal(total)
 
 
+def _hold_none() -> Conflict:
+    return Conflict(f"You hold {_plain(ZERO)} there")
+
+
 async def _refuse_below_zero(
     session: AsyncSession, holding_id: uuid.UUID, owner_child_id: uuid.UUID | None, units: Decimal
 ) -> None:
@@ -129,6 +152,15 @@ async def _refuse_below_zero(
     held = await units_held(session, holding_id, owner_child_id)
     if held + units < 0:
         raise Conflict(f"You hold {_plain(held)} there")
+
+
+def _cash_or_none(cash: Decimal | None) -> Decimal | None:
+    """A move that rounds to nothing is no move; one too large to store is refused."""
+    if cash is None or cash == 0:
+        return None
+    if abs(cash) >= MAX_CASH:
+        raise BadRequest(TOO_MUCH)
+    return cash
 
 
 async def _cash_amount(
@@ -143,10 +175,9 @@ async def _cash_amount(
     gross = entry.units * entry.price
     fees = entry.fees or ZERO
     amount = -(gross + fees) if entry.type == "buy" else gross - fees
-    cash = await fx.convert(session, entry.day, amount, instrument.currency, account.currency)
-    if cash is not None and abs(cash) >= MAX_CASH:
-        raise BadRequest("That is more money than an account can hold")
-    return cash
+    return _cash_or_none(
+        await fx.convert(session, entry.day, amount, instrument.currency, account.currency)
+    )
 
 
 async def _move_cash(
@@ -180,17 +211,46 @@ async def _history_changed(session: AsyncSession, household_id: uuid.UUID, day: 
     of a backdated change from here; until it registers its job there is nothing to do."""
 
 
+async def _entry_in_household(
+    session: AsyncSession, household_id: uuid.UUID, entry_id: uuid.UUID, *, lock: bool
+) -> tuple[LedgerEntry, Holding, _Account]:
+    """The entry, its holding and its account, if the entry is this household's. Another
+    household's id gets the same answer as no such entry: it proves nothing."""
+    row = await session.get(LedgerEntry, entry_id, with_for_update=lock)
+    holding = await session.get(Holding, row.holding_id) if row is not None else None
+    if row is None or holding is None:
+        raise NotFound(ENTRY_NOT_FOUND)
+    try:
+        account = await banking.get_account(session, holding.account_id, household_id)
+    except NotFound:
+        raise NotFound(ENTRY_NOT_FOUND) from None
+    return row, holding, _Account(account.id, account.kind, account.currency)
+
+
 async def record(
     session: AsyncSession, actor_id: uuid.UUID, household_id: uuid.UUID, entry: EntryIn
 ) -> RecordResult:
     """Record a buy, a sale or a unit edit, finding or creating the holding, and move the
-    broker cash a priced buy or sale moves."""
+    broker cash a priced buy or sale moves. Every refusal comes before anything is written."""
     account = await _account(session, household_id, entry.account_id)
     instrument = await _instrument(session, household_id, entry.instrument_id)
-    holding = await _holding(session, account.id, instrument.id)
     units = -entry.units if entry.type == "sell" else entry.units
-    await _refuse_below_zero(session, holding.id, entry.owner_child_id, units)
     cash = await _cash_amount(session, account, instrument, entry)
+    if units < 0:
+        found = await _find_holding(session, account.id, instrument.id)
+        if found is None:
+            raise _hold_none()
+        holding = found
+    else:
+        holding = await _holding(session, account.id, instrument.id)
+    await _refuse_below_zero(session, holding.id, entry.owner_child_id, units)
+    move = None
+    if cash is not None:
+        # First, so a balance too large to store refuses the entry with it.
+        await _move_cash(
+            session, actor_id, household_id, account.id, cash, f"investments.{entry.type}"
+        )
+        move = CashMove(account.id, cash, account.currency)
     row = LedgerEntry(
         holding_id=holding.id,
         owner_child_id=entry.owner_child_id,
@@ -206,12 +266,6 @@ async def record(
     )
     session.add(row)
     await session.flush()
-    move = None
-    if cash is not None:
-        await _move_cash(
-            session, actor_id, household_id, account.id, cash, f"investments.{entry.type}"
-        )
-        move = CashMove(account.id, cash, account.currency)
     await _audit(session, "investments.entry_recorded", actor_id, row)
     await session.flush()
     await session.refresh(row)
@@ -223,15 +277,7 @@ async def delete_entry(
     session: AsyncSession, actor_id: uuid.UUID, household_id: uuid.UUID, entry_id: uuid.UUID
 ) -> DeletedEntry:
     """Delete an entry and reverse the cash it moved. The result puts it back (`restore_entry`)."""
-    row = await session.get(LedgerEntry, entry_id, with_for_update=True)
-    holding = await session.get(Holding, row.holding_id) if row is not None else None
-    if row is None or holding is None:
-        raise NotFound("Entry not found")
-    try:
-        account = await banking.get_account(session, holding.account_id, household_id)
-    except NotFound:
-        # The same answer as for no such entry: an id from another household proves nothing.
-        raise NotFound("Entry not found") from None
+    row, holding, account = await _entry_in_household(session, household_id, entry_id, lock=True)
     if holding.source == "exchange" or account.kind == "exchange":
         raise Conflict(FROM_KRAKEN)
     await session.execute(select(Holding.id).where(Holding.id == holding.id).with_for_update())
@@ -243,6 +289,7 @@ async def delete_entry(
             )
     deleted = DeletedEntry(
         id=row.id,
+        holding_id=holding.id,
         account_id=account.id,
         instrument_id=holding.instrument_id,
         owner_child_id=row.owner_child_id,
@@ -257,9 +304,6 @@ async def delete_entry(
         external_id=row.external_id,
         note=row.note,
     )
-    await _audit(session, "investments.entry_deleted", actor_id, row)
-    await session.delete(row)
-    await session.flush()
     if deleted.cash_amount is not None and account.kind == "manual":
         await _move_cash(
             session,
@@ -269,6 +313,9 @@ async def delete_entry(
             -deleted.cash_amount,
             "investments.entry_deleted",
         )
+    await _audit(session, "investments.entry_deleted", actor_id, row)
+    await session.delete(row)
+    await session.flush()
     await _history_changed(session, household_id, deleted.day)
     return deleted
 
@@ -276,19 +323,41 @@ async def delete_entry(
 async def restore_entry(
     session: AsyncSession, actor_id: uuid.UUID, household_id: uuid.UUID, deleted: DeletedEntry
 ) -> LedgerEntry:
-    """Put a deleted entry back under its own id and move its cash again."""
+    """Put a deleted entry back under its own id, in the holding it was in, and move its cash
+    again. The payload comes back from the client, so all of it is checked before anything is
+    written: the account and instrument are this household's, and the holding is theirs."""
     account = await _account(session, household_id, deleted.account_id)
     instrument = await _instrument(session, household_id, deleted.instrument_id)
-    holding = await _holding(session, account.id, instrument.id)
     if await session.get(LedgerEntry, deleted.id) is not None:
+        await _entry_in_household(session, household_id, deleted.id, lock=False)
         raise Conflict("This entry is already there")
-    await _refuse_below_zero(session, holding.id, deleted.owner_child_id, deleted.units)
     # The cash goes back only where it came from: a manual account in the same currency.
-    cash = (
+    cash = _cash_or_none(
         deleted.cash_amount
         if account.kind == "manual" and deleted.cash_currency == account.currency
         else None
     )
+    existing = await session.get(Holding, deleted.holding_id, with_for_update=True)
+    if existing is not None:
+        if (
+            existing.account_id != account.id
+            or existing.instrument_id != instrument.id
+            or existing.exchange_asset is not None
+        ):
+            raise NotFound(ENTRY_NOT_FOUND)
+        holding = existing
+    elif deleted.units < 0:
+        raise _hold_none()
+    else:
+        holding = await _holding(session, account.id, instrument.id, holding_id=deleted.holding_id)
+        if holding.id != deleted.holding_id:
+            # The account already holds the instrument under another id: not where it was.
+            raise NotFound(ENTRY_NOT_FOUND)
+    await _refuse_below_zero(session, holding.id, deleted.owner_child_id, deleted.units)
+    if cash is not None:
+        await _move_cash(
+            session, actor_id, household_id, account.id, cash, "investments.entry_restored"
+        )
     row = LedgerEntry(
         id=deleted.id,
         holding_id=holding.id,
@@ -306,10 +375,6 @@ async def restore_entry(
     )
     session.add(row)
     await session.flush()
-    if cash is not None:
-        await _move_cash(
-            session, actor_id, household_id, account.id, cash, "investments.entry_restored"
-        )
     await _audit(session, "investments.entry_restored", actor_id, row)
     await session.flush()
     await session.refresh(row)

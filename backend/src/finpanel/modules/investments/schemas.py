@@ -11,6 +11,13 @@ from pydantic import BaseModel, Field, model_validator
 Units = Annotated[Decimal, Field(max_digits=28, decimal_places=10, allow_inf_nan=False)]
 UnitPrice = Annotated[Decimal, Field(gt=0, max_digits=28, decimal_places=10, allow_inf_nan=False)]
 Fees = Annotated[Decimal, Field(ge=0, max_digits=18, decimal_places=4, allow_inf_nan=False)]
+# Signed cash, under 1e14 either way.
+MAX_CASH = Decimal("1e14")
+Cash = Annotated[
+    Decimal,
+    Field(gt=-MAX_CASH, lt=MAX_CASH, max_digits=18, decimal_places=4, allow_inf_nan=False),
+]
+Currency = Annotated[str, Field(pattern=r"^[A-Z]{3}$")]
 
 # Children's own holdings arrive in phase 2; until then everything is the household's.
 NO_CHILDREN_YET = "Holdings for a child aren't available yet"
@@ -51,15 +58,22 @@ class EntryIn(BaseModel):
                 raise ValueError("An adjustment has no price or fees")
         elif self.units <= 0:
             raise ValueError("Enter a number of units above zero")
+        if self.fees is not None and self.price is None:
+            raise ValueError("Fees go with a price: enter the price too, or leave fees empty")
         if self.owner_child_id is not None or self.children:
             raise ValueError(NO_CHILDREN_YET)
         return self
 
 
 class DeletedEntry(BaseModel):
-    """Everything needed to put a deleted entry back under its own id, cash move included."""
+    """Everything needed to put a deleted entry back under its own id, cash move included.
+
+    It comes back from the client on undo, so it is held to what the ledger writes: the
+    holding it was in, units signed by type, and the column bounds.
+    """
 
     id: uuid.UUID
+    holding_id: uuid.UUID
     account_id: uuid.UUID
     instrument_id: uuid.UUID
     owner_child_id: uuid.UUID | None
@@ -67,18 +81,24 @@ class DeletedEntry(BaseModel):
     type: Literal["buy", "sell", "adjust", "opening"]
     # Signed, as stored.
     units: Units
-    price: Decimal | None
-    fees: Decimal | None
-    cash_amount: Decimal | None
-    cash_currency: str | None
+    price: UnitPrice | None
+    fees: Fees | None
+    cash_amount: Cash | None
+    cash_currency: Currency | None
     source: Literal["manual", "import_xtb", "import_degiro"]
-    external_id: str | None
-    note: str | None
+    external_id: Annotated[str, Field(max_length=80)] | None
+    note: Annotated[str, Field(max_length=200)] | None
 
     @model_validator(mode="after")
     def _check(self) -> DeletedEntry:
-        if self.units == 0:
-            raise ValueError("An entry moves some units")
+        if self.type == "adjust" and self.units == 0:
+            raise ValueError("An adjustment moves some units")
+        if self.type in ("buy", "opening") and self.units <= 0:
+            raise ValueError("A buy or an opening adds units")
+        if self.type == "sell" and self.units >= 0:
+            raise ValueError("A sale takes units")
+        if (self.cash_amount is None) != (self.cash_currency is None):
+            raise ValueError("A cash amount goes with its currency")
         if self.owner_child_id is not None:
             raise ValueError(NO_CHILDREN_YET)
         return self

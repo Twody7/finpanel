@@ -901,6 +901,10 @@ async def set_manual_balance(
     return row
 
 
+# A balance is stored as Numeric(18, 4): under 1e14 either way.
+MAX_BALANCE = Decimal("1e14")
+
+
 async def adjust_manual_balance(
     session: AsyncSession,
     actor_id: uuid.UUID,
@@ -926,13 +930,11 @@ async def adjust_manual_balance(
             .limit(1)
         )
     ).scalar_one_or_none()
+    balance = (latest if latest is not None else Decimal(0)) + delta
+    if abs(delta) >= MAX_BALANCE or abs(balance) >= MAX_BALANCE:
+        raise BadRequest("That is more money than an account can hold")
     return await set_manual_balance(
-        session,
-        actor_id,
-        account_id,
-        household_id,
-        (latest if latest is not None else Decimal(0)) + delta,
-        reason=reason,
+        session, actor_id, account_id, household_id, balance, reason=reason
     )
 
 

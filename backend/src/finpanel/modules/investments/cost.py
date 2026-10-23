@@ -14,6 +14,8 @@ from decimal import Decimal
 from finpanel.modules.investments.models import LedgerEntry
 
 ZERO = Decimal(0)
+# Units are stored as Numeric(28, 10).
+GRID = Decimal("1e-10")
 
 
 @dataclass(frozen=True)
@@ -36,6 +38,10 @@ def position_cost(entries: Iterable[LedgerEntry]) -> CostBasis:
     or a positive adjustment adds to unknown. A negative adjustment takes from unknown first,
     then from known at average cost. A sale takes from known and unknown in proportion to their
     shares, the known part at average cost.
+
+    Both buckets stay on the ledger's 10-place grid: a proportional share is rounded there and
+    the other bucket takes the remainder, so known + unknown is always exactly the units held,
+    and a position sold out leaves nothing behind.
     """
     known, cost, unknown = ZERO, ZERO, ZERO
 
@@ -44,8 +50,11 @@ def position_cost(entries: Iterable[LedgerEntry]) -> CostBasis:
         units = min(units, known)
         if units <= 0:
             return
-        # All of it: exactly nothing left, never a rounding crumb.
-        cost = ZERO if units == known else cost - cost * units / known
+        if units == known:
+            # All of it: exactly nothing left, never a rounding crumb.
+            known, cost = ZERO, ZERO
+            return
+        cost -= cost * units / known
         known -= units
 
     for entry in sorted(entries, key=_order):
@@ -60,12 +69,16 @@ def position_cost(entries: Iterable[LedgerEntry]) -> CostBasis:
             if total <= 0:
                 continue
             out = min(-units, total)
-            from_known = known if out == total else out * known / total
-            from_unknown = out - from_known
+            if out == total:
+                from_known = known
+            else:
+                share = (out * known / total).quantize(GRID)
+                # Within what each bucket holds; the other one takes the remainder.
+                from_known = min(max(share, out - unknown, ZERO), known, out)
             take_known(from_known)
-            unknown = max(unknown - from_unknown, ZERO)
+            unknown -= out - from_known
         else:
-            out = -units
+            out = min(-units, known + unknown)
             from_unknown = min(out, unknown)
             unknown -= from_unknown
             take_known(out - from_unknown)

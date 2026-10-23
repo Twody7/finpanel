@@ -262,6 +262,25 @@ async def test_adjust_manual_balance_moves_the_latest_balance_by_the_delta(
     assert list(reasons) == [{"reason": "investments.buy"}, {"reason": "investments.sell"}]
 
 
+async def test_adjust_manual_balance_refuses_a_balance_too_large_to_store(
+    household: Household, db: AsyncSession
+) -> None:
+    account = await _seed_account(db, household)
+    # 10.00 + this is 1e14: one digit more than Numeric(18, 4) holds.
+    with pytest.raises(BadRequest):
+        await service.adjust_manual_balance(
+            db, uuid.uuid4(), account.id, household.id, Decimal("99999999999990"), reason="test"
+        )
+    with pytest.raises(BadRequest):
+        await service.adjust_manual_balance(
+            db, uuid.uuid4(), account.id, household.id, Decimal("-1e14"), reason="test"
+        )
+    row = await service.adjust_manual_balance(
+        db, uuid.uuid4(), account.id, household.id, Decimal("99999999999989.9999"), reason="test"
+    )
+    assert row.amount == Decimal("99999999999999.9999")
+
+
 async def test_adjust_manual_balance_refuses_a_bank_account_and_another_household(
     household: Household, db: AsyncSession
 ) -> None:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import random
 import uuid
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
@@ -66,3 +67,62 @@ def test_entries_are_walked_by_day_whatever_order_they_come_in() -> None:
 def test_selling_everything_leaves_nothing_behind() -> None:
     entries = _entries(("buy", "3", "10"), ("buy", "4", "7"), ("sell", "-7", "9"))
     assert position_cost(entries) == CostBasis(Decimal(0), Decimal(0), Decimal(0))
+
+
+def test_a_proportional_sale_leaves_no_crumbs_once_everything_is_gone() -> None:
+    entries = _entries(
+        ("buy", "7262.83", "0.98"),
+        ("buy", "0.0244547", "4.61"),
+        ("adjust", "176.788", None),
+        ("buy", "0.029742", "5.61"),
+        ("sell", "-0.0222201", "5"),
+        ("adjust", "62245.5", None),
+        ("adjust", "-69685.1499766", None),
+    )
+    assert sum(e.units for e in entries) == 0
+    assert position_cost(entries) == CostBasis(Decimal(0), Decimal(0), Decimal(0))
+
+
+GRID = Decimal("1e-10")
+
+
+def _grid_units(rng: random.Random, most: Decimal) -> Decimal:
+    """A number of units on the ledger's 10-place grid, above zero and at most `most`."""
+    if rng.random() < 0.2:
+        return most
+    return max(GRID, Decimal(rng.randint(1, int(most / GRID))) * GRID)
+
+
+def test_known_and_unknown_always_add_up_to_what_is_held() -> None:
+    # Seeded, so a failure replays; not a security use.
+    rng = random.Random(20261023)  # noqa: S311
+    for _ in range(400):
+        specs: list[tuple[str, str, str | None]] = []
+        held = Decimal(0)
+        for _ in range(rng.randint(1, 12)):
+            roll = rng.random()
+            if held > 0 and roll < 0.3:
+                out = _grid_units(rng, held)
+                specs.append(("sell", str(-out), "1"))
+                held -= out
+            elif held > 0 and roll < 0.45:
+                out = _grid_units(rng, held)
+                specs.append(("adjust", str(-out), None))
+                held -= out
+            else:
+                units = Decimal(rng.randint(1, 10**9)) / Decimal(10) ** rng.randint(0, 7)
+                kind = rng.choice(["priced", "unpriced", "adjust", "opening"])
+                if kind == "priced":
+                    price = Decimal(rng.randint(1, 10**8)) / Decimal(10) ** rng.randint(0, 9)
+                    specs.append(("buy", str(units), str(price)))
+                else:
+                    specs.append(("buy" if kind == "unpriced" else kind, str(units), None))
+                held += units
+            basis = position_cost(_entries(*specs))
+            assert basis.known_units + basis.unknown_units == held, specs
+            assert basis.known_units >= 0 and basis.unknown_units >= 0, specs
+            assert basis.known_units == basis.known_units.quantize(GRID), specs
+            assert basis.unknown_units == basis.unknown_units.quantize(GRID), specs
+            assert basis.known_cost_ccy >= 0, specs
+            if basis.known_units == 0:
+                assert basis.known_cost_ccy == 0, specs

@@ -23,7 +23,7 @@ from finpanel.modules.banking.models import Account, AccountBalance
 from finpanel.modules.household.models import Household
 from finpanel.modules.investments import instruments, ledger
 from finpanel.modules.investments.models import FxRate, Holding, Instrument, LedgerEntry
-from finpanel.modules.investments.schemas import ChildUnitsIn, EntryIn
+from finpanel.modules.investments.schemas import ChildUnitsIn, DeletedEntry, EntryIn
 from tests.modules.investments.conftest import listing as make_listing
 
 ACTOR = uuid.uuid4()
@@ -235,10 +235,17 @@ async def test_units_held_in_another_account_cannot_be_sold_from_this_one(
         currency="EUR",
         amount=Decimal("0"),
     )
-    await _record(db, household, _entry(other, listing, price=None, units=Decimal("5")))
+    await _record(db, household, _entry(other, listing, price=None, fees=None, units=Decimal("5")))
     with pytest.raises(Conflict) as refused:
         await _record(db, household, _entry(broker, listing, type="sell", units=Decimal("1")))
     assert refused.value.detail == "You hold 0 there"
+    # Refused before anything was written: no empty holding left behind on this account.
+    holdings = (
+        await db.execute(
+            select(func.count()).select_from(Holding).where(Holding.account_id == broker.id)
+        )
+    ).scalar_one()
+    assert holdings == 0
 
 
 async def test_a_bank_synced_account_can_hold_securities_but_its_cash_is_the_banks(
@@ -397,6 +404,246 @@ async def test_a_cost_too_large_for_an_account_is_refused(
     assert await _cash(db, broker) == Decimal("1000.0000")
 
 
+async def test_a_cash_move_that_rounds_to_nothing_is_no_move(
+    household: Household, db: AsyncSession, broker: Account, listing: Instrument
+) -> None:
+    before = (await db.execute(select(func.count()).select_from(AccountBalance))).scalar_one()
+    result = await _record(
+        db,
+        household,
+        _entry(broker, listing, units=Decimal("1"), price=Decimal("0.00001"), fees=None),
+    )
+    assert result.cash is None and result.entries[0].cash_amount is None
+    assert result.entries[0].cash_currency is None
+    after = (await db.execute(select(func.count()).select_from(AccountBalance))).scalar_one()
+    assert after == before
+
+
+async def test_delete_then_undo_of_a_sale_takes_its_proceeds_back_and_returns_them(
+    household: Household, db: AsyncSession, broker: Account, listing: Instrument
+) -> None:
+    await _record(db, household, _entry(broker, listing, price=Decimal("100"), fees=None))
+    (sale,) = (
+        await _record(
+            db,
+            household,
+            _entry(
+                broker, listing, type="sell", units=Decimal("1"), price=Decimal("150"), fees=None
+            ),
+        )
+    ).entries
+    assert await _cash(db, broker) == Decimal("950.0000")
+    deleted = await ledger.delete_entry(db, ACTOR, household.id, sale.id)
+    assert deleted.cash_amount == Decimal("150.0000")
+    assert await _cash(db, broker) == Decimal("800.0000")
+    assert await _held(db, broker, listing) == Decimal(2)
+    restored = await ledger.restore_entry(db, ACTOR, household.id, deleted)
+    assert restored.id == sale.id and restored.units == Decimal(-1)
+    assert await _cash(db, broker) == Decimal("950.0000")
+    assert await _held(db, broker, listing) == Decimal(1)
+
+
+async def test_a_restore_that_would_go_below_zero_is_refused(
+    household: Household, db: AsyncSession, broker: Account, listing: Instrument
+) -> None:
+    await _record(db, household, _entry(broker, listing))
+    (sale,) = (
+        await _record(db, household, _entry(broker, listing, type="sell", units=Decimal("1")))
+    ).entries
+    deleted = await ledger.delete_entry(db, ACTOR, household.id, sale.id)
+    await _record(db, household, _entry(broker, listing, type="sell", units=Decimal("2")))
+    cash = await _cash(db, broker)
+    with pytest.raises(Conflict) as refused:
+        await ledger.restore_entry(db, ACTOR, household.id, deleted)
+    assert refused.value.detail == "You hold 0 there"
+    assert await db.get(LedgerEntry, sale.id) is None
+    assert await _cash(db, broker) == cash
+
+
+async def test_an_entry_on_a_kraken_holding_cannot_be_deleted_by_hand(
+    household: Household, db: AsyncSession, exchange_account: Account, listing: Instrument
+) -> None:
+    holding = Holding(
+        account_id=exchange_account.id,
+        instrument_id=listing.id,
+        source="exchange",
+        exchange_asset="XETH",
+    )
+    db.add(holding)
+    await db.flush()
+    entry = LedgerEntry(
+        holding_id=holding.id, day=DAY, type="adjust", units=Decimal("1"), source="manual"
+    )
+    db.add(entry)
+    await db.flush()
+    with pytest.raises(Conflict) as refused:
+        await ledger.delete_entry(db, ACTOR, household.id, entry.id)
+    assert refused.value.detail == "Kraken's units come from Kraken"
+    assert await db.get(LedgerEntry, entry.id) is not None
+
+
+async def _deleted_buy(
+    db: AsyncSession, household: Household, broker: Account, listing: Instrument
+) -> DeletedEntry:
+    (entry,) = (await _record(db, household, _entry(broker, listing))).entries
+    return await ledger.delete_entry(db, ACTOR, household.id, entry.id)
+
+
+async def test_an_undo_recreates_a_holding_that_is_gone_under_its_own_id(
+    household: Household, db: AsyncSession, broker: Account, listing: Instrument
+) -> None:
+    deleted = await _deleted_buy(db, household, broker, listing)
+    holding = await db.get(Holding, deleted.holding_id)
+    assert holding is not None
+    await db.delete(holding)
+    await db.flush()
+    restored = await ledger.restore_entry(db, ACTOR, household.id, deleted)
+    assert restored.holding_id == deleted.holding_id
+    assert await _held(db, broker, listing) == Decimal(2)
+    assert await _cash(db, broker) == Decimal("735.4000")
+
+
+async def test_an_undo_cannot_move_an_entry_to_another_account(
+    household: Household, db: AsyncSession, broker: Account, listing: Instrument
+) -> None:
+    deleted = await _deleted_buy(db, household, broker, listing)
+    other = await banking.create_manual_account(
+        db,
+        household_id=household.id,
+        actor_id=ACTOR,
+        display_name="Other broker",
+        manual_kind="broker_cash",
+        currency="EUR",
+        amount=Decimal("500"),
+    )
+    with pytest.raises(NotFound):
+        await ledger.restore_entry(
+            db, ACTOR, household.id, deleted.model_copy(update={"account_id": other.id})
+        )
+    assert await _cash(db, other) == Decimal("500.0000")
+    assert await _held(db, other, listing) == Decimal(0)
+    holdings = (
+        await db.execute(
+            select(func.count()).select_from(Holding).where(Holding.account_id == other.id)
+        )
+    ).scalar_one()
+    assert holdings == 0
+    assert await db.get(LedgerEntry, deleted.id) is None
+
+
+async def test_an_undo_cannot_move_an_entry_to_another_instrument(
+    household: Household,
+    db: AsyncSession,
+    broker: Account,
+    listing: Instrument,
+    usd_listing: Instrument,
+) -> None:
+    deleted = await _deleted_buy(db, household, broker, listing)
+    with pytest.raises(NotFound):
+        await ledger.restore_entry(
+            db, ACTOR, household.id, deleted.model_copy(update={"instrument_id": usd_listing.id})
+        )
+    assert await _held(db, broker, usd_listing) == Decimal(0)
+    assert await _cash(db, broker) == Decimal("1000.0000")
+
+
+async def test_an_undo_with_an_unknown_holding_or_account_is_not_found(
+    household: Household, db: AsyncSession, broker: Account, listing: Instrument
+) -> None:
+    deleted = await _deleted_buy(db, household, broker, listing)
+    with pytest.raises(NotFound):
+        await ledger.restore_entry(
+            db, ACTOR, household.id, deleted.model_copy(update={"holding_id": uuid.uuid4()})
+        )
+    with pytest.raises(NotFound):
+        await ledger.restore_entry(
+            db, ACTOR, household.id, deleted.model_copy(update={"account_id": uuid.uuid4()})
+        )
+    with pytest.raises(NotFound):
+        await ledger.restore_entry(db, ACTOR, uuid.uuid4(), deleted)
+    assert await db.get(LedgerEntry, deleted.id) is None
+
+
+async def test_an_undo_of_an_entry_still_there_from_another_household_is_not_found(
+    household: Household, db: AsyncSession, broker: Account, listing: Instrument
+) -> None:
+    (entry,) = (await _record(db, household, _entry(broker, listing))).entries
+    deleted = await ledger.delete_entry(db, ACTOR, household.id, entry.id)
+    await ledger.restore_entry(db, ACTOR, household.id, deleted)
+    # The same id under this household: it's there.
+    with pytest.raises(Conflict):
+        await ledger.restore_entry(db, ACTOR, household.id, deleted)
+
+
+async def test_an_undo_that_would_overflow_the_balance_is_refused(
+    household: Household, db: AsyncSession, broker: Account, listing: Instrument
+) -> None:
+    deleted = await _deleted_buy(db, household, broker, listing)
+    forged = deleted.model_copy(update={"cash_amount": Decimal("99999999999999.9999")})
+    with pytest.raises(BadRequest):
+        await ledger.restore_entry(db, ACTOR, household.id, forged)
+    assert await _cash(db, broker) == Decimal("1000.0000")
+
+
+def _deleted_body(**over: Any) -> dict[str, Any]:
+    values: dict[str, Any] = {
+        "id": uuid.uuid4(),
+        "holding_id": uuid.uuid4(),
+        "account_id": uuid.uuid4(),
+        "instrument_id": uuid.uuid4(),
+        "owner_child_id": None,
+        "day": DAY,
+        "type": "buy",
+        "units": "2",
+        "price": "131.80",
+        "fees": "1.00",
+        "cash_amount": "-264.6000",
+        "cash_currency": "EUR",
+        "source": "manual",
+        "external_id": None,
+        "note": None,
+    }
+    values.update(over)
+    return values
+
+
+@pytest.mark.parametrize(
+    "over",
+    [
+        {"units": "-2"},
+        {"type": "sell", "units": "2"},
+        {"type": "opening", "units": "-1"},
+        {"type": "adjust", "units": "0"},
+        {"units": "0.00000000001"},
+        {"price": "0"},
+        {"price": "-1"},
+        {"fees": "-1"},
+        {"fees": "0.00001"},
+        {"cash_amount": "100000000000000"},
+        {"cash_amount": "-100000000000000"},
+        {"cash_amount": "1.00001"},
+        {"cash_currency": "eur"},
+        {"cash_currency": "EURO"},
+        {"cash_currency": None},
+        {"cash_amount": None},
+        {"external_id": "x" * 81},
+        {"note": "x" * 201},
+        {"owner_child_id": str(uuid.uuid4())},
+    ],
+)
+def test_deleted_entry_refuses_what_the_ledger_never_wrote(over: dict[str, Any]) -> None:
+    with pytest.raises(ValidationError):
+        DeletedEntry(**_deleted_body(**over))
+
+
+def test_deleted_entry_takes_what_delete_entry_returns() -> None:
+    assert DeletedEntry(**_deleted_body()).cash_amount == Decimal("-264.6")
+    entry = DeletedEntry(
+        **_deleted_body(type="sell", units="-1", cash_amount=None, cash_currency=None)
+    )
+    assert entry.units == Decimal(-1)
+
+
 def _body(**over: Any) -> dict[str, Any]:
     values: dict[str, Any] = {
         "type": "buy",
@@ -418,6 +665,7 @@ def _body(**over: Any) -> dict[str, Any]:
         {"type": "adjust", "units": "0"},
         {"price": "0"},
         {"fees": "-1"},
+        {"fees": "1"},
         {"type": "adjust", "units": "1", "price": "10"},
         {"type": "adjust", "units": "1", "fees": "1"},
         {"type": "opening"},
