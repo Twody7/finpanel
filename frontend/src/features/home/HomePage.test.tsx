@@ -5,6 +5,7 @@ import { summary, year } from "@/features/expenses/fixtures";
 import { HomePage } from "./HomePage";
 import { TestProviders } from "@/test/providers";
 import { currentFixture, everydayFixture } from "@/features/plan/fixtures";
+import { overviewFixture } from "@/features/investments/fixtures";
 import { delay } from "msw";
 import { server, http, HttpResponse } from "@/test/server";
 
@@ -893,5 +894,311 @@ describe("the everyday money figure", () => {
     release();
     const figure = await cell();
     expect(value(figure)).toHaveTextContent("€1,000.00");
+  });
+});
+
+describe("the investments figure", () => {
+  const holdings = (over: Parameters<typeof overviewFixture>[0] = {}) =>
+    server.use(
+      http.get("/api/v1/investments/overview", () =>
+        HttpResponse.json(overviewFixture(over)),
+      ),
+    );
+  const band = () =>
+    screen.findByRole("region", { name: /this month at a glance/i });
+  const terms = (b: HTMLElement) =>
+    within(b)
+      .queryAllByRole("term")
+      .filter((t) => t.textContent === "Investments");
+  /** The figure's cell: the <div> holding its <dt> label and <dd> value and note. */
+  const cell = async () => {
+    const b = await band();
+    await waitFor(() => expect(terms(b)).toHaveLength(1));
+    return terms(b)[0]!.parentElement!.parentElement!;
+  };
+  const value = (figure: HTMLElement) =>
+    within(figure).getAllByRole("definition")[0]!;
+  const note = (figure: HTMLElement) =>
+    within(figure).getAllByRole("definition")[1]!;
+
+  test("shows only when there are holdings", async () => {
+    // The default overview has no lines: no figure, and the band keeps its four cells.
+    const { container, unmount } = show();
+    const empty = await band();
+    expect(terms(empty)).toHaveLength(0);
+    expect(empty).not.toHaveTextContent(/investments/i);
+    expect(container.querySelectorAll("dl > div")).toHaveLength(4);
+    unmount();
+
+    holdings();
+    show();
+    const figure = await cell();
+    const link = within(figure).getByRole("link", { name: "Investments" });
+    expect(link).toHaveAttribute("href", "/investments");
+    expect(value(figure)).toHaveTextContent(/^€1,700\.00$/);
+  });
+
+  test("Cash available is unchanged by holdings", async () => {
+    holdings();
+    show();
+    await cell();
+    const cash = screen.getByTestId("currency-totals");
+    // The one account's balance alone: the holdings' €1,700.00 is never added to it.
+    expect(within(cash).getAllByRole("definition")[0]).toHaveTextContent(
+      /^€2,480\.15$/,
+    );
+    expect(cash).toHaveTextContent(/across 1 account/i);
+  });
+
+  test("says the change since last month's close, signed and green when up", async () => {
+    holdings();
+    show();
+    const figure = await cell();
+    expect(note(figure)).toHaveTextContent(/^\+€50\.00 since September close$/);
+    expect(
+      within(figure).getByText("+€50.00").closest(".text-success"),
+    ).not.toBeNull();
+  });
+
+  test("a fall keeps its minus sign and the body colour", async () => {
+    holdings({
+      since_month: {
+        base_day: "2026-09-30",
+        change: "-75.50",
+        pct: "-4.25",
+        added: "0.00",
+      },
+    });
+    show();
+    const figure = await cell();
+    expect(note(figure)).toHaveTextContent(/^−€75\.50 since September close$/);
+    expect(
+      within(figure).getByText("−€75.50").closest(".text-success"),
+    ).toBeNull();
+  });
+
+  test("a base that isn't a month's end is named by its day", async () => {
+    holdings({
+      since_month: {
+        base_day: "2026-10-23",
+        change: "12.00",
+        pct: "0.71",
+        added: "0.00",
+      },
+    });
+    show();
+    const figure = await cell();
+    expect(note(figure)).toHaveTextContent(/^\+€12\.00 since 23 Oct$/);
+  });
+
+  test("no change says so in words", async () => {
+    holdings({
+      since_month: {
+        base_day: "2026-09-30",
+        change: "0.00",
+        pct: "0.00",
+        added: "0.00",
+      },
+    });
+    show();
+    const figure = await cell();
+    expect(note(figure)).toHaveTextContent(/^No change since September close$/);
+  });
+
+  test("before the first month's close it counts the holdings", async () => {
+    holdings({ since_month: null });
+    show();
+    const figure = await cell();
+    expect(note(figure)).toHaveTextContent(/^In 2 holdings$/);
+  });
+
+  test("Hide amounts blurs its value and its change", async () => {
+    localStorage.setItem("finpanel.hideAmounts", "true");
+    holdings();
+    show();
+    const figure = await cell();
+    expect(within(figure).getByText("€1,700.00")).toHaveAttribute(
+      "aria-hidden",
+      "true",
+    );
+    expect(within(figure).getByText("+€50.00")).toHaveAttribute(
+      "aria-hidden",
+      "true",
+    );
+  });
+
+  test("is absent, and the overview never asked for, when the page is turned off", async () => {
+    let asked = false;
+    server.use(
+      http.get("/api/v1/settings/schema", () =>
+        HttpResponse.json([
+          { key: "navigation.enabled_pages", value: ["expenses"] },
+        ]),
+      ),
+    );
+    // The settings load first, so the overview is never wanted.
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    server.use(
+      household({}),
+      http.get("/api/v1/accounts", () => HttpResponse.json([account()])),
+      http.get("/api/v1/banking/connections", () => HttpResponse.json([])),
+      http.get("/api/v1/investments/overview", () => {
+        asked = true;
+        return HttpResponse.json(overviewFixture());
+      }),
+    );
+    await qc.prefetchQuery({
+      queryKey: ["settings-schema"],
+      queryFn: async () => [
+        { key: "navigation.enabled_pages", value: ["expenses"] },
+      ],
+    });
+    render(
+      <TestProviders queryClient={qc}>
+        <HomePage />
+      </TestProviders>,
+    );
+    const b = await band();
+    await within(b).findByText(/spent in/i);
+    expect(terms(b)).toHaveLength(0);
+    expect(asked).toBe(false);
+  });
+
+  test("the band still shows, without the figure, when the overview fails", async () => {
+    server.use(
+      http.get("/api/v1/investments/overview", () =>
+        HttpResponse.json({ detail: "boom" }, { status: 500 }),
+      ),
+    );
+    show();
+    const b = await band();
+    expect(b).toHaveTextContent("Cash available");
+    expect(terms(b)).toHaveLength(0);
+  });
+
+  test("the band waits for the overview, so the figure never pops in", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    server.use(
+      http.get("/api/v1/investments/overview", async () => {
+        await gate;
+        return HttpResponse.json(overviewFixture());
+      }),
+    );
+    show();
+    await screen.findByRole("heading", { level: 1, name: "Dashboard" });
+    await new Promise((r) => setTimeout(r, 150));
+    expect(screen.queryByTestId("currency-totals")).not.toBeInTheDocument();
+    release();
+    const figure = await cell();
+    expect(value(figure)).toHaveTextContent("€1,700.00");
+  });
+
+  test("reads Cash, Everyday, Investments, Plan, Spent, Income, Net, in that order", async () => {
+    holdings();
+    server.use(
+      http.get("/api/v1/plan/everyday", () =>
+        HttpResponse.json(everydayFixture()),
+      ),
+      http.get("/api/v1/plan/current", () =>
+        HttpResponse.json(currentFixture({ status: "ready" })),
+      ),
+    );
+    show();
+    const b = await band();
+    await within(b).findByRole("link", { name: /october plan/i });
+    await within(b).findByText(/spent in/i);
+    await cell();
+    const labels = within(b)
+      .getAllByRole("term")
+      .map((t) => t.textContent);
+    expect(labels).toEqual([
+      "Cash available",
+      "Everyday money",
+      "Investments",
+      expect.stringMatching(/plan$/i),
+      expect.stringMatching(/^spent in/i),
+      expect.stringMatching(/^income in/i),
+      expect.stringMatching(/^net in/i),
+    ]);
+  });
+
+  test("four money cells: two rows of two on a tablet, twelve tracks from lg, one row from 3xl", async () => {
+    holdings();
+    server.use(
+      http.get("/api/v1/plan/everyday", () =>
+        HttpResponse.json(everydayFixture()),
+      ),
+      http.get("/api/v1/plan/current", () =>
+        HttpResponse.json(currentFixture({ status: "ready" })),
+      ),
+    );
+    const { container } = show();
+    const b = await band();
+    await within(b).findByRole("link", { name: /october plan/i });
+    await within(b).findByText(/spent in/i);
+    await cell();
+    const grid = container.querySelector("dl")!;
+    expect(grid).toHaveClass(
+      "lg:grid-cols-12",
+      "3xl:grid-cols-[1.4fr_repeat(6,minmax(0,1fr))]",
+    );
+    const cells = [...grid.children];
+    expect(cells).toHaveLength(7);
+    for (const money of cells.slice(0, 4))
+      expect(money).toHaveClass(
+        "col-span-2",
+        "sm:col-span-1",
+        "lg:col-span-3",
+        "3xl:col-span-1",
+      );
+    expect(cells[4]).toHaveClass(
+      "col-span-2",
+      "lg:col-span-4",
+      "3xl:col-span-1",
+    );
+    for (const pair of cells.slice(5))
+      expect(pair).toHaveClass("lg:col-span-4", "3xl:col-span-1");
+  });
+
+  test("three money cells: the third spans the tablet's row", async () => {
+    holdings();
+    server.use(
+      http.get("/api/v1/plan/everyday", () =>
+        HttpResponse.json(everydayFixture()),
+      ),
+    );
+    const { container } = show();
+    await cell();
+    const grid = container.querySelector("dl")!;
+    expect(grid).toHaveClass(
+      "lg:grid-cols-6",
+      "3xl:grid-cols-[1.4fr_repeat(5,minmax(0,1fr))]",
+    );
+    const cells = [...grid.children];
+    expect(cells).toHaveLength(6);
+    expect(cells[0]).toHaveClass("sm:col-span-1", "lg:col-span-2");
+    expect(cells[1]).toHaveClass("sm:col-span-1", "lg:col-span-2");
+    // The investments cell is the third and last money cell: full width on a tablet.
+    expect(cells[2]).toHaveTextContent(/^Investments/);
+    expect(cells[2]).toHaveClass("col-span-2", "lg:col-span-2");
+    expect(cells[2]).not.toHaveClass("sm:col-span-1");
+  });
+
+  test("two money cells: Cash and Investments share the first row", async () => {
+    holdings();
+    const { container } = show();
+    await cell();
+    const grid = container.querySelector("dl")!;
+    expect(grid).toHaveClass(
+      "lg:grid-cols-6",
+      "3xl:grid-cols-[1.4fr_repeat(4,minmax(0,1fr))]",
+    );
+    const cells = [...grid.children];
+    expect(cells).toHaveLength(5);
+    for (const money of cells.slice(0, 2))
+      expect(money).toHaveClass("sm:col-span-1", "lg:col-span-3");
   });
 });

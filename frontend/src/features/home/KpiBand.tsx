@@ -4,6 +4,7 @@ import { AppLink } from "@/app/AppLink";
 import type { Account } from "@/features/accounts/useAccounts";
 import type { Summary } from "@/features/expenses/api";
 import { addMonths, monthName } from "@/features/expenses/month";
+import type { Overview } from "@/features/investments/api";
 import type { EverydayCash } from "@/features/plan/api";
 import { PlanFigure } from "@/features/plan/PlanFigure";
 import { useLocale } from "@/features/household/useLocale";
@@ -14,50 +15,72 @@ import { Sensitive } from "@/shared/ui/Sensitive";
 import { Stat } from "@/shared/ui/Stat";
 import { netTone } from "@/shared/tone";
 import { totalsByCurrency } from "./balances";
+import { InvestmentsFigure } from "./InvestmentsFigure";
 import { SyncFreshness } from "./SyncFreshness";
 
+/** A "money now" cell (cash available, the everyday money, the investments, the plan) that
+ *  sits beside another on a tablet and takes its share of a row from lg. */
+const PAIRED = "col-span-2 sm:col-span-1";
+
 /**
- * Each cell's grid classes, by which optional cells show: the everyday money and the plan
- * ("both", "one" of them, or "neither"). Literal strings, so Tailwind finds every class.
- * Phone and tablet: two columns. From lg, two rows of figures ("money now", then "this
- * month"); from 3xl, one row with Cash available as the lead.
+ * Each cell's grid classes, by how many "money now" cells show (1 to 4): Cash available, then
+ * the everyday money, the investments and the plan when those are set up. Literal strings, so
+ * Tailwind finds every class. `money` is by position, in the band's order. Phone: two columns,
+ * every money cell full width. Tablet: money cells two to a row, an odd last one across the
+ * row. From lg, two rows of figures ("money now", then "this month"); from 3xl, one row with
+ * Cash available as the lead.
  */
 const SPANS = {
-  both: {
-    grid: "lg:grid-cols-6 3xl:grid-cols-[1.4fr_repeat(5,minmax(0,1fr))]",
-    cash: "col-span-2 sm:col-span-1 lg:col-span-2 3xl:col-span-1",
-    everyday: "col-span-2 sm:col-span-1 lg:col-span-2 3xl:col-span-1",
-    plan: "col-span-2 lg:col-span-2 3xl:col-span-1",
-    spent: "col-span-2 lg:col-span-2 3xl:col-span-1",
-    pair: "lg:col-span-2 3xl:col-span-1",
-  },
-  one: {
-    grid: "lg:grid-cols-6 3xl:grid-cols-[1.4fr_repeat(4,minmax(0,1fr))]",
-    cash: "col-span-2 sm:col-span-1 lg:col-span-3 3xl:col-span-1",
-    everyday: "col-span-2 sm:col-span-1 lg:col-span-3 3xl:col-span-1",
-    plan: "col-span-2 sm:col-span-1 lg:col-span-3 3xl:col-span-1",
-    spent: "col-span-2 lg:col-span-2 3xl:col-span-1",
-    pair: "lg:col-span-2 3xl:col-span-1",
-  },
-  // Neither optional cell: the everyday and plan spans go unused (those cells don't render),
-  // and income and net keep the default single column.
-  neither: {
+  // Cash alone: income and net keep the default single column.
+  1: {
     grid: "xl:grid-cols-[1.4fr_1fr_1fr_1fr]",
-    cash: "col-span-2 sm:col-span-1 xl:col-span-1",
-    everyday: "",
-    plan: "",
+    money: ["col-span-2 sm:col-span-1 xl:col-span-1"],
     spent: "col-span-2 sm:col-span-1",
     pair: "",
   },
+  2: {
+    grid: "lg:grid-cols-6 3xl:grid-cols-[1.4fr_repeat(4,minmax(0,1fr))]",
+    money: [
+      `${PAIRED} lg:col-span-3 3xl:col-span-1`,
+      `${PAIRED} lg:col-span-3 3xl:col-span-1`,
+    ],
+    spent: "col-span-2 lg:col-span-2 3xl:col-span-1",
+    pair: "lg:col-span-2 3xl:col-span-1",
+  },
+  3: {
+    grid: "lg:grid-cols-6 3xl:grid-cols-[1.4fr_repeat(5,minmax(0,1fr))]",
+    money: [
+      `${PAIRED} lg:col-span-2 3xl:col-span-1`,
+      `${PAIRED} lg:col-span-2 3xl:col-span-1`,
+      "col-span-2 lg:col-span-2 3xl:col-span-1",
+    ],
+    spent: "col-span-2 lg:col-span-2 3xl:col-span-1",
+    pair: "lg:col-span-2 3xl:col-span-1",
+  },
+  // Twelve tracks from lg: four money cells of three, three month cells of four.
+  4: {
+    grid: "lg:grid-cols-12 3xl:grid-cols-[1.4fr_repeat(6,minmax(0,1fr))]",
+    money: [
+      `${PAIRED} lg:col-span-3 3xl:col-span-1`,
+      `${PAIRED} lg:col-span-3 3xl:col-span-1`,
+      `${PAIRED} lg:col-span-3 3xl:col-span-1`,
+      `${PAIRED} lg:col-span-3 3xl:col-span-1`,
+    ],
+    spent: "col-span-2 lg:col-span-4 3xl:col-span-1",
+    pair: "lg:col-span-4 3xl:col-span-1",
+  },
 } as const;
+
+type MoneyCell = "cash" | "everyday" | "investments" | "plan";
 
 const CELL = "bg-surface p-4 sm:p-5";
 
 /**
  * Home's headline figures, as one card divided into cells rather than look-alike cards: the
- * money there is now (cash available, the lead figure, then the everyday accounts' money and
- * the monthly plan's status when those are set up), then this month's spending, income and
- * net. Month figures that still depend on unsorted entries say so, with a way to sort them.
+ * money there is now (cash available, the lead figure, then the everyday accounts' money, the
+ * investments and the monthly plan's status when those are set up), then this month's
+ * spending, income and net. Month figures that still depend on unsorted entries say so, with
+ * a way to sort them.
  */
 export function KpiBand({
   accounts,
@@ -66,6 +89,7 @@ export function KpiBand({
   previous,
   plan,
   everyday,
+  investments,
   planLink = false,
 }: {
   accounts: Account[];
@@ -78,6 +102,8 @@ export function KpiBand({
   plan?: boolean;
   /** The everyday accounts' cash; its cell shows when at least one account is everyday. */
   everyday?: EverydayCash;
+  /** The household's investments; their cell shows when it holds at least one line. */
+  investments?: Overview;
   /** The Monthly plan page is on: the everyday label links to it. */
   planLink?: boolean;
 }) {
@@ -103,10 +129,21 @@ export function KpiBand({
   const freshness = (of: Account[]) => (
     <SyncFreshness accounts={of} all={accounts} />
   );
-  const spans =
-    SPANS[
-      showEveryday && plan ? "both" : showEveryday || plan ? "one" : "neither"
-    ];
+  const showInvestments =
+    !!investments && investments.groups.some((g) => g.lines.length > 0);
+  // The "money now" cells that show, in the band's order; each takes its position's span.
+  const moneyCells = (
+    [
+      ["cash", true],
+      ["everyday", showEveryday],
+      ["investments", showInvestments],
+      ["plan", !!plan],
+    ] as const
+  )
+    .filter(([, shown]) => shown)
+    .map(([cell]) => cell);
+  const spans = SPANS[moneyCells.length as keyof typeof SPANS];
+  const span = (cell: MoneyCell) => spans.money[moneyCells.indexOf(cell)] ?? "";
 
   // Last month's figure as a reference, not a difference: early in a month a "less than
   // September" is true of every partial month and says nothing. Muted, net included: its
@@ -135,7 +172,10 @@ export function KpiBand({
       {/* gap-px over a border-coloured ground draws the dividers at every breakpoint. */}
       {/* Phone: every cell full width but income and net, which share a row. */}
       <dl className={`grid grid-cols-2 gap-px bg-border ${spans.grid}`}>
-        <div data-testid="currency-totals" className={`${CELL} ${spans.cash}`}>
+        <div
+          data-testid="currency-totals"
+          className={`${CELL} ${span("cash")}`}
+        >
           <Stat
             emphasis
             label={t("home.kpi.cash")}
@@ -177,13 +217,19 @@ export function KpiBand({
           <EverydayFigure
             everyday={everyday}
             link={planLink}
-            className={spans.everyday}
+            className={span("everyday")}
             freshness={freshness(
               accounts.filter((a) => everyday.account_ids.includes(a.id)),
             )}
           />
         )}
-        {plan && <PlanFigure className={spans.plan} />}
+        {showInvestments && (
+          <InvestmentsFigure
+            overview={investments}
+            className={span("investments")}
+          />
+        )}
+        {plan && <PlanFigure className={span("plan")} />}
         {(["spent", "income", "net"] as const).map((key) => (
           <div
             key={key}

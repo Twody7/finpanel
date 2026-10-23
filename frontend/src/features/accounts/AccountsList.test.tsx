@@ -7,7 +7,9 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { QueryClient } from "@tanstack/react-query";
 import { TestProviders } from "@/test/providers";
+import { overviewFixture } from "@/features/investments/fixtures";
 import { delay } from "msw";
 import { server, http, HttpResponse } from "@/test/server";
 import type { PlanAccount } from "@/features/plan/api";
@@ -983,4 +985,114 @@ test("the row's settings button is a bordered button as tall as the card's Recon
   expect(reconnect).toHaveClass("min-h-8", "border-border-strong");
   expect(settings).toHaveClass("h-8", "w-8", "border", "border-border-strong");
   expect(settings).toHaveAttribute("title", "Settings for Current account");
+});
+
+describe("an account holding investments", () => {
+  const holds = (accounts: { account_id: string; value: string }[]) =>
+    server.use(
+      http.get("/api/v1/investments/overview", () =>
+        HttpResponse.json(overviewFixture({ accounts })),
+      ),
+    );
+  const balanceCell = async () =>
+    within(await rowOf("Current account")).getAllByRole("cell")[1]!;
+
+  test("an account holding investments shows their value under its cash", async () => {
+    holds([{ account_id: "a1", value: "11488.40" }]);
+    show([bankAccount], [connection]);
+    const cell = await balanceCell();
+    const line = await within(cell).findByText(/^Holds .* in investments$/);
+    expect(line).toHaveTextContent("Holds €11,488.40 in investments");
+    expect(line).toHaveClass("whitespace-nowrap", "text-xs", "text-text-muted");
+    // The last line of the balance's column: under the cash and its type.
+    expect(cell.textContent).toMatch(/2,480\.15.*Booked.*Holds €11,488\.40/);
+    // Shown on one line too, where the balance type is left to screen readers.
+    expect(line.className).not.toMatch(/sr-only/);
+  });
+
+  test("an account with no holdings, or none worth anything yet, has no line", async () => {
+    holds([
+      { account_id: "a1", value: "0.00" },
+      { account_id: "a-other", value: "500.00" },
+    ]);
+    show([bankAccount], [connection]);
+    const cell = await balanceCell();
+    await waitFor(() => expect(cell).toHaveTextContent(/2,480\.15/));
+    // Let the overview arrive before asserting the line's absence.
+    await new Promise((r) => setTimeout(r, 50));
+    expect(cell).not.toHaveTextContent(/investments/i);
+  });
+
+  test("an account waiting for its balance still says what it holds", async () => {
+    holds([{ account_id: "a1", value: "1200.00" }]);
+    show(
+      [
+        {
+          ...bankAccount,
+          balance: null,
+          last_synced_at: null,
+          last_sync_status: null,
+        },
+      ],
+      [connection],
+    );
+    const cell = await balanceCell();
+    await within(cell).findByText("Holds €1,200.00 in investments");
+    expect(cell.textContent).toMatch(/waiting for first sync.*Holds/i);
+  });
+
+  test("Hide amounts blurs the value", async () => {
+    localStorage.setItem("finpanel.hideAmounts", "true");
+    try {
+      holds([{ account_id: "a1", value: "1200.00" }]);
+      show([bankAccount], [connection]);
+      const cell = await balanceCell();
+      await within(cell).findByText(/in investments/);
+      expect(within(cell).getByText("€1,200.00")).toHaveAttribute(
+        "aria-hidden",
+        "true",
+      );
+    } finally {
+      localStorage.removeItem("finpanel.hideAmounts");
+    }
+  });
+
+  test("the overview is not asked for while the Investments page is turned off", async () => {
+    let asked = false;
+    server.use(
+      http.get("/api/v1/settings/schema", () =>
+        HttpResponse.json([
+          { key: "navigation.enabled_pages", value: ["home", "expenses"] },
+        ]),
+      ),
+      http.get("/api/v1/investments/overview", () => {
+        asked = true;
+        return HttpResponse.json(
+          overviewFixture({
+            accounts: [{ account_id: "a1", value: "1200.00" }],
+          }),
+        );
+      }),
+      http.get("/api/v1/accounts", () => HttpResponse.json([bankAccount])),
+      http.get("/api/v1/banking/connections", () =>
+        HttpResponse.json([connection]),
+      ),
+    );
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    qc.setQueryData(
+      ["settings-schema"],
+      [{ key: "navigation.enabled_pages", value: ["home", "expenses"] }],
+    );
+    render(
+      <TestProviders queryClient={qc}>
+        <AccountsList onManage={() => {}} highlightConnectionId={null} />
+      </TestProviders>,
+    );
+    const cell = await balanceCell();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(cell).not.toHaveTextContent(/investments/i);
+    expect(asked).toBe(false);
+  });
 });

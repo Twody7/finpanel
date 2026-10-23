@@ -33,6 +33,7 @@ export default defineConfig({
         "setup-and-login.spec.ts",
         "monthly-plan.spec.ts",
         "expenses.spec.ts",
+        "investments.spec.ts",
         // Restores over the shared instance: its own project below, run last by e2e.sh.
         "restore.spec.ts",
         // `make screenshots` captures, on their own demo stack (playwright.shots.config.ts).
@@ -55,6 +56,14 @@ export default defineConfig({
       name: "expenses",
       testMatch: "expenses.spec.ts",
       dependencies: ["plan"],
+      use: { ...devices["Desktop Chrome"], storageState: STORAGE_STATE },
+    },
+    // Adds a broker account and a holding to the shared instance, which puts an Investments
+    // figure on Home, so it runs after every spec that asserts on Home or on accounts.
+    {
+      name: "investments",
+      testMatch: "investments.spec.ts",
+      dependencies: ["expenses"],
       use: { ...devices["Desktop Chrome"], storageState: STORAGE_STATE },
     },
     // The fresh-install restore: ./scripts/e2e.sh runs it on its own (`--project restore`),

@@ -4,6 +4,8 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
+import { PAGES } from "@/app/navigation";
+import { useSetting } from "@/features/settings/useSettings";
 import { api, unwrap } from "@/shared/api/client";
 import type { components } from "@/shared/api/schema";
 
@@ -41,9 +43,18 @@ export const investmentsKeys = {
 /** How often the page reads the overview again: prices arrive on their own during the day. */
 const REFRESH_MS = 60_000;
 
-/** Holdings by kind, their value and change; refreshed every minute and on focus, in place. */
-export const useOverview = (owner?: string) =>
+/**
+ * Holdings by kind, their value and change; refreshed every minute and on focus, in place.
+ * `enabled` follows the Investments page on screens outside it (the Accounts tab, Home);
+ * `retry: false` where a screen waits on the read and a failure only drops a figure.
+ */
+export const useOverview = (
+  owner?: string,
+  opts: { enabled?: boolean; retry?: false } = {},
+) =>
   useQuery({
+    enabled: opts.enabled ?? true,
+    ...(opts.retry === false ? { retry: false } : {}),
     queryKey: investmentsKeys.overview(owner),
     queryFn: async () =>
       unwrap(
@@ -54,6 +65,31 @@ export const useOverview = (owner?: string) =>
     refetchInterval: REFRESH_MS,
     refetchOnWindowFocus: true,
   });
+
+/** The Investments page is on: screens outside it (the Accounts tab, Home) read its figures
+ *  only then. */
+export const useInvestmentsPageOn = () =>
+  useSetting<string[]>(
+    "navigation.enabled_pages",
+    PAGES.map((p) => p.key),
+  ).includes("investments");
+
+/**
+ * What each account holds in investments, in the household's currency, while the page is on:
+ * the household's own units only (children never show on household screens). Shares the
+ * page's cached overview.
+ */
+export function useAccountInvestments() {
+  const on = useInvestmentsPageOn();
+  const overview = useOverview(undefined, { enabled: on });
+  if (!on || !overview.data) return undefined;
+  const { currency, accounts } = overview.data;
+  return {
+    currency,
+    value: (accountId: string) =>
+      accounts.find((a) => a.account_id === accountId)?.value,
+  };
+}
 
 /** Listings matching a name, ticker or ISIN; the API needs at least two characters. */
 export const useSearch = (q: string) =>

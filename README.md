@@ -26,7 +26,7 @@ finpanel follows that routine, step by step:
 2. **Subtract the bills still to come.** The Monthly plan starts from your everyday balances and takes off the recurring bills not yet paid, any one-off costs and a buffer.
 3. **Split what remains.** It shares what's available across your savings and investment accounts, by the shares you set.
 4. **Make the transfers.** You still make them in your bank's app. finpanel gives you a checklist that ticks itself off as the transfers show up in the next sync.
-5. **Buy assets and record trades.** Not yet: an investments ledger with automatic prices is planned.
+5. **Buy assets and record trades.** Record each buy on the Investments page in a few seconds; prices and FX update themselves.
 6. **Update net worth.** Home shows your accounts' balances, manual accounts included, and closing a month keeps its spending, income, balances and category totals. A full net-worth view with investments is planned.
 
 If you run a similar routine every month and want it on your own computer, finpanel was built for you.
@@ -57,9 +57,13 @@ Once the month's incomes have landed, finpanel works out what's left after the b
 
 ![Confirming the month's plan, then the transfer checklist ticking off as transfers match.](docs/images/app/monthly-plan.gif)
 
+### Investments
+
+Record a buy, a sale or a change of units in one short form: search a name, ticker or ISIN, pick the market you bought on, and enter the units. Prices for ETFs, stocks, funds and coins arrive on their own during the day, converted to your currency. The Investments page shows your holdings by kind, what they're worth, how that changed since last month's close and since January, and what they're worth against what you paid. Cash left at a broker is a balance like any other and counts in Cash available. Each holding keeps its entries in **History**, where a delete can be undone.
+
 ### Home
 
-Your cash, your everyday money and the month's spending and income at a glance, with the last twelve months charted.
+Your cash, your everyday money, your investments and the month's spending and income at a glance, with the last twelve months charted.
 
 ![Home: the key figures, with everyday money, and charts.](docs/images/app/home.webp)
 
@@ -168,8 +172,8 @@ Commit what `make screenshots` and `make gen-docs` change: CI fails while a gene
 
 ## Status
 
-finpanel is in active development. Bank sync, expenses and rules, the monthly plan, Home, and backups (on this computer and in your Google Drive, restorable from the browser) are in place.
-Investments and utilities come next.
+finpanel is in active development. Bank sync, expenses and rules, the monthly plan, investments, Home, and backups (on this computer and in your Google Drive, restorable from the browser) are in place.
+Children's savings, a start from a broker's export, Kraken and utilities come next.
 
 ## Trademarks
 
