@@ -1,0 +1,231 @@
+import { useMemo, type ReactNode } from "react";
+import { Trans } from "react-i18next";
+import { AlertTriangle } from "lucide-react";
+import { useDebounced } from "@/features/expenses/useDebounced";
+import { useLocale } from "@/features/household/useLocale";
+import { abs, add, negate, sign } from "@/shared/decimal";
+import { formatMoney, formatUnits } from "@/shared/format";
+import { Sensitive } from "@/shared/ui/Sensitive";
+import { usePreview, type EntryIn } from "./api";
+import { addUnits, compareUnits, subUnits } from "./entryForm";
+import { UnitsFigure, type Choice } from "./holdingParts";
+import { lineUnits } from "./units";
+import type { Kind, Line } from "./api";
+
+/** The dry-run is asked for once typing pauses. */
+const DEBOUNCE_MS = 300;
+
+/**
+ * The server's dry-run of an entry, asked for once the body stops changing. `stale` while the
+ * answer on screen is for an earlier body (or a new one is on its way); `failed` when the
+ * dry-run was refused or didn't answer, and only the client's units part can be said.
+ */
+export function useEntryPreview(body: EntryIn | null) {
+  const key = body ? JSON.stringify(body) : null;
+  const asked = useDebounced(key, DEBOUNCE_MS);
+  const askedBody = useMemo(
+    () => (asked ? (JSON.parse(asked) as EntryIn) : null),
+    [asked],
+  );
+  const preview = usePreview(askedBody);
+  return {
+    data: key ? preview.data : undefined,
+    stale: key !== asked || preview.isFetching,
+    failed: preview.isError && !preview.isFetching,
+  };
+}
+
+type Preview = ReturnType<typeof useEntryPreview>;
+
+const SEP = " · ";
+
+function Summary({
+  id,
+  dim,
+  parts,
+  warning,
+}: {
+  id: string;
+  dim: boolean;
+  parts: ReactNode[];
+  warning?: ReactNode;
+}) {
+  // Not a live region: Save is described by it, so it is heard on reaching Save without
+  // chattering on every keystroke.
+  return (
+    <div
+      id={id}
+      className={`flex flex-col gap-1.5 border-t border-border pt-3 text-sm text-text transition-opacity ${dim ? "opacity-60" : ""}`}
+    >
+      <p>
+        {parts.map((p, i) => (
+          <span key={i}>
+            {i > 0 && SEP}
+            {p}
+          </span>
+        ))}
+      </p>
+      {warning && (
+        <p className="flex items-start gap-1.5 text-text">
+          <AlertTriangle
+            aria-hidden="true"
+            className="mt-0.5 h-4 w-4 shrink-0 text-warning"
+          />
+          <span>{warning}</span>
+        </p>
+      )}
+    </div>
+  );
+}
+
+/**
+ * What a buy or a sale will do (UX review §2.3): the units held once it is in, and the cash
+ * it moves, both from the server's dry-run. "You'll hold N" is the line's total (every
+ * account), worked out here as the line's units ± the entry; "none at X" is the account's
+ * own units after, from the dry-run. When the dry-run fails, only the units part is said.
+ */
+export function TradeSummary({
+  id,
+  type,
+  line,
+  symbol,
+  kind,
+  account,
+  units,
+  priced,
+  preview,
+}: {
+  id: string;
+  type: "buy" | "sell";
+  line?: Line;
+  symbol: string;
+  kind: Kind;
+  account: Choice;
+  /** The units typed, valid and above zero. */
+  units: string;
+  /** Whether a price was given: a bank account's cash then moves with its own sync. */
+  priced: boolean;
+  preview: Preview;
+}) {
+  const locale = useLocale();
+  const answer = preview.failed ? undefined : preview.data;
+  const lineAfter = line
+    ? type === "buy"
+      ? addUnits(line.units, units)
+      : subUnits(line.units, units)
+    : units;
+  const accountAfter =
+    answer?.units_after ??
+    (type === "buy"
+      ? addUnits(account.held, units)
+      : subUnits(account.held, units));
+  const none = compareUnits(accountAfter, "0") === 0;
+  const named = { account: account.name, symbol };
+  const figures = {
+    units: <UnitsFigure />,
+    m: <Sensitive />,
+    delta: <Sensitive />,
+  };
+
+  const parts: ReactNode[] = [
+    !line ? (
+      <Trans
+        i18nKey="investments.summary.newHolding"
+        values={{ ...named, units: lineUnits(units, kind, locale) }}
+        components={figures}
+      />
+    ) : none ? (
+      <Trans i18nKey="investments.summary.holdNone" values={named} />
+    ) : (
+      <Trans
+        i18nKey="investments.summary.hold"
+        values={{ ...named, units: lineUnits(lineAfter, kind, locale) }}
+        components={figures}
+      />
+    ),
+  ];
+  const cash = answer?.cash;
+  let warning: ReactNode;
+  if (cash) {
+    const money = (amount: string) =>
+      formatMoney(amount, cash.currency, locale);
+    const fresh = account.account ? account.account.balance === null : false;
+    const key = `${type === "buy" ? "off" : "in"}${fresh ? "New" : ""}${answer.converted ? "About" : ""}`;
+    parts.push(
+      <Trans
+        i18nKey={`investments.summary.cash.${key}`}
+        values={{
+          account: account.name,
+          amount: money(abs(add(cash.after, negate(cash.before)))),
+          before: money(cash.before),
+          after: money(cash.after),
+        }}
+        components={figures}
+      />,
+    );
+    if (sign(cash.after) < 0)
+      warning = (
+        <Trans
+          i18nKey="investments.summary.belowZero"
+          values={{ account: account.name }}
+        />
+      );
+  } else if (answer && priced && account.account?.kind === "bank") {
+    parts.push(
+      <Trans
+        i18nKey="investments.summary.bankSync"
+        values={{ account: account.name }}
+      />,
+    );
+  } else if (line && !none) {
+    parts.push(
+      <Trans
+        i18nKey="investments.summary.at"
+        values={{ account: account.name }}
+      />,
+    );
+  }
+  return (
+    <Summary id={id} dim={preview.stale} parts={parts} warning={warning} />
+  );
+}
+
+/** Edit units' summary: what the account will hold, the change, and that cash stays. */
+export function EditSummary({
+  id,
+  symbol,
+  account,
+  delta,
+  preview,
+}: {
+  id: string;
+  symbol: string;
+  account: Choice;
+  /** The signed change. */
+  delta: string;
+  preview: Preview;
+}) {
+  const locale = useLocale();
+  const after =
+    (preview.failed ? undefined : preview.data?.units_after) ??
+    addUnits(account.held, delta);
+  return (
+    <Summary
+      id={id}
+      dim={preview.stale}
+      parts={[
+        <Trans
+          i18nKey="investments.summary.edit"
+          values={{
+            account: account.name,
+            symbol,
+            units: formatUnits(after, locale),
+            delta: formatUnits(delta, locale, { signDisplay: "exceptZero" }),
+          }}
+          components={{ units: <UnitsFigure />, delta: <Sensitive /> }}
+        />,
+        <Trans i18nKey="investments.summary.untouched" />,
+      ]}
+    />
+  );
+}

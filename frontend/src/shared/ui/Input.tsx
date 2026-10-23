@@ -9,7 +9,7 @@ import { CONTROL, Field } from "./field";
 type Props = InputHTMLAttributes<HTMLInputElement> & {
   label: string;
   error?: string;
-  hint?: string;
+  hint?: ReactNode;
   /** For an input in a table cell, where the column header already names it. */
   hideLabel?: boolean;
   /** A control inside the input's right edge (the password eye), positioned absolute

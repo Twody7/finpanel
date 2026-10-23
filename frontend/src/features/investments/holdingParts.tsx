@@ -1,0 +1,309 @@
+import { useEffect, useState, type ReactNode, type Ref } from "react";
+import { Trans, useTranslation } from "react-i18next";
+import { useQueryClient } from "@tanstack/react-query";
+import type { Account } from "@/features/accounts/useAccounts";
+import { useLocale } from "@/features/household/useLocale";
+import { api, unwrap } from "@/shared/api/client";
+import { errorMessage } from "@/shared/api/errorMessage";
+import { isApiError } from "@/shared/api/errors";
+import { formatMoney, formatUnits } from "@/shared/format";
+import { useHideAmounts } from "@/shared/privacy";
+import { Select } from "@/shared/ui/Select";
+import { Sensitive } from "@/shared/ui/Sensitive";
+import { useToast } from "@/shared/ui/Toast";
+import { refreshAfterEntry, type Line } from "./api";
+import { HOLDINGS_HEADING_ID } from "./HoldingsCard";
+import { formatPrice, lineUnits } from "./units";
+
+/** A unit count in a summary: bold, and blurred under Hide amounts. */
+export function UnitsFigure({ children }: { children?: ReactNode }) {
+  return (
+    <strong className="font-semibold text-text">
+      <Sensitive>{children}</Sensitive>
+    </strong>
+  );
+}
+
+/** Units as typed and stored, exactly ("0.0064"), in the household's typography. */
+export const exactUnits = (units: string, locale: string) =>
+  formatUnits(units, locale);
+
+/**
+ * Under a dialog's title: the holding's name and market, and, where the form changes it, what
+ * is held and today's price ("Global Index Fund · Xetra · You hold 12 · today €100.00").
+ */
+export function LineSubtitle({
+  line,
+  show = "holding",
+}: {
+  line: Line;
+  /** "holding": units and price; "units": units only (Edit units); "name": neither. */
+  show?: "holding" | "units" | "name";
+}) {
+  const { t } = useTranslation();
+  const locale = useLocale();
+  const { instrument } = line;
+  const crypto = instrument.kind === "crypto";
+  return (
+    <p className="-mt-3 text-sm text-text-muted">
+      {crypto || show === "units"
+        ? instrument.name
+        : t("investments.dialog.subtitle", {
+            name: instrument.name,
+            exchange: instrument.exchange,
+          })}
+      {show !== "name" && (
+        <>
+          {" · "}
+          <Trans
+            i18nKey="investments.dialog.youHold"
+            values={{ units: lineUnits(line.units, instrument.kind, locale) }}
+            components={{ units: <Sensitive /> }}
+          />
+        </>
+      )}
+      {show === "holding" &&
+        line.price &&
+        ` · ${t("investments.dialog.today", {
+          price: formatPrice(line.price.amount, line.price.currency, locale),
+        })}`}
+    </p>
+  );
+}
+
+/** An account an entry can go into, as the forms offer it. */
+export type Choice = {
+  id: string;
+  name: string;
+  /** What is held of the line there ("0" where nothing is). */
+  held: string;
+  account?: Account;
+};
+
+/** The order the review asks for: by-hand broker and exchange cash, other manual, then banks. */
+const rank = (a: Account) =>
+  a.kind === "manual"
+    ? a.manual_kind === "broker_cash" || a.manual_kind === "exchange_cash"
+      ? 0
+      : 1
+    : 2;
+
+/** Every open account an entry can be recorded in (an exchange's units come from it). */
+export function eligibleAccounts(accounts: Account[]): Account[] {
+  return accounts
+    .filter((a) => !a.archived_at && a.kind !== "exchange")
+    .sort(
+      (a, b) =>
+        rank(a) - rank(b) || a.display_name.localeCompare(b.display_name),
+    );
+}
+
+/** The accounts a line is held in by hand, where its entries can go. */
+export function lineChoices(line: Line, accounts: Account[]): Choice[] {
+  return line.accounts
+    .filter((a) => a.by_hand)
+    .map((a) => ({
+      id: a.account_id,
+      name: a.display_name,
+      held: a.units,
+      account: accounts.find((x) => x.id === a.account_id),
+    }));
+}
+
+export const accountChoice = (a: Account): Choice => ({
+  id: a.id,
+  name: a.display_name,
+  held: "0",
+  account: a,
+});
+
+/**
+ * Where an entry goes: a select when there is a choice (the line's accounts, then "Other
+ * accounts" when given), else the one account named as fixed text, as ManualEntryDialog does.
+ */
+export function AccountField({
+  label,
+  choices,
+  others = [],
+  value,
+  onChange,
+  hint,
+  selectRef,
+}: {
+  label: string;
+  choices: Choice[];
+  others?: Choice[];
+  value: string;
+  onChange: (id: string) => void;
+  hint?: ReactNode;
+  selectRef?: Ref<HTMLSelectElement>;
+}) {
+  const { t } = useTranslation();
+  const option = (c: Choice) => ({
+    value: c.id,
+    label: c.account
+      ? t("investments.form.accountOption", {
+          name: c.name,
+          currency: c.account.currency,
+        })
+      : c.name,
+  });
+  if (choices.length + others.length <= 1) {
+    return (
+      <div className="flex flex-col gap-1.5">
+        <span className="text-sm font-medium text-text">{label}</span>
+        <span className="text-sm text-text">
+          {(choices[0] ?? others[0])?.name}
+        </span>
+        {hint && <p className="text-xs text-text-muted">{hint}</p>}
+      </div>
+    );
+  }
+  return (
+    <Select
+      ref={selectRef}
+      label={label}
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      hint={hint}
+      options={choices.map(option)}
+      groups={
+        others.length
+          ? [
+              {
+                label: t("investments.form.otherAccounts"),
+                options: others.map(option),
+              },
+            ]
+          : []
+      }
+    />
+  );
+}
+
+/** What a refused save means for the form: a field to point at, or a message to show. */
+export type Refusal =
+  | { field: "units"; held: string }
+  | { field: "day" }
+  | { field: "fees" }
+  | { field?: undefined; message: string };
+
+/**
+ * The ledger's refusals, read for the field they concern. Its words are already a problem and
+ * a next step; the form says them in its own (§2.2), naming the account.
+ */
+export function readRefusal(
+  err: unknown,
+  t: Parameters<typeof errorMessage>[1],
+): Refusal {
+  if (isApiError(err)) {
+    const held = /^you hold (\S+) there$/i.exec(err.detail);
+    if (err.status === 409 && held) return { field: "units", held: held[1]! };
+    if (err.status === 422 && /in the future/i.test(err.detail))
+      return { field: "day" };
+    const said = [err.detail, ...err.errors.map((e) => e.message)].join(" ");
+    if (err.status === 422 && /fees go with a price/i.test(said))
+      return { field: "fees" };
+  }
+  return { message: errorMessage(err, t) };
+}
+
+/** Each save's toast has its own Undo, so two saves never collapse into one. */
+let saves = 0;
+
+/**
+ * The toast after a save, with Undo, which deletes the entry (the ledger reverses its cash).
+ * A failed Undo stays on screen as an error; a good one just refreshes.
+ */
+export function useSavedToast() {
+  const toast = useToast();
+  const undo = useUndoEntry();
+  return (message: string, entryId: string) =>
+    toast.push({
+      kind: "success",
+      message,
+      dedupeKey: `investments-saved-${entryId}-${++saves}`,
+      action: { label: undo.label, onClick: () => void undo.run(entryId) },
+    });
+}
+
+/** Deletes an entry just saved, and refreshes; a failure is said in an error toast. */
+export function useUndoEntry() {
+  const { t } = useTranslation();
+  const qc = useQueryClient();
+  const toast = useToast();
+  return {
+    label: t("common.undo"),
+    run: async (entryId: string) => {
+      try {
+        unwrap(
+          await api.DELETE("/investments/entries/{entry_id}", {
+            params: { path: { entry_id: entryId } },
+          }),
+        );
+        await refreshAfterEntry(qc);
+        return true;
+      } catch (e) {
+        toast.push({ kind: "error", message: errorMessage(e, t) });
+        return false;
+      }
+    },
+  };
+}
+
+/** A figure for a toast, which is plain text: "hidden" under Hide amounts. */
+export function usePlainFigures() {
+  const { t } = useTranslation();
+  const locale = useLocale();
+  const [hidden] = useHideAmounts();
+  const veil = (s: string) => (hidden ? t("common.amountHidden") : s);
+  return {
+    units: (units: string, opts?: { signed?: boolean }) =>
+      veil(
+        formatUnits(units, locale, {
+          signDisplay: opts?.signed ? "exceptZero" : "auto",
+        }),
+      ),
+    money: (amount: string, currency: string) =>
+      veil(formatMoney(amount, currency, locale)),
+  };
+}
+
+/**
+ * Focus goes back where it came from once the dialog closes; when that is gone (selling
+ * everything takes the line and its buttons away), to the Holdings heading.
+ */
+export function useReturnFocus() {
+  const [opener] = useState(() => document.activeElement);
+  useEffect(
+    () => () => {
+      if (
+        opener instanceof HTMLElement &&
+        opener !== document.body &&
+        opener.isConnected
+      )
+        opener.focus();
+      else document.getElementById(HOLDINGS_HEADING_ID)?.focus();
+    },
+    [opener],
+  );
+}
+
+const REMEMBERED = "finpanel.investments.boughtAt";
+
+/** The account the viewer last recorded a new holding in, if this browser kept it. */
+export function rememberedAccount() {
+  try {
+    return localStorage.getItem(REMEMBERED) ?? undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export function rememberAccount(id: string) {
+  try {
+    localStorage.setItem(REMEMBERED, id);
+  } catch {
+    /* storage unavailable: the first account is offered next time */
+  }
+}

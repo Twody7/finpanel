@@ -71,8 +71,13 @@ export const useSearch = (q: string) =>
   });
 
 /** An instrument's entries, newest first, for History. */
-export const useEntries = (instrumentId: string, owner?: string) =>
+export const useEntries = (
+  instrumentId: string,
+  owner?: string,
+  opts: { enabled?: boolean } = {},
+) =>
   useQuery({
+    enabled: opts.enabled ?? true,
     queryKey: investmentsKeys.entries(instrumentId, owner),
     queryFn: async () =>
       unwrap(
@@ -138,6 +143,33 @@ export function useRestoreEntry() {
   return useMutation({
     mutationFn: async (body: DeletedEntry) =>
       unwrap(await api.POST("/investments/entries/restore", { body })),
+    onSuccess: () => refreshAfterEntry(qc),
+  });
+}
+
+/**
+ * What recording `body` would do, from the server's own dry-run: the units the account will
+ * hold and the cash before and after, converted as the save converts it. The only source of
+ * the form's cash and FX figures. Null `body` asks nothing; the previous answer stays shown
+ * while the next one loads.
+ */
+export const usePreview = (body: EntryIn | null) =>
+  useQuery({
+    queryKey: ["investments", "preview", body] as const,
+    queryFn: async () =>
+      unwrap(await api.POST("/investments/entries/preview", { body: body! })),
+    enabled: body !== null,
+    placeholderData: (previous) => previous,
+    // A refusal is an answer (the save would be refused the same way), not a hiccup.
+    retry: false,
+  });
+
+/** Choose another market: everything held of the instrument moves to the listing. */
+export function useRelist() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (body: S["RelistIn"]) =>
+      unwrap(await api.POST("/investments/holdings/relist", { body })),
     onSuccess: () => refreshAfterEntry(qc),
   });
 }

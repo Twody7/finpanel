@@ -2,11 +2,13 @@ import {
   abs,
   add,
   compare,
+  fromScaled,
   fromUnits,
   negate,
   ratio,
   sign,
   sum,
+  toScaled,
   toUnits,
 } from "./decimal";
 
@@ -35,4 +37,12 @@ test("ratio is a dimensionless number for geometry", () => {
 test("rejects things that are not decimals", () => {
   expect(() => toUnits("1e3")).toThrow();
   expect(() => toUnits("")).toThrow();
+});
+
+test("units keep ten decimals exactly, trailing zeros trimmed", () => {
+  expect(toScaled("0.0000000001", 10)).toBe(1n);
+  expect(toScaled("-1.5", 10)).toBe(-15_000_000_000n);
+  expect(fromScaled(toScaled("12.0000000000", 10), 10)).toBe("12");
+  expect(fromScaled(toScaled("0.1", 10) + toScaled("0.2", 10), 10)).toBe("0.3");
+  expect(fromScaled(-64_000_000n, 10)).toBe("-0.0064");
 });

@@ -1,0 +1,290 @@
+import { useId, useState, type KeyboardEvent, type RefObject } from "react";
+import { Trans, useTranslation } from "react-i18next";
+import { useDebounced } from "@/features/expenses/useDebounced";
+import { useLocale } from "@/features/household/useLocale";
+import { errorMessage } from "@/shared/api/errorMessage";
+import { isApiError } from "@/shared/api/errors";
+import { Badge } from "@/shared/ui/Badge";
+import { Button, Spinner } from "@/shared/ui/Button";
+import { Input } from "@/shared/ui/Input";
+import { Sensitive } from "@/shared/ui/Sensitive";
+import { useSearch, type Line, type Listing } from "./api";
+import { formatPrice, lineUnits } from "./units";
+
+/** The API needs two characters; fewer asks nothing. */
+const MIN_QUERY = 2;
+/** The sources are rate-limited: one request once typing pauses. */
+const DEBOUNCE_MS = 300;
+
+/** Whether a line is this listing: the same symbol on the same market, in the same currency. */
+export const sameListing = (line: Line, l: Listing) =>
+  line.instrument.symbol === l.symbol &&
+  line.instrument.exchange === l.exchange &&
+  line.instrument.currency === l.currency;
+
+/** "Xetra · EUR · IE00B5BMR087": where it trades, its currency, and its ISIN when known. */
+const whereLabel = (l: Listing) =>
+  [l.exchange, l.currency, l.isin].filter(Boolean).join(" · ");
+
+/**
+ * Find a listing by name, ticker or ISIN (UX review §2.4): a combobox over a listbox, with
+ * arrows, Home/End and Enter to pick, and Escape closing the list before the dialog. Listings
+ * already held come first and say how much. Results stay until new ones arrive.
+ */
+export function ListingSearch({
+  label,
+  initialQuery = "",
+  inputRef,
+  error,
+  heldOf,
+  onPick,
+  onEdit,
+}: {
+  label: string;
+  initialQuery?: string;
+  inputRef: RefObject<HTMLInputElement>;
+  /** Save pressed before a pick. */
+  error?: string;
+  /** The line holding a listing, if any: it goes first and says "You hold N". */
+  heldOf?: (l: Listing) => Line | undefined;
+  onPick: (listing: Listing, query: string) => void;
+  /** The person typed: a Save error about the pick no longer applies. */
+  onEdit?: () => void;
+}) {
+  const { t } = useTranslation();
+  const locale = useLocale();
+  const listboxId = useId();
+  const [query, setQuery] = useState(initialQuery);
+  const [open, setOpen] = useState(true);
+  const [active, setActive] = useState(-1);
+  const typed = query.trim();
+  const asked = useDebounced(typed, DEBOUNCE_MS);
+  const search = useSearch(asked);
+  const ready = typed.length >= MIN_QUERY && asked.length >= MIN_QUERY;
+  const held = (l: Listing) => heldOf?.(l);
+  const results = ready
+    ? [...(search.data ?? [])].sort(
+        (a, b) => Number(!!held(b)) - Number(!!held(a)),
+      )
+    : [];
+  const shown = open && results.length > 0;
+  const answered = ready && search.isSuccess && !search.isPlaceholderData;
+  const nothing = answered && results.length === 0;
+  const searching = ready && search.isFetching;
+  const failure =
+    ready && search.isError && !search.isFetching
+      ? isApiError(search.error) && search.error.status === 429
+        ? t("investments.search.busy")
+        : errorMessage(search.error, t)
+      : undefined;
+  const status = searching
+    ? t("investments.search.searching")
+    : answered
+      ? results.length
+        ? t("investments.search.results", { count: results.length })
+        : t("investments.search.none")
+      : "";
+  const optionId = (i: number) => `${listboxId}-${i}`;
+
+  function pick(l: Listing) {
+    onPick(l, query);
+  }
+
+  function onKeyDown(e: KeyboardEvent<HTMLInputElement>) {
+    const n = results.length;
+    const move = (to: number) => {
+      e.preventDefault();
+      setOpen(true);
+      setActive(((to % n) + n) % n);
+    };
+    switch (e.key) {
+      case "ArrowDown":
+        if (n) move(shown ? active + 1 : 0);
+        return;
+      case "ArrowUp":
+        if (n) move(shown ? (active < 0 ? n - 1 : active - 1) : n - 1);
+        return;
+      case "Home":
+        if (shown) move(0);
+        return;
+      case "End":
+        if (shown) move(n - 1);
+        return;
+      case "Enter":
+        // Enter picks; with the list open and nothing active it does nothing, rather than
+        // submit a form that has no listing yet.
+        if (!shown) return;
+        e.preventDefault();
+        if (active >= 0) pick(results[active]!);
+        return;
+      case "Escape":
+        // The list first: a second Escape closes the dialog.
+        if (!shown) return;
+        e.preventDefault();
+        e.stopPropagation();
+        setOpen(false);
+        setActive(-1);
+        return;
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-2">
+      <Input
+        ref={inputRef}
+        label={label}
+        hint={typed ? undefined : t("investments.search.hint")}
+        error={error ?? failure}
+        role="combobox"
+        aria-expanded={shown}
+        aria-controls={listboxId}
+        aria-autocomplete="list"
+        aria-activedescendant={
+          shown && active >= 0 ? optionId(active) : undefined
+        }
+        autoComplete="off"
+        spellCheck={false}
+        className="w-full pr-9"
+        value={query}
+        onChange={(e) => {
+          setQuery(e.target.value);
+          setOpen(true);
+          setActive(-1);
+          onEdit?.();
+        }}
+        onKeyDown={onKeyDown}
+        // Always there, so the field never remounts (and loses focus) as the spinner comes
+        // and goes.
+        endAdornment={
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-text-muted"
+          >
+            {searching && <Spinner />}
+          </span>
+        }
+      />
+      {/* A count, said once it changes; never the results themselves. */}
+      <span aria-live="polite" className="sr-only">
+        {status}
+      </span>
+      {shown && (
+        <>
+          <ul
+            role="listbox"
+            id={listboxId}
+            aria-label={label}
+            // Ends mid-item, so more results are visibly there; the scrollbar stays.
+            className="max-h-[19rem] divide-y divide-border overflow-y-auto rounded-md border border-border [scrollbar-gutter:stable]"
+          >
+            {results.map((l, i) => {
+              const line = held(l);
+              return (
+                <li
+                  key={`${l.kind}|${l.symbol}|${l.exchange}|${l.currency}|${l.coingecko_id ?? ""}|${i}`}
+                  id={optionId(i)}
+                  role="option"
+                  aria-selected={i === active}
+                  // Keep focus in the field: the pick moves it on.
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => pick(l)}
+                  className={`relative flex cursor-pointer flex-col gap-0.5 px-3 py-2 ${
+                    i === active
+                      ? "bg-surface-subtle before:absolute before:inset-y-0 before:left-0 before:w-[3px] before:bg-primary"
+                      : "hover:bg-surface-subtle/60"
+                  }`}
+                >
+                  <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <span className="text-sm font-medium text-text">
+                      {l.name} · {l.symbol}
+                    </span>
+                    <Badge>{t(`investments.kind.${l.kind}`)}</Badge>
+                  </span>
+                  <span className="text-xs text-text-muted">
+                    {whereLabel(l)}
+                    {line && (
+                      <>
+                        {" · "}
+                        <Trans
+                          i18nKey="investments.search.youHold"
+                          values={{
+                            units: lineUnits(
+                              line.units,
+                              line.instrument.kind,
+                              locale,
+                            ),
+                          }}
+                          components={{ units: <Sensitive /> }}
+                        />
+                      </>
+                    )}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+          <p className="text-xs text-text-muted">
+            {t("investments.search.pickHint")}
+          </p>
+        </>
+      )}
+      {nothing && (
+        <p className="text-sm text-text-muted">
+          {t("investments.search.empty", { query: asked })}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/**
+ * The listing picked, in the search's place: name · symbol and its kind, where it trades,
+ * what is held of it when it is, and Change to search again.
+ */
+export function PickedListing({
+  listing,
+  line,
+  onChange,
+}: {
+  listing: Listing;
+  line?: Line;
+  onChange: () => void;
+}) {
+  const { t } = useTranslation();
+  const locale = useLocale();
+  return (
+    <div className="flex items-start justify-between gap-3 rounded-md bg-surface-subtle px-3 py-2.5">
+      <div className="flex min-w-0 flex-col gap-0.5">
+        <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <span className="text-sm font-medium text-text">
+            {listing.name} · {listing.symbol}
+          </span>
+          <Badge>{t(`investments.kind.${listing.kind}`)}</Badge>
+        </span>
+        <span className="text-xs text-text-muted">{whereLabel(listing)}</span>
+        {line && (
+          <span className="text-xs text-text-muted">
+            <Trans
+              i18nKey="investments.dialog.youHold"
+              values={{
+                units: lineUnits(line.units, line.instrument.kind, locale),
+              }}
+              components={{ units: <Sensitive /> }}
+            />
+            {line.price &&
+              ` · ${t("investments.dialog.today", {
+                price: formatPrice(
+                  line.price.amount,
+                  line.price.currency,
+                  locale,
+                ),
+              })}`}
+          </span>
+        )}
+      </div>
+      <Button variant="secondary" size="sm" onClick={onChange}>
+        {t("investments.search.change")}
+      </Button>
+    </div>
+  );
+}

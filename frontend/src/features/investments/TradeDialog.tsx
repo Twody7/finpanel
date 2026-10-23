@@ -1,0 +1,543 @@
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from "react";
+import { Trans, useTranslation } from "react-i18next";
+import { AppLink } from "@/app/AppLink";
+import { DialogActions } from "@/features/accounts/DialogActions";
+import { useAccounts, type Account } from "@/features/accounts/useAccounts";
+import { todayIso } from "@/features/expenses/month";
+import { useLocale } from "@/features/household/useLocale";
+import { displayLocale } from "@/shared/format";
+import { Alert } from "@/shared/ui/Alert";
+import { Button } from "@/shared/ui/Button";
+import { Dialog } from "@/shared/ui/Dialog";
+import { Input } from "@/shared/ui/Input";
+import { Sensitive } from "@/shared/ui/Sensitive";
+import {
+  useCreateInstrument,
+  useEntries,
+  useOverview,
+  useRecordEntry,
+  type EntryIn,
+  type Instrument,
+  type Line,
+  type Listing,
+  type Recorded,
+} from "./api";
+import { TradeSummary, useEntryPreview } from "./EntrySummary";
+import {
+  checkTradeField,
+  FEE_DECIMALS,
+  isUpcoming,
+  parseNumber,
+  validateTrade,
+  valueOf,
+  type Problem,
+  type TradeField,
+  type TradeValues,
+} from "./entryForm";
+import {
+  AccountField,
+  accountChoice,
+  eligibleAccounts,
+  exactUnits,
+  LineSubtitle,
+  lineChoices,
+  readRefusal,
+  rememberAccount,
+  rememberedAccount,
+  usePlainFigures,
+  useSavedToast,
+  type Choice,
+} from "./holdingParts";
+import { ListingSearch, PickedListing, sameListing } from "./ListingSearch";
+import { UpcomingPanel } from "./UpcomingPanel";
+import { shortDay } from "./units";
+
+type Mode = "buy" | "more" | "sold";
+
+/**
+ * Record a buy (from the search), Bought more and Sold (from a line): Units, Date, Price per
+ * unit and Fees, where the entry goes when there is a choice, and the server's summary of
+ * what it will do (UX review §2.1–§2.5). Mounted while open; it waits for the accounts, so
+ * the field it focuses first is there when it opens.
+ */
+export function TradeDialog(props: {
+  mode: Mode;
+  line?: Line;
+  onClose: () => void;
+}) {
+  const accounts = useAccounts();
+  const list = accounts.data ?? (accounts.isError ? [] : undefined);
+  if (!list) return null;
+  return <TradeForm {...props} accounts={list} />;
+}
+
+function TradeForm({
+  mode,
+  line: given,
+  onClose,
+  accounts,
+}: {
+  mode: Mode;
+  line?: Line;
+  onClose: () => void;
+  accounts: Account[];
+}) {
+  const { t, i18n } = useTranslation();
+  const locale = useLocale();
+  const vocab = displayLocale(i18n.language, locale);
+  const type = mode === "sold" ? "sell" : "buy";
+  const lines = useOverview().data?.groups.flatMap((g) => g.lines) ?? [];
+  const searchRef = useRef<HTMLInputElement>(null);
+  const unitsRef = useRef<HTMLInputElement>(null);
+  const dayRef = useRef<HTMLInputElement>(null);
+  const priceRef = useRef<HTMLInputElement>(null);
+  const feesRef = useRef<HTMLInputElement>(null);
+  const summaryId = useId();
+  const [today] = useState(() => todayIso());
+
+  // The listing: a line's own, or the one picked in the search (Record a buy).
+  const [picked, setPicked] = useState<Listing | null>(null);
+  const [query, setQuery] = useState("");
+  const [searching, setSearching] = useState(mode === "buy");
+  const [created, setCreated] = useState<Instrument | null>(null);
+  const creating = useRef<Promise<Instrument> | null>(null);
+  const create = useCreateInstrument();
+  const instrument = given?.instrument ?? created;
+  // A picked listing already held is Bought more in all but the title.
+  const line =
+    given ??
+    (picked
+      ? lines.find((l) =>
+          created ? l.instrument.id === created.id : sameListing(l, picked),
+        )
+      : undefined);
+  const symbol = instrument?.symbol ?? picked?.symbol ?? "";
+  const kind = instrument?.kind ?? picked?.kind ?? "other";
+  const currency = instrument?.currency ?? picked?.currency ?? "";
+
+  // Where it goes: the line's by-hand accounts; for a new holding every eligible account.
+  const eligible = eligibleAccounts(accounts);
+  const held = line ? lineChoices(line, accounts) : [];
+  const choices = line ? held : eligible.map(accountChoice);
+  // Record a buy of something held may still go to an account that doesn't hold it yet.
+  const others =
+    mode === "buy" && line
+      ? eligible
+          .filter((a) => !held.some((c) => c.id === a.id))
+          .map(accountChoice)
+      : [];
+  const newest = useEntries(line?.instrument.id ?? "", undefined, {
+    enabled: held.length > 1,
+  }).data?.find((e) => held.some((c) => c.id === e.account_id))?.account_id;
+  const [chosen, setChosen] = useState<string>();
+  const offered = [...choices, ...others];
+  const remembered = !line ? rememberedAccount() : undefined;
+  const accountId =
+    [chosen, newest, remembered].find(
+      (id) => id && offered.some((c) => c.id === id),
+    ) ?? offered[0]?.id;
+  const account: Choice | undefined = offered.find((c) => c.id === accountId);
+
+  const [values, setValues] = useState<TradeValues>({
+    units: "",
+    day: today,
+    price: "",
+    fees: "",
+  });
+  const [errors, setErrors] = useState<
+    Partial<Record<TradeField | "listing", string>>
+  >({});
+  const [failure, setFailure] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  const [saved, setSaved] = useState<{ message: string; entryId: string }>();
+  const record = useRecordEntry();
+  const toast = useSavedToast();
+  const plain = usePlainFigures();
+
+  const ctx = {
+    type,
+    locale,
+    today,
+    held:
+      type === "sell" && account
+        ? {
+            units: account.held,
+            label: exactUnits(account.held, locale),
+            account: account.name,
+          }
+        : undefined,
+  } as const;
+  const say = (p?: Problem) => (p ? t(p.key, p.values) : undefined);
+
+  // Focus follows the steps: Units once a listing is picked, the search again on Change.
+  const [focusNext, setFocusNext] = useState<"units" | "search">();
+  useEffect(() => {
+    if (focusNext === "units") unitsRef.current?.focus();
+    if (focusNext === "search") searchRef.current?.focus();
+  }, [focusNext]);
+
+  function pick(listing: Listing, typed: string) {
+    setPicked(listing);
+    setQuery(typed);
+    setSearching(false);
+    setCreated(null);
+    setErrors((x) => ({ ...x, listing: undefined }));
+    setFocusNext("units");
+    // Added now, so the dry-run can run on it; the same listing gives back the same
+    // instrument, so a cancelled form leaves nothing that is held.
+    const pending = create.mutateAsync(listing);
+    creating.current = pending;
+    pending.then(
+      (i) => {
+        if (creating.current === pending) setCreated(i);
+      },
+      () => {},
+    );
+  }
+
+  function change() {
+    setSearching(true);
+    setFocusNext("search");
+  }
+
+  const set = (field: TradeField) => (text: string) => {
+    setValues((v) => ({ ...v, [field]: text }));
+    setErrors((x) => ({ ...x, [field]: undefined }));
+  };
+  // On leaving a field; an empty one isn't an attempt yet (the date always is).
+  const blur = (field: TradeField) => () => {
+    if (field !== "day" && !values[field].trim()) return;
+    setErrors((x) => ({
+      ...x,
+      [field]: say(checkTradeField(field, values, ctx)),
+    }));
+  };
+
+  const units = valueOf(parseNumber(values.units, locale));
+  const price = valueOf(parseNumber(values.price, locale));
+  const fees = valueOf(parseNumber(values.fees, locale, FEE_DECIMALS));
+  const unitsOk = !checkTradeField("units", values, ctx);
+  const complete =
+    Object.keys(validateTrade(values, { ...ctx, submit: true })).length === 0;
+  const bodyFor = (instrumentId: string): EntryIn | null =>
+    account && units
+      ? {
+          type,
+          instrument_id: instrumentId,
+          account_id: account.id,
+          day: values.day,
+          units,
+          ...(price ? { price } : {}),
+          ...(price && fees ? { fees } : {}),
+        }
+      : null;
+  const preview = useEntryPreview(
+    instrument && complete ? bodyFor(instrument.id) : null,
+  );
+  const showSummary = !searching && !!account && !!units && unitsOk && !!symbol;
+
+  async function instrumentNow(): Promise<Instrument> {
+    if (instrument) return instrument;
+    try {
+      return await creating.current!;
+    } catch {
+      // The first try failed (the sources were busy): once more, and its error is said.
+      return create.mutateAsync(picked!);
+    }
+  }
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    if (searching || (mode === "buy" && !picked)) {
+      setErrors({ listing: t("investments.search.pick") });
+      searchRef.current?.focus();
+      return;
+    }
+    const problems = validateTrade(values, { ...ctx, submit: true });
+    setErrors({
+      units: say(problems.units),
+      day: say(problems.day),
+      price: say(problems.price),
+      fees: say(problems.fees),
+    });
+    const refs = {
+      units: unitsRef,
+      day: dayRef,
+      price: priceRef,
+      fees: feesRef,
+    };
+    const first = (["units", "day", "price", "fees"] as const).find(
+      (f) => problems[f],
+    );
+    if (first) {
+      refs[first].current?.focus();
+      return;
+    }
+    if (!account) return;
+    setFailure(undefined);
+    setBusy(true);
+    try {
+      const body = bodyFor((await instrumentNow()).id)!;
+      const out = await record.mutateAsync(body);
+      if (!line) rememberAccount(account.id);
+      done(out);
+    } catch (err) {
+      const refusal = readRefusal(err, t);
+      if (refusal.field === "units") {
+        setErrors((x) => ({
+          ...x,
+          units: t("investments.form.errors.unitsAboveHeld", {
+            units: exactUnits(refusal.held, locale),
+            account: account.name,
+          }),
+        }));
+        unitsRef.current?.focus();
+      } else if (refusal.field === "day") {
+        setErrors((x) => ({
+          ...x,
+          day: t("investments.form.errors.dayFuture"),
+        }));
+        dayRef.current?.focus();
+      } else if (refusal.field === "fees") {
+        setErrors((x) => ({
+          ...x,
+          fees: t("investments.form.errors.feesNeedPrice"),
+        }));
+        feesRef.current?.focus();
+      } else setFailure(refusal.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function done(out: Recorded) {
+    const entry = out.entries[0]!;
+    const cashAt = out.cash
+      ? accounts.find((a) => a.id === out.cash!.account_id)
+      : undefined;
+    const message = [
+      t(
+        type === "buy" ? "investments.saved.bought" : "investments.saved.sold",
+        {
+          units: plain.units(units!),
+          symbol,
+          date: shortDay(values.day, vocab),
+        },
+      ),
+      out.cash && cashAt
+        ? t("investments.saved.cash", {
+            account: cashAt.display_name,
+            amount: plain.money(out.cash.after, cashAt.currency),
+          })
+        : null,
+    ]
+      .filter(Boolean)
+      .join(" ");
+    // Dated after the server's day: it won't show yet, so the dialog says so instead of a
+    // toast that vanishes while the page still shows the old units.
+    if (isUpcoming(values.day, new Date()))
+      setSaved({ message, entryId: entry.id });
+    else {
+      toast(message, entry.id);
+      onClose();
+    }
+  }
+
+  const title = given
+    ? t(`investments.dialog.title.${mode}`, { symbol })
+    : t("investments.dialog.title.buy");
+  const noAccount = offered.length === 0;
+  const where = t(
+    type === "sell" ? "investments.form.soldFrom" : "investments.form.boughtAt",
+  );
+  const fields = !searching && (given || picked) && !noAccount;
+
+  return (
+    <Dialog
+      open
+      size="md"
+      onClose={onClose}
+      closeDisabled={busy}
+      initialFocus={mode === "buy" ? searchRef : unitsRef}
+      title={title}
+    >
+      {given && !saved && <LineSubtitle line={given} />}
+      {saved ? (
+        <UpcomingPanel
+          message={saved.message}
+          entryId={saved.entryId}
+          onClose={onClose}
+        />
+      ) : (
+        <form
+          noValidate
+          onSubmit={(e) => void submit(e)}
+          className="flex flex-col gap-4"
+        >
+          {mode === "buy" && noAccount ? (
+            <Alert tone="info">
+              <Trans
+                i18nKey="investments.form.noAccount"
+                components={{
+                  accounts: <AccountsLink />,
+                }}
+              />
+            </Alert>
+          ) : mode === "buy" && (searching || !picked) ? (
+            <ListingSearch
+              label={t("investments.search.label")}
+              initialQuery={query}
+              inputRef={searchRef}
+              error={errors.listing}
+              heldOf={(l) => lines.find((x) => sameListing(x, l))}
+              onPick={pick}
+              onEdit={() => setErrors((x) => ({ ...x, listing: undefined }))}
+            />
+          ) : (
+            picked && (
+              <PickedListing listing={picked} line={line} onChange={change} />
+            )
+          )}
+          {fields && (
+            <>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Input
+                  ref={unitsRef}
+                  label={t("investments.form.units")}
+                  hint={
+                    ctx.held && (
+                      <Trans
+                        i18nKey="investments.form.heldHint"
+                        values={{
+                          units: ctx.held.label,
+                          account: ctx.held.account,
+                        }}
+                        components={{ units: <Sensitive /> }}
+                      />
+                    )
+                  }
+                  error={errors.units}
+                  inputMode="decimal"
+                  autoComplete="off"
+                  className="text-right tabular-nums"
+                  value={values.units}
+                  onChange={(e) => set("units")(e.target.value)}
+                  onBlur={blur("units")}
+                />
+                <Input
+                  ref={dayRef}
+                  type="date"
+                  label={t("investments.form.date")}
+                  hint={!line ? t("investments.form.dayHint") : undefined}
+                  max={today}
+                  error={errors.day}
+                  value={values.day}
+                  onChange={(e) => set("day")(e.target.value)}
+                  onBlur={blur("day")}
+                />
+              </div>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Input
+                  ref={priceRef}
+                  label={t("investments.form.price", { currency })}
+                  hint={t(
+                    type === "sell"
+                      ? "investments.form.priceHintSold"
+                      : "investments.form.priceHintBuy",
+                  )}
+                  error={errors.price}
+                  inputMode="decimal"
+                  autoComplete="off"
+                  className="text-right tabular-nums"
+                  value={values.price}
+                  onChange={(e) => set("price")(e.target.value)}
+                  onBlur={blur("price")}
+                />
+                <Input
+                  ref={feesRef}
+                  label={t("investments.form.fees", { currency })}
+                  error={errors.fees}
+                  inputMode="decimal"
+                  autoComplete="off"
+                  className="text-right tabular-nums"
+                  value={values.fees}
+                  onChange={(e) => set("fees")(e.target.value)}
+                  onBlur={blur("fees")}
+                />
+              </div>
+              {(!line || held.length > 1 || others.length > 0) && account && (
+                <AccountField
+                  label={where}
+                  choices={choices}
+                  others={others}
+                  value={account.id}
+                  onChange={setChosen}
+                  hint={
+                    !line ? (
+                      <Trans
+                        i18nKey="investments.form.addAccountHint"
+                        components={{
+                          accounts: <AccountsLink />,
+                        }}
+                      />
+                    ) : held.length > 1 ? (
+                      t("investments.form.whereHint", { count: held.length })
+                    ) : undefined
+                  }
+                />
+              )}
+              {showSummary && account && (
+                <TradeSummary
+                  id={summaryId}
+                  type={type}
+                  line={line}
+                  symbol={symbol}
+                  kind={kind}
+                  account={account}
+                  units={units!}
+                  priced={!!price}
+                  preview={preview}
+                />
+              )}
+            </>
+          )}
+          {failure && (
+            <Alert tone="danger" role="alert">
+              {failure}
+            </Alert>
+          )}
+          <DialogActions>
+            <Button variant="secondary" onClick={onClose} disabled={busy}>
+              {t("common.cancel")}
+            </Button>
+            {!(mode === "buy" && noAccount) && (
+              <Button
+                type="submit"
+                loading={busy}
+                aria-describedby={showSummary ? summaryId : undefined}
+              >
+                {t("common.save")}
+              </Button>
+            )}
+          </DialogActions>
+        </form>
+      )}
+    </Dialog>
+  );
+}
+
+/** Admin → Accounts, where an account to record holdings in is added. */
+function AccountsLink({ children }: { children?: ReactNode }) {
+  return (
+    <AppLink to="/admin/accounts" className="link">
+      {children}
+    </AppLink>
+  );
+}

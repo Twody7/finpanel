@@ -32,3 +32,22 @@ test("a width passed in sizes the wrapper the chevron sits in", () => {
   expect(select).toHaveClass("w-full");
   expect(select.parentElement).toHaveClass("relative", "w-48");
 });
+
+test("further options sit under their own headings, after the plain ones", () => {
+  render(
+    <Select
+      label="Account"
+      options={[{ value: "a", label: "Wallet" }]}
+      groups={[
+        { label: "Other accounts", options: [{ value: "b", label: "Broker" }] },
+      ]}
+    />,
+  );
+  const select = screen.getByLabelText("Account");
+  expect(
+    Array.from(select.querySelectorAll("option")).map((o) => o.textContent),
+  ).toEqual(["Wallet", "Broker"]);
+  expect(
+    screen.getByRole("group", { name: "Other accounts" }),
+  ).toContainElement(screen.getByRole("option", { name: "Broker" }));
+});

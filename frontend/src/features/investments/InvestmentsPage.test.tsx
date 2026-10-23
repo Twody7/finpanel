@@ -4,7 +4,12 @@ import { QueryClient } from "@tanstack/react-query";
 import { TestProviders } from "@/test/providers";
 import { http, HttpResponse, problem, server } from "@/test/server";
 import type { Overview } from "./api";
-import { coinLine, lineFixture, overviewFixture } from "./fixtures";
+import {
+  coinLine,
+  entryFixture,
+  lineFixture,
+  overviewFixture,
+} from "./fixtures";
 import { InvestmentsPage } from "./InvestmentsPage";
 
 // Local wall-clock times, so every "at 12:10" holds whatever zone the suite runs in.
@@ -681,4 +686,53 @@ test("a failed refresh keeps the figures already shown", async () => {
   expect(
     screen.queryByText("The prices could not be read."),
   ).not.toBeInTheDocument();
+});
+
+test("selling everything of a line moves focus to the Holdings heading once the line has gone", async () => {
+  let sold = false;
+  server.use(
+    http.get("/api/v1/investments/overview", () =>
+      HttpResponse.json(
+        sold
+          ? overviewFixture({
+              groups: [
+                { kind: "crypto", value: "500.00", lines: [coinLine()] },
+              ],
+            })
+          : overviewFixture(),
+      ),
+    ),
+    http.post("/api/v1/investments/entries/preview", () =>
+      HttpResponse.json({ units_after: "0", cash: null, converted: false }),
+    ),
+    http.post("/api/v1/investments/entries", () => {
+      sold = true;
+      return HttpResponse.json({
+        entries: [
+          {
+            ...entryFixture({ id: "e-sold", type: "sell" }),
+            units: "-12.0000000000",
+          },
+        ],
+        cash: null,
+      });
+    }),
+  );
+  render(<InvestmentsPage />, { wrapper: TestProviders });
+  const user = userEvent.setup();
+  const index = await rowOf("Global Index Fund");
+  await user.click(
+    index.getByRole("button", { name: "More for Global Index Fund · GIX" }),
+  );
+  await user.click(screen.getByRole("menuitem", { name: "Sold" }));
+  const dialog = within(
+    await screen.findByRole("dialog", { name: "Sold GIX" }),
+  );
+  await user.type(await dialog.findByLabelText("Units"), "12");
+  await user.click(dialog.getByRole("button", { name: "Save" }));
+  await waitFor(() =>
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+  );
+  expect(screen.queryByText("Global Index Fund")).not.toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "Holdings" })).toHaveFocus();
 });

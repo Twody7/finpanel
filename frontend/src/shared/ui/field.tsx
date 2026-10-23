@@ -22,7 +22,8 @@ export function Field({
   id: string;
   label: string;
   hideLabel?: boolean;
-  hint?: string;
+  /** Text, or text with a figure that Hide amounts blurs or a link. */
+  hint?: ReactNode;
   hintId: string;
   error?: string;
   errorId: string;
