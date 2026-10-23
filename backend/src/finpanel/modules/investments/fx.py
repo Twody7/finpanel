@@ -12,11 +12,11 @@ import csv
 import io
 import zipfile
 from collections.abc import Callable
-from datetime import UTC, date, datetime, timedelta
+from datetime import date, timedelta
 from decimal import Decimal
 
 import httpx
-from defusedxml import ElementTree
+from defusedxml import DefusedXmlException, ElementTree
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -56,19 +56,27 @@ class EcbSource:
             raise FxUnavailable(f"The ECB answered {response.status_code}")
         return response.content
 
-    async def daily(self) -> dict[str, Decimal]:
-        """Today's rates, `{"USD": 1.1023, ...}`."""
+    async def daily(self) -> tuple[date, dict[str, Decimal]]:
+        """The latest fixing: the day the file says it is for, and `{"USD": 1.1023, ...}`."""
         content = await self._get(DAILY_URL)
         try:
             root = ElementTree.fromstring(content)
-        except ElementTree.ParseError:
+        except (ElementTree.ParseError, DefusedXmlException):
             raise FxUnavailable("The ECB sent a file finpanel can't read") from None
         rates: dict[str, Decimal] = {}
+        day: date | None = None
         for node in root.iter():
+            if node.get("time"):
+                try:
+                    day = date.fromisoformat(node.get("time", ""))
+                except ValueError:
+                    raise FxUnavailable("The ECB sent a file finpanel can't read") from None
             code, value = node.get("currency"), decimal(node.get("rate"))
             if code and len(code) == 3 and value is not None and value > 0:
                 rates[code.upper()] = value
-        return rates
+        if day is None:
+            raise FxUnavailable("The ECB sent a file finpanel can't read")
+        return day, rates
 
     async def history(self) -> dict[date, dict[str, Decimal]]:
         """Every day since 1999: the zip holds one CSV, `Date,USD,JPY,...`; a currency not
@@ -122,8 +130,8 @@ async def refresh_rates(session: AsyncSession, *, full: bool, today: date | None
             history = await source.history()
             rows = [(d, c, v) for d, rates in history.items() for c, v in rates.items()]
         else:
-            day = today or datetime.now(UTC).date()
-            rows = [(day, c, v) for c, v in (await source.daily()).items()]
+            day, today_rates = await source.daily()
+            rows = [(day, c, v) for c, v in today_rates.items()]
     finally:
         aclose = getattr(source, "aclose", None)
         if aclose is not None:

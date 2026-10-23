@@ -172,12 +172,13 @@ class FakeEcb:
 
     def __init__(self) -> None:
         self.today: dict[str, Decimal] = {}
+        self.today_on = date(2026, 10, 23)
         self.days: dict[date, dict[str, Decimal]] = {}
         self.calls: list[str] = []
 
-    async def daily(self) -> dict[str, Decimal]:
+    async def daily(self) -> tuple[date, dict[str, Decimal]]:
         self.calls.append("daily")
-        return dict(self.today)
+        return self.today_on, dict(self.today)
 
     async def history(self) -> dict[date, dict[str, Decimal]]:
         self.calls.append("history")

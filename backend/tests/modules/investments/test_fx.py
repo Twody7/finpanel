@@ -9,6 +9,7 @@ from datetime import date
 from decimal import Decimal
 
 import httpx
+import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -76,13 +77,16 @@ async def test_the_history_file_backfills_every_listed_currency(
     assert await fx.rate(db, date(2026, 10, 22), "EUR", "JPY") == Decimal("160.5")
 
 
-async def test_a_daily_refresh_stores_today_under_the_run_date(
+async def test_a_daily_file_is_stored_under_its_own_date(
     db: AsyncSession, fake_ecb: FakeEcb
 ) -> None:
+    # Run on a Saturday, the ECB's file is still Thursday's fixing.
     fake_ecb.today = {"USD": Decimal("1.1")}
-    assert await fx.refresh_rates(db, full=False, today=date(2026, 10, 23)) == 1
+    fake_ecb.today_on = date(2026, 10, 22)
+    assert await fx.refresh_rates(db, full=False) == 1
     assert fake_ecb.calls == ["daily"]
-    assert await fx.rate(db, date(2026, 10, 23), "EUR", "USD") == Decimal("1.1")
+    days = (await db.execute(select(FxRate.day))).scalars().all()
+    assert days == [date(2026, 10, 22)]
 
 
 DAILY = b"""<?xml version="1.0" encoding="UTF-8"?>
@@ -109,7 +113,10 @@ async def test_the_source_reads_the_daily_xml() -> None:
         return httpx.Response(200, content=DAILY)
 
     source = fx.EcbSource(client=httpx.AsyncClient(transport=httpx.MockTransport(handler)))
-    assert await source.daily() == {"USD": Decimal("1.1023"), "JPY": Decimal("160.52")}
+    assert await source.daily() == (
+        date(2026, 10, 22),
+        {"USD": Decimal("1.1023"), "JPY": Decimal("160.52")},
+    )
     assert seen == ["https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml"]
 
 
@@ -138,3 +145,14 @@ async def test_the_source_reports_a_status_and_nothing_else() -> None:
         assert str(exc) == "The ECB answered 503"
     else:
         raise AssertionError("expected FxUnavailable")
+
+
+async def test_a_daily_file_with_an_entity_is_refused() -> None:
+    bomb = b'<?xml version="1.0"?><!DOCTYPE x [<!ENTITY a "b">]><x>&a;</x>'
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, content=bomb)
+
+    source = fx.EcbSource(client=httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+    with pytest.raises(fx.FxUnavailable):
+        await source.daily()
