@@ -14,9 +14,10 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 from sqlalchemy import func, select
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from finpanel.core.audit import AuditLog
+from finpanel.core.db import make_session_factory
 from finpanel.core.errors import BadRequest, Conflict, NotFound
 from finpanel.modules.banking import service as banking
 from finpanel.modules.banking.models import Account, AccountBalance
@@ -191,44 +192,73 @@ async def test_a_usd_buy_converts_its_cost_at_that_days_rate(
     assert await _cash(db, broker) == Decimal("839.6000")
 
 
-async def test_a_buy_with_no_rate_that_day_is_refused_once_the_ecb_has_none_either(
+async def test_a_buy_with_no_rate_that_day_is_refused_without_a_download(
     household: Household,
     db: AsyncSession,
     broker: Account,
     usd_listing: Instrument,
     rates: None,
     fake_ecb: FakeEcb,
+    engine: AsyncEngine,
 ) -> None:
+    # Rates are loaded (dollars among them), just none that week: the scheduled fetch's job.
     entry = _entry(broker, usd_listing, day=date(2026, 1, 12), price=Decimal("100"))
+    factory = make_session_factory(engine)
     with pytest.raises(Conflict, match="Exchange rates aren't loaded yet: try again in a minute"):
-        await _record(db, household, entry)
-    # A day older than the newest rate kept: the whole history was asked for.
-    assert fake_ecb.calls == ["history"]
+        await ledger.record(db, ACTOR, household.id, entry, rates=factory)
     with pytest.raises(Conflict, match="Exchange rates aren't loaded yet"):
-        await ledger.preview(db, household.id, entry)
+        await ledger.preview(db, household.id, entry, rates=factory)
+    assert fake_ecb.calls == []
     # Never saved without the cash it promised.
     assert await _held(db, broker, usd_listing) == Decimal(0)
     assert await _cash(db, broker) == Decimal("1000.0000")
 
 
-async def test_a_buy_with_no_rate_yet_takes_the_ecbs_latest_fixing(
+async def test_a_currency_the_ecb_does_not_quote_says_so_without_a_download(
+    household: Household,
+    db: AsyncSession,
+    broker: Account,
+    rates: None,
+    fake_ecb: FakeEcb,
+    engine: AsyncEngine,
+) -> None:
+    twd = await instruments.get_or_create_instrument(
+        db, household.id, make_listing(symbol="TWX", currency="TWD", yahoo_symbol="TWX.TW")
+    )
+    entry = _entry(broker, twd, price=Decimal("100"), fees=None)
+    for attempt in (
+        ledger.record(db, ACTOR, household.id, entry, rates=make_session_factory(engine)),
+        ledger.preview(db, household.id, entry, rates=make_session_factory(engine)),
+    ):
+        with pytest.raises(Conflict) as refused:
+            await attempt
+        assert refused.value.detail == (
+            "There's no exchange rate for TWD, so finpanel can't move the cash: leave the "
+            "price empty, then update the cash by hand"
+        )
+    assert fake_ecb.calls == []
+    # Without a price it is recorded, and no cash moves.
+    result = await _record(db, household, _entry(broker, twd, price=None, fees=None))
+    assert result.cash is None
+
+
+async def test_a_buy_before_any_rate_downloads_them_in_a_session_of_its_own(
     household: Household,
     db: AsyncSession,
     broker: Account,
     usd_listing: Instrument,
     fake_ecb: FakeEcb,
+    engine: AsyncEngine,
 ) -> None:
-    # The newest rate kept is three weeks old: the latest fixing covers a day after it.
-    db.add(FxRate(day=date(2026, 10, 1), currency="USD", per_eur=Decimal("2")))
-    await db.flush()
-    fake_ecb.today_on = date(2026, 10, 21)
-    fake_ecb.today = {"USD": Decimal("1.25")}
-    result = await _record(
+    fake_ecb.days = {date(2026, 10, 21): {"USD": Decimal("1.25")}}
+    result = await ledger.record(
         db,
-        household,
+        ACTOR,
+        household.id,
         _entry(broker, usd_listing, day=date(2026, 10, 21), price=Decimal("100"), fees=None),
+        rates=make_session_factory(engine),
     )
-    assert fake_ecb.calls == ["daily"]
+    assert fake_ecb.calls == ["history"]
     assert result.cash is not None and result.cash.amount == Decimal("-160.0000")
 
 

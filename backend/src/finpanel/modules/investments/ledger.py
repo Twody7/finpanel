@@ -7,7 +7,6 @@ balance, and Kraken's units come from Kraken, so neither is touched here.
 
 from __future__ import annotations
 
-import logging
 import uuid
 from dataclasses import dataclass
 from datetime import date, timedelta
@@ -15,7 +14,7 @@ from decimal import Decimal
 
 from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from uuid6 import uuid7
 
 from finpanel.core.audit import record as audit
@@ -23,10 +22,8 @@ from finpanel.core.errors import BadRequest, Conflict, NotFound
 from finpanel.modules.banking import service as banking
 from finpanel.modules.investments import fx, valuation
 from finpanel.modules.investments.errors import Unprocessable
-from finpanel.modules.investments.models import FxRate, Holding, Instrument, LedgerEntry
+from finpanel.modules.investments.models import Holding, Instrument, LedgerEntry
 from finpanel.modules.investments.schemas import MAX_CASH, DeletedEntry, EntryIn
-
-log = logging.getLogger("finpanel.investments")
 
 ZERO = Decimal(0)
 FROM_KRAKEN = "Kraken's units come from Kraken"
@@ -35,6 +32,12 @@ ENTRY_NOT_FOUND = "Entry not found"
 ARCHIVED = "The account is archived: restore it to record entries"
 FUTURE = "The date is in the future: pick today or an earlier day"
 NO_RATES = "Exchange rates aren't loaded yet: try again in a minute"
+NOT_QUOTED = (
+    "There's no exchange rate for {currency}, so finpanel can't move the cash: leave the "
+    "price empty, then update the cash by hand"
+)
+# Where an on-demand ECB download gets a session of its own; None: no download.
+Rates = async_sessionmaker[AsyncSession] | None
 # finpanel keeps no household time zone, and days are UTC days: a person ahead of UTC is
 # already on tomorrow's date for a few hours of each day.
 FUTURE_SLACK = timedelta(days=1)
@@ -192,35 +195,30 @@ async def _cash_amount(
     account: _Account,
     instrument: Instrument,
     entry: EntryIn,
+    rates: Rates,
 ) -> Decimal | None:
-    """What the entry moves in the account's cash, or None when it moves none."""
+    """What the entry moves in the account's cash, or None when it moves none. With no rate
+    for the day it is refused, never saved without the cash it promised: a currency the ECB
+    doesn't quote says so; otherwise the rates aren't loaded yet. A new install records its
+    first buys before the first scheduled fetch, so with no rate stored at all the ECB is
+    asked first (`fx.load_on_demand`, in its own session, never this one)."""
     if account.kind != "manual" or entry.price is None or entry.type == "adjust":
         return None
     gross = entry.units * entry.price
     fees = entry.fees or ZERO
     amount = -(gross + fees) if entry.type == "buy" else gross - fees
-    cash = await fx.convert(session, entry.day, amount, instrument.currency, account.currency)
+    pair = (instrument.currency, account.currency)
+    cash = await fx.convert(session, entry.day, amount, *pair)
     if cash is None:
-        # A new install records its first buys before the first rates arrive: ask the ECB now.
-        await _load_rates(session, entry.day)
-        cash = await fx.convert(session, entry.day, amount, instrument.currency, account.currency)
+        empty, missing = await fx.missing_currencies(session, pair)
+        if empty and rates is not None and await fx.load_on_demand(rates):
+            cash = await fx.convert(session, entry.day, amount, *pair)
+            empty, missing = await fx.missing_currencies(session, pair)
+        if cash is None and not empty and missing:
+            raise Conflict(NOT_QUOTED.format(currency=sorted(missing)[0]))
     if cash is None:
         raise Conflict(NO_RATES)
     return _cash_or_none(cash)
-
-
-async def _load_rates(session: AsyncSession, day: date) -> None:
-    """Fetch the ECB's rates on demand: all of history while none is stored or the day is
-    older than the newest one kept, else the latest fixing. Committed at once, so a dry-run
-    (which commits nothing) doesn't fetch them again; nothing else is written by then. An ECB
-    that doesn't answer leaves the rates as they were."""
-    newest = (await session.execute(select(func.max(FxRate.day)))).scalar_one()
-    try:
-        await fx.refresh_rates(session, full=newest is None or day < newest)
-    except fx.FxUnavailable:
-        log.warning("ecb rates unavailable")
-        return
-    await session.commit()
 
 
 async def _move_cash(
@@ -298,13 +296,15 @@ class _Plan:
     cash_after: Decimal | None
 
 
-async def _plan(session: AsyncSession, household_id: uuid.UUID, entry: EntryIn) -> _Plan:
+async def _plan(
+    session: AsyncSession, household_id: uuid.UUID, entry: EntryIn, rates: Rates = None
+) -> _Plan:
     """Validate the entry and work out its effect, writing nothing. Every refusal is here."""
     _refuse_future(entry.day)
     account = await _account(session, household_id, entry.account_id)
     instrument = await _instrument(session, household_id, entry.instrument_id)
     units = -entry.units if entry.type == "sell" else entry.units
-    cash = await _cash_amount(session, account, instrument, entry)
+    cash = await _cash_amount(session, account, instrument, entry, rates)
     holding = await _find_holding(session, account.id, instrument.id)
     if units < 0 and holding is None:
         raise _hold_none()
@@ -336,9 +336,12 @@ class Preview:
     converted: bool
 
 
-async def preview(session: AsyncSession, household_id: uuid.UUID, entry: EntryIn) -> Preview:
-    """What `record` would do with this entry, refusing what it would refuse. Writes nothing."""
-    plan = await _plan(session, household_id, entry)
+async def preview(
+    session: AsyncSession, household_id: uuid.UUID, entry: EntryIn, *, rates: Rates = None
+) -> Preview:
+    """What `record` would do with this entry, refusing what it would refuse. Writes nothing
+    (an on-demand rates download, with `rates`, is written and committed on its own)."""
+    plan = await _plan(session, household_id, entry, rates)
     cash = None
     if plan.cash is not None and plan.cash_before is not None and plan.cash_after is not None:
         cash = PreviewCash(
@@ -352,11 +355,17 @@ async def preview(session: AsyncSession, household_id: uuid.UUID, entry: EntryIn
 
 
 async def record(
-    session: AsyncSession, actor_id: uuid.UUID, household_id: uuid.UUID, entry: EntryIn
+    session: AsyncSession,
+    actor_id: uuid.UUID,
+    household_id: uuid.UUID,
+    entry: EntryIn,
+    *,
+    rates: Rates = None,
 ) -> RecordResult:
     """Record a buy, a sale or a unit edit, finding or creating the holding, and move the
-    broker cash a priced buy or sale moves. Every refusal comes before anything is written."""
-    plan = await _plan(session, household_id, entry)
+    broker cash a priced buy or sale moves. Every refusal comes before anything is written.
+    `rates` lets a buy before the first rates download them (`_cash_amount`)."""
+    plan = await _plan(session, household_id, entry, rates)
     account, instrument, units, cash = plan.account, plan.instrument, plan.units, plan.cash
     holding = plan.holding or await _holding(session, account.id, instrument.id)
     move = None

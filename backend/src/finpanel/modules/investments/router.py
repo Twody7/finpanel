@@ -3,7 +3,7 @@ from __future__ import annotations
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
 from pydantic import StringConstraints
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -72,10 +72,13 @@ async def add_instrument(
 @router.post("/entries", response_model=RecordOut, dependencies=[Depends(require_csrf)])
 async def record_entry(
     body: EntryIn,
+    request: Request,
     user: User = Depends(current_user),
     db: AsyncSession = Depends(get_session),
 ) -> RecordOut:
-    out = await service.record_entry(db, user.id, user.household_id, body)
+    out = await service.record_entry(
+        db, user.id, user.household_id, body, rates=request.app.state.session_factory
+    )
     await db.commit()
     return out
 
@@ -85,13 +88,17 @@ async def record_entry(
 )
 async def preview_entry(
     body: EntryIn,
+    request: Request,
     user: User = Depends(current_user),
     db: AsyncSession = Depends(get_session),
 ) -> EntryPreviewOut:
     """What `POST /entries` would do with this body, with the same refusals. Writes nothing:
     nothing is queued or audited, and no entry or cash is committed. Only the ECB's rates, when
-    a foreign-currency buy needs them and none are stored yet, are fetched and kept."""
-    return await service.preview_entry(db, user.household_id, body)
+    a foreign-currency buy needs them and none are stored yet, are fetched and kept, in a
+    transaction of their own."""
+    return await service.preview_entry(
+        db, user.household_id, body, rates=request.app.state.session_factory
+    )
 
 
 @router.get("/instruments/{instrument_id}/entries", response_model=list[EntryOut])

@@ -419,10 +419,10 @@ async def _account_name(
 
 
 async def preview_entry(
-    session: AsyncSession, household_id: uuid.UUID, entry: EntryIn
+    session: AsyncSession, household_id: uuid.UUID, entry: EntryIn, *, rates: ledger.Rates = None
 ) -> EntryPreviewOut:
     """What `record_entry` would do, refusing what it would refuse; writes nothing."""
-    plan = await ledger.preview(session, household_id, entry)
+    plan = await ledger.preview(session, household_id, entry, rates=rates)
     cash = None
     if plan.cash is not None:
         cash = PreviewCashOut(
@@ -437,13 +437,18 @@ async def preview_entry(
 
 
 async def record_entry(
-    session: AsyncSession, actor_id: uuid.UUID, household_id: uuid.UUID, entry: EntryIn
+    session: AsyncSession,
+    actor_id: uuid.UUID,
+    household_id: uuid.UUID,
+    entry: EntryIn,
+    *,
+    rates: ledger.Rates = None,
 ) -> RecordOut:
     """Record a buy, a sale or a unit edit. The household's first entry ever queues the
     backfill of the year's snapshots (`investments.snapshot {"backfill": true}`): from then on
     it holds something whose history can be valued."""
     first = not await _has_entries(session, household_id)
-    result = await ledger.record(session, actor_id, household_id, entry)
+    result = await ledger.record(session, actor_id, household_id, entry, rates=rates)
     if first:
         await jobs_service.enqueue(session, valuation.JOB_NAME, {"backfill": True})
     name = await _account_name(session, household_id, entry.account_id)

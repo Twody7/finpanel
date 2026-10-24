@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Iterator
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Any
@@ -186,12 +187,16 @@ class FakeEcb:
 
 
 @pytest.fixture(autouse=True)
-def _no_ecb(monkeypatch: pytest.MonkeyPatch) -> None:
+def _no_ecb(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     """Nothing in these tests reaches the ECB, even a buy that asks for rates on demand: a
     test that looks at what was asked uses `fake_ecb`."""
     from finpanel.modules.investments import fx
 
     monkeypatch.setattr(fx, "FACTORY", FakeEcb)
+    # Each test starts with no on-demand download behind it.
+    fx.reset_on_demand()
+    yield
+    fx.reset_on_demand()
 
 
 @pytest.fixture

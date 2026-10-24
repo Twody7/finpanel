@@ -8,8 +8,11 @@ URLs and file layouts. Rates are exact Decimals, never floats.
 
 from __future__ import annotations
 
+import asyncio
 import csv
 import io
+import logging
+import time
 import zipfile
 from collections.abc import Callable, Iterable
 from datetime import date, timedelta
@@ -19,7 +22,7 @@ import httpx
 from defusedxml import DefusedXmlException, ElementTree
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from finpanel.modules.investments.models import FxRate
 from finpanel.modules.investments.pricing._common import TIMEOUT_S, decimal
@@ -32,6 +35,10 @@ MONEY = Decimal("0.0001")
 # Rows per INSERT, to stay under the driver's parameter limit on the full history.
 BATCH = 2000
 MAX_HISTORY_BYTES = 50_000_000
+# An on-demand download runs at most this often per process (`load_on_demand`).
+ON_DEMAND_EVERY_S = 300
+
+log = logging.getLogger("finpanel.investments")
 
 
 class FxUnavailable(Exception):  # noqa: N818
@@ -137,6 +144,60 @@ async def refresh_rates(session: AsyncSession, *, full: bool) -> int:
         if aclose is not None:
             await aclose()
     return await _upsert(session, rows) if rows else 0
+
+
+async def missing_currencies(
+    session: AsyncSession, currencies: Iterable[str]
+) -> tuple[bool, set[str]]:
+    """Whether `fx_rate` is empty, and which of these currencies (EUR aside) have no rate on
+    any day. Each fixing stores every currency the ECB quotes, so once rates are loaded a
+    currency with none is one the ECB doesn't quote at all."""
+    wanted = {c.upper() for c in currencies} - {"EUR"}
+    empty = (await session.execute(select(FxRate.id).limit(1))).first() is None
+    if empty or not wanted:
+        return empty, set(wanted) if empty else set()
+    known = set(
+        (
+            await session.execute(
+                select(FxRate.currency).where(FxRate.currency.in_(wanted)).distinct()
+            )
+        ).scalars()
+    )
+    return False, wanted - known
+
+
+_on_demand_lock: asyncio.Lock | None = None
+_on_demand_at: float | None = None
+
+
+def reset_on_demand() -> None:
+    """Forget the last on-demand download (tests, which run many event loops)."""
+    global _on_demand_lock, _on_demand_at
+    _on_demand_lock, _on_demand_at = None, None
+
+
+async def load_on_demand(factory: async_sessionmaker[AsyncSession]) -> bool:
+    """Download the ECB's whole history now, in a session and transaction of its own (never
+    the caller's): for a buy recorded before the first scheduled fetch. At most once every
+    `ON_DEMAND_EVERY_S` per process, and one at a time: concurrent previews wait for the one
+    in flight rather than start their own. Returns whether it ran. An ECB that doesn't answer
+    is logged; the next try waits out the same interval."""
+    global _on_demand_lock, _on_demand_at
+    if _on_demand_lock is None:
+        _on_demand_lock = asyncio.Lock()
+    async with _on_demand_lock:
+        now = time.monotonic()
+        if _on_demand_at is not None and now - _on_demand_at < ON_DEMAND_EVERY_S:
+            return False
+        _on_demand_at = now
+        async with factory() as own:
+            try:
+                await refresh_rates(own, full=True)
+            except FxUnavailable:
+                log.warning("ecb rates unavailable")
+                return True
+            await own.commit()
+        return True
 
 
 async def _per_eur(session: AsyncSession, day: date, currency: str) -> Decimal | None:

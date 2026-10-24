@@ -1679,7 +1679,8 @@ export interface paths {
      * Preview Entry
      * @description What `POST /entries` would do with this body, with the same refusals. Writes nothing:
      *     nothing is queued or audited, and no entry or cash is committed. Only the ECB's rates, when
-     *     a foreign-currency buy needs them and none are stored yet, are fetched and kept.
+     *     a foreign-currency buy needs them and none are stored yet, are fetched and kept, in a
+     *     transaction of their own.
      */
     post: operations["preview_entry_api_v1_investments_entries_preview_post"];
     delete?: never;

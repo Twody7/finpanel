@@ -26,7 +26,7 @@ from finpanel.core.audit import AuditLog
 from finpanel.modules.banking import service as banking
 from finpanel.modules.banking.models import Account, AccountBalance
 from finpanel.modules.household.models import Household, HouseholdChild
-from finpanel.modules.investments import fx, instruments, service, valuation
+from finpanel.modules.investments import fx, instruments, ledger, service, valuation
 from finpanel.modules.investments.models import (
     FxRate,
     Holding,
@@ -36,6 +36,7 @@ from finpanel.modules.investments.models import (
     ValuationSnapshot,
 )
 from finpanel.modules.investments.pricing.provider import Listing, PriceUnavailable
+from finpanel.modules.investments.schemas import EntryIn
 from finpanel.modules.jobs.models import JobRun
 from tests.modules.investments.conftest import FakeEcb, FakePricing
 from tests.modules.investments.conftest import listing as make_listing
@@ -1182,6 +1183,47 @@ async def test_a_foreign_buy_is_refused_while_the_ecb_does_not_answer(
     )
     assert r.status_code == 409
     assert r.json()["detail"] == "Exchange rates aren't loaded yet: try again in a minute"
+
+
+async def test_previews_in_a_row_download_the_rates_at_most_once(
+    logged_in: httpx.AsyncClient, dollars: Dollars, fake_ecb: FakeEcb
+) -> None:
+    # The ECB answers with nothing usable: the rates stay unloaded after the first try.
+    h = await _csrf(logged_in)
+    for _ in range(3):
+        r = await logged_in.post(f"{BASE}/entries/preview", json=_dollar_buy(dollars), headers=h)
+        assert r.status_code == 409
+        assert r.json()["detail"] == "Exchange rates aren't loaded yet: try again in a minute"
+    assert fake_ecb.calls == ["history"]
+
+
+async def test_the_rates_download_never_commits_the_callers_transaction(
+    app: FastAPI, household: Household, dollars: Dollars, fake_ecb: FakeEcb
+) -> None:
+    fake_ecb.days = {date(2026, 10, 21): {"USD": Decimal("1.25")}}
+    factory = app.state.session_factory
+    async with factory() as s:
+        # A write of the caller's own, in the same transaction, before the download.
+        s.add(
+            Account(
+                household_id=household.id,
+                kind="manual",
+                manual_kind="other",
+                display_name="Written before",
+                currency="EUR",
+            )
+        )
+        await s.flush()
+        body = EntryIn.model_validate(_dollar_buy(dollars))
+        got = await ledger.preview(s, household.id, body, rates=factory)
+        assert got.cash is not None and got.cash.after == Decimal("920.0000")
+        await s.rollback()
+    assert fake_ecb.calls == ["history"]
+    async with factory() as s:
+        names = (await s.execute(select(Account.display_name))).scalars().all()
+        assert "Written before" not in names
+        # The rates themselves were committed on their own.
+        assert (await s.execute(select(func.count()).select_from(FxRate))).scalar_one() == 1
 
 
 async def test_preview_needs_a_session(client: httpx.AsyncClient) -> None:
