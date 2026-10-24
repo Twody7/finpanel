@@ -26,6 +26,8 @@ export function lineFixture(overrides: Partial<Line> = {}): Line {
       day: "2026-10-24",
       is_close: false,
       stale: false,
+      day_change_pct: null,
+      base_amount: "100.0000000000",
     },
     value: "1200.00",
     accounts: [
@@ -66,6 +68,8 @@ export const coinLine = (overrides: Partial<Line> = {}): Line =>
       day: "2026-10-24",
       is_close: false,
       stale: false,
+      day_change_pct: null,
+      base_amount: "415.2800000000",
     },
     value: "500.00",
     accounts: [

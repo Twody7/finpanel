@@ -7,7 +7,7 @@ replaces its earlier ones) and daily closes (`is_close=True`, from `fetch_histor
 from __future__ import annotations
 
 import uuid
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
@@ -80,6 +80,46 @@ async def price_on(session: AsyncSession, instrument_id: uuid.UUID, day: date) -
         )
     ).scalar_one_or_none()
     return None if price is None else _row(price)
+
+
+# How far before a price the one it moved from may be: a weekend and a holiday or two. An
+# older one is no day's move.
+DAY_MOVE_LOOKBACK = timedelta(days=7)
+PERCENT = Decimal("0.01")
+
+
+async def days_before(
+    session: AsyncSession, latest: Mapping[uuid.UUID, PriceRow]
+) -> dict[uuid.UUID, PriceRow]:
+    """For each instrument's latest price, the price `price_on` reads for the calendar day
+    before that price's day (Ruling 45), when it is at most `DAY_MOVE_LOOKBACK` older and in
+    the same currency. Instruments without one are left out. One query."""
+    if not latest:
+        return {}
+    earliest = min(row.day for row in latest.values()) - DAY_MOVE_LOOKBACK
+    rows = (
+        await session.execute(
+            select(Price).where(Price.instrument_id.in_(list(latest)), Price.day >= earliest)
+        )
+    ).scalars()
+    found: dict[uuid.UUID, Price] = {}
+    for price in rows:
+        now = latest[price.instrument_id]
+        if not now.day - DAY_MOVE_LOOKBACK <= price.day < now.day:
+            continue
+        if price.currency != now.currency:
+            continue
+        held = found.get(price.instrument_id)
+        if held is None or _preferred(price) > _preferred(held):
+            found[price.instrument_id] = price
+    return {instrument_id: _row(price) for instrument_id, price in found.items()}
+
+
+def day_move(now: PriceRow, before: PriceRow | None) -> Decimal | None:
+    """`now` against `before`, in percent (2 decimals); None without `before`."""
+    if before is None:
+        return None
+    return ((now.price - before.price) * 100 / before.price).quantize(PERCENT)
 
 
 def _preferred(price: Price) -> tuple[date, bool, datetime]:

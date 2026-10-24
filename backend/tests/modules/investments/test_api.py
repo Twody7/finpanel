@@ -383,6 +383,9 @@ async def test_overview_groups_by_kind_and_lists_accounts_under_each_line(
         "day": "2026-10-22",
         "is_close": False,
         "stale": False,
+        # The ETF's price before 22 October is from 30 September: no day move.
+        "day_change_pct": None,
+        "base_amount": "110.0000000000",
     }
     # A close says it is one, and the day it closed.
     coin = _line(body, "CNX")
@@ -457,6 +460,57 @@ async def test_a_sold_out_line_stays_listed_for_a_month_so_its_history_can_be_co
         body = (await logged_in.get(f"{BASE}/overview")).json()
         symbols = {line["instrument"]["symbol"] for g in body["groups"] for line in g["lines"]}
         assert ("EXW" in symbols) is listed
+
+
+async def test_a_price_carries_its_day_move_and_its_amount_in_the_base_currency(
+    app: FastAPI, logged_in: httpx.AsyncClient, household: Household, seeded: Seeded
+) -> None:
+    """The day move (Ruling 45) compares the latest price with the last one stored for a day
+    before it; the base amount (Ruling 50) is the price at the latest rate."""
+    async with _committed(app) as s:
+        broker = await s.get(Account, seeded.broker.id)
+        stock = await s.get(Instrument, seeded.stock.id)
+        assert broker is not None and stock is not None
+        # The stock fell from 52 to 50 dollars between the 14th and the 15th.
+        await _price(s, stock, _at(date(2026, 10, 14), 20), "52", close=True)
+        # A franc listing: priced, but the ECB rates hold no franc.
+        franc = await _instrument(s, household, "CHX", currency="CHF")
+        await _entry(s, broker, franc, "1", date(2026, 9, 8))
+        await _price(s, franc, _at(date(2026, 10, 22), 20), "12")
+        # A listing priced twice: Friday's close, then Monday's quote (a weekend between).
+        weekly = await _instrument(s, household, "WKD")
+        await _entry(s, broker, weekly, "1", date(2026, 9, 9))
+        await _price(s, weekly, _at(date(2026, 10, 16), 20), "80", close=True)
+        await _price(s, weekly, _at(date(2026, 10, 19), 20), "81")
+    body = (await logged_in.get(f"{BASE}/overview")).json()
+
+    coin = _line(body, "CNX")["price"]
+    # Today's 40,000 against yesterday's close of 39,000.
+    assert (coin["day_change_pct"], coin["base_amount"]) == ("2.56", "40000.0000000000")
+    stk = _line(body, "STK")["price"]
+    # 50 against 52; 50 dollars at 0.80 euro.
+    assert (stk["day_change_pct"], stk["base_amount"]) == ("-3.85", "40.0000000000")
+    # Monday's quote against Friday's close.
+    assert _line(body, "WKD")["price"]["day_change_pct"] == "1.25"
+    # No rate: no base amount (and no value).
+    chx = _line(body, "CHX")
+    assert chx["price"]["base_amount"] is None and chx["value"] is None
+    assert chx["price"]["day_change_pct"] is None
+    # A price older than a week before the latest is no day's move: none.
+    assert _line(body, "EXW")["price"]["day_change_pct"] is None
+
+
+async def test_a_listing_priced_once_has_no_day_move(
+    app: FastAPI, logged_in: httpx.AsyncClient, household: Household, broker: Account
+) -> None:
+    async with _committed(app) as s:
+        account = await s.get(Account, broker.id)
+        assert account is not None
+        once = await _instrument(s, household, "ONE")
+        await _entry(s, account, once, "1", date(2026, 10, 1))
+        await _price(s, once, _at(date(2026, 10, 22), 20), "10")
+    price = _line((await logged_in.get(f"{BASE}/overview")).json(), "ONE")["price"]
+    assert (price["day_change_pct"], price["base_amount"]) == (None, "10.0000000000")
 
 
 async def test_overview_leaves_children_out_entirely(

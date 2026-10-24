@@ -286,6 +286,12 @@ class PriceOut(BaseModel):
     day: date
     is_close: bool
     stale: bool
+    # The day's move in percent (Ruling 45): this price against the last one stored for an
+    # earlier day, at most a week before; None when there is none.
+    day_change_pct: Decimal | None
+    # This price in the household's currency at the latest rate, to order lines by price
+    # across currencies; None without a rate.
+    base_amount: Plain | None
 
 
 class LineAccountOut(BaseModel):

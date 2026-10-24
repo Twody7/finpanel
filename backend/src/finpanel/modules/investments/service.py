@@ -180,6 +180,12 @@ async def overview(
     by_id = {i.id: i for i in held}
     with_logo = await logos.kept(session, list(by_id))
 
+    latest = {p.instrument_id: p.price for p in found.lines if p.price is not None}
+    before = await prices.days_before(session, latest)
+    rates: dict[str, Decimal | None] = {}
+    for currency in {row.currency for row in latest.values()}:
+        rates[currency] = await fx.rate(session, today, currency, found.total.currency)
+
     lines: dict[str, list[LineOut]] = defaultdict(list)
     per_account: dict[uuid.UUID, Decimal] = defaultdict(Decimal)
     stale = 0
@@ -199,6 +205,12 @@ async def overview(
                 day=position.price.day,
                 is_close=position.price.is_close,
                 stale=is_stale,
+                day_change_pct=prices.day_move(position.price, before.get(position.instrument_id)),
+                base_amount=(
+                    None
+                    if (rate := rates[position.price.currency]) is None
+                    else (position.price.price * rate).quantize(UNITS)
+                ),
             )
         line_accounts: list[LineAccountOut] = []
         for h in position.holdings:

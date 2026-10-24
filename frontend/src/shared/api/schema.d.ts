@@ -3657,6 +3657,10 @@ export interface components {
       is_close: boolean;
       /** Stale */
       stale: boolean;
+      /** Day Change Pct */
+      day_change_pct: string | null;
+      /** Base Amount */
+      base_amount: string | null;
     };
     /** ProbeGroupsOut */
     ProbeGroupsOut: {
