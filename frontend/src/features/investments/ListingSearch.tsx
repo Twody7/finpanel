@@ -349,6 +349,12 @@ export function PickedListing({
  * out), largest value first, each with its logo, name · symbol and how much is held. The
  * same combobox as the search: arrows, Home/End, Enter to pick, Escape closes the list first.
  */
+/** Sell's order: the largest holding first, never-priced ones last, each by name. */
+export const sellOrder = (a: Line, b: Line) =>
+  (a.value === null ? 1 : 0) - (b.value === null ? 1 : 0) ||
+  (a.value !== null && b.value !== null ? compare(b.value, a.value) : 0) ||
+  a.instrument.name.localeCompare(b.instrument.name);
+
 export function HeldSearch({
   label,
   lines,
@@ -380,14 +386,7 @@ export function HeldSearch({
           (x) => x.toLowerCase().includes(q),
         ),
     )
-    .sort((a, b) =>
-      a.value === null
-        ? 1
-        : b.value === null
-          ? -1
-          : compare(b.value, a.value) ||
-            a.instrument.name.localeCompare(b.instrument.name),
-    );
+    .sort(sellOrder);
   const shown = open && results.length > 0;
   const optionId = (i: number) => `${listboxId}-${i}`;
 

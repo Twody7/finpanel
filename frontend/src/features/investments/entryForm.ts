@@ -4,7 +4,7 @@ import { decimalMark } from "@/shared/format";
 export { decimalMark };
 
 /**
- * The rules behind the holding forms (Record a buy, Bought more, Sold, Edit units), kept
+ * The rules behind the holding forms (Trade, a row's Buy and Sell, Edit units), kept
  * apart from the components so each can be read and tested on its own. Everything here is
  * exact: units and prices are decimal strings, never floats.
  */

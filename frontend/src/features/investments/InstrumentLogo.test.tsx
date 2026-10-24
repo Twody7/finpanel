@@ -107,3 +107,35 @@ test("a label makes it an image of its own", () => {
     screen.getByRole("img", { name: "Global Index Fund" }),
   ).toBeInTheDocument();
 });
+
+test("one badge given another listing starts over: the last one's load or failure never carries", () => {
+  const listing = (id: string, symbol: string) => ({
+    id,
+    symbol,
+    name: `${symbol} Fund`,
+    has_logo: true,
+  });
+  const view = render(
+    <InstrumentLogo instrument={listing("i-gone", "OLD")} size="sm" />,
+  );
+  fireEvent.error(view.container.querySelector("img")!);
+  expect(view.container.querySelector("img")).toBe(null);
+
+  // A failed first logo never hides the next one.
+  view.rerender(
+    <InstrumentLogo instrument={listing("i-next", "NXT")} size="sm" />,
+  );
+  const next = view.container.querySelector("img")!;
+  expect(next).toHaveAttribute(
+    "src",
+    "/api/v1/investments/instruments/i-next/logo",
+  );
+  fireEvent.load(next);
+  expect(next).toHaveClass("opacity-100");
+
+  // A loaded logo never shows the next one at full opacity before it loads.
+  view.rerender(
+    <InstrumentLogo instrument={listing("i-third", "TRD")} size="sm" />,
+  );
+  expect(view.container.querySelector("img")).toHaveClass("opacity-0");
+});

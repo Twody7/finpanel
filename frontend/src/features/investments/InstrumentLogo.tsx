@@ -68,9 +68,14 @@ export function InstrumentLogo({
   const { box, px, letter } = SIZES[size];
   const url =
     instrument.has_logo && instrument.id ? logoUrl(instrument.id) : null;
-  const [loaded, setLoaded] = useState(false);
-  const [broken, setBroken] = useState(() => !!url && failed.has(url));
-  const showImage = !!url && !broken && !failed.has(url);
+  // Load and failure belong to one URL: a badge handed another listing starts over.
+  const [state, setState] = useState<{ url: string | null; loaded: boolean }>({
+    url,
+    loaded: false,
+  });
+  const [, setBroken] = useState(0);
+  const loaded = state.url === url && state.loaded;
+  const showImage = !!url && !failed.has(url);
   const tone = TONES[logoTone(instrument.symbol)]!;
 
   return (
@@ -90,10 +95,10 @@ export function InstrumentLogo({
           loading="lazy"
           decoding="async"
           draggable={false}
-          onLoad={() => setLoaded(true)}
+          onLoad={() => setState({ url, loaded: true })}
           onError={() => {
             failed.add(url);
-            setBroken(true);
+            setBroken((n) => n + 1);
           }}
           // A light plate behind the logo: the files keep their transparency, and a dark
           // mark on a transparent ground would vanish in the dark theme (or show the letter

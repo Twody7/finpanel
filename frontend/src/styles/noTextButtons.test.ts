@@ -68,11 +68,16 @@ function openingTag(text: string, from: number): string {
 
 /** A raw <button> styled as text: the `.link` class, or primary (any opacity) or underlined
  *  text, with no border and no resting background class (`hover:bg-…` alone is not a fill).
- *  A dotted underline (a toggletip on a figure) is not an action. */
+ *  A dotted underline that describes itself (a toggletip on a figure, `aria-describedby`)
+ *  is not an action; a dotted underline alone is no pass. */
 function isTextButton(tag: string): boolean {
   // Variant prefixes stay on their token, so `hover:bg-x` never counts as `bg-x`.
   const tokens = tag.split(/[\s"'`{}(),?$]+/);
-  if (tokens.includes("decoration-dotted")) return false;
+  if (
+    tokens.includes("decoration-dotted") &&
+    tokens.includes("aria-describedby=")
+  )
+    return false;
   const looksLikeText = tokens.some(
     (c) =>
       c === "link" || c === "underline" || /^text-primary(?:\/\d+)?$/.test(c),
@@ -152,4 +157,10 @@ test("the scan tells a text button from a real one", () => {
       '<button aria-describedby={id} className="underline decoration-dotted">2.1%</button>',
     ),
   ).toBe(false);
+  // A dotted underline alone is no pass: an action styled so is still text (review M1).
+  expect(
+    caught(
+      '<button onClick={() => go()} className="text-primary underline decoration-dotted">Go</button>',
+    ),
+  ).toBe(true);
 });

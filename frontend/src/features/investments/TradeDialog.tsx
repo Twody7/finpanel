@@ -149,7 +149,7 @@ function TradeForm({
   const summaryId = useId();
   const [today] = useState(() => todayIso());
 
-  // The listing: a line's own, or the one picked in the search (Record a buy).
+  // The listing: a line's own, or the one picked in Trade's search.
   const [picked, setPicked] = useState<Listing | null>(null);
   const [query, setQuery] = useState("");
   const [searching, setSearching] = useState(mode === "trade");
@@ -157,7 +157,7 @@ function TradeForm({
   const creating = useRef<Promise<Instrument> | null>(null);
   const create = useCreateInstrument();
   const instrument = given?.instrument ?? created;
-  // A picked listing already held is Bought more in all but the title.
+  // A picked listing already held is a row's Buy in all but the title.
   const line =
     given ??
     (picked
