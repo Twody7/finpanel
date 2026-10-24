@@ -428,6 +428,36 @@ async def test_a_base_worth_nothing_counts_only_what_was_added(
     assert (month.change, month.added, month.pct) == (_d("20.0000"), _d("20.0000"), _d("0.00"))
 
 
+async def test_a_partial_sale_is_money_out_and_the_percentage_is_the_markets(
+    household: Household, db: AsyncSession
+) -> None:
+    broker = await _account(db, household, "Broker")
+    etf = await _instrument(db, household, "EXW")
+    holding = await _holding(db, broker, etf)
+    await _entry(db, holding, "10", date(2026, 8, 1), type_="opening")
+    # 2 sold on the base day itself, and 3 of the 8 left on 10 October.
+    await _entry(db, holding, "-2", date(2026, 9, 30))
+    await _entry(db, holding, "-3", date(2026, 10, 10))
+    await _price(db, etf, date(2026, 8, 1), "10")
+    await _price(db, etf, date(2026, 10, 10), "12")
+    await _price(db, etf, TODAY, "15", close=False)
+    await valuation.write_snapshots(db, household.id, date(2026, 9, 30), TODAY - timedelta(1))
+
+    base_day = await valuation.value_on(db, household.id, None, date(2026, 9, 30))
+    # The base day's own sale is in the base: 8 x 10, with 2 x 10 out that day.
+    assert (base_day.value, base_day.added) == (_d("80.0000"), _d("-20.0000"))
+    sale_day = await valuation.value_on(db, household.id, None, date(2026, 10, 10))
+    # Money out is a negative added: minus the units sold times that day's price.
+    assert (sale_day.value, sale_day.added) == (_d("60.0000"), _d("-36.0000"))
+
+    month = (await valuation.variation(db, household.id, None, TODAY)).since_month
+    assert month is not None and month.base_day == date(2026, 9, 30)
+    # 80 then, 5 x 15 now. Only the sale after the base counts as taken out; the market made
+    # 8 x 2 to 10 October, then 5 x 3: 31, on the 80 there (what was taken out never shrinks
+    # it).
+    assert (month.change, month.added, month.pct) == (_d("-5.0000"), _d("-36.0000"), _d("38.75"))
+
+
 def test_the_percentage_counts_only_what_the_market_did() -> None:
     # +603.47 with 507.90 added is +95.57 of the market's on 24,646.70: never +2.5%.
     assert valuation.market_pct(_d("603.47"), _d("24138.80"), _d("507.90")) == _d("0.39")

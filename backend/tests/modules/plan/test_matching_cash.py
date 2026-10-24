@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from finpanel.core.audit import AuditLog
 from finpanel.modules.banking import service as banking
 from finpanel.modules.household.models import Household
+from finpanel.modules.investments.models import Holding, Instrument
 from finpanel.modules.plan.models import MonthlyPlan
 from tests.modules.plan.conftest import add_tx
 from tests.modules.plan.test_matching import _confirmed, _match
@@ -114,3 +115,30 @@ async def test_a_buy_saved_while_the_sync_adds_a_transfer_keeps_both_moves(
         await syncing.commit()
     async with factory() as check:
         assert await _balance(check, household, s["crypto"]) == D("1300")
+
+
+async def test_an_other_manual_account_that_holds_investments_gets_the_automatic_add(
+    household: Household, db: AsyncSession
+) -> None:
+    s = await _confirmed(household, db)  # a manual account of kind "other"
+    coin = Instrument(
+        household_id=household.id,
+        kind="crypto",
+        name="Example coin",
+        symbol="EXC",
+        exchange="CoinGecko",
+        currency="EUR",
+        coingecko_id="example-coin",
+    )
+    db.add(coin)
+    await db.flush()
+    # Holding something there makes it a broker's account, whatever its kind says.
+    db.add(Holding(account_id=s["crypto"].id, instrument_id=coin.id, source="manual"))  # type: ignore[attr-defined]
+    await db.flush()
+    await add_tx(db, s["joint"], "-400", date(2026, 10, 5), counterparty="Crypto X", remittance="R")
+    assert await _match(db, household, s["plan"]) == 1
+    line = s["crypto_line"]
+    await db.refresh(line)
+    assert line.balance_recorded_at is not None  # type: ignore[attr-defined]
+    assert await _balance(db, household, s["crypto"]) == D("1400")
+    assert len(await _audits(db)) == 1

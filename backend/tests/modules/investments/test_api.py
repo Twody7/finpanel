@@ -1577,3 +1577,27 @@ async def test_the_household_view_cannot_delete_or_restore_a_childs_entry(
         f"{BASE}/entries/{mine['id']}", params={"owner": str(uuid.uuid4())}, headers=h
     )
     assert r.status_code == 404
+
+
+async def test_the_overview_reads_a_partial_sale_as_money_out(
+    app: FastAPI, logged_in: httpx.AsyncClient, household: Household
+) -> None:
+    async with _committed(app) as s:
+        broker = await _manual(s, household, "Test broker")
+        etf = await _instrument(s, household, "EXW")
+        await _entry(s, broker, etf, "10", date(2026, 8, 1), price="10")
+        await _entry(s, broker, etf, "-2", date(2026, 9, 30), price="10")
+        await _entry(s, broker, etf, "-3", date(2026, 10, 10), price="12")
+        await _price(s, etf, _at(date(2026, 8, 1), 20), "10", close=True)
+        await _price(s, etf, _at(date(2026, 10, 10), 20), "12", close=True)
+        await _price(s, etf, _at(TODAY, 15), "15")
+        await valuation.write_snapshots(s, household.id, date(2026, 9, 30), date(2026, 10, 22))
+    body = (await logged_in.get(f"{BASE}/overview")).json()
+    assert body["worth"] == "75.0000"
+    assert body["since_month"] == {
+        "base_day": "2026-09-30",
+        "change": "-5.0000",
+        # The market's 31 on the 80 held at the base, never the -6.25% the sale makes it.
+        "pct": "38.75",
+        "added": "-36.0000",
+    }
