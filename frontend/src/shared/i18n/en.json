@@ -2386,11 +2386,9 @@
       "tooSoon": "Prices were refreshed a moment ago. Try again at {{time}}.",
       "tooSoonNoTime": "Prices were refreshed a moment ago. Try again in a few minutes.",
       "notStarted": "Prices couldn’t be refreshed: {{error}}. Try again in a moment.",
-      "crashed": "The price refresh stopped with an error ({{error}}). Admin → Jobs has the run; try again in a few minutes.",
+      "crashed": "Couldn’t refresh prices: try again in a few minutes.",
       "noneCame_one": "No price came back: the source didn’t answer. finpanel asks again at its next refresh.",
       "noneCame_other": "No price came back: the sources didn’t answer. finpanel asks again at its next refresh.",
-      "someFailed_one": "Prices refreshed, except {{count}} whose source didn’t answer. finpanel asks again at its next refresh.",
-      "someFailed_other": "Prices refreshed, except {{count}} whose sources didn’t answer. finpanel asks again at its next refresh.",
       "slow": "The price refresh is still running. The prices update when it finishes; Admin → Jobs shows the run."
     },
     "stale": {

@@ -48,6 +48,9 @@ export function useRefreshPrices(nextAllowedAt: string | null) {
         }),
       ),
     refetchInterval: POLL_MS,
+    // A hidden tab keeps asking, so coming back never meets a false "still running".
+    refetchIntervalInBackground: true,
+    retry: false,
   });
 
   const timeAt = (iso: string) => clockTime(new Date(iso), locale);
@@ -72,6 +75,18 @@ export function useRefreshPrices(nextAllowedAt: string | null) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [run.data, phase]);
 
+  // A run that can't be asked about (gone, or the network): say so now, not after two minutes.
+  useEffect(() => {
+    if (phase !== "following" || !run.isError) return;
+    settle({
+      kind: "error",
+      message: t("investments.refresh.notStarted", {
+        error: errorMessage(run.error, t),
+      }),
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [run.isError, phase]);
+
   // A run that never finishes (the worker is down) stops spinning and says where it is.
   useEffect(() => {
     if (phase !== "following") return;
@@ -83,29 +98,23 @@ export function useRefreshPrices(nextAllowedAt: string | null) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase, runId]);
 
-  /** What a finished run says: nothing when every price came, else what didn't and why. */
+  /** What a finished run says: nothing when any price came (the ⓘ icons name what is
+   * unpriced or stale), an error only when nothing came and a listing had been priced before. */
   function outcome(done: JobRun) {
     if (done.status === "failed")
       return {
         kind: "error" as const,
-        message: t("investments.refresh.crashed", {
-          error: done.error || t("common.error"),
-        }),
+        message: t("investments.refresh.crashed"),
       };
     const metadata = done.metadata as Record<string, unknown>;
     const failed = typeof metadata.failed === "number" ? metadata.failed : 0;
     const refreshed =
       typeof metadata.refreshed === "number" ? metadata.refreshed : 0;
-    if (failed === 0) return undefined;
-    return refreshed === 0
-      ? {
-          kind: "error" as const,
-          message: t("investments.refresh.noneCame", { count: failed }),
-        }
-      : {
-          kind: "info" as const,
-          message: t("investments.refresh.someFailed", { count: failed }),
-        };
+    if (refreshed > 0 || failed === 0) return undefined;
+    return {
+      kind: "error" as const,
+      message: t("investments.refresh.noneCame", { count: failed }),
+    };
   }
 
   // Re-render when the wait is over, so the button comes back on its own.

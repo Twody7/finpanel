@@ -174,7 +174,7 @@ test("a request that fails says so and what to do", async () => {
   ).toBeInTheDocument();
 });
 
-test("a run that fails, or prices that don't come, end in a toast", async () => {
+test("a run that fails ends in a toast without the developer's message", async () => {
   const { user } = serve(
     overviewFixture(),
     run("failed", {}, "RuntimeError: worker lost"),
@@ -182,24 +182,71 @@ test("a run that fails, or prices that don't come, end in a toast", async () => 
   await user.click(await button());
   expect(
     await screen.findByText(
-      "The price refresh stopped with an error (RuntimeError: worker lost). Admin → Jobs has the run; try again in a few minutes.",
+      "Couldn’t refresh prices: try again in a few minutes.",
+      undefined,
+      { timeout: 5000 },
+    ),
+  ).toBeInTheDocument();
+  expect(screen.queryByText(/worker lost/)).not.toBeInTheDocument();
+});
+
+test("no toast when some prices came, even with a source that missed or a listing never priced", async () => {
+  const { user } = serve(
+    overviewFixture(),
+    run("success", { status: "ok", refreshed: 2, failed: 1, unpriced: 1 }),
+  );
+  const refresh = await button();
+  await user.click(refresh);
+  await waitFor(() => expect(refresh).not.toHaveAttribute("aria-busy"), {
+    timeout: 5000,
+  });
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  expect(
+    screen.queryByText(/Prices refreshed, except/),
+  ).not.toBeInTheDocument();
+});
+
+test("no toast when the only listings asked were never priced", async () => {
+  const { user } = serve(
+    overviewFixture(),
+    run("success", { status: "ok", refreshed: 0, failed: 0, unpriced: 2 }),
+  );
+  const refresh = await button();
+  await user.click(refresh);
+  await waitFor(() => expect(refresh).not.toHaveAttribute("aria-busy"), {
+    timeout: 5000,
+  });
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+});
+
+test("an error toast when nothing could be priced and a listing was asked", async () => {
+  const { user } = serve(
+    overviewFixture(),
+    run("success", { status: "ok", refreshed: 0, failed: 1, unpriced: 1 }),
+  );
+  await user.click(await button());
+  expect(
+    await screen.findByText(
+      "No price came back: the source didn’t answer. finpanel asks again at its next refresh.",
       undefined,
       { timeout: 5000 },
     ),
   ).toBeInTheDocument();
 });
 
-test("prices some sources didn't send are named in a toast", async () => {
-  const { user } = serve(
-    overviewFixture(),
-    run("success", { status: "ok", refreshed: 2, failed: 1 }),
-  );
-  await user.click(await button());
-  expect(
-    await screen.findByText(
-      "Prices refreshed, except 1 whose source didn’t answer. finpanel asks again at its next refresh.",
-      undefined,
-      { timeout: 5000 },
+test("a run that can't be followed settles the spinner with an error toast", async () => {
+  const { user } = serve(overviewFixture(), run("success"));
+  server.use(
+    http.get("/api/v1/jobs/runs/:id", () =>
+      problem(404, "not-found", "No such run"),
     ),
+  );
+  const refresh = await button();
+  await user.click(refresh);
+  expect(
+    await screen.findByText(/Prices couldn’t be refreshed/, undefined, {
+      timeout: 5000,
+    }),
   ).toBeInTheDocument();
+  await waitFor(() => expect(refresh).not.toHaveAttribute("aria-busy"));
 });
