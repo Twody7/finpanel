@@ -184,6 +184,21 @@ async def test_fetch_history_stores_closes_and_is_repeatable(
     assert got is not None and got.is_close and got.price == Decimal("6")
 
 
+async def test_a_history_close_that_is_no_price_is_skipped(
+    household: Household, db: AsyncSession, svc: SettingsService, fake_pricing: FakePricing
+) -> None:
+    (a,) = (await _three(db, household))[:1]
+    fake_pricing.yahoo.histories[instruments.listing_of(a)] = [
+        (date(2026, 10, 20), Decimal("0"), "EUR"),
+        (date(2026, 10, 21), Decimal("5"), "EUR"),
+    ]
+    pricing = await fake_pricing_factory(svc)
+    # The table refuses a price of nothing (price_price_ck): one bad day never fails the rest.
+    assert await prices.fetch_history(db, pricing, a, date(2026, 10, 20)) == 1
+    days = (await db.execute(select(Price.day))).scalars().all()
+    assert days == [date(2026, 10, 21)]
+
+
 async def test_a_history_fetch_stores_no_close_for_today_so_later_quotes_win(
     household: Household, db: AsyncSession, svc: SettingsService, fake_pricing: FakePricing
 ) -> None:

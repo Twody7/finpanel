@@ -7,6 +7,7 @@ import base64
 from datetime import date, timedelta
 from decimal import Decimal
 
+import httpx
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -349,3 +350,36 @@ def test_exchanges_are_named_as_people_know_them() -> None:
     ]
     # A code finpanel doesn't know is shown as it is, never dropped.
     assert exchange_name("ZZZ") == "ZZZ"
+
+
+async def test_a_demo_key_answer_does_not_spend_the_days_alpha_vantage_budget(
+    svc: SettingsService,
+) -> None:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "Information": "The **demo** API key is for demo purposes only. Please claim "
+                "your free API key at (https://www.alphavantage.co/support/#api-key)."
+            },
+        )
+
+    async def no_sleep(_seconds: float) -> None:
+        return None
+
+    fake = FakePricing()
+    fake.yahoo.default_price = Decimal("2")
+    pricing = service.Pricing(
+        yahoo=fake.yahoo,
+        coingecko=fake.coingecko,
+        alpha_vantage=AlphaVantageSource(
+            "demo", client=httpx.AsyncClient(transport=httpx.MockTransport(handler)), sleep=no_sleep
+        ),
+        settings=svc,
+        today=lambda: TODAY,
+    )
+    one, two = (listing(symbol=s, yahoo_symbol=f"{s}.DE", av_symbol=f"{s}.DEX") for s in ("A", "B"))
+    quotes = await pricing.latest([one, two])
+    assert {q.provider for q in quotes.values()} == {"yahoo"}
+    # Two asked, two counted: never the whole day's 25 for a key problem.
+    assert await svc.get(USAGE_KEY) == {"day": "2026-10-23", "count": 2}

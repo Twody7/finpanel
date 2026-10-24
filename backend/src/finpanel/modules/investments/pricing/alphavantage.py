@@ -34,7 +34,8 @@ URL = f"https://{AV_HOST}/query"
 # TIME_SERIES_DAILY's compact output is the last 100 sessions; asking for `full` is only needed
 # further back (and may be refused on a free key). 100 sessions span at least 140 days.
 COMPACT_DAYS = 130
-_LIMIT_FIELDS = ("Note", "Information")
+
+log = logging.getLogger("finpanel.investments")
 
 
 class _QuietAlphaVantageRequests(logging.Filter):
@@ -52,6 +53,35 @@ logging.getLogger("httpcore").addFilter(_QUIET)
 
 def _now() -> datetime:
     return datetime.now(UTC)
+
+
+def _text(payload: dict[str, Any], field: str) -> str | None:
+    value = payload.get(field)
+    return None if value is None else str(value).lower()
+
+
+def _refusal(payload: dict[str, Any]) -> None:
+    """Raise for a 200 that carries a message instead of prices. Only the limit itself is a
+    rate limit (the facade then asks Alpha Vantage nothing more today): a key it refuses, a
+    demo key or a premium-only option is not, and neither is any other notice. Never quotes
+    the message: its links aside, it can name the key."""
+    error = _text(payload, "Error Message")
+    if error is not None:
+        if "apikey" in error or "invalid or missing" in error:
+            log.warning("alpha vantage refused the key")
+            raise PriceUnavailable("Alpha Vantage refused the key")
+        raise PriceUnavailable("Alpha Vantage does not know this symbol")
+    if "Note" in payload:
+        raise PriceRateLimited(None, "Alpha Vantage's limit is reached")
+    information = _text(payload, "Information")
+    if information is None:
+        return
+    # The daily limit's text also points to the premium plans: it is read first.
+    if "rate limit" in information or "requests per day" in information:
+        raise PriceRateLimited(None, "Alpha Vantage's limit is reached")
+    if "demo" in information or "premium" in information:
+        raise PriceUnavailable("Alpha Vantage refused: the key's plan doesn't allow this")
+    raise PriceUnavailable("Alpha Vantage sent a notice instead of prices")
 
 
 def _in_listing_currency(price: Decimal, listing: Listing) -> tuple[Decimal, str]:
@@ -114,11 +144,7 @@ class AlphaVantageSource:
             raise PriceUnavailable("Alpha Vantage sent an answer finpanel can't read") from None
         if not isinstance(payload, dict):
             raise PriceUnavailable("Alpha Vantage sent an answer finpanel can't read")
-        # A limit (daily, burst, or a premium-only option) comes back as a 200 with a message.
-        if any(field in payload for field in _LIMIT_FIELDS):
-            raise PriceRateLimited(None, "Alpha Vantage's limit is reached")
-        if "Error Message" in payload:
-            raise PriceUnavailable("Alpha Vantage does not know this symbol")
+        _refusal(payload)
         return payload
 
     async def search(self, query: str) -> list[Listing]:

@@ -26,6 +26,7 @@ from finpanel.modules.investments.pricing.provider import (
     PriceRateLimited,
     PriceUnavailable,
     Quote,
+    storable,
 )
 
 BASE = "https://api.coingecko.com/api/v3"
@@ -104,7 +105,8 @@ class CoinGeckoSource:
             cid, name, symbol = coin.get("id"), coin.get("name"), coin.get("symbol")
             if not (isinstance(cid, str) and isinstance(name, str) and isinstance(symbol, str)):
                 continue
-            listings.append(
+            # One that couldn't be added (`ListingIn`) is left out of the results.
+            listing = storable(
                 Listing(
                     kind="crypto",
                     name=name.strip(),
@@ -114,6 +116,9 @@ class CoinGeckoSource:
                     coingecko_id=cid,
                 )
             )
+            if listing is None:
+                continue
+            listings.append(listing)
             if len(listings) == SEARCH_RESULTS:
                 break
         return listings
@@ -161,7 +166,10 @@ class CoinGeckoSource:
             return None
         updated = decimal(entry.get("last_updated_at"))
         as_of = datetime.fromtimestamp(int(updated), UTC) if updated else self._now()
-        return Quote(price, currency.upper(), as_of, self.name)
+        try:
+            return Quote(price, currency.upper(), as_of, self.name)
+        except PriceUnavailable:
+            return None
 
     async def history(self, listing: Listing, start: date, end: date) -> list[HistoryRow]:
         if not listing.coingecko_id:

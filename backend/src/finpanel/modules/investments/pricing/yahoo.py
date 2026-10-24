@@ -32,6 +32,7 @@ from finpanel.modules.investments.pricing.provider import (
     PriceRateLimited,
     PriceUnavailable,
     Quote,
+    storable,
 )
 
 BASE = "https://query2.finance.yahoo.com"
@@ -160,17 +161,22 @@ class YahooSource:
         kind = KINDS.get(str(item.get("quoteType")), "other")
         name = item.get("longname") or item.get("shortname") or yahoo_symbol
         exchange = item.get("exchange") or meta.get("exchangeName") or ""
-        return Listing(
-            kind=kind,
-            name=str(name).strip(),
-            symbol=_split(yahoo_symbol)[0],
-            exchange=str(exchange),
-            currency=main_unit(raw_currency),
-            isin=isin,
-            yahoo_symbol=yahoo_symbol,
-            av_symbol=av_symbol(yahoo_symbol, kind, raw_currency),
-            coingecko_id=None,
-        )
+        try:
+            listing = Listing(
+                kind=kind,
+                name=str(name).strip(),
+                symbol=_split(yahoo_symbol)[0],
+                exchange=str(exchange),
+                currency=main_unit(raw_currency),
+                isin=isin,
+                yahoo_symbol=yahoo_symbol,
+                av_symbol=av_symbol(yahoo_symbol, kind, raw_currency),
+                coingecko_id=None,
+            )
+        except PriceUnavailable:
+            return None
+        # One that couldn't be added (`ListingIn`) is left out of the results.
+        return storable(listing)
 
     # Quotes
 

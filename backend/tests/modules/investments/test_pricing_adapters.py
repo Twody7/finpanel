@@ -362,15 +362,17 @@ async def test_alpha_vantage_note_body_is_a_rate_limit() -> None:
         await source.latest([_yahoo_listing()])
 
 
-async def test_alpha_vantage_information_body_is_a_rate_limit_too() -> None:
+async def test_alpha_vantage_asking_to_spread_requests_out_is_not_the_daily_limit() -> None:
+    # A burst notice: spending the day's budget on it would stop Alpha Vantage until tomorrow.
     def handler(_request: httpx.Request) -> httpx.Response:
         return httpx.Response(
             200, json={"Information": "Please consider spreading out your free API requests."}
         )
 
     source = AlphaVantageSource(AV_KEY, client=_client(handler), sleep=_no_sleep)
-    with pytest.raises(PriceRateLimited):
+    with pytest.raises(PriceUnavailable) as raised:
         await source.history(_yahoo_listing(), date(2025, 10, 1), date(2025, 10, 10))
+    assert not isinstance(raised.value, PriceRateLimited)
 
 
 async def test_alpha_vantage_history_reads_the_daily_series() -> None:
@@ -679,3 +681,158 @@ async def test_coingecko_history_leaves_out_todays_latest_price() -> None:
         _crypto("examplecoin", "EXC", "EUR"), date(2025, 10, 19), date(2025, 10, 20)
     )
     assert rows == [(date(2025, 10, 19), Decimal("20.0"), "EUR")]
+
+
+# Alpha Vantage's 200 answers that aren't prices
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        "the parameter apikey is invalid or missing. Please claim your free API key on "
+        "(https://www.alphavantage.co/support/#api-key). It should take less than 20 seconds.",
+        "Invalid API key. Please check the apikey parameter.",
+    ],
+)
+async def test_alpha_vantage_refusing_the_key_is_not_an_unknown_symbol(
+    error: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"Error Message": error})
+
+    caplog.set_level(logging.WARNING, logger="finpanel.investments")
+    source = AlphaVantageSource(AV_KEY, client=_client(handler), sleep=_no_sleep)
+    with pytest.raises(PriceUnavailable, match="^Alpha Vantage refused the key$"):
+        await source.history(_yahoo_listing(), date(2025, 10, 1), date(2025, 10, 10))
+    assert any(
+        r.levelno == logging.WARNING and "refused the key" in r.getMessage() for r in caplog.records
+    )
+    assert AV_KEY not in caplog.text
+
+
+async def test_alpha_vantage_unknown_symbol_is_still_unavailable() -> None:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "Error Message": "Invalid API call. Please retry or visit the documentation "
+                "(https://www.alphavantage.co/documentation/) for TIME_SERIES_DAILY."
+            },
+        )
+
+    source = AlphaVantageSource(AV_KEY, client=_client(handler), sleep=_no_sleep)
+    with pytest.raises(PriceUnavailable, match="does not know this symbol"):
+        await source.history(_yahoo_listing(), date(2025, 10, 1), date(2025, 10, 10))
+
+
+@pytest.mark.parametrize(
+    "information",
+    [
+        "The **demo** API key is for demo purposes only. Please claim your free API key at "
+        "(https://www.alphavantage.co/support/#api-key) to explore our full API offerings.",
+        "Thank you for using Alpha Vantage! The outputsize=full parameter value is a premium "
+        "feature for the TIME_SERIES_DAILY endpoint. You may subscribe to any of the premium "
+        "plans at https://www.alphavantage.co/premium/ to instantly unlock all premium features",
+    ],
+)
+async def test_alpha_vantage_demo_or_premium_information_is_not_the_daily_limit(
+    information: str,
+) -> None:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"Information": information})
+
+    source = AlphaVantageSource(AV_KEY, client=_client(handler), sleep=_no_sleep)
+    with pytest.raises(PriceUnavailable) as raised:
+        await source.history(_yahoo_listing(), date(2025, 10, 1), date(2025, 10, 10))
+    assert not isinstance(raised.value, PriceRateLimited)
+
+
+async def test_alpha_vantage_daily_limit_information_is_a_rate_limit() -> None:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "Information": "We have detected your API key as EXAMPLE and our standard API "
+                "rate limit is 25 requests per day. Please subscribe to any of the premium "
+                "plans at https://www.alphavantage.co/premium/ to instantly remove all daily "
+                "rate limits."
+            },
+        )
+
+    source = AlphaVantageSource(AV_KEY, client=_client(handler), sleep=_no_sleep)
+    with pytest.raises(PriceRateLimited):
+        await source.latest([_yahoo_listing()])
+
+
+# Listings held to what finpanel can store
+
+
+async def test_yahoo_search_trims_long_names_and_drops_listings_it_cannot_store() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/v1/finance/search":
+            return httpx.Response(
+                200,
+                json={
+                    "quotes": [
+                        {
+                            "exchange": "GER",
+                            "quoteType": "ETF",
+                            "symbol": "ABC.DE",
+                            "longname": "Example " + "x" * 200,
+                        },
+                        # No exchange anywhere: nothing to tell its market by.
+                        {"exchange": "", "quoteType": "ETF", "symbol": "NOX.DE"},
+                        {"exchange": "GER", "quoteType": "ETF", "symbol": "L" * 33 + ".DE"},
+                    ]
+                },
+            )
+        symbol = request.url.path.rsplit("/", 1)[-1]
+        chart = _chart(symbol, "EUR", 1.0, 1_760_000_000)
+        chart["chart"]["result"][0]["meta"]["exchangeName"] = ""
+        return httpx.Response(200, json=chart)
+
+    listings = await YahooSource(client=_client(handler)).search("example")
+    assert [item.symbol for item in listings] == ["ABC"]
+    assert listings[0].name == ("Example " + "x" * 200)[:140]
+
+
+async def test_coingecko_search_trims_long_names_and_drops_coins_it_cannot_store() -> None:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "coins": [
+                    _coin("examplecoin", "Example " + "c" * 200, "EXC", 12),
+                    _coin("long-ticker", "Long ticker", "T" * 33, None),
+                    _coin("x" * 81, "Long id", "LID", None),
+                ]
+            },
+        )
+
+    listings = await CoinGeckoSource(None, client=_client(handler)).search("example")
+    assert [item.coingecko_id for item in listings] == ["examplecoin"]
+    assert listings[0].name == ("Example " + "c" * 200)[:140]
+
+
+# The port's own checks
+
+
+def test_a_listing_with_an_unknown_kind_or_currency_is_refused() -> None:
+    with pytest.raises(PriceUnavailable):
+        _yahoo_listing(kind="bond")
+    for currency in ("usd", "EURO", "", "GBp"):
+        with pytest.raises(PriceUnavailable):
+            _yahoo_listing(currency=currency)
+
+
+@pytest.mark.parametrize(
+    "price", [Decimal("0"), Decimal("-1"), Decimal("NaN"), Decimal("Infinity"), 12.5]
+)
+def test_a_quote_that_is_no_price_is_refused(price: Any) -> None:
+    with pytest.raises(PriceUnavailable):
+        Quote(price, "EUR", datetime(2026, 10, 23, 12, tzinfo=UTC), "yahoo")
+
+
+def test_a_quote_without_a_time_zone_is_refused() -> None:
+    with pytest.raises(PriceUnavailable):
+        Quote(Decimal("1"), "EUR", datetime(2026, 10, 23, 12), "yahoo")

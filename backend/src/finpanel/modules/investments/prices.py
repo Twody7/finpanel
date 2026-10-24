@@ -229,7 +229,8 @@ async def fetch_history(
             "is_close": True,
         }
         for day, price, currency in history
-        if day <= yesterday
+        # A close of nothing is no price (the table refuses it): that day is left out.
+        if day <= yesterday and price > 0
     ]
     await _upsert(session, rows)
     return len(rows)

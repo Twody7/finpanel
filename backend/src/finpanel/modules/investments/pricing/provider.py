@@ -7,7 +7,8 @@ the fakes in tests/modules/investments/conftest.py, never the network.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import re
+from dataclasses import dataclass, replace
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Protocol
@@ -35,9 +36,17 @@ class PriceRateLimited(PriceError):  # noqa: N818
         self.retry_after = retry_after
 
 
+KINDS = frozenset({"etf", "stock", "fund", "crypto", "other"})
+_CURRENCY = re.compile(r"^[A-Z]{3}$")
+# What finpanel stores of a listing (`schemas.ListingIn`, the `instrument` columns).
+NAME_MAX, SYMBOL_MAX, EXCHANGE_MAX, PROVIDER_SYMBOL_MAX, COINGECKO_ID_MAX = 140, 32, 32, 40, 80
+
+
 @dataclass(frozen=True)
 class Listing:
-    """One instrument on one market, with what each provider needs to price it."""
+    """One instrument on one market, with what each provider needs to price it. A kind or a
+    currency finpanel can't keep is refused here (`PriceUnavailable`), so an adapter that
+    builds one from a provider's answer leaves it out as it would any unusable answer."""
 
     kind: str  # etf | stock | fund | crypto | other
     name: str
@@ -51,13 +60,47 @@ class Listing:
     av_symbol: str | None = None
     coingecko_id: str | None = None
 
+    def __post_init__(self) -> None:
+        if self.kind not in KINDS:
+            raise PriceUnavailable("The source sent a kind of listing finpanel doesn't know")
+        if not _CURRENCY.match(self.currency):
+            raise PriceUnavailable("The source sent a currency finpanel can't read")
+
+
+def storable(listing: Listing) -> Listing | None:
+    """The listing as finpanel can store it: its name trimmed to what fits, or None when a
+    field that identifies it doesn't fit (or is empty)."""
+    name = listing.name.strip()[:NAME_MAX].strip()
+    fits = (
+        name
+        and 0 < len(listing.symbol) <= SYMBOL_MAX
+        and 0 < len(listing.exchange) <= EXCHANGE_MAX
+        and all(
+            value is None or 0 < len(value) <= PROVIDER_SYMBOL_MAX
+            for value in (listing.yahoo_symbol, listing.av_symbol)
+        )
+        and (listing.coingecko_id is None or 0 < len(listing.coingecko_id) <= COINGECKO_ID_MAX)
+    )
+    if not fits:
+        return None
+    return listing if name == listing.name else replace(listing, name=name)
+
 
 @dataclass(frozen=True)
 class Quote:
+    """A price as a source gave it. One that is no price (not a positive, finite Decimal) or
+    whose time has no zone is refused here (`PriceUnavailable`)."""
+
     price: Decimal
     currency: str
     as_of: datetime
     provider: str
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.price, Decimal) or not self.price.is_finite() or self.price <= 0:
+            raise PriceUnavailable("The source sent a price finpanel can't use")
+        if self.as_of.tzinfo is None or self.as_of.utcoffset() is None:
+            raise PriceUnavailable("The source sent a time without a zone")
 
 
 class PriceSource(Protocol):
