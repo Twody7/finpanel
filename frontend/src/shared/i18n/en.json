@@ -2382,7 +2382,7 @@
     "stale": {
       "label_one": "{{count}} price is out of date",
       "label_other": "{{count}} prices are out of date",
-      "tip": "Out of date: {{symbols}}. They still count, at their last price."
+      "tip": "Out of date: {{symbols}}"
     },
     "kpi": {
       "title": "Your investments at a glance",
@@ -2392,8 +2392,8 @@
       "leftOut": {
         "label_one": "{{count}} holding isn't counted",
         "label_other": "{{count}} holdings aren't counted",
-        "noPrice": "No price yet: {{symbols}}.",
-        "noRate": "No rate for {{currencies}}: {{symbols}}.",
+        "noPrice": "No price: {{symbols}}",
+        "noRate": "No rate for {{currencies}}: {{symbols}}",
         "more": "{{list}} and {{count}} more"
       },
       "last30": "Last 30 days",
@@ -2406,11 +2406,11 @@
       "up": "Market up",
       "down": "Market down",
       "flat": "Market unchanged",
-      "added": "Includes {{amount}} you added. The % is the market alone.",
-      "takenOut": "Includes {{amount}} you took out. The % is the market alone.",
-      "noFlow": "All from the market: nothing added or taken out.",
-      "leftOut_one": "{{count}} holding isn't in this figure: it had no price on {{date}}.",
-      "leftOut_other": "{{count}} holdings aren't in this figure: they had no price on {{date}}.",
+      "added": "{{amount}} added",
+      "takenOut": "{{amount}} taken out",
+      "noFlow": "Nothing added or taken out",
+      "leftOut_one": "{{count}} left out · no price on {{date}}",
+      "leftOut_other": "{{count}} left out · no price on {{date}}",
       "leftOutLabel_one": "{{count}} holding left out",
       "leftOutLabel_other": "{{count}} holdings left out"
     },

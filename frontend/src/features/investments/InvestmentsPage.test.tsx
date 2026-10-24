@@ -206,14 +206,12 @@ test("flags a stale price with its age and leaves a never-priced line out of the
   const leftOut = within(worth).getByRole("button", {
     name: "1 holding isn't counted",
   });
-  expect(leftOut).toHaveAccessibleDescription("No price yet: ABC.");
+  expect(leftOut).toHaveAccessibleDescription("No price: ABC");
   expect(leftOut.querySelector("svg")).toHaveClass("text-warning");
   // The header names the prices out of date behind its own ⓘ.
   expect(
     screen.getByRole("button", { name: "1 price is out of date" }),
-  ).toHaveAccessibleDescription(
-    "Out of date: GIX. They still count, at their last price.",
-  );
+  ).toHaveAccessibleDescription("Out of date: GIX");
 });
 
 test("a never-priced line says 'No price yet. Next try at 12:10.' with Change market", async () => {
@@ -292,22 +290,18 @@ test("Last 30 days and Since January: the amount, then the market's part with an
   // The %: the market's part, smaller, in its own sign's colour, with what was added in its
   // tooltip rather than in words beside it.
   const pct = within(year).getByRole("button", { name: "Market up 21.4%" });
-  expect(pct).toHaveAccessibleDescription(
-    "Includes €200.00 you added. The % is the market alone.",
-  );
+  expect(pct).toHaveAccessibleDescription("€200.00 added");
   expect(pct.closest(".text-success")).not.toBe(null);
   expect(pct.closest(".text-sm")).not.toBe(null);
   expect(pct.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
-  expect(year).not.toHaveTextContent(/€200\.00 added|from the market/);
+  expect(year).not.toHaveTextContent(/from the market/);
 
   // 30 days back from today: "Last 30 days", nothing added.
   const recent = band.getByText("Last 30 days").parentElement!;
   expect(within(recent).getByText("+€50.00")).toBeInTheDocument();
   expect(
     within(recent).getByRole("button", { name: "Market up 3.0%" }),
-  ).toHaveAccessibleDescription(
-    "All from the market: nothing added or taken out.",
-  );
+  ).toHaveAccessibleDescription("Nothing added or taken out");
 
   expect(band.getByText("Worth today").parentElement!).toHaveTextContent(
     "€1,700.00Across 3 accounts",
@@ -341,9 +335,7 @@ test("a fall is signed and red (Ruling 44), and money taken out is in the %'s to
   });
   expect(pct.closest(".text-danger")).not.toBe(null);
   expect(pct.querySelector("svg")).toHaveClass("rotate-180");
-  expect(pct).toHaveAccessibleDescription(
-    "Includes €120.00 you took out. The % is the market alone.",
-  );
+  expect(pct).toHaveAccessibleDescription("€120.00 taken out");
 });
 
 test("holdings with no price on the base day are named in the figure's tip (Ruling 42)", async () => {
@@ -371,13 +363,13 @@ test("holdings with no price on the base day are named in the figure's tip (Ruli
     within(recent).getByRole("button", { name: "Market up 3.0%" }),
   ).toHaveAccessibleDescription(
     // The month as the locale shortens it ("Sep", or "Sept" in newer ICU data).
-    /^All from the market: nothing added or taken out\. 1 holding isn't in this figure: it had no price on 24 Sept?\.$/,
+    /^Nothing added or taken out · 1 left out · no price on 24 Sept?$/,
   );
   const year = band.getByText("Since January").parentElement!;
   expect(
     within(year).getByRole("button", { name: "Market up 21.4%" }),
   ).toHaveAccessibleDescription(
-    "Includes €200.00 you added. The % is the market alone. 2 holdings aren't in this figure: they had no price on 31 Dec.",
+    "€200.00 added · 2 left out · no price on 31 Dec",
   );
 });
 
@@ -397,9 +389,7 @@ test("with no % to carry it, holdings left out get an ⓘ of their own", async (
   const recent = band.getByText("Last 30 days").parentElement!;
   expect(
     within(recent).getByRole("button", { name: "1 holding left out" }),
-  ).toHaveAccessibleDescription(
-    /^1 holding isn't in this figure: it had no price on 24 Sept?\.$/,
-  );
+  ).toHaveAccessibleDescription(/^1 left out · no price on 24 Sept?$/);
 });
 
 test("money added that outweighs a market fall: a green amount, but the ▼ % keeps its own colour", async () => {
@@ -848,7 +838,7 @@ test("a priced line with no exchange rate says so, not that it has no price", as
   const band = await kpis();
   expect(
     band.getByRole("button", { name: "1 holding isn't counted" }),
-  ).toHaveAccessibleDescription("No rate for TWD: GIX.");
+  ).toHaveAccessibleDescription("No rate for TWD: GIX");
   expect(band.queryByText(/No price yet/)).not.toBeInTheDocument();
   // It has a price, so no notice offers another market.
   expect(
@@ -1098,7 +1088,7 @@ test("holdings no source has priced yet read as waiting for a price, not as €0
   expect(worth).toHaveTextContent(/^Worth today—Waiting for prices/);
   expect(
     within(worth).getByRole("button", { name: "1 holding isn't counted" }),
-  ).toHaveAccessibleDescription("No price yet: GIX.");
+  ).toHaveAccessibleDescription("No price: GIX");
   // The changes: a dash, and no note (the ⓘ already says why).
   expect(band.getByText("Last 30 days").parentElement!).toHaveTextContent(
     /^Last 30 days—$/,
@@ -1167,7 +1157,11 @@ test("each price takes the day's colour, with the day's % always beside it (Ruli
     }),
   );
   const up = await priceCell("Up Fund");
-  expect(within(up).getByText("€100.00")).toHaveClass("text-success");
+  // Only the % is coloured: the price stays in the body colour.
+  expect(within(up).getByText("€100.00")).not.toHaveClass(
+    "text-success",
+    "text-danger",
+  );
   expect(daySlot(up)).toHaveTextContent(/^1\.2%$/);
   expect(daySlot(up)).toHaveClass("text-success", "min-w-[3.75rem]");
   expect(daySlot(up).querySelector("svg")).not.toHaveClass("rotate-180");
@@ -1177,7 +1171,10 @@ test("each price takes the day's colour, with the day's % always beside it (Ruli
   ).toHaveClass("sr-only");
 
   const down = await priceCell("Down Fund");
-  expect(within(down).getByText("€100.00")).toHaveClass("text-danger");
+  expect(within(down).getByText("€100.00")).not.toHaveClass(
+    "text-success",
+    "text-danger",
+  );
   expect(daySlot(down)).toHaveTextContent(/^0\.8%$/);
   expect(daySlot(down)).toHaveClass("text-danger");
   expect(daySlot(down).querySelector("svg")).toHaveClass("rotate-180");
@@ -1217,10 +1214,10 @@ test("each price takes the day's colour, with the day's % always beside it (Ruli
     e.textContent?.startsWith("×"),
   );
   expect(together).toHaveTextContent("× €100.00 1.2%");
-  // The price and its move, both green; the listing and units never coloured.
+  // Only the move is green; the price, listing and units are never coloured.
   expect(
     [...together!.querySelectorAll(".text-success")].map((e) => e.textContent),
-  ).toEqual(["€100.00", "1.2%"]);
+  ).toEqual(["1.2%"]);
 });
 
 test("on a weekend the move names the day it is from", async () => {

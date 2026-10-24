@@ -114,7 +114,7 @@ export function ChangePct({
         size === "kpi" ? "text-sm" : "text-xs"
       } ${direction === 0 ? "text-text-muted" : toneOf(direction)}`}
     >
-      <InfoTip tip={leftOut ? `${tip} ${leftOut}` : tip}>
+      <InfoTip tip={leftOut ? `${tip} · ${leftOut}` : tip}>
         <span className="sr-only">
           {t(
             direction > 0

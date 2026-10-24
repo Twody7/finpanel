@@ -975,9 +975,7 @@ describe("the investments figure", () => {
     // The % at the note's size, green as it is up, with what was added in its tooltip.
     const pct = within(figure).getByRole("button", { name: "Market up 3.0%" });
     expect(pct.closest(".text-xs.text-success")).not.toBeNull();
-    expect(pct).toHaveAccessibleDescription(
-      "All from the market: nothing added or taken out.",
-    );
+    expect(pct).toHaveAccessibleDescription("Nothing added or taken out");
   });
 
   test("a fall keeps its minus sign and is red, the amount and the ▼ % alike (Ruling 44)", async () => {
@@ -1017,12 +1015,9 @@ describe("the investments figure", () => {
     });
     show();
     const figure = await cell();
-    expect(note(figure)).not.toHaveTextContent(/€5,000\.00 added/);
     expect(
       within(figure).getByRole("button", { name: "Market up 2.0%" }),
-    ).toHaveAccessibleDescription(
-      "Includes €5,000.00 you added. The % is the market alone.",
-    );
+    ).toHaveAccessibleDescription("€5,000.00 added");
   });
 
   test("money taken out is said as taken out", async () => {
@@ -1040,9 +1035,7 @@ describe("the investments figure", () => {
     // The amount fell, the market rose: each part in its own sign's colour.
     const pct = within(figure).getByRole("button", { name: "Market up 1.7%" });
     expect(pct.closest(".text-success")).not.toBeNull();
-    expect(pct).toHaveAccessibleDescription(
-      "Includes €1,200.00 you took out. The % is the market alone.",
-    );
+    expect(pct).toHaveAccessibleDescription("€1,200.00 taken out");
   });
 
   test("a line sold out this month is not counted as a holding", async () => {

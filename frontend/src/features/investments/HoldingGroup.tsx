@@ -186,7 +186,7 @@ function HoldingLine({
     ? formatPrice(price.amount, price.currency, locale)
     : null;
 
-  // The day's move (Rulings 45, 48): the price's colour and a "▲ 1.2%" beside it, judged on
+  // The day's move (Rulings 45, 48): a "▲ 1.2%" beside it, judged on
   // the 1-decimal rounding shown, so the two always agree. None on a stale price (an old
   // day's move), a line sold out, or without a previous price.
   const dayPct =
@@ -197,7 +197,6 @@ function HoldingLine({
       : compare(abs(dayPct), "0.05") < 0
         ? 0
         : sign(dayPct);
-  const priceTone = dayDir === null || dayDir === 0 ? "" : toneOf(dayDir);
   const dayTone =
     dayDir === null ? "" : dayDir === 0 ? "text-text-muted" : toneOf(dayDir);
   const dayMove =
@@ -297,7 +296,7 @@ function HoldingLine({
                     {" "}
                     {/* The price and its move never part across lines. */}
                     <span className="whitespace-nowrap">
-                      × <span className={priceTone}>{priceText}</span>
+                      × {priceText}
                       {dayMove && (
                         <>
                           {" "}
@@ -336,9 +335,7 @@ function HoldingLine({
           {priceText ? (
             <>
               <span className="inline-flex items-baseline justify-end gap-1.5 whitespace-nowrap">
-                <span title={priceFrom} className={priceTone}>
-                  {priceText}
-                </span>
+                <span title={priceFrom}>{priceText}</span>
                 {/* A fixed slot, empty without a move, so every price's right edge lines
                     up down the column. */}
                 <span
