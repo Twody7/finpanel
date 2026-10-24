@@ -4,9 +4,12 @@ import { AppLink } from "@/app/AppLink";
 import { monthName } from "@/features/expenses/month";
 import { useLocale } from "@/features/household/useLocale";
 import type { Overview } from "@/features/investments/api";
-import { nothingPriced } from "@/features/investments/InvestmentsKpis";
+import {
+  leftOutNotes,
+  nothingPriced,
+} from "@/features/investments/InvestmentsKpis";
 import { isMonthEnd, shortDay } from "@/features/investments/units";
-import { sign } from "@/shared/decimal";
+import { abs, sign } from "@/shared/decimal";
 import { displayLocale, formatMoney } from "@/shared/format";
 import { Sensitive } from "@/shared/ui/Sensitive";
 import { Stat } from "@/shared/ui/Stat";
@@ -32,10 +35,13 @@ export function InvestmentsFigure({
 
   const note = () => {
     // Held, but nothing priced yet: €0.00 is no figure, and the tile says why.
-    if (nothingPriced(overview))
-      return t("investments.kpi.unpriced", { count: overview.unpriced });
+    if (nothingPriced(overview)) return leftOutNotes(overview, t).join(" · ");
     if (!change) {
-      const count = overview.groups.reduce((n, g) => n + g.lines.length, 0);
+      // The lines held: one sold out this month is listed on the page, not held.
+      const count = overview.groups.reduce(
+        (n, g) => n + g.lines.filter((l) => !l.sold_out).length,
+        0,
+      );
       return t("home.kpi.investmentsHoldings", { count });
     }
     const byDay = !isMonthEnd(change.base_day);
@@ -43,24 +49,42 @@ export function InvestmentsFigure({
       ? { date: shortDay(change.base_day, vocab) }
       : { month: monthName(change.base_day.slice(0, 7), vocab) };
     const moved = sign(change.change);
-    if (moved === 0)
+    // Money put in or taken out is in the change, not the market's doing: said beside it,
+    // as the Investments page says it.
+    const added = sign(change.added);
+    const addedPart =
+      added === 0 ? null : (
+        <Trans
+          i18nKey={
+            added > 0 ? "investments.kpi.added" : "investments.kpi.takenOut"
+          }
+          values={{
+            amount: formatMoney(abs(change.added), overview.currency, locale),
+          }}
+          components={{ amount: <Sensitive>{null}</Sensitive> }}
+        />
+      );
+    if (moved === 0 && !addedPart)
       return t(
         byDay ? "home.kpi.investmentsSameDay" : "home.kpi.investmentsSame",
         base,
       );
     return (
-      <Trans
-        i18nKey={
-          byDay ? "home.kpi.investmentsSinceDay" : "home.kpi.investmentsSince"
-        }
-        values={{
-          ...base,
-          amount: formatMoney(change.change, overview.currency, locale, {
-            signDisplay: "exceptZero",
-          }),
-        }}
-        components={{ amount: <Change up={moved > 0} /> }}
-      />
+      <>
+        <Trans
+          i18nKey={
+            byDay ? "home.kpi.investmentsSinceDay" : "home.kpi.investmentsSince"
+          }
+          values={{
+            ...base,
+            amount: formatMoney(change.change, overview.currency, locale, {
+              signDisplay: "exceptZero",
+            }),
+          }}
+          components={{ amount: <Change up={moved > 0} /> }}
+        />
+        {addedPart && <> · {addedPart}</>}
+      </>
     );
   };
 

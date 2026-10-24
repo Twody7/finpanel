@@ -39,6 +39,7 @@ export function lineFixture(overrides: Partial<Line> = {}): Line {
     can_buy_more: true,
     next_price_at: null,
     upcoming: null,
+    sold_out: false,
     ...overrides,
   };
 }

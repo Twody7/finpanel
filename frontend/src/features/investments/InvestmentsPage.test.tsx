@@ -610,7 +610,7 @@ test("each line offers Bought more and a menu with Sold, Edit units and History"
   ).toBeInTheDocument();
 });
 
-test("a line in an archived account has no buttons and says the account is archived", async () => {
+test("a line in an archived account offers History only and says the account is archived", async () => {
   renderPage(
     overviewFixture({
       groups: [
@@ -637,7 +637,152 @@ test("a line in an archived account has no buttons and says the account is archi
   );
   const index = await rowOf("Global Index Fund");
   expect(await index.findByText("Old broker (archived)")).toBeInTheDocument();
-  expect(index.queryByRole("button")).not.toBeInTheDocument();
+  expect(
+    index.queryByRole("button", { name: /^Bought more/ }),
+  ).not.toBeInTheDocument();
+  // Its entries can still be read (M14): History, read-only there.
+  const { user } = { user: userEvent.setup() };
+  await user.click(
+    index.getByRole("button", { name: "More for Global Index Fund · GIX" }),
+  );
+  expect(screen.getAllByRole("menuitem").map((m) => m.textContent)).toEqual([
+    "History",
+  ]);
+  await user.click(screen.getByRole("menuitem", { name: "History" }));
+  expect(
+    await screen.findByRole("dialog", { name: "History of GIX" }),
+  ).toBeInTheDocument();
+});
+
+const soldOutLine = () =>
+  lineFixture({
+    units: "0.0000000000",
+    price: null,
+    value: "0.0000",
+    paid_vs_worth: null,
+    can_buy_more: false,
+    sold_out: true,
+    accounts: [
+      {
+        account_id: "a-broker",
+        display_name: "Broker One",
+        units: "0.0000000000",
+        by_hand: true,
+      },
+    ],
+  });
+
+test("a line sold out stays listed, muted, with History to correct a mistaken sale", async () => {
+  const { user } = renderPage(
+    overviewFixture({
+      groups: [
+        { kind: "etf", value: "0.0000", lines: [soldOutLine()] },
+        { kind: "crypto", value: "500.00", lines: [coinLine()] },
+      ],
+    }),
+  );
+  const index = await rowOf("Global Index Fund");
+  expect(index.getByText("Sold out")).toBeInTheDocument();
+  expect(
+    index.getByText(
+      "Held no more. It stays here for 30 days after its last entry, so History can still correct it.",
+    ),
+  ).toBeInTheDocument();
+  expect(index.getByText("Global Index Fund")).toHaveClass("text-text-muted");
+  expect(index.getAllByText("€0.00")[0]).toHaveClass("text-text-muted");
+  // No Bought more, and no never-priced notice: a price for it no longer matters.
+  expect(
+    index.queryByRole("button", { name: /^Bought more/ }),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: "Choose another market" }),
+  ).not.toBeInTheDocument();
+  await user.click(
+    index.getByRole("button", { name: "More for Global Index Fund · GIX" }),
+  );
+  expect(screen.getAllByRole("menuitem").map((m) => m.textContent)).toEqual([
+    "History",
+  ]);
+  await user.click(screen.getByRole("menuitem", { name: "History" }));
+  expect(
+    await screen.findByRole("dialog", { name: "History of GIX" }),
+  ).toBeInTheDocument();
+});
+
+test("a priced line with no exchange rate says so, not that it has no price", async () => {
+  renderPage(
+    overviewFixture({
+      unpriced: 1,
+      groups: [
+        {
+          kind: "etf",
+          value: "0.00",
+          lines: [
+            lineFixture({
+              value: null,
+              paid_vs_worth: null,
+              price: {
+                amount: "512.0000000000",
+                currency: "TWD",
+                as_of: "2026-10-24T08:10:00Z",
+                day: "2026-10-24",
+                is_close: false,
+                stale: false,
+              },
+            }),
+          ],
+        },
+        { kind: "crypto", value: "500.00", lines: [coinLine()] },
+      ],
+    }),
+  );
+  const index = await rowOf("Global Index Fund");
+  expect(index.getByText("Not counted")).toBeInTheDocument();
+  expect(index.getByText("No exchange rate for TWD")).toBeInTheDocument();
+  const band = await kpis();
+  expect(
+    band.getByText("1 holding has no exchange rate for TWD and isn't counted"),
+  ).toBeInTheDocument();
+  expect(band.queryByText(/no price yet/)).not.toBeInTheDocument();
+  // It has a price, so no notice offers another market.
+  expect(
+    screen.queryByRole("button", { name: "Choose another market" }),
+  ).not.toBeInTheDocument();
+});
+
+test("a tiny holding is a holding: units are compared at their own scale", async () => {
+  renderPage(
+    overviewFixture({
+      unpriced: 1,
+      groups: [
+        {
+          kind: "etf",
+          value: "0.00",
+          lines: [
+            lineFixture({ price: null, value: null, paid_vs_worth: null }),
+          ],
+        },
+        {
+          kind: "crypto",
+          value: "3.00",
+          lines: [
+            coinLine({
+              units: "0.0000500000",
+              value: "3.00",
+              upcoming: { units: "1.0000000000", day: "2026-10-25" },
+            }),
+          ],
+        },
+      ],
+    }),
+  );
+  const band = await kpis();
+  // A priced line holds something: the figures are figures, not "waiting for a price".
+  expect(
+    band.queryByText("Shown once a price arrives"),
+  ).not.toBeInTheDocument();
+  const coin = await rowOf("Example Coin");
+  expect(coin.getAllByText("€3.00").length).toBeGreaterThan(0);
 });
 
 test("Hide amounts blurs units as well as money", async () => {

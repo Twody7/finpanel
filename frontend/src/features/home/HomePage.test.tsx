@@ -5,7 +5,11 @@ import { summary, year } from "@/features/expenses/fixtures";
 import { HomePage } from "./HomePage";
 import { TestProviders } from "@/test/providers";
 import { currentFixture, everydayFixture } from "@/features/plan/fixtures";
-import { lineFixture, overviewFixture } from "@/features/investments/fixtures";
+import {
+  coinLine,
+  lineFixture,
+  overviewFixture,
+} from "@/features/investments/fixtures";
 import { delay } from "msw";
 import { server, http, HttpResponse } from "@/test/server";
 
@@ -975,6 +979,62 @@ describe("the investments figure", () => {
     expect(
       within(figure).getByText("−€75.50").closest(".text-success"),
     ).toBeNull();
+  });
+
+  test("money put in or taken out is said beside the change, as on the page", async () => {
+    holdings({
+      since_month: {
+        base_day: "2026-09-30",
+        change: "5102.00",
+        pct: "2.04",
+        added: "5000.00",
+      },
+    });
+    show();
+    const figure = await cell();
+    // Most of it was put in, not earned: the tile says so (M8).
+    expect(note(figure)).toHaveTextContent(
+      /^\+€5,102\.00 since September close · €5,000\.00 added$/,
+    );
+  });
+
+  test("money taken out is said as taken out", async () => {
+    holdings({
+      since_month: {
+        base_day: "2026-09-30",
+        change: "-1180.00",
+        pct: "1.67",
+        added: "-1200.00",
+      },
+    });
+    show();
+    const figure = await cell();
+    expect(note(figure)).toHaveTextContent(
+      /^−€1,180\.00 since September close · €1,200\.00 taken out$/,
+    );
+  });
+
+  test("a line sold out this month is not counted as a holding", async () => {
+    holdings({
+      since_month: null,
+      groups: [
+        { kind: "etf", value: "1200.00", lines: [lineFixture()] },
+        {
+          kind: "crypto",
+          value: "0.00",
+          lines: [
+            coinLine({
+              units: "0.0000000000",
+              value: "0.0000",
+              sold_out: true,
+            }),
+          ],
+        },
+      ],
+    });
+    show();
+    const figure = await cell();
+    expect(note(figure)).toHaveTextContent(/^In 1 holding$/);
   });
 
   test("a base that isn't a month's end is named by its day", async () => {

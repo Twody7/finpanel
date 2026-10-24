@@ -150,9 +150,14 @@ def _change(change: valuation.Change | None) -> ChangeOut | None:
     )
 
 
-def _line_order(line: LineOut) -> tuple[bool, Decimal, str]:
-    # By value, highest first; never-priced lines last.
-    return (line.value is None, -(line.value or ZERO), line.instrument.name.lower())
+def _line_order(line: LineOut) -> tuple[bool, bool, Decimal, str]:
+    # By value, highest first; never-priced lines, then sold-out ones, last.
+    return (
+        line.sold_out,
+        line.value is None,
+        -(line.value or ZERO),
+        line.instrument.name.lower(),
+    )
 
 
 async def overview(
@@ -184,8 +189,10 @@ async def overview(
         price: PriceOut | None = None
         if position.price is not None:
             is_stale = prices.is_stale(position.kind, position.price.as_of, at)
-            stale += is_stale
-            as_of = max(as_of, position.price.as_of) if as_of else position.price.as_of
+            if not position.sold_out:
+                # A line held no more says nothing of how fresh the page's prices are.
+                stale += is_stale
+                as_of = max(as_of, position.price.as_of) if as_of else position.price.as_of
             price = PriceOut(
                 amount=position.price.price,
                 currency=position.price.currency,
@@ -197,7 +204,8 @@ async def overview(
         line_accounts: list[LineAccountOut] = []
         for h in position.holdings:
             account = accounts[h.scope.account_id].account
-            per_account[account.id] += h.value or ZERO
+            if not position.sold_out:
+                per_account[account.id] += h.value or ZERO
             line_accounts.append(
                 LineAccountOut(
                     account_id=account.id,
@@ -216,7 +224,7 @@ async def overview(
             pvw = PaidVsWorthOut(amount=_money(position.paid_vs_worth), partial=position.partial)
             gain += position.paid_vs_worth
             any_gain = True
-        if position.value is not None and (pvw is None or pvw.partial):
+        if not position.sold_out and position.value is not None and (pvw is None or pvw.partial):
             partial = True
         lines[position.kind].append(
             LineOut(
@@ -226,10 +234,14 @@ async def overview(
                 value=None if position.value is None else _money(position.value),
                 paid_vs_worth=pvw,
                 accounts=line_accounts,
-                can_buy_more=any(a.by_hand for a in line_accounts),
+                # A sold-out line offers History only: buying it again is Record a buy.
+                can_buy_more=not position.sold_out and any(a.by_hand for a in line_accounts),
                 next_price_at=(
-                    jobs.next_refresh_at(position.kind, at) if position.price is None else None
+                    jobs.next_refresh_at(position.kind, at)
+                    if position.price is None and not position.sold_out
+                    else None
                 ),
+                sold_out=position.sold_out,
                 upcoming=(
                     None
                     if position.upcoming is None

@@ -533,6 +533,41 @@ test("Save checks every field, says what to fix and focuses the first", async ()
   expect(calls.record).toEqual([]);
 });
 
+test("a listing sold out is bought again as a new holding, never as one held", async () => {
+  const soldOut = lineFixture({
+    units: "0.0000000000",
+    value: "0.0000",
+    paid_vs_worth: null,
+    can_buy_more: false,
+    sold_out: true,
+    accounts: [
+      {
+        account_id: "a-broker",
+        display_name: "Broker One",
+        units: "0.0000000000",
+        by_hand: true,
+      },
+    ],
+  });
+  const { user } = open(
+    { mode: "buy" },
+    {
+      search: [listingFixture()],
+      overview: overviewFixture({
+        groups: [{ kind: "etf", value: "0.0000", lines: [soldOut] }],
+      }),
+    },
+  );
+  const dialog = await dialogNamed("Record a buy");
+  const search = await dialog.findByRole("combobox", {
+    name: "What did you buy?",
+  });
+  await user.type(search, "glo");
+  const [option] = await dialog.findAllByRole("option");
+  expect(option).toHaveTextContent("Global Index Fund · GIX");
+  expect(option).not.toHaveTextContent("You hold");
+});
+
 test("picking a listing you already hold becomes Bought more", async () => {
   const { calls, user } = open(
     { mode: "buy" },

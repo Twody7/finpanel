@@ -113,7 +113,11 @@ function TradeForm({
   const locale = useLocale();
   const vocab = displayLocale(i18n.language, locale);
   const type = mode === "sold" ? "sell" : "buy";
-  const lines = useOverview().data?.groups.flatMap((g) => g.lines) ?? [];
+  // The lines held: one sold out is bought again as a new holding.
+  const lines =
+    useOverview()
+      .data?.groups.flatMap((g) => g.lines)
+      .filter((l) => !l.sold_out) ?? [];
   const searchRef = useRef<HTMLInputElement>(null);
   const unitsRef = useRef<HTMLInputElement>(null);
   const dayRef = useRef<HTMLInputElement>(null);

@@ -9,6 +9,7 @@ import { Badge } from "@/shared/ui/Badge";
 import { Button } from "@/shared/ui/Button";
 import { Sensitive } from "@/shared/ui/Sensitive";
 import type { Group, Line } from "./api";
+import { compareUnits } from "./entryForm";
 import type { MenuAction } from "./HoldingDialog";
 import {
   age,
@@ -112,6 +113,10 @@ function HoldingLine({
   const now = new Date();
   const { instrument, price } = line;
   const name = instrument.name;
+  // Held no more: listed, muted, for a month after its last entry, so History can still undo a
+  // mistaken sale. Its figures say nothing of today's worth.
+  const soldOut = line.sold_out;
+  const muted = soldOut ? "text-text-muted" : "text-text";
   const listing = listingLabel(instrument);
   const units = (
     <Sensitive>{lineUnits(line.units, instrument.kind, locale)}</Sensitive>
@@ -143,11 +148,12 @@ function HoldingLine({
           date: weekDay(price.day, vocab),
         })
       : t(`investments.line.priceFrom.${priceWhen!.kind}`, priceWhen!);
-  const staleAge = !price?.stale
-    ? null
-    : price.is_close
-      ? closeAge(price.day, now)
-      : age(price.as_of, now);
+  const staleAge =
+    !price?.stale || soldOut
+      ? null
+      : price.is_close
+        ? closeAge(price.day, now)
+        : age(price.as_of, now);
   const staleBadge = staleAge && (
     <span title={priceFrom}>
       <Badge tone="warning">
@@ -159,22 +165,33 @@ function HoldingLine({
     ? formatPrice(price.amount, price.currency, locale)
     : null;
 
-  // Only units still to come: nothing is held yet, so there is no value to show.
-  const notYet = sign(line.units) === 0 && !!line.upcoming;
+  // Only units still to come: nothing is held yet, so there is no value to show. Units at
+  // their own scale: 0.00005 of a coin is something.
+  const notYet = compareUnits(line.units, "0") === 0 && !!line.upcoming;
   const byHand = line.accounts.some((a) => a.by_hand);
   const named = { name, symbol: instrument.symbol };
-  const menu: { label: string; onSelect: () => void }[] = byHand
-    ? (
-        [
+  // History reads the entries, so it is there whenever any were recorded by hand: in an open
+  // account, a sold-out line, or an archived account (read-only there). Sold and Edit units
+  // need units held in an open account.
+  const readable =
+    byHand || soldOut || line.accounts.some((a) => isArchived(a.account_id));
+  const actionsOffered = (
+    byHand && !soldOut
+      ? ([
           ["sold", "investments.line.sold"],
           ["edit", "investments.line.editUnits"],
           ["history", "investments.line.history"],
-        ] as const
-      ).map(([action, key]) => ({
-        label: t(key),
-        onSelect: () => onMenu(line, action),
-      }))
-    : [];
+        ] as const)
+      : readable
+        ? ([["history", "investments.line.history"]] as const)
+        : []
+  ) as readonly (readonly [MenuAction, string])[];
+  const menu = actionsOffered.map(([action, key]) => ({
+    label: t(key),
+    onSelect: () => onMenu(line, action),
+  }));
+  // Priced, but not in the base currency: no rate to count it with.
+  const noRate = line.value === null && price !== null && !soldOut;
 
   const actions = line.can_buy_more || menu.length > 0;
 
@@ -190,10 +207,22 @@ function HoldingLine({
           <div className="flex min-w-0 items-baseline gap-2">
             <span
               title={name}
-              className="min-w-0 truncate text-sm font-medium text-text"
+              className={`min-w-0 truncate text-sm font-medium ${muted}`}
             >
               {name}
             </span>
+            {soldOut && (
+              <span
+                title={t("investments.line.soldOutHint")}
+                className="shrink-0 self-center"
+              >
+                <Badge>{t("investments.line.soldOut")}</Badge>
+                <span className="sr-only">
+                  {" "}
+                  {t("investments.line.soldOutHint")}
+                </span>
+              </span>
+            )}
             <span className="sr-only shrink-0 whitespace-nowrap text-xs text-text-muted [@container(min-width:52rem)]:not-sr-only">
               {listing}
             </span>
@@ -218,7 +247,7 @@ function HoldingLine({
 
         <div
           role="cell"
-          className={`${WIDE_ONLY} text-sm tabular-nums text-text`}
+          className={`${WIDE_ONLY} text-sm tabular-nums ${muted}`}
         >
           {units}
           {upcoming && (
@@ -228,7 +257,7 @@ function HoldingLine({
 
         <div
           role="cell"
-          className={`${WIDE_ONLY} text-sm tabular-nums text-text`}
+          className={`${WIDE_ONLY} text-sm tabular-nums ${muted}`}
         >
           {priceText ? (
             <>
@@ -257,12 +286,19 @@ function HoldingLine({
               </span>
             </span>
           ) : line.value !== null ? (
-            <span className="text-sm font-semibold tabular-nums text-text">
+            <span
+              className={`text-sm tabular-nums ${soldOut ? "text-text-muted" : "font-semibold text-text"}`}
+            >
               <Sensitive>{formatMoney(line.value, currency, locale)}</Sensitive>
             </span>
           ) : (
-            <span className="text-sm text-text-muted">
+            <span className="flex flex-col items-end text-sm text-text-muted">
               {t("investments.line.notCounted")}
+              {noRate && (
+                <span className="text-xs">
+                  {t("investments.line.noRate", { currency: price.currency })}
+                </span>
+              )}
             </span>
           )}
         </div>
@@ -332,7 +368,7 @@ function HoldingLine({
       </div>
       {/* A never-priced line's notice: a row of its own, one cell across the six columns, so
         it is never announced as a seventh column. It reads as part of the line above. */}
-      {price === null && (
+      {price === null && !soldOut && (
         <div role="row" className={`px-4 pb-2.5 sm:px-5 ${SUBGRID}`}>
           <div
             role="cell"

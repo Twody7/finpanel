@@ -405,6 +405,9 @@ class Position:
     # Net units in entries dated after `day`, and the first such day; None when none. They are
     # in no figure here: not the units, the value, the worth or the total.
     upcoming: Upcoming | None = None
+    # Held no more, but with an entry in the last `SOLD_OUT_DAYS`: listed, at no units and a
+    # value of nothing, so a mistaken sale stays in reach of History.
+    sold_out: bool = False
 
 
 @dataclass(frozen=True)
@@ -449,13 +452,18 @@ async def _upcoming(
     )
 
 
+# How long a line held no more stays listed after its last entry.
+SOLD_OUT_DAYS = timedelta(days=30)
+
+
 async def positions(
     session: AsyncSession, household_id: uuid.UUID, owner: Owner, day: date
 ) -> Positions:
     """What `owner` holds at the end of `day`, line by line, at each listing's latest quote:
     units per holding, value, and paid vs worth (each buy's cost converted at its own day's
-    rate, so the figure keeps the gain or loss on the exchange rate). Lines that hold nothing
-    are left out."""
+    rate, so the figure keeps the gain or loss on the exchange rate). A line that holds
+    nothing is left out, unless its last entry is less than `SOLD_OUT_DAYS` old: it is then
+    listed as sold out (no units, a value of nothing), in no total."""
     p = _Pass(session, await _base_currency(session))
     scopes = await scope(session, household_id, owner)
     units = await _ledger_units(session, scopes, owner, day)
@@ -466,9 +474,11 @@ async def positions(
     instrument_of = {s.holding_id: s.instrument_id for s in scopes}
     coming = await _upcoming(session, scopes, owner, day)
     coming_holdings = {h for h, i in coming.holdings if i in coming.by_instrument}
+    last: dict[uuid.UUID, date] = {}
     for entry in entries:
         held[entry.holding_id] += entry.units
         by_instrument[instrument_of[entry.holding_id]].append(entry)
+        last[entry.holding_id] = max(last.get(entry.holding_id, entry.day), entry.day)
     kraken = [s.holding_id for s in scopes if s.source == "exchange"]
     if kraken:
         for holding_id, found in (await exchange_units(session, kraken, day)).items():
@@ -482,10 +492,29 @@ async def positions(
     currencies = {instrument_id: currency for instrument_id, currency in rows.tuples()}
     every = sorted(currencies)
     grouped: dict[uuid.UUID, list[HoldingScope]] = defaultdict(list)
+    sold: dict[uuid.UUID, list[HoldingScope]] = defaultdict(list)
     for s in scopes:
         if held.get(s.holding_id, ZERO) != 0 or s.holding_id in coming_holdings:
             grouped[s.instrument_id].append(s)
+        elif s.holding_id in last and last[s.holding_id] >= day - SOLD_OUT_DAYS:
+            sold[s.instrument_id].append(s)
     lines: list[Position] = []
+    for instrument_id, holding_scopes in sold.items():
+        if instrument_id in grouped:
+            continue  # still held elsewhere: that line is the one listed
+        lines.append(
+            Position(
+                instrument_id,
+                holding_scopes[0].kind,
+                ZERO,
+                await p.price(instrument_id, day, True, every),
+                ZERO,
+                None,
+                False,
+                [HoldingPosition(s, ZERO, ZERO) for s in holding_scopes],
+                sold_out=True,
+            )
+        )
     for instrument_id, holding_scopes in grouped.items():
         line_units = sum((held[s.holding_id] for s in holding_scopes), ZERO)
         upcoming = coming.by_instrument.get(instrument_id)

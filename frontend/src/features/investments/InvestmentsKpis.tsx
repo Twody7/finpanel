@@ -9,6 +9,7 @@ import { Sensitive } from "@/shared/ui/Sensitive";
 import { Skeleton } from "@/shared/ui/Skeleton";
 import { Stat } from "@/shared/ui/Stat";
 import type { Change, Overview } from "./api";
+import { compareUnits } from "./entryForm";
 import { formatPct, isMonthEnd, shortDay } from "./units";
 
 const CELL = "bg-surface p-4 sm:p-5";
@@ -146,17 +147,18 @@ export function InvestmentsKpis({
                 ? t("investments.kpi.accounts", { count: counted })
                 : undefined
             }
-            extra={
-              overview.unpriced > 0 && (
-                <dd className="flex items-center gap-1.5 text-xs text-text-muted">
-                  <span
-                    aria-hidden="true"
-                    className="size-1.5 shrink-0 rounded-full bg-warning"
-                  />
-                  {t("investments.kpi.unpriced", { count: overview.unpriced })}
-                </dd>
-              )
-            }
+            extra={leftOutNotes(overview, t).map((text) => (
+              <dd
+                key={text}
+                className="flex items-center gap-1.5 text-xs text-text-muted"
+              >
+                <span
+                  aria-hidden="true"
+                  className="size-1.5 shrink-0 rounded-full bg-warning"
+                />
+                {text}
+              </dd>
+            ))}
           />
         </div>
         {changeCell(month, "month")}
@@ -212,8 +214,32 @@ export function InvestmentsKpisSkeleton() {
 export const nothingPriced = (overview: Overview) =>
   overview.unpriced > 0 &&
   !overview.groups.some((g) =>
-    g.lines.some((l) => l.value !== null && sign(l.units) !== 0),
+    g.lines.some((l) => l.value !== null && compareUnits(l.units, "0") !== 0),
   );
+
+/**
+ * Why lines are left out of the worth, said apart: no price yet, or a price in a currency
+ * with no exchange rate (one the ECB doesn't quote), which "no price yet" would misname.
+ */
+export function leftOutNotes(
+  overview: Overview,
+  t: (key: string, options?: Record<string, unknown>) => string,
+): string[] {
+  const noRate = overview.groups
+    .flatMap((g) => g.lines)
+    .filter((l) => !l.sold_out && l.value === null && l.price !== null);
+  const currencies = [...new Set(noRate.map((l) => l.price!.currency))].sort();
+  const noPrice = overview.unpriced - noRate.length;
+  return [
+    noPrice > 0 ? t("investments.kpi.unpriced", { count: noPrice }) : null,
+    noRate.length > 0
+      ? t("investments.kpi.noRate", {
+          count: noRate.length,
+          currencies: currencies.join(", "),
+        })
+      : null,
+  ].filter((x): x is string => x !== null);
+}
 
 /** "+3.0% · €200.00 added": the parts that are there, joined. */
 function join(parts: ReactNode[]) {

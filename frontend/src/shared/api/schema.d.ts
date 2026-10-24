@@ -1717,7 +1717,8 @@ export interface paths {
     put?: never;
     /**
      * Relist
-     * @description Choose another market: everything held on `instrument_id` moves to `listing`.
+     * @description Choose another market: everything held on `instrument_id` moves to `listing`, its
+     *     prices paid converted when the currency differs.
      */
     post: operations["relist_api_v1_investments_holdings_relist_post"];
     delete?: never;
@@ -3076,6 +3077,11 @@ export interface components {
       /** Next Price At */
       next_price_at?: string | null;
       upcoming?: components["schemas"]["UpcomingOut"] | null;
+      /**
+       * Sold Out
+       * @default false
+       */
+      sold_out: boolean;
     };
     /**
      * ListingIn

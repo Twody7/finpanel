@@ -293,6 +293,9 @@ class LineOut(BaseModel):
     # Only on a never-priced line: when finpanel next tries to price it.
     next_price_at: datetime | None = None
     upcoming: UpcomingOut | None = None
+    # Held no more: listed (units 0, value 0) for 30 days after its last entry, so History
+    # can still correct a mistaken sale. In no total or count.
+    sold_out: bool = False
 
 
 class GroupOut(BaseModel):

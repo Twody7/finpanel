@@ -427,6 +427,48 @@ async def test_overview_groups_by_kind_and_lists_accounts_under_each_line(
     assert body["owned_accounts"] == [] and body["exchanges"] == []
 
 
+async def test_a_sold_out_line_stays_listed_for_a_month_so_its_history_can_be_corrected(
+    app: FastAPI,
+    logged_in: httpx.AsyncClient,
+    household: Household,
+    seeded: Seeded,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A sale that empties a holding keeps its line (units 0, worth 0, "sold out") until 30
+    days after its last entry: History, and with it Delete, stays in reach (I4)."""
+    async with _committed(app) as s:
+        broker = await s.get(Account, seeded.broker.id)
+        etf = await s.get(Instrument, seeded.etf.id)
+        assert broker is not None and etf is not None
+        sale = await _entry(s, broker, etf, "-2", date(2026, 10, 20), price="110")
+        sale.type = "sell"
+    body = (await logged_in.get(f"{BASE}/overview")).json()
+    etfs = body["groups"][0]["lines"]
+    # Last in its group, after the never-priced line.
+    assert [line["instrument"]["symbol"] for line in etfs] == ["NOP", "EXW"]
+    exw = etfs[1]
+    assert exw["sold_out"] is True
+    assert (exw["units"], exw["value"], exw["paid_vs_worth"]) == ("0.0000000000", "0.0000", None)
+    assert exw["can_buy_more"] is False and exw["next_price_at"] is None
+    assert [(a["display_name"], a["units"], a["by_hand"]) for a in exw["accounts"]] == [
+        ("Test broker", "0.0000000000", True)
+    ]
+    # In no figure: worth, the unpriced and stale counts and the partial flag are the held
+    # lines' alone.
+    assert body["worth"] == "1360.0000"
+    assert (body["unpriced"], body["stale"]) == (1, 1)
+    assert body["paid_vs_worth"] == {"amount": "200.0000", "partial": True}
+    assert all(line["sold_out"] is False for g in body["groups"][1:] for line in g["lines"])
+    assert all(a["value"] != "0.0000" for a in body["accounts"])
+
+    # 30 days after the sale it is still there; the day after, it is gone.
+    for day, listed in ((date(2026, 11, 19), True), (date(2026, 11, 20), False)):
+        monkeypatch.setattr(valuation, "today", lambda day=day: day)
+        body = (await logged_in.get(f"{BASE}/overview")).json()
+        symbols = {line["instrument"]["symbol"] for g in body["groups"] for line in g["lines"]}
+        assert ("EXW" in symbols) is listed
+
+
 async def test_overview_leaves_children_out_entirely(
     logged_in: httpx.AsyncClient, seeded_with_child: WithChild
 ) -> None:
