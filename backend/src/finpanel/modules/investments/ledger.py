@@ -61,8 +61,8 @@ class CashMove:
 
 @dataclass(frozen=True)
 class RecordResult:
-    # One entry today; phase 2 splits an entry across children.
-    entries: list[LedgerEntry]
+    # One entry today; an entry split across children would be several.
+    entries: tuple[LedgerEntry, ...]
     # None when no cash moved: no price, or not a manual account. A move that needs a rate
     # nobody has is refused (`NO_RATES`), never saved without its cash.
     cash: CashMove | None
@@ -472,7 +472,7 @@ async def record(
     await session.flush()
     await session.refresh(row)
     await _history_changed(session, household_id, row.day)
-    return RecordResult([row], move)
+    return RecordResult((row,), move)
 
 
 async def delete_entry(

@@ -24,10 +24,20 @@ GRID = Decimal("1e-10")
 @dataclass(frozen=True)
 class CostBasis:
     known_units: Decimal
-    # What the known units cost, fees included: in the instrument's currency, or in the
-    # currency of the `costs` given.
+    # What the known units cost, fees included, in `currency`.
     known_cost: Decimal
     unknown_units: Decimal
+    # The instrument's currency, or the currency of the `costs` given.
+    currency: str
+
+
+@dataclass(frozen=True)
+class Costs:
+    """What each priced buy cost, already converted into `currency`: by entry id, None for
+    one that couldn't be."""
+
+    currency: str
+    of: Mapping[uuid.UUID, Decimal | None]
 
 
 def _order(entry: LedgerEntry) -> tuple[object, ...]:
@@ -36,15 +46,17 @@ def _order(entry: LedgerEntry) -> tuple[object, ...]:
 
 
 def position_cost(
-    entries: Iterable[LedgerEntry], costs: Mapping[uuid.UUID, Decimal | None] | None = None
+    entries: Iterable[LedgerEntry], currency: str, costs: Costs | None = None
 ) -> CostBasis:
-    """Walk the entries by (day, created_at).
+    """Walk the entries by (day, created_at). `currency` is the instrument's: the prices paid
+    are in it.
 
     A priced buy adds its units and `units x price + fees` to known; with `costs`, it adds
-    `costs[entry.id]` instead, and a buy with no cost there (None or missing) counts as
-    unknown. An unpriced buy, an opening or a positive adjustment adds to unknown. A negative
-    adjustment takes from unknown first, then from known at average cost. A sale takes from
-    known and unknown in proportion to their shares, the known part at average cost.
+    `costs.of[entry.id]` instead (and the basis is in `costs.currency`), and a buy with no
+    cost there (None or missing) counts as unknown. An unpriced buy, an opening or a positive
+    adjustment adds to unknown. A negative adjustment takes from unknown first, then from
+    known at average cost. A sale takes from known and unknown in proportion to their shares,
+    the known part at average cost.
 
     Both buckets stay on the ledger's 10-place grid: a proportional share is rounded there and
     the other bucket takes the remainder, so known + unknown is always exactly the units held,
@@ -71,7 +83,7 @@ def position_cost(
             if costs is None:
                 paid = units * entry.price + (entry.fees or ZERO)
             else:
-                paid = costs.get(entry.id)
+                paid = costs.of.get(entry.id)
         if paid is not None:
             known += units
             cost += paid
@@ -95,4 +107,4 @@ def position_cost(
             from_unknown = min(out, unknown)
             unknown -= from_unknown
             take_known(out - from_unknown)
-    return CostBasis(known, cost, unknown)
+    return CostBasis(known, cost, unknown, currency if costs is None else costs.currency)

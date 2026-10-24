@@ -223,7 +223,7 @@ class EntryPreviewOut(BaseModel):
     """What recording the entry would do, worked out the way recording works it out."""
 
     # What the account holds of the instrument (for the owner) once the entry is in.
-    units_after: str
+    units_after: Plain
     cash: PreviewCashOut | None
     # True when the cash is the price converted into the account's currency.
     converted: bool

@@ -493,7 +493,7 @@ async def preview_entry(
             after=_money(plan.cash.after),
         )
     return EntryPreviewOut(
-        units_after=ledger.plain(plan.units_after), cash=cash, converted=plan.converted
+        units_after=plan.units_after.normalize(), cash=cash, converted=plan.converted
     )
 
 

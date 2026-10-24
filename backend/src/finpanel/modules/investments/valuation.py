@@ -406,7 +406,7 @@ class Position:
     # True when some units' price paid isn't known.
     partial: bool
     # Only the holdings that hold something (or have units coming).
-    holdings: list[HoldingPosition]
+    holdings: tuple[HoldingPosition, ...]
     # Net units in entries dated after `day`, and the first such day; None when none. They are
     # in no figure here: not the units, the value, the worth or the total.
     upcoming: Upcoming | None = None
@@ -516,7 +516,7 @@ async def positions(
                 ZERO,
                 None,
                 False,
-                [HoldingPosition(s, ZERO, ZERO) for s in holding_scopes],
+                tuple(HoldingPosition(s, ZERO, ZERO) for s in holding_scopes),
                 sold_out=True,
             )
         )
@@ -527,10 +527,14 @@ async def positions(
             continue
         price = await p.price(instrument_id, day, True, every)
         value = await p.worth(price, day, line_units)
-        holdings = [
-            HoldingPosition(s, held[s.holding_id], await p.worth(price, day, held[s.holding_id]))
-            for s in holding_scopes
-        ]
+        holdings = tuple(
+            [
+                HoldingPosition(
+                    s, held[s.holding_id], await p.worth(price, day, held[s.holding_id])
+                )
+                for s in holding_scopes
+            ]
+        )
         own = by_instrument.get(instrument_id, [])
         # Each priced buy's cost at its own day's rate; without one, its units' cost is unknown.
         paid = {
@@ -540,11 +544,12 @@ async def positions(
             for e in own
             if e.type == "buy" and e.price is not None
         }
-        basis = cost.position_cost(own, paid)
+        basis = cost.position_cost(own, currencies[instrument_id], cost.Costs(p.currency, paid))
         gain: Decimal | None = None
         if value is not None and basis.known_units > 0:
+            # Worth is in the base currency: so must the cost be, or there is no gain to say.
             known = await p.worth(price, day, basis.known_units)
-            if known is not None:
+            if known is not None and basis.currency == p.currency:
                 gain = known - basis.known_cost
         lines.append(
             Position(

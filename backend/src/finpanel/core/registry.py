@@ -272,30 +272,3 @@ class AccountDeletingRegistry:
 
 
 account_deleting = AccountDeletingRegistry()
-
-
-ChildDependents = Callable[["AsyncSession", uuid.UUID], Awaitable[int]]
-
-
-class ChildDependentsRegistry:
-    """What else changes when a child is removed, as each module counts it.
-
-    Each function gets (session, child_id) and returns how many rows point at the child. The
-    rows themselves are handed back to the household by the foreign keys (`ON DELETE SET NULL`),
-    so this only COUNTS, for the confirmation preview. Re-registering a name replaces it.
-    """
-
-    def __init__(self) -> None:
-        self._items: dict[str, ChildDependents] = {}
-
-    def register(self, name: str, counter: ChildDependents) -> None:
-        self._items[name] = counter
-
-    def names(self) -> list[str]:
-        return list(self._items)
-
-    async def counts(self, session: AsyncSession, child_id: uuid.UUID) -> dict[str, int]:
-        return {name: await counter(session, child_id) for name, counter in self._items.items()}
-
-
-child_dependents = ChildDependentsRegistry()
