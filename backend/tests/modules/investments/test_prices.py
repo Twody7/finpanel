@@ -8,6 +8,7 @@ from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
+import httpx
 import pytest
 from fastapi import FastAPI
 from sqlalchemy import func, select
@@ -18,8 +19,10 @@ from finpanel.modules.household.models import Household
 from finpanel.modules.investments import fx, instruments, jobs, prices
 from finpanel.modules.investments.models import FxRate, Holding, Instrument, LedgerEntry, Price
 from finpanel.modules.investments.prices import RefreshResult
+from finpanel.modules.investments.pricing import service as pricing_service
+from finpanel.modules.investments.pricing.coingecko import CoinGeckoSource
 from finpanel.modules.investments.pricing.provider import PriceRateLimited
-from finpanel.modules.investments.pricing.service import USAGE_KEY
+from finpanel.modules.investments.pricing.service import USAGE_KEY, Pricing
 from finpanel.modules.jobs.models import JobRun
 from finpanel.modules.settings.service import DataKeyProvider, SettingsService
 from finpanel.worker.runner import JobContext
@@ -457,3 +460,72 @@ async def test_an_ecb_that_does_not_answer_is_logged_with_its_cause_and_flagged(
     assert result["status"] == "ok"
     assert (result["fx_rows"], result["fx_failed"]) == (0, True)
     assert "The ECB answered 502" in [getattr(r, "cause", None) for r in caplog.records]
+
+
+async def test_a_coin_priced_below_the_tables_precision_leaves_the_others_priced(
+    app: FastAPI, household: Household, fake_ecb: FakeEcb, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A price that rounds to nothing in Numeric(28, 10) would break the one INSERT the whole
+    refresh is written in: it is dropped as no price, and the rest is stored."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == "/api/v3/simple/price"
+        return httpx.Response(
+            200,
+            content=b'{"tinycoin": {"usd": 0.00000000004, "last_updated_at": 1761200000},'
+            b' "goodcoin": {"usd": 3.5, "last_updated_at": 1761200000}}',
+        )
+
+    fake = FakePricing()
+
+    async def factory(settings: SettingsService) -> Pricing:
+        return Pricing(
+            yahoo=fake.yahoo,
+            coingecko=CoinGeckoSource(
+                None, client=httpx.AsyncClient(transport=httpx.MockTransport(handler))
+            ),
+            alpha_vantage=None,
+            settings=settings,
+            today=lambda: fake.today,
+        )
+
+    monkeypatch.setattr(pricing_service, "FACTORY", factory)
+    async with app.state.session_factory() as s:
+        coins = [
+            await instruments.get_or_create_instrument(
+                s,
+                household.id,
+                listing(
+                    kind="crypto",
+                    symbol=symbol,
+                    exchange="CoinGecko",
+                    currency="USD",
+                    yahoo_symbol=None,
+                    av_symbol=None,
+                    coingecko_id=cid,
+                ),
+            )
+            for symbol, cid in (("TNY", "tinycoin"), ("GDC", "goodcoin"))
+        ]
+        await _hold(s, household, *coins)
+        await s.commit()
+    monkeypatch.setattr(jobs, "_now", lambda: datetime(2026, 10, 23, 13, 10, tzinfo=UTC))
+    result = await jobs.refresh_prices(_ctx(app), {})
+    assert (result["status"], result["refreshed"], result["failed"]) == ("ok", 1, 1)
+    async with app.state.session_factory() as s:
+        stored = (await s.execute(select(Price.instrument_id, Price.price))).all()
+    assert [tuple(row) for row in stored] == [(coins[1].id, Decimal("3.5"))]
+
+
+async def test_a_history_close_below_the_tables_precision_is_skipped(
+    household: Household, db: AsyncSession, svc: SettingsService, fake_pricing: FakePricing
+) -> None:
+    (a,) = (await _three(db, household))[:1]
+    fake_pricing.yahoo.histories[instruments.listing_of(a)] = [
+        (date(2026, 10, 20), Decimal("4E-11"), "EUR"),
+        (date(2026, 10, 21), Decimal("5"), "EUR"),
+    ]
+    pricing = await fake_pricing_factory(svc)
+    assert await prices.fetch_history(db, pricing, a, date(2026, 10, 20)) == 1
+    days = (await db.execute(select(Price.day))).scalars().all()
+    assert days == [date(2026, 10, 21)]

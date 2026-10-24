@@ -86,10 +86,24 @@ def storable(listing: Listing) -> Listing | None:
     return listing if name == listing.name else replace(listing, name=name)
 
 
+# Prices are stored as Numeric(28, 10): this is the smallest step a stored price has.
+PRICE_STEP = Decimal("1e-10")
+
+
+def is_price(value: Decimal) -> bool:
+    """Whether `value` stores as a price: above zero once rounded to the column's 10 places
+    (a coin quoted at 4e-11 would store as 0, which the table refuses)."""
+    if value <= 0:
+        return False
+    # Only a value under 1 can round to nothing; quantizing a huge one would overflow.
+    return value >= 1 or value.quantize(PRICE_STEP) != 0
+
+
 @dataclass(frozen=True)
 class Quote:
-    """A price as a source gave it. One that is no price (not a positive, finite Decimal) or
-    whose time has no zone is refused here (`PriceUnavailable`)."""
+    """A price as a source gave it. One that is no price (not a finite Decimal that stays above
+    zero at the stored precision, `is_price`) or whose time has no zone is refused here
+    (`PriceUnavailable`)."""
 
     price: Decimal
     currency: str
@@ -97,7 +111,11 @@ class Quote:
     provider: str
 
     def __post_init__(self) -> None:
-        if not isinstance(self.price, Decimal) or not self.price.is_finite() or self.price <= 0:
+        if (
+            not isinstance(self.price, Decimal)
+            or not self.price.is_finite()
+            or not is_price(self.price)
+        ):
             raise PriceUnavailable("The source sent a price finpanel can't use")
         if self.as_of.tzinfo is None or self.as_of.utcoffset() is None:
             raise PriceUnavailable("The source sent a time without a zone")

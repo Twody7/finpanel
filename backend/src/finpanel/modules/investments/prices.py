@@ -19,7 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from finpanel.modules.investments.instruments import listing_of
 from finpanel.modules.investments.models import Holding, Instrument, LedgerEntry, Price
-from finpanel.modules.investments.pricing.provider import Listing
+from finpanel.modules.investments.pricing.provider import Listing, is_price
 from finpanel.modules.investments.pricing.service import Pricing
 
 STALE_AFTER = {"crypto": timedelta(hours=6), "default": timedelta(days=4)}
@@ -229,8 +229,9 @@ async def fetch_history(
             "is_close": True,
         }
         for day, price, currency in history
-        # A close of nothing is no price (the table refuses it): that day is left out.
-        if day <= yesterday and price > 0
+        # A close of nothing, or one that rounds to nothing at the stored precision, is no
+        # price (the table refuses it): that day is left out, never the whole fetch.
+        if day <= yesterday and is_price(price)
     ]
     await _upsert(session, rows)
     return len(rows)

@@ -826,7 +826,8 @@ def test_a_listing_with_an_unknown_kind_or_currency_is_refused() -> None:
 
 
 @pytest.mark.parametrize(
-    "price", [Decimal("0"), Decimal("-1"), Decimal("NaN"), Decimal("Infinity"), 12.5]
+    "price",
+    [Decimal("0"), Decimal("-1"), Decimal("NaN"), Decimal("Infinity"), 12.5, Decimal("4E-11")],
 )
 def test_a_quote_that_is_no_price_is_refused(price: Any) -> None:
     with pytest.raises(PriceUnavailable):
