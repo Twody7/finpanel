@@ -430,11 +430,14 @@ async def test_a_base_worth_nothing_counts_only_what_was_added(
 def test_the_percentage_counts_only_what_the_market_did() -> None:
     # +603.47 with 507.90 added is +95.57 of the market's on 24,646.70: never +2.5%.
     assert valuation.market_pct(_d("603.47"), _d("24138.80"), _d("507.90")) == _d("0.39")
-    # Nothing there and nothing added, or more taken out than there was: no percentage.
+    # Nothing there and nothing put in: no percentage.
     assert valuation.market_pct(_d("0"), _d("0"), _d("0")) is None
-    assert valuation.market_pct(_d("-100"), _d("100"), _d("-150")) is None
-    # Money taken out is not a loss: the market's part of a fall to 50 with 60 out is +10.
-    assert valuation.market_pct(_d("-50"), _d("100"), _d("-60")) == _d("25.00")
+    assert valuation.market_pct(_d("50"), _d("0"), _d("-10")) is None
+    # Money taken out is not a loss, and never shrinks what the market moved: 100 with 60 out
+    # and +10 from the market is +10%, not +25%.
+    assert valuation.market_pct(_d("-50"), _d("100"), _d("-60")) == _d("10.00")
+    # 10,000 that gains 2%, then 90% sold: still about +2%.
+    assert valuation.market_pct(_d("-8980"), _d("10000"), _d("-9180")) == _d("2.00")
 
 
 # Freezing a month, and a recompute that leaves it alone

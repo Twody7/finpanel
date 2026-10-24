@@ -766,8 +766,9 @@ async def _pending(
 
 def market_pct(change: Decimal, base: Decimal, added: Decimal) -> Decimal | None:
     """The market's part of a change, in percent of what was there to move: the base and what
-    was added since. None when that comes to nothing or less."""
-    invested = base + added
+    was put in since. Money taken out never shrinks that: the market earned on it while it
+    was there. None when that comes to nothing or less."""
+    invested = base + max(added, ZERO)
     if invested <= 0:
         return None
     return ((change - added) * 100 / invested).quantize(PERCENT)
