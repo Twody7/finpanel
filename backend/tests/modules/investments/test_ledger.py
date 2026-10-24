@@ -426,6 +426,59 @@ async def test_a_bank_synced_account_can_hold_securities_but_its_cash_is_the_ban
     assert balances == 0
 
 
+async def _wallet(db: AsyncSession, household: Household, manual_kind: str) -> Account:
+    return await banking.create_manual_account(
+        db,
+        household_id=household.id,
+        actor_id=ACTOR,
+        display_name=f"Test {manual_kind}",
+        manual_kind=manual_kind,
+        currency="EUR",
+        amount=Decimal("50.0000"),
+    )
+
+
+@pytest.mark.parametrize("manual_kind", ["other", "cash"])
+async def test_a_priced_buy_or_sale_in_a_wallet_never_moves_its_cash(
+    household: Household, db: AsyncSession, pepe: Instrument, manual_kind: str
+) -> None:
+    """Ruling 36: only broker or exchange cash follows a priced buy or sale. A hardware wallet
+    (a manual "other" account) holds the coins, never the money they cost."""
+    wallet = await _wallet(db, household, manual_kind)
+    buy = _entry(wallet, pepe, units=Decimal("1000"), price=Decimal("2.46"), fees=Decimal("1"))
+    preview = await ledger.preview(db, household.id, buy)
+    assert preview.cash is None and preview.converted is False
+
+    bought = await _record(db, household, buy)
+    assert bought.cash is None
+    assert bought.entries[0].cash_amount is None and bought.entries[0].cash_currency is None
+    sold = await _record(
+        db, household, _entry(wallet, pepe, type="sell", units=Decimal("400"), price=Decimal("3"))
+    )
+    assert sold.cash is None and sold.entries[0].cash_amount is None
+    assert await _cash(db, wallet) == Decimal("50.0000")
+    assert await _held(db, wallet, pepe) == Decimal(600)
+
+
+async def test_an_undo_into_a_wallet_puts_no_cash_back(
+    household: Household, db: AsyncSession, pepe: Instrument
+) -> None:
+    """An undo payload that carries a cash move (one recorded before Ruling 36, or edited by
+    the client) stores none and moves nothing when its account isn't broker or exchange
+    cash."""
+    wallet = await _wallet(db, household, "other")
+    recorded = await _record(db, household, _entry(wallet, pepe, price=Decimal("10")))
+    (row,) = recorded.entries
+    deleted = await ledger.delete_entry(db, ACTOR, household.id, row.id)
+    payload = deleted.model_copy(
+        update={"cash_amount": Decimal("-21.0000"), "cash_currency": "EUR"}
+    )
+
+    restored = await ledger.restore_entry(db, ACTOR, household.id, payload)
+    assert restored.cash_amount is None and restored.cash_currency is None
+    assert await _cash(db, wallet) == Decimal("50.0000")
+
+
 async def test_units_at_kraken_cannot_be_recorded_by_hand(
     household: Household, db: AsyncSession, exchange_account: Account, listing: Instrument
 ) -> None:

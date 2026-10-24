@@ -407,7 +407,7 @@ async def holds_investments(
 ) -> bool:
     """Whether an account is a broker's or exchange's: it has a holding, or its kind says so."""
     account = await banking.get_account(session, account_id, household_id)
-    if account.manual_kind in ("broker_cash", "exchange_cash"):
+    if account.manual_kind in ledger.CASH_KINDS:
         return True
     found = await session.execute(
         select(Holding.id).where(Holding.account_id == account_id).limit(1)

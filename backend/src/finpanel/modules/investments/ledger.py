@@ -1,9 +1,10 @@
 """The ledger: buys, sales and unit edits recorded by hand, and the broker cash they move.
 
-A holding's units are the sum of its entries. Cash moves only on a manual account (broker cash
-finpanel keeps itself) and only when a price is given: a bank's account has the bank's own
-balance, and a Kraken holding's units will come from Kraken (not written yet: a seam), so
-neither is touched here.
+A holding's units are the sum of its entries. Cash moves only on a manual account kept as
+broker or exchange cash (`CASH_KINDS`, the cash finpanel keeps itself) and only when a price is
+given: a wallet or any other manual account holds the units, never the money they cost; a
+bank's account has the bank's own balance; and a Kraken holding's units will come from Kraken
+(not written yet: a seam). None of those is touched here.
 """
 
 from __future__ import annotations
@@ -36,6 +37,9 @@ from finpanel.modules.investments.schemas import (
 log = logging.getLogger("finpanel.investments")
 
 ZERO = Decimal(0)
+# Manual accounts whose balance is cash at a broker or an exchange: the only ones a priced buy
+# or sale moves the cash of.
+CASH_KINDS = frozenset({"broker_cash", "exchange_cash"})
 # Kraken holdings are not written yet (a seam): an exchange account's units will be Kraken's.
 FROM_KRAKEN = "Kraken's units come from Kraken"
 TOO_MUCH = "That is more money than an account can hold"
@@ -90,6 +94,13 @@ class _Account:
     archived: bool
     # The child who owns it; None: the household's.
     owner: uuid.UUID | None
+    manual_kind: str | None = None
+
+    @property
+    def moves_cash(self) -> bool:
+        """Whether a priced buy or sale moves this account's cash: broker or exchange cash
+        only. A wallet's balance never follows what its coins cost."""
+        return self.kind == "manual" and self.manual_kind in CASH_KINDS
 
 
 async def _account(
@@ -102,7 +113,12 @@ async def _account(
     if account.archived_at is not None:
         raise Conflict(ARCHIVED)
     return _Account(
-        account.id, account.kind, account.currency, archived=False, owner=account.owner_child_id
+        account.id,
+        account.kind,
+        account.currency,
+        archived=False,
+        owner=account.owner_child_id,
+        manual_kind=account.manual_kind,
     )
 
 
@@ -277,7 +293,7 @@ async def _cash_amount(
     yet. When the stored rates stop before the day (none yet on a new install, or a scheduled
     fetch that stalled) the ECB is asked first (`fx.load_on_demand`, in its own session, never
     this one)."""
-    if account.kind != "manual" or entry.price is None or entry.type == "adjust":
+    if not account.moves_cash or entry.price is None or entry.type == "adjust":
         return None
     gross = entry.units * entry.price
     fees = entry.fees or ZERO
@@ -359,6 +375,7 @@ async def _entry_in_household(
             account.currency,
             archived=account.archived_at is not None,
             owner=account.owner_child_id,
+            manual_kind=account.manual_kind,
         ),
     )
 
@@ -542,6 +559,7 @@ async def delete_entry(
             "entry not deletable: its undo would be refused", extra={"entry_id": str(row.id)}
         )
         raise Conflict(UNDOABLE) from None
+    # What the entry did move goes back, whatever kind the account is now: its cash followed.
     if deleted.cash_amount is not None and account.kind == "manual":
         await _move_cash(
             session,
@@ -577,10 +595,11 @@ async def restore_entry(
     if await session.get(LedgerEntry, deleted.id) is not None:
         await _entry_in_household(session, household_id, deleted.id, lock=False)
         raise Conflict("This entry is already there")
-    # The cash goes back only where it came from: a manual account in the same currency.
+    # The cash goes back only where it came from, and only to cash a buy or sale moves (broker
+    # or exchange cash, `CASH_KINDS`) in the same currency: anywhere else none is stored.
     cash = _cash_or_none(
         deleted.cash_amount
-        if account.kind == "manual" and deleted.cash_currency == account.currency
+        if account.moves_cash and deleted.cash_currency == account.currency
         else None
     )
     existing = await session.get(Holding, deleted.holding_id, with_for_update=True)
