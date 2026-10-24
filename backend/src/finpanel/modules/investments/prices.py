@@ -38,7 +38,10 @@ class PriceRow:
 @dataclass(frozen=True)
 class RefreshResult:
     refreshed: int
+    # Asked for, no answer, and an older price is kept: a source that may answer next time.
     failed: int
+    # Asked for, no answer, and never priced: not a failure of this run, the page names it.
+    unpriced: int = 0
 
 
 def is_stale(kind: str, as_of: datetime, now: datetime) -> bool:
@@ -202,7 +205,8 @@ async def refresh(
     Kraken, not the ledger); units dated tomorrow count too.
     `instrument_ids` asks for exactly those instead, held or not (a listing just added is
     priced at once). An instrument the sources couldn't price keeps its old row and counts as
-    failed; the rest is kept either way. Flushes; the caller commits."""
+    failed, or as unpriced when it never had one; the rest is kept either way. Flushes; the
+    caller commits."""
     query = select(Instrument).where(Instrument.household_id == household_id)
     if kinds is not None:
         query = query.where(Instrument.kind.in_(kinds))
@@ -243,7 +247,23 @@ async def refresh(
         if item in by_listing
     ]
     await _upsert(session, rows)
-    return RefreshResult(refreshed=len(rows), failed=len(found) - len(rows))
+    missed = [i.id for item, i in by_listing.items() if item not in quotes]
+    ever = (
+        set(
+            (
+                await session.execute(
+                    select(Price.instrument_id).where(Price.instrument_id.in_(missed)).distinct()
+                )
+            ).scalars()
+        )
+        if missed
+        else set()
+    )
+    return RefreshResult(
+        refreshed=len(rows),
+        failed=len(ever),
+        unpriced=len(missed) - len(ever),
+    )
 
 
 async def fetch_history(

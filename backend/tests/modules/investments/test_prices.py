@@ -389,7 +389,7 @@ async def test_refresh_job_never_fails_the_run_when_nothing_could_be_priced(
     result = await jobs.refresh_prices(_ctx(app), {})
     assert result["status"] == "ok"
     assert result["refreshed"] == 0
-    assert result["failed"] == 4
+    assert (result["failed"], result["unpriced"]) == (0, 4)
 
 
 async def test_the_job_prices_crypto_every_hour_and_the_rest_at_market_hours(
@@ -443,8 +443,8 @@ async def test_a_forced_run_prices_every_kind_at_any_hour_within_the_alpha_vanta
         _ctx(app), {"household_id": str(household.id), "force": True}
     )
     # The stocks were asked for on a Saturday; Yahoo had nothing and Alpha Vantage, its budget
-    # spent, was asked nothing: they keep their old rows and count as failed.
-    assert (forced["refreshed"], forced["failed"]) == (1, 3)
+    # spent, was asked nothing: they were never priced, so they count as unpriced, not failed.
+    assert (forced["refreshed"], forced["failed"], forced["unpriced"]) == (1, 0, 3)
     assert {item.symbol for item in fake_pricing.yahoo.asked} == {"AAA", "BBB", "CCC"}
     assert fake_pricing.alpha_vantage.asked == []
 
@@ -600,7 +600,12 @@ async def test_a_coin_priced_below_the_tables_precision_leaves_the_others_priced
         await s.commit()
     monkeypatch.setattr(jobs, "_now", lambda: datetime(2026, 10, 23, 13, 10, tzinfo=UTC))
     result = await jobs.refresh_prices(_ctx(app), {})
-    assert (result["status"], result["refreshed"], result["failed"]) == ("ok", 1, 1)
+    assert (result["status"], result["refreshed"], result["failed"], result["unpriced"]) == (
+        "ok",
+        1,
+        0,
+        1,
+    )
     async with app.state.session_factory() as s:
         stored = (await s.execute(select(Price.instrument_id, Price.price))).all()
     assert [tuple(row) for row in stored] == [(coins[1].id, Decimal("3.5"))]

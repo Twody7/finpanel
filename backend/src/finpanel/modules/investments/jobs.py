@@ -142,7 +142,7 @@ async def refresh_prices(ctx: JobContext, payload: dict[str, Any]) -> dict[str, 
     kinds: set[str] | None = None if force or refreshes("stock", now) else {"crypto"}
     rates = await _refresh_fx(ctx, now)
 
-    refreshed = failed = 0
+    refreshed = failed = unpriced = 0
     async with _pricing(ctx) as pricing, ctx.session_factory() as session:
         households = await _households(session)
         if only is not None:
@@ -153,10 +153,12 @@ async def refresh_prices(ctx: JobContext, payload: dict[str, Any]) -> dict[str, 
             await session.commit()
             refreshed += result.refreshed
             failed += result.failed
+            unpriced += result.unpriced
     out: dict[str, Any] = {
         "status": "ok",
         "refreshed": refreshed,
         "failed": failed,
+        "unpriced": unpriced,
         "fx_rows": rates.rows,
     }
     if rates.failed:

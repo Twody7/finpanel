@@ -1729,6 +1729,32 @@ async def test_a_second_click_follows_the_run_already_queued_or_running(
     assert count == 1
 
 
+async def test_two_clicks_at_once_queue_one_run(
+    app: FastAPI, logged_in: httpx.AsyncClient, household: Household
+) -> None:
+    """The per-household lock: the second request waits for the first's commit, then follows
+    its run instead of queuing another (202 with the same id, never a 429)."""
+    import asyncio
+
+    async def click() -> uuid.UUID:
+        async with app.state.session_factory() as s:
+            run = await service.refresh_prices_now(s, household.id)
+            await s.commit()
+            return run.id
+
+    ids = await asyncio.gather(click(), click())
+    assert ids[0] == ids[1]
+    async with app.state.session_factory() as s:
+        count = (
+            await s.execute(
+                select(func.count())
+                .select_from(JobRun)
+                .where(JobRun.job_name == "investments.refresh_prices")
+            )
+        ).scalar_one()
+    assert count == 1
+
+
 async def test_refresh_prices_waits_five_minutes_from_the_last_forced_runs_start(
     app: FastAPI, logged_in: httpx.AsyncClient
 ) -> None:
