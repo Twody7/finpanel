@@ -12,7 +12,7 @@ from finpanel.core.config import Settings
 from finpanel.core.errors import Conflict, NotFound
 from finpanel.modules.auth.models import User
 from finpanel.modules.auth.service import SessionCreated, create_session, create_user
-from finpanel.modules.household.models import Household
+from finpanel.modules.household.models import Household, HouseholdChild
 from finpanel.modules.settings.service import DataKeyProvider
 
 # Arbitrary constant identifying the transaction-scoped advisory lock bootstrap() takes to
@@ -31,6 +31,21 @@ async def require_household(session: AsyncSession) -> Household:
     if household is None:
         raise NotFound("Household not found")
     return household
+
+
+async def household_ids(session: AsyncSession) -> list[uuid.UUID]:
+    """Every household's id (there is one), for jobs that walk them all."""
+    return list((await session.execute(select(Household.id))).scalars())
+
+
+async def child_ids(session: AsyncSession, household_id: uuid.UUID) -> list[uuid.UUID]:
+    """The household's children, oldest first."""
+    rows = await session.execute(
+        select(HouseholdChild.id)
+        .where(HouseholdChild.household_id == household_id)
+        .order_by(HouseholdChild.created_at, HouseholdChild.id)
+    )
+    return list(rows.scalars())
 
 
 async def has_users(session: AsyncSession) -> bool:

@@ -1,0 +1,654 @@
+"""The ledger: buys, sales and unit edits recorded by hand, and the broker cash they move.
+
+A holding's units are the sum of its entries. Cash moves only on a manual account kept as
+broker or exchange cash (`CASH_KINDS`, the cash finpanel keeps itself) and only when a price is
+given: a wallet or any other manual account holds the units, never the money they cost; a
+bank's account has the bank's own balance; and a Kraken holding's units will come from Kraken
+(not written yet: a seam). None of those is touched here.
+"""
+
+from __future__ import annotations
+
+import logging
+import uuid
+from dataclasses import dataclass
+from datetime import date, timedelta
+from decimal import Decimal
+
+from pydantic import ValidationError
+from sqlalchemy import func, select
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from uuid6 import uuid7
+
+from finpanel.core.audit import record as audit
+from finpanel.core.errors import BadRequest, Conflict, NotFound
+from finpanel.modules.banking import service as banking
+from finpanel.modules.investments import fx, valuation
+from finpanel.modules.investments.errors import Unprocessable
+from finpanel.modules.investments.models import Holding, Instrument, LedgerEntry
+from finpanel.modules.investments.schemas import (
+    MAX_CASH,
+    NO_CHILDREN_YET,
+    DeletedEntry,
+    EntryIn,
+)
+
+log = logging.getLogger("finpanel.investments")
+
+ZERO = Decimal(0)
+# Manual accounts whose balance is cash at a broker or an exchange: the only ones a priced buy
+# or sale moves the cash of.
+CASH_KINDS = frozenset({"broker_cash", "exchange_cash"})
+# Kraken holdings are not written yet (a seam): an exchange account's units will be Kraken's.
+FROM_KRAKEN = "Kraken's units come from Kraken"
+TOO_MUCH = "That is more money than an account can hold"
+ENTRY_NOT_FOUND = "Entry not found"
+UNDOABLE = "This entry holds values its undo couldn't put back, so it isn't deleted"
+ARCHIVED = "The account is archived: restore it to record entries"
+FUTURE = "The date is in the future: pick today or an earlier day"
+NO_RATES = "Exchange rates aren't loaded yet: try again in a minute"
+ECB_DOWN = "The European Central Bank isn't answering: try again in a few minutes"
+NOT_QUOTED = (
+    "There's no exchange rate for {currency}, so finpanel can't move the cash: leave the "
+    "price empty, then update the cash by hand"
+)
+# Where an on-demand ECB download gets a session of its own; None: no download.
+Rates = async_sessionmaker[AsyncSession] | None
+# finpanel keeps no household time zone, and days are UTC days: a person ahead of UTC is
+# already on tomorrow's date for a few hours of each day.
+FUTURE_SLACK = timedelta(days=1)
+
+
+@dataclass(frozen=True)
+class CashMove:
+    account_id: uuid.UUID
+    # Signed, in the account's currency: a buy is negative, a sale positive.
+    amount: Decimal
+    currency: str
+    # The account's balance once moved.
+    balance: Decimal
+
+
+@dataclass(frozen=True)
+class RecordResult:
+    # One entry today; an entry split across children would be several.
+    entries: tuple[LedgerEntry, ...]
+    # None when no cash moved: no price, or not a manual account. A move that needs a rate
+    # nobody has is refused (`NO_RATES`), never saved without its cash.
+    cash: CashMove | None
+
+
+def plain(units: Decimal) -> str:
+    """2.0000000000 as "2", 0.5000000000 as "0.5", never in exponent form."""
+    return format(units.normalize(), "f")
+
+
+@dataclass(frozen=True)
+class _Account:
+    """What the ledger needs to know of a banking account."""
+
+    id: uuid.UUID
+    kind: str
+    currency: str
+    archived: bool
+    # The child who owns it; None: the household's.
+    owner: uuid.UUID | None
+    manual_kind: str | None = None
+
+    @property
+    def moves_cash(self) -> bool:
+        """Whether a priced buy or sale moves this account's cash: broker or exchange cash
+        only. A wallet's balance never follows what its coins cost."""
+        return self.kind == "manual" and self.manual_kind in CASH_KINDS
+
+
+async def _account(
+    session: AsyncSession, household_id: uuid.UUID, account_id: uuid.UUID
+) -> _Account:
+    """The account an entry goes into: this household's, open, and not an exchange's."""
+    account = await banking.get_account(session, account_id, household_id)
+    if account.kind == "exchange":
+        raise Conflict(FROM_KRAKEN)
+    if account.archived_at is not None:
+        raise Conflict(ARCHIVED)
+    return _Account(
+        account.id,
+        account.kind,
+        account.currency,
+        archived=False,
+        owner=account.owner_child_id,
+        manual_kind=account.manual_kind,
+    )
+
+
+def _refuse_future(day: date) -> None:
+    """A day after tomorrow (UTC, as prices' and snapshots' days are) is refused; tomorrow
+    is someone's today somewhere ahead of UTC."""
+    if day > valuation.today() + FUTURE_SLACK:
+        raise Unprocessable(FUTURE)
+
+
+async def _instrument(
+    session: AsyncSession, household_id: uuid.UUID, instrument_id: uuid.UUID
+) -> Instrument:
+    instrument = await session.get(Instrument, instrument_id)
+    if instrument is None or instrument.household_id != household_id:
+        raise NotFound("Instrument not found")
+    return instrument
+
+
+async def _find_holding(
+    session: AsyncSession, account_id: uuid.UUID, instrument_id: uuid.UUID
+) -> Holding | None:
+    """The account's hand-kept holding of the instrument, locked: two entries at once on one
+    holding are checked against each other's units, not around them."""
+    return (
+        await session.execute(
+            select(Holding)
+            .where(
+                Holding.account_id == account_id,
+                Holding.instrument_id == instrument_id,
+                Holding.exchange_asset.is_(None),
+            )
+            .with_for_update()
+        )
+    ).scalar_one_or_none()
+
+
+async def _holding(
+    session: AsyncSession,
+    account_id: uuid.UUID,
+    instrument_id: uuid.UUID,
+    *,
+    holding_id: uuid.UUID | None = None,
+) -> Holding:
+    """The holding, created on first use (under `holding_id` when one is given), and locked."""
+    await session.execute(
+        insert(Holding)
+        .values(
+            id=holding_id or uuid7(),
+            account_id=account_id,
+            instrument_id=instrument_id,
+            source="manual",
+        )
+        .on_conflict_do_nothing()
+    )
+    holding = await _find_holding(session, account_id, instrument_id)
+    if holding is None:
+        raise NotFound(ENTRY_NOT_FOUND)
+    return holding
+
+
+async def units_held(
+    session: AsyncSession, holding_id: uuid.UUID, owner_child_id: uuid.UUID | None
+) -> Decimal:
+    """What the owner (None: the household) holds in this holding: the sum of its entries."""
+    owner = (
+        LedgerEntry.owner_child_id.is_(None)
+        if owner_child_id is None
+        else LedgerEntry.owner_child_id == owner_child_id
+    )
+    total = (
+        await session.execute(
+            select(func.coalesce(func.sum(LedgerEntry.units), ZERO)).where(
+                LedgerEntry.holding_id == holding_id, owner
+            )
+        )
+    ).scalar_one()
+    return Decimal(total)
+
+
+def _hold_none() -> Conflict:
+    return Conflict(f"You hold {plain(ZERO)} there")
+
+
+@dataclass(frozen=True)
+class _Running:
+    """The owner's units in a holding as they run from one day on, before a change."""
+
+    # At the end of the day the change falls on.
+    on_day: Decimal
+    # The least at the end of that day or any later one.
+    least: Decimal
+    # Today's total: what the entries add up to.
+    total: Decimal
+
+
+async def _running(
+    session: AsyncSession, holding_id: uuid.UUID, owner_child_id: uuid.UUID | None, day: date
+) -> _Running:
+    """Units held is a running total, not just today's: a sale dated before its buy would
+    leave none (or less) on the days between. One ordered pass over the owner's entries."""
+    owner = (
+        LedgerEntry.owner_child_id.is_(None)
+        if owner_child_id is None
+        else LedgerEntry.owner_child_id == owner_child_id
+    )
+    rows = await session.execute(
+        select(LedgerEntry.day, func.sum(LedgerEntry.units))
+        .where(LedgerEntry.holding_id == holding_id, owner)
+        .group_by(LedgerEntry.day)
+        .order_by(LedgerEntry.day)
+    )
+    on_day, later = ZERO, []
+    for entry_day, units in rows.tuples():
+        if entry_day <= day:
+            on_day += units
+        else:
+            later.append(Decimal(units))
+    running = least = on_day
+    for units in later:
+        running += units
+        least = min(least, running)
+    return _Running(on_day, least, running)
+
+
+async def _refuse_below_zero(
+    session: AsyncSession,
+    holding_id: uuid.UUID,
+    owner_child_id: uuid.UUID | None,
+    day: date,
+    units: Decimal,
+) -> None:
+    """Units can't go below none on any day: a sale or a negative edit dated `day` takes at
+    most what is held then and still leaves later sales and edits what they took."""
+    if units >= 0:
+        return
+    held = await _running(session, holding_id, owner_child_id, day)
+    if held.least + units >= 0:
+        return
+    if held.total + units < 0:
+        raise Conflict(f"You hold {plain(held.total)} there")
+    if held.on_day + units < 0:
+        raise Conflict(
+            f"You held {plain(held.on_day)} there on that date: pick a later date, or record "
+            "the buy first"
+        )
+    raise Conflict(
+        "Later sales or edits need some of these units: on that date you can take at most "
+        f"{plain(held.least)} there"
+    )
+
+
+def _cash_or_none(cash: Decimal | None) -> Decimal | None:
+    """A move that rounds to nothing is no move; one too large to store is refused."""
+    if cash is None or cash == 0:
+        return None
+    if abs(cash) >= MAX_CASH:
+        raise BadRequest(TOO_MUCH)
+    return cash
+
+
+async def _cash_amount(
+    session: AsyncSession,
+    account: _Account,
+    instrument: Instrument,
+    entry: EntryIn,
+    rates: Rates,
+) -> Decimal | None:
+    """What the entry moves in the account's cash, or None when it moves none. With no rate
+    for the day it is refused, never saved without the cash it promised: a currency the ECB
+    doesn't quote says so; an ECB that didn't answer says so; otherwise the rates aren't loaded
+    yet. When the stored rates stop before the day (none yet on a new install, or a scheduled
+    fetch that stalled) the ECB is asked first (`fx.load_on_demand`, in its own session, never
+    this one)."""
+    if not account.moves_cash or entry.price is None or entry.type == "adjust":
+        return None
+    gross = entry.units * entry.price
+    fees = entry.fees or ZERO
+    amount = -(gross + fees) if entry.type == "buy" else gross - fees
+    pair = (instrument.currency, account.currency)
+    cash = await fx.convert(session, entry.day, amount, *pair)
+    answered = True
+    if cash is None:
+        if rates is not None and await fx.behind(session, entry.day):
+            answered = await load_rates(rates)
+            cash = await fx.convert(session, entry.day, amount, *pair)
+        empty, missing = await fx.missing_currencies(session, pair)
+        if cash is None and not empty and missing:
+            raise Conflict(NOT_QUOTED.format(currency=sorted(missing)[0]))
+    if cash is None:
+        raise Conflict(NO_RATES if answered else ECB_DOWN)
+    return _cash_or_none(cash)
+
+
+async def load_rates(rates: async_sessionmaker[AsyncSession]) -> bool:
+    """Catch the exchange rates up now (`fx.load_on_demand`); a gap it fills queues the
+    snapshots' recompute from its first day. False when the ECB didn't answer."""
+    return await fx.load_on_demand(rates, today=valuation.today(), on_gap=valuation.queue_from)
+
+
+async def _move_cash(
+    session: AsyncSession,
+    actor_id: uuid.UUID,
+    household_id: uuid.UUID,
+    account_id: uuid.UUID,
+    amount: Decimal,
+    reason: str,
+) -> Decimal:
+    """Move the account's cash; returns its balance after."""
+    row = await banking.adjust_manual_balance(
+        session, actor_id, account_id, household_id, amount, reason=reason
+    )
+    return row.amount
+
+
+async def _audit(
+    session: AsyncSession, action: str, actor_id: uuid.UUID, entry: LedgerEntry
+) -> None:
+    await audit(
+        session,
+        action,
+        actor_user_id=actor_id,
+        target_type="ledger_entry",
+        target_id=str(entry.id),
+        metadata={"type": entry.type, "holding_id": str(entry.holding_id)},
+    )
+
+
+async def _history_changed(session: AsyncSession, household_id: uuid.UUID, day: date) -> None:
+    """The holdings' history changed from `day` on: a backdated change queues the snapshots'
+    recompute from that day."""
+    await valuation.queue_recompute(session, household_id, day)
+
+
+async def _entry_in_household(
+    session: AsyncSession, household_id: uuid.UUID, entry_id: uuid.UUID, *, lock: bool
+) -> tuple[LedgerEntry, Holding, _Account]:
+    """The entry, its holding and its account, if the entry is this household's. Another
+    household's id gets the same answer as no such entry: it proves nothing."""
+    row = await session.get(LedgerEntry, entry_id, with_for_update=lock)
+    holding = await session.get(Holding, row.holding_id) if row is not None else None
+    if row is None or holding is None:
+        raise NotFound(ENTRY_NOT_FOUND)
+    try:
+        account = await banking.get_account(session, holding.account_id, household_id)
+    except NotFound:
+        raise NotFound(ENTRY_NOT_FOUND) from None
+    return (
+        row,
+        holding,
+        _Account(
+            account.id,
+            account.kind,
+            account.currency,
+            archived=account.archived_at is not None,
+            owner=account.owner_child_id,
+            manual_kind=account.manual_kind,
+        ),
+    )
+
+
+@dataclass(frozen=True)
+class _Plan:
+    """What recording an entry would do. Everything a refusal depends on is read here, so
+    the preview and the save cannot disagree."""
+
+    account: _Account
+    instrument: Instrument
+    # Signed as stored: a sale is negative.
+    units: Decimal
+    # The account's holding of the instrument; None before a first buy.
+    holding: Holding | None
+    # What the owner holds of it before the entry.
+    held: Decimal
+    # In the account's currency, signed; None when no cash moves.
+    cash: Decimal | None
+    cash_before: Decimal | None
+    cash_after: Decimal | None
+
+
+async def _plan(
+    session: AsyncSession, household_id: uuid.UUID, entry: EntryIn, rates: Rates = None
+) -> _Plan:
+    """Validate the entry and work out its effect, writing nothing. Every refusal is here."""
+    _refuse_future(entry.day)
+    account = await _account(session, household_id, entry.account_id)
+    instrument = await _instrument(session, household_id, entry.instrument_id)
+    units = -entry.units if entry.type == "sell" else entry.units
+    cash = await _cash_amount(session, account, instrument, entry, rates)
+    holding = await _find_holding(session, account.id, instrument.id)
+    if units < 0 and holding is None:
+        raise _hold_none()
+    held = ZERO
+    if holding is not None:
+        held = await units_held(session, holding.id, entry.owner_child_id)
+        await _refuse_below_zero(session, holding.id, entry.owner_child_id, entry.day, units)
+    before = after = None
+    if cash is not None:
+        # The balance's own bound, so a balance too large to store refuses the entry.
+        before = await banking.manual_balance(session, account.id)
+        after = banking.manual_balance_after(before, cash)
+    return _Plan(account, instrument, units, holding, held, cash, before, after)
+
+
+@dataclass(frozen=True)
+class PreviewCash:
+    account_id: uuid.UUID
+    currency: str
+    before: Decimal
+    after: Decimal
+
+
+@dataclass(frozen=True)
+class Preview:
+    units_after: Decimal
+    cash: PreviewCash | None
+    converted: bool
+
+
+async def preview(
+    session: AsyncSession, household_id: uuid.UUID, entry: EntryIn, *, rates: Rates = None
+) -> Preview:
+    """What `record` would do with this entry, refusing what it would refuse. Writes nothing
+    (an on-demand rates download, with `rates`, is written and committed on its own)."""
+    plan = await _plan(session, household_id, entry, rates)
+    cash = None
+    if plan.cash is not None and plan.cash_before is not None and plan.cash_after is not None:
+        cash = PreviewCash(
+            plan.account.id, plan.account.currency, plan.cash_before, plan.cash_after
+        )
+    return Preview(
+        plan.held + plan.units,
+        cash,
+        converted=cash is not None and plan.instrument.currency != plan.account.currency,
+    )
+
+
+async def record(
+    session: AsyncSession,
+    actor_id: uuid.UUID,
+    household_id: uuid.UUID,
+    entry: EntryIn,
+    *,
+    rates: Rates = None,
+) -> RecordResult:
+    """Record an entry (a buy, a sale or a unit edit), finding or creating the holding, and
+    move the broker cash a priced buy or sale moves. Every refusal comes before anything is
+    written. `rates` lets a buy before the first rates download them (`_cash_amount`)."""
+    plan = await _plan(session, household_id, entry, rates)
+    account, instrument, units, cash = plan.account, plan.instrument, plan.units, plan.cash
+    holding = plan.holding or await _holding(session, account.id, instrument.id)
+    move = None
+    if cash is not None:
+        # First, so a balance too large to store refuses the entry with it.
+        balance = await _move_cash(
+            session, actor_id, household_id, account.id, cash, f"investments.{entry.type}"
+        )
+        move = CashMove(account.id, cash, account.currency, balance)
+    row = LedgerEntry(
+        holding_id=holding.id,
+        owner_child_id=entry.owner_child_id,
+        day=entry.day,
+        type=entry.type,
+        units=units,
+        price=entry.price,
+        fees=entry.fees,
+        cash_amount=cash,
+        cash_currency=account.currency if cash is not None else None,
+        source="manual",
+        note=(entry.note or "").strip() or None,
+    )
+    session.add(row)
+    await session.flush()
+    await _audit(session, "investments.entry_recorded", actor_id, row)
+    await session.flush()
+    await session.refresh(row)
+    await _history_changed(session, household_id, row.day)
+    return RecordResult((row,), move)
+
+
+async def delete_entry(
+    session: AsyncSession,
+    actor_id: uuid.UUID,
+    household_id: uuid.UUID,
+    entry_id: uuid.UUID,
+    owner: valuation.Owner = None,
+) -> DeletedEntry:
+    """Delete an entry and reverse the cash it moved. The result puts it back (`restore_entry`).
+    Only from its owner's view (`owner`, None for the household's): another's entry is not
+    found there, as it isn't listed there."""
+    row, holding, account = await _entry_in_household(session, household_id, entry_id, lock=True)
+    if valuation.owner_of(account.owner, row.owner_child_id) != owner:
+        raise NotFound(ENTRY_NOT_FOUND)
+    if row.owner_child_id is not None:
+        # Its undo (`DeletedEntry`) can't carry a child's entry yet.
+        raise Conflict(NO_CHILDREN_YET)
+    if holding.source == "exchange" or account.kind == "exchange":
+        raise Conflict(FROM_KRAKEN)
+    if account.archived:
+        # Read-only, as for new entries: an archived account's undo would be refused anyway.
+        raise Conflict(ARCHIVED)
+    await session.execute(select(Holding.id).where(Holding.id == holding.id).with_for_update())
+    if row.units > 0:
+        # Taking a buy away takes its units from its day on: the sales and edits after it
+        # must still find theirs.
+        held = await _running(session, holding.id, row.owner_child_id, row.day)
+        if held.total - row.units < 0:
+            raise Conflict(
+                f"Later sales or edits took some of these units (you hold {plain(held.total)} "
+                "there): delete those first, then this one"
+            )
+        if held.least - row.units < 0:
+            raise Conflict(
+                "Later sales or edits took some of these units: delete those first, then this one"
+            )
+    try:
+        deleted = DeletedEntry(
+            id=row.id,
+            holding_id=holding.id,
+            account_id=account.id,
+            instrument_id=holding.instrument_id,
+            owner_child_id=row.owner_child_id,
+            day=row.day,
+            type=row.type,
+            units=row.units,
+            price=row.price,
+            fees=row.fees,
+            cash_amount=row.cash_amount,
+            cash_currency=row.cash_currency,
+            source=row.source,
+            external_id=row.external_id,
+            note=row.note,
+        )
+    except ValidationError:
+        # Every rule the undo checks is one the ledger keeps when it writes, so this is a row
+        # written some other way: refused (and logged), never a 500.
+        log.warning(
+            "entry not deletable: its undo would be refused", extra={"entry_id": str(row.id)}
+        )
+        raise Conflict(UNDOABLE) from None
+    # What the entry did move goes back, whatever kind the account is now: its cash followed.
+    if deleted.cash_amount is not None and account.kind == "manual":
+        await _move_cash(
+            session,
+            actor_id,
+            household_id,
+            account.id,
+            -deleted.cash_amount,
+            "investments.entry_deleted",
+        )
+    await _audit(session, "investments.entry_deleted", actor_id, row)
+    await session.delete(row)
+    await session.flush()
+    await _history_changed(session, household_id, deleted.day)
+    return deleted
+
+
+async def restore_entry(
+    session: AsyncSession,
+    actor_id: uuid.UUID,
+    household_id: uuid.UUID,
+    deleted: DeletedEntry,
+    owner: valuation.Owner = None,
+) -> LedgerEntry:
+    """Put a deleted entry back under its own id, in the holding it was in, and move its cash
+    again. The payload comes back from the client, so all of it is checked before anything is
+    written: the account and instrument are this household's, the holding is theirs, and the
+    entry would be the view's owner's (`owner`, as `delete_entry`).
+
+    Not always a round trip, on purpose: a wallet entry recorded before Ruling 36 stored a cash
+    move its account should never have had. Its delete gives that cash back (`delete_entry`
+    reverses what was stored); its undo stores none and takes none again, so the wallet ends
+    where Ruling 36 puts it."""
+    _refuse_future(deleted.day)
+    account = await _account(session, household_id, deleted.account_id)
+    if valuation.owner_of(account.owner, deleted.owner_child_id) != owner:
+        raise NotFound(ENTRY_NOT_FOUND)
+    instrument = await _instrument(session, household_id, deleted.instrument_id)
+    if await session.get(LedgerEntry, deleted.id) is not None:
+        await _entry_in_household(session, household_id, deleted.id, lock=False)
+        raise Conflict("This entry is already there")
+    # The cash goes back only where it came from, and only to cash a buy or sale moves (broker
+    # or exchange cash, `CASH_KINDS`) in the same currency: anywhere else none is stored.
+    cash = _cash_or_none(
+        deleted.cash_amount
+        if account.moves_cash and deleted.cash_currency == account.currency
+        else None
+    )
+    existing = await session.get(Holding, deleted.holding_id, with_for_update=True)
+    if existing is not None:
+        if (
+            existing.account_id != account.id
+            or existing.instrument_id != instrument.id
+            or existing.exchange_asset is not None
+        ):
+            raise NotFound(ENTRY_NOT_FOUND)
+        holding = existing
+    elif deleted.units < 0:
+        raise _hold_none()
+    else:
+        holding = await _holding(session, account.id, instrument.id, holding_id=deleted.holding_id)
+        if holding.id != deleted.holding_id:
+            # The account already holds the instrument under another id: not where it was.
+            raise NotFound(ENTRY_NOT_FOUND)
+    await _refuse_below_zero(
+        session, holding.id, deleted.owner_child_id, deleted.day, deleted.units
+    )
+    if cash is not None:
+        await _move_cash(
+            session, actor_id, household_id, account.id, cash, "investments.entry_restored"
+        )
+    row = LedgerEntry(
+        id=deleted.id,
+        holding_id=holding.id,
+        owner_child_id=deleted.owner_child_id,
+        day=deleted.day,
+        type=deleted.type,
+        units=deleted.units,
+        price=deleted.price,
+        fees=deleted.fees,
+        cash_amount=cash,
+        cash_currency=account.currency if cash is not None else None,
+        source=deleted.source,
+        external_id=deleted.external_id,
+        note=deleted.note,
+    )
+    session.add(row)
+    await session.flush()
+    await _audit(session, "investments.entry_restored", actor_id, row)
+    await session.flush()
+    await session.refresh(row)
+    await _history_changed(session, household_id, row.day)
+    return row

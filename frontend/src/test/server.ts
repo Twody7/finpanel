@@ -142,6 +142,25 @@ export const handlers = [
       connected_at: null,
     }),
   ),
+  // An empty household's investments, so anything mounting /investments (or reading its
+  // figures) never hits an unhandled request; tests that care override this.
+  http.get("/api/v1/investments/overview", () =>
+    HttpResponse.json({
+      currency: "EUR",
+      prices_as_of: null,
+      stale: 0,
+      unpriced: 0,
+      worth: "0.00",
+      last_30_days: null,
+      since_year: null,
+      split: [],
+      groups: [],
+      owned_accounts: [],
+      accounts: [],
+      exchanges: [],
+      next_refresh_allowed_at: null,
+    }),
+  ),
   // The bell reads the backup status on every page: nothing to report by default.
   http.get("/api/v1/backup/status", () => HttpResponse.json(backupStatus())),
 ];

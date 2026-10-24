@@ -1,15 +1,19 @@
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, date, datetime
 from decimal import Decimal
 
 import pytest
-from sqlalchemy import select
+from fastapi import FastAPI
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finpanel.core.errors import Conflict
 from finpanel.modules.banking.models import AccountBalance
 from finpanel.modules.household.models import Household
+from finpanel.modules.investments import valuation
+from finpanel.modules.investments.models import InvestmentMonthClose, ValuationSnapshot
 from finpanel.modules.plan import closing, service
 from finpanel.modules.plan.models import MonthCloseBalance, MonthCloseCategory
 from tests.modules.plan.conftest import add_tx, bank_account, category, ctx, role
@@ -123,3 +127,64 @@ async def test_a_planned_month_keeps_its_plan_in_the_snapshot_and_december_close
     row = await closing.close_row(db, household.id, dec)
     plan = await service.plan_row(db, household.id, dec)
     assert row is not None and plan is not None and row.plan_id == plan.id
+
+
+async def _september_snapshot(db: AsyncSession, household: Household, value: str) -> None:
+    db.add(
+        ValuationSnapshot(
+            household_id=household.id,
+            owner_child_id=None,
+            day=date(2026, 9, 30),
+            value=D(value),
+            currency="EUR",
+            added=D("0"),
+            by_kind={},
+            missing=0,
+        )
+    )
+    await db.flush()
+
+
+async def _frozen(db: AsyncSession) -> InvestmentMonthClose:
+    return (
+        await db.execute(select(InvestmentMonthClose).execution_options(populate_existing=True))
+    ).scalar_one()
+
+
+async def test_closing_a_month_freezes_its_investments_value(
+    household: Household, db: AsyncSession
+) -> None:
+    await _september_snapshot(db, household, "100")
+    await closing.close_month(db, household.id, household.id, SEP, OCT_3, again=False)
+    frozen = await _frozen(db)
+    assert (frozen.month, frozen.value, frozen.currency) == (SEP, D("100"), "EUR")
+
+
+async def test_reclosing_updates_the_frozen_value(household: Household, db: AsyncSession) -> None:
+    await _september_snapshot(db, household, "100")
+    await closing.close_month(db, household.id, household.id, SEP, OCT_3, again=False)
+    await db.execute(update(ValuationSnapshot).values(value=D("120")))
+    await closing.close_month(db, household.id, household.id, SEP, OCT_3, again=True)
+    assert (await _frozen(db)).value == D("120")
+
+
+async def test_closing_with_nothing_invested_freezes_zero(
+    household: Household, db: AsyncSession
+) -> None:
+    await closing.close_month(db, household.id, household.id, SEP, OCT_3, again=False)
+    assert (await _frozen(db)).value == D("0")
+
+
+async def test_a_close_waits_for_a_recompute_in_flight(app: FastAPI, household: Household) -> None:
+    factory = app.state.session_factory
+    async with factory() as seed:  # a snapshot already stands: only the read could race
+        await _september_snapshot(seed, household, "100")
+        await seed.commit()
+    async with factory() as recompute, factory() as closer:
+        await valuation._lock(recompute)  # a recompute holds the snapshots' lock
+        task = asyncio.create_task(valuation.freeze_month(closer, household.id, SEP))
+        await asyncio.sleep(0.5)
+        assert not task.done()  # it has not read the pre-recompute figure
+        await recompute.rollback()  # the recompute ends
+        await asyncio.wait_for(task, 10)
+        await closer.rollback()

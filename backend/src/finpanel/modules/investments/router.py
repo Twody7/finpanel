@@ -1,0 +1,220 @@
+from __future__ import annotations
+
+import uuid
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Header, Query, Request, Response, status
+from pydantic import StringConstraints
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from finpanel.core.db import get_session
+from finpanel.core.deps import current_user, require_csrf, settings_service
+from finpanel.modules.auth.models import User
+from finpanel.modules.investments import service
+from finpanel.modules.investments.schemas import (
+    DeletedEntryOut,
+    EntryIn,
+    EntryOut,
+    EntryPreviewOut,
+    InstrumentOut,
+    ListingIn,
+    ListingOut,
+    OverviewOut,
+    RecordOut,
+    RelistIn,
+)
+from finpanel.modules.jobs.schemas import JobRunOut
+from finpanel.modules.settings.service import SettingsService
+
+router = APIRouter(prefix="/investments", tags=["investments"])
+
+# A name, ticker or ISIN: two characters at least, once trimmed.
+SearchQuery = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=2, max_length=80), Query()
+]
+
+
+@router.get("/overview", response_model=OverviewOut)
+async def overview(
+    owner: uuid.UUID | None = None,
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_session),
+) -> OverviewOut:
+    """The household's holdings (or, with `owner`, a child's), grouped by kind."""
+    return await service.overview(db, user.household_id, owner)
+
+
+@router.post(
+    "/prices/refresh",
+    response_model=JobRunOut,
+    status_code=status.HTTP_202_ACCEPTED,
+    dependencies=[Depends(require_csrf)],
+    responses={429: {"description": "Refreshed less than five minutes ago; see Retry-After"}},
+)
+async def refresh_prices(
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_session),
+) -> JobRunOut:
+    """Queue a refresh of the household's prices now, whatever the hour (Ruling 52), or hand
+    back the one already queued or running. The page follows the run to its end. At most one
+    every five minutes: inside that, 429 with `Retry-After` and `retry_at`."""
+    run = await service.refresh_prices_now(db, user.household_id)
+    await db.commit()
+    return run
+
+
+@router.get("/search", response_model=list[ListingOut])
+async def search(
+    q: SearchQuery,
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_session),
+    settings: SettingsService = Depends(settings_service),
+) -> list[ListingOut]:
+    # Rate-limited in main.py.
+    return await service.search(db, settings, q)
+
+
+@router.post("/instruments", response_model=InstrumentOut, dependencies=[Depends(require_csrf)])
+async def add_instrument(
+    body: ListingIn,
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_session),
+    settings: SettingsService = Depends(settings_service),
+) -> InstrumentOut:
+    """The household's instrument for this listing (created on first use), priced at once. Its
+    logo is fetched by the worker (unless the setting `investments.fetch_logos` is off), never
+    while this request waits."""
+    instrument = await service.add_instrument(db, user.household_id, body.to_listing())
+    has_logo = await service.queue_logo(db, settings, user.household_id, instrument.id)
+    out = service.instrument_out(instrument, has_logo=has_logo)
+    await db.commit()
+    await service.price_now(db, settings, user.household_id, out.id)
+    return out
+
+
+@router.post("/entries", response_model=RecordOut, dependencies=[Depends(require_csrf)])
+async def record_entry(
+    body: EntryIn,
+    request: Request,
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_session),
+) -> RecordOut:
+    out = await service.record_entry(
+        db, user.id, user.household_id, body, rates=request.app.state.session_factory
+    )
+    await db.commit()
+    return out
+
+
+@router.post(
+    "/entries/preview", response_model=EntryPreviewOut, dependencies=[Depends(require_csrf)]
+)
+async def preview_entry(
+    body: EntryIn,
+    request: Request,
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_session),
+) -> EntryPreviewOut:
+    """What `POST /entries` would do with this body, with the same refusals. Writes nothing:
+    nothing is queued or audited, and no entry or cash is committed. Only the ECB's rates, when
+    a foreign-currency buy needs them and none are stored yet, are fetched and kept, in a
+    transaction of their own."""
+    return await service.preview_entry(
+        db, user.household_id, body, rates=request.app.state.session_factory
+    )
+
+
+# A logo changes only when finpanel fetches it again: a day in the browser's own cache.
+LOGO_CACHE = "private, max-age=86400"
+
+
+@router.get(
+    "/instruments/{instrument_id}/logo",
+    response_class=Response,
+    responses={
+        200: {
+            "description": "The listing's logo, as finpanel keeps it",
+            "content": {"image/png": {}, "image/jpeg": {}, "image/webp": {}},
+        },
+        304: {"description": "Not modified since the ETag sent"},
+        404: {"description": "No logo kept for this listing"},
+    },
+)
+async def logo(
+    instrument_id: uuid.UUID,
+    if_none_match: Annotated[str | None, Header()] = None,
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_session),
+) -> Response:
+    """The listing's logo, served from finpanel itself so the browser never asks a third
+    party. Only PNG, JPEG or WEBP is ever kept (`logos.provider`)."""
+    found = await service.logo(db, user.household_id, instrument_id)
+    etag = f'"{found.etag}"'
+    headers = {"ETag": etag, "Cache-Control": LOGO_CACHE, "X-Content-Type-Options": "nosniff"}
+    if if_none_match is not None and etag in (t.strip() for t in if_none_match.split(",")):
+        return Response(status_code=304, headers=headers)
+    return Response(content=found.content, media_type=found.content_type, headers=headers)
+
+
+@router.get("/instruments/{instrument_id}/entries", response_model=list[EntryOut])
+async def list_entries(
+    instrument_id: uuid.UUID,
+    owner: uuid.UUID | None = None,
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_session),
+) -> list[EntryOut]:
+    return await service.list_entries(db, user.household_id, instrument_id, owner)
+
+
+@router.post("/holdings/relist", response_model=InstrumentOut, dependencies=[Depends(require_csrf)])
+async def relist(
+    body: RelistIn,
+    request: Request,
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_session),
+    settings: SettingsService = Depends(settings_service),
+) -> InstrumentOut:
+    """Choose another market: everything held on `instrument_id` moves to `listing`, its
+    prices paid converted when the currency differs."""
+    instrument = await service.relist(
+        db,
+        user.id,
+        user.household_id,
+        body.instrument_id,
+        body.listing.to_listing(),
+        rates=request.app.state.session_factory,
+    )
+    has_logo = await service.queue_logo(db, settings, user.household_id, instrument.id)
+    out = service.instrument_out(instrument, has_logo=has_logo)
+    await db.commit()
+    await service.price_now(db, settings, user.household_id, out.id)
+    return out
+
+
+@router.delete(
+    "/entries/{entry_id}", response_model=DeletedEntryOut, dependencies=[Depends(require_csrf)]
+)
+async def delete_entry(
+    entry_id: uuid.UUID,
+    owner: uuid.UUID | None = None,
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_session),
+) -> DeletedEntryOut:
+    """Delete an entry from the overview's view (`owner`, as there): another owner's entry is
+    not found."""
+    out = await service.delete_entry(db, user.id, user.household_id, entry_id, owner)
+    await db.commit()
+    return out
+
+
+@router.post("/entries/restore", response_model=EntryOut, dependencies=[Depends(require_csrf)])
+async def restore_entry(
+    body: DeletedEntryOut,
+    owner: uuid.UUID | None = None,
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_session),
+) -> EntryOut:
+    """Undo a delete, from the view (`owner`) it was deleted in."""
+    out = await service.restore_entry(db, user.id, user.household_id, body, owner)
+    await db.commit()
+    return out

@@ -146,3 +146,35 @@ test("a secret input's wrapper stretches, so the input matches its text sibling"
   expect(wrapper).toHaveClass("flex-col");
   expect(wrapper).not.toHaveClass("items-start");
 });
+
+test("a switch says what it does when its copy has a hint, and announces it", () => {
+  render(
+    <TestProviders>
+      <SettingField
+        item={{
+          key: "investments.fetch_logos",
+          type: "boolean",
+          is_secret: false,
+          group: "pricing",
+          label_key: "settings.pricing.fetch_logos",
+          is_set: false,
+          hint: null,
+          value: true,
+        }}
+        draft={undefined}
+        replacing={false}
+        onDraft={() => {}}
+        onReplace={() => {}}
+        onCancelReplace={() => {}}
+        onClear={() => {}}
+      />
+    </TestProviders>,
+  );
+  const control = screen.getByRole("switch", {
+    name: "Fetch logos for your holdings",
+  });
+  expect(control).toBeChecked();
+  expect(control).toHaveAccessibleDescription(
+    "finpanel downloads each listing's logo once, by its ticker, and keeps it.",
+  );
+});

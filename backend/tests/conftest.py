@@ -122,7 +122,9 @@ async def household(app: FastAPI) -> AsyncIterator[Household]:
     async with factory() as s:
         await s.execute(
             text(
-                "truncate month_close_category, month_close_balance, month_close, plan_transfer, "
+                "truncate instrument_logo, investment_month_close, valuation_snapshot, fx_rate, "
+                "price, ledger_entry, holding, instrument, household_child, "
+                "month_close_category, month_close_balance, month_close, plan_transfer, "
                 "plan_line, monthly_plan, plan_account, imported_month_total, expense_import, "
                 "categorisation_rule_option, "
                 "categorisation_rule, bank_transaction, account_balance, account, "

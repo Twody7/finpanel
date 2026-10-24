@@ -13,7 +13,8 @@ from fastapi import FastAPI
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from finpanel.core.errors import BadRequest, NotFound
+from finpanel.core.audit import AuditLog
+from finpanel.core.errors import BadRequest, Conflict, NotFound
 from finpanel.modules.banking import service
 from finpanel.modules.banking.models import Account, AccountBalance
 from finpanel.modules.household.models import Household
@@ -238,6 +239,65 @@ async def test_set_manual_balance_refuses_an_account_from_another_household(
         )
 
 
+async def test_adjust_manual_balance_moves_the_latest_balance_by_the_delta(
+    household: Household, db: AsyncSession
+) -> None:
+    account = await _seed_account(db, household)
+    actor = uuid.uuid4()
+    row = await service.adjust_manual_balance(
+        db, actor, account.id, household.id, Decimal("-2.5"), reason="investments.buy"
+    )
+    assert row.amount == Decimal("7.5000") and row.currency == "USD"
+    row = await service.adjust_manual_balance(
+        db, actor, account.id, household.id, Decimal("0.25"), reason="investments.sell"
+    )
+    assert row.amount == Decimal("7.7500")
+    reasons = (
+        await db.execute(
+            select(AuditLog.metadata_)
+            .where(AuditLog.action == "account.balance_set", AuditLog.target_id == str(account.id))
+            .order_by(AuditLog.created_at, AuditLog.id)
+        )
+    ).scalars()
+    assert list(reasons) == [{"reason": "investments.buy"}, {"reason": "investments.sell"}]
+
+
+async def test_adjust_manual_balance_refuses_a_balance_too_large_to_store(
+    household: Household, db: AsyncSession
+) -> None:
+    account = await _seed_account(db, household)
+    # 10.00 + this is 1e14: one digit more than Numeric(18, 4) holds.
+    with pytest.raises(BadRequest):
+        await service.adjust_manual_balance(
+            db, uuid.uuid4(), account.id, household.id, Decimal("99999999999990"), reason="test"
+        )
+    with pytest.raises(BadRequest):
+        await service.adjust_manual_balance(
+            db, uuid.uuid4(), account.id, household.id, Decimal("-1e14"), reason="test"
+        )
+    row = await service.adjust_manual_balance(
+        db, uuid.uuid4(), account.id, household.id, Decimal("99999999999989.9999"), reason="test"
+    )
+    assert row.amount == Decimal("99999999999999.9999")
+
+
+async def test_adjust_manual_balance_refuses_a_bank_account_and_another_household(
+    household: Household, db: AsyncSession
+) -> None:
+    bank = Account(household_id=household.id, kind="bank", display_name="Bank", currency="EUR")
+    db.add(bank)
+    await db.flush()
+    with pytest.raises(Conflict):
+        await service.adjust_manual_balance(
+            db, uuid.uuid4(), bank.id, household.id, Decimal("1"), reason="test"
+        )
+    account = await _seed_account(db, household)
+    with pytest.raises(NotFound):
+        await service.adjust_manual_balance(
+            db, uuid.uuid4(), account.id, uuid.uuid4(), Decimal("1"), reason="test"
+        )
+
+
 async def test_archive_account_refuses_an_account_from_another_household(
     household: Household, db: AsyncSession
 ) -> None:
@@ -311,3 +371,15 @@ async def test_every_account_counts_in_totals_so_none_says_otherwise(
     assert "include_in_totals" not in account
     (listed,) = (await banking_client.get("/api/v1/accounts")).json()
     assert "include_in_totals" not in listed
+
+
+async def test_adjust_manual_balance_refuses_an_archived_account(
+    household: Household, db: AsyncSession
+) -> None:
+    account = await _seed_account(db, household)
+    await service.archive_account(db, uuid.uuid4(), account.id, household.id)
+    with pytest.raises(Conflict) as refused:
+        await service.adjust_manual_balance(
+            db, uuid.uuid4(), account.id, household.id, Decimal("1"), reason="test"
+        )
+    assert refused.value.detail == "The account is archived: restore it to update its balance"

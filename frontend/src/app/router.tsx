@@ -7,7 +7,6 @@ import {
 } from "@tanstack/react-router";
 import { lazy, Suspense, type ComponentType } from "react";
 import { LoginPage } from "@/features/auth/LoginPage";
-import { ComingSoon } from "@/features/placeholder/ComingSoon";
 import { validateExpensesSearch } from "@/features/expenses/search";
 import { validatePlanSearch } from "@/features/plan/search";
 import { validateRestartingSearch } from "@/features/restart/search";
@@ -33,6 +32,10 @@ const ExpensesPage = named(
   "ExpensesPage",
 );
 const PlanPage = named(() => import("@/features/plan/PlanPage"), "PlanPage");
+const InvestmentsPage = named(
+  () => import("@/features/investments/InvestmentsPage"),
+  "InvestmentsPage",
+);
 const AdminPage = named(
   () => import("@/features/admin/AdminPage"),
   "AdminPage",
@@ -162,7 +165,7 @@ const transfersRoute = createRoute({
     throw redirect({ to: "/plan" });
   },
 });
-const investmentsRoute = protectedRoute("/investments", ComingSoon);
+const investmentsRoute = protectedRoute("/investments", InvestmentsPage);
 // The bank sends the browser back here after a connection attempt via a full page load,
 // carrying ?connected= or ?banking_error=. useReturnFromBank reads these once and strips
 // them with a replacing navigation, so they must survive typed search validation.

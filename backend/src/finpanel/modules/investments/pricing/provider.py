@@ -1,0 +1,139 @@
+"""The port finpanel prices listings through, and the plain data it exchanges.
+
+Nothing here knows a provider exists: each adapter (`yahoo.py`, `alphavantage.py`,
+`coingecko.py`) is the only file that knows its provider's URLs, fields and units. Tests drive
+the fakes in tests/modules/investments/conftest.py, never the network.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, replace
+from datetime import date, datetime
+from decimal import Decimal
+from typing import Protocol
+
+# A day's closing price and its currency.
+HistoryRow = tuple[date, Decimal, str]
+
+
+class PriceError(Exception):
+    """Base for every failure a source reports. Messages carry status codes only: never a URL
+    (Alpha Vantage's carries the key) and never a response body."""
+
+
+class PriceUnavailable(PriceError):  # noqa: N818
+    """The source can't price this: unknown symbol, no data, an error answer or no answer."""
+
+
+class PriceRateLimited(PriceError):  # noqa: N818
+    """The source's limit is reached for now; `retry_after` is in seconds when it said."""
+
+    def __init__(
+        self, retry_after: int | None, message: str = "The price source's limit is reached"
+    ) -> None:
+        super().__init__(message)
+        self.retry_after = retry_after
+
+
+KINDS = frozenset({"etf", "stock", "fund", "crypto", "other"})
+_CURRENCY = re.compile(r"^[A-Z]{3}$")
+# What finpanel stores of a listing (`schemas.ListingIn`, the `instrument` columns).
+NAME_MAX, SYMBOL_MAX, EXCHANGE_MAX, PROVIDER_SYMBOL_MAX, COINGECKO_ID_MAX = 140, 32, 32, 40, 80
+
+
+@dataclass(frozen=True)
+class Listing:
+    """One instrument on one market, with what each provider needs to price it. A kind or a
+    currency finpanel can't keep is refused here (`PriceUnavailable`), so an adapter that
+    builds one from a provider's answer leaves it out as it would any unusable answer."""
+
+    kind: str  # etf | stock | fund | crypto | other
+    name: str
+    symbol: str
+    exchange: str
+    # The currency prices are kept in: pence listings are pounds (adapters divide by 100).
+    currency: str
+    isin: str | None = None
+    yahoo_symbol: str | None = None
+    # None when Alpha Vantage has no symbol for this market, so it is never asked.
+    av_symbol: str | None = None
+    coingecko_id: str | None = None
+
+    def __post_init__(self) -> None:
+        if self.kind not in KINDS:
+            raise PriceUnavailable("The source sent a kind of listing finpanel doesn't know")
+        if not _CURRENCY.match(self.currency):
+            raise PriceUnavailable("The source sent a currency finpanel can't read")
+
+
+def storable(listing: Listing) -> Listing | None:
+    """The listing as finpanel can store it: its name trimmed to what fits, or None when a
+    field that identifies it doesn't fit (or is empty)."""
+    name = listing.name.strip()[:NAME_MAX].strip()
+    fits = (
+        name
+        and 0 < len(listing.symbol) <= SYMBOL_MAX
+        and 0 < len(listing.exchange) <= EXCHANGE_MAX
+        and all(
+            value is None or 0 < len(value) <= PROVIDER_SYMBOL_MAX
+            for value in (listing.yahoo_symbol, listing.av_symbol)
+        )
+        and (listing.coingecko_id is None or 0 < len(listing.coingecko_id) <= COINGECKO_ID_MAX)
+    )
+    if not fits:
+        return None
+    return listing if name == listing.name else replace(listing, name=name)
+
+
+# Prices are stored as Numeric(28, 10): this is the smallest step a stored price has.
+PRICE_STEP = Decimal("1e-10")
+
+
+def is_price(value: Decimal) -> bool:
+    """Whether `value` stores as a price: above zero once rounded to the column's 10 places
+    (a coin quoted at 4e-11 would store as 0, which the table refuses)."""
+    if value <= 0:
+        return False
+    # Only a value under 1 can round to nothing; quantizing a huge one would overflow.
+    return value >= 1 or value.quantize(PRICE_STEP) != 0
+
+
+@dataclass(frozen=True)
+class Quote:
+    """A price as a source gave it. One that is no price (not a finite Decimal that stays above
+    zero at the stored precision, `is_price`) or whose time has no zone is refused here
+    (`PriceUnavailable`)."""
+
+    price: Decimal
+    currency: str
+    as_of: datetime
+    provider: str
+
+    def __post_init__(self) -> None:
+        if (
+            not isinstance(self.price, Decimal)
+            or not self.price.is_finite()
+            or not is_price(self.price)
+        ):
+            raise PriceUnavailable("The source sent a price finpanel can't use")
+        if self.as_of.tzinfo is None or self.as_of.utcoffset() is None:
+            raise PriceUnavailable("The source sent a time without a zone")
+
+
+class PriceSource(Protocol):
+    # Recorded on each quote (`Quote.provider`) and in logs.
+    name: str
+
+    async def search(self, query: str) -> list[Listing]: ...
+
+    async def latest(self, listings: list[Listing]) -> dict[Listing, Quote]:
+        """Quotes for what it could price; the rest is left out. Raises only when nothing could
+        be asked (no listing it can price, or a limit hit before any answer)."""
+        ...
+
+    async def history(self, listing: Listing, start: date, end: date) -> list[HistoryRow]:
+        """Daily closes from `start` to `end`, both included, oldest first."""
+        ...
+
+    async def aclose(self) -> None: ...

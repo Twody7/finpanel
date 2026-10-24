@@ -28,6 +28,7 @@ def import_all_models() -> None:
     import finpanel.modules.categories.models  # noqa: F401
     import finpanel.modules.expenses.models  # noqa: F401
     import finpanel.modules.household.models  # noqa: F401
+    import finpanel.modules.investments.models  # noqa: F401
     import finpanel.modules.jobs.models  # noqa: F401
     import finpanel.modules.plan.models  # noqa: F401
     import finpanel.modules.settings.models  # noqa: F401

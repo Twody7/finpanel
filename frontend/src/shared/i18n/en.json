@@ -72,7 +72,15 @@
       "nothingYet": "Nothing this month yet",
       "toSort_one": "{{count}} entry to categorise · figures may change",
       "toSort_other": "{{count}} entries to categorise · figures may change",
-      "previous": "{{month}}: <amount>{{amount}}</amount>"
+      "previous": "{{month}}: <amount>{{amount}}</amount>",
+      "investments": "Investments",
+      "investmentsLast30": "<amount>{{amount}}</amount> <pct/> · last 30 days",
+      "investmentsSinceDay": "<amount>{{amount}}</amount> <pct/> · since {{date}}",
+      "investmentsSame": "No change in 30 days",
+      "investmentsSameDay": "No change since {{date}}",
+      "investmentsHoldings_one": "In {{count}} holding",
+      "investmentsHoldings_other": "In {{count}} holdings",
+      "investmentsWaiting": "Waiting for prices"
     },
     "sync": {
       "button": "Sync",
@@ -468,8 +476,10 @@
       "historyHint": "Only used the first time an account syncs.",
       "transactionCount_one": "{{count}} transaction synced",
       "transactionCount_other": "{{count}} transactions synced",
-      "balance": "Balance",
-      "previousBalance": "Currently {{amount}}",
+      "balance": "Balance in {{currency}}",
+      "previousBalance": "Currently {{amount}}. Set it to what {{account}} shows.",
+      "balanceHint": "Set it to what {{account}} shows.",
+      "balanceInvalid": "Enter the balance as a number, like 3685.50.",
       "archive": "Archive",
       "archiveTitle": "Archive {{name}}?",
       "archiveWarning": "Its history is kept, and you can restore it later.",
@@ -551,7 +561,11 @@
         "groupPlanRole_one": "One of these accounts has a role in the Monthly plan. Give the role to another account on the Accounts tab, then set its buffer or share in Admin → Monthly plan so the shares add up to 100% again.",
         "groupPlanRole_other": "{{formatted}} of these accounts have a role in the Monthly plan. Give their roles to other accounts on the Accounts tab, then set their buffers or shares in Admin → Monthly plan so the shares add up to 100% again.",
         "groupClosedMonthBalances_one": "{{formatted}} balance in closed months",
-        "groupClosedMonthBalances_other": "{{formatted}} balances in closed months"
+        "groupClosedMonthBalances_other": "{{formatted}} balances in closed months",
+        "holdings_one": "{{formatted}} investment holding",
+        "holdings_other": "{{formatted}} investment holdings",
+        "investmentEntries_one": "{{formatted}} buy, sale or unit edit in the investments history. The investments figures are worked out again without it, closed months included.",
+        "investmentEntries_other": "{{formatted}} buys, sales and unit edits in the investments history. The investments figures are worked out again without them, closed months included."
       },
       "consequence": "Its transactions leave Expenses, so totals for past months change. Closed months keep their figures: the Monthly plan shows them under Changed since closing, where Update figures brings them up to date.",
       "consequencePlural": "Their transactions leave Expenses, so totals for past months change. Closed months keep their figures: the Monthly plan shows them under Changed since closing, where Update figures brings them up to date.",
@@ -610,7 +624,8 @@
       "done": "Done"
     },
     "bankName": "Bank’s name: {{name}}",
-    "deepLinkMissing": "That account isn’t in the list: it may be archived. Restore it from Archived accounts to change its role."
+    "deepLinkMissing": "That account isn’t in the list: it may be archived. Restore it from Archived accounts to change its role.",
+    "investments": "Holds <amount>{{amount}}</amount> in investments"
   },
   "settings": {
     "eb": {
@@ -654,6 +669,8 @@
     },
     "pricing": {
       "coingecko": "CoinGecko API key (optional)",
+      "fetch_logos": "Fetch logos for your holdings",
+      "fetch_logos_hint": "finpanel downloads each listing's logo once, by its ticker, and keeps it.",
       "alpha_vantage": "Alpha Vantage API key (optional)"
     },
     "groups": {
@@ -734,7 +751,7 @@
         "policies": {
           "privacy": {
             "label": "Privacy policy",
-            "text": "finpanel is a personal, self-hosted finance panel used only by its owner's household. Bank data fetched through Enable Banking (accounts, balances and transactions) is stored on a computer the owner controls. If the owner turns on Google Drive backups, encrypted copies of that data are also kept in the owner's own Google Drive; they are encrypted before they leave, with a key Google never receives. The data is never shared with or sold to anyone else, and it isn't used for advertising or profiling. If the owner sets a Brave Search API key, the cleaned-up description of an entry they choose to look up is sent to Brave Search. The owner can disconnect a bank and delete its data at any time."
+            "text": "finpanel is a personal, self-hosted finance panel used only by its owner's household. Bank data fetched through Enable Banking (accounts, balances and transactions) is stored on a computer the owner controls. If the owner turns on Google Drive backups, encrypted copies of that data are also kept in the owner's own Google Drive; they are encrypted before they leave, with a key Google never receives. The data is never shared with or sold to anyone else, and it isn't used for advertising or profiling. If the owner sets a Brave Search API key, the cleaned-up description of an entry they choose to look up is sent to Brave Search. To price investments, finpanel sends Yahoo Finance and CoinGecko what the owner types in an investment search, sends Yahoo Finance the ticker of each search result to look up its currency, and asks them (and Alpha Vantage, if the owner sets its key) for the prices of the listings the owner picks or holds, by their tickers. It fetches each listing's logo once, from CoinGecko for a coin or from Financial Modeling Prep by its ticker, unless the owner turns that off, and keeps it. It fetches exchange rates from the European Central Bank. It never sends units, amounts or accounts. The owner can disconnect a bank and delete its data at any time."
           },
           "terms": {
             "label": "Terms",
@@ -1344,7 +1361,9 @@
     "details": "Details",
     "off": "Off",
     "offUntilNeeded": "Only after a failed upload",
+    "whenListingAdded": "When a listing is added",
     "dailyAt": "Daily at {{time}} UTC",
+    "hourlyAt": "Every hour at :{{minute}}",
     "weeklyAt": "Every {{day}} at {{time}} UTC",
     "onceAt": "Once, {{when}} UTC",
     "weekdays": {
@@ -2350,6 +2369,297 @@
       "notCounted_one": "{{count}} planned transfer wasn’t done, so it isn’t counted.",
       "notCounted_other": "{{count}} planned transfers weren’t done, so they aren’t counted.",
       "empty": "Nothing came in or went out in {{month}}."
+    }
+  },
+  "investments": {
+    "title": "Investments",
+    "updated": {
+      "today": "Updated at <time>{{time}}</time>",
+      "yesterday": "Updated yesterday at <time>{{time}}</time>",
+      "date": "Updated {{date}} at <time>{{time}}</time>",
+      "waiting": "Waiting for prices"
+    },
+    "refresh": {
+      "label": "Refresh prices",
+      "busy": "Refreshing prices",
+      "waiting": "Refreshed recently: try again at {{time}}",
+      "tooSoon": "Prices were refreshed a moment ago. Try again at {{time}}.",
+      "tooSoonNoTime": "Prices were refreshed a moment ago. Try again in a few minutes.",
+      "notStarted": "Prices couldn’t be refreshed: {{error}}. Try again in a moment.",
+      "crashed": "Couldn’t refresh prices: try again in a few minutes.",
+      "noneCame_one": "No price came back: the source didn’t answer. finpanel asks again at its next refresh.",
+      "noneCame_other": "No price came back: the sources didn’t answer. finpanel asks again at its next refresh.",
+      "slow": "The price refresh is still running. The prices update when it finishes; Admin → Jobs shows the run."
+    },
+    "stale": {
+      "label_one": "{{count}} price is out of date",
+      "label_other": "{{count}} prices are out of date",
+      "tip": "Out of date: {{symbols}}"
+    },
+    "kpi": {
+      "title": "Your investments at a glance",
+      "worth": "Worth today",
+      "accounts_one": "Across {{count}} account",
+      "accounts_other": "Across {{count}} accounts",
+      "leftOut": {
+        "label_one": "{{count}} holding isn't counted",
+        "label_other": "{{count}} holdings aren't counted",
+        "noPrice": "No price: {{symbols}}",
+        "noRate": "No rate for {{currencies}}: {{symbols}}",
+        "more": "{{list}} and {{count}} more"
+      },
+      "last30": "Last 30 days",
+      "sinceStart": "Since {{month}}",
+      "sinceDay": "Since {{date}}",
+      "readyTomorrow": "Ready tomorrow",
+      "waiting": "Waiting for prices"
+    },
+    "change": {
+      "up": "Market up",
+      "down": "Market down",
+      "flat": "Market unchanged",
+      "added": "{{amount}} added",
+      "takenOut": "{{amount}} taken out",
+      "noFlow": "Nothing added or taken out",
+      "leftOut_one": "{{count}} left out · no price on {{date}}",
+      "leftOut_other": "{{count}} left out · no price on {{date}}",
+      "leftOutLabel_one": "{{count}} holding left out",
+      "leftOutLabel_other": "{{count}} holdings left out"
+    },
+    "kinds": {
+      "etf": "ETFs",
+      "stock": "Stocks",
+      "fund": "Funds",
+      "crypto": "Crypto",
+      "other": "Other"
+    },
+    "split": {
+      "title": "Split",
+      "byKind": "By kind",
+      "byHolding": "By holding",
+      "altcoins": "Altcoins ({{count}})",
+      "other": "Other ({{count}})",
+      "small": "<1%"
+    },
+    "holdings": {
+      "title": "Holdings",
+      "trade": "Trade",
+      "columns": {
+        "holding": "Holding",
+        "units": "Units",
+        "price": "Price",
+        "value": "Value",
+        "actions": "Actions"
+      },
+      "order": {
+        "label": "Order by",
+        "value-desc": "Value, largest first",
+        "value-asc": "Value, smallest first",
+        "name-asc": "Name, A to Z",
+        "name-desc": "Name, Z to A",
+        "units-desc": "Units, most first",
+        "units-asc": "Units, fewest first",
+        "price-desc": "Price, highest first",
+        "price-asc": "Price, lowest first"
+      }
+    },
+    "line": {
+      "priceFrom": {
+        "today": "Price from today, {{time}}",
+        "yesterday": "Price from yesterday, {{time}}",
+        "date": "Price from {{date}}, {{time}}",
+        "close": "Closing price of {{date}}"
+      },
+      "day": {
+        "up": "Up {{pct}} today",
+        "down": "Down {{pct}} today",
+        "flat": "Unchanged today",
+        "upOn": "Up {{pct}} on {{date}}",
+        "downOn": "Down {{pct}} on {{date}}",
+        "flatOn": "Unchanged on {{date}}"
+      },
+      "priceSr": "{{priceFrom}}. {{move}}.",
+      "age": {
+        "hours_one": "{{count}} hour old",
+        "hours_other": "{{count}} hours old",
+        "days_one": "{{count}} day old",
+        "days_other": "{{count}} days old",
+        "weeks_one": "{{count}} week old",
+        "weeks_other": "{{count}} weeks old"
+      },
+      "noPrice": "No price yet",
+      "notCounted": "Not counted",
+      "noRate": "No exchange rate for {{currency}}",
+      "soldOut": "Sold out",
+      "soldOutHint": "Held no more. It stays here for 30 days after its last entry, so History can still correct it.",
+      "notHeldYet": "Not held yet",
+      "noPriceAt": "No price yet. Next try at {{time}}.",
+      "noPriceHour": "No price yet. Next try within the hour.",
+      "noPriceMarket": "No price yet. Next try during market hours.",
+      "listingOn": "{{symbol}} on {{exchange}}",
+      "relist": "Change market",
+      "archived": "{{name}} (archived)",
+      "upcoming": "<units>{{units}}</units> from {{day}}",
+      "buy": "Buy",
+      "buyNamed": "Buy {{name}} · {{symbol}}",
+      "sell": "Sell",
+      "sellNamed": "Sell {{name}} · {{symbol}}",
+      "more": "More for {{name}} · {{symbol}}",
+      "editUnits": "Edit units",
+      "history": "History"
+    },
+    "empty": {
+      "title": "No investments yet",
+      "body": "Add what you hold. Prices update on their own."
+    },
+    "dialog": {
+      "title": {
+        "trade": "Trade",
+        "more": "Buy {{symbol}}",
+        "sold": "Sell {{symbol}}",
+        "edit": "Edit units of {{symbol}}",
+        "history": "History of {{symbol}}",
+        "relist": "Change market for {{symbol}}"
+      },
+      "side": {
+        "buy": "Buy",
+        "sell": "Sell"
+      },
+      "youHold": "You hold <units>{{units}}</units>",
+      "today": "today {{price}}",
+      "subtitle": "{{name}} · {{exchange}}"
+    },
+    "kind": {
+      "etf": "ETF",
+      "stock": "Stock",
+      "fund": "Fund",
+      "crypto": "Crypto",
+      "other": "Other"
+    },
+    "search": {
+      "label": "What did you buy?",
+      "sellLabel": "What did you sell?",
+      "relistLabel": "Which market do you want to follow?",
+      "hint": "A name, ticker or ISIN, like Vanguard FTSE All-World, AAPL or IE00B3RBWM25.",
+      "pickHint": "Pick the market you bought on: its price is the one finpanel follows. Coins are in the same search.",
+      "results_one": "{{count}} result",
+      "results_other": "{{count}} results",
+      "none": "No results",
+      "searching": "Searching",
+      "empty": "Nothing found for \"{{query}}\". Try the ticker or the ISIN: both are on your broker's statement.",
+      "noneHeld": "You hold nothing matching \"{{query}}\".",
+      "busy": "That's a lot of searches in a row: wait a minute, then search again.",
+      "youHold": "You hold <units>{{units}}</units>",
+      "change": "Change",
+      "pick": "Pick what you bought from the list: search by name, ticker or ISIN.",
+      "pickSold": "Pick what you sold from the list.",
+      "pickMarket": "Pick the market to follow from the list: search by name, ticker or ISIN."
+    },
+    "form": {
+      "units": "Units",
+      "date": "Date",
+      "price": "Price per unit in {{currency}} (optional)",
+      "fees": "Fees in {{currency}} (optional)",
+      "boughtAt": "Bought at",
+      "soldFrom": "Sold from",
+      "account": "Account",
+      "accountOption": "{{name}} · {{currency}}",
+      "how": "How",
+      "set": "Set total to",
+      "add": "Add",
+      "take": "Take off",
+      "unitsSet": "Units you hold now",
+      "unitsAdd": "Units to add",
+      "unitsTake": "Units to take off",
+      "note": "Note (optional)",
+      "otherAccounts": "Other accounts",
+      "priceHintBuy": "Leave it empty if you don't know it: the cash at the account then stays as it is.",
+      "priceHintSold": "Leave it empty if you don't know it: the cash at the account then stays as it is.",
+      "whereHint": "You hold it in {{count}} accounts: pick the one this buy went into.",
+      "whereHintSold": "You hold it in {{count}} accounts: pick the one this sale came from.",
+      "addAccountHint": "Not in the list? Add the account on <accounts>Admin → Accounts</accounts> first.",
+      "addAccountHintOne": "To record it in another account, add it on <accounts>Admin → Accounts</accounts> first.",
+      "dayHint": "The day you bought it. For a holding you've had for a while, an older date keeps this year's figures right.",
+      "heldHint": "You hold <units>{{units}}</units> at {{account}}.",
+      "noteHint": "Why it changed, like a move to a hardware wallet or a staking reward.",
+      "noAccount": "There's no account to record it in yet. Add a manual account for your broker or wallet on <accounts>Admin → Accounts</accounts>, then come back.",
+      "errors": {
+        "unitsBuyEmpty": "Enter how many units you bought, like 2 or 0.5.",
+        "unitsSellEmpty": "Enter how many units you sold, like 2 or 0.5.",
+        "unitsInvalid": "Enter a number of units above zero, like 2 or 0.5.",
+        "unitsDecimals": "Use at most 10 decimals.",
+        "unitsAboveHeld": "You hold {{units}} at {{account}}: enter {{units}} or fewer.",
+        "setInvalid": "Enter how many units you hold now, like 1.2 or 0.",
+        "setSame": "That's what you hold already: enter the new figure.",
+        "addInvalid": "Enter how many units to add, like 0.01.",
+        "takeInvalid": "Enter how many units to take off, like 0.5.",
+        "takeAboveHeld": "You hold {{units}} at {{account}}: take off at most that.",
+        "dayEmpty": "Enter the date, or pick it from the calendar.",
+        "dayFuture": "That's a day still to come: pick today or an earlier day.",
+        "price": "Enter the price per unit as a number above zero, or leave it empty.",
+        "fees": "Enter the fees as a number, like 1.50, or leave them empty.",
+        "feesNeedPrice": "Fees go with a price: enter the price per unit too, or leave fees empty."
+      }
+    },
+    "summary": {
+      "hold": "You'll hold <units>{{units}}</units> {{symbol}}",
+      "holdNone": "You'll hold none at {{account}}",
+      "newHolding": "New holding: <units>{{units}}</units> {{symbol}} at {{account}}",
+      "edit": "You'll hold <units>{{units}}</units> {{symbol}} at {{account}} (<delta>{{delta}}</delta>)",
+      "at": "at {{account}}",
+      "cash": {
+        "off": "<m>{{amount}}</m> comes off the cash at {{account}} (<m>{{before}}</m> → <m>{{after}}</m>)",
+        "offAbout": "about <m>{{amount}}</m> comes off the cash at {{account}} (<m>{{before}}</m> → <m>{{after}}</m>)",
+        "in": "<m>{{amount}}</m> goes into the cash at {{account}} (<m>{{before}}</m> → <m>{{after}}</m>)",
+        "inAbout": "about <m>{{amount}}</m> goes into the cash at {{account}} (<m>{{before}}</m> → <m>{{after}}</m>)",
+        "offNew": "<m>{{amount}}</m> comes off the cash at {{account}}, which has no balance yet",
+        "offNewAbout": "about <m>{{amount}}</m> comes off the cash at {{account}}, which has no balance yet",
+        "inNew": "<m>{{amount}}</m> goes into the cash at {{account}}, which has no balance yet",
+        "inNewAbout": "about <m>{{amount}}</m> goes into the cash at {{account}}, which has no balance yet"
+      },
+      "bankSync": "the cash at {{account}} updates with its next sync",
+      "untouched": "cash isn't touched",
+      "unanswered": "Couldn't work out the cash effect. Save still checks it.",
+      "belowZero": "That takes the cash at {{account}} below zero. Check the units and price, or update the cash first."
+    },
+    "saved": {
+      "bought": "Saved: bought {{units}} {{symbol}} on {{date}}.",
+      "sold": "Saved: sold {{units}} {{symbol}} on {{date}}.",
+      "edited": "Saved: you now hold {{units}} {{symbol}} at {{account}}.",
+      "cash": "Cash at {{account}}: {{amount}}.",
+      "upcoming": "finpanel's days run on UTC, so it shows on this page from {{time}}. Until then the page still shows what you held before: there's no need to record it again.",
+      "done": "Done"
+    },
+    "history": {
+      "bought": "Bought <units>{{units}}</units>",
+      "boughtAt": "Bought <units>{{units}}</units> at {{price}}",
+      "sold": "Sold <units>{{units}}</units>",
+      "soldAt": "Sold <units>{{units}}</units> at {{price}}",
+      "adjust": "Units edited <units>{{units}}</units>",
+      "opening": "Starting units <units>{{units}}</units>",
+      "fees": "fees <m>{{fees}}</m>",
+      "source": {
+        "import_xtb": "From XTB's report",
+        "import_degiro": "From DEGIRO's export"
+      },
+      "noCash": "No cash moved",
+      "archived": "Archived account",
+      "delete": "Delete: {{what}} on {{date}} at {{account}}",
+      "what": {
+        "buy": "bought {{units}}",
+        "sell": "sold {{units}}",
+        "adjust": "units edited {{units}}",
+        "opening": "starting units {{units}}"
+      },
+      "emptyTitle": "No entries left",
+      "emptyBody": "This holding is no longer on the page.",
+      "deleted": "Deleted: {{what}} {{symbol}} on {{date}}.",
+      "cashBack": "Cash at {{account}} is back to {{amount}}."
+    },
+    "relist": {
+      "body": "finpanel will follow the market you pick for everything you hold of {{symbol}}, history included.",
+      "follow": "Follow this market",
+      "done": "{{old}} now follows {{symbol}} on {{exchange}}."
     }
   },
   "restarting": {

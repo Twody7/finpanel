@@ -189,7 +189,11 @@ test("with Hide amounts on, the balance being replaced says hidden instead", () 
     render(<ManageAccountDialog account={manual} onClose={() => {}} />, {
       wrapper: TestProviders,
     });
-    expect(screen.getByText("Currently hidden")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Currently hidden. Set it to what Cash at a broker shows.",
+      ),
+    ).toBeInTheDocument();
     expect(screen.queryByText(/5,120\.00/)).not.toBeInTheDocument();
   } finally {
     localStorage.removeItem("finpanel.hideAmounts");
@@ -263,6 +267,143 @@ test("the manual balance field shows two decimals, and Save waits for a real cha
   await user.type(field, "5");
   expect(save).toBeEnabled();
 });
+
+test("the balance field is the shared one: its currency in the label, and a typo caught on blur and on Save", async () => {
+  const puts: unknown[] = [];
+  server.use(
+    http.put("/api/v1/accounts/:id/balance", async ({ request }) => {
+      puts.push(await request.json());
+      return HttpResponse.json(manual.balance);
+    }),
+  );
+  const user = userEvent.setup();
+  render(<ManageAccountDialog account={manual} onClose={() => {}} />, {
+    wrapper: TestProviders,
+  });
+  const field = screen.getByLabelText("Balance in USD");
+  expect(field).toHaveAccessibleDescription(
+    "Currently $5,120.00. Set it to what Cash at a broker shows.",
+  );
+  await user.clear(field);
+  await user.type(field, "5,200.50");
+  await user.tab();
+  const problem = "Enter the balance as a number, like 3685.50.";
+  expect(field).toHaveAccessibleDescription(problem);
+  await user.click(screen.getByRole("button", { name: /^save$/i }));
+  expect(puts).toHaveLength(0);
+  // A comma before exactly three digits is a thousands separator, not a decimal comma:
+  // "3,685" is refused rather than saved as 3.685.
+  await user.clear(field);
+  await user.type(field, "3,685");
+  await user.tab();
+  expect(field).toHaveAccessibleDescription(problem);
+  await user.click(screen.getByRole("button", { name: /^save$/i }));
+  expect(puts).toHaveLength(0);
+  // Editing clears the error; a decimal comma is a decimal point.
+  await user.clear(field);
+  expect(screen.queryByText(problem)).not.toBeInTheDocument();
+  await user.type(field, "5200,50");
+  await user.click(screen.getByRole("button", { name: /^save$/i }));
+  expect(puts).toEqual([{ amount: "5200.50" }]);
+});
+
+test("a pt-PT household's point before three digits is a thousand, never a fraction", async () => {
+  // The mirror of "3,685" in English: "1.234" means one thousand two hundred and thirty-four
+  // to a Portuguese household, so it is refused rather than saved as 1.234 (M11).
+  server.use(
+    http.get("/api/v1/household", () =>
+      HttpResponse.json({
+        id: "h",
+        name: "My household",
+        base_currency: "EUR",
+        locale: "pt-PT",
+        number_format: "auto",
+        setup_completed: true,
+        setup_progress: {},
+      }),
+    ),
+  );
+  const puts: unknown[] = [];
+  server.use(
+    http.put("/api/v1/accounts/:id/balance", async ({ request }) => {
+      puts.push(await request.json());
+      return HttpResponse.json(manual.balance);
+    }),
+  );
+  const user = userEvent.setup();
+  render(<ManageAccountDialog account={manual} onClose={() => {}} />, {
+    wrapper: TestProviders,
+  });
+  const field = screen.getByLabelText("Balance in USD");
+  // Once the household (and its locale) has loaded.
+  await waitFor(() =>
+    expect(field).toHaveAccessibleDescription(/Currently .*5.?120,00/),
+  );
+  const problem = "Enter the balance as a number, like 3685.50.";
+  await user.clear(field);
+  await user.type(field, "1.234");
+  await user.tab();
+  expect(field).toHaveAccessibleDescription(problem);
+  await user.click(screen.getByRole("button", { name: /^save$/i }));
+  expect(puts).toHaveLength(0);
+  // Its decimal comma takes up to four decimals; a point before four digits is a decimal.
+  await user.clear(field);
+  await user.type(field, "1,234");
+  await user.click(screen.getByRole("button", { name: /^save$/i }));
+  await waitFor(() => expect(puts).toEqual([{ amount: "1.234" }]));
+});
+
+test.each([
+  ["pt-PT", "12,345"],
+  ["en-GB", "12.345"],
+])(
+  "a %s household's own prefill of 12.3450 is accepted untouched",
+  async (locale, shown) => {
+    server.use(
+      http.get("/api/v1/household", () =>
+        HttpResponse.json({
+          id: "h",
+          name: "My household",
+          base_currency: "EUR",
+          locale,
+          number_format: "auto",
+          setup_completed: true,
+          setup_progress: {},
+        }),
+      ),
+    );
+    const puts: unknown[] = [];
+    server.use(
+      http.put("/api/v1/accounts/:id/balance", async ({ request }) => {
+        puts.push(await request.json());
+        return HttpResponse.json(manual.balance);
+      }),
+    );
+    const user = userEvent.setup();
+    render(
+      <ManageAccountDialog
+        account={{
+          ...manual,
+          balance: { ...manual.balance, amount: "12.3450" },
+        }}
+        onClose={() => {}}
+      />,
+      { wrapper: TestProviders },
+    );
+    const field = screen.getByLabelText("Balance in USD");
+    await waitFor(() => expect(field).toHaveValue(shown));
+    const save = screen.getByRole("button", { name: /^save$/i });
+    // Untouched, it is no change, and leaving it is no error.
+    expect(save).toBeDisabled();
+    await user.click(field);
+    await user.tab();
+    expect(field).not.toHaveAccessibleDescription(/Enter the balance/);
+    // A trailing zero is a real edit that keeps the exact stored decimal.
+    await user.type(field, "0");
+    await user.click(save);
+    await waitFor(() => expect(puts).toEqual([{ amount: "12.3450" }]));
+  },
+);
 
 test("a balance with more than two decimals is shown whole, so an edit never shortens it", () => {
   render(

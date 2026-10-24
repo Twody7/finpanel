@@ -91,6 +91,25 @@ export const formatMoney = (
     .format(amount as never)
     .replace("-", "\u2212");
 
+/**
+ * A number of units (shares, coins) from the API's decimal string, exactly: every decimal it
+ * carries, up to `maxDecimals` (10, the ledger's scale), with trailing zeros trimmed
+ * ("0.0004650900" → "0.00046509", "1737726.0000000000" → "1,737,726"). Intl reads the string
+ * as a decimal, so a cap rounds the digits as written, never a binary float. Typography is
+ * the household's (`useLocale()`); a negative takes the true minus sign, as money does.
+ */
+export const formatUnits = (
+  units: string,
+  locale: string,
+  opts: { maxDecimals?: number; signDisplay?: "auto" | "exceptZero" } = {},
+) =>
+  new Intl.NumberFormat(locale, {
+    maximumFractionDigits: opts.maxDecimals ?? 10,
+    signDisplay: opts.signDisplay ?? "auto",
+  })
+    .format(units as never)
+    .replace("-", "\u2212");
+
 const RELATIVE_UNITS: [Intl.RelativeTimeFormatUnit, number][] = [
   ["year", 365 * 24 * 3600],
   ["month", 30 * 24 * 3600],
@@ -117,4 +136,13 @@ export function formatRelative(iso: string, locale: string, now = new Date()) {
     }
   }
   return format.format(0, "second");
+}
+
+/** The household's decimal mark: "." for en-GB, "," for pt-PT. */
+export function decimalMark(locale: string) {
+  return (
+    new Intl.NumberFormat(locale)
+      .formatToParts(1.5)
+      .find((p) => p.type === "decimal")?.value ?? "."
+  );
 }

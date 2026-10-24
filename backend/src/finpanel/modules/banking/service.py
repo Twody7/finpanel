@@ -16,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from finpanel.core import crypto
 from finpanel.core.audit import record as audit
 from finpanel.core.errors import BadRequest, Conflict, NotFound
-from finpanel.core.registry import account_dependents
+from finpanel.core.registry import account_deleting, account_dependents
 from finpanel.modules.banking import transaction_service as tx
 from finpanel.modules.banking.errors import check_confirm_name, provider_error_to_app_error
 from finpanel.modules.banking.models import (
@@ -683,6 +683,17 @@ async def account_names(session: AsyncSession, household_id: uuid.UUID) -> dict[
     return {account_id: name for account_id, name in rows.tuples()}
 
 
+async def account_owners(
+    session: AsyncSession, household_id: uuid.UUID
+) -> dict[uuid.UUID, uuid.UUID | None]:
+    """Every account's owner by id, archived ones included: the child it belongs to, or None
+    for the household's own."""
+    rows = await session.execute(
+        select(Account.id, Account.owner_child_id).where(Account.household_id == household_id)
+    )
+    return {account_id: owner for account_id, owner in rows.tuples()}
+
+
 async def balances_as_of(
     session: AsyncSession, household_id: uuid.UUID, day: date
 ) -> list[BalanceAsOf]:
@@ -850,10 +861,12 @@ async def set_in_expenses(session: AsyncSession, account: Account, shown: bool) 
 
 async def set_manual_balance(
     session: AsyncSession,
-    actor_id: uuid.UUID,
+    actor_id: uuid.UUID | None,
     account_id: uuid.UUID,
     household_id: uuid.UUID,
     amount: Decimal,
+    *,
+    reason: str | None = None,
 ) -> AccountBalance:
     account = await get_account(session, account_id, household_id)
     if account.kind != "manual":
@@ -893,10 +906,61 @@ async def set_manual_balance(
         actor_user_id=actor_id,
         target_type="account",
         target_id=str(account.id),
-        metadata={},
+        metadata={"reason": reason} if reason is not None else {},
     )
     await session.flush()
     return row
+
+
+# A balance is stored as Numeric(18, 4): under 1e14 either way.
+MAX_BALANCE = Decimal("1e14")
+
+
+async def manual_balance(session: AsyncSession, account_id: uuid.UUID) -> Decimal:
+    """A manual account's latest balance; none recorded counts as 0."""
+    latest = (
+        await session.execute(
+            select(AccountBalance.amount)
+            .where(AccountBalance.account_id == account_id, AccountBalance.balance_type == "manual")
+            .order_by(AccountBalance.captured_at.desc(), AccountBalance.id.desc())
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+    return latest if latest is not None else Decimal(0)
+
+
+def manual_balance_after(before: Decimal, delta: Decimal) -> Decimal:
+    """The balance once `delta` moves it, refused when either is too large to store."""
+    balance = before + delta
+    if abs(delta) >= MAX_BALANCE or abs(balance) >= MAX_BALANCE:
+        raise BadRequest("That is more money than an account can hold")
+    return balance
+
+
+async def adjust_manual_balance(
+    session: AsyncSession,
+    actor_id: uuid.UUID | None,
+    account_id: uuid.UUID,
+    household_id: uuid.UUID,
+    delta: Decimal,
+    *,
+    reason: str,
+) -> AccountBalance:
+    """Move a manual account's balance by `delta` from its latest snapshot (none counts as 0).
+
+    For what another module moves on its own (a buy paid from broker cash, a transfer the
+    plan's checklist matched): `reason` names it in the audit log; no actor is the system.
+    The account row is locked first, so two moves at once add up instead of one overwriting
+    the other. An archived account's balance stays as it was archived.
+    """
+    account = await get_account(session, account_id, household_id)
+    if account.archived_at is not None:
+        raise Conflict("The account is archived: restore it to update its balance")
+    await session.execute(select(Account.id).where(Account.id == account.id).with_for_update())
+    balance = manual_balance_after(await manual_balance(session, account.id), delta)
+    return await set_manual_balance(
+        session, actor_id, account_id, household_id, balance, reason=reason
+    )
 
 
 async def archive_account(
@@ -983,8 +1047,12 @@ async def _delete_account(session: AsyncSession, actor_id: uuid.UUID, account: A
     # (and pairs) in between the release below and the cascade.
     await session.execute(select(Account.id).where(Account.id == account.id).with_for_update())
     items = await _deletion_items(session, account.household_id, [account])
+    # The modules' own work while their rows are still there (investments queues the
+    # recompute of its snapshots from the account's first entry).
+    await account_deleting.run(session, account.household_id, account.id)
     # Peers first, so the far side of a transfer is released rather than left pointing at
-    # nothing; the rest (balances, plan role, checklist lines, closed-month rows) cascades.
+    # nothing; the rest (balances, plan role, checklist lines, closed-month rows, holdings and
+    # their entries) cascades.
     await tx.delete_for_account(session, account.household_id, account.id)
     await session.delete(account)
     await audit(

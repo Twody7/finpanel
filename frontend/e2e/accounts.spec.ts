@@ -168,7 +168,7 @@ test("updates the balance through the Manage dialog, saved only on explicit Save
   }
 
   let dialog = await openManageDialog();
-  const balanceField = dialog.getByLabel(/^balance$/i);
+  const balanceField = dialog.getByLabel(/^balance in [A-Z]{3}$/i);
   await expect(balanceField).toHaveValue(rawValue(OPENING_BALANCE));
   // The previous value stays visible while editing, so a mistyped balance is never the only
   // number on screen.
@@ -191,10 +191,10 @@ test("updates the balance through the Manage dialog, saved only on explicit Save
 
   // Reopen: the field is back to the still-saved value, then commit through Save this time.
   dialog = await openManageDialog();
-  await expect(dialog.getByLabel(/^balance$/i)).toHaveValue(
+  await expect(dialog.getByLabel(/^balance in [A-Z]{3}$/i)).toHaveValue(
     rawValue(OPENING_BALANCE),
   );
-  await dialog.getByLabel(/^balance$/i).fill(UPDATED_BALANCE);
+  await dialog.getByLabel(/^balance in [A-Z]{3}$/i).fill(UPDATED_BALANCE);
   await dialog.getByRole("button", { name: /^save$/i }).click();
   await dialog.getByRole("button", { name: "Close" }).last().click();
   await expect(dialog).not.toBeVisible();

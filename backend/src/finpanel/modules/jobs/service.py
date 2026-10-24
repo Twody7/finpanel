@@ -67,6 +67,41 @@ async def active_runs_by(
     return {str(run.payload[key]): run for run in (await session.execute(q)).scalars()}
 
 
+async def latest_run_by(
+    session: AsyncSession,
+    job_name: str,
+    key: str,
+    value: str,
+    registry: JobRegistry = job_registry,
+) -> JobRun | None:
+    """A job's newest run, in any state, whose payload has `key` set to `value`."""
+    _ensure_registered(job_name, registry)
+    q = (
+        select(JobRun)
+        .where(JobRun.job_name == job_name, JobRun.payload[key].astext == value)
+        .order_by(JobRun.created_at.desc(), JobRun.id.desc())
+        .limit(1)
+    )
+    return (await session.execute(q)).scalar_one_or_none()
+
+
+async def queued_runs_held(
+    session: AsyncSession, job_name: str, registry: JobRegistry = job_registry
+) -> list[JobRun]:
+    """A job's runs still waiting in the queue, oldest first, locked until this transaction
+    ends. The worker claims a run with SKIP LOCKED, so none of these can start before what
+    this transaction adds for it is committed: work a waiting run will pick up is not lost to
+    a run that started a moment too early."""
+    _ensure_registered(job_name, registry)
+    q = (
+        select(JobRun)
+        .where(JobRun.job_name == job_name, JobRun.status == "queued")
+        .order_by(JobRun.created_at, JobRun.id)
+        .with_for_update()
+    )
+    return list((await session.execute(q)).scalars())
+
+
 async def list_runs(session: AsyncSession, job_name: str, limit: int = 20) -> list[JobRun]:
     _ensure_registered(job_name, job_registry)
     q = (
@@ -147,5 +182,17 @@ async def finished_runs(
         .where(JobRun.job_name.in_(job_names), JobRun.status.not_in(ACTIVE))
         .order_by(JobRun.finished_at.desc().nulls_last(), JobRun.created_at.desc())
         .limit(limit)
+    )
+    return list((await session.execute(q)).scalars())
+
+
+async def finished_runs_of(session: AsyncSession, job_name: str) -> list[JobRun]:
+    """One job's finished runs (kept for 90 days), oldest first, with their payloads: for a
+    job that works out from its own history what is still to redo."""
+    _ensure_registered(job_name, job_registry)
+    q = (
+        select(JobRun)
+        .where(JobRun.job_name == job_name, JobRun.status.not_in(ACTIVE))
+        .order_by(JobRun.created_at, JobRun.id)
     )
     return list((await session.execute(q)).scalars())

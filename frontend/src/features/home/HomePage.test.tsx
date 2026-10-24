@@ -5,6 +5,11 @@ import { summary, year } from "@/features/expenses/fixtures";
 import { HomePage } from "./HomePage";
 import { TestProviders } from "@/test/providers";
 import { currentFixture, everydayFixture } from "@/features/plan/fixtures";
+import {
+  coinLine,
+  lineFixture,
+  overviewFixture,
+} from "@/features/investments/fixtures";
 import { delay } from "msw";
 import { server, http, HttpResponse } from "@/test/server";
 
@@ -893,5 +898,412 @@ describe("the everyday money figure", () => {
     release();
     const figure = await cell();
     expect(value(figure)).toHaveTextContent("€1,000.00");
+  });
+});
+
+describe("the investments figure", () => {
+  // "Last 30 days" is 30 days back from finpanel's day.
+  beforeEach(() =>
+    vi.useFakeTimers({
+      toFake: ["Date"],
+      now: new Date("2026-10-24T09:00:00Z"),
+    }),
+  );
+  afterEach(() => vi.useRealTimers());
+  const holdings = (over: Parameters<typeof overviewFixture>[0] = {}) =>
+    server.use(
+      http.get("/api/v1/investments/overview", () =>
+        HttpResponse.json(overviewFixture(over)),
+      ),
+    );
+  const band = () =>
+    screen.findByRole("region", { name: /this month at a glance/i });
+  const terms = (b: HTMLElement) =>
+    within(b)
+      .queryAllByRole("term")
+      .filter((t) => t.textContent === "Investments");
+  /** The figure's cell: the <div> holding its <dt> label and <dd> value and note. */
+  const cell = async () => {
+    const b = await band();
+    await waitFor(() => expect(terms(b)).toHaveLength(1));
+    return terms(b)[0]!.parentElement!.parentElement!;
+  };
+  const value = (figure: HTMLElement) =>
+    within(figure).getAllByRole("definition")[0]!;
+  const note = (figure: HTMLElement) =>
+    within(figure).getAllByRole("definition")[1]!;
+
+  test("shows only when there are holdings", async () => {
+    // The default overview has no lines: no figure, and the band keeps its four cells.
+    const { container, unmount } = show();
+    const empty = await band();
+    expect(terms(empty)).toHaveLength(0);
+    expect(empty).not.toHaveTextContent(/investments/i);
+    expect(container.querySelectorAll("dl > div")).toHaveLength(4);
+    unmount();
+
+    holdings();
+    show();
+    const figure = await cell();
+    const link = within(figure).getByRole("link", { name: "Investments" });
+    expect(link).toHaveAttribute("href", "/investments");
+    expect(value(figure)).toHaveTextContent(/^€1,700\.00$/);
+  });
+
+  test("Cash available is unchanged by holdings", async () => {
+    holdings();
+    show();
+    await cell();
+    const cash = screen.getByTestId("currency-totals");
+    // The one account's balance alone: the holdings' €1,700.00 is never added to it.
+    expect(within(cash).getAllByRole("definition")[0]).toHaveTextContent(
+      /^€2,480\.15$/,
+    );
+    expect(cash).toHaveTextContent(/across 1 account/i);
+  });
+
+  test("says the change over the last 30 days, then the market's part with an arrow", async () => {
+    holdings();
+    show();
+    const figure = await cell();
+    expect(note(figure)).toHaveTextContent(
+      /^\+€50\.00 Market up 3\.0%.* · last 30 days$/,
+    );
+    expect(
+      within(figure).getByText("+€50.00").closest(".text-success"),
+    ).not.toBeNull();
+    // The % at the note's size, green as it is up, with what was added in its tooltip.
+    const pct = within(figure).getByRole("button", { name: "Market up 3.0%" });
+    expect(pct.closest(".text-xs.text-success")).not.toBeNull();
+    expect(pct).toHaveAccessibleDescription("Nothing added or taken out");
+  });
+
+  test("a fall keeps its minus sign and is red, the amount and the ▼ % alike (Ruling 44)", async () => {
+    holdings({
+      last_30_days: {
+        base_day: "2026-09-24",
+        change: "-75.50",
+        pct: "-4.25",
+        added: "0.00",
+        left_out: 0,
+      },
+    });
+    show();
+    const figure = await cell();
+    expect(note(figure)).toHaveTextContent(
+      /^−€75\.50 Market down 4\.3%.* · last 30 days$/,
+    );
+    expect(
+      within(figure).getByText("−€75.50").closest(".text-danger"),
+    ).not.toBeNull();
+    expect(
+      within(figure)
+        .getByRole("button", { name: "Market down 4.3%" })
+        .closest(".text-xs.text-danger"),
+    ).not.toBeNull();
+  });
+
+  test("money put in is in the %'s tooltip, not the note", async () => {
+    holdings({
+      last_30_days: {
+        base_day: "2026-09-24",
+        change: "5102.00",
+        pct: "2.04",
+        added: "5000.00",
+        left_out: 0,
+      },
+    });
+    show();
+    const figure = await cell();
+    expect(
+      within(figure).getByRole("button", { name: "Market up 2.0%" }),
+    ).toHaveAccessibleDescription("€5,000.00 added");
+  });
+
+  test("money taken out is said as taken out", async () => {
+    holdings({
+      last_30_days: {
+        base_day: "2026-09-24",
+        change: "-1180.00",
+        pct: "1.67",
+        added: "-1200.00",
+        left_out: 0,
+      },
+    });
+    show();
+    const figure = await cell();
+    // The amount fell, the market rose: each part in its own sign's colour.
+    const pct = within(figure).getByRole("button", { name: "Market up 1.7%" });
+    expect(pct.closest(".text-success")).not.toBeNull();
+    expect(pct).toHaveAccessibleDescription("€1,200.00 taken out");
+  });
+
+  test("a line sold out this month is not counted as a holding", async () => {
+    holdings({
+      last_30_days: null,
+      groups: [
+        { kind: "etf", value: "1200.00", lines: [lineFixture()] },
+        {
+          kind: "crypto",
+          value: "0.00",
+          lines: [
+            coinLine({
+              units: "0.0000000000",
+              value: "0.0000",
+              sold_out: true,
+            }),
+          ],
+        },
+      ],
+    });
+    show();
+    const figure = await cell();
+    expect(note(figure)).toHaveTextContent(/^In 1 holding$/);
+  });
+
+  test("a shorter history is named by its day", async () => {
+    holdings({
+      last_30_days: {
+        base_day: "2026-10-23",
+        change: "12.00",
+        pct: "0.71",
+        added: "0.00",
+        left_out: 0,
+      },
+    });
+    show();
+    const figure = await cell();
+    expect(note(figure)).toHaveTextContent(
+      /^\+€12\.00 Market up 0\.7%.* · since 23 Oct$/,
+    );
+  });
+
+  test("no change says so in words", async () => {
+    holdings({
+      last_30_days: {
+        base_day: "2026-09-24",
+        change: "0.00",
+        pct: "0.00",
+        added: "0.00",
+        left_out: 0,
+      },
+    });
+    show();
+    const figure = await cell();
+    expect(note(figure)).toHaveTextContent(/^No change in 30 days$/);
+  });
+
+  test("holdings no source has priced yet say so, not just €0.00", async () => {
+    holdings({
+      worth: "0.00",
+      unpriced: 1,
+      groups: [
+        {
+          kind: "etf",
+          value: "0.00",
+          lines: [lineFixture({ price: null, value: null })],
+        },
+      ],
+    });
+    show();
+    const figure = await cell();
+    expect(note(figure)).toHaveTextContent(/^Waiting for prices$/);
+  });
+
+  test("before the first valuation it counts the holdings", async () => {
+    holdings({ last_30_days: null });
+    show();
+    const figure = await cell();
+    expect(note(figure)).toHaveTextContent(/^In 2 holdings$/);
+  });
+
+  test("Hide amounts blurs its value and its change", async () => {
+    localStorage.setItem("finpanel.hideAmounts", "true");
+    holdings();
+    show();
+    const figure = await cell();
+    expect(within(figure).getByText("€1,700.00")).toHaveAttribute(
+      "aria-hidden",
+      "true",
+    );
+    expect(within(figure).getByText("+€50.00")).toHaveAttribute(
+      "aria-hidden",
+      "true",
+    );
+  });
+
+  test("is absent, and the overview never asked for, when the page is turned off", async () => {
+    let asked = false;
+    server.use(
+      http.get("/api/v1/settings/schema", () =>
+        HttpResponse.json([
+          { key: "navigation.enabled_pages", value: ["expenses"] },
+        ]),
+      ),
+    );
+    // The settings load first, so the overview is never wanted.
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    server.use(
+      household({}),
+      http.get("/api/v1/accounts", () => HttpResponse.json([account()])),
+      http.get("/api/v1/banking/connections", () => HttpResponse.json([])),
+      http.get("/api/v1/investments/overview", () => {
+        asked = true;
+        return HttpResponse.json(overviewFixture());
+      }),
+    );
+    await qc.prefetchQuery({
+      queryKey: ["settings-schema"],
+      queryFn: async () => [
+        { key: "navigation.enabled_pages", value: ["expenses"] },
+      ],
+    });
+    render(
+      <TestProviders queryClient={qc}>
+        <HomePage />
+      </TestProviders>,
+    );
+    const b = await band();
+    await within(b).findByText(/spent in/i);
+    expect(terms(b)).toHaveLength(0);
+    expect(asked).toBe(false);
+  });
+
+  test("the band still shows, without the figure, when the overview fails", async () => {
+    server.use(
+      http.get("/api/v1/investments/overview", () =>
+        HttpResponse.json({ detail: "boom" }, { status: 500 }),
+      ),
+    );
+    show();
+    const b = await band();
+    expect(b).toHaveTextContent("Cash available");
+    expect(terms(b)).toHaveLength(0);
+  });
+
+  test("the band waits for the overview, so the figure never pops in", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    server.use(
+      http.get("/api/v1/investments/overview", async () => {
+        await gate;
+        return HttpResponse.json(overviewFixture());
+      }),
+    );
+    show();
+    await screen.findByRole("heading", { level: 1, name: "Dashboard" });
+    await new Promise((r) => setTimeout(r, 150));
+    expect(screen.queryByTestId("currency-totals")).not.toBeInTheDocument();
+    release();
+    const figure = await cell();
+    expect(value(figure)).toHaveTextContent("€1,700.00");
+  });
+
+  test("reads Cash, Everyday, Investments, Plan, Spent, Income, Net, in that order", async () => {
+    holdings();
+    server.use(
+      http.get("/api/v1/plan/everyday", () =>
+        HttpResponse.json(everydayFixture()),
+      ),
+      http.get("/api/v1/plan/current", () =>
+        HttpResponse.json(currentFixture({ status: "ready" })),
+      ),
+    );
+    show();
+    const b = await band();
+    await within(b).findByRole("link", { name: /october plan/i });
+    await within(b).findByText(/spent in/i);
+    await cell();
+    const labels = within(b)
+      .getAllByRole("term")
+      .map((t) => t.textContent);
+    expect(labels).toEqual([
+      "Cash available",
+      "Everyday money",
+      "Investments",
+      expect.stringMatching(/plan$/i),
+      expect.stringMatching(/^spent in/i),
+      expect.stringMatching(/^income in/i),
+      expect.stringMatching(/^net in/i),
+    ]);
+  });
+
+  test("four money cells: two rows of two on a tablet, twelve tracks from lg, one row from 3xl", async () => {
+    holdings();
+    server.use(
+      http.get("/api/v1/plan/everyday", () =>
+        HttpResponse.json(everydayFixture()),
+      ),
+      http.get("/api/v1/plan/current", () =>
+        HttpResponse.json(currentFixture({ status: "ready" })),
+      ),
+    );
+    const { container } = show();
+    const b = await band();
+    await within(b).findByRole("link", { name: /october plan/i });
+    await within(b).findByText(/spent in/i);
+    await cell();
+    const grid = container.querySelector("dl")!;
+    expect(grid).toHaveClass(
+      "lg:grid-cols-12",
+      "3xl:grid-cols-[1.4fr_repeat(6,minmax(0,1fr))]",
+    );
+    const cells = [...grid.children];
+    expect(cells).toHaveLength(7);
+    for (const money of cells.slice(0, 4))
+      expect(money).toHaveClass(
+        "col-span-2",
+        "sm:col-span-1",
+        "lg:col-span-3",
+        "3xl:col-span-1",
+      );
+    expect(cells[4]).toHaveClass(
+      "col-span-2",
+      "lg:col-span-4",
+      "3xl:col-span-1",
+    );
+    for (const pair of cells.slice(5))
+      expect(pair).toHaveClass("lg:col-span-4", "3xl:col-span-1");
+  });
+
+  test("three money cells: the third spans the tablet's row", async () => {
+    holdings();
+    server.use(
+      http.get("/api/v1/plan/everyday", () =>
+        HttpResponse.json(everydayFixture()),
+      ),
+    );
+    const { container } = show();
+    await cell();
+    const grid = container.querySelector("dl")!;
+    expect(grid).toHaveClass(
+      "lg:grid-cols-6",
+      "3xl:grid-cols-[1.4fr_repeat(5,minmax(0,1fr))]",
+    );
+    const cells = [...grid.children];
+    expect(cells).toHaveLength(6);
+    expect(cells[0]).toHaveClass("sm:col-span-1", "lg:col-span-2");
+    expect(cells[1]).toHaveClass("sm:col-span-1", "lg:col-span-2");
+    // The investments cell is the third and last money cell: full width on a tablet.
+    expect(cells[2]).toHaveTextContent(/^Investments/);
+    expect(cells[2]).toHaveClass("col-span-2", "lg:col-span-2");
+    expect(cells[2]).not.toHaveClass("sm:col-span-1");
+  });
+
+  test("two money cells: Cash and Investments share the first row", async () => {
+    holdings();
+    const { container } = show();
+    await cell();
+    const grid = container.querySelector("dl")!;
+    expect(grid).toHaveClass(
+      "lg:grid-cols-6",
+      "3xl:grid-cols-[1.4fr_repeat(4,minmax(0,1fr))]",
+    );
+    const cells = [...grid.children];
+    expect(cells).toHaveLength(5);
+    for (const money of cells.slice(0, 2))
+      expect(money).toHaveClass("sm:col-span-1", "lg:col-span-3");
   });
 });

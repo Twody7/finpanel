@@ -19,6 +19,34 @@ async def test_security_headers_on_every_response(client: httpx.AsyncClient) -> 
     assert "frame-ancestors 'none'" in h["content-security-policy"]
     assert h["strict-transport-security"].startswith("max-age=63072000")
     assert "camera=()" in h["permissions-policy"]
+    assert h["cache-control"] == "no-store"
+
+
+async def test_only_a_route_that_says_how_is_cached() -> None:
+    """The middleware's no-store is the default: a route that sets its own Cache-Control (only
+    a listing's logo, `private`) keeps it, and every other answer, errors included, is
+    no-store."""
+    from fastapi import Response
+    from starlette.applications import Starlette
+    from starlette.routing import Route
+
+    from finpanel.core.security import SecurityHeadersMiddleware
+
+    async def cached(_: object) -> Response:
+        return Response(b"x", headers={"Cache-Control": "private, max-age=60"})
+
+    async def plain(_: object) -> Response:
+        return Response(b"x")
+
+    app = Starlette(routes=[Route("/cached", cached), Route("/plain", plain)])
+    app.add_middleware(SecurityHeadersMiddleware)
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://t") as c:
+        assert (await c.get("/cached")).headers["cache-control"] == "private, max-age=60"
+        assert (await c.get("/plain")).headers["cache-control"] == "no-store"
+        missing = await c.get("/missing")
+        assert missing.status_code == 404 and missing.headers["cache-control"] == "no-store"
+        assert (await c.get("/cached")).headers["x-content-type-options"] == "nosniff"
 
 
 async def test_404_is_problem_details(client: httpx.AsyncClient) -> None:

@@ -1,0 +1,146 @@
+import type { ReactNode } from "react";
+import { useTranslation } from "react-i18next";
+import { useLocale } from "@/features/household/useLocale";
+import { abs, compare, sign } from "@/shared/decimal";
+import { displayLocale, formatMoney } from "@/shared/format";
+import { InfoTip } from "@/shared/ui/InfoTip";
+import { Sensitive } from "@/shared/ui/Sensitive";
+import type { Change } from "./api";
+import { usePlainFigures } from "./holdingParts";
+import { formatPct, shortDay } from "./units";
+
+/**
+ * A gain is green, a fall red (owner decision, Ruling 44; the kit's default keeps a fall in
+ * the body colour). Never colour alone: the amount keeps its sign, the % its arrow.
+ */
+export const toneOf = (direction: number) =>
+  direction > 0 ? "text-success" : direction < 0 ? "text-danger" : "text-text";
+
+/**
+ * A change in value as the page and Home show it: the amount, then the market's part as a
+ * smaller "▲ 2.1%" (UX review feedback-1 §4.1). The amount includes money added or taken
+ * out; the % does not, and its tooltip says how much was added. The % takes the colour of its
+ * own sign (Ruling 38): a green ▼ would contradict itself when deposits outweigh a fall.
+ * Holdings with no price on the base day are in none of it (Ruling 42): the tip names how
+ * many. Under Hide amounts the amount blurs; the % stays, as it gives no amount away.
+ */
+export function ChangeFigure({
+  change,
+  currency,
+  size,
+}: {
+  change: Change;
+  currency: string;
+  /** "kpi" beside a band's figure; "note" in a tile's note line (Home). */
+  size: "kpi" | "note";
+}) {
+  const locale = useLocale();
+  return (
+    <span className="inline-flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+      <ChangeAmount change={change}>
+        {formatMoney(change.change, currency, locale, {
+          signDisplay: "exceptZero",
+        })}
+      </ChangeAmount>
+      <ChangePct change={change} currency={currency} size={size} />
+    </span>
+  );
+}
+
+/** The amount, signed, in its tone; blurred under Hide amounts. `children` is its text. */
+export function ChangeAmount({
+  change,
+  children,
+}: {
+  change: Change;
+  children?: ReactNode;
+}) {
+  return (
+    <span className={`whitespace-nowrap ${toneOf(sign(change.change))}`}>
+      <Sensitive>{children}</Sensitive>
+    </span>
+  );
+}
+
+/**
+ * The market's part, "▲ 2.1%", smaller, in the colour of its own sign; its tooltip says what
+ * was added or taken out, and how many holdings had no price on the base day. With no
+ * percentage, only those holdings, behind an ⓘ of their own (or nothing).
+ */
+export function ChangePct({
+  change,
+  currency,
+  size,
+}: {
+  change: Change;
+  currency: string;
+  size: "kpi" | "note";
+}) {
+  const { t, i18n } = useTranslation();
+  const locale = useLocale();
+  const plain = usePlainFigures();
+  const pct = change.pct;
+  const leftOut =
+    change.left_out > 0
+      ? t("investments.change.leftOut", {
+          count: change.left_out,
+          date: shortDay(change.base_day, displayLocale(i18n.language, locale)),
+        })
+      : null;
+  if (pct === null)
+    return leftOut ? (
+      <InfoTip
+        label={t("investments.change.leftOutLabel", { count: change.left_out })}
+        tip={leftOut}
+      />
+    ) : null;
+  // The direction of what is shown: 0.04% shows as 0.0%, unchanged, not a green ▲.
+  const shown = formatPct(abs(pct), locale, { decimals: 1 });
+  const direction = compare(abs(pct), "0.05") < 0 ? 0 : sign(pct);
+  const added = sign(change.added);
+  const tip =
+    added > 0
+      ? t("investments.change.added", {
+          amount: plain.money(change.added, currency),
+        })
+      : added < 0
+        ? t("investments.change.takenOut", {
+            amount: plain.money(abs(change.added), currency),
+          })
+        : t("investments.change.noFlow");
+  return (
+    <span
+      className={`whitespace-nowrap font-medium tabular-nums ${
+        size === "kpi" ? "text-sm" : "text-xs"
+      } ${direction === 0 ? "text-text-muted" : toneOf(direction)}`}
+    >
+      <InfoTip tip={leftOut ? `${tip} · ${leftOut}` : tip}>
+        <span className="sr-only">
+          {t(
+            direction > 0
+              ? "investments.change.up"
+              : direction < 0
+                ? "investments.change.down"
+                : "investments.change.flat",
+          )}
+        </span>{" "}
+        {direction !== 0 && <Arrow up={direction > 0} />}
+        {shown}
+      </InfoTip>
+    </span>
+  );
+}
+
+/** ▲ or ▼ as a shape, not a font glyph (which differs per platform), sized to the text. */
+export function Arrow({ up }: { up: boolean }) {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 8 8"
+      fill="currentColor"
+      className={`relative -top-px mr-0.5 inline-block size-[0.55em] ${up ? "" : "rotate-180"}`}
+    >
+      <path d="M4 1 7.5 7h-7z" />
+    </svg>
+  );
+}

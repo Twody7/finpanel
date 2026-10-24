@@ -40,8 +40,11 @@ export function SettingField({
   onCancelReplace,
   onClear,
 }: Props) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const label = t(item.label_key);
+  // A line under a switch saying what it does, when the copy has one (`<label_key>_hint`).
+  const hintKey = `${item.label_key}_hint`;
+  const hint = i18n.exists(hintKey) ? t(hintKey) : undefined;
   const fieldId = `setting-${item.key}`;
   const [fileName, setFileName] = useState<string | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
@@ -198,6 +201,7 @@ export function SettingField({
           checked={checked}
           onChange={(next) => onDraft(String(next))}
           label={label}
+          description={hint}
         />
         {error && <FieldError>{error}</FieldError>}
       </div>

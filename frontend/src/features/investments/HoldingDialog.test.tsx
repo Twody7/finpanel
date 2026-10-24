@@ -1,0 +1,1869 @@
+import { useState } from "react";
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { Account } from "@/features/accounts/useAccounts";
+import { TestProviders } from "@/test/providers";
+import { http, HttpResponse, problem, server } from "@/test/server";
+import type { Entry, EntryIn, Listing, Overview } from "./api";
+import { addUnits } from "./entryForm";
+import {
+  accountFixture,
+  coinLine,
+  entryFixture,
+  lineFixture,
+  listingFixture,
+  overviewFixture,
+} from "./fixtures";
+import { HoldingDialog, type HoldingRequest } from "./HoldingDialog";
+
+// Lisbon, so the local day and the UTC day agree at 10:00 on 24 Oct (UTC+1 then); the
+// tomorrow-dated tests move east of UTC on purpose.
+// Node reads TZ again whenever it is set.
+const env = (
+  globalThis as unknown as {
+    process: { env: Record<string, string | undefined> };
+  }
+).process.env;
+const ZONE = env.TZ;
+beforeAll(() => {
+  env.TZ = "Europe/Lisbon";
+});
+afterAll(() => {
+  if (ZONE === undefined) delete env.TZ;
+  else env.TZ = ZONE;
+});
+beforeEach(() => {
+  vi.useFakeTimers({
+    toFake: ["Date"],
+    now: new Date("2026-10-24T09:00:00Z"),
+  });
+});
+afterEach(() => {
+  vi.useRealTimers();
+  localStorage.removeItem("finpanel.hideAmounts");
+  localStorage.removeItem("finpanel.investments.boughtAt");
+});
+
+type Answer<B> = (body: B) => unknown;
+const respond = (out: unknown) =>
+  out instanceof Response ? out : HttpResponse.json(out as never);
+
+const wallet = accountFixture({
+  id: "a-wallet",
+  display_name: "Hardware wallet",
+  manual_kind: "other",
+});
+const coinExchange = accountFixture({
+  id: "a-exchange",
+  display_name: "Coin exchange",
+  manual_kind: "exchange_cash",
+});
+
+/** The API the dialog talks to, recording what it was sent. */
+function serve(
+  opts: {
+    accounts?: Account[] | (() => Account[]);
+    overview?: Overview;
+    entries?: Entry[] | (() => Entry[] | Promise<Entry[]>);
+    search?: Listing[] | ((q: string) => unknown);
+    preview?: Answer<EntryIn>;
+    record?: Answer<EntryIn>;
+    remove?: (id: string) => unknown;
+    relist?: Answer<unknown>;
+  } = {},
+) {
+  const calls = {
+    preview: [] as EntryIn[],
+    record: [] as EntryIn[],
+    deleted: [] as string[],
+    restored: [] as unknown[],
+    relist: [] as unknown[],
+    instruments: [] as Listing[],
+    searches: [] as string[],
+  };
+  const accounts = opts.accounts ?? [accountFixture()];
+  const entries = opts.entries ?? [];
+  server.use(
+    http.get("/api/v1/accounts", () =>
+      HttpResponse.json(typeof accounts === "function" ? accounts() : accounts),
+    ),
+    http.get("/api/v1/investments/overview", () =>
+      HttpResponse.json(opts.overview ?? overviewFixture()),
+    ),
+    http.get("/api/v1/investments/instruments/:id/entries", async () =>
+      HttpResponse.json(
+        typeof entries === "function" ? await entries() : entries,
+      ),
+    ),
+    http.get("/api/v1/investments/search", ({ request }) => {
+      const q = new URL(request.url).searchParams.get("q") ?? "";
+      calls.searches.push(q);
+      const search = opts.search ?? [];
+      return respond(typeof search === "function" ? search(q) : search);
+    }),
+    http.post("/api/v1/investments/instruments", async ({ request }) => {
+      const body = (await request.json()) as Listing;
+      calls.instruments.push(body);
+      return HttpResponse.json({
+        id: `i-${body.symbol.toLowerCase()}`,
+        kind: body.kind,
+        name: body.name,
+        symbol: body.symbol,
+        exchange: body.exchange,
+        exchange_name: body.exchange_name,
+        currency: body.currency,
+        isin: body.isin,
+        coingecko_id: body.coingecko_id,
+      });
+    }),
+    http.post("/api/v1/investments/entries/preview", async ({ request }) => {
+      const body = (await request.json()) as EntryIn;
+      calls.preview.push(body);
+      return respond(
+        opts.preview?.(body) ?? {
+          units_after: addUnits("12", String(body.units)),
+          cash: null,
+          converted: false,
+        },
+      );
+    }),
+    http.post("/api/v1/investments/entries", async ({ request }) => {
+      const body = (await request.json()) as EntryIn;
+      calls.record.push(body);
+      return respond(
+        opts.record?.(body) ?? {
+          entries: [
+            entryFixture({
+              id: "e-new",
+              day: body.day,
+              type: body.type,
+              units: String(body.units),
+            }),
+          ],
+          cash: null,
+        },
+      );
+    }),
+    http.delete("/api/v1/investments/entries/:id", ({ params }) => {
+      const id = String(params.id);
+      calls.deleted.push(id);
+      return respond(opts.remove?.(id) ?? deletedFixture(id));
+    }),
+    http.post("/api/v1/investments/entries/restore", async ({ request }) => {
+      const body = await request.json();
+      calls.restored.push(body);
+      return HttpResponse.json(entryFixture());
+    }),
+    http.post("/api/v1/investments/holdings/relist", async ({ request }) => {
+      const body = await request.json();
+      calls.relist.push(body);
+      return respond(
+        opts.relist?.(body) ?? {
+          id: "i-abcd",
+          kind: "stock",
+          name: "Alpha Beta Corp",
+          symbol: "ABCD",
+          exchange: "NMS",
+          exchange_name: "NASDAQ",
+          currency: "USD",
+          isin: null,
+          coingecko_id: null,
+        },
+      );
+    }),
+  );
+  return calls;
+}
+
+function deletedFixture(id: string) {
+  return {
+    id,
+    holding_id: "h-1",
+    account_id: "a-broker",
+    instrument_id: "i-gix",
+    owner_child_id: null,
+    day: "2026-10-23",
+    type: "buy",
+    units: "2.0000000000",
+    price: "100.0000000000",
+    fees: "1.0000",
+    cash_amount: "-201.0000",
+    cash_currency: "EUR",
+    source: "manual",
+    external_id: null,
+    note: null,
+  };
+}
+
+/** The page's part: the dialog is mounted while a request is open, and closing unmounts it. */
+function Host({ request }: { request: HoldingRequest }) {
+  const [open, setOpen] = useState(true);
+  return open ? (
+    <HoldingDialog request={request} onClose={() => setOpen(false)} />
+  ) : null;
+}
+
+function open(request: HoldingRequest, opts: Parameters<typeof serve>[0] = {}) {
+  const calls = serve(opts);
+  render(<Host request={request} />, { wrapper: TestProviders });
+  return { calls, user: userEvent.setup() };
+}
+
+const dialogNamed = async (name: string) =>
+  within(await screen.findByRole("dialog", { name }));
+
+/** The summary line Save is described by: screen readers hear it on reaching Save. */
+const summaryOf = (save: HTMLElement) =>
+  document.getElementById(save.getAttribute("aria-describedby") ?? "")!;
+
+test("Buy needs only units; the date defaults to today", async () => {
+  const { calls, user } = open({ mode: "more", line: lineFixture() });
+  const dialog = await dialogNamed("Buy GIX");
+  // What is held, under the title.
+  expect(dialog.getByText(/Global Index Fund · Xetra/)).toHaveTextContent(
+    "Global Index Fund · Xetra · You hold 12 · today €100.00",
+  );
+  const units = await dialog.findByLabelText("Units");
+  await waitFor(() => expect(units).toHaveFocus());
+  expect(dialog.getByLabelText("Date")).toHaveValue("2026-10-24");
+  // Held in one place: nothing to choose, and the summary names it.
+  expect(dialog.queryByLabelText("Bought at")).not.toBeInTheDocument();
+  await user.type(units, "2");
+  const save = dialog.getByRole("button", { name: "Save" });
+  await waitFor(() =>
+    expect(summaryOf(save)).toHaveTextContent(
+      "You'll hold 14 GIX · at Broker One",
+    ),
+  );
+  await user.click(save);
+  await waitFor(() =>
+    expect(calls.record).toEqual([
+      {
+        type: "buy",
+        instrument_id: "i-gix",
+        account_id: "a-broker",
+        day: "2026-10-24",
+        units: "2",
+      },
+    ]),
+  );
+  expect(
+    await screen.findByText("Saved: bought 2 GIX on 24 Oct."),
+  ).toBeInTheDocument();
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  // Undo deletes what was saved.
+  await user.click(screen.getByRole("button", { name: "Undo" }));
+  await waitFor(() => expect(calls.deleted).toEqual(["e-new"]));
+});
+
+test("asks where only when the holding is in more than one place", async () => {
+  open(
+    { mode: "more", line: coinLine() },
+    {
+      accounts: [wallet, coinExchange],
+      entries: [
+        entryFixture({
+          id: "e-2",
+          instrument_id: "i-coin",
+          account_id: "a-exchange",
+          account_name: "Coin exchange",
+        }),
+        entryFixture({
+          id: "e-1",
+          instrument_id: "i-coin",
+          account_id: "a-wallet",
+          account_name: "Hardware wallet",
+          day: "2026-08-02",
+        }),
+      ],
+    },
+  );
+  const dialog = await dialogNamed("Buy EXC");
+  const where = await dialog.findByLabelText("Bought at");
+  expect(
+    within(where)
+      .getAllByRole("option")
+      .map((o) => o.textContent),
+  ).toEqual(["Hardware wallet · EUR", "Coin exchange · EUR"]);
+  // The account of the newest entry.
+  expect(where).toHaveValue("a-exchange");
+  expect(
+    dialog.getByText(
+      "You hold it in 2 accounts: pick the one this buy went into.",
+    ),
+  ).toBeInTheDocument();
+});
+
+test("the summary shows the cash before and after when a price is given", async () => {
+  const { calls, user } = open(
+    { mode: "more", line: lineFixture() },
+    {
+      preview: (body) => ({
+        units_after: "14",
+        cash: body.price
+          ? {
+              account_id: "a-broker",
+              currency: "EUR",
+              before: "350.00",
+              after: "149.00",
+            }
+          : null,
+        converted: false,
+      }),
+    },
+  );
+  const dialog = await dialogNamed("Buy GIX");
+  await user.type(await dialog.findByLabelText("Units"), "2");
+  await user.type(
+    dialog.getByLabelText("Price per unit in EUR (optional)"),
+    "100",
+  );
+  await user.type(dialog.getByLabelText("Fees in EUR (optional)"), "1");
+  const save = dialog.getByRole("button", { name: "Save" });
+  await waitFor(() =>
+    expect(summaryOf(save)).toHaveTextContent(
+      "You'll hold 14 GIX · €201.00 comes off the cash at Broker One (€350.00 → €149.00)",
+    ),
+  );
+  // The dry-run is the same body the save sends; no child fields yet.
+  expect(calls.preview.at(-1)).toEqual({
+    type: "buy",
+    instrument_id: "i-gix",
+    account_id: "a-broker",
+    day: "2026-10-24",
+    units: "2",
+    price: "100",
+    fees: "1",
+  });
+  // Not a live region: it would chatter on every keystroke.
+  expect(summaryOf(save)).not.toHaveAttribute("aria-live");
+});
+
+test("the summary says 'about' for a converted price, and when the cash goes below zero", async () => {
+  const { user } = open(
+    {
+      mode: "more",
+      line: lineFixture({
+        instrument: {
+          ...lineFixture().instrument,
+          currency: "USD",
+        },
+      }),
+    },
+    {
+      preview: () => ({
+        units_after: "14",
+        cash: {
+          account_id: "a-broker",
+          currency: "EUR",
+          before: "350.00",
+          after: "-120.12",
+        },
+        converted: true,
+      }),
+    },
+  );
+  const dialog = await dialogNamed("Buy GIX");
+  await user.type(await dialog.findByLabelText("Units"), "2");
+  await user.type(
+    dialog.getByLabelText("Price per unit in USD (optional)"),
+    "270",
+  );
+  const save = dialog.getByRole("button", { name: "Save" });
+  await waitFor(() =>
+    expect(summaryOf(save)).toHaveTextContent(
+      "You'll hold 14 GIX · about €470.12 comes off the cash at Broker One (€350.00 → −€120.12)",
+    ),
+  );
+  expect(summaryOf(save)).toHaveTextContent(
+    "That takes the cash at Broker One below zero. Check the units and price, or update the cash first.",
+  );
+});
+
+test("the summary names a bank's own sync, and an account with no balance yet", async () => {
+  const bankLine = lineFixture({
+    accounts: [
+      {
+        account_id: "a-bank",
+        display_name: "Main bank",
+        units: "12.0000000000",
+        by_hand: true,
+      },
+    ],
+  });
+  const { user } = open(
+    { mode: "more", line: bankLine },
+    {
+      accounts: [
+        accountFixture({
+          id: "a-bank",
+          kind: "bank",
+          manual_kind: null,
+          display_name: "Main bank",
+        }),
+      ],
+    },
+  );
+  const dialog = await dialogNamed("Buy GIX");
+  await user.type(await dialog.findByLabelText("Units"), "2");
+  await user.type(
+    dialog.getByLabelText("Price per unit in EUR (optional)"),
+    "100",
+  );
+  const save = dialog.getByRole("button", { name: "Save" });
+  await waitFor(() =>
+    expect(summaryOf(save)).toHaveTextContent(
+      "You'll hold 14 GIX · the cash at Main bank updates with its next sync",
+    ),
+  );
+});
+
+test("a manual account with no balance yet says so instead of a before and after", async () => {
+  const { user } = open(
+    { mode: "more", line: lineFixture() },
+    {
+      accounts: [accountFixture({ balance: null })],
+      preview: () => ({
+        units_after: "14",
+        cash: {
+          account_id: "a-broker",
+          currency: "EUR",
+          before: "0.00",
+          after: "-200.00",
+        },
+        converted: false,
+      }),
+    },
+  );
+  const dialog = await dialogNamed("Buy GIX");
+  await user.type(await dialog.findByLabelText("Units"), "2");
+  await user.type(
+    dialog.getByLabelText("Price per unit in EUR (optional)"),
+    "100",
+  );
+  const save = dialog.getByRole("button", { name: "Save" });
+  await waitFor(() =>
+    expect(summaryOf(save)).toHaveTextContent(
+      "You'll hold 14 GIX · €200.00 comes off the cash at Broker One, which has no balance yet",
+    ),
+  );
+});
+
+test("a sale above what is held there says how many you hold, on blur", async () => {
+  const { calls, user } = open(
+    { mode: "sold", line: lineFixture() },
+    {
+      preview: (body) => ({
+        units_after: addUnits("12", `-${String(body.units)}`),
+        cash: null,
+        converted: false,
+      }),
+    },
+  );
+  const dialog = await dialogNamed("Sell GIX");
+  const units = await dialog.findByLabelText("Units");
+  expect(dialog.getByText("You hold 12 at Broker One.")).toBeInTheDocument();
+  expect(dialog.queryByLabelText("Sold from")).not.toBeInTheDocument();
+  expect(
+    dialog.getByText(
+      "Leave it empty if you don't know it: the cash at the account then stays as it is.",
+    ),
+  ).toBeInTheDocument();
+  await user.type(units, "13");
+  // Never while typing.
+  expect(dialog.queryByText(/12 or fewer/)).not.toBeInTheDocument();
+  await user.tab();
+  expect(
+    dialog.getByText("You hold 12 at Broker One: enter 12 or fewer."),
+  ).toBeInTheDocument();
+  expect(units).toHaveAttribute("aria-invalid", "true");
+  // Editing the field clears its error.
+  await user.clear(units);
+  expect(dialog.queryByText(/12 or fewer/)).not.toBeInTheDocument();
+  await user.type(units, "12");
+  const save = dialog.getByRole("button", { name: "Save" });
+  await waitFor(() =>
+    expect(summaryOf(save)).toHaveTextContent("You'll hold none at Broker One"),
+  );
+  await user.click(save);
+  await waitFor(() =>
+    expect(calls.record).toEqual([
+      expect.objectContaining({ type: "sell", units: "12" }),
+    ]),
+  );
+  expect(
+    await screen.findByText("Saved: sold 12 GIX on 24 Oct."),
+  ).toBeInTheDocument();
+});
+
+test("Save checks every field, says what to fix and focuses the first", async () => {
+  const { calls, user } = open({ mode: "more", line: lineFixture() });
+  const dialog = await dialogNamed("Buy GIX");
+  const units = await dialog.findByLabelText("Units");
+  const price = dialog.getByLabelText("Price per unit in EUR (optional)");
+  const fees = dialog.getByLabelText("Fees in EUR (optional)");
+  await user.type(price, "0");
+  await user.click(dialog.getByRole("button", { name: "Save" }));
+  expect(
+    dialog.getByText("Enter how many units you bought, like 2 or 0.5."),
+  ).toBeInTheDocument();
+  expect(
+    dialog.getByText(
+      "Enter the price per unit as a number above zero, or leave it empty.",
+    ),
+  ).toBeInTheDocument();
+  expect(units).toHaveFocus();
+  await user.type(units, "1.12345678901");
+  await user.tab();
+  expect(dialog.getByText("Use at most 10 decimals.")).toBeInTheDocument();
+  await user.clear(units);
+  await user.type(units, "2");
+  await user.clear(price);
+  // Fees without a price: not flagged on blur, only on Save.
+  await user.type(fees, "1.50");
+  await user.tab();
+  expect(dialog.queryByText(/Fees go with a price/)).not.toBeInTheDocument();
+  await user.click(dialog.getByRole("button", { name: "Save" }));
+  expect(
+    dialog.getByText(
+      "Fees go with a price: enter the price per unit too, or leave fees empty.",
+    ),
+  ).toBeInTheDocument();
+  expect(fees).toHaveFocus();
+  expect(calls.record).toEqual([]);
+});
+
+test("a listing sold out is bought again as a new holding, never as one held", async () => {
+  const soldOut = lineFixture({
+    units: "0.0000000000",
+    value: "0.0000",
+    can_buy_more: false,
+    sold_out: true,
+    accounts: [
+      {
+        account_id: "a-broker",
+        display_name: "Broker One",
+        units: "0.0000000000",
+        by_hand: true,
+      },
+    ],
+  });
+  const { user } = open(
+    { mode: "trade" },
+    {
+      search: [listingFixture()],
+      overview: overviewFixture({
+        groups: [{ kind: "etf", value: "0.0000", lines: [soldOut] }],
+      }),
+    },
+  );
+  const dialog = await dialogNamed("Trade");
+  const search = await dialog.findByRole("combobox", {
+    name: "What did you buy?",
+  });
+  await user.type(search, "glo");
+  const [option] = await dialog.findAllByRole("option");
+  expect(option).toHaveTextContent("Global Index Fund · GIX");
+  expect(option).not.toHaveTextContent("You hold");
+});
+
+test("picking a listing you already hold becomes a Buy of it", async () => {
+  const { calls, user } = open(
+    { mode: "trade" },
+    {
+      search: [
+        listingFixture({
+          name: "Global Index Fund Acc",
+          symbol: "GIA",
+          isin: "IE0000000001",
+        }),
+        listingFixture(),
+      ],
+    },
+  );
+  const dialog = await dialogNamed("Trade");
+  const search = await dialog.findByRole("combobox", {
+    name: "What did you buy?",
+  });
+  await waitFor(() => expect(search).toHaveFocus());
+  expect(
+    dialog.getByText(
+      "A name, ticker or ISIN, like Vanguard FTSE All-World, AAPL or IE00B3RBWM25.",
+    ),
+  ).toBeInTheDocument();
+  await user.type(search, "glo");
+  const options = await dialog.findAllByRole("option");
+  // What is held comes first, and says so.
+  expect(options[0]).toHaveTextContent("Global Index Fund · GIX");
+  expect(options[0]).toHaveTextContent("ETF");
+  expect(options[0]).toHaveTextContent("Xetra · EUR · You hold 12");
+  expect(options[1]).toHaveTextContent("Xetra · EUR · IE0000000001");
+  expect(
+    dialog.getByText(
+      "Pick the market you bought on: its price is the one finpanel follows. Coins are in the same search.",
+    ),
+  ).toBeInTheDocument();
+  await user.click(options[0]!);
+  await waitFor(() =>
+    expect(calls.instruments).toEqual([
+      expect.objectContaining({ symbol: "GIX", exchange: "GER" }),
+    ]),
+  );
+  // The pick takes the list's place, with what is held; then Buy's fields.
+  expect(dialog.queryByRole("listbox")).not.toBeInTheDocument();
+  expect(dialog.getByText(/You hold 12 ·/)).toHaveTextContent(
+    "You hold 12 · today €100.00",
+  );
+  expect(dialog.getByRole("button", { name: "Change" })).toBeInTheDocument();
+  const units = dialog.getByLabelText("Units");
+  await waitFor(() => expect(units).toHaveFocus());
+  expect(dialog.queryByLabelText("Bought at")).not.toBeInTheDocument();
+  // The title stays: changing it under the person is disorienting.
+  expect(screen.getByRole("dialog")).toHaveAccessibleName("Trade");
+  await user.type(units, "3");
+  const save = dialog.getByRole("button", { name: "Save" });
+  await waitFor(() =>
+    expect(summaryOf(save)).toHaveTextContent(
+      "You'll hold 15 GIX · at Broker One",
+    ),
+  );
+  await user.click(save);
+  await waitFor(() =>
+    expect(calls.record).toEqual([
+      {
+        type: "buy",
+        instrument_id: "i-gix",
+        account_id: "a-broker",
+        day: "2026-10-24",
+        units: "3",
+      },
+    ]),
+  );
+});
+
+test("a new holding lists every account it can go into, by-hand cash first", async () => {
+  const { calls, user } = open(
+    { mode: "trade" },
+    {
+      accounts: [
+        accountFixture({
+          id: "a-bank",
+          kind: "bank",
+          manual_kind: null,
+          display_name: "Main bank",
+        }),
+        accountFixture({
+          id: "a-jar",
+          manual_kind: "cash",
+          display_name: "Cash jar",
+        }),
+        coinExchange,
+        accountFixture(),
+        accountFixture({
+          id: "a-kraken",
+          kind: "exchange",
+          manual_kind: null,
+          display_name: "Synced exchange",
+        }),
+      ],
+      search: [
+        listingFixture({
+          kind: "stock",
+          name: "Example Motors",
+          symbol: "EXM",
+          exchange: "NMS",
+          exchange_name: "NASDAQ",
+          currency: "USD",
+        }),
+      ],
+      preview: () => ({
+        units_after: "3",
+        cash: {
+          account_id: "a-broker",
+          currency: "EUR",
+          before: "350.00",
+          after: "50.00",
+        },
+        converted: true,
+      }),
+    },
+  );
+  const dialog = await dialogNamed("Trade");
+  await user.type(
+    await dialog.findByRole("combobox", { name: "What did you buy?" }),
+    "exm",
+  );
+  await user.click(await dialog.findByRole("option"));
+  // The picked listing: name · symbol, its kind, and where it trades.
+  expect(dialog.getByText("Example Motors · EXM")).toBeInTheDocument();
+  expect(dialog.getByText("Stock")).toBeInTheDocument();
+  expect(dialog.getByText("NASDAQ · USD")).toBeInTheDocument();
+  const where = dialog.getByLabelText("Bought at");
+  expect(
+    within(where)
+      .getAllByRole("option")
+      .map((o) => o.textContent),
+  ).toEqual([
+    "Broker One · EUR",
+    "Coin exchange · EUR",
+    "Cash jar · EUR",
+    "Main bank · EUR",
+  ]);
+  expect(where).toHaveValue("a-broker");
+  expect(
+    dialog.getByText(/Not in the list\? Add the account on/),
+  ).toHaveTextContent(
+    "Not in the list? Add the account on Admin → Accounts first.",
+  );
+  expect(
+    dialog.getByText(
+      "The day you bought it. For a holding you've had for a while, an older date keeps this year's figures right.",
+    ),
+  ).toBeInTheDocument();
+  expect(
+    dialog.getByLabelText("Price per unit in USD (optional)"),
+  ).toBeInTheDocument();
+  await user.selectOptions(where, "a-exchange");
+  await user.selectOptions(where, "a-broker");
+  await user.type(dialog.getByLabelText("Units"), "3");
+  await user.type(
+    dialog.getByLabelText("Price per unit in USD (optional)"),
+    "110",
+  );
+  const save = dialog.getByRole("button", { name: "Save" });
+  await waitFor(() =>
+    expect(summaryOf(save)).toHaveTextContent(
+      "New holding: 3 EXM at Broker One · about €300.00 comes off the cash at Broker One (€350.00 → €50.00)",
+    ),
+  );
+  await user.click(save);
+  await waitFor(() =>
+    expect(calls.record).toEqual([
+      expect.objectContaining({
+        instrument_id: "i-exm",
+        account_id: "a-broker",
+      }),
+    ]),
+  );
+  // The next new holding starts from this choice.
+  expect(localStorage.getItem("finpanel.investments.boughtAt")).toBe(
+    "a-broker",
+  );
+});
+
+test("with one account to go into, it is named rather than offered", async () => {
+  const { user } = open(
+    { mode: "trade" },
+    { search: [listingFixture({ symbol: "NEW", name: "New Fund" })] },
+  );
+  const dialog = await dialogNamed("Trade");
+  await user.type(
+    await dialog.findByRole("combobox", { name: "What did you buy?" }),
+    "new",
+  );
+  await user.click(await dialog.findByRole("option"));
+  expect(dialog.queryByLabelText("Bought at")).not.toBeInTheDocument();
+  expect(dialog.getByText("Bought at")).toBeInTheDocument();
+  expect(dialog.getAllByText("Broker One").length).toBeGreaterThan(0);
+});
+
+test("with no account to record it in, it says where to add one", async () => {
+  open({ mode: "trade" }, { accounts: [] });
+  const dialog = await dialogNamed("Trade");
+  expect(
+    await dialog.findByText(/There's no account to record it in yet/),
+  ).toHaveTextContent(
+    "There's no account to record it in yet. Add a manual account for your broker or wallet on Admin → Accounts, then come back.",
+  );
+  expect(
+    dialog.getByRole("link", { name: "Admin → Accounts" }),
+  ).toBeInTheDocument();
+  expect(
+    dialog.queryByRole("button", { name: "Save" }),
+  ).not.toBeInTheDocument();
+  expect(dialog.queryByRole("combobox")).not.toBeInTheDocument();
+});
+
+test("the search: arrows and Enter pick, Escape closes the list first, and its states say what happened", async () => {
+  const { calls, user } = open(
+    { mode: "trade" },
+    {
+      search: (q) =>
+        q === "zzz"
+          ? []
+          : q === "busy"
+            ? problem(429, "too-many-requests", "Too many requests")
+            : [
+                listingFixture({ symbol: "AAA", name: "Alpha" }),
+                listingFixture({ symbol: "BBB", name: "Beta" }),
+              ],
+    },
+  );
+  const dialog = await dialogNamed("Trade");
+  const search = await dialog.findByRole("combobox", {
+    name: "What did you buy?",
+  });
+  // Save before a pick says what to do.
+  await user.click(dialog.getByRole("button", { name: "Save" }));
+  expect(
+    dialog.getByText(
+      "Pick what you bought from the list: search by name, ticker or ISIN.",
+    ),
+  ).toBeInTheDocument();
+  expect(search).toHaveFocus();
+
+  await user.type(search, "zzz");
+  expect(
+    await dialog.findByText(
+      'Nothing found for "zzz". Try the ticker or the ISIN: both are on your broker\'s statement.',
+    ),
+  ).toBeInTheDocument();
+  expect(dialog.getByText("No results")).toBeInTheDocument();
+
+  await user.clear(search);
+  await user.type(search, "busy");
+  expect(
+    await dialog.findByText(
+      "That's a lot of searches in a row: wait a minute, then search again.",
+    ),
+  ).toBeInTheDocument();
+
+  await user.clear(search);
+  await user.type(search, "al");
+  expect(await dialog.findAllByRole("option")).toHaveLength(2);
+  expect(dialog.getByText("2 results")).toBeInTheDocument();
+  expect(search).toHaveAttribute("aria-expanded", "true");
+  await user.keyboard("{ArrowDown}{ArrowDown}");
+  const active = dialog.getAllByRole("option")[1]!;
+  expect(active).toHaveAttribute("aria-selected", "true");
+  expect(search).toHaveAttribute("aria-activedescendant", active.id);
+  // Up from the top wraps to the bottom.
+  await user.keyboard("{ArrowUp}{ArrowUp}");
+  expect(dialog.getAllByRole("option")[1]).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  // Escape closes the list, not the dialog.
+  await user.keyboard("{Escape}");
+  expect(dialog.queryByRole("listbox")).not.toBeInTheDocument();
+  expect(screen.getByRole("dialog")).toBeInTheDocument();
+  await user.keyboard("{ArrowDown}");
+  expect(await dialog.findAllByRole("option")).toHaveLength(2);
+  await user.keyboard("{Enter}");
+  expect(await dialog.findByText("Alpha · AAA")).toBeInTheDocument();
+  // Change goes back to the search, the query kept.
+  await user.click(dialog.getByRole("button", { name: "Change" }));
+  const again = dialog.getByRole("combobox", { name: "What did you buy?" });
+  expect(again).toHaveValue("al");
+  expect(again).toHaveFocus();
+  expect(calls.record).toEqual([]);
+});
+
+test("Edit units sets a total, adds or takes off, and sends the change", async () => {
+  const { calls, user } = open(
+    { mode: "edit", line: coinLine() },
+    {
+      accounts: [wallet, coinExchange, accountFixture()],
+      preview: (body) => ({
+        units_after: addUnits("0.9936", String(body.units)),
+        cash: null,
+        converted: false,
+      }),
+    },
+  );
+  const dialog = await dialogNamed("Edit units of EXC");
+  expect(dialog.getByText(/Example Coin/)).toHaveTextContent(
+    "Example Coin · You hold 1.204",
+  );
+  const account = await dialog.findByLabelText("Account");
+  expect(account).toHaveValue("a-wallet");
+  // The accounts holding it, then every other one it could move to.
+  expect(
+    within(account).getByRole("group", { name: "Other accounts" }),
+  ).toHaveTextContent("Broker One · EUR");
+  const how = dialog.getByRole("group", { name: "How" });
+  expect(
+    within(how).getByRole("button", { name: "Set total to" }),
+  ).toHaveAttribute("aria-pressed", "true");
+  const total = dialog.getByLabelText("Units you hold now");
+  expect(total).toHaveValue("0.9936");
+  await waitFor(() => expect(total).toHaveFocus());
+  expect(
+    dialog.getByText(
+      "Why it changed, like a move to a hardware wallet or a staking reward.",
+    ),
+  ).toBeInTheDocument();
+  const save = dialog.getByRole("button", { name: "Save" });
+  await user.click(save);
+  expect(
+    dialog.getByText("That's what you hold already: enter the new figure."),
+  ).toBeInTheDocument();
+  await user.clear(total);
+  await user.type(total, "1");
+  await waitFor(() =>
+    expect(summaryOf(save)).toHaveTextContent(
+      "You'll hold 1 EXC at Hardware wallet (+0.0064) · cash isn't touched",
+    ),
+  );
+
+  await user.click(within(how).getByRole("button", { name: "Take off" }));
+  const take = dialog.getByLabelText("Units to take off");
+  await user.type(take, "2");
+  await user.tab();
+  expect(
+    dialog.getByText(
+      "You hold 0.9936 at Hardware wallet: take off at most that.",
+    ),
+  ).toBeInTheDocument();
+
+  await user.click(within(how).getByRole("button", { name: "Add" }));
+  const add = dialog.getByLabelText("Units to add");
+  await user.click(save);
+  expect(
+    dialog.getByText("Enter how many units to add, like 0.01."),
+  ).toBeInTheDocument();
+  await user.type(add, "0.01");
+  await user.type(dialog.getByLabelText("Note (optional)"), "Staking reward");
+  await user.click(save);
+  await waitFor(() =>
+    expect(calls.record).toEqual([
+      {
+        type: "adjust",
+        instrument_id: "i-coin",
+        account_id: "a-wallet",
+        day: "2026-10-24",
+        units: "0.01",
+        note: "Staking reward",
+      },
+    ]),
+  );
+  expect(
+    await screen.findByText(
+      "Saved: you now hold 1.0036 EXC at Hardware wallet.",
+    ),
+  ).toBeInTheDocument();
+});
+
+test("Edit units can move units into an account that doesn't hold them yet", async () => {
+  const { calls, user } = open(
+    { mode: "edit", line: coinLine() },
+    { accounts: [wallet, coinExchange, accountFixture()] },
+  );
+  const dialog = await dialogNamed("Edit units of EXC");
+  const account = await dialog.findByLabelText("Account");
+  await user.selectOptions(account, "a-broker");
+  // Nothing held there: the total starts at 0.
+  expect(dialog.getByLabelText("Units you hold now")).toHaveValue("0");
+  await user.clear(dialog.getByLabelText("Units you hold now"));
+  await user.type(dialog.getByLabelText("Units you hold now"), "0,5");
+  await user.click(dialog.getByRole("button", { name: "Save" }));
+  await waitFor(() =>
+    expect(calls.record).toEqual([
+      expect.objectContaining({
+        type: "adjust",
+        account_id: "a-broker",
+        units: "0.5",
+      }),
+    ]),
+  );
+});
+
+describe("east of UTC, just after midnight", () => {
+  beforeEach(() => {
+    env.TZ = "Asia/Tokyo";
+    // 05:00 on 25 Oct in Tokyo; still 24 Oct in UTC.
+    vi.setSystemTime(new Date("2026-10-24T20:00:00Z"));
+  });
+  afterEach(() => {
+    env.TZ = "Europe/Lisbon";
+  });
+
+  test("an entry dated after the UTC day is confirmed in the dialog, not with a toast", async () => {
+    const { calls, user } = open({ mode: "more", line: lineFixture() });
+    const dialog = await dialogNamed("Buy GIX");
+    expect(dialog.getByLabelText("Date")).toHaveValue("2026-10-25");
+    await user.type(await dialog.findByLabelText("Units"), "2");
+    await user.click(dialog.getByRole("button", { name: "Save" }));
+    const first = await dialog.findByText("Saved: bought 2 GIX on 25 Oct.");
+    await waitFor(() => expect(first).toHaveFocus());
+    const panel = first.closest<HTMLElement>('[role="status"]')!;
+    expect(panel.closest("[data-toasts]")).toBeNull();
+    expect(panel).toHaveTextContent(
+      "finpanel's days run on UTC, so it shows on this page from 09:00. Until then the page still shows what you held before: there's no need to record it again.",
+    );
+    // No toast, and the form has gone.
+    expect(
+      screen.queryAllByText("Saved: bought 2 GIX on 25 Oct."),
+    ).toHaveLength(1);
+    expect(dialog.queryByLabelText("Units")).not.toBeInTheDocument();
+    expect(dialog.getByRole("button", { name: "Done" })).toBeInTheDocument();
+    await user.click(dialog.getByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(calls.deleted).toEqual(["e-new"]));
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+    );
+  });
+
+  test("Done closes the confirmation", async () => {
+    const { calls, user } = open({ mode: "more", line: lineFixture() });
+    const dialog = await dialogNamed("Buy GIX");
+    await user.type(await dialog.findByLabelText("Units"), "2");
+    await user.click(dialog.getByRole("button", { name: "Save" }));
+    await user.click(await dialog.findByRole("button", { name: "Done" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(calls.deleted).toEqual([]);
+  });
+});
+
+test("deleting an entry offers Undo, which puts it back", async () => {
+  let entries = [
+    entryFixture({ id: "e-2" }),
+    entryFixture({
+      id: "e-1",
+      day: "2026-08-02",
+      units: "10.0000000000",
+      price: null,
+      fees: null,
+      cash_amount: null,
+      cash_currency: null,
+      note: "Moved from another broker",
+    }),
+  ];
+  let balance = "149.0000";
+  const { calls, user } = open(
+    { mode: "history", line: lineFixture() },
+    {
+      entries: () => entries,
+      accounts: () => [
+        accountFixture({
+          balance: {
+            ...accountFixture().balance!,
+            amount: balance,
+          },
+        }),
+      ],
+      remove: (id) => {
+        entries = entries.filter((e) => e.id !== id);
+        balance = "350.0000";
+        return deletedFixture(id);
+      },
+    },
+  );
+  const dialog = await dialogNamed("History of GIX");
+  expect(dialog.getByText("Global Index Fund · Xetra")).toBeInTheDocument();
+  const items = await dialog.findAllByRole("listitem");
+  expect(items).toHaveLength(2);
+  expect(items[0]).toHaveTextContent("Bought 2 at €100.00 · fees €1.00");
+  expect(items[0]).toHaveTextContent("23 Oct 2026 · Broker One");
+  expect(items[0]).toHaveTextContent("−€201.00");
+  expect(items[1]).toHaveTextContent("Bought 10");
+  expect(items[1]).toHaveTextContent(
+    "2 Aug 2026 · Broker One · Moved from another broker",
+  );
+  expect(items[1]).toHaveTextContent("No cash moved");
+  await user.click(
+    within(items[0]!).getByRole("button", {
+      name: "Delete: bought 2 on 23 Oct at Broker One",
+    }),
+  );
+  await waitFor(() => expect(calls.deleted).toEqual(["e-2"]));
+  expect(
+    await screen.findByText(
+      "Deleted: bought 2 GIX on 23 Oct. Cash at Broker One is back to €350.00.",
+    ),
+  ).toBeInTheDocument();
+  await waitFor(() => expect(dialog.getAllByRole("listitem")).toHaveLength(1));
+  // Focus moves to the next row's Delete.
+  await waitFor(() =>
+    expect(
+      dialog.getByRole("button", {
+        name: "Delete: bought 10 on 2 Aug at Broker One",
+      }),
+    ).toHaveFocus(),
+  );
+  await user.click(screen.getByRole("button", { name: "Undo" }));
+  // The delete's own answer goes back whole.
+  await waitFor(() => expect(calls.restored).toEqual([deletedFixture("e-2")]));
+});
+
+test("a delete the ledger refuses says why under its row", async () => {
+  const { user } = open(
+    { mode: "history", line: lineFixture() },
+    {
+      entries: [entryFixture()],
+      remove: () =>
+        problem(
+          409,
+          "conflict",
+          "Later sales or edits took some of these units (you hold 1 there): delete those first, then this one",
+        ),
+    },
+  );
+  const dialog = await dialogNamed("History of GIX");
+  const [item] = await dialog.findAllByRole("listitem");
+  await user.click(within(item!).getByRole("button", { name: /^Delete:/ }));
+  expect(
+    await within(item!).findByText(
+      "Later sales or edits took some of these units (you hold 1 there): delete those first, then this one",
+    ),
+  ).toBeInTheDocument();
+  expect(dialog.getAllByRole("listitem")).toHaveLength(1);
+});
+
+test("a refusal goes once another delete has changed what it rested on", async () => {
+  // A sold-out line: its buy can't go while the sale stands; deleting the sale first
+  // leaves the buy deletable, and the old refusal would now be wrong.
+  let entries = [
+    entryFixture({ id: "e-sale", type: "sell", units: "-2.0000000000" }),
+    entryFixture({ id: "e-buy", day: "2026-10-01" }),
+  ];
+  const { user } = open(
+    { mode: "history", line: lineFixture() },
+    {
+      entries: () => entries,
+      remove: (id) => {
+        if (id === "e-buy")
+          return problem(
+            409,
+            "conflict",
+            "Later sales or edits took some of these units (you hold 0 there): delete those first, then this one",
+          );
+        entries = entries.filter((e) => e.id !== id);
+        return deletedFixture(id);
+      },
+    },
+  );
+  const dialog = await dialogNamed("History of GIX");
+  const items = await dialog.findAllByRole("listitem");
+  await user.click(within(items[1]!).getByRole("button", { name: /^Delete:/ }));
+  const refusal = await within(items[1]!).findByText(/Later sales or edits/);
+  await user.click(within(items[0]!).getByRole("button", { name: /^Delete:/ }));
+  await waitFor(() => expect(dialog.getAllByRole("listitem")).toHaveLength(1));
+  expect(refusal).not.toBeInTheDocument();
+  expect(dialog.queryByText(/Later sales or edits/)).not.toBeInTheDocument();
+});
+
+test("History lists sales and edits in words, and says when none is left", async () => {
+  const { user } = open(
+    { mode: "history", line: lineFixture() },
+    {
+      entries: [
+        entryFixture({
+          id: "e-3",
+          type: "sell",
+          units: "-3.0000000000",
+          price: "101.0000000000",
+          fees: null,
+          cash_amount: "303.0000",
+        }),
+        entryFixture({
+          id: "e-2",
+          type: "adjust",
+          units: "0.0100000000",
+          price: null,
+          fees: null,
+          cash_amount: null,
+          cash_currency: null,
+        }),
+      ],
+      remove: (id) => deletedFixture(id),
+    },
+  );
+  const dialog = await dialogNamed("History of GIX");
+  const items = await dialog.findAllByRole("listitem");
+  expect(items[0]).toHaveTextContent("Sold 3 at €101.00");
+  expect(items[0]).toHaveTextContent("+€303.00");
+  expect(items[1]).toHaveTextContent("Units edited +0.01");
+  // The title's close and the footer's: no Save, no primary.
+  expect(dialog.getAllByRole("button", { name: "Close" })).toHaveLength(2);
+  expect(
+    dialog.queryByRole("button", { name: "Save" }),
+  ).not.toBeInTheDocument();
+  void user;
+});
+
+test("Change market follows the picked listing for everything held", async () => {
+  const abc = lineFixture({
+    instrument: {
+      id: "i-abc",
+      kind: "stock",
+      name: "Alpha Beta Corp",
+      symbol: "ABC",
+      exchange: "GER",
+      exchange_name: "Xetra",
+      currency: "EUR",
+      isin: "US0000000001",
+      coingecko_id: null,
+      has_logo: false,
+    },
+    price: null,
+    value: null,
+  });
+  const listing = listingFixture({
+    kind: "stock",
+    name: "Alpha Beta Corp",
+    symbol: "ABCD",
+    exchange: "NMS",
+    exchange_name: "NASDAQ",
+    currency: "USD",
+    isin: "US0000000001",
+    coingecko_id: null,
+  });
+  const { calls, user } = open(
+    { mode: "relist", line: abc },
+    { search: [listing] },
+  );
+  const dialog = await dialogNamed("Change market for ABC");
+  expect(
+    dialog.getByText(
+      "finpanel will follow the market you pick for everything you hold of ABC, history included.",
+    ),
+  ).toBeInTheDocument();
+  const search = dialog.getByRole("combobox", {
+    name: "Which market do you want to follow?",
+  });
+  // Prefilled with the ISIN, so the other markets are one look away.
+  expect(search).toHaveValue("US0000000001");
+  await user.click(await dialog.findByRole("option"));
+  expect(dialog.getByText("Alpha Beta Corp · ABCD")).toBeInTheDocument();
+  await user.click(dialog.getByRole("button", { name: "Follow this market" }));
+  await waitFor(() =>
+    expect(calls.relist).toEqual([{ instrument_id: "i-abc", listing }]),
+  );
+  expect(
+    await screen.findByText("ABC now follows ABCD on NASDAQ."),
+  ).toBeInTheDocument();
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+});
+
+test("a market the server refuses to follow says why in the dialog", async () => {
+  const { user } = open(
+    {
+      mode: "relist",
+      line: lineFixture({ price: null, value: null }),
+    },
+    {
+      search: [listingFixture({ symbol: "GIY" })],
+      relist: () =>
+        problem(
+          409,
+          "conflict",
+          "That market already holds the same imported entries in this account: delete one of them first",
+        ),
+    },
+  );
+  const dialog = await dialogNamed("Change market for GIX");
+  // No ISIN: the name instead.
+  expect(dialog.getByRole("combobox")).toHaveValue("Global Index Fund");
+  await user.click(await dialog.findByRole("option"));
+  await user.click(dialog.getByRole("button", { name: "Follow this market" }));
+  expect(
+    await dialog.findByText(
+      "That market already holds the same imported entries in this account: delete one of them first",
+    ),
+  ).toBeInTheDocument();
+  expect(screen.getByRole("dialog")).toBeInTheDocument();
+});
+
+describe("the server's refusals show in the form's own words", () => {
+  const sold = { mode: "sold" as const, line: lineFixture() };
+  const more = { mode: "more" as const, line: lineFixture() };
+  const cases: [
+    string,
+    HoldingRequest,
+    () => Response,
+    string | null,
+    string,
+  ][] = [
+    [
+      "a sale beyond what the account holds",
+      sold,
+      () => problem(409, "conflict", "You hold 3 there"),
+      "Units",
+      "You hold 3 at Broker One: enter 3 or fewer.",
+    ],
+    [
+      "a day still to come",
+      more,
+      () =>
+        problem(
+          422,
+          "unprocessable",
+          "The date is in the future: pick today or an earlier day",
+        ),
+      "Date",
+      "That's a day still to come: pick today or an earlier day.",
+    ],
+    [
+      "fees without a price",
+      more,
+      () =>
+        HttpResponse.json(
+          {
+            type: "https://finpanel.dev/problems/validation-error",
+            title: "Invalid request",
+            status: 422,
+            detail:
+              "request: Fees go with a price: enter the price too, or leave fees empty",
+            errors: [
+              {
+                field: "request",
+                message:
+                  "Fees go with a price: enter the price too, or leave fees empty",
+              },
+            ],
+          },
+          { status: 422 },
+        ),
+      "Fees in EUR (optional)",
+      "Fees go with a price: enter the price per unit too, or leave fees empty.",
+    ],
+    [
+      "an archived account",
+      more,
+      () =>
+        problem(
+          409,
+          "conflict",
+          "The account is archived: restore it to record entries",
+        ),
+      null,
+      "The account is archived: restore it to record entries",
+    ],
+    [
+      "a Kraken account",
+      more,
+      () => problem(409, "conflict", "Kraken's units come from Kraken"),
+      null,
+      "Kraken's units come from Kraken",
+    ],
+  ];
+
+  test.each(cases)("%s", async (_, request, refusal, field, message) => {
+    const { user } = open(request, { record: refusal });
+    const dialog = within(await screen.findByRole("dialog"));
+    await user.type(await dialog.findByLabelText("Units"), "2");
+    await user.click(dialog.getByRole("button", { name: "Save" }));
+    const shown = await dialog.findByText(message);
+    if (field) {
+      const input = dialog.getByLabelText(field);
+      expect(input).toHaveAttribute("aria-invalid", "true");
+      expect(input).toHaveAccessibleDescription(message);
+    } else {
+      expect(shown.closest('[role="alert"]')).not.toBeNull();
+    }
+    // The dialog stays open with what was typed.
+    expect(dialog.getByLabelText("Units")).toHaveValue("2");
+  });
+
+  test("taking off more than an account holds", async () => {
+    const { user } = open(
+      { mode: "edit", line: coinLine() },
+      {
+        accounts: [wallet, coinExchange],
+        record: () => problem(409, "conflict", "You hold 0.5 there"),
+      },
+    );
+    const dialog = await dialogNamed("Edit units of EXC");
+    await user.click(await dialog.findByRole("button", { name: "Take off" }));
+    await user.type(dialog.getByLabelText("Units to take off"), "0.9");
+    await user.click(dialog.getByRole("button", { name: "Save" }));
+    expect(
+      await dialog.findByText(
+        "You hold 0.5 at Hardware wallet: take off at most that.",
+      ),
+    ).toBeInTheDocument();
+  });
+});
+
+test("Hide amounts blurs the units and money in the subtitle and the summary", async () => {
+  localStorage.setItem("finpanel.hideAmounts", "true");
+  const { user } = open(
+    { mode: "more", line: lineFixture() },
+    {
+      preview: () => ({
+        units_after: "14",
+        cash: {
+          account_id: "a-broker",
+          currency: "EUR",
+          before: "350.00",
+          after: "149.00",
+        },
+        converted: false,
+      }),
+    },
+  );
+  const dialog = await dialogNamed("Buy GIX");
+  await user.type(await dialog.findByLabelText("Units"), "2");
+  await user.type(
+    dialog.getByLabelText("Price per unit in EUR (optional)"),
+    "100",
+  );
+  const save = dialog.getByRole("button", { name: "Save" });
+  await waitFor(() =>
+    expect(summaryOf(save)).toHaveTextContent(/comes off the cash/),
+  );
+  for (const figure of ["14", "€201.00", "€350.00", "€149.00"]) {
+    const node = within(summaryOf(save)).getByText(figure);
+    expect(node.closest('[aria-hidden="true"]')).not.toBeNull();
+  }
+});
+
+// The browser pass (QA): what jsdom can hold to.
+
+const twoPlaces = [
+  entryFixture({
+    id: "e-2",
+    instrument_id: "i-coin",
+    account_id: "a-exchange",
+    account_name: "Coin exchange",
+  }),
+  entryFixture({
+    id: "e-1",
+    instrument_id: "i-coin",
+    account_id: "a-wallet",
+    account_name: "Hardware wallet",
+    day: "2026-08-02",
+  }),
+];
+
+test("Sold from asks for the account the sale came from, in its own words", async () => {
+  open(
+    { mode: "sold", line: coinLine() },
+    { accounts: [wallet, coinExchange], entries: twoPlaces },
+  );
+  const dialog = await dialogNamed("Sell EXC");
+  expect(
+    await dialog.findByText(
+      "You hold it in 2 accounts: pick the one this sale came from.",
+    ),
+  ).toBeInTheDocument();
+  expect(dialog.queryByText(/this buy went into/)).not.toBeInTheDocument();
+});
+
+test("a holding in two accounts opens once its newest entry is known, on that entry's account", async () => {
+  let release = () => {};
+  const arrived = new Promise<void>((r) => (release = r));
+  const { user } = open(
+    { mode: "more", line: coinLine() },
+    {
+      accounts: [wallet, coinExchange],
+      entries: async () => {
+        await arrived;
+        return twoPlaces;
+      },
+    },
+  );
+  // The dialog loads, with nothing to type into yet: no default that could change under the
+  // person.
+  const loading = await dialogNamed("Buy EXC");
+  expect(
+    screen.getByRole("dialog").querySelector('[aria-busy="true"]'),
+  ).not.toBeNull();
+  expect(loading.queryByLabelText("Units")).not.toBeInTheDocument();
+  release();
+  const dialog = within(
+    await waitFor(() => {
+      const d = screen.getByRole("dialog", { name: "Buy EXC" });
+      expect(within(d).getByLabelText("Units")).toBeInTheDocument();
+      return d;
+    }),
+  );
+  const where = await dialog.findByLabelText("Bought at");
+  expect(where).toHaveValue("a-exchange");
+  await user.type(dialog.getByLabelText("Units"), "1");
+  expect(where).toHaveValue("a-exchange");
+});
+
+test("Trade keeps the account shown once typing starts, whatever arrives later", async () => {
+  let release = () => {};
+  const arrived = new Promise<void>((r) => (release = r));
+  const held = coinLine({
+    instrument: { ...lineFixture().instrument },
+  });
+  const { user } = open(
+    { mode: "trade" },
+    {
+      accounts: [wallet, coinExchange],
+      overview: overviewFixture({
+        groups: [{ kind: "etf", value: "1200.00", lines: [held] }],
+      }),
+      search: [listingFixture()],
+      entries: async () => {
+        await arrived;
+        return twoPlaces.map((e) => ({ ...e, instrument_id: "i-gix" }));
+      },
+    },
+  );
+  const dialog = await dialogNamed("Trade");
+  await user.type(
+    await dialog.findByRole("combobox", { name: "What did you buy?" }),
+    "glo",
+  );
+  await user.click(await dialog.findByRole("option"));
+  const where = await dialog.findByLabelText("Bought at");
+  expect(where).toHaveValue("a-wallet");
+  await user.type(dialog.getByLabelText("Units"), "1");
+  // The newest entry was at the exchange: too late, the person is already typing.
+  release();
+  await new Promise((r) => setTimeout(r, 50));
+  expect(where).toHaveValue("a-wallet");
+});
+
+test("Change, then another listing, starts from that listing's own default account", async () => {
+  const held = coinLine({ instrument: { ...lineFixture().instrument } });
+  // The held listing's newest entry went to the wallet.
+  const newestAtWallet = [twoPlaces[1]!, twoPlaces[0]!].map((e, i) => ({
+    ...e,
+    instrument_id: "i-gix",
+    day: i === 0 ? "2026-10-20" : "2026-08-02",
+  }));
+  const { user } = open(
+    { mode: "trade" },
+    {
+      accounts: [wallet, coinExchange],
+      overview: overviewFixture({
+        groups: [{ kind: "etf", value: "1200.00", lines: [held] }],
+      }),
+      search: [
+        listingFixture(),
+        listingFixture({
+          symbol: "NEW",
+          name: "New Fund",
+          yahoo_symbol: "NEW.DE",
+        }),
+      ],
+      entries: newestAtWallet,
+    },
+  );
+  const dialog = await dialogNamed("Trade");
+  await user.type(
+    await dialog.findByRole("combobox", { name: "What did you buy?" }),
+    "fund",
+  );
+  await user.click(
+    await dialog.findByRole("option", { name: /Global Index Fund/ }),
+  );
+  await waitFor(() =>
+    expect(dialog.getByLabelText("Bought at")).toHaveValue("a-wallet"),
+  );
+  // Typing keeps it there for this listing.
+  await user.type(dialog.getByLabelText("Units"), "1");
+  // Another listing starts from its own default: by-hand cash at an exchange first.
+  await user.click(dialog.getByRole("button", { name: "Change" }));
+  await user.click(await dialog.findByRole("option", { name: /New Fund/ }));
+  expect(await dialog.findByLabelText("Bought at")).toHaveValue("a-exchange");
+});
+
+test("with one account it names it, and says how to record elsewhere rather than 'Not in the list'", async () => {
+  const { user } = open(
+    { mode: "trade" },
+    { search: [listingFixture({ symbol: "NEW", name: "New Fund" })] },
+  );
+  const dialog = await dialogNamed("Trade");
+  await user.type(
+    await dialog.findByRole("combobox", { name: "What did you buy?" }),
+    "new",
+  );
+  await user.click(await dialog.findByRole("option"));
+  expect(
+    await dialog.findByText(/To record it in another account/),
+  ).toHaveTextContent(
+    "To record it in another account, add it on Admin → Accounts first.",
+  );
+  expect(dialog.queryByText(/Not in the list/)).not.toBeInTheDocument();
+});
+
+test("accounts that fail to load say why, never 'no account yet'", async () => {
+  for (const request of [
+    { mode: "trade" } as const,
+    { mode: "edit", line: lineFixture() } as const,
+  ]) {
+    serve();
+    server.use(
+      http.get("/api/v1/accounts", () =>
+        problem(503, "unavailable", "finpanel isn't answering"),
+      ),
+    );
+    const { unmount } = render(<Host request={request} />, {
+      wrapper: TestProviders,
+    });
+    const alert = await screen.findByRole("alert");
+    expect(alert).toBeInTheDocument();
+    expect(
+      screen.queryByText(/There's no account to record it in yet/),
+    ).not.toBeInTheDocument();
+    expect(
+      within(screen.getByRole("dialog")).getAllByRole("button", {
+        name: "Close",
+      }).length,
+    ).toBeGreaterThan(0);
+    unmount();
+  }
+});
+
+test("two coins with one ticker: only the one held, by its CoinGecko id, reads 'You hold'", async () => {
+  const coin = (id: string, name: string) =>
+    listingFixture({
+      kind: "crypto",
+      name,
+      symbol: "EXC",
+      exchange: "CoinGecko",
+      exchange_name: "Crypto",
+      yahoo_symbol: null,
+      coingecko_id: id,
+    });
+  const { user } = open(
+    { mode: "trade" },
+    {
+      accounts: [wallet],
+      overview: overviewFixture({
+        groups: [{ kind: "crypto", value: "500.00", lines: [coinLine()] }],
+      }),
+      search: [
+        coin("other-coin", "Other Coin"),
+        coin("example-coin", "Example Coin"),
+      ],
+    },
+  );
+  const dialog = await dialogNamed("Trade");
+  await user.type(
+    await dialog.findByRole("combobox", { name: "What did you buy?" }),
+    "exc",
+  );
+  const options = await dialog.findAllByRole("option");
+  expect(options).toHaveLength(2);
+  // The held coin comes first and says so; the other, with the same ticker, doesn't.
+  expect(options[0]).toHaveTextContent("Example Coin · EXC");
+  expect(options[0]).toHaveTextContent("Crypto · EUR · You hold 1.204");
+  expect(options[1]).toHaveTextContent("Other Coin · EXC");
+  expect(options[1]).not.toHaveTextContent("You hold");
+  // Picking the other is a new holding, not a Buy of the held one.
+  await user.click(options[1]!);
+  await dialog.findByLabelText("Units");
+  expect(dialog.queryByText(/You hold/)).not.toBeInTheDocument();
+});
+
+test("a refusal no field can point at, like rates not loaded yet, is said before Save and on Save", async () => {
+  const message = "Exchange rates aren't loaded yet: try again in a minute";
+  const { user } = open(
+    { mode: "more", line: lineFixture() },
+    {
+      preview: () => problem(409, "conflict", message),
+      record: () => problem(409, "conflict", message),
+    },
+  );
+  const dialog = await dialogNamed("Buy GIX");
+  await user.type(dialog.getByLabelText("Units"), "2");
+  await user.type(dialog.getByLabelText(/Price per unit/), "50");
+  const save = dialog.getByRole("button", { name: "Save" });
+  await waitFor(() => expect(summaryOf(save)).toHaveTextContent(message));
+  await user.click(save);
+  expect(await dialog.findByRole("alert")).toHaveTextContent(message);
+});
+
+test("a dry-run that fails some other way says the cash effect is unknown, and Save still checks it", async () => {
+  const { user } = open(
+    { mode: "more", line: lineFixture() },
+    { preview: () => problem(500, "internal", "Internal error") },
+  );
+  const dialog = await dialogNamed("Buy GIX");
+  await user.type(dialog.getByLabelText("Units"), "2");
+  const save = dialog.getByRole("button", { name: "Save" });
+  // Without a price nothing moves the cash: there is no cash effect to miss.
+  await waitFor(() =>
+    expect(summaryOf(save)).toHaveTextContent("You'll hold 14 GIX"),
+  );
+  expect(summaryOf(save)).not.toHaveTextContent(/cash effect/);
+  await user.type(dialog.getByLabelText(/Price per unit/), "50");
+  const note = await within(summaryOf(save)).findByText(
+    "Couldn't work out the cash effect. Save still checks it.",
+  );
+  expect(note).toHaveClass("text-text-muted");
+  expect(summaryOf(save)).toHaveTextContent("You'll hold 14 GIX");
+});
+
+test("the summary sits in the footer with Save, so it never scrolls under it", async () => {
+  const { user } = open({ mode: "more", line: lineFixture() });
+  const dialog = await dialogNamed("Buy GIX");
+  const save = dialog.getByRole("button", { name: "Save" });
+  await user.type(dialog.getByLabelText("Units"), "2");
+  await waitFor(() =>
+    expect(summaryOf(save)).toHaveTextContent("You'll hold 14 GIX"),
+  );
+  // The same Save as before the summary came: it never remounts under the pointer.
+  expect(save).toBeInTheDocument();
+  const footer = save.closest(".sticky")!;
+  expect(footer).toContainElement(summaryOf(save));
+});
+
+test("Edit units: leaving the total it opens with says nothing, and the first press on Add switches", async () => {
+  const { user } = open(
+    { mode: "edit", line: coinLine() },
+    { accounts: [wallet, coinExchange] },
+  );
+  const dialog = await dialogNamed("Edit units of EXC");
+  const total = dialog.getByLabelText("Units you hold now");
+  await waitFor(() => expect(total).toHaveFocus());
+  await user.tab();
+  expect(
+    dialog.queryByText("That's what you hold already: enter the new figure."),
+  ).not.toBeInTheDocument();
+  const how = dialog.getByRole("group", { name: "How" });
+  await user.click(total);
+  await user.click(within(how).getByRole("button", { name: "Add" }));
+  expect(within(how).getByRole("button", { name: "Add" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  expect(dialog.getByLabelText("Units to add")).toBeInTheDocument();
+  // Typed, then left: that is an attempt, and it is checked.
+  await user.click(within(how).getByRole("button", { name: "Set total to" }));
+  const again = dialog.getByLabelText("Units you hold now");
+  await user.clear(again);
+  await user.type(again, "0.9936");
+  await user.tab();
+  expect(
+    dialog.getByText("That's what you hold already: enter the new figure."),
+  ).toBeInTheDocument();
+});
+
+test("md dialogs are held at the top of the window, so they grow downward", async () => {
+  open({ mode: "more", line: lineFixture() });
+  await dialogNamed("Buy GIX");
+  expect(screen.getByRole("dialog")).toHaveClass("mt-[8vh]", "mb-auto");
+});
+
+// Trade's Buy | Sell (UX review feedback-1 §7).
+
+test("Trade opens on Buy, with a Buy | Sell switch above the search", async () => {
+  open({ mode: "trade" });
+  const dialog = await dialogNamed("Trade");
+  // Once the overview says what is held.
+  const sides = within(await dialog.findByRole("group", { name: "Trade" }));
+  expect(
+    sides
+      .getAllByRole("button")
+      .map((b) => [b.textContent, b.getAttribute("aria-pressed")]),
+  ).toEqual([
+    ["Buy", "true"],
+    ["Sell", "false"],
+  ]);
+  // Focus still starts in the search.
+  await waitFor(() =>
+    expect(
+      dialog.getByRole("combobox", { name: "What did you buy?" }),
+    ).toHaveFocus(),
+  );
+});
+
+test("Trade → Sell picks from what is held, largest first, then records a sale", async () => {
+  const { calls, user } = open(
+    { mode: "trade" },
+    {
+      preview: (body) => ({
+        units_after: addUnits("12", `-${String(body.units)}`),
+        cash: null,
+        converted: false,
+      }),
+    },
+  );
+  const dialog = await dialogNamed("Trade");
+  await user.click(await dialog.findByRole("button", { name: "Sell" }));
+  const picker = dialog.getByRole("combobox", { name: "What did you sell?" });
+  await waitFor(() => expect(picker).toHaveFocus());
+  // No search goes out: the held lines are filtered here.
+  const options = dialog.getAllByRole("option");
+  expect(options.map((o) => o.textContent)).toEqual([
+    "GGlobal Index Fund · GIXYou hold 12",
+    "EExample Coin · EXCYou hold 1.204",
+  ]);
+  await user.type(picker, "coin");
+  expect(dialog.getAllByRole("option")).toHaveLength(1);
+  await user.clear(picker);
+  await user.click(dialog.getAllByRole("option")[0]!);
+  expect(calls.searches).toEqual([]);
+
+  // The pick takes the list's place, then Sell's fields.
+  expect(dialog.queryByRole("listbox")).not.toBeInTheDocument();
+  expect(dialog.getByRole("button", { name: "Change" })).toBeInTheDocument();
+  const units = dialog.getByLabelText("Units");
+  await waitFor(() => expect(units).toHaveFocus());
+  expect(dialog.getByText("You hold 12 at Broker One.")).toBeInTheDocument();
+  await user.type(units, "5");
+  await user.click(dialog.getByRole("button", { name: "Save" }));
+  await waitFor(() =>
+    expect(calls.record).toEqual([
+      {
+        type: "sell",
+        instrument_id: "i-gix",
+        account_id: "a-broker",
+        day: "2026-10-24",
+        units: "5",
+      },
+    ]),
+  );
+  expect(
+    await screen.findByText("Saved: sold 5 GIX on 24 Oct."),
+  ).toBeInTheDocument();
+});
+
+test("switching sides keeps the figures typed, drops the pick and goes back to the search", async () => {
+  const { calls, user } = open(
+    { mode: "trade" },
+    { search: [listingFixture({ name: "Other Fund", symbol: "OTF" })] },
+  );
+  const dialog = await dialogNamed("Trade");
+  await user.type(
+    dialog.getByRole("combobox", { name: "What did you buy?" }),
+    "oth",
+  );
+  await user.click((await dialog.findAllByRole("option"))[0]!);
+  const units = dialog.getByLabelText("Units");
+  await user.type(units, "3");
+
+  await user.click(dialog.getByRole("button", { name: "Sell" }));
+  const picker = dialog.getByRole("combobox", { name: "What did you sell?" });
+  await waitFor(() => expect(picker).toHaveFocus());
+  expect(dialog.queryByLabelText("Units")).not.toBeInTheDocument();
+  // Save before a pick says what to do.
+  await user.click(dialog.getByRole("button", { name: "Save" }));
+  expect(
+    dialog.getByText("Pick what you sold from the list."),
+  ).toBeInTheDocument();
+  await user.click(dialog.getAllByRole("option")[0]!);
+  expect(dialog.getByLabelText("Units")).toHaveValue("3");
+
+  await user.click(dialog.getByRole("button", { name: "Buy" }));
+  await waitFor(() =>
+    expect(
+      dialog.getByRole("combobox", { name: "What did you buy?" }),
+    ).toHaveFocus(),
+  );
+  expect(calls.record).toEqual([]);
+});
+
+test("with nothing to sell, Trade has no switch: a Sell that leads nowhere never shows", async () => {
+  open(
+    { mode: "trade" },
+    { overview: overviewFixture({ groups: [], split: [], accounts: [] }) },
+  );
+  const dialog = await dialogNamed("Trade");
+  await dialog.findByRole("combobox", { name: "What did you buy?" });
+  expect(
+    dialog.queryByRole("group", { name: "Trade" }),
+  ).not.toBeInTheDocument();
+  expect(
+    dialog.queryByRole("button", { name: "Sell" }),
+  ).not.toBeInTheDocument();
+});
+
+test("a row's Buy and Sell come with their side chosen: no switch", async () => {
+  open({ mode: "sold", line: lineFixture() });
+  const dialog = await dialogNamed("Sell GIX");
+  await dialog.findByLabelText("Units");
+  expect(
+    dialog.queryByRole("group", { name: /Trade|Sell GIX/ }),
+  ).not.toBeInTheDocument();
+  expect(dialog.queryByRole("button", { name: "Buy" })).not.toBeInTheDocument();
+});

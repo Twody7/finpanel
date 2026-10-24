@@ -107,6 +107,28 @@ test("lists what goes with the account, hiding zero counts", async () => {
   expect(within(list).queryByText(/paired/i)).not.toBeInTheDocument();
 });
 
+test("names the investment holdings and entries that go with a broker's account", async () => {
+  server.use(
+    impact([
+      { key: "balances", count: 2 },
+      { key: "holdings", count: 3 },
+      { key: "investment_entries", count: 14 },
+    ]),
+  );
+  setup();
+  const list = await screen.findByRole("list", {
+    name: /deleting it also removes/i,
+  });
+  expect(within(list).getByText("3 investment holdings")).toBeInTheDocument();
+  expect(
+    within(list).getByText(
+      "14 buys, sales and unit edits in the investments history. The investments figures are worked out again without them, closed months included.",
+    ),
+  ).toBeInTheDocument();
+  // Known keys: never the generic "other records" sentence.
+  expect(within(list).queryByText(/other records/)).not.toBeInTheDocument();
+});
+
 test("a count of one reads as singular", async () => {
   server.use(
     impact([

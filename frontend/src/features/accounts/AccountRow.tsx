@@ -8,6 +8,7 @@ import { sign } from "@/shared/decimal";
 import { formatDate, formatMoney, formatRelative } from "@/shared/format";
 import { Sensitive } from "@/shared/ui/Sensitive";
 import { useLocale } from "@/features/household/useLocale";
+import { useAccountInvestments } from "@/features/investments/api";
 import { useAccountRoles } from "@/features/plan/api";
 import { AppLink } from "@/app/AppLink";
 import { bankName, isRenamed } from "./names";
@@ -143,8 +144,10 @@ function AccountRow({
               {renamed ? "· " : ""}••••{a.iban_tail}
             </span>
           )}
+          {/* Stacked, it may wrap: beside a balance with a "Holds …" line under it, a long
+              kind ("Cash on a crypto exchange") would otherwise run into that line. */}
           {a.kind === "manual" && a.manual_kind && (
-            <span className="shrink-0 whitespace-nowrap">
+            <span className="min-w-0 [@container(min-width:70rem)]:shrink-0 [@container(min-width:70rem)]:whitespace-nowrap">
               {a.iban_tail ? "· " : ""}
               {t(`accounts.manual.kind.${a.manual_kind}`, {
                 defaultValue: a.manual_kind,
@@ -211,12 +214,31 @@ function BalanceCell({
   // unambiguous and "EUR 2,480.15 €" just says it twice. (A cached query, no extra fetch.)
   const accounts = useAccounts().data ?? [];
   const mixed = new Set(accounts.map((x) => x.currency)).size > 1;
+  const investments = useAccountInvestments();
+  const held = investments?.value(a.id);
+  // The account's full worth: its cash, then what it holds in investments. The last line of
+  // the column, visible at every width; cells align to the top, so it grows downward only.
+  const holds =
+    investments && held && sign(held) > 0 ? (
+      <span className="whitespace-nowrap text-xs text-text-muted">
+        <Trans
+          i18nKey="accounts.investments"
+          values={{
+            amount: formatMoney(held, investments.currency, locale),
+          }}
+          components={{ amount: <Sensitive>{null}</Sensitive> }}
+        />
+      </span>
+    ) : null;
   if (!a.balance) {
     // Never "0.00" (a lie) and never a dash (reads as broken).
     return (
-      <span className="text-right text-sm text-text-muted">
-        {t("accounts.sync.waiting")}
-      </span>
+      <div className="flex flex-col items-end gap-0.5 text-right">
+        <span className="text-sm text-text-muted">
+          {t("accounts.sync.waiting")}
+        </span>
+        {holds}
+      </div>
     );
   }
   // A manual balance's type is always the literal "manual", which the status already says.
@@ -265,6 +287,7 @@ function BalanceCell({
           )}
         </span>
       )}
+      {holds}
     </div>
   );
 }

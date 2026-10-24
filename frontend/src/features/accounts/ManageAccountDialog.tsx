@@ -7,14 +7,16 @@ import { Button } from "@/shared/ui/Button";
 import { Input } from "@/shared/ui/Input";
 import { Select } from "@/shared/ui/Select";
 import { SectionHeader } from "@/shared/ui/Card";
-import { formatMoney } from "@/shared/format";
-import { useHideAmounts } from "@/shared/privacy";
-import { useLocale } from "@/features/household/useLocale";
 import { AccountNameField } from "./AccountNameField";
 import { AccountPlanSection } from "./AccountPlanSection";
-import { amountForInput } from "./amount";
+import { useLocale } from "@/features/household/useLocale";
 import { DeleteAccountDialog } from "./DeleteAccountDialog";
 import { focusAccountsHeading } from "./focus";
+import {
+  balanceForInput,
+  ManualBalanceField,
+  useBalanceInput,
+} from "./ManualBalanceField";
 import { useAccountMutations, useAccounts, type Account } from "./useAccounts";
 
 type Props = {
@@ -36,19 +38,16 @@ export const SYNC_INTERVAL_OPTIONS = [6, 12, 24] as const;
  */
 export function ManageAccountDialog({ account: opened, onClose }: Props) {
   const { t } = useTranslation();
+  const locale = useLocale();
   // The account as the list has it now, so the title follows a rename and the sync interval a
   // change; the one it was opened with until the list has it (or once it no longer does).
   const account = useAccounts().data?.find((a) => a.id === opened.id) ?? opened;
-  const locale = useLocale();
-  const [amountsHidden] = useHideAmounts();
   const { update, setBalance, archive } = useAccountMutations();
 
   const [historyDays, setHistoryDays] = useState(String(account.history_days));
   // Kept as the raw decimal string the API gave us: this never goes through a float, and the
   // value being replaced stays visible (below the field) while it's edited.
-  const [balanceInput, setBalanceInput] = useState(
-    account.balance ? amountForInput(account.balance.amount) : "",
-  );
+  const balance = useBalanceInput(account.balance?.amount);
   const [confirmingArchive, setConfirmingArchive] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const planTitleId = useId();
@@ -72,12 +71,13 @@ export function ManageAccountDialog({ account: opened, onClose }: Props) {
   // Compared as trimmed strings (never Number): the API's "2300.0000" shows as "2300.00".
   const balanceDirty =
     !!account.balance &&
-    balanceInput.trim() !== amountForInput(account.balance.amount);
+    balance.value.trim() !== balanceForInput(account.balance.amount, locale);
 
   function saveBalance() {
     // Explicit Save only — never on blur. A mistyped category name is an annoyance; a
     // mistyped balance silently becomes the household's net worth.
-    setBalance.mutate({ id: account.id, amount: balanceInput.trim() });
+    const amount = balance.check();
+    if (amount !== null) setBalance.mutate({ id: account.id, amount });
   }
 
   function confirmArchive() {
@@ -157,24 +157,11 @@ export function ManageAccountDialog({ account: opened, onClose }: Props) {
 
           {isManual && account.balance && (
             <div className="flex flex-col gap-3">
-              <Input
-                className="w-48 text-right tabular-nums"
-                label={t("accounts.manage.balance")}
-                inputMode="decimal"
-                // The value being replaced stays in view, as the field's hint, while it's edited.
-                // The hint is plain text, so it cannot blur: under "Hide amounts" it says
-                // "hidden" in place of the balance.
-                hint={t("accounts.manage.previousBalance", {
-                  amount: amountsHidden
-                    ? t("common.amountHidden")
-                    : formatMoney(
-                        account.balance.amount,
-                        account.balance.currency,
-                        locale,
-                      ),
-                })}
-                value={balanceInput}
-                onChange={(e) => setBalanceInput(e.target.value)}
+              <ManualBalanceField
+                name={account.display_name}
+                currency={account.balance.currency}
+                current={account.balance.amount}
+                {...balance.bind}
               />
               <div className="flex justify-end">
                 <Button

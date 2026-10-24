@@ -238,3 +238,37 @@ class AccountDependentsRegistry:
 
 
 account_dependents = AccountDependentsRegistry()
+
+
+AccountDeleting = Callable[["AsyncSession", uuid.UUID, uuid.UUID], Awaitable[None]]
+
+
+class AccountDeletingRegistry:
+    """What a module does just before banking deletes an account, while the rows hanging off
+    it are still there to read (investments queues its snapshots' recompute from the account's
+    first entry).
+
+    Each hook gets (session, household_id, account_id), runs in the deletion's transaction
+    after the account row is locked, and must not delete anything itself: the rows go through
+    `ON DELETE CASCADE`. A hook that raises fails the deletion, closed, like a counter in
+    `account_dependents`. Re-registering a name replaces it, so the API and the worker can
+    both register.
+    """
+
+    def __init__(self) -> None:
+        self._items: dict[str, AccountDeleting] = {}
+
+    def register(self, name: str, hook: AccountDeleting) -> None:
+        self._items[name] = hook
+
+    def names(self) -> list[str]:
+        return list(self._items)
+
+    async def run(
+        self, session: AsyncSession, household_id: uuid.UUID, account_id: uuid.UUID
+    ) -> None:
+        for hook in self._items.values():
+            await hook(session, household_id, account_id)
+
+
+account_deleting = AccountDeletingRegistry()

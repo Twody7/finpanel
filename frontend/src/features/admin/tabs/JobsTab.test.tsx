@@ -269,6 +269,8 @@ test("schedules read in words, in UTC, including a weekly and a switched-off one
           day_of_week: "sun",
         }),
         job("c.off", { trigger: "off" }),
+        // A minute alone: every hour, at that minute (the price refresh).
+        job("c.hourly", { trigger: "cron", minute: 10 }),
         // A range is not one weekday: shown as it is rather than guessed at.
         job("d.range", {
           trigger: "cron",
@@ -287,6 +289,7 @@ test("schedules read in words, in UTC, including a weekly and a switched-off one
   expect(await screen.findByText("Daily at 03:30 UTC")).toBeInTheDocument();
   expect(screen.getByText("Every Sunday at 22:15 UTC")).toBeInTheDocument();
   expect(screen.getByText("Off")).toBeInTheDocument();
+  expect(screen.getByText("Every hour at :10")).toBeInTheDocument();
   expect(
     screen.getByText(
       JSON.stringify({
@@ -372,4 +375,29 @@ test("the Drive retry with nothing to retry reads as waiting for a failure, not 
   ).toBeInTheDocument();
   // Another settings-driven job switched off still reads Off.
   expect(screen.getByText("Off")).toBeInTheDocument();
+});
+
+test("the logo fetch, queued when a listing is added, says so instead of Off", async () => {
+  server.use(
+    http.get("/api/v1/jobs", () =>
+      HttpResponse.json([
+        {
+          name: "investments.logos",
+          description: "Fetch the logos of listings just added",
+          trigger: { trigger: "off" },
+          last_run: null,
+          active_run: null,
+        },
+      ]),
+    ),
+  );
+  render(
+    <TestProviders>
+      <JobsTab />
+    </TestProviders>,
+  );
+  expect(
+    await screen.findByText("When a listing is added"),
+  ).toBeInTheDocument();
+  expect(screen.queryByText("Off")).not.toBeInTheDocument();
 });

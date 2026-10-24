@@ -70,7 +70,7 @@ class BankAuthorization(UUIDPrimaryKeyMixin, TimestampMixin, Base):
 class Account(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "account"
     household_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("household.id"), nullable=False)
-    kind: Mapped[str] = mapped_column(String(10), nullable=False)  # bank | manual
+    kind: Mapped[str] = mapped_column(String(10), nullable=False)  # bank | manual | exchange
     connection_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("bank_connection.id"))
     provider_uid: Mapped[str | None] = mapped_column(Text)
     # Stable across reconnects, which is how a fresh consent finds the accounts it already has.
@@ -97,6 +97,10 @@ class Account(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     # ok | rate_limited | consent_expired | credentials | error
     last_sync_status: Mapped[str | None] = mapped_column(String(20))
     last_sync_error: Mapped[str | None] = mapped_column(Text)
+    # Whose savings these are, when a child's; None means the household's own.
+    owner_child_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("household_child.id", ondelete="SET NULL")
+    )
     # Archived accounts stop syncing and keep their history.
     archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 

@@ -13,6 +13,7 @@ import { useLocale } from "@/features/household/useLocale";
 import { useAccounts } from "@/features/accounts/useAccounts";
 import { useSyncTrackingContext } from "@/features/accounts/syncTrackingContext";
 import { useFollowSyncs } from "./useFollowSyncs";
+import { useOverview } from "@/features/investments/api";
 import { useEverydayCash, usePlanCurrent } from "@/features/plan/api";
 import { useSetting } from "@/features/settings/useSettings";
 import { displayLocale } from "@/shared/format";
@@ -67,6 +68,13 @@ export function HomePage() {
   // (success or failure) and appears once, in its final shape. A failure just drops the cell.
   // It runs beside /accounts (it answers `accounts: 0` when there is nothing), not after it.
   const everyday = useEverydayCash();
+  // The investments are a cell of the band too, on the same terms: read while their page is
+  // on, waited for, and a failure only drops the cell. Shares the page's cached overview.
+  const investmentsPage = enabledPages.includes("investments");
+  const investments = useOverview(undefined, {
+    enabled: investmentsPage,
+    retry: false,
+  });
 
   const trend = lastTwelve(twelve.months, month);
   const previous = trend[10];
@@ -95,17 +103,20 @@ export function HomePage() {
       <CriticalBanner />
       {/* BalancesCard owns the first-run state (no accounts yet): its copy names what is
           missing and where to fix it, so no figures render around an empty household. */}
-      {hasAccounts && !everyday.isPending && (
-        <KpiBand
-          accounts={accountList}
-          month={month}
-          summary={expenses ? summary.data : undefined}
-          previous={previousFigures}
-          everyday={everyday.data}
-          planLink={planPage}
-          plan={showPlan}
-        />
-      )}
+      {hasAccounts &&
+        !everyday.isPending &&
+        !(investmentsPage && investments.isPending) && (
+          <KpiBand
+            accounts={accountList}
+            month={month}
+            summary={expenses ? summary.data : undefined}
+            previous={previousFigures}
+            everyday={everyday.data}
+            investments={investmentsPage ? investments.data : undefined}
+            planLink={planPage}
+            plan={showPlan}
+          />
+        )}
       {/* Cards in a row stretch to the taller one, and each card's footer sits at its
           bottom. Phone: one column in the same order. */}
       {/* The year's trend beside where this month's money went; each category's year in

@@ -1,4 +1,9 @@
-import { forwardRef, useId, type SelectHTMLAttributes } from "react";
+import {
+  forwardRef,
+  useId,
+  type ReactNode,
+  type SelectHTMLAttributes,
+} from "react";
 import { ChevronDown } from "lucide-react";
 import { CONTROL, Field } from "./field";
 
@@ -19,14 +24,26 @@ export function SelectChevron() {
 type Props = SelectHTMLAttributes<HTMLSelectElement> & {
   label: string;
   options: Option[];
+  /** Further options under their own headings (`<optgroup>`), after `options`. */
+  groups?: { label: string; options: Option[] }[];
   error?: string;
-  hint?: string;
+  hint?: ReactNode;
   /** For a select in a table cell, where the column header already names it. */
   hideLabel?: boolean;
 };
 
 export const Select = forwardRef<HTMLSelectElement, Props>(function Select(
-  { label, options, error, hint, hideLabel, id, className = "", ...rest },
+  {
+    label,
+    options,
+    groups = [],
+    error,
+    hint,
+    hideLabel,
+    id,
+    className = "",
+    ...rest
+  },
   ref,
 ) {
   const auto = useId();
@@ -58,10 +75,11 @@ export const Select = forwardRef<HTMLSelectElement, Props>(function Select(
           className={`${CONTROL} w-full cursor-pointer appearance-none pr-9`}
           {...rest}
         >
-          {options.map((o) => (
-            <option key={o.value} value={o.value} disabled={o.disabled}>
-              {o.label}
-            </option>
+          {options.map(option)}
+          {groups.map((g) => (
+            <optgroup key={g.label} label={g.label}>
+              {g.options.map(option)}
+            </optgroup>
           ))}
         </select>
         <SelectChevron />
@@ -69,3 +87,9 @@ export const Select = forwardRef<HTMLSelectElement, Props>(function Select(
     </Field>
   );
 });
+
+const option = (o: Option) => (
+  <option key={o.value} value={o.value} disabled={o.disabled}>
+    {o.label}
+  </option>
+);
