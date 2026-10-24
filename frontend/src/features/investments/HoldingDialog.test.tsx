@@ -1387,11 +1387,21 @@ test("a holding in two accounts opens once its newest entry is known, on that en
       },
     },
   );
-  // Nothing to type into yet, so no default that could change under the person.
-  await new Promise((r) => setTimeout(r, 50));
-  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  // The dialog loads, with nothing to type into yet: no default that could change under the
+  // person.
+  const loading = await dialogNamed("Bought more EXC");
+  expect(
+    screen.getByRole("dialog").querySelector('[aria-busy="true"]'),
+  ).not.toBeNull();
+  expect(loading.queryByLabelText("Units")).not.toBeInTheDocument();
   release();
-  const dialog = await dialogNamed("Bought more EXC");
+  const dialog = within(
+    await waitFor(() => {
+      const d = screen.getByRole("dialog", { name: "Bought more EXC" });
+      expect(within(d).getByLabelText("Units")).toBeInTheDocument();
+      return d;
+    }),
+  );
   const where = await dialog.findByLabelText("Bought at");
   expect(where).toHaveValue("a-exchange");
   await user.type(dialog.getByLabelText("Units"), "1");
@@ -1431,6 +1441,51 @@ test("Record a buy keeps the account shown once typing starts, whatever arrives 
   release();
   await new Promise((r) => setTimeout(r, 50));
   expect(where).toHaveValue("a-wallet");
+});
+
+test("Change, then another listing, starts from that listing's own default account", async () => {
+  const held = coinLine({ instrument: { ...lineFixture().instrument } });
+  // The held listing's newest entry went to the wallet.
+  const newestAtWallet = [twoPlaces[1]!, twoPlaces[0]!].map((e, i) => ({
+    ...e,
+    instrument_id: "i-gix",
+    day: i === 0 ? "2026-10-20" : "2026-08-02",
+  }));
+  const { user } = open(
+    { mode: "buy" },
+    {
+      accounts: [wallet, coinExchange],
+      overview: overviewFixture({
+        groups: [{ kind: "etf", value: "1200.00", lines: [held] }],
+      }),
+      search: [
+        listingFixture(),
+        listingFixture({
+          symbol: "NEW",
+          name: "New Fund",
+          yahoo_symbol: "NEW.DE",
+        }),
+      ],
+      entries: newestAtWallet,
+    },
+  );
+  const dialog = await dialogNamed("Record a buy");
+  await user.type(
+    await dialog.findByRole("combobox", { name: "What did you buy?" }),
+    "fund",
+  );
+  await user.click(
+    await dialog.findByRole("option", { name: /Global Index Fund/ }),
+  );
+  await waitFor(() =>
+    expect(dialog.getByLabelText("Bought at")).toHaveValue("a-wallet"),
+  );
+  // Typing keeps it there for this listing.
+  await user.type(dialog.getByLabelText("Units"), "1");
+  // Another listing starts from its own default: by-hand cash at an exchange first.
+  await user.click(dialog.getByRole("button", { name: "Change" }));
+  await user.click(await dialog.findByRole("option", { name: /New Fund/ }));
+  expect(await dialog.findByLabelText("Bought at")).toHaveValue("a-exchange");
 });
 
 test("with one account it names it, and says how to record elsewhere rather than 'Not in the list'", async () => {

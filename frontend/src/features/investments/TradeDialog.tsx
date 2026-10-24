@@ -15,9 +15,11 @@ import { useLocale } from "@/features/household/useLocale";
 import { displayLocale } from "@/shared/format";
 import { Alert } from "@/shared/ui/Alert";
 import { Button } from "@/shared/ui/Button";
+import { Delayed } from "@/shared/ui/Delayed";
 import { Dialog } from "@/shared/ui/Dialog";
 import { Input } from "@/shared/ui/Input";
 import { Sensitive } from "@/shared/ui/Sensitive";
+import { Skeleton } from "@/shared/ui/Skeleton";
 import {
   useCreateInstrument,
   useEntries,
@@ -212,6 +214,8 @@ function TradeForm({
     setQuery(typed);
     setSearching(false);
     setCreated(null);
+    // Another listing: its own default account, not the one kept for the last.
+    setKept(undefined);
     setErrors((x) => ({ ...x, listing: undefined }));
     setFocusNext("units");
     // Added now, so the dry-run can run on it; the same listing gives back the same
@@ -395,9 +399,21 @@ function TradeForm({
     />
   );
 
-  // A line held in several accounts opens once it is known where its newest entry went, so
-  // the account shown first is the one it stays on.
-  if (given && held.length > 1 && entries.isPending) return null;
+  // A line held in several accounts shows its fields once it is known where its newest entry
+  // went, so the account shown first is the one it stays on; a slow answer shows the dialog
+  // loading meanwhile.
+  if (given && held.length > 1 && entries.isPending)
+    return (
+      <Delayed>
+        <Dialog open size="md" onClose={onClose} title={title}>
+          <LineSubtitle line={given} />
+          <div aria-busy="true" className="flex flex-col gap-4">
+            <Skeleton className="h-16" />
+            <Skeleton className="h-16" />
+          </div>
+        </Dialog>
+      </Delayed>
+    );
 
   return (
     <Dialog
