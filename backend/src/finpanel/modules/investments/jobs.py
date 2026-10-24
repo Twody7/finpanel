@@ -16,11 +16,12 @@ so a failed recompute never leaves stale snapshots for good. It also drops the l
 a day or more ago and never bought (`instruments.prune_unused`). `{"from": "YYYY-MM-DD"}`
 recomputes from that day to today, after a backdated entry; `{"backfill": true}` values the
 year so far (`valuation.backfill`). A recompute from a day on or before a closed month's last
-day freezes that month again from the rewritten snapshot (`valuation.refreeze_from`): the
-ledger changed then (or the rates it was valued without came in). The daily run refreezes only
-what a failed recompute owed, and the backfill never does, so a price correction alone never
-moves a close. Snapshot writes hold one advisory lock (`valuation._lock`, taken by `_write`),
-so two runs never interleave. An unparseable `from` fails its run.
+day freezes that month again from the rewritten snapshot (`valuation.refreeze_from`). Only a
+recompute re-freezes (a ledger change's, a rates catch-up's, or the daily run's redo of a
+failed one), valued at the prices then stored; a price correction alone, the plain daily run
+and the backfill never touch a close. Snapshot writes hold one advisory lock
+(`valuation._lock`, taken by `_write`), so two runs never interleave. An unparseable `from`
+fails its run.
 """
 
 from __future__ import annotations

@@ -14,9 +14,10 @@ Investments means the holdings only: broker cash is cash, and never in these fig
   a move between two accounts of one owner adds nothing, and units at Kraken (not written
   yet: a seam) count without a ledger. Value change minus added is what the market did.
 - **Snapshots** keep a day's figures per owner (`valuation_snapshot`); a month close keeps the
-  household's last-day value apart (`investment_month_close`). A price correction alone
-  never moves it; a ledger change dated on or before its last day freezes it again once its
-  recompute has run (`refreeze_from`).
+  household's last-day value apart (`investment_month_close`). Only a recompute re-freezes
+  it (a ledger change's, a rates catch-up's, or the daily run's redo of a failed one), from a
+  day on or before its last day (`refreeze_from`), valued at the prices then stored; a price
+  correction alone, the plain daily run and the backfill never touch it.
 """
 
 from __future__ import annotations
@@ -918,9 +919,10 @@ async def _lock(session: AsyncSession) -> None:
 
 async def freeze_month(session: AsyncSession, household_id: uuid.UUID, month: date) -> None:
     """Keep the household's investments value on the month's last day, from that day's
-    snapshot (computed first when missing). Closing a month again, or a ledger-triggered
-    recompute (`refreeze_from`), takes the figure anew; the daily run and the backfill never
-    change it."""
+    snapshot (computed first when missing). Closing a month again, or a recompute
+    (`refreeze_from`: a ledger change's, a rates catch-up's, or the daily run's redo of a
+    failed one), takes the figure anew; the plain daily run and the backfill never change
+    it."""
     await _lock(session)  # before reading: a recompute in flight finishes first
     last = _last_day(month)
     snap = await _snapshot(session, household_id, None, last)
