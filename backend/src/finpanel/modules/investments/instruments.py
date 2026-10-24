@@ -16,7 +16,8 @@ async def get_or_create_instrument(
     session: AsyncSession, household_id: uuid.UUID, listing: Listing
 ) -> Instrument:
     """The household's instrument for this listing, created on first use. Idempotent on the
-    unique key (kind, symbol, exchange), also when two requests race to create it."""
+    unique key (kind, symbol, exchange, CoinGecko id), also when two requests race to create
+    it: two coins sharing a ticker are two instruments."""
     stmt = (
         insert(Instrument)
         .values(
@@ -42,6 +43,7 @@ async def get_or_create_instrument(
                 Instrument.kind == listing.kind,
                 Instrument.symbol == listing.symbol,
                 Instrument.exchange == listing.exchange,
+                Instrument.coingecko_id.is_not_distinct_from(listing.coingecko_id),
             )
             .execution_options(populate_existing=True)
         )

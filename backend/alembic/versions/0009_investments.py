@@ -72,7 +72,13 @@ def upgrade() -> None:
         sa.ForeignKeyConstraint(["household_id"], ["household.id"]),
         sa.PrimaryKeyConstraint("id"),
         sa.UniqueConstraint(
-            "household_id", "kind", "symbol", "exchange", name="instrument_symbol_uq"
+            "household_id",
+            "kind",
+            "symbol",
+            "exchange",
+            "coingecko_id",
+            name="instrument_symbol_uq",
+            postgresql_nulls_not_distinct=True,
         ),
     )
 

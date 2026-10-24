@@ -24,16 +24,17 @@ const MIN_QUERY = 2;
 const DEBOUNCE_MS = 300;
 
 /**
- * Whether a line is this listing: the same symbol on the same market, in the same currency.
- * Never for a coin: two coins can share a ticker, so a coin is the line it became only once
- * its instrument is known (by id).
+ * Whether a line is this listing: the same symbol on the same market, in the same currency,
+ * and for a coin the same CoinGecko id, as two coins can share a ticker. A coin without an id
+ * on either side is never matched.
  */
 export const sameListing = (line: Line, l: Listing) =>
-  l.kind !== "crypto" &&
-  line.instrument.kind !== "crypto" &&
+  line.instrument.kind === l.kind &&
   line.instrument.symbol === l.symbol &&
   line.instrument.exchange === l.exchange &&
-  line.instrument.currency === l.currency;
+  line.instrument.currency === l.currency &&
+  (l.kind !== "crypto" ||
+    (!!l.coingecko_id && line.instrument.coingecko_id === l.coingecko_id));
 
 /** "Xetra · EUR · IE00B5BMR087": where it trades, its currency, and its ISIN when known. */
 const whereLabel = (l: Listing) =>

@@ -15,6 +15,7 @@ export function lineFixture(overrides: Partial<Line> = {}): Line {
       exchange_name: "Xetra",
       currency: "EUR",
       isin: null,
+      coingecko_id: null,
     },
     units: "12.0000000000",
     price: {
@@ -53,6 +54,7 @@ export const coinLine = (overrides: Partial<Line> = {}): Line =>
       exchange_name: "Crypto",
       currency: "EUR",
       isin: null,
+      coingecko_id: "example-coin",
     },
     units: "1.2040000000",
     price: {

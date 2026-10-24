@@ -368,6 +368,7 @@ async def test_overview_groups_by_kind_and_lists_accounts_under_each_line(
         "exchange_name": "Amsterdam",
         "currency": "EUR",
         "isin": None,
+        "coingecko_id": None,
     }
     assert exw["units"] == "2.0000000000"
     assert exw["price"] == {
@@ -795,6 +796,78 @@ async def test_a_listing_out_of_bounds_is_refused(
         body = {**_listing_body(make_listing()), **over}
         r = await logged_in.post(f"{BASE}/instruments", json=body, headers=h)
         assert r.status_code == 422, over
+
+
+async def test_two_coins_that_share_a_ticker_stay_two_instruments(
+    app: FastAPI,
+    logged_in: httpx.AsyncClient,
+    household: Household,
+    broker: Account,
+    pricing: FakePricing,
+) -> None:
+    def coin(coin_id: str, name: str) -> Listing:
+        return make_listing(
+            kind="crypto",
+            name=name,
+            symbol="EXC",
+            exchange="CoinGecko",
+            currency="EUR",
+            yahoo_symbol=None,
+            av_symbol=None,
+            coingecko_id=coin_id,
+        )
+
+    first, second = coin("example-coin", "Example Coin"), coin("other-coin", "Other Coin")
+    pricing.coingecko.price(first, "100")
+    pricing.coingecko.price(second, "3")
+    h = await _csrf(logged_in)
+    one = (await logged_in.post(f"{BASE}/instruments", json=_listing_body(first), headers=h)).json()
+    two = (
+        await logged_in.post(f"{BASE}/instruments", json=_listing_body(second), headers=h)
+    ).json()
+    assert one["id"] != two["id"]
+    assert (one["coingecko_id"], two["coingecko_id"]) == ("example-coin", "other-coin")
+    # The same coin again is the same instrument.
+    again = await logged_in.post(f"{BASE}/instruments", json=_listing_body(second), headers=h)
+    assert again.json()["id"] == two["id"]
+
+    r = await logged_in.post(
+        f"{BASE}/entries",
+        json={
+            "type": "buy",
+            "instrument_id": two["id"],
+            "account_id": str(broker.id),
+            "day": "2026-10-21",
+            "units": "10",
+        },
+        headers=h,
+    )
+    assert r.status_code == 200, r.text
+    body = (await logged_in.get(f"{BASE}/overview")).json()
+    (line,) = [ln for g in body["groups"] for ln in g["lines"]]
+    # Booked against the second coin, at the second coin's price.
+    assert line["instrument"]["id"] == two["id"]
+    assert line["instrument"]["name"] == "Other Coin"
+    assert Decimal(line["price"]["amount"]) == 3
+    assert line["value"] == "30.0000"
+    async with _committed(app) as s:
+        held = (
+            (await s.execute(select(Holding.instrument_id).where(Holding.account_id == broker.id)))
+            .scalars()
+            .all()
+        )
+        assert [str(i) for i in held] == [two["id"]]
+        first_prices = (
+            (
+                await s.execute(
+                    select(Price.price).where(Price.instrument_id == uuid.UUID(one["id"]))
+                )
+            )
+            .scalars()
+            .all()
+        )
+        # The first coin is untouched: its own price, nothing held.
+        assert first_prices == [Decimal("100.0000000000")]
 
 
 # Choosing another market

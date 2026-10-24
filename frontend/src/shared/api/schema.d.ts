@@ -2981,6 +2981,8 @@ export interface components {
       currency: string;
       /** Isin */
       isin: string | null;
+      /** Coingecko Id */
+      coingecko_id: string | null;
     };
     /** JobOut */
     JobOut: {

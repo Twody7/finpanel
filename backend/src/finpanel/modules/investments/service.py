@@ -107,6 +107,7 @@ def instrument_out(instrument: Instrument) -> InstrumentOut:
         exchange_name=exchange_name(instrument.exchange),
         currency=instrument.currency,
         isin=instrument.isin,
+        coingecko_id=instrument.coingecko_id,
     )
 
 

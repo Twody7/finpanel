@@ -30,7 +30,17 @@ class Instrument(UUIDPrimaryKeyMixin, TimestampMixin, Base):
 
     __tablename__ = "instrument"
     __table_args__ = (
-        UniqueConstraint("household_id", "kind", "symbol", "exchange", name="instrument_symbol_uq"),
+        # A coin is also its CoinGecko id: two coins can share a ticker, and every coin's
+        # "exchange" is CoinGecko. A listing without one (NULL) is still one per market.
+        UniqueConstraint(
+            "household_id",
+            "kind",
+            "symbol",
+            "exchange",
+            "coingecko_id",
+            name="instrument_symbol_uq",
+            postgresql_nulls_not_distinct=True,
+        ),
         CheckConstraint(
             "kind IN ('etf', 'stock', 'fund', 'crypto', 'other')", name="instrument_kind_ck"
         ),

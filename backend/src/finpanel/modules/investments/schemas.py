@@ -158,6 +158,8 @@ class InstrumentOut(BaseModel):
     exchange_name: str
     currency: str
     isin: str | None
+    # A coin's identity beside its ticker, which two coins can share; None for a listing.
+    coingecko_id: str | None
 
 
 class RelistIn(BaseModel):

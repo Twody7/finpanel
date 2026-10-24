@@ -113,6 +113,7 @@ function serve(
         exchange_name: body.exchange_name,
         currency: body.currency,
         isin: body.isin,
+        coingecko_id: body.coingecko_id,
       });
     }),
     http.post("/api/v1/investments/entries/preview", async ({ request }) => {
@@ -166,6 +167,7 @@ function serve(
           exchange_name: "NASDAQ",
           currency: "USD",
           isin: null,
+          coingecko_id: null,
         },
       );
     }),
@@ -1124,6 +1126,7 @@ test("Choose another market follows the picked listing for everything held", asy
       exchange_name: "Xetra",
       currency: "EUR",
       isin: "US0000000001",
+      coingecko_id: null,
     },
     price: null,
     value: null,
@@ -1137,6 +1140,7 @@ test("Choose another market follows the picked listing for everything held", asy
     exchange_name: "NASDAQ",
     currency: "USD",
     isin: "US0000000001",
+    coingecko_id: null,
   });
   const { calls, user } = open(
     { mode: "relist", line: abc },
@@ -1476,7 +1480,7 @@ test("accounts that fail to load say why, never 'no account yet'", async () => {
   }
 });
 
-test("two coins with one ticker never both read 'You hold'", async () => {
+test("two coins with one ticker: only the one held, by its CoinGecko id, reads 'You hold'", async () => {
   const coin = (id: string, name: string) =>
     listingFixture({
       kind: "crypto",
@@ -1494,7 +1498,10 @@ test("two coins with one ticker never both read 'You hold'", async () => {
       overview: overviewFixture({
         groups: [{ kind: "crypto", value: "500.00", lines: [coinLine()] }],
       }),
-      search: [coin("example-coin", "Example Coin"), coin("other", "Other")],
+      search: [
+        coin("other-coin", "Other Coin"),
+        coin("example-coin", "Example Coin"),
+      ],
     },
   );
   const dialog = await dialogNamed("Record a buy");
@@ -1504,10 +1511,12 @@ test("two coins with one ticker never both read 'You hold'", async () => {
   );
   const options = await dialog.findAllByRole("option");
   expect(options).toHaveLength(2);
-  for (const option of options)
-    expect(option).not.toHaveTextContent("You hold");
-  expect(options[0]).toHaveTextContent("Crypto · EUR");
-  // Once picked, it is the line it became, by id: here a new one.
+  // The held coin comes first and says so; the other, with the same ticker, doesn't.
+  expect(options[0]).toHaveTextContent("Example Coin · EXC");
+  expect(options[0]).toHaveTextContent("Crypto · EUR · You hold 1.204");
+  expect(options[1]).toHaveTextContent("Other Coin · EXC");
+  expect(options[1]).not.toHaveTextContent("You hold");
+  // Picking the other is a new holding, not Bought more of the held one.
   await user.click(options[1]!);
   await dialog.findByLabelText("Units");
   expect(dialog.queryByText(/You hold/)).not.toBeInTheDocument();
