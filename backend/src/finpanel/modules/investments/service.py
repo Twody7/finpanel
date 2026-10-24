@@ -404,17 +404,14 @@ async def logo(
 # Entries
 
 
-async def holds_investments(
+async def carries_broker_cash(
     session: AsyncSession, account_id: uuid.UUID, household_id: uuid.UUID
 ) -> bool:
-    """Whether an account is a broker's or exchange's: it has a holding, or its kind says so."""
+    """Whether an account is cash at a broker or an exchange: a manual account whose kind says
+    so (`ledger.CASH_KINDS`). The same accounts a priced buy or sale moves the cash of, so a
+    wallet or any other manual account, whatever it holds, is never credited on its own."""
     account = await banking.get_account(session, account_id, household_id)
-    if account.manual_kind in ledger.CASH_KINDS:
-        return True
-    found = await session.execute(
-        select(Holding.id).where(Holding.account_id == account_id).limit(1)
-    )
-    return found.first() is not None
+    return account.kind == "manual" and account.manual_kind in ledger.CASH_KINDS
 
 
 async def deletion_counts(

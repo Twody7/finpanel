@@ -117,28 +117,47 @@ async def test_a_buy_saved_while_the_sync_adds_a_transfer_keeps_both_moves(
         assert await _balance(check, household, s["crypto"]) == D("1300")
 
 
-async def test_an_other_manual_account_that_holds_investments_gets_the_automatic_add(
-    household: Household, db: AsyncSession
-) -> None:
-    s = await _confirmed(household, db)  # a manual account of kind "other"
-    coin = Instrument(
+async def _holds(db: AsyncSession, household: Household, account: object, kind: str) -> None:
+    instrument = Instrument(
         household_id=household.id,
-        kind="crypto",
-        name="Example coin",
+        kind=kind,
+        name=f"Example {kind}",
         symbol="EXC",
-        exchange="CoinGecko",
+        exchange="CoinGecko" if kind == "crypto" else "AMS",
         currency="EUR",
-        coingecko_id="example-coin",
+        coingecko_id="example-coin" if kind == "crypto" else None,
     )
-    db.add(coin)
+    db.add(instrument)
     await db.flush()
-    # Holding something there makes it a broker's account, whatever its kind says.
-    db.add(Holding(account_id=s["crypto"].id, instrument_id=coin.id, source="manual"))  # type: ignore[attr-defined]
+    db.add(Holding(account_id=account.id, instrument_id=instrument.id, source="manual"))  # type: ignore[attr-defined]
     await db.flush()
+
+
+async def _matched_without_add(
+    db: AsyncSession, household: Household, s: dict[str, object]
+) -> None:
     await add_tx(db, s["joint"], "-400", date(2026, 10, 5), counterparty="Crypto X", remittance="R")
     assert await _match(db, household, s["plan"]) == 1
     line = s["crypto_line"]
     await db.refresh(line)
-    assert line.balance_recorded_at is not None  # type: ignore[attr-defined]
-    assert await _balance(db, household, s["crypto"]) == D("1400")
-    assert len(await _audits(db)) == 1
+    assert line.balance_recorded_at is None  # type: ignore[attr-defined]
+    assert await _balance(db, household, s["crypto"]) == D("1000")
+    assert await _audits(db) == []
+
+
+async def test_an_other_manual_account_that_holds_investments_keeps_the_button(
+    household: Household, db: AsyncSession
+) -> None:
+    """Ruling 41: only broker or exchange cash follows a transfer on its own, as only it
+    follows a priced buy (Ruling 36). An "other" account used as a broker gets the button."""
+    s = await _confirmed(household, db)  # a manual account of kind "other"
+    await _holds(db, household, s["crypto"], "etf")
+    await _matched_without_add(db, household, s)
+
+
+async def test_a_wallet_holding_coins_is_not_auto_credited(
+    household: Household, db: AsyncSession
+) -> None:
+    s = await _confirmed(household, db)  # a hardware wallet: a manual "other" account
+    await _holds(db, household, s["crypto"], "crypto")
+    await _matched_without_add(db, household, s)

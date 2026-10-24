@@ -160,7 +160,7 @@ async def match_plan(
                 manual
                 and line.balance_recorded_at is None
                 and dest.archived_at is None
-                and await investments_service.holds_investments(session, dest.id, household_id)
+                and await investments_service.carries_broker_cash(session, dest.id, household_id)
             ):
                 await _add_to_balance(session, None, line, dest.id, household_id)
             break
