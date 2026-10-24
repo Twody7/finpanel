@@ -114,13 +114,20 @@ async def list_entries(
 @router.post("/holdings/relist", response_model=InstrumentOut, dependencies=[Depends(require_csrf)])
 async def relist(
     body: RelistIn,
+    request: Request,
     user: User = Depends(current_user),
     db: AsyncSession = Depends(get_session),
     settings: SettingsService = Depends(settings_service),
 ) -> InstrumentOut:
-    """Choose another market: everything held on `instrument_id` moves to `listing`."""
+    """Choose another market: everything held on `instrument_id` moves to `listing`, its
+    prices paid converted when the currency differs."""
     instrument = await service.relist(
-        db, user.id, user.household_id, body.instrument_id, body.listing.to_listing()
+        db,
+        user.id,
+        user.household_id,
+        body.instrument_id,
+        body.listing.to_listing(),
+        rates=request.app.state.session_factory,
     )
     out = service.instrument_out(instrument)
     await db.commit()

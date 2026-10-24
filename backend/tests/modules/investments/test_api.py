@@ -983,6 +983,89 @@ async def test_choosing_another_market_never_moves_a_kraken_holding(
         assert await s.get(Instrument, listing.id) is not None
 
 
+def _usd_listing() -> Listing:
+    """The same invented fund, quoted in dollars on another market."""
+    return make_listing(
+        name="Example ETF (London, USD)",
+        symbol="ABCU",
+        exchange="LSE",
+        currency="USD",
+        yahoo_symbol="ABCU.L",
+        av_symbol=None,
+    )
+
+
+async def test_choosing_a_market_in_another_currency_converts_the_prices_paid(
+    app: FastAPI,
+    logged_in: httpx.AsyncClient,
+    household: Household,
+    broker: Account,
+    other_listing: Listing,
+    pricing: FakePricing,
+) -> None:
+    """Each moved entry's price and fees are converted at its own day's rate, so a $10 buy
+    is never read as €10 (I5)."""
+    async with _committed(app) as s:
+        usd = await instruments.get_or_create_instrument(s, household.id, _usd_listing())
+        at_broker = await s.get(Account, broker.id)
+        assert at_broker is not None
+        bought = await _entry(s, at_broker, usd, "2", date(2026, 10, 12), price="10", fees="1")
+        undated = await _entry(s, at_broker, usd, "1", date(2026, 10, 14))
+        # A dollar is 0.80 euro on the 12th.
+        s.add(FxRate(day=date(2026, 10, 12), currency="USD", per_eur=Decimal("1.25")))
+        usd_id, bought_id, undated_id = usd.id, bought.id, undated.id
+
+    r = await logged_in.post(
+        f"{BASE}/holdings/relist",
+        json={"instrument_id": str(usd_id), "listing": _listing_body(other_listing)},
+        headers=await _csrf(logged_in),
+    )
+    assert r.status_code == 200, r.text
+    async with app.state.session_factory() as s:
+        moved = await s.get(LedgerEntry, bought_id)
+        unpriced = await s.get(LedgerEntry, undated_id)
+        assert moved is not None and unpriced is not None
+        assert (moved.price, moved.fees) == (Decimal("8.0000000000"), Decimal("0.8000"))
+        assert (unpriced.price, unpriced.fees) == (None, None)
+    line = _line((await logged_in.get(f"{BASE}/overview")).json(), "ABCA")
+    # 3 x 12.5 now, against 2 x €8 + €0.80 paid for the 2 whose price is known.
+    assert line["paid_vs_worth"] == {"amount": "8.2000", "partial": True}
+
+
+async def test_choosing_a_market_in_another_currency_without_a_rate_is_refused(
+    app: FastAPI,
+    logged_in: httpx.AsyncClient,
+    household: Household,
+    broker: Account,
+    other_listing: Listing,
+    pricing: FakePricing,
+) -> None:
+    async with _committed(app) as s:
+        usd = await instruments.get_or_create_instrument(s, household.id, _usd_listing())
+        at_broker = await s.get(Account, broker.id)
+        assert at_broker is not None
+        await _entry(s, at_broker, usd, "2", date(2026, 10, 12), price="10")
+        # Rates are loaded, but none for dollars that week.
+        s.add(FxRate(day=date(2026, 9, 1), currency="USD", per_eur=Decimal("1.25")))
+        usd_id = usd.id
+
+    r = await logged_in.post(
+        f"{BASE}/holdings/relist",
+        json={"instrument_id": str(usd_id), "listing": _listing_body(other_listing)},
+        headers=await _csrf(logged_in),
+    )
+    assert r.status_code == 409, r.text
+    assert r.json()["detail"] == (
+        "There's no exchange rate from USD to EUR for some of the entries' dates, so the prices "
+        "paid can't be converted: choose a market that trades in USD"
+    )
+    async with app.state.session_factory() as s:
+        (holding,) = (await s.execute(select(Holding))).scalars().all()
+        assert holding.instrument_id == usd_id
+        (row,) = (await s.execute(select(LedgerEntry))).scalars().all()
+        assert row.price == Decimal("10.0000000000")
+
+
 async def test_choosing_the_same_market_changes_nothing(
     logged_in: httpx.AsyncClient, household: Household, listing: Instrument, pricing: FakePricing
 ) -> None:

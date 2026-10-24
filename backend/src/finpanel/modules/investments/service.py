@@ -12,17 +12,17 @@ from __future__ import annotations
 import logging
 import uuid
 from collections import defaultdict
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finpanel.core.audit import record as audit
-from finpanel.core.errors import BadGateway, Conflict, NotFound
+from finpanel.core.errors import BadGateway, BadRequest, Conflict, NotFound
 from finpanel.modules.banking import service as banking
 from finpanel.modules.household import service as household_service
-from finpanel.modules.investments import instruments, jobs, ledger, prices, valuation
+from finpanel.modules.investments import fx, instruments, jobs, ledger, prices, valuation
 from finpanel.modules.investments.models import Holding, Instrument, LedgerEntry
 from finpanel.modules.investments.pricing import service as pricing_service
 from finpanel.modules.investments.pricing.exchanges import exchange_name
@@ -66,8 +66,10 @@ KINDS = ("etf", "stock", "fund", "crypto", "other")
 CASH_KINDS = ("broker_cash", "exchange_cash")
 MONEY = Decimal("0.0001")
 PERCENT = Decimal("0.01")
-# Units are stored as Numeric(28, 10).
+# Units and prices are stored as Numeric(28, 10), fees as money.
 UNITS = Decimal("1e-10")
+MAX_PRICE = Decimal("1e18")
+MAX_FEES = Decimal("1e14")
 ZERO = Decimal(0)
 INSTRUMENT_NOT_FOUND = "Instrument not found"
 
@@ -550,19 +552,79 @@ async def restore_entry(
 # Choosing another market
 
 
+NO_RELIST_RATE = (
+    "There's no exchange rate from {old} to {new} for some of the entries' dates, so the "
+    "prices paid can't be converted: choose a market that trades in {old}"
+)
+
+
+async def _converted_prices(
+    session: AsyncSession,
+    holding_ids: list[uuid.UUID],
+    old: str,
+    new: str,
+    rates: ledger.Rates,
+) -> list[tuple[LedgerEntry, Decimal | None, Decimal | None]]:
+    """The moved entries' prices and fees in the new listing's currency, each at its own
+    day's rate (prices and fees are in the listing's currency): what was paid stays what was
+    paid. Refused, before anything moves, when a rate is missing. With no rates stored at all
+    the ECB is asked first, in a session of its own (`fx.load_on_demand`)."""
+    entries = list(
+        (
+            await session.execute(
+                select(LedgerEntry)
+                .where(
+                    LedgerEntry.holding_id.in_(holding_ids),
+                    (LedgerEntry.price.is_not(None)) | (LedgerEntry.fees.is_not(None)),
+                )
+                .order_by(LedgerEntry.day)
+                .with_for_update()
+            )
+        ).scalars()
+    )
+    if not entries:
+        return []
+
+    async def factors() -> dict[date, Decimal | None]:
+        return {e.day: await fx.rate(session, e.day, old, new) for e in entries}
+
+    found = await factors()
+    if any(f is None for f in found.values()):
+        empty, _ = await fx.missing_currencies(session, (old, new))
+        if empty and rates is not None and await fx.load_on_demand(rates):
+            found = await factors()
+            empty, _ = await fx.missing_currencies(session, (old, new))
+        if any(f is None for f in found.values()):
+            raise Conflict(ledger.NO_RATES if empty else NO_RELIST_RATE.format(old=old, new=new))
+    out: list[tuple[LedgerEntry, Decimal | None, Decimal | None]] = []
+    for e in entries:
+        factor = found[e.day]
+        assert factor is not None
+        price = None if e.price is None else max((e.price * factor).quantize(UNITS), UNITS)
+        fees = None if e.fees is None else (e.fees * factor).quantize(MONEY)
+        if (price is not None and price >= MAX_PRICE) or (fees is not None and fees >= MAX_FEES):
+            raise BadRequest("Converted, a price paid would be too large to store")
+        out.append((e, price, fees))
+    return out
+
+
 async def relist(
     session: AsyncSession,
     actor_id: uuid.UUID,
     household_id: uuid.UUID,
     instrument_id: uuid.UUID,
     listing: Listing,
+    *,
+    rates: ledger.Rates = None,
 ) -> Instrument:
     """Move every hand-kept holding of `instrument_id`, with its entries, to the listing's
     instrument (created if needed). A holding meeting a hand-kept one already there in the same
     account becomes one with it. A Kraken holding is never moved or merged: which instrument it
     is follows Kraken's asset code. The old instrument, once nothing holds it, is deleted with
-    its prices. The snapshots are queued for a recompute from the earliest entry moved.
-    Flushes; the caller commits, then prices the new listing (`price_now`)."""
+    its prices. The snapshots are queued for a recompute from the earliest entry moved. In
+    another currency, each moved entry's price and fees are converted at its day's rate
+    (`_converted_prices`). Flushes; the caller commits, then prices the new listing
+    (`price_now`)."""
     old = await _instrument(session, household_id, instrument_id)
     new = await instruments.get_or_create_instrument(session, household_id, listing)
     if new.id == old.id:
@@ -584,6 +646,13 @@ async def relist(
             )
         )
     ).scalar_one()
+    if old.currency != new.currency:
+        converted = await _converted_prices(
+            session, [h.id for h in moving], old.currency, new.currency, rates
+        )
+        for entry, price, fees in converted:
+            entry.price, entry.fees = price, fees
+        await session.flush()
     for holding in moving:
         target = (
             await session.execute(
