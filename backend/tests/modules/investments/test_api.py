@@ -223,8 +223,10 @@ async def seeded(app: FastAPI, household: Household) -> Seeded:
         await _entry(s, broker, coin, "0.01", date(2026, 9, 3))
         await _entry(s, wallet, coin, "0.02", date(2026, 9, 4), price="30000")
         await _entry(s, broker, unpriced, "3", date(2026, 9, 5))
+        await _price(s, etf, _at(date(2026, 9, 30), 20), "100", close=True)
         await _price(s, etf, _at(date(2026, 10, 22), 20), "110")
         await _price(s, stock, _at(date(2026, 10, 15), 20), "50")
+        await _price(s, coin, datetime(2026, 9, 30, 23, 59, 59, tzinfo=UTC), "30000", close=True)
         await _price(s, coin, datetime(2026, 10, 22, 23, 59, 59, tzinfo=UTC), "39000", close=True)
         await _price(s, coin, _at(TODAY, 15), "40000")
         # A dollar was a euro when the stock was bought, and is 0.80 euro now.
@@ -333,10 +335,13 @@ async def test_overview_groups_by_kind_and_lists_accounts_under_each_line(
     assert body["prices_as_of"] == "2026-10-23T15:00:00Z"
     assert body["last_30_days"] == {
         "base_day": "2026-09-30",
-        "change": "580.0000",
-        # The market's part: (580 - 50) of (1000 + 50).
-        "pct": "50.48",
-        "added": "50.0000",
+        # Like with like (Ruling 42): the ETF and the coin, 2 x 100 + 0.03 x 30,000 then and
+        # 2 x 110 + 0.03 x 40,000 now. The stock (first priced 15 October) and the
+        # never-priced ETF had no price on 30 September: left out, and counted.
+        "change": "320.0000",
+        "pct": "29.09",
+        "added": "0.0000",
+        "left_out": 2,
     }
     assert body["since_year"]["base_day"] == "2026-09-30"
     # No paid vs worth, and no broker cash: that is a balance, on the Accounts tab.
@@ -1603,4 +1608,5 @@ async def test_the_overview_reads_a_partial_sale_as_money_out(
         # The market's 31 on the 80 held at the base, never the -6.25% the sale makes it.
         "pct": "38.75",
         "added": "-36.0000",
+        "left_out": 0,
     }

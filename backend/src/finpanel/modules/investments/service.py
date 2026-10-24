@@ -145,6 +145,7 @@ def _change(change: valuation.Change | None) -> ChangeOut | None:
         change=_money(change.change),
         pct=change.pct,
         added=_money(change.added),
+        left_out=change.left_out,
     )
 
 

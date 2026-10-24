@@ -11,14 +11,20 @@ Investments means the holdings only: broker cash is cash, and never in these fig
   that day (or whose price has no rate to convert it) is left out and counted in `missing`:
   never as a silent zero.
 - **Added.** Per instrument and owner, the change in units over the day times that day's price:
-  a move between two accounts of one owner adds nothing, and units at Kraken (not written
-  yet: a seam) count without a ledger. Value change minus added is what the market did.
+  a move between two accounts of one owner adds nothing. A snapshot's `added` also counts a
+  line entering or leaving its day's totals (a first price, a rate gone), so that day's value
+  change minus added is what the market did.
+- **Change.** "Last 30 days" and "Since January" compare like with like (Ruling 42): only the
+  lines priced on both the base day and today, and only the ledger's units moved in between,
+  at their days' prices. A line with no price on the base day is left out and counted
+  (`Change.left_out`): a coin whose history arrived late is never money added. The snapshots
+  say which days can be the base; the figures are worked out from the ledger, prices and rates.
 - **Snapshots** keep a day's figures per owner (`valuation_snapshot`); a month close keeps the
   household's last-day value apart (`investment_month_close`). Only a recompute re-freezes
   it (a ledger change's, a rates catch-up's, or the daily run's redo of a failed one), from a
   day on or before its last day (`refreeze_from`), valued at the prices then stored; a price
   correction alone, the plain daily run and the backfill never touch it. The frozen figure is
-  the plan's month close only: the change figures read the snapshots.
+  the plan's month close only: the change figures never read it.
 """
 
 from __future__ import annotations
@@ -112,6 +118,9 @@ class Change:
     pct: Decimal | None
     # What units bought or brought in added since the base day, at the prices of their days.
     added: Decimal
+    # Holdings held on the base day with no price (or rate) on it: left out of this change, of
+    # its added and of its %, at both ends (Ruling 42).
+    left_out: int = 0
 
 
 @dataclass(frozen=True)
@@ -178,6 +187,7 @@ class _Units:
             deltas[instrument_id][day] += units
         self._days: dict[uuid.UUID, list[date]] = {}
         self._totals: dict[uuid.UUID, list[Decimal]] = {}
+        self._deltas: dict[uuid.UUID, list[Decimal]] = {}
         for instrument_id, by_day in deltas.items():
             days = sorted(by_day)
             running, totals = ZERO, []
@@ -185,6 +195,7 @@ class _Units:
                 running += by_day[day]
                 totals.append(running)
             self._days[instrument_id], self._totals[instrument_id] = days, totals
+            self._deltas[instrument_id] = [by_day[day] for day in days]
 
     def on(self, day: date) -> dict[uuid.UUID, Decimal]:
         held: dict[uuid.UUID, Decimal] = {}
@@ -193,6 +204,15 @@ class _Units:
             if i:
                 held[instrument_id] = self._totals[instrument_id][i - 1]
         return held
+
+    def flows(
+        self, instrument_id: uuid.UUID, after: date, until: date
+    ) -> list[tuple[date, Decimal]]:
+        """The instrument's net change in units on each day after `after`, up to `until`."""
+        days = self._days.get(instrument_id, [])
+        lo, hi = bisect.bisect_right(days, after), bisect.bisect_right(days, until)
+        deltas = self._deltas.get(instrument_id, [])
+        return [(days[i], deltas[i]) for i in range(lo, hi) if deltas[i] != 0]
 
 
 def _counted(scopes: Sequence[HoldingScope], owner: Owner) -> ColumnElement[bool] | None:
@@ -303,6 +323,19 @@ class _Pass:
         return None if factor is None else (amount * factor).quantize(fx.MONEY)
 
 
+async def _held(
+    session: AsyncSession, scopes: Sequence[HoldingScope], units: _Units, day: date
+) -> dict[uuid.UUID, Decimal]:
+    """Units per instrument at the end of `day`: the ledger's, and Kraken's."""
+    held = units.on(day)
+    kraken = [s for s in scopes if s.source == "exchange"]
+    if kraken:
+        found = await exchange_units(session, [s.holding_id for s in kraken], day)
+        for s in kraken:
+            held[s.instrument_id] = held.get(s.instrument_id, ZERO) + found.get(s.holding_id, ZERO)
+    return held
+
+
 async def _value(
     p: _Pass,
     scopes: Sequence[HoldingScope],
@@ -314,16 +347,8 @@ async def _value(
     """The day's value, and the instruments left out of it."""
     kinds = {s.instrument_id: s.kind for s in scopes}
     every = sorted(kinds)
-    held, before = units.on(day), units.on(day - timedelta(days=1))
-    kraken = [s for s in scopes if s.source == "exchange"]
-    if kraken:
-        ids = [s.holding_id for s in kraken]
-        for at, into in ((day, held), (day - timedelta(days=1), before)):
-            found = await exchange_units(p.session, ids, at)
-            for s in kraken:
-                into[s.instrument_id] = into.get(s.instrument_id, ZERO) + found.get(
-                    s.holding_id, ZERO
-                )
+    held = await _held(p.session, scopes, units, day)
+    before = await _held(p.session, scopes, units, day - timedelta(days=1))
     value, added = ZERO, ZERO
     by_kind: dict[str, Decimal] = {}
     missing: set[uuid.UUID] = set()
@@ -696,64 +721,42 @@ def _owned(owner: Owner) -> Any:
 
 
 class _Days:
-    """The figures a change is worked out from: each day's stored snapshot, except the days a
-    waiting or running recompute is about to rewrite (`from` on). Those are valued here, from
-    the ledger and the stored prices and rates, exactly as the recompute will value them: a
-    backdated entry is never read as the market's doing in the seconds before the job runs.
-    """
+    """Which days a change can start from: each day with a stored snapshot, except the days a
+    waiting or running recompute is about to rewrite (`start` on, up to the day before
+    `until`). The recompute writes every one of those for an owner who holds something, so
+    they count as written: a backdated entry never moves the base day in the seconds before
+    the job runs."""
 
     def __init__(
         self,
         session: AsyncSession,
         household_id: uuid.UUID,
         owner: Owner,
-        pending: dict[date, DayValue] | None = None,
+        start: date | None,
+        until: date,
     ) -> None:
         self.session, self.household_id, self.owner = session, household_id, owner
-        self.pending = pending or {}
-        # The first day the recompute rewrites; None when every day is the stored one.
-        self.start = min(self.pending) if self.pending else None
+        self.start, self.until = start, until
 
-    def _stored(self) -> list[ColumnElement[bool]]:
-        where = [ValuationSnapshot.household_id == self.household_id, _owned(self.owner)]
-        if self.start is not None:
-            where.append(ValuationSnapshot.day < self.start)
-        return where
-
-    def _figure(self, day: date) -> _Figure:
-        got = self.pending[day]
-        return _Figure(day, got.value, got.currency)
-
-    async def on(self, day: date) -> _Figure | None:
+    async def base(self, day: date) -> date | None:
+        """`day` when it has a figure, else the first day after it that has one (before
+        `until`); None when none does."""
         if self.start is not None and day >= self.start:
-            return self._figure(day) if day in self.pending else None
-        return await _snapshot(self.session, self.household_id, self.owner, day)
-
-    async def first_after(self, day: date, until: date) -> _Figure | None:
-        row = (
-            await self.session.execute(
-                select(*_FIGURE)
-                .where(*self._stored(), ValuationSnapshot.day > day, ValuationSnapshot.day < until)
-                .order_by(ValuationSnapshot.day)
-                .limit(1)
-            )
-        ).one_or_none()
-        if row is not None:
-            return _Figure(*row)
-        later = sorted(d for d in self.pending if day < d < until)
-        return self._figure(later[0]) if later else None
-
-    async def added(self, after: date, before: date) -> Decimal:
-        """What the days strictly between `after` and `before` added."""
-        stored = (
-            await self.session.execute(
-                select(func.coalesce(func.sum(ValuationSnapshot.added), ZERO)).where(
-                    *self._stored(), ValuationSnapshot.day > after, ValuationSnapshot.day < before
-                )
-            )
+            return day if day < self.until else None
+        where = [
+            ValuationSnapshot.household_id == self.household_id,
+            _owned(self.owner),
+            ValuationSnapshot.day >= day,
+            ValuationSnapshot.day < (self.until if self.start is None else self.start),
+        ]
+        found = (
+            await self.session.execute(select(func.min(ValuationSnapshot.day)).where(*where))
         ).scalar_one()
-        live = sum((v.added for d, v in self.pending.items() if after < d < before), ZERO)
-        return Decimal(stored) + live
+        if found is not None:
+            return found
+        if self.start is not None and self.start < self.until:
+            return self.start
+        return None
 
 
 async def _pending_start(session: AsyncSession, on: date) -> date | None:
@@ -771,21 +774,6 @@ async def _pending_start(session: AsyncSession, on: date) -> date | None:
     return min(starts) if starts else None
 
 
-async def _pending(
-    session: AsyncSession, household_id: uuid.UUID, owner: Owner, start: date, on: date
-) -> dict[date, DayValue] | None:
-    """The owner's figures from `start` to the day before `on`, as the recompute will write
-    them; None when the owner holds nothing (the recompute writes nothing for them)."""
-    scopes = await scope(session, household_id, owner)
-    if not scopes:
-        return None
-    end = on - timedelta(days=1)
-    p = _Pass(session, await _base_currency(session))
-    units = await _ledger_units(session, scopes, owner, end)
-    await p.preload((s.instrument_id for s in scopes), start - timedelta(days=1), end)
-    return {day: (await _value(p, scopes, units, day))[0] for day in _days(start, end)}
-
-
 def market_pct(change: Decimal, base: Decimal, added: Decimal) -> Decimal | None:
     """The market's part of a change, in percent of what was there to move: the base and what
     was put in since. Money taken out never shrinks that: the market earned on it while it
@@ -796,46 +784,104 @@ def market_pct(change: Decimal, base: Decimal, added: Decimal) -> Decimal | None
     return ((change - added) * 100 / invested).quantize(PERCENT)
 
 
-async def _base(
-    days: _Days, day: date, current: DayValue, until: date
-) -> tuple[date, Decimal] | None:
-    """The figure to compare with: the day's snapshot, else the first snapshot after it
-    (before `until`). None when there is nothing to compare with."""
-    snap = await days.on(day) or await days.first_after(day, until)
-    if snap is None or snap.currency != current.currency:
-        return None
-    return snap.day, snap.value
+# Each instrument held, and its worth in the base currency: None without a price or a rate.
+Lines = dict[uuid.UUID, Decimal | None]
 
 
-async def _change(days: _Days, current: DayValue, on: date, base_day: date) -> Change | None:
-    base = await _base(days, base_day, current, on)
-    if base is None:
-        return None
-    day, value = base
-    added = await days.added(day, on) + current.added
-    change = current.value - value
-    return Change(day, change, market_pct(change, value, added), added)
+async def _lines(
+    p: _Pass, scopes: Sequence[HoldingScope], units: _Units, day: date, *, live: bool = False
+) -> Lines:
+    """Each instrument held at the end of `day`, and its worth that day."""
+    every = sorted({s.instrument_id for s in scopes})
+    out: Lines = {}
+    for instrument_id, held in (await _held(p.session, scopes, units, day)).items():
+        if held == 0:
+            continue
+        price = await p.price(instrument_id, day, live, every)
+        out[instrument_id] = await p.worth(price, day, held)
+    return out
+
+
+async def _flow(
+    p: _Pass,
+    every: Sequence[uuid.UUID],
+    instrument_id: uuid.UUID,
+    day: date,
+    units: Decimal,
+    today: date,
+) -> Decimal:
+    """What `units` bought (or, negative, sold) on `day` put in, at that day's price. A day the
+    listing had no price yet (a buy priced from the next day on) takes the first price after
+    it; today's, the latest quote. Nothing when it has none up to today."""
+    at = day
+    while at <= today:
+        live = at == today
+        worth = await p.worth(await p.price(instrument_id, at, live, every), at, units)
+        if worth is not None:
+            return worth
+        at += timedelta(days=1)
+    return ZERO
+
+
+async def _change(
+    p: _Pass,
+    scopes: Sequence[HoldingScope],
+    units: _Units,
+    now: Lines,
+    base_day: date,
+    today: date,
+) -> Change:
+    """Today against `base_day`, like with like (Ruling 42): a holding with no price (or rate)
+    on either day is left out of both ends and of what was added, so a listing priced late
+    never reads as money put in or as the market's. Added is what the ledger's units moved,
+    day by day, at that day's price: never a line entering or leaving the totals. (Kraken's
+    units have no ledger yet: when they come, their deposits need flows of their own.)"""
+    every = sorted({s.instrument_id for s in scopes})
+    then = await _lines(p, scopes, units, base_day)
+    unpriced_then = {i for i, worth in then.items() if worth is None}
+    unpriced_now = {i for i, worth in now.items() if worth is None}
+    base = change = added = ZERO
+    for instrument_id in every:
+        if instrument_id in unpriced_then or instrument_id in unpriced_now:
+            continue
+        was = then.get(instrument_id) or ZERO
+        is_ = now.get(instrument_id) or ZERO
+        base += was
+        change += is_ - was
+        for day, moved in units.flows(instrument_id, base_day, today):
+            added += await _flow(p, every, instrument_id, day, moved, today)
+    return Change(base_day, change, market_pct(change, base, added), added, len(unpriced_then))
 
 
 async def variation(
     session: AsyncSession, household_id: uuid.UUID, owner: Owner, today: date
 ) -> Variation:
-    """Today's live value against the snapshot of 30 days ago (a rolling window, Ruling 37)
-    and against 31 December. Without a snapshot of that day, the first one after it is the
-    base, and its day says so ("Since 23 Oct"). A closed month's frozen figure is the plan's,
-    never a base here. While a recompute waits or runs, the days it rewrites are valued here
-    instead (`_Days`)."""
-    current = await value_on(session, household_id, owner, today, live=True)
-    recent = today - RECENT_DAYS
-    year_end = date(today.year - 1, 12, 31)
-    start = await _pending_start(session, today)
-    pending = None
-    if start is not None:
-        pending = await _pending(session, household_id, owner, start, today)
-    days = _Days(session, household_id, owner, pending)
+    """Today's live value against the day 30 days ago (a rolling window, Ruling 37) and
+    against 31 December. Without a snapshot of that day, the first one after it is the base,
+    and its day says so ("Since 23 Oct"). A closed month's frozen figure is the plan's, never
+    a base here.
+
+    The snapshots say which days can be a base; the figures are worked out here, line by line,
+    from the ledger and the prices and rates stored: only lines priced on both days count
+    (`_change`). While a recompute waits or runs, the days it rewrites count as written
+    (`_Days`)."""
+    p = _Pass(session, await _base_currency(session))
+    scopes = await scope(session, household_id, owner)
+    units = await _ledger_units(session, scopes, owner, today)
+    start = await _pending_start(session, today) if scopes else None
+    days = _Days(session, household_id, owner, start, today)
+    recent = await days.base(today - RECENT_DAYS)
+    year = await days.base(date(today.year - 1, 12, 31))
+    bases = [d for d in (recent, year) if d is not None]
+    if not bases:
+        return Variation(None, None)
+    await p.preload((s.instrument_id for s in scopes), min(bases), today - timedelta(days=1))
+    now = await _lines(p, scopes, units, today, live=True)
     return Variation(
-        last_30_days=await _change(days, current, today, recent),
-        since_year=await _change(days, current, today, year_end),
+        last_30_days=None
+        if recent is None
+        else await _change(p, scopes, units, now, recent, today),
+        since_year=None if year is None else await _change(p, scopes, units, now, year, today),
     )
 
 

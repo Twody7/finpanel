@@ -1178,7 +1178,42 @@ async def test_a_buy_priced_only_from_the_next_day_counts_as_added_not_as_a_gain
 
     month = (await valuation.variation(db, household.id, None, TODAY)).last_30_days
     assert month is not None
-    assert (month.change, month.added) == (_d("20.0000"), _d("20.0000"))
+    assert (month.change, month.added, month.left_out) == (_d("20.0000"), _d("20.0000"), 0)
+
+
+async def test_a_coin_priced_only_from_yesterday_is_left_out_of_the_change_never_added(
+    household: Household, db: AsyncSession
+) -> None:
+    """Ruling 42: a coin held since before the base day whose prices arrived late (CoinGecko's
+    history refused, say) is no deposit. A change compares only the lines priced on both of
+    its days, and says how many it left out."""
+    broker = await _account(db, household, "Broker")
+    etf = await _instrument(db, household, "EXW")
+    await _entry(db, await _holding(db, broker, etf), "10", date(2026, 8, 1), type_="opening")
+    await _price(db, etf, date(2026, 8, 1), "10")
+    await _price(db, etf, TODAY, "12", close=False)
+    wallet = await _account(db, household, "Wallet")
+    coin = await _instrument(db, household, "EXC", kind="crypto")
+    await _entry(db, await _holding(db, wallet, coin), "1", date(2026, 9, 1), type_="opening")
+    await _price(db, coin, TODAY - timedelta(days=1), "5000")
+    await _price(db, coin, TODAY, "5100", close=False)
+    await valuation.write_snapshots(db, household.id, date(2026, 9, 1), TODAY - timedelta(1))
+
+    got = await valuation.variation(db, household.id, None, TODAY)
+    assert got.last_30_days is not None and got.since_year is not None
+    assert (got.last_30_days.base_day, got.since_year.base_day) == (
+        date(2026, 9, 23),
+        date(2026, 9, 1),
+    )
+    for change in (got.last_30_days, got.since_year):
+        # The ETF alone, 10 x 10 then and 10 x 12 now: the coin is in neither end, and its
+        # first price is no money added.
+        assert (change.change, change.added, change.pct, change.left_out) == (
+            _d("20.0000"),
+            _d("0"),
+            _d("20.00"),
+            1,
+        )
 
 
 async def test_a_line_that_loses_its_rate_leaves_the_totals_as_removed(

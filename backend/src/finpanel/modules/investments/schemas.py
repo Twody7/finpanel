@@ -263,7 +263,10 @@ class ChangeOut(BaseModel):
     # The market's part: (change - added) in percent of (base + added). None when the base and
     # what was added come to nothing.
     pct: Decimal | None
+    # What the ledger's entries put in (or, negative, took out) since the base day.
     added: Decimal
+    # Holdings held on the base day with no price on it: in none of these figures (Ruling 42).
+    left_out: int
 
 
 class SplitOut(BaseModel):
