@@ -185,6 +185,15 @@ class FakeEcb:
         return {day: dict(rates) for day, rates in self.days.items()}
 
 
+@pytest.fixture(autouse=True)
+def _no_ecb(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Nothing in these tests reaches the ECB, even a buy that asks for rates on demand: a
+    test that looks at what was asked uses `fake_ecb`."""
+    from finpanel.modules.investments import fx
+
+    monkeypatch.setattr(fx, "FACTORY", FakeEcb)
+
+
 @pytest.fixture
 def fake_ecb(monkeypatch: pytest.MonkeyPatch) -> FakeEcb:
     """`fx.FACTORY` builds this instead of the real source: nothing reaches the ECB."""

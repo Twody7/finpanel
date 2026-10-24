@@ -7,6 +7,7 @@ balance, and Kraken's units come from Kraken, so neither is touched here.
 
 from __future__ import annotations
 
+import logging
 import uuid
 from dataclasses import dataclass
 from datetime import date, timedelta
@@ -22,8 +23,10 @@ from finpanel.core.errors import BadRequest, Conflict, NotFound
 from finpanel.modules.banking import service as banking
 from finpanel.modules.investments import fx, valuation
 from finpanel.modules.investments.errors import Unprocessable
-from finpanel.modules.investments.models import Holding, Instrument, LedgerEntry
+from finpanel.modules.investments.models import FxRate, Holding, Instrument, LedgerEntry
 from finpanel.modules.investments.schemas import MAX_CASH, DeletedEntry, EntryIn
+
+log = logging.getLogger("finpanel.investments")
 
 ZERO = Decimal(0)
 FROM_KRAKEN = "Kraken's units come from Kraken"
@@ -31,6 +34,7 @@ TOO_MUCH = "That is more money than an account can hold"
 ENTRY_NOT_FOUND = "Entry not found"
 ARCHIVED = "The account is archived: restore it to record entries"
 FUTURE = "The date is in the future: pick today or an earlier day"
+NO_RATES = "Exchange rates aren't loaded yet: try again in a minute"
 # finpanel keeps no household time zone, and days are UTC days: a person ahead of UTC is
 # already on tomorrow's date for a few hours of each day.
 FUTURE_SLACK = timedelta(days=1)
@@ -50,7 +54,8 @@ class CashMove:
 class RecordResult:
     # One entry today; phase 2 splits an entry across children.
     entries: list[LedgerEntry]
-    # None when no cash moved: no price, not a manual account, or no rate that day.
+    # None when no cash moved: no price, or not a manual account. A move that needs a rate
+    # nobody has is refused (`NO_RATES`), never saved without its cash.
     cash: CashMove | None
 
 
@@ -194,9 +199,28 @@ async def _cash_amount(
     gross = entry.units * entry.price
     fees = entry.fees or ZERO
     amount = -(gross + fees) if entry.type == "buy" else gross - fees
-    return _cash_or_none(
-        await fx.convert(session, entry.day, amount, instrument.currency, account.currency)
-    )
+    cash = await fx.convert(session, entry.day, amount, instrument.currency, account.currency)
+    if cash is None:
+        # A new install records its first buys before the first rates arrive: ask the ECB now.
+        await _load_rates(session, entry.day)
+        cash = await fx.convert(session, entry.day, amount, instrument.currency, account.currency)
+    if cash is None:
+        raise Conflict(NO_RATES)
+    return _cash_or_none(cash)
+
+
+async def _load_rates(session: AsyncSession, day: date) -> None:
+    """Fetch the ECB's rates on demand: all of history while none is stored or the day is
+    older than the newest one kept, else the latest fixing. Committed at once, so a dry-run
+    (which commits nothing) doesn't fetch them again; nothing else is written by then. An ECB
+    that doesn't answer leaves the rates as they were."""
+    newest = (await session.execute(select(func.max(FxRate.day)))).scalar_one()
+    try:
+        await fx.refresh_rates(session, full=newest is None or day < newest)
+    except fx.FxUnavailable:
+        log.warning("ecb rates unavailable")
+        return
+    await session.commit()
 
 
 async def _move_cash(
@@ -379,7 +403,8 @@ async def delete_entry(
         held = await units_held(session, holding.id, row.owner_child_id)
         if held - row.units < 0:
             raise Conflict(
-                f"Later sales or edits took some of these units: you hold {plain(held)} there"
+                f"Later sales or edits took some of these units (you hold {plain(held)} "
+                "there): delete those first, then this one"
             )
     deleted = DeletedEntry(
         id=row.id,

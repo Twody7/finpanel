@@ -25,6 +25,7 @@ from finpanel.modules.investments import instruments, ledger, valuation
 from finpanel.modules.investments.errors import Unprocessable
 from finpanel.modules.investments.models import FxRate, Holding, Instrument, LedgerEntry
 from finpanel.modules.investments.schemas import ChildUnitsIn, DeletedEntry, EntryIn
+from tests.modules.investments.conftest import FakeEcb
 from tests.modules.investments.conftest import listing as make_listing
 
 ACTOR = uuid.uuid4()
@@ -190,15 +191,45 @@ async def test_a_usd_buy_converts_its_cost_at_that_days_rate(
     assert await _cash(db, broker) == Decimal("839.6000")
 
 
-async def test_a_buy_with_no_rate_that_day_moves_no_cash(
-    household: Household, db: AsyncSession, broker: Account, usd_listing: Instrument, rates: None
+async def test_a_buy_with_no_rate_that_day_is_refused_once_the_ecb_has_none_either(
+    household: Household,
+    db: AsyncSession,
+    broker: Account,
+    usd_listing: Instrument,
+    rates: None,
+    fake_ecb: FakeEcb,
 ) -> None:
-    result = await _record(
-        db, household, _entry(broker, usd_listing, day=date(2026, 1, 12), price=Decimal("100"))
-    )
-    assert result.cash is None and result.entries[0].cash_amount is None
-    assert await _held(db, broker, usd_listing) == Decimal(2)
+    entry = _entry(broker, usd_listing, day=date(2026, 1, 12), price=Decimal("100"))
+    with pytest.raises(Conflict, match="Exchange rates aren't loaded yet: try again in a minute"):
+        await _record(db, household, entry)
+    # A day older than the newest rate kept: the whole history was asked for.
+    assert fake_ecb.calls == ["history"]
+    with pytest.raises(Conflict, match="Exchange rates aren't loaded yet"):
+        await ledger.preview(db, household.id, entry)
+    # Never saved without the cash it promised.
+    assert await _held(db, broker, usd_listing) == Decimal(0)
     assert await _cash(db, broker) == Decimal("1000.0000")
+
+
+async def test_a_buy_with_no_rate_yet_takes_the_ecbs_latest_fixing(
+    household: Household,
+    db: AsyncSession,
+    broker: Account,
+    usd_listing: Instrument,
+    fake_ecb: FakeEcb,
+) -> None:
+    # The newest rate kept is three weeks old: the latest fixing covers a day after it.
+    db.add(FxRate(day=date(2026, 10, 1), currency="USD", per_eur=Decimal("2")))
+    await db.flush()
+    fake_ecb.today_on = date(2026, 10, 21)
+    fake_ecb.today = {"USD": Decimal("1.25")}
+    result = await _record(
+        db,
+        household,
+        _entry(broker, usd_listing, day=date(2026, 10, 21), price=Decimal("100"), fees=None),
+    )
+    assert fake_ecb.calls == ["daily"]
+    assert result.cash is not None and result.cash.amount == Decimal("-160.0000")
 
 
 async def test_a_sale_adds_what_it_fetched_less_fees(
@@ -358,8 +389,13 @@ async def test_deleting_a_buy_that_was_since_sold_is_refused(
 ) -> None:
     (buy,) = (await _record(db, household, _entry(broker, listing))).entries
     await _record(db, household, _entry(broker, listing, type="sell", units=Decimal("1")))
-    with pytest.raises(Conflict):
+    with pytest.raises(Conflict) as refused:
         await ledger.delete_entry(db, ACTOR, household.id, buy.id)
+    # The problem, then what to do about it.
+    assert refused.value.detail == (
+        "Later sales or edits took some of these units (you hold 1 there): delete those "
+        "first, then this one"
+    )
     assert await _held(db, broker, listing) == Decimal(1)
 
 

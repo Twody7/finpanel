@@ -26,7 +26,7 @@ from finpanel.core.audit import AuditLog
 from finpanel.modules.banking import service as banking
 from finpanel.modules.banking.models import Account, AccountBalance
 from finpanel.modules.household.models import Household, HouseholdChild
-from finpanel.modules.investments import instruments, service, valuation
+from finpanel.modules.investments import fx, instruments, service, valuation
 from finpanel.modules.investments.models import (
     FxRate,
     Holding,
@@ -37,7 +37,7 @@ from finpanel.modules.investments.models import (
 )
 from finpanel.modules.investments.pricing.provider import Listing, PriceUnavailable
 from finpanel.modules.jobs.models import JobRun
-from tests.modules.investments.conftest import FakePricing
+from tests.modules.investments.conftest import FakeEcb, FakePricing
 from tests.modules.investments.conftest import listing as make_listing
 
 TODAY = date(2026, 10, 23)
@@ -1023,6 +1023,82 @@ async def test_preview_says_when_the_cost_was_converted(
     assert r.json()["converted"] is True
     assert r.json()["cash"]["after"] == "960.0000"
     assert r.json()["units_after"] == "5"
+
+
+@dataclass
+class Dollars:
+    broker: Account
+    stock: Instrument
+
+
+@pytest.fixture
+async def dollars(app: FastAPI, household: Household) -> Dollars:
+    """A euro broker account, a dollar stock, and no exchange rate stored yet: a new install."""
+    async with _committed(app) as s:
+        broker = await _manual(s, household, "Test broker")
+        stock = await _instrument(s, household, "STK", kind="stock", currency="USD")
+    return Dollars(broker, stock)
+
+
+def _dollar_buy(d: Dollars) -> dict[str, Any]:
+    return {
+        "type": "buy",
+        "instrument_id": str(d.stock.id),
+        "account_id": str(d.broker.id),
+        "day": "2026-10-21",
+        "units": "2",
+        "price": "50",
+    }
+
+
+async def test_a_foreign_buy_before_any_rate_fetches_the_rates_first(
+    app: FastAPI, logged_in: httpx.AsyncClient, dollars: Dollars, fake_ecb: FakeEcb
+) -> None:
+    fake_ecb.days = {date(2026, 10, 21): {"USD": Decimal("1.25")}}
+    h = await _csrf(logged_in)
+    r = await logged_in.post(f"{BASE}/entries/preview", json=_dollar_buy(dollars), headers=h)
+    assert r.status_code == 200, r.text
+    # 100 USD at 0.80 euro.
+    assert r.json()["cash"]["after"] == "920.0000" and r.json()["converted"] is True
+    # The whole history, once: the preview kept what it fetched.
+    assert fake_ecb.calls == ["history"]
+    saved = await logged_in.post(f"{BASE}/entries", json=_dollar_buy(dollars), headers=h)
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["cash"]["after"] == "920.0000"
+    assert saved.json()["entries"][0]["cash_amount"] == "-80.0000"
+    assert fake_ecb.calls == ["history"]
+
+
+async def test_a_foreign_buy_without_a_rate_is_refused_not_saved_without_its_cash(
+    app: FastAPI, logged_in: httpx.AsyncClient, dollars: Dollars, fake_ecb: FakeEcb
+) -> None:
+    # The ECB answers, but has no dollar rate for that week.
+    fake_ecb.days = {date(2026, 9, 1): {"USD": Decimal("1.25")}}
+    h = await _csrf(logged_in)
+    for path in ("entries/preview", "entries"):
+        r = await logged_in.post(f"{BASE}/{path}", json=_dollar_buy(dollars), headers=h)
+        assert (r.status_code, r.json()["detail"]) == (
+            409,
+            "Exchange rates aren't loaded yet: try again in a minute",
+        ), path
+    async with _committed(app) as s:
+        assert (await s.execute(select(func.count()).select_from(LedgerEntry))).scalar_one() == 0
+        balance = await banking.manual_balance(s, dollars.broker.id)
+        assert balance == Decimal("1000.0000")
+
+
+async def test_a_foreign_buy_is_refused_while_the_ecb_does_not_answer(
+    logged_in: httpx.AsyncClient, dollars: Dollars, fake_ecb: FakeEcb
+) -> None:
+    async def down() -> dict[date, dict[str, Decimal]]:
+        raise fx.FxUnavailable("down")
+
+    fake_ecb.history = down  # type: ignore[method-assign]
+    r = await logged_in.post(
+        f"{BASE}/entries", json=_dollar_buy(dollars), headers=await _csrf(logged_in)
+    )
+    assert r.status_code == 409
+    assert r.json()["detail"] == "Exchange rates aren't loaded yet: try again in a minute"
 
 
 async def test_preview_needs_a_session(client: httpx.AsyncClient) -> None:

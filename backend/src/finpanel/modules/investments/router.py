@@ -89,7 +89,8 @@ async def preview_entry(
     db: AsyncSession = Depends(get_session),
 ) -> EntryPreviewOut:
     """What `POST /entries` would do with this body, with the same refusals. Writes nothing:
-    nothing is committed, queued or audited."""
+    nothing is queued or audited, and no entry or cash is committed. Only the ECB's rates, when
+    a foreign-currency buy needs them and none are stored yet, are fetched and kept."""
     return await service.preview_entry(db, user.household_id, body)
 
 
