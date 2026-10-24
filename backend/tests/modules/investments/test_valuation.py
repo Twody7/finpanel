@@ -595,6 +595,71 @@ async def test_a_backdated_buy_is_never_read_as_the_markets_before_its_recompute
     )
 
 
+def _run(status: str, payload: dict[str, Any], minute: int) -> JobRun:
+    at = datetime(2026, 10, 22, 12, minute, tzinfo=UTC)
+    return JobRun(
+        job_name="investments.snapshot",
+        status=status,
+        payload=payload,
+        created_at=at,
+        finished_at=at,
+    )
+
+
+async def test_the_daily_run_redoes_a_recompute_that_failed(
+    app: FastAPI,
+    household: Household,
+    fake_pricing: FakePricing,
+    fake_ecb: FakeEcb,
+) -> None:
+    factory = app.state.session_factory
+    async with factory() as s:
+        broker = await _account(s, household, "Broker")
+        etf = await _instrument(s, household, "EXW")
+        holding = await _holding(s, broker, etf)
+        await _entry(s, holding, "10", date(2026, 8, 1), type_="opening")
+        await _price(s, etf, date(2026, 8, 1), "10")
+        await valuation.write_snapshots(s, household.id, date(2026, 9, 1), TODAY - timedelta(1))
+        # A backdated buy whose recompute then failed: its snapshots are stale.
+        await _entry(s, holding, "5", date(2026, 9, 15))
+        s.add_all(
+            [
+                _run("success", {}, 0),
+                _run("failed", {"from": "2026-09-15"}, 1),
+            ]
+        )
+        await s.commit()
+        stale = await _snapshot(s, household, date(2026, 9, 20))
+        assert stale is not None and stale.value == _d("100.0000")
+
+    result = await jobs.snapshot(_ctx(app), {})
+    assert result["redone_from"] == "2026-09-15"
+    async with factory() as s:
+        fixed = await _snapshot(s, household, date(2026, 9, 20))
+        assert fixed is not None and fixed.value == _d("150.0000")
+
+
+async def test_only_failures_nothing_has_covered_since_are_redone(
+    app: FastAPI, household: Household
+) -> None:
+    async with app.state.session_factory() as s:
+        s.add_all(
+            [
+                # Failed, then a daily run succeeded: that one already redid it.
+                _run("failed", {"from": "2026-08-01"}, 0),
+                _run("success", {}, 1),
+                # Failed, then a successful recompute from as early covered it.
+                _run("failed", {"from": "2026-09-10"}, 2),
+                _run("success", {"from": "2026-09-01"}, 3),
+                # Failed, and a later recompute started after its day: still owed.
+                _run("failed", {"from": "2026-10-02"}, 4),
+                _run("success", {"from": "2026-10-05"}, 5),
+            ]
+        )
+        await s.commit()
+        assert await jobs._failed_from(s, TODAY) == date(2026, 10, 2)
+
+
 async def test_freezing_a_month_computes_its_last_day_when_missing(
     household: Household, db: AsyncSession
 ) -> None:

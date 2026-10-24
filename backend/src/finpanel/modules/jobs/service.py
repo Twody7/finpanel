@@ -166,3 +166,15 @@ async def finished_runs(
         .limit(limit)
     )
     return list((await session.execute(q)).scalars())
+
+
+async def finished_runs_of(session: AsyncSession, job_name: str) -> list[JobRun]:
+    """One job's finished runs (kept for 90 days), oldest first, with their payloads: for a
+    job that works out from its own history what is still to redo."""
+    _ensure_registered(job_name, job_registry)
+    q = (
+        select(JobRun)
+        .where(JobRun.job_name == job_name, JobRun.status.not_in(ACTIVE))
+        .order_by(JobRun.created_at, JobRun.id)
+    )
+    return list((await session.execute(q)).scalars())

@@ -9,7 +9,9 @@ The run never fails because prices were unavailable: a source with no answer is 
 result, and the next run asks again.
 
 `investments.snapshot` runs at 23:30 UTC and writes the day's snapshots, catching up from the
-last one written (a missed day, or an entry recorded after the run). `{"from": "YYYY-MM-DD"}`
+last one written (a missed day, or an entry recorded after the run), and from the earliest
+`from` of any recompute that failed since the last daily run that succeeded (`_failed_from`),
+so a failed recompute never leaves stale snapshots for good. `{"from": "YYYY-MM-DD"}`
 recomputes from that day to today, after a backdated entry; `{"backfill": true}` values the
 year so far (`valuation.backfill`). A recompute rewrites `valuation_snapshot` only: a closed
 month's `investment_month_close` stays the figure it was closed with. Snapshot writes hold one
@@ -34,6 +36,7 @@ from finpanel.modules.investments import fx, prices, valuation
 from finpanel.modules.investments.models import FxRate
 from finpanel.modules.investments.pricing import service as pricing_service
 from finpanel.modules.investments.pricing.service import Pricing
+from finpanel.modules.jobs import service as jobs_service
 from finpanel.modules.settings.service import SettingsService
 from finpanel.worker.runner import JobContext
 
@@ -130,6 +133,43 @@ def _from(payload: dict[str, Any], today: date) -> date | None:
     return min(max(start, today - timedelta(days=valuation.MAX_DAYS)), today)
 
 
+def _daily(payload: dict[str, Any]) -> bool:
+    return "from" not in payload and not payload.get("backfill")
+
+
+async def _failed_from(session: AsyncSession, today: date) -> date | None:
+    """The earliest day a failed recompute should have rewritten from, counting only those
+    that failed after the last successful daily run and that no later successful recompute
+    from as early (or earlier) has covered since. None when nothing is owed."""
+    owed: list[tuple[date, Any]] = []
+    for run in await jobs_service.finished_runs_of(session, SNAPSHOT_JOB):
+        if run.status == "success" and _daily(run.payload):
+            owed = []
+            continue
+        if "from" not in run.payload:
+            continue
+        start = _from(run.payload, today)
+        if start is None:
+            continue
+        if run.status == "success":
+            owed = [(day, at) for day, at in owed if day < start]
+        else:
+            owed.append((start, run.created_at))
+    return min((day for day, _ in owed), default=None)
+
+
+async def _recompute(ctx: JobContext, start: date, today: date) -> int:
+    written = 0
+    async with _pricing(ctx) as pricing, ctx.session_factory() as session:
+        for household_id in await _households(session):
+            # A backdated entry may be in a listing whose closes don't go back that far.
+            await valuation.load_history(session, pricing, household_id, start, today)
+            await session.commit()
+            written += await valuation.write_snapshots(session, household_id, start, today)
+            await session.commit()
+    return written
+
+
 async def snapshot(ctx: JobContext, payload: dict[str, Any]) -> dict[str, Any]:
     today = valuation.today()
     written = 0
@@ -146,26 +186,33 @@ async def snapshot(ctx: JobContext, payload: dict[str, Any]) -> dict[str, Any]:
             # nothing. The next daily run still writes the day.
             log.warning("snapshot recompute ignored: from is not a date")
             return {"status": "ignored", "written": 0}
-        async with _pricing(ctx) as pricing, ctx.session_factory() as session:
+        return {"status": "ok", "written": await _recompute(ctx, start, today)}
+    async with ctx.session_factory() as session:
+        owed = await _failed_from(session, today)
+    if owed is None:
+        async with ctx.session_factory() as session:
             for household_id in await _households(session):
-                # A backdated entry may be in a listing whose closes don't go back that far.
-                await valuation.load_history(session, pricing, household_id, start, today)
-                await session.commit()
+                start = await _catch_up_from(session, household_id, today)
                 written += await valuation.write_snapshots(session, household_id, start, today)
                 await session.commit()
         return {"status": "ok", "written": written}
-    async with ctx.session_factory() as session:
+    # A recompute failed since: redo it from its day (or the catch-up's, if earlier).
+    async with _pricing(ctx) as pricing, ctx.session_factory() as session:
         for household_id in await _households(session):
-            # From the last day written: a missed run, or an entry recorded after it.
-            last = await valuation.last_snapshot_day(session, household_id)
-            start = (
-                today
-                if last is None
-                else max(min(last, today), today - timedelta(days=valuation.MAX_DAYS))
-            )
+            start = min(owed, await _catch_up_from(session, household_id, today))
+            await valuation.load_history(session, pricing, household_id, start, today)
+            await session.commit()
             written += await valuation.write_snapshots(session, household_id, start, today)
             await session.commit()
-    return {"status": "ok", "written": written}
+    return {"status": "ok", "written": written, "redone_from": owed.isoformat()}
+
+
+async def _catch_up_from(session: AsyncSession, household_id: uuid.UUID, today: date) -> date:
+    """From the last day written: a missed run, or an entry recorded after it."""
+    last = await valuation.last_snapshot_day(session, household_id)
+    if last is None:
+        return today
+    return max(min(last, today), today - timedelta(days=valuation.MAX_DAYS))
 
 
 def register() -> None:
