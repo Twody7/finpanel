@@ -316,6 +316,7 @@ test("a fall is signed, not red, and money taken out is in the %'s tooltip", asy
         change: "-80.00",
         pct: "-4.49",
         added: "-120.00",
+        left_out: 0,
       },
     }),
   );
@@ -333,6 +334,62 @@ test("a fall is signed, not red, and money taken out is in the %'s tooltip", asy
   );
 });
 
+test("holdings with no price on the base day are named in the figure's tip (Ruling 42)", async () => {
+  renderPage(
+    overviewFixture({
+      last_30_days: {
+        base_day: "2026-09-24",
+        change: "50.00",
+        pct: "3.03",
+        added: "0.00",
+        left_out: 1,
+      },
+      since_year: {
+        base_day: "2025-12-31",
+        change: "300.00",
+        pct: "21.43",
+        added: "200.00",
+        left_out: 2,
+      },
+    }),
+  );
+  const band = await kpis();
+  const recent = band.getByText("Last 30 days").parentElement!;
+  expect(
+    within(recent).getByRole("button", { name: "Market up 3.0%" }),
+  ).toHaveAccessibleDescription(
+    // The month as the locale shortens it ("Sep", or "Sept" in newer ICU data).
+    /^All from the market: nothing added or taken out\. 1 holding isn't in this figure: it had no price on 24 Sept?\.$/,
+  );
+  const year = band.getByText("Since January").parentElement!;
+  expect(
+    within(year).getByRole("button", { name: "Market up 21.4%" }),
+  ).toHaveAccessibleDescription(
+    "Includes €200.00 you added. The % is the market alone. 2 holdings aren't in this figure: they had no price on 31 Dec.",
+  );
+});
+
+test("with no % to carry it, holdings left out get an ⓘ of their own", async () => {
+  renderPage(
+    overviewFixture({
+      last_30_days: {
+        base_day: "2026-09-24",
+        change: "0.00",
+        pct: null,
+        added: "0.00",
+        left_out: 1,
+      },
+    }),
+  );
+  const band = await kpis();
+  const recent = band.getByText("Last 30 days").parentElement!;
+  expect(
+    within(recent).getByRole("button", { name: "1 holding left out" }),
+  ).toHaveAccessibleDescription(
+    /^1 holding isn't in this figure: it had no price on 24 Sept?\.$/,
+  );
+});
+
 test("money added that outweighs a market fall: a green amount, but the ▼ % keeps its own colour", async () => {
   renderPage(
     overviewFixture({
@@ -341,6 +398,7 @@ test("money added that outweighs a market fall: a green amount, but the ▼ % ke
         change: "1800.00",
         pct: "-1.02",
         added: "2000.00",
+        left_out: 0,
       },
     }),
   );
@@ -364,12 +422,14 @@ test("a shorter history says the day it starts from, and one cell when both star
         change: "12.00",
         pct: "0.71",
         added: "0.00",
+        left_out: 0,
       },
       since_year: {
         base_day: "2026-10-23",
         change: "12.00",
         pct: "0.71",
         added: "0.00",
+        left_out: 0,
       },
     }),
   );

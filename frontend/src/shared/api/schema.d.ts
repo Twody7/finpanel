@@ -1640,8 +1640,9 @@ export interface paths {
     put?: never;
     /**
      * Add Instrument
-     * @description The household's instrument for this listing (created on first use), priced at once, and
-     *     its logo fetched (unless the setting `investments.fetch_logos` is off).
+     * @description The household's instrument for this listing (created on first use), priced at once. Its
+     *     logo is fetched by the worker (unless the setting `investments.fetch_logos` is off), never
+     *     while this request waits.
      */
     post: operations["add_instrument_api_v1_investments_instruments_post"];
     delete?: never;
@@ -2276,6 +2277,8 @@ export interface components {
       pct: string | null;
       /** Added */
       added: string;
+      /** Left Out */
+      left_out: number;
     };
     /** ChangePassword */
     ChangePassword: {

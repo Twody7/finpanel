@@ -1361,6 +1361,7 @@
     "details": "Details",
     "off": "Off",
     "offUntilNeeded": "Only after a failed upload",
+    "whenListingAdded": "When a listing is added",
     "dailyAt": "Daily at {{time}} UTC",
     "hourlyAt": "Every hour at :{{minute}}",
     "weeklyAt": "Every {{day}} at {{time}} UTC",
@@ -2407,7 +2408,11 @@
       "flat": "Market unchanged",
       "added": "Includes {{amount}} you added. The % is the market alone.",
       "takenOut": "Includes {{amount}} you took out. The % is the market alone.",
-      "noFlow": "All from the market: nothing added or taken out."
+      "noFlow": "All from the market: nothing added or taken out.",
+      "leftOut_one": "{{count}} holding isn't in this figure: it had no price on {{date}}.",
+      "leftOut_other": "{{count}} holdings aren't in this figure: they had no price on {{date}}.",
+      "leftOutLabel_one": "{{count}} holding left out",
+      "leftOutLabel_other": "{{count}} holdings left out"
     },
     "kinds": {
       "etf": "ETFs",

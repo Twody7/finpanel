@@ -44,6 +44,8 @@ function statusLabel(t: TFunction, status: string): string {
 // Settings-driven jobs whose "off" means "nothing to do yet", not "switched off".
 const OFF_LABEL: Partial<Record<string, string>> = {
   "backup.drive_retry": "jobs.offUntilNeeded",
+  // Queued by adding a listing, never on a schedule (Ruling 43).
+  "investments.logos": "jobs.whenListingAdded",
 };
 
 const WEEKDAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] as const;

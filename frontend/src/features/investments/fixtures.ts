@@ -97,12 +97,14 @@ export function overviewFixture(overrides: Partial<Overview> = {}): Overview {
       change: "50.00",
       pct: "3.03",
       added: "0.00",
+      left_out: 0,
     },
     since_year: {
       base_day: "2025-12-31",
       change: "300.00",
       pct: "21.43",
       added: "200.00",
+      left_out: 0,
     },
     split: [
       { kind: "etf", value: "1200.00", pct: "70.59" },

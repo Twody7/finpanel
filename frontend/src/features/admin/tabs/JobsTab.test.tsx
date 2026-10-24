@@ -376,3 +376,28 @@ test("the Drive retry with nothing to retry reads as waiting for a failure, not 
   // Another settings-driven job switched off still reads Off.
   expect(screen.getByText("Off")).toBeInTheDocument();
 });
+
+test("the logo fetch, queued when a listing is added, says so instead of Off", async () => {
+  server.use(
+    http.get("/api/v1/jobs", () =>
+      HttpResponse.json([
+        {
+          name: "investments.logos",
+          description: "Fetch the logos of listings just added",
+          trigger: { trigger: "off" },
+          last_run: null,
+          active_run: null,
+        },
+      ]),
+    ),
+  );
+  render(
+    <TestProviders>
+      <JobsTab />
+    </TestProviders>,
+  );
+  expect(
+    await screen.findByText("When a listing is added"),
+  ).toBeInTheDocument();
+  expect(screen.queryByText("Off")).not.toBeInTheDocument();
+});

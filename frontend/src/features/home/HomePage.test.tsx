@@ -987,6 +987,7 @@ describe("the investments figure", () => {
         change: "-75.50",
         pct: "-4.25",
         added: "0.00",
+        left_out: 0,
       },
     });
     show();
@@ -1011,6 +1012,7 @@ describe("the investments figure", () => {
         change: "5102.00",
         pct: "2.04",
         added: "5000.00",
+        left_out: 0,
       },
     });
     show();
@@ -1030,6 +1032,7 @@ describe("the investments figure", () => {
         change: "-1180.00",
         pct: "1.67",
         added: "-1200.00",
+        left_out: 0,
       },
     });
     show();
@@ -1072,6 +1075,7 @@ describe("the investments figure", () => {
         change: "12.00",
         pct: "0.71",
         added: "0.00",
+        left_out: 0,
       },
     });
     show();
@@ -1088,6 +1092,7 @@ describe("the investments figure", () => {
         change: "0.00",
         pct: "0.00",
         added: "0.00",
+        left_out: 0,
       },
     });
     show();

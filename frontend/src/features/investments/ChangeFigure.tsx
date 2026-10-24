@@ -2,12 +2,12 @@ import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocale } from "@/features/household/useLocale";
 import { abs, compare, sign } from "@/shared/decimal";
-import { formatMoney } from "@/shared/format";
+import { displayLocale, formatMoney } from "@/shared/format";
 import { InfoTip } from "@/shared/ui/InfoTip";
 import { Sensitive } from "@/shared/ui/Sensitive";
 import type { Change } from "./api";
 import { usePlainFigures } from "./holdingParts";
-import { formatPct } from "./units";
+import { formatPct, shortDay } from "./units";
 
 /** A gain is green; a fall keeps the body colour and its minus sign (a dip is not an error). */
 const toneOf = (direction: number) =>
@@ -18,7 +18,8 @@ const toneOf = (direction: number) =>
  * smaller "▲ 2.1%" (UX review feedback-1 §4.1). The amount includes money added or taken
  * out; the % does not, and its tooltip says how much was added. The % takes the colour of its
  * own sign (Ruling 38): a green ▼ would contradict itself when deposits outweigh a fall.
- * Under Hide amounts the amount blurs; the % stays, as it gives no amount away.
+ * Holdings with no price on the base day are in none of it (Ruling 42): the tip names how
+ * many. Under Hide amounts the amount blurs; the % stays, as it gives no amount away.
  */
 export function ChangeFigure({
   change,
@@ -60,7 +61,8 @@ export function ChangeAmount({
 
 /**
  * The market's part, "▲ 2.1%", smaller, in the colour of its own sign; its tooltip says what
- * was added or taken out. Nothing when there is no percentage.
+ * was added or taken out, and how many holdings had no price on the base day. With no
+ * percentage, only those holdings, behind an ⓘ of their own (or nothing).
  */
 export function ChangePct({
   change,
@@ -71,11 +73,24 @@ export function ChangePct({
   currency: string;
   size: "kpi" | "note";
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const locale = useLocale();
   const plain = usePlainFigures();
   const pct = change.pct;
-  if (pct === null) return null;
+  const leftOut =
+    change.left_out > 0
+      ? t("investments.change.leftOut", {
+          count: change.left_out,
+          date: shortDay(change.base_day, displayLocale(i18n.language, locale)),
+        })
+      : null;
+  if (pct === null)
+    return leftOut ? (
+      <InfoTip
+        label={t("investments.change.leftOutLabel", { count: change.left_out })}
+        tip={leftOut}
+      />
+    ) : null;
   // The direction of what is shown: 0.04% shows as 0.0%, unchanged, not a green ▲.
   const shown = formatPct(abs(pct), locale, { decimals: 1 });
   const direction = compare(abs(pct), "0.05") < 0 ? 0 : sign(pct);
@@ -96,7 +111,7 @@ export function ChangePct({
         size === "kpi" ? "text-sm" : "text-xs"
       } ${direction === 0 ? "text-text-muted" : toneOf(direction)}`}
     >
-      <InfoTip tip={tip}>
+      <InfoTip tip={leftOut ? `${tip} ${leftOut}` : tip}>
         <span className="sr-only">
           {t(
             direction > 0
