@@ -1,10 +1,10 @@
 """What the investments API serves: the overview, the listing search, adding an instrument,
 the ledger's entries, and choosing another market for a holding.
 
-Investments means the holdings only. Broker cash is listed apart and never counts in the worth,
-the split or the variation. A stale price still counts and is flagged, and a listing never
-priced is left out and counted. A child's units and accounts appear only in that child's own
-overview, never in the household's.
+Investments means the holdings only. Broker cash is a balance (the Accounts tab's), never in
+the worth, the split or the variation. A stale price still counts and is flagged, and a listing
+never priced is left out and counted. A child's units and accounts appear only in that child's
+own overview, never in the household's.
 """
 
 from __future__ import annotations
@@ -29,7 +29,6 @@ from finpanel.modules.investments.pricing.exchanges import exchange_name
 from finpanel.modules.investments.pricing.provider import Listing, PriceError, PriceRateLimited
 from finpanel.modules.investments.schemas import (
     AccountValueOut,
-    BrokerCashOut,
     CashMoveOut,
     CashOut,
     ChangeOut,
@@ -46,7 +45,6 @@ from finpanel.modules.investments.schemas import (
     ListingOut,
     OverviewOut,
     OwnedAccountOut,
-    PaidVsWorthOut,
     PreviewCashOut,
     PriceOut,
     RecordOut,
@@ -62,8 +60,6 @@ log = logging.getLogger("finpanel.investments")
 SEARCH_RATE_PER_MINUTE = 60
 # Groups and the split, in this order.
 KINDS = ("etf", "stock", "fund", "crypto", "other")
-# Manual accounts whose balance is cash at a broker or an exchange.
-CASH_KINDS = ("broker_cash", "exchange_cash")
 MONEY = Decimal("0.0001")
 PERCENT = Decimal("0.01")
 # Units and prices are stored as Numeric(28, 10), fees as money.
@@ -184,7 +180,6 @@ async def overview(
     per_account: dict[uuid.UUID, Decimal] = defaultdict(Decimal)
     stale = 0
     as_of: datetime | None = None
-    gain, partial, any_gain = ZERO, False, False
     for position in found.lines:
         price: PriceOut | None = None
         if position.price is not None:
@@ -219,20 +214,12 @@ async def overview(
                 )
             )
         line_accounts.sort(key=lambda a: (a.display_name.lower(), str(a.account_id)))
-        pvw: PaidVsWorthOut | None = None
-        if position.paid_vs_worth is not None:
-            pvw = PaidVsWorthOut(amount=_money(position.paid_vs_worth), partial=position.partial)
-            gain += position.paid_vs_worth
-            any_gain = True
-        if not position.sold_out and position.value is not None and (pvw is None or pvw.partial):
-            partial = True
         lines[position.kind].append(
             LineOut(
                 instrument=instrument_out(by_id[position.instrument_id]),
                 units=position.units.quantize(UNITS),
                 price=price,
                 value=None if position.value is None else _money(position.value),
-                paid_vs_worth=pvw,
                 accounts=line_accounts,
                 # A sold-out line offers History only: buying it again is Record a buy.
                 can_buy_more=not position.sold_out and any(a.by_hand for a in line_accounts),
@@ -277,17 +264,6 @@ async def overview(
         for row in accounts.values()
         if row.account.archived_at is None and row.account.owner_child_id == owner
     ]
-    broker_cash = [
-        BrokerCashOut(
-            account_id=row.account.id,
-            display_name=row.account.display_name,
-            amount=None if row.balance is None else row.balance.amount,
-            currency=row.balance.currency if row.balance is not None else row.account.currency,
-        )
-        for row in open_accounts
-        if owner is None
-        and (row.account.manual_kind in CASH_KINDS or row.account.kind == "exchange")
-    ]
     owned = [
         OwnedAccountOut(
             account_id=row.account.id,
@@ -320,10 +296,8 @@ async def overview(
         worth=worth,
         last_30_days=_change(variation.last_30_days),
         since_year=_change(variation.since_year),
-        paid_vs_worth=(PaidVsWorthOut(amount=_money(gain), partial=partial) if any_gain else None),
         split=split,
         groups=groups,
-        broker_cash=broker_cash,
         owned_accounts=owned,
         accounts=[
             AccountValueOut(account_id=account_id, value=_money(value))

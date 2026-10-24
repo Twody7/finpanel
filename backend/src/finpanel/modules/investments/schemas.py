@@ -263,14 +263,6 @@ class ChangeOut(BaseModel):
     added: Decimal
 
 
-class PaidVsWorthOut(BaseModel):
-    """Worth less cost, over the units whose price paid is known; `partial` when some units'
-    price paid isn't."""
-
-    amount: Decimal
-    partial: bool
-
-
 class SplitOut(BaseModel):
     kind: Kind
     value: Decimal
@@ -312,7 +304,6 @@ class LineOut(BaseModel):
     price: PriceOut | None
     # In the base currency; None when never priced (left out of the totals).
     value: Decimal | None
-    paid_vs_worth: PaidVsWorthOut | None
     accounts: list[LineAccountOut]
     can_buy_more: bool
     # Only on a never-priced line: when finpanel next tries to price it.
@@ -327,14 +318,6 @@ class GroupOut(BaseModel):
     kind: Kind
     value: Decimal
     lines: list[LineOut]
-
-
-class BrokerCashOut(BaseModel):
-    account_id: uuid.UUID
-    display_name: str
-    # None when no balance was ever recorded.
-    amount: Decimal | None
-    currency: str
 
 
 class CashOut(BaseModel):
@@ -377,11 +360,8 @@ class OverviewOut(BaseModel):
     # Against the snapshot of today less 30 days (or the first one after it).
     last_30_days: ChangeOut | None
     since_year: ChangeOut | None
-    paid_vs_worth: PaidVsWorthOut | None
     split: list[SplitOut]
     groups: list[GroupOut]
-    # The household's only: manual broker/exchange cash and exchange accounts, outside the total.
-    broker_cash: list[BrokerCashOut]
     # A child's only: the accounts in their name.
     owned_accounts: list[OwnedAccountOut]
     accounts: list[AccountValueOut]

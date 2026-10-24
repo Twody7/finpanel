@@ -339,9 +339,8 @@ async def test_overview_groups_by_kind_and_lists_accounts_under_each_line(
         "added": "50.0000",
     }
     assert body["since_year"]["base_day"] == "2026-09-30"
-    # Worth less cost over the units whose price paid is known: 19 + 0 + 200 (the stock's
-    # 40 USD gain is what the dollar lost); the coin's unpriced units make it partial.
-    assert body["paid_vs_worth"] == {"amount": "219.0000", "partial": True}
+    # No paid vs worth, and no broker cash: that is a balance, on the Accounts tab.
+    assert "paid_vs_worth" not in body and "broker_cash" not in body
     assert body["split"] == [
         {"kind": "etf", "value": "220.0000", "pct": "13.92"},
         {"kind": "stock", "value": "160.0000", "pct": "10.13"},
@@ -357,7 +356,6 @@ async def test_overview_groups_by_kind_and_lists_accounts_under_each_line(
     # By value, the unpriced one last.
     assert [line["instrument"]["symbol"] for line in etfs] == ["EXW", "NOP"]
     assert etfs[1]["price"] is None and etfs[1]["value"] is None
-    assert etfs[1]["paid_vs_worth"] is None
 
     exw = _line(body, "EXW")
     assert exw["instrument"] == {
@@ -384,19 +382,16 @@ async def test_overview_groups_by_kind_and_lists_accounts_under_each_line(
     coin = _line(body, "CNX")
     assert (coin["price"]["day"], coin["price"]["is_close"]) == ("2026-10-23", False)
     assert exw["value"] == "220.0000"
-    assert exw["paid_vs_worth"] == {"amount": "19.0000", "partial": False}
+    assert "paid_vs_worth" not in exw
     assert exw["can_buy_more"] is True
 
     stk = _line(body, "STK")
     assert stk["price"]["stale"] is True and stk["price"]["currency"] == "USD"
     assert stk["value"] == "160.0000"
-    # Bought for 160 USD = 160 EUR then; worth 200 USD = 160 EUR now.
-    assert stk["paid_vs_worth"] == {"amount": "0.0000", "partial": False}
 
     coin = _line(body, "CNX")
     assert coin["units"] == "0.0300000000"
     assert coin["value"] == "1200.0000"
-    assert coin["paid_vs_worth"] == {"amount": "200.0000", "partial": True}
     assert coin["accounts"] == [
         {
             "account_id": str(seeded.broker.id),
@@ -412,15 +407,7 @@ async def test_overview_groups_by_kind_and_lists_accounts_under_each_line(
         },
     ]
 
-    # Broker cash is listed apart, outside the total; the wallet isn't broker cash.
-    assert body["broker_cash"] == [
-        {
-            "account_id": str(seeded.broker.id),
-            "display_name": "Test broker",
-            "amount": "1000.0000",
-            "currency": "EUR",
-        }
-    ]
+    # What each account holds, for the Accounts tab's "Holds".
     assert sorted((a["account_id"], a["value"]) for a in body["accounts"]) == sorted(
         [(str(seeded.broker.id), "780.0000"), (str(seeded.wallet.id), "800.0000")]
     )
@@ -447,16 +434,14 @@ async def test_a_sold_out_line_stays_listed_for_a_month_so_its_history_can_be_co
     assert [line["instrument"]["symbol"] for line in etfs] == ["NOP", "EXW"]
     exw = etfs[1]
     assert exw["sold_out"] is True
-    assert (exw["units"], exw["value"], exw["paid_vs_worth"]) == ("0.0000000000", "0.0000", None)
+    assert (exw["units"], exw["value"]) == ("0.0000000000", "0.0000")
     assert exw["can_buy_more"] is False and exw["next_price_at"] is None
     assert [(a["display_name"], a["units"], a["by_hand"]) for a in exw["accounts"]] == [
         ("Test broker", "0.0000000000", True)
     ]
-    # In no figure: worth, the unpriced and stale counts and the partial flag are the held
-    # lines' alone.
+    # In no figure: worth and the unpriced and stale counts are the held lines' alone.
     assert body["worth"] == "1360.0000"
     assert (body["unpriced"], body["stale"]) == (1, 1)
-    assert body["paid_vs_worth"] == {"amount": "200.0000", "partial": True}
     assert all(line["sold_out"] is False for g in body["groups"][1:] for line in g["lines"])
     assert all(a["value"] != "0.0000" for a in body["accounts"])
 
@@ -491,7 +476,7 @@ async def test_overview_leaves_children_out_entirely(
     assert child["worth"] == "660.0000"
     assert [line["instrument"]["symbol"] for g in child["groups"] for line in g["lines"]] == ["EXW"]
     assert _line(child, "EXW")["units"] == "6.0000000000"
-    assert child["broker_cash"] == []
+    assert "broker_cash" not in child
     assert child["owned_accounts"] == [
         {
             "account_id": str(family.childs_account.id),
@@ -500,44 +485,6 @@ async def test_overview_leaves_children_out_entirely(
             "holdings_value": "550.0000",
         }
     ]
-
-
-async def test_paid_vs_worth_counts_what_the_exchange_rate_did(
-    app: FastAPI, logged_in: httpx.AsyncClient, broker: Account, household: Household
-) -> None:
-    async with _committed(app) as s:
-        at_broker = await s.get(Account, broker.id)
-        assert at_broker is not None
-        stock = await _instrument(s, household, "USX", kind="stock", currency="USD")
-        await _entry(s, at_broker, stock, "10", date(2026, 10, 1), price="10")
-        await _price(s, stock, _at(date(2026, 10, 22), 20), "10")
-        # A dollar was 0.90 euro on the day of the buy, and is 0.80 euro now.
-        s.add(FxRate(day=date(2026, 10, 1), currency="USD", per_eur=Decimal("1.1111111111")))
-        s.add(FxRate(day=date(2026, 10, 20), currency="USD", per_eur=Decimal("1.25")))
-
-    body = (await logged_in.get(f"{BASE}/overview")).json()
-    usx = _line(body, "USX")
-    # The price didn't move: paid 90 EUR, worth 80 EUR, all of it the dollar's fall.
-    assert usx["value"] == "80.0000"
-    assert usx["paid_vs_worth"] == {"amount": "-10.0000", "partial": False}
-    assert body["paid_vs_worth"] == {"amount": "-10.0000", "partial": False}
-
-
-async def test_a_buy_with_no_rate_on_its_day_counts_as_unknown_cost(
-    app: FastAPI, logged_in: httpx.AsyncClient, broker: Account, household: Household
-) -> None:
-    async with _committed(app) as s:
-        at_broker = await s.get(Account, broker.id)
-        assert at_broker is not None
-        stock = await _instrument(s, household, "USY", kind="stock", currency="USD")
-        await _entry(s, at_broker, stock, "4", date(2026, 3, 2), price="10")
-        await _entry(s, at_broker, stock, "6", date(2026, 10, 21), price="10")
-        await _price(s, stock, _at(date(2026, 10, 22), 20), "10")
-        s.add(FxRate(day=date(2026, 10, 20), currency="USD", per_eur=Decimal("1.25")))
-
-    usy = _line((await logged_in.get(f"{BASE}/overview")).json(), "USY")
-    # Only the October buy is known: 6 units, 48 EUR then and now.
-    assert usy["paid_vs_worth"] == {"amount": "0.0000", "partial": True}
 
 
 async def test_an_unknown_owner_is_not_found(logged_in: httpx.AsyncClient, seeded: Seeded) -> None:
@@ -553,7 +500,7 @@ async def test_an_empty_household_has_nothing_to_show(
     body = r.json()
     assert body["worth"] == "0.0000"
     assert body["groups"] == [] and body["split"] == []
-    assert body["last_30_days"] is None and body["paid_vs_worth"] is None
+    assert body["last_30_days"] is None
     assert body["prices_as_of"] is None
 
 
@@ -1171,9 +1118,6 @@ async def test_choosing_a_market_in_another_currency_converts_the_prices_paid(
         assert moved is not None and unpriced is not None
         assert (moved.price, moved.fees) == (Decimal("8.0000000000"), Decimal("0.8000"))
         assert (unpriced.price, unpriced.fees) == (None, None)
-    line = _line((await logged_in.get(f"{BASE}/overview")).json(), "ABCA")
-    # 3 x 12.5 now, against 2 x €8 + €0.80 paid for the 2 whose price is known.
-    assert line["paid_vs_worth"] == {"amount": "8.2000", "partial": True}
 
 
 async def test_choosing_a_market_in_another_currency_without_a_rate_is_refused(
@@ -1551,7 +1495,7 @@ async def test_a_tomorrow_dated_buy_shows_as_upcoming_and_not_in_worth(
     assert Decimal(line["upcoming"]["units"]) == 2
     assert Decimal(line["units"]) == 2
     assert _line(before, "EXW")["upcoming"] is None
-    for key in ("worth", "split", "last_30_days", "since_year", "paid_vs_worth"):
+    for key in ("worth", "split", "last_30_days", "since_year"):
         assert after[key] == before[key], key
     assert _line(after, "EXW")["value"] == _line(before, "EXW")["value"]
 

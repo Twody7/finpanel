@@ -39,7 +39,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from finpanel.modules.banking import service as banking
 from finpanel.modules.household import service as household_service
-from finpanel.modules.investments import cost, fx, prices
+from finpanel.modules.investments import fx, prices
 from finpanel.modules.investments.models import (
     FxRate,
     Holding,
@@ -236,7 +236,7 @@ async def owner_entries(
     until: date | None = None,
 ) -> list[LedgerEntry]:
     """The ledger entries that count for `owner` in these holdings (up to `until`), newest
-    first: what a line's History lists and its cost is worked out from."""
+    first: what a line's History lists."""
     counted = _counted(scopes, owner)
     if counted is None:
         return []
@@ -403,11 +403,6 @@ class Position:
     price: prices.PriceRow | None
     # In the base currency; None when left out of the totals.
     value: Decimal | None
-    # Worth less cost over the units whose price paid is known; None when there are none, or
-    # no price or rate to value them.
-    paid_vs_worth: Decimal | None
-    # True when some units' price paid isn't known.
-    partial: bool
     # Only the holdings that hold something (or have units coming).
     holdings: tuple[HoldingPosition, ...]
     # Net units in entries dated after `day`, and the first such day; None when none. They are
@@ -468,8 +463,7 @@ async def positions(
     session: AsyncSession, household_id: uuid.UUID, owner: Owner, day: date
 ) -> Positions:
     """What `owner` holds at the end of `day`, line by line, at each listing's latest quote:
-    units per holding, value, and paid vs worth (each buy's cost converted at its own day's
-    rate, so the figure keeps the gain or loss on the exchange rate). A line that holds
+    units per holding and value. A line that holds
     nothing is left out, unless its last entry is at most `SOLD_OUT_DAYS` old: it is then
     listed as sold out (no units, a value of nothing), in no total."""
     p = _Pass(session, await _base_currency(session))
@@ -478,27 +472,17 @@ async def positions(
     total, _ = await _value(p, scopes, units, day, live=True)
     entries = await owner_entries(session, scopes, owner, until=day)
     held: dict[uuid.UUID, Decimal] = defaultdict(Decimal)
-    by_instrument: dict[uuid.UUID, list[LedgerEntry]] = defaultdict(list)
-    instrument_of = {s.holding_id: s.instrument_id for s in scopes}
     coming = await _upcoming(session, scopes, owner, day)
     coming_holdings = {h for h, i in coming.holdings if i in coming.by_instrument}
     last: dict[uuid.UUID, date] = {}
     for entry in entries:
         held[entry.holding_id] += entry.units
-        by_instrument[instrument_of[entry.holding_id]].append(entry)
         last[entry.holding_id] = max(last.get(entry.holding_id, entry.day), entry.day)
     kraken = [s.holding_id for s in scopes if s.source == "exchange"]
     if kraken:
         for holding_id, found in (await exchange_units(session, kraken, day)).items():
             held[holding_id] += found
-    rows = await session.execute(
-        select(Instrument.id, Instrument.currency).where(
-            Instrument.id.in_({s.instrument_id for s in scopes})
-        )
-    )
-    # A Result has keys(): dict() would read it as a mapping.
-    currencies = {instrument_id: currency for instrument_id, currency in rows.tuples()}
-    every = sorted(currencies)
+    every = sorted({s.instrument_id for s in scopes})
     grouped: dict[uuid.UUID, list[HoldingScope]] = defaultdict(list)
     sold: dict[uuid.UUID, list[HoldingScope]] = defaultdict(list)
     for s in scopes:
@@ -517,8 +501,6 @@ async def positions(
                 ZERO,
                 await p.price(instrument_id, day, True, every),
                 ZERO,
-                None,
-                False,
                 tuple(HoldingPosition(s, ZERO, ZERO) for s in holding_scopes),
                 sold_out=True,
             )
@@ -538,33 +520,9 @@ async def positions(
                 for s in holding_scopes
             ]
         )
-        own = by_instrument.get(instrument_id, [])
-        # Each priced buy's cost at its own day's rate; without one, its units' cost is unknown.
-        paid = {
-            e.id: await p.to_base(
-                e.day, e.units * e.price + (e.fees or ZERO), currencies[instrument_id]
-            )
-            for e in own
-            if e.type == "buy" and e.price is not None
-        }
-        basis = cost.position_cost(own, currencies[instrument_id], cost.Costs(p.currency, paid))
-        gain: Decimal | None = None
-        if value is not None and basis.known_units > 0:
-            # Worth is in the base currency: so must the cost be, or there is no gain to say.
-            known = await p.worth(price, day, basis.known_units)
-            if known is not None and basis.currency == p.currency:
-                gain = known - basis.known_cost
         lines.append(
             Position(
-                instrument_id,
-                holding_scopes[0].kind,
-                line_units,
-                price,
-                value,
-                gain,
-                basis.known_units != line_units,
-                holdings,
-                upcoming,
+                instrument_id, holding_scopes[0].kind, line_units, price, value, holdings, upcoming
             )
         )
     return Positions(total, lines)
