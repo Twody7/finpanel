@@ -11,7 +11,7 @@ from __future__ import annotations
 import csv
 import io
 import zipfile
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from datetime import date, timedelta
 from decimal import Decimal
 
@@ -167,6 +167,54 @@ async def rate(session: AsyncSession, day: date, from_ccy: str, to_ccy: str) -> 
     if src_per_eur is None or dst_per_eur is None:
         return None
     return dst_per_eur / src_per_eur
+
+
+async def rates_between(
+    session: AsyncSession, currencies: Iterable[str], to_ccy: str, start: date, end: date
+) -> dict[tuple[date, str], Decimal | None]:
+    """`rate(day, currency, to_ccy)` for every currency and every day from `start` to `end`,
+    in one query: what a run of days reads, instead of two queries per day and currency."""
+    dst = to_ccy.upper()
+    wanted = {c.upper() for c in currencies}
+    if not wanted or start > end:
+        return {}
+    quoted = (wanted | {dst}) - {"EUR"}
+    rows = (
+        await session.execute(
+            select(FxRate.currency, FxRate.day, FxRate.per_eur).where(
+                FxRate.currency.in_(quoted),
+                FxRate.day.between(start - timedelta(days=LOOKBACK_DAYS), end),
+            )
+        )
+    ).tuples()
+    by_currency: dict[str, dict[date, Decimal]] = {c: {} for c in quoted}
+    for currency, day, per_eur in rows:
+        by_currency[currency][day] = per_eur
+
+    def per_eur_on(currency: str, day: date) -> Decimal | None:
+        if currency == "EUR":
+            return Decimal(1)
+        known = by_currency[currency]
+        for back in range(LOOKBACK_DAYS + 1):
+            found = known.get(day - timedelta(days=back))
+            if found is not None:
+                return found
+        return None
+
+    out: dict[tuple[date, str], Decimal | None] = {}
+    day = start
+    while day <= end:
+        dst_per_eur = per_eur_on(dst, day)
+        for src in wanted:
+            if src == dst:
+                out[(day, src)] = Decimal(1)
+                continue
+            src_per_eur = per_eur_on(src, day)
+            out[(day, src)] = (
+                None if src_per_eur is None or dst_per_eur is None else dst_per_eur / src_per_eur
+            )
+        day += timedelta(days=1)
+    return out
 
 
 async def convert(

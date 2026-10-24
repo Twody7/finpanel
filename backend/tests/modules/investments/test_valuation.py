@@ -377,7 +377,8 @@ async def test_since_january_reads_31_december_and_reports_what_was_added(
     # 10 x 10 then; 15 x 20 now. The 5 bought on 2 March added 5 x 12.
     assert year.change == _d("200.0000")
     assert year.added == _d("60.0000")
-    assert year.pct == _d("200.00")
+    # The market's part only: (200 - 60) of (100 + 60), never the 200% the buy would make it.
+    assert year.pct == _d("87.50")
 
     month = got.since_month
     assert month is not None
@@ -409,7 +410,7 @@ async def test_without_a_year_end_snapshot_the_first_one_is_the_base(
         assert change.pct == _d("10.00")
 
 
-async def test_a_base_worth_nothing_has_no_percentage(
+async def test_a_base_worth_nothing_counts_only_what_was_added(
     household: Household, db: AsyncSession
 ) -> None:
     broker = await _account(db, household, "Broker")
@@ -422,7 +423,18 @@ async def test_a_base_worth_nothing_has_no_percentage(
     await valuation.write_snapshots(db, household.id, date(2026, 9, 30), date(2026, 10, 22))
     month = (await valuation.variation(db, household.id, None, TODAY)).since_month
     assert month is not None
-    assert (month.change, month.added, month.pct) == (_d("20.0000"), _d("20.0000"), None)
+    # What was added alone: the market did nothing to it.
+    assert (month.change, month.added, month.pct) == (_d("20.0000"), _d("20.0000"), _d("0.00"))
+
+
+def test_the_percentage_counts_only_what_the_market_did() -> None:
+    # +603.47 with 507.90 added is +95.57 of the market's on 24,646.70: never +2.5%.
+    assert valuation.market_pct(_d("603.47"), _d("24138.80"), _d("507.90")) == _d("0.39")
+    # Nothing there and nothing added, or more taken out than there was: no percentage.
+    assert valuation.market_pct(_d("0"), _d("0"), _d("0")) is None
+    assert valuation.market_pct(_d("-100"), _d("100"), _d("-150")) is None
+    # Money taken out is not a loss: the market's part of a fall to 50 with 60 out is +10.
+    assert valuation.market_pct(_d("-50"), _d("100"), _d("-60")) == _d("25.00")
 
 
 # Freezing a month, and a recompute that leaves it alone
@@ -507,6 +519,77 @@ async def test_a_backdated_buy_recomputes_snapshots_but_not_a_closed_month(
         month = (await valuation.variation(s, household.id, None, TODAY)).since_month
         assert month is not None
         assert (month.base_day, month.change) == (date(2026, 9, 30), _d("50.0000"))
+
+
+@pytest.mark.parametrize("status", ["queued", "running"])
+async def test_a_backdated_buy_is_never_read_as_the_markets_before_its_recompute_runs(
+    app: FastAPI,
+    household: Household,
+    fake_pricing: FakePricing,
+    fake_ecb: FakeEcb,
+    status: str,
+) -> None:
+    """The change right after a backdated save, while the recompute waits or runs, is the one
+    it shows once the recompute has run (C1)."""
+    factory = app.state.session_factory
+    async with factory() as s:
+        broker = await _account(s, household, "Broker")
+        etf = await _instrument(s, household, "EXW")
+        await _entry(s, await _holding(s, broker, etf), "10", date(2026, 8, 1), type_="opening")
+        await _price(s, etf, date(2026, 8, 1), "10")
+        await _price(s, etf, date(2026, 9, 10), "11")
+        await _price(s, etf, date(2026, 10, 5), "12")
+        await _price(s, etf, TODAY, "13", close=False)
+        await valuation.write_snapshots(s, household.id, date(2026, 9, 1), TODAY - timedelta(1))
+        await s.commit()
+        # Before the month's base, and after it.
+        for day, units in ((date(2026, 9, 15), "5"), (date(2026, 10, 10), "2")):
+            await ledger.record(
+                s,
+                ACTOR,
+                household.id,
+                EntryIn(
+                    type="buy",
+                    instrument_id=etf.id,
+                    account_id=broker.id,
+                    day=day,
+                    units=Decimal(units),
+                ),
+            )
+        await s.commit()
+        (run,) = (
+            (await s.execute(select(JobRun).where(JobRun.job_name == "investments.snapshot")))
+            .scalars()
+            .all()
+        )
+        assert run.payload == {"from": "2026-09-15"}
+        run.status = status
+        await s.commit()
+        early = await valuation.variation(s, household.id, None, TODAY)
+
+    await jobs.snapshot(_ctx(app), run.payload)
+    async with factory() as s:
+        await s.execute(update(JobRun).values(status="success"))
+        await s.commit()
+        settled = await valuation.variation(s, household.id, None, TODAY)
+
+    assert early == settled
+    month = settled.since_month
+    assert month is not None
+    # 15 x 11 at September's close; 17 x 13 now; the 2 bought on 10 Oct added 2 x 12.
+    assert (month.base_day, month.change, month.added) == (
+        date(2026, 9, 30),
+        _d("56.0000"),
+        _d("24.0000"),
+    )
+    year = settled.since_year
+    assert year is not None
+    # From the first snapshot (1 Sep, 10 x 10): 5 x 11 and 2 x 12 added.
+    assert (year.base_day, year.change, year.added) == (
+        date(2026, 9, 1),
+        _d("121.0000"),
+        _d("79.0000"),
+    )
 
 
 async def test_freezing_a_month_computes_its_last_day_when_missing(

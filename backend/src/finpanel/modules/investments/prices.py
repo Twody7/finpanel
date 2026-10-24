@@ -82,6 +82,53 @@ async def price_on(session: AsyncSession, instrument_id: uuid.UUID, day: date) -
     return None if price is None else _row(price)
 
 
+def _preferred(price: Price) -> tuple[date, bool, datetime]:
+    # `price_on`'s order: the newest day; on its day a close, then the latest quote.
+    return (price.day, price.is_close, price.as_of)
+
+
+async def prices_between(
+    session: AsyncSession, instrument_ids: Iterable[uuid.UUID], start: date, end: date
+) -> dict[tuple[uuid.UUID, date], PriceRow | None]:
+    """`price_on` for every instrument and every day from `start` to `end`, in two queries:
+    what a run of days reads, instead of one query per instrument and day."""
+    ids = list(instrument_ids)
+    if not ids or start > end:
+        return {}
+    before = (
+        await session.execute(
+            select(Price)
+            .where(Price.instrument_id.in_(ids), Price.day < start)
+            .order_by(
+                Price.instrument_id, Price.day.desc(), Price.is_close.desc(), Price.as_of.desc()
+            )
+            .distinct(Price.instrument_id)
+        )
+    ).scalars()
+    within = (
+        await session.execute(
+            select(Price).where(Price.instrument_id.in_(ids), Price.day.between(start, end))
+        )
+    ).scalars()
+    best: dict[uuid.UUID, dict[date, Price]] = {i: {} for i in ids}
+    for price in [*before, *within]:
+        held = best[price.instrument_id].get(price.day)
+        if held is None or _preferred(price) > _preferred(held):
+            best[price.instrument_id][price.day] = price
+    found: dict[tuple[uuid.UUID, date], PriceRow | None] = {}
+    for instrument_id, by_day in best.items():
+        days = sorted(by_day)
+        i, current = 0, None
+        day = start
+        while day <= end:
+            while i < len(days) and days[i] <= day:
+                current = _row(by_day[days[i]])
+                i += 1
+            found[(instrument_id, day)] = current
+            day += timedelta(days=1)
+    return found
+
+
 async def _upsert(session: AsyncSession, rows: list[dict[str, Any]]) -> None:
     if not rows:
         return

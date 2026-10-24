@@ -333,7 +333,8 @@ async def test_overview_groups_by_kind_and_lists_accounts_under_each_line(
     assert body["since_month"] == {
         "base_day": "2026-09-30",
         "change": "580.0000",
-        "pct": "58.00",
+        # The market's part: (580 - 50) of (1000 + 50).
+        "pct": "50.48",
         "added": "50.0000",
     }
     assert body["since_year"]["base_day"] == "2026-09-30"

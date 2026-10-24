@@ -101,7 +101,8 @@ class Change:
     # The day compared with: the base's last day, or the first snapshot after it.
     base_day: date
     change: Decimal
-    # Percent of the base value, to 2 places; None when the base was worth nothing.
+    # The market's part (change less added) in percent of the base plus added, to 2 places;
+    # None when those come to nothing (`market_pct`).
     pct: Decimal | None
     # What units bought or brought in added since the base day, at the prices of their days.
     added: Decimal
@@ -250,6 +251,19 @@ class _Pass:
     _prices: dict[tuple[uuid.UUID, date], prices.PriceRow | None] = field(default_factory=dict)
     _latest: dict[uuid.UUID, prices.PriceRow] | None = None
     _rates: dict[tuple[date, str], Decimal | None] = field(default_factory=dict)
+
+    async def preload(self, instrument_ids: Iterable[uuid.UUID], start: date, end: date) -> None:
+        """Read every price and rate a run of days from `start` to `end` needs, in a few
+        queries rather than one per instrument and day: the same answers, read at once."""
+        ids = sorted(set(instrument_ids))
+        if not ids or start > end:
+            return
+        found = await prices.prices_between(self.session, ids, start, end)
+        self._prices.update(found)
+        currencies = {row.currency for row in found.values() if row is not None}
+        self._rates.update(
+            await fx.rates_between(self.session, currencies, self.currency, start, end)
+        )
 
     async def price(
         self, instrument_id: uuid.UUID, day: date, live: bool, every: Sequence[uuid.UUID]
@@ -545,6 +559,7 @@ async def _write(
         if not scopes:
             continue
         units = await _ledger_units(session, scopes, owner, end)
+        await p.preload((s.instrument_id for s in scopes), start - timedelta(days=1), end)
         priced_now: set[uuid.UUID] = set()
         if priced_only:
             priced_now = set(await prices.latest_prices(session, {s.instrument_id for s in scopes}))
@@ -658,10 +673,109 @@ def _owned(owner: Owner) -> Any:
     return ValuationSnapshot.owner_child_id == owner
 
 
+class _Days:
+    """The figures a change is worked out from: each day's stored snapshot, except the days a
+    waiting or running recompute is about to rewrite (`from` on). Those are valued here, from
+    the ledger and the stored prices and rates, exactly as the recompute will value them: a
+    backdated entry is never read as the market's doing in the seconds before the job runs.
+    """
+
+    def __init__(
+        self,
+        session: AsyncSession,
+        household_id: uuid.UUID,
+        owner: Owner,
+        pending: dict[date, DayValue] | None = None,
+    ) -> None:
+        self.session, self.household_id, self.owner = session, household_id, owner
+        self.pending = pending or {}
+        # The first day the recompute rewrites; None when every day is the stored one.
+        self.start = min(self.pending) if self.pending else None
+
+    def _stored(self) -> list[ColumnElement[bool]]:
+        where = [ValuationSnapshot.household_id == self.household_id, _owned(self.owner)]
+        if self.start is not None:
+            where.append(ValuationSnapshot.day < self.start)
+        return where
+
+    def _figure(self, day: date) -> _Figure:
+        got = self.pending[day]
+        return _Figure(day, got.value, got.currency)
+
+    async def on(self, day: date) -> _Figure | None:
+        if self.start is not None and day >= self.start:
+            return self._figure(day) if day in self.pending else None
+        return await _snapshot(self.session, self.household_id, self.owner, day)
+
+    async def first_after(self, day: date, until: date) -> _Figure | None:
+        row = (
+            await self.session.execute(
+                select(*_FIGURE)
+                .where(*self._stored(), ValuationSnapshot.day > day, ValuationSnapshot.day < until)
+                .order_by(ValuationSnapshot.day)
+                .limit(1)
+            )
+        ).one_or_none()
+        if row is not None:
+            return _Figure(*row)
+        later = sorted(d for d in self.pending if day < d < until)
+        return self._figure(later[0]) if later else None
+
+    async def added(self, after: date, before: date) -> Decimal:
+        """What the days strictly between `after` and `before` added."""
+        stored = (
+            await self.session.execute(
+                select(func.coalesce(func.sum(ValuationSnapshot.added), ZERO)).where(
+                    *self._stored(), ValuationSnapshot.day > after, ValuationSnapshot.day < before
+                )
+            )
+        ).scalar_one()
+        live = sum((v.added for d, v in self.pending.items() if after < d < before), ZERO)
+        return Decimal(stored) + live
+
+
+async def _pending_start(session: AsyncSession, on: date) -> date | None:
+    """The earliest day a queued or running recompute (`{"from": ...}`) rewrites before `on`,
+    clamped as the job clamps it; None when none is waiting."""
+    starts: list[date] = []
+    for waiting in await jobs_service.active_runs_by(session, JOB_NAME, "from"):
+        try:
+            start = date.fromisoformat(waiting)
+        except ValueError:
+            continue  # the job ignores it too
+        start = max(start, on - timedelta(days=MAX_DAYS))
+        if start < on:
+            starts.append(start)
+    return min(starts) if starts else None
+
+
+async def _pending(
+    session: AsyncSession, household_id: uuid.UUID, owner: Owner, start: date, on: date
+) -> dict[date, DayValue] | None:
+    """The owner's figures from `start` to the day before `on`, as the recompute will write
+    them; None when the owner holds nothing (the recompute writes nothing for them)."""
+    scopes = await scope(session, household_id, owner)
+    if not scopes:
+        return None
+    end = on - timedelta(days=1)
+    p = _Pass(session, await _base_currency(session))
+    units = await _ledger_units(session, scopes, owner, end)
+    await p.preload((s.instrument_id for s in scopes), start - timedelta(days=1), end)
+    return {day: (await _value(p, scopes, units, day))[0] for day in _days(start, end)}
+
+
+def market_pct(change: Decimal, base: Decimal, added: Decimal) -> Decimal | None:
+    """The market's part of a change, in percent of what was there to move: the base and what
+    was added since. None when that comes to nothing or less."""
+    invested = base + added
+    if invested <= 0:
+        return None
+    return ((change - added) * 100 / invested).quantize(PERCENT)
+
+
 async def _base(
     session: AsyncSession,
-    household_id: uuid.UUID,
-    owner: Owner,
+    days: _Days,
     day: date,
     current: DayValue,
     until: date,
@@ -674,29 +788,14 @@ async def _base(
         close = (
             await session.execute(
                 select(InvestmentMonthClose.value, InvestmentMonthClose.currency).where(
-                    InvestmentMonthClose.household_id == household_id,
+                    InvestmentMonthClose.household_id == days.household_id,
                     InvestmentMonthClose.month == day.replace(day=1),
                 )
             )
         ).one_or_none()
         if close is not None and close.currency == current.currency:
             return day, close.value
-    snap = await _snapshot(session, household_id, owner, day)
-    if snap is None:
-        row = (
-            await session.execute(
-                select(*_FIGURE)
-                .where(
-                    ValuationSnapshot.household_id == household_id,
-                    _owned(owner),
-                    ValuationSnapshot.day > day,
-                    ValuationSnapshot.day < until,
-                )
-                .order_by(ValuationSnapshot.day)
-                .limit(1)
-            )
-        ).one_or_none()
-        snap = None if row is None else _Figure(*row)
+    snap = await days.on(day) or await days.first_after(day, until)
     if snap is None or snap.currency != current.currency:
         return None
     return snap.day, snap.value
@@ -704,31 +803,20 @@ async def _base(
 
 async def _change(
     session: AsyncSession,
-    household_id: uuid.UUID,
-    owner: Owner,
+    days: _Days,
     current: DayValue,
     on: date,
     base_day: date,
     *,
     frozen: bool,
 ) -> Change | None:
-    base = await _base(session, household_id, owner, base_day, current, on, frozen=frozen)
+    base = await _base(session, days, base_day, current, on, frozen=frozen)
     if base is None:
         return None
     day, value = base
-    before_today = (
-        await session.execute(
-            select(func.coalesce(func.sum(ValuationSnapshot.added), ZERO)).where(
-                ValuationSnapshot.household_id == household_id,
-                _owned(owner),
-                ValuationSnapshot.day > day,
-                ValuationSnapshot.day < on,
-            )
-        )
-    ).scalar_one()
+    added = await days.added(day, on) + current.added
     change = current.value - value
-    pct = None if value == 0 else (change * 100 / value).quantize(PERCENT)
-    return Change(day, change, pct, Decimal(before_today) + current.added)
+    return Change(day, change, market_pct(change, value, added), added)
 
 
 async def variation(
@@ -736,17 +824,19 @@ async def variation(
 ) -> Variation:
     """Today's live value against the previous month's last day (its frozen close once the
     month is closed: the household's only) and against 31 December. Without a snapshot of that
-    day, the first one after it is the base, and its day says so ("Since 23 Oct")."""
+    day, the first one after it is the base, and its day says so ("Since 23 Oct"). While a
+    recompute waits or runs, the days it rewrites are valued here instead (`_Days`)."""
     current = await value_on(session, household_id, owner, today, live=True)
     month_end = today.replace(day=1) - timedelta(days=1)
     year_end = date(today.year - 1, 12, 31)
+    start = await _pending_start(session, today)
+    pending = None
+    if start is not None:
+        pending = await _pending(session, household_id, owner, start, today)
+    days = _Days(session, household_id, owner, pending)
     return Variation(
-        since_month=await _change(
-            session, household_id, owner, current, today, month_end, frozen=owner is None
-        ),
-        since_year=await _change(
-            session, household_id, owner, current, today, year_end, frozen=False
-        ),
+        since_month=await _change(session, days, current, today, month_end, frozen=owner is None),
+        since_year=await _change(session, days, current, today, year_end, frozen=False),
     )
 
 
