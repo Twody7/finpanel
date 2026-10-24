@@ -265,7 +265,8 @@ class ChangeOut(BaseModel):
     pct: Decimal | None
     # What the ledger's entries put in (or, negative, took out) since the base day.
     added: Decimal
-    # Holdings held on the base day with no price on it: in none of these figures (Ruling 42).
+    # Holdings held on the base day with no price on it, priced today: in none of these figures
+    # (Ruling 42). One with no price today isn't counted here: `unpriced` names it.
     left_out: int
 
 

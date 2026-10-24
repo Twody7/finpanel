@@ -16,8 +16,9 @@ Investments means the holdings only: broker cash is cash, and never in these fig
   change minus added is what the market did.
 - **Change.** "Last 30 days" and "Since January" compare like with like (Ruling 42): only the
   lines priced on both the base day and today, and only the ledger's units moved in between,
-  at their days' prices. A line with no price on the base day is left out and counted
-  (`Change.left_out`): a coin whose history arrived late is never money added. The snapshots
+  at their days' prices. A line with no price on the base day is left out, and counted
+  (`Change.left_out`) when it has one today: a coin whose history arrived late is never money
+  added. One with no price today is left out uncounted: the Worth's ⓘ names it. The snapshots
   say which days can be the base; the figures are worked out from the ledger, prices and rates.
 - **Snapshots** keep a day's figures per owner (`valuation_snapshot`); a month close keeps the
   household's last-day value apart (`investment_month_close`). Only a recompute re-freezes
@@ -118,8 +119,9 @@ class Change:
     pct: Decimal | None
     # What units bought or brought in added since the base day, at the prices of their days.
     added: Decimal
-    # Holdings held on the base day with no price (or rate) on it: left out of this change, of
-    # its added and of its %, at both ends (Ruling 42).
+    # Holdings held on the base day with no price (or rate) on it but priced today: left out of
+    # this change, of its added and of its %, at both ends (Ruling 42). One with no price today
+    # is left out too, uncounted: the Worth's ⓘ names it.
     left_out: int = 0
 
 
@@ -850,7 +852,10 @@ async def _change(
         change += is_ - was
         for day, moved in units.flows(instrument_id, base_day, today):
             added += await _flow(p, every, instrument_id, day, moved, today)
-    return Change(base_day, change, market_pct(change, base, added), added, len(unpriced_then))
+    # Counted: the lines priced now that had no price on the base day. One with no price today
+    # is left out too, but the Worth's ⓘ names it already.
+    left_out = len(unpriced_then - unpriced_now)
+    return Change(base_day, change, market_pct(change, base, added), added, left_out)
 
 
 async def variation(

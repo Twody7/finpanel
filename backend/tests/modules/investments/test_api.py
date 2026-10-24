@@ -336,12 +336,13 @@ async def test_overview_groups_by_kind_and_lists_accounts_under_each_line(
     assert body["last_30_days"] == {
         "base_day": "2026-09-30",
         # Like with like (Ruling 42): the ETF and the coin, 2 x 100 + 0.03 x 30,000 then and
-        # 2 x 110 + 0.03 x 40,000 now. The stock (first priced 15 October) and the
-        # never-priced ETF had no price on 30 September: left out, and counted.
+        # 2 x 110 + 0.03 x 40,000 now. The stock (first priced 15 October) had no price on
+        # 30 September: left out, and counted. The never-priced ETF is left out too, but
+        # `unpriced` names it: it isn't counted twice.
         "change": "320.0000",
         "pct": "29.09",
         "added": "0.0000",
-        "left_out": 2,
+        "left_out": 1,
     }
     assert body["since_year"]["base_day"] == "2026-09-30"
     # No paid vs worth, and no broker cash: that is a balance, on the Accounts tab.

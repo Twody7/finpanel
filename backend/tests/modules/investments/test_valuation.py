@@ -1216,6 +1216,92 @@ async def test_a_coin_priced_only_from_yesterday_is_left_out_of_the_change_never
         )
 
 
+async def test_a_never_priced_listing_is_not_counted_as_left_out_of_a_change(
+    household: Household, db: AsyncSession
+) -> None:
+    """A holding with no price today is named by the Worth's ⓘ already: `left_out` counts only
+    the holdings unpriced on the base day that are priced now, never one with no price at
+    all."""
+    broker = await _account(db, household, "Broker")
+    etf = await _instrument(db, household, "EXW")
+    await _entry(db, await _holding(db, broker, etf), "10", date(2026, 8, 1), type_="opening")
+    await _price(db, etf, date(2026, 8, 1), "10")
+    await _price(db, etf, TODAY, "12", close=False)
+    never = await _instrument(db, household, "NEW")
+    await _entry(db, await _holding(db, broker, never), "3", date(2026, 8, 1), type_="opening")
+    await valuation.write_snapshots(db, household.id, date(2026, 9, 1), TODAY - timedelta(1))
+
+    alone = (await valuation.variation(db, household.id, None, TODAY)).last_30_days
+    assert alone is not None
+    assert (alone.change, alone.left_out) == (_d("20.0000"), 0)
+
+    # A coin first priced yesterday is still counted: it has a price now, not on the base day.
+    wallet = await _account(db, household, "Wallet")
+    coin = await _instrument(db, household, "EXC", kind="crypto")
+    await _entry(db, await _holding(db, wallet, coin), "1", date(2026, 9, 1), type_="opening")
+    await _price(db, coin, TODAY - timedelta(days=1), "5000")
+    await _price(db, coin, TODAY, "5100", close=False)
+    both = (await valuation.variation(db, household.id, None, TODAY)).last_30_days
+    assert both is not None
+    assert (both.change, both.left_out) == (_d("20.0000"), 1)
+
+
+async def test_a_foreign_line_is_valued_at_each_ends_rate_and_a_buy_at_its_days(
+    household: Household, db: AsyncSession
+) -> None:
+    broker = await _account(db, household, "Broker")
+    usd = await _instrument(db, household, "USS", kind="stock", currency="USD")
+    holding = await _holding(db, broker, usd)
+    await _entry(db, holding, "2", date(2026, 9, 1), type_="opening")
+    await _entry(db, holding, "1", date(2026, 10, 10))
+    await _price(db, usd, date(2026, 9, 23), "10")
+    await _price(db, usd, date(2026, 10, 10), "12")
+    await _price(db, usd, TODAY, "15", close=False)
+    db.add_all(
+        [
+            FxRate(day=date(2026, 9, 23), currency="USD", per_eur=Decimal("1.25")),
+            FxRate(day=date(2026, 10, 10), currency="USD", per_eur=Decimal("2")),
+            FxRate(day=TODAY, currency="USD", per_eur=Decimal("1.6")),
+        ]
+    )
+    await db.flush()
+    await valuation.write_snapshots(db, household.id, date(2026, 9, 23), date(2026, 9, 23))
+
+    month = (await valuation.variation(db, household.id, None, TODAY)).last_30_days
+    assert month is not None and month.base_day == date(2026, 9, 23)
+    # 2 x 10 USD at 1.25 then (16), 3 x 15 USD at 1.6 now (28.125). The buy put in 1 x 12 USD
+    # at its own day's 2 (6). The market: 6.125 of 16 + 6.
+    assert (month.change, month.added, month.pct, month.left_out) == (
+        _d("12.1250"),
+        _d("6.0000"),
+        _d("27.84"),
+        0,
+    )
+
+
+async def test_a_childs_buy_in_a_household_account_is_the_childs_change_alone(
+    household: Household, db: AsyncSession, family: Family
+) -> None:
+    await _price(db, family.etf, date(2026, 9, 1), "8")
+    await _price(db, family.etf, date(2026, 10, 10), "9")
+    await _price(db, family.etf, TODAY, "12", close=False)
+    (shared,) = (
+        await db.execute(select(Holding).where(Holding.account_id == family.broker.id))
+    ).scalars()
+    await _entry(db, shared, "4", date(2026, 10, 10), owner=family.child)
+    await valuation.write_snapshots(db, household.id, date(2026, 9, 23), TODAY - timedelta(1))
+
+    own = (await valuation.variation(db, household.id, None, TODAY)).last_30_days
+    # The household's own 5 units, 5 x 8 then and 5 x 12 now: the kid's buy is none of it.
+    assert own is not None
+    assert (own.change, own.added, own.pct) == (_d("20.0000"), _d("0.0000"), _d("50.00"))
+
+    kid = (await valuation.variation(db, household.id, family.child, TODAY)).last_30_days
+    # The kid's 2 + 3 at 8 (40), then 9 at 12 (108); the 4 bought at 9 put in 36.
+    assert kid is not None
+    assert (kid.change, kid.added, kid.pct) == (_d("68.0000"), _d("36.0000"), _d("42.11"))
+
+
 async def test_a_line_that_loses_its_rate_leaves_the_totals_as_removed(
     household: Household, db: AsyncSession
 ) -> None:
