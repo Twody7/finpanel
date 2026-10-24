@@ -49,7 +49,7 @@ class Instrument(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     kind: Mapped[str] = mapped_column(String(10), nullable=False)
     name: Mapped[str] = mapped_column(String(140), nullable=False)
     symbol: Mapped[str] = mapped_column(String(32), nullable=False)
-    # A Yahoo exchange code, or CRYPTO.
+    # A Yahoo exchange code ("GER", "NMS"), or "CoinGecko" for a coin (`coingecko.EXCHANGE`).
     exchange: Mapped[str] = mapped_column(String(32), nullable=False)
     currency: Mapped[str] = mapped_column(String(3), nullable=False)
     isin: Mapped[str | None] = mapped_column(String(12))
