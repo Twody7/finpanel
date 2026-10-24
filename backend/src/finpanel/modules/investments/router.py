@@ -61,14 +61,15 @@ async def add_instrument(
     db: AsyncSession = Depends(get_session),
     settings: SettingsService = Depends(settings_service),
 ) -> InstrumentOut:
-    """The household's instrument for this listing (created on first use), priced at once, and
-    its logo fetched (unless the setting `investments.fetch_logos` is off)."""
+    """The household's instrument for this listing (created on first use), priced at once. Its
+    logo is fetched by the worker (unless the setting `investments.fetch_logos` is off), never
+    while this request waits."""
     instrument = await service.add_instrument(db, user.household_id, body.to_listing())
-    out = service.instrument_out(instrument, has_logo=False)
+    has_logo = await service.queue_logo(db, settings, user.household_id, instrument.id)
+    out = service.instrument_out(instrument, has_logo=has_logo)
     await db.commit()
     await service.price_now(db, settings, user.household_id, out.id)
-    has_logo = await service.logo_now(db, settings, user.household_id, out.id)
-    return out.model_copy(update={"has_logo": has_logo})
+    return out
 
 
 @router.post("/entries", response_model=RecordOut, dependencies=[Depends(require_csrf)])
@@ -163,11 +164,11 @@ async def relist(
         body.listing.to_listing(),
         rates=request.app.state.session_factory,
     )
-    out = service.instrument_out(instrument, has_logo=False)
+    has_logo = await service.queue_logo(db, settings, user.household_id, instrument.id)
+    out = service.instrument_out(instrument, has_logo=has_logo)
     await db.commit()
     await service.price_now(db, settings, user.household_id, out.id)
-    has_logo = await service.logo_now(db, settings, user.household_id, out.id)
-    return out.model_copy(update={"has_logo": has_logo})
+    return out
 
 
 @router.delete(

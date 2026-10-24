@@ -380,15 +380,15 @@ async def price_now(
     await session.commit()
 
 
-async def logo_now(
+async def queue_logo(
     session: AsyncSession,
     settings: SettingsService,
     household_id: uuid.UUID,
     instrument_id: uuid.UUID,
 ) -> bool:
-    """Fetch a listing's logo once it is added, after its price; whether one is kept. Never
-    fails the caller (`logos.fetch_now`). Commits."""
-    return await logos.fetch_now(session, settings, household_id, instrument_id)
+    """Queue a listing's logo fetch once it is added; whether one is kept already
+    (`logos.queue_fetch`: no source is asked here). Flushes; the caller commits."""
+    return await logos.queue_fetch(session, settings, household_id, instrument_id)
 
 
 async def logo(

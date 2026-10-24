@@ -3,10 +3,10 @@
 - **Sources.** A coin's logo is CoinGecko's (`coingecko.py`); a stock's, an ETF's or a fund's
   is Financial Modeling Prep's, by its ticker (`fmp.py`). `FACTORY` builds them; tests set it
   to fakes, so nothing in the suite reaches either.
-- **When.** Once a listing is added (`fetch_now`, after its price: never failing the request)
-  and in the daily snapshot run for any listing still without one (`fetch_missing`). With the
-  setting `investments.fetch_logos` off, neither asks anything; the logos already kept are
-  still served.
+- **When.** Once a listing is added, by a queued run of `JOB_NAME` (`queue_fetch`: the request
+  never waits on a source, Ruling 43), and in the daily snapshot run for any listing still
+  without one (`fetch_missing`). With the setting `investments.fetch_logos` off, nothing is
+  queued and no run asks anything; the logos already kept are still served.
 - **What is kept.** One row per instrument (`instrument_logo`): the image, or that the source
   has none, asked again no sooner than `RETRY_AFTER`. A source that didn't answer keeps no row:
   the next run asks again.
@@ -38,11 +38,14 @@ from finpanel.modules.investments.logos.provider import (
 )
 from finpanel.modules.investments.models import Instrument, InstrumentLogo
 from finpanel.modules.investments.pricing.service import CG_KEY
+from finpanel.modules.jobs import service as jobs_service
 from finpanel.modules.settings.service import SettingsService
 
 log = logging.getLogger("finpanel.investments")
 
 ENABLED_KEY: Final = "investments.fetch_logos"
+# The queued fetch of a listing just added (`jobs.fetch_logos`).
+JOB_NAME: Final = "investments.logos"
 # A source with no logo for a listing is asked again no sooner than this.
 RETRY_AFTER = timedelta(days=30)
 # Listings asked for in one daily run, at most: the rest wait for the next.
@@ -241,13 +244,18 @@ async def _fetch(
 
 
 async def fetch_missing(
-    session: AsyncSession, logos: Logos, household_id: uuid.UUID, *, limit: int = PER_RUN
+    session: AsyncSession,
+    logos: Logos,
+    household_id: uuid.UUID,
+    *,
+    limit: int = PER_RUN,
+    only: uuid.UUID | None = None,
 ) -> Fetched:
-    """Ask for the logos the household's listings are still without (`_due`). The list is read
-    and its transaction ended before any request goes out; what was found is written after, in
-    one short transaction. Commits."""
+    """Ask for the logos the household's listings (or just `only`) are still without (`_due`).
+    The list is read and its transaction ended before any request goes out; what was found is
+    written after, in one short transaction. Commits."""
     at = now()
-    due = await _due(session, household_id, at, limit=limit)
+    due = await _due(session, household_id, at, limit=limit, only=only)
     await session.commit()
     out = Fetched()
     answers: list[tuple[uuid.UUID, Image | None]] = []
@@ -261,31 +269,18 @@ async def fetch_missing(
     return out
 
 
-async def fetch_now(
+async def queue_fetch(
     session: AsyncSession,
     settings: SettingsService,
     household_id: uuid.UUID,
     instrument_id: uuid.UUID,
 ) -> bool:
-    """A listing just added: ask for its logo at once, unless one is kept, its source said it
-    has none less than `RETRY_AFTER` ago, or `investments.fetch_logos` is off. Whether a logo
-    is kept afterwards. Never fails the caller: a logo is decoration. Commits."""
-    try:
-        if not await enabled(settings):
-            return bool(await kept(session, [instrument_id]))
-        due = await _due(session, household_id, now(), only=instrument_id)
-        if due:
-            await session.commit()
-            async with await FACTORY(settings) as logos:
-                answered, image = await _fetch(logos, *due[0], Fetched())
-            if answered:
-                await _save(session, instrument_id, image, now())
-            await session.commit()
-        return bool(await kept(session, [instrument_id]))
-    except Exception as exc:  # a logo never fails adding a listing
-        log.warning(
-            "logo on add failed",
-            extra={"instrument_id": str(instrument_id), "error": type(exc).__name__},
-        )
-        await session.rollback()
-        return False
+    """A listing just added: queue its logo's fetch, unless `investments.fetch_logos` is off,
+    one is kept, its source said it has none less than `RETRY_AFTER` ago, or a fetch of it is
+    waiting already. Asks no source: the worker does (Ruling 43). Whether a logo is kept now.
+    Flushes; the caller commits."""
+    if await enabled(settings) and await _due(session, household_id, now(), only=instrument_id):
+        waiting = await jobs_service.active_runs_by(session, JOB_NAME, "instrument_id")
+        if str(instrument_id) not in waiting:
+            await jobs_service.enqueue(session, JOB_NAME, {"instrument_id": str(instrument_id)})
+    return bool(await kept(session, [instrument_id]))

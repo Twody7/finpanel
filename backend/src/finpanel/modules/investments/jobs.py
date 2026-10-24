@@ -9,6 +9,11 @@ gap's snapshots recomputed), then the daily file at 16:10 UTC.
 The run never fails because prices were unavailable: a source with no answer is a count in the
 result, and the next run asks again.
 
+`investments.logos` is queued when a listing is added (`{"instrument_id": ...}`) and fetches
+its logo in the worker, so no request waits on CoinGecko or FMP (Ruling 43). Run now, with no
+payload, fetches every listing still without one. With `investments.fetch_logos` off it asks
+nothing. It has no schedule: the daily snapshot run catches up what it missed.
+
 `investments.snapshot` runs at 23:30 UTC and writes the day's snapshots, catching up from the
 last one written (a missed day, or an entry recorded after the run), and from the earliest
 `from` of any recompute that failed since the last daily run that succeeded (`_failed_from`),
@@ -281,6 +286,36 @@ async def _fetch_logos(ctx: JobContext) -> None:
         log.warning("logos not fetched", extra={"error": type(exc).__name__})
 
 
+async def fetch_logos(ctx: JobContext, payload: dict[str, Any]) -> dict[str, Any]:
+    """The logo of the listing just added (`{"instrument_id": ...}`), or of every listing still
+    without one. A source that doesn't answer is a count in the result, asked again by the next
+    daily run; a bug fails the run, so it shows."""
+    only: uuid.UUID | None = None
+    if "instrument_id" in payload:
+        try:
+            only = uuid.UUID(str(payload["instrument_id"]))
+        except ValueError:
+            # Only finpanel queues these: a bad one is a bug or tampering, and the run fails.
+            raise ValueError("logo fetch: instrument_id is not an id") from None
+    async with ctx.session_factory() as session:
+        settings = SettingsService(session, ctx.data_keys)
+        if not await logos.enabled(settings):
+            return {"status": "ok", "off": True}
+        got = logos.Fetched()
+        async with await logos.FACTORY(settings) as sources:
+            for household_id in await _households(session):
+                one = await logos.fetch_missing(session, sources, household_id, only=only)
+                got.found += one.found
+                got.none += one.none
+                got.failed += one.failed
+    return {"status": "ok", "found": got.found, "none": got.none, "failed": got.failed}
+
+
+async def _never(settings: SettingsService) -> dict[str, Any] | None:
+    """`investments.logos` has no slot of its own: it runs when queued."""
+    return None
+
+
 def _result(out: _Written) -> dict[str, Any]:
     """`history_failed` counts listings whose closes couldn't be had: those days are valued
     without them."""
@@ -315,6 +350,15 @@ def register() -> None:
                 refresh_prices,
                 {"trigger": "cron", "minute": RUN_MINUTE},
                 "Refresh investment prices and exchange rates",
+            )
+        )
+    if logos.JOB_NAME not in known:
+        job_registry.register(
+            JobDescriptor(
+                logos.JOB_NAME,
+                fetch_logos,
+                description="Fetch the logos of listings just added",
+                schedule=_never,
             )
         )
     if SNAPSHOT_JOB not in known:

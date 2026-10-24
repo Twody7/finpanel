@@ -16,7 +16,7 @@ from typing import Any
 import httpx
 import pytest
 from fastapi import FastAPI
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from finpanel.modules.household.models import Household
 from finpanel.modules.investments import instruments, jobs, valuation
@@ -29,7 +29,8 @@ from finpanel.modules.investments.logos.provider import (
     LogoTarget,
     LogoUnavailable,
 )
-from finpanel.modules.investments.models import Instrument, InstrumentLogo
+from finpanel.modules.investments.models import InstrumentLogo
+from finpanel.modules.jobs.models import JobRun
 from finpanel.modules.settings.service import SettingsService
 from finpanel.worker.runner import JobContext
 from tests.modules.investments.conftest import PNG, FakeLogos
@@ -408,14 +409,45 @@ def _body(**over: Any) -> dict[str, Any]:
     }
 
 
-async def test_adding_a_listing_fetches_its_logo_and_the_route_serves_it(
-    logged_in: httpx.AsyncClient, household: Household, fake_logos: FakeLogos, fake_pricing: Any
+async def _queued(app: FastAPI) -> list[dict[str, Any]]:
+    async with app.state.session_factory() as s:
+        runs = await s.execute(
+            select(JobRun).where(JobRun.job_name == logos.JOB_NAME).order_by(JobRun.created_at)
+        )
+        return [r.payload for r in runs.scalars() if r.status == "queued"]
+
+
+async def test_adding_a_listing_queues_its_logo_and_never_asks_a_source_itself(
+    app: FastAPI,
+    logged_in: httpx.AsyncClient,
+    household: Household,
+    fake_logos: FakeLogos,
+    fake_pricing: Any,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """Ruling 43: a slow CoinGecko never holds up saving a trade. The request only queues the
+    fetch; the worker asks the source."""
+    built: list[SettingsService] = []
+
+    async def inline(settings: SettingsService) -> Any:
+        built.append(settings)
+        raise AssertionError("a logo source built inside the request")
+
+    monkeypatch.setattr(logos, "FACTORY", inline)
     fake_logos.stocks.images = {"ABC": _png()}
     r = await logged_in.post(f"{BASE}/instruments", json=_body(), headers=await _csrf(logged_in))
     assert r.status_code == 200, r.text
     added = r.json()
-    assert added["has_logo"] is True
+    assert added["has_logo"] is False
+    assert built == [] and fake_logos.asked == []
+    assert await _queued(app) == [{"instrument_id": added["id"]}]
+    # Picked again before the worker ran: one fetch is waiting already.
+    r = await logged_in.post(f"{BASE}/instruments", json=_body(), headers=await _csrf(logged_in))
+    assert await _queued(app) == [{"instrument_id": added["id"]}]
+
+    monkeypatch.setattr(logos, "FACTORY", lambda settings: _built(fake_logos))
+    result = await jobs.fetch_logos(_ctx(app), {"instrument_id": added["id"]})
+    assert result == {"status": "ok", "found": 1, "none": 0, "failed": 0}
     assert [t.yahoo_symbol for t in fake_logos.asked] == ["ABC.DE"]
 
     r = await logged_in.get(f"{BASE}/instruments/{added['id']}/logo")
@@ -433,12 +465,24 @@ async def test_adding_a_listing_fetches_its_logo_and_the_route_serves_it(
     assert (again.status_code, again.content) == (304, b"")
     assert again.headers["etag"] == etag
 
-    # Adding it again asks nothing: the logo is kept.
+    # Adding it again queues nothing: the logo is kept.
+    await _settle(app)
     r = await logged_in.post(f"{BASE}/instruments", json=_body(), headers=await _csrf(logged_in))
-    assert r.json()["has_logo"] is True and len(fake_logos.asked) == 1
+    assert r.json()["has_logo"] is True and await _queued(app) == []
 
     overview = (await logged_in.get(f"{BASE}/overview")).json()
     assert overview["groups"] == []  # picked, never bought: no line to show it on
+
+
+async def _built(fake: FakeLogos) -> Any:
+    return fake.build()
+
+
+async def _settle(app: FastAPI) -> None:
+    """Mark every queued run done, as the worker would once it ran them."""
+    async with app.state.session_factory() as s:
+        await s.execute(update(JobRun).values(status="success"))
+        await s.commit()
 
 
 async def test_every_other_api_answer_stays_uncached(logged_in: httpx.AsyncClient) -> None:
@@ -457,24 +501,23 @@ async def test_a_listing_with_no_logo_answers_404(
     assert r.status_code == 404
 
 
-@pytest.mark.parametrize("failure", [LogoUnavailable("FMP 503"), RuntimeError("a bug")])
-async def test_a_logo_never_fails_adding_a_listing(
+async def test_a_source_with_no_answer_leaves_the_queued_fetch_to_the_daily_run(
     app: FastAPI,
     logged_in: httpx.AsyncClient,
     household: Household,
     fake_logos: FakeLogos,
     fake_pricing: Any,
-    failure: Exception,
 ) -> None:
-    fake_logos.stocks.images = {"ABC": failure}
+    fake_logos.stocks.images = {"ABC": LogoUnavailable("FMP 503")}
     r = await logged_in.post(f"{BASE}/instruments", json=_body(), headers=await _csrf(logged_in))
     assert r.status_code == 200, r.text
-    assert r.json()["has_logo"] is False
-    async with app.state.session_factory() as s:
-        assert (await s.execute(select(Instrument))).scalar_one().symbol == "ABC"
+    result = await jobs.fetch_logos(_ctx(app), {"instrument_id": r.json()["id"]})
+    assert result == {"status": "ok", "found": 0, "none": 0, "failed": 1}
+    # Nothing kept: the next daily run asks again.
+    assert await _logo_row(app, uuid.UUID(r.json()["id"])) is None
 
 
-async def test_with_fetching_off_nothing_is_asked_and_kept_logos_are_still_served(
+async def test_with_fetching_off_nothing_is_queued_or_asked_and_kept_logos_are_still_served(
     app: FastAPI,
     logged_in: httpx.AsyncClient,
     household: Household,
@@ -494,16 +537,42 @@ async def test_with_fetching_off_nothing_is_asked_and_kept_logos_are_still_serve
         )
         await s.commit()
     h = await _csrf(logged_in)
+    fake_logos.stocks.images = {"ABC": _png()}
+    r = await logged_in.post(f"{BASE}/instruments", json=_body(), headers=h)
+    queued = await _queued(app)
+    assert queued == [{"instrument_id": r.json()["id"]}]
+
     r = await logged_in.put(
         "/api/v1/settings/investments.fetch_logos", json={"value": False}, headers=h
     )
     assert r.status_code == 200, r.text
-
-    fake_logos.stocks.images = {"ABC": _png()}
-    r = await logged_in.post(f"{BASE}/instruments", json=_body(), headers=h)
+    # Turned off after the fetch was queued: the run asks nothing either.
+    assert await jobs.fetch_logos(_ctx(app), queued[0]) == {"status": "ok", "off": True}
+    await _settle(app)
+    r = await logged_in.post(
+        f"{BASE}/instruments", json=_body(symbol="NEW", yahoo_symbol="NEW.DE"), headers=h
+    )
     assert r.status_code == 200 and r.json()["has_logo"] is False
-    assert fake_logos.asked == []
+    assert await _queued(app) == [] and fake_logos.asked == []
     assert (await logged_in.get(f"{BASE}/instruments/{kept}/logo")).content == PNG
+
+
+async def test_run_now_fetches_every_listing_still_without_a_logo(
+    app: FastAPI, household: Household, fake_logos: FakeLogos
+) -> None:
+    first = await _add(app, household, symbol="ONE", yahoo_symbol="ONE.DE")
+    second = await _add(app, household, symbol="TWO", yahoo_symbol="TWO.DE")
+    fake_logos.stocks.images = {"ONE": _png(), "TWO": _png(b"2")}
+    assert (await jobs.fetch_logos(_ctx(app), {}))["found"] == 2
+    assert await _logo_row(app, first) is not None and await _logo_row(app, second) is not None
+
+
+async def test_a_queued_fetch_for_something_that_is_not_an_id_fails_its_run(
+    app: FastAPI, household: Household
+) -> None:
+    # Only finpanel queues these: a bad one is a bug, and the run shows failed.
+    with pytest.raises(ValueError, match="not an id"):
+        await jobs.fetch_logos(_ctx(app), {"instrument_id": "not-an-id"})
 
 
 async def test_the_overview_says_which_lines_have_a_logo(
