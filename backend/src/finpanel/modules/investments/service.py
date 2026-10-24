@@ -401,6 +401,47 @@ async def holds_investments(
     return found.first() is not None
 
 
+async def deletion_counts(
+    session: AsyncSession, household_id: uuid.UUID, account_id: uuid.UUID
+) -> list[tuple[str, int]]:
+    """What deleting an account takes from investments (the rows cascade with it): the
+    holdings that hold something there, and every buy, sale and unit edit recorded in it."""
+    in_account = (
+        select(Holding.id)
+        .join(Instrument, Instrument.id == Holding.instrument_id)
+        .where(Holding.account_id == account_id, Instrument.household_id == household_id)
+    )
+    held = (
+        select(LedgerEntry.holding_id)
+        .where(LedgerEntry.holding_id.in_(in_account))
+        .group_by(LedgerEntry.holding_id)
+        .having(func.sum(LedgerEntry.units) != 0)
+        .subquery()
+    )
+    holdings = (await session.execute(select(func.count()).select_from(held))).scalar_one()
+    entries = (
+        await session.execute(select(func.count()).where(LedgerEntry.holding_id.in_(in_account)))
+    ).scalar_one()
+    return [("holdings", int(holdings)), ("investment_entries", int(entries))]
+
+
+async def before_account_deleted(
+    session: AsyncSession, household_id: uuid.UUID, account_id: uuid.UUID
+) -> None:
+    """The account's entries are about to go with it: the snapshots are recomputed from its
+    first one, so its removal never reads as the market's doing, and the closed months from
+    then on are frozen again without it."""
+    earliest = (
+        await session.execute(
+            select(func.min(LedgerEntry.day))
+            .join(Holding, Holding.id == LedgerEntry.holding_id)
+            .where(Holding.account_id == account_id)
+        )
+    ).scalar_one()
+    if earliest is not None:
+        await valuation.queue_recompute(session, household_id, earliest)
+
+
 async def _has_entries(session: AsyncSession, household_id: uuid.UUID) -> bool:
     found = await session.execute(
         select(LedgerEntry.id)

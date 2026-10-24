@@ -1,9 +1,16 @@
-"""Registrations for the investments module (settings, jobs, dependents); added task by task."""
+"""Registrations for the investments module: its internal setting, its jobs, what an
+account's deletion takes from it, and what it does before one."""
 
 from __future__ import annotations
 
-from finpanel.core.registry import SettingDescriptor, SettingsRegistry, settings_registry
-from finpanel.modules.investments import jobs
+from finpanel.core.registry import (
+    SettingDescriptor,
+    SettingsRegistry,
+    account_deleting,
+    account_dependents,
+    settings_registry,
+)
+from finpanel.modules.investments import jobs, service
 from finpanel.modules.investments.pricing.service import GROUP, USAGE_KEY
 
 SETTINGS = (
@@ -18,3 +25,5 @@ def register(reg: SettingsRegistry = settings_registry) -> None:
         if not reg.has(desc.key):
             reg.register(desc)
     jobs.register()
+    account_dependents.register("investments", service.deletion_counts)
+    account_deleting.register("investments", service.before_account_deleted)

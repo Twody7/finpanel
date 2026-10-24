@@ -16,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from finpanel.core import crypto
 from finpanel.core.audit import record as audit
 from finpanel.core.errors import BadRequest, Conflict, NotFound
-from finpanel.core.registry import account_dependents
+from finpanel.core.registry import account_deleting, account_dependents
 from finpanel.modules.banking import transaction_service as tx
 from finpanel.modules.banking.errors import check_confirm_name, provider_error_to_app_error
 from finpanel.modules.banking.models import (
@@ -1046,8 +1046,12 @@ async def _delete_account(session: AsyncSession, actor_id: uuid.UUID, account: A
     # (and pairs) in between the release below and the cascade.
     await session.execute(select(Account.id).where(Account.id == account.id).with_for_update())
     items = await _deletion_items(session, account.household_id, [account])
+    # The modules' own work while their rows are still there (investments queues the
+    # recompute of its snapshots from the account's first entry).
+    await account_deleting.run(session, account.household_id, account.id)
     # Peers first, so the far side of a transfer is released rather than left pointing at
-    # nothing; the rest (balances, plan role, checklist lines, closed-month rows) cascades.
+    # nothing; the rest (balances, plan role, checklist lines, closed-month rows, holdings and
+    # their entries) cascades.
     await tx.delete_for_account(session, account.household_id, account.id)
     await session.delete(account)
     await audit(

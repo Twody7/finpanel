@@ -468,7 +468,7 @@ async def closed_september(app: FastAPI, household: Household) -> Closed:
         return Closed(broker, etf)
 
 
-async def test_a_backdated_buy_recomputes_snapshots_but_not_a_closed_month(
+async def test_a_backdated_buy_into_a_closed_month_recomputes_it_and_freezes_it_again(
     app: FastAPI,
     household: Household,
     closed_september: Closed,
@@ -516,12 +516,95 @@ async def test_a_backdated_buy_recomputes_snapshots_but_not_a_closed_month(
         assert (on_the_day.value, on_the_day.added) == (_d("150.0000"), _d("50.0000"))
         assert month_end is not None and month_end.value == _d("150.0000")
         assert today is not None and today.value == _d("150.0000")
-        # The frozen September is the figure it was closed with.
+        # September holds what the ledger now says it held on its last day: the 5 recorded
+        # late are no gain since its close (Ruling 29).
         close = (await s.execute(select(InvestmentMonthClose))).scalar_one()
-        assert close.value == _d("100.0000")
+        assert close.value == _d("150.0000")
         month = (await valuation.variation(s, household.id, None, TODAY)).since_month
         assert month is not None
-        assert (month.base_day, month.change) == (date(2026, 9, 30), _d("50.0000"))
+        assert (month.base_day, month.change, month.added) == (
+            date(2026, 9, 30),
+            _d("0.0000"),
+            _d("0"),
+        )
+
+
+async def test_a_month_closed_before_any_holding_was_recorded_is_frozen_again(
+    app: FastAPI,
+    household: Household,
+    fake_pricing: FakePricing,
+    fake_ecb: FakeEcb,
+) -> None:
+    """The adoption path: September closed with nothing recorded (frozen at 0), then the
+    holdings of years entered with their real dates. Never a gain of everything held (I1)."""
+    factory = app.state.session_factory
+    async with factory() as s:
+        broker = await _account(s, household, "Broker")
+        etf = await _instrument(s, household, "EXW")
+        await _price(s, etf, date(2026, 8, 1), "10")
+        await valuation.freeze_month(s, household.id, date(2026, 9, 1))
+        await s.commit()
+        close = (await s.execute(select(InvestmentMonthClose))).scalar_one()
+        assert close.value == _d("0")
+        await ledger.record(
+            s,
+            ACTOR,
+            household.id,
+            EntryIn(
+                type="buy",
+                instrument_id=etf.id,
+                account_id=broker.id,
+                day=date(2026, 8, 1),
+                units=_d("10"),
+            ),
+        )
+        await s.commit()
+        (run,) = (
+            (await s.execute(select(JobRun).where(JobRun.job_name == valuation.JOB_NAME)))
+            .scalars()
+            .all()
+        )
+        assert run.payload == {"from": "2026-08-01"}
+        # Before the recompute runs, the month it will freeze again is valued live.
+        early = (await valuation.variation(s, household.id, None, TODAY)).since_month
+
+    await jobs.snapshot(_ctx(app), run.payload)
+    async with factory() as s:
+        await s.execute(update(JobRun).values(status="success"))
+        await s.commit()
+        close = (
+            await s.execute(select(InvestmentMonthClose).execution_options(populate_existing=True))
+        ).scalar_one()
+        assert close.value == _d("100.0000")
+        settled = (await valuation.variation(s, household.id, None, TODAY)).since_month
+    assert settled is not None
+    assert (settled.base_day, settled.change, settled.added, settled.pct) == (
+        date(2026, 9, 30),
+        _d("0.0000"),
+        _d("0"),
+        _d("0.00"),
+    )
+    assert early == settled
+
+
+async def test_a_recompute_from_after_a_closed_month_leaves_it_frozen(
+    app: FastAPI,
+    household: Household,
+    closed_september: Closed,
+    fake_pricing: FakePricing,
+    fake_ecb: FakeEcb,
+) -> None:
+    """Only a change dated on or before a closed month's last day freezes it again: a later
+    price correction alone never moves it."""
+    factory = app.state.session_factory
+    async with factory() as s:
+        await s.execute(update(Price).values(price=_d("12")))
+        await s.commit()
+    await jobs.snapshot(_ctx(app), {"from": "2026-10-02"})
+    await jobs.snapshot(_ctx(app), {})
+    async with factory() as s:
+        close = (await s.execute(select(InvestmentMonthClose))).scalar_one()
+        assert close.value == _d("100.0000")
 
 
 @pytest.mark.parametrize("status", ["queued", "running"])
@@ -593,6 +676,135 @@ async def test_a_backdated_buy_is_never_read_as_the_markets_before_its_recompute
         _d("121.0000"),
         _d("79.0000"),
     )
+
+
+async def test_an_entry_recorded_after_the_days_snapshot_is_not_read_as_the_market_next_day(
+    app: FastAPI,
+    household: Household,
+    fake_pricing: FakePricing,
+    fake_ecb: FakeEcb,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Today's snapshot is written at 23:30 UTC; a buy dated today recorded after it (an
+    evening in the Americas) is recomputed into it, so tomorrow it reads as added (I3)."""
+    factory = app.state.session_factory
+    async with factory() as s:
+        broker = await _account(s, household, "Broker")
+        etf = await _instrument(s, household, "EXW")
+        await _entry(s, await _holding(s, broker, etf), "10", date(2026, 8, 1), type_="opening")
+        await _price(s, etf, date(2026, 8, 1), "10")
+        await valuation.write_snapshots(s, household.id, date(2026, 9, 1), TODAY)
+        await s.commit()
+        await ledger.record(
+            s,
+            ACTOR,
+            household.id,
+            EntryIn(
+                type="buy", instrument_id=etf.id, account_id=broker.id, day=TODAY, units=_d("5")
+            ),
+        )
+        await s.commit()
+        runs = (
+            (await s.execute(select(JobRun).where(JobRun.job_name == valuation.JOB_NAME)))
+            .scalars()
+            .all()
+        )
+        assert [r.payload for r in runs] == [{"from": TODAY.isoformat()}]
+
+    await jobs.snapshot(_ctx(app), runs[0].payload)
+    async with factory() as s:
+        await s.execute(update(JobRun).values(status="success"))
+        await s.commit()
+        written = await _snapshot(s, household, TODAY)
+        assert written is not None and (written.value, written.added) == (_d("150"), _d("50"))
+        # The next day, before its own snapshot: the 5 bought are added, not the market's.
+        monkeypatch.setattr(valuation, "today", lambda: TODAY + timedelta(days=1))
+        month = (
+            await valuation.variation(s, household.id, None, TODAY + timedelta(days=1))
+        ).since_month
+    assert month is not None
+    assert (month.change, month.added, month.pct) == (_d("50"), _d("50"), _d("0.00"))
+
+
+async def test_deleting_an_account_names_its_holdings_and_rewrites_the_history_without_them(
+    app: FastAPI,
+    household: Household,
+    fake_pricing: FakePricing,
+    fake_ecb: FakeEcb,
+) -> None:
+    """The confirmation names the holdings and their entries, and the delete queues the
+    snapshots' recompute from the account's first entry: afterwards no figure reads the
+    removal as a market loss, and a closed month holds what is left (I2)."""
+    factory = app.state.session_factory
+    async with factory() as s:
+        keep = await _account(s, household, "Kept broker")
+        gone = await _account(s, household, "Closed broker")
+        etf = await _instrument(s, household, "EXW")
+        coin = await _instrument(s, household, "CNX", kind="crypto")
+        await _entry(s, await _holding(s, keep, etf), "10", date(2026, 8, 1), type_="opening")
+        sold = await _holding(s, gone, etf)
+        await _entry(s, sold, "4", date(2026, 9, 3))
+        await _entry(s, sold, "-4", date(2026, 9, 20))
+        await _entry(s, await _holding(s, gone, coin), "2", date(2026, 9, 10))
+        await _price(s, etf, date(2026, 8, 1), "10")
+        await _price(s, coin, date(2026, 8, 1), "50")
+        await valuation.write_snapshots(s, household.id, date(2025, 12, 31), TODAY - timedelta(1))
+        await valuation.freeze_month(s, household.id, date(2026, 9, 1))
+        await s.commit()
+        gone_id = gone.id
+
+        counts = dict((await banking.account_deletion(s, gone_id, household.id)).items)
+        # Holdings that hold something now, and every entry that goes with them.
+        assert (counts["holdings"], counts["investment_entries"]) == (1, 3)
+        empty = dict((await banking.account_deletion(s, keep.id, household.id)).items)
+        assert (empty["holdings"], empty["investment_entries"]) == (1, 1)
+
+        await banking.delete_account(s, ACTOR, gone_id, household.id, confirm_name="Closed broker")
+        await s.commit()
+        (run,) = (
+            (await s.execute(select(JobRun).where(JobRun.job_name == valuation.JOB_NAME)))
+            .scalars()
+            .all()
+        )
+        assert run.payload == {"from": "2026-09-03"}
+
+    await jobs.snapshot(_ctx(app), run.payload)
+    async with factory() as s:
+        await s.execute(update(JobRun).values(status="success"))
+        await s.commit()
+        mid = await _snapshot(s, household, date(2026, 9, 15))
+        assert mid is not None and mid.value == _d("100.0000")
+        close = (await s.execute(select(InvestmentMonthClose))).scalar_one()
+        assert close.value == _d("100.0000")
+        found = await valuation.variation(s, household.id, None, TODAY)
+    month, year = found.since_month, found.since_year
+    assert month is not None and year is not None
+    assert (month.change, month.added, month.pct) == (_d("0"), _d("0"), _d("0.00"))
+    # The kept broker's 10 came in on 1 Aug: added, and nothing lost to the market.
+    assert (year.change, year.added, year.pct) == (_d("100"), _d("100"), _d("0.00"))
+
+
+async def test_deleting_the_only_account_with_holdings_clears_their_history(
+    app: FastAPI,
+    household: Household,
+    fake_pricing: FakePricing,
+    fake_ecb: FakeEcb,
+) -> None:
+    factory = app.state.session_factory
+    async with factory() as s:
+        gone = await _account(s, household, "Closed broker")
+        etf = await _instrument(s, household, "EXW")
+        await _entry(s, await _holding(s, gone, etf), "10", date(2026, 3, 2))
+        await _price(s, etf, date(2026, 3, 2), "10")
+        await valuation.write_snapshots(s, household.id, date(2025, 12, 31), TODAY - timedelta(1))
+        await s.commit()
+        await banking.delete_account(s, ACTOR, gone.id, household.id, confirm_name="Closed broker")
+        await s.commit()
+    await jobs.snapshot(_ctx(app), {"from": "2026-03-02"})
+    async with factory() as s:
+        assert await _snapshot(s, household, date(2026, 6, 1)) is None
+        year = (await valuation.variation(s, household.id, None, TODAY)).since_year
+    assert year is not None and (year.change, year.added) == (_d("0"), _d("0"))
 
 
 def _run(status: str, payload: dict[str, Any], minute: int) -> JobRun:

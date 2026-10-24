@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from finpanel.core.audit import AuditLog
 from finpanel.core.errors import NotFound
+from finpanel.core.registry import AccountDeletingRegistry
 from finpanel.modules.banking import service
 from finpanel.modules.banking import transaction_service as tx
 from finpanel.modules.banking.errors import ConfirmNameMismatch
@@ -22,7 +23,13 @@ from finpanel.modules.household.models import Household
 from tests.modules.expenses.conftest import add_tx, bank_account
 
 BANKING_KEYS = {"transactions", "balances", "paired_transfers"}
-ALL_KEYS = BANKING_KEYS | {"plan_role", "plan_checklist_lines", "closed_month_rows"}
+ALL_KEYS = BANKING_KEYS | {
+    "plan_role",
+    "plan_checklist_lines",
+    "closed_month_rows",
+    "holdings",
+    "investment_entries",
+}
 
 
 async def _create_manual(client: httpx.AsyncClient, csrf: str) -> dict:
@@ -219,6 +226,41 @@ async def test_the_service_checks_the_name_too(household: Household, db: AsyncSe
         await service.delete_account(
             db, household.id, account.id, household.id, confirm_name="Savings"
         )
+    assert await db.get(Account, account.id) is not None
+
+
+async def test_modules_act_before_the_rows_go_and_a_failing_one_stops_the_deletion(
+    household: Household, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    account = await bank_account(household, db, name="Current")
+    await add_tx(db, account, "-5", date(2026, 9, 1))
+    seen: list[int] = []
+
+    async def counts_first(s: AsyncSession, household_id: uuid.UUID, account_id: uuid.UUID) -> None:
+        # Still there: the hook runs before the cascade.
+        seen.append(
+            (
+                await s.execute(
+                    select(func.count()).where(BankTransaction.account_id == account_id)
+                )
+            ).scalar_one()
+        )
+
+    async def refuses(s: AsyncSession, household_id: uuid.UUID, account_id: uuid.UUID) -> None:
+        raise RuntimeError("a module could not get ready")
+
+    hooks = AccountDeletingRegistry()
+    hooks.register("first", counts_first)
+    monkeypatch.setattr(service, "account_deleting", hooks)
+    other = await bank_account(household, db, name="Savings", uid="u2")
+    await service.delete_account(db, household.id, other.id, household.id, confirm_name="Savings")
+    assert seen == [0]
+    hooks.register("second", refuses)
+    with pytest.raises(RuntimeError):
+        await service.delete_account(
+            db, household.id, account.id, household.id, confirm_name="Current"
+        )
+    assert seen == [0, 1]
     assert await db.get(Account, account.id) is not None
 
 

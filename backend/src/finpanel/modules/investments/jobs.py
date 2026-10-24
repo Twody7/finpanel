@@ -13,9 +13,11 @@ last one written (a missed day, or an entry recorded after the run), and from th
 `from` of any recompute that failed since the last daily run that succeeded (`_failed_from`),
 so a failed recompute never leaves stale snapshots for good. `{"from": "YYYY-MM-DD"}`
 recomputes from that day to today, after a backdated entry; `{"backfill": true}` values the
-year so far (`valuation.backfill`). A recompute rewrites `valuation_snapshot` only: a closed
-month's `investment_month_close` stays the figure it was closed with. Snapshot writes hold one
-advisory lock (`valuation._write`), so two runs never interleave.
+year so far (`valuation.backfill`). A recompute from a day on or before a closed month's last
+day freezes that month again from the rewritten snapshot (`valuation.refreeze_from`): the
+ledger changed then. The daily run and the backfill never do, so a price correction alone
+never moves a close. Snapshot writes hold one advisory lock (`valuation._write`), so two runs
+never interleave.
 """
 
 from __future__ import annotations
@@ -166,6 +168,7 @@ async def _recompute(ctx: JobContext, start: date, today: date) -> int:
             await valuation.load_history(session, pricing, household_id, start, today)
             await session.commit()
             written += await valuation.write_snapshots(session, household_id, start, today)
+            await valuation.refreeze_from(session, household_id, start)
             await session.commit()
     return written
 
@@ -203,6 +206,8 @@ async def snapshot(ctx: JobContext, payload: dict[str, Any]) -> dict[str, Any]:
             await valuation.load_history(session, pricing, household_id, start, today)
             await session.commit()
             written += await valuation.write_snapshots(session, household_id, start, today)
+            # What the failed recompute owed, not the catch-up's own day.
+            await valuation.refreeze_from(session, household_id, owed)
             await session.commit()
     return {"status": "ok", "written": written, "redone_from": owed.isoformat()}
 

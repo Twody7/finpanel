@@ -14,7 +14,9 @@ Investments means the holdings only: broker cash is cash, and never in these fig
   a move between two accounts of one owner adds nothing, and units at Kraken count without a
   ledger. Value change minus added is what the market did.
 - **Snapshots** keep a day's figures per owner (`valuation_snapshot`); a month close keeps the
-  household's last-day value apart (`investment_month_close`), which a recompute never touches.
+  household's last-day value apart (`investment_month_close`). A price correction never moves
+  it; a ledger change dated on or before its last day freezes it again once its recompute has
+  run (`refreeze_from`).
 """
 
 from __future__ import annotations
@@ -29,7 +31,7 @@ from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import ColumnElement, and_, func, or_, select
+from sqlalchemy import ColumnElement, and_, delete, func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -557,6 +559,15 @@ async def _write(
     for owner in owners:
         scopes = await scope(session, household_id, owner)
         if not scopes:
+            # Nothing held any more (the last account with holdings deleted): the days hold
+            # nothing, so no snapshot keeps what was there.
+            await session.execute(
+                delete(ValuationSnapshot).where(
+                    ValuationSnapshot.household_id == household_id,
+                    _owned(owner),
+                    ValuationSnapshot.day.between(start, end),
+                )
+            )
             continue
         units = await _ledger_units(session, scopes, owner, end)
         await p.preload((s.instrument_id for s in scopes), start - timedelta(days=1), end)
@@ -623,12 +634,16 @@ async def last_snapshot_day(session: AsyncSession, household_id: uuid.UUID) -> d
 
 
 async def queue_recompute(session: AsyncSession, household_id: uuid.UUID, day: date) -> None:
-    """The holdings' history changed from `day` on: when that is before today, queue the
-    snapshots' recompute from it (today's is written at the day's end anyway). A recompute
-    already waiting from as early covers it, and is held so it can't start before this
-    transaction commits."""
+    """The holdings' history changed from `day` on: when a snapshot of that day (or a later
+    one) is already written, or the day is before today, queue the snapshots' recompute from
+    it. An entry dated today and recorded after the day's 23:30 snapshot is recomputed into it
+    too, or tomorrow would read it as the market's doing; before that run, the run writes it.
+    A recompute already waiting from as early covers it, and is held so it can't start before
+    this transaction commits."""
     if day >= today():
-        return
+        last = await last_snapshot_day(session, household_id)
+        if last is None or day > last:
+            return
     start = day.isoformat()
     for run in await jobs_service.queued_runs_held(session, JOB_NAME):
         waiting = run.payload.get("from")
@@ -784,8 +799,10 @@ async def _base(
     frozen: bool,
 ) -> tuple[date, Decimal] | None:
     """The figure to compare with: a month's frozen close, else the day's snapshot, else the
-    first snapshot after it (before `until`). None when there is nothing to compare with."""
-    if frozen:
+    first snapshot after it (before `until`). None when there is nothing to compare with. A
+    close whose last day a waiting recompute rewrites is about to be frozen again from it
+    (`refreeze_from`): that figure, valued here, is the one compared with meanwhile."""
+    if frozen and (days.start is None or day < days.start):
         close = (
             await session.execute(
                 select(InvestmentMonthClose.value, InvestmentMonthClose.currency).where(
@@ -875,6 +892,26 @@ async def freeze_month(session: AsyncSession, household_id: uuid.UUID, month: da
             set_={"value": value, "currency": currency, "updated_at": func.now()},
         )
     )
+
+
+async def refreeze_from(session: AsyncSession, household_id: uuid.UUID, start: date) -> int:
+    """Freeze again every closed month whose last day is `start` or later, from the snapshots
+    just rewritten: the ledger changed on or before that day (an entry recorded late, deleted,
+    moved to another market, or an account deleted). The frozen figure keeps a close safe from
+    later price corrections, not from holdings recorded after it: those were held then.
+    Returns how many. Call it after `write_snapshots` from `start`, in its transaction."""
+    months = (
+        await session.execute(
+            select(InvestmentMonthClose.month)
+            .where(InvestmentMonthClose.household_id == household_id)
+            .order_by(InvestmentMonthClose.month)
+        )
+    ).scalars()
+    refrozen = 0
+    for month in [m for m in months if _last_day(m) >= start]:
+        await freeze_month(session, household_id, month)
+        refrozen += 1
+    return refrozen
 
 
 # History and backfill

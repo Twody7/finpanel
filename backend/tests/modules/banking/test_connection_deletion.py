@@ -160,6 +160,8 @@ async def test_the_connection_preview_counts_its_accounts_as_one_set(
         "plan_role",
         "plan_checklist_lines",
         "closed_month_rows",
+        "holdings",
+        "investment_entries",
     }
     # Current's two, Savings' one and Old's one; Cash's entry is not the connection's.
     assert counts["transactions"] == 4
