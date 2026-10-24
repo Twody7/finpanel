@@ -61,6 +61,8 @@ Once the month's incomes have landed, finpanel works out what's left after the b
 
 Record a buy, a sale or a change of units in one short form: search a name, ticker or ISIN, pick the market you bought on, and enter the units. Prices for ETFs, stocks, funds and coins arrive on their own during the day, converted to your currency. The Investments page shows your holdings by kind, what they're worth, how that changed since last month's close and since January, and what they're worth against what you paid. Cash left at a broker is a balance like any other and counts in Cash available. Each holding keeps its entries in **History**, where a delete can be undone.
 
+![The Investments page: what the holdings are worth and how that changed, the split by kind, and every holding grouped by kind.](docs/images/app/investments.webp)
+
 ### Home
 
 Your cash, your everyday money, your investments and the month's spending and income at a glance, with the last twelve months charted.
@@ -94,9 +96,10 @@ Your financial data is stored only in finpanel's own PostgreSQL database, on the
 - **Enable Banking**, to reach your banks. finpanel asks it for your accounts, balances and transactions, through the application you register and requests signed with a private key that stays on your computer. You authorise each bank by signing in at the bank, in your browser.
 - **Brave Search**, only if you add an API key in Admin → Integrations and open an entry's web search. finpanel sends Brave the first few words of that entry's description, with every word that holds a digit removed (card numbers, IBANs, dates, amounts, references). finpanel never logs the query.
 - **Google Drive**, only if you connect it in Admin → Integrations, through a client ID and secret you create in your own Google Cloud project. finpanel talks to `oauth2.googleapis.com` (to connect, to renew its access and, when you disconnect, to give that access back) and to `www.googleapis.com` (to read your Google account's email address, create its folder, upload each backup's `.sql.enc` and `.hmac`, and list and delete its own older backups). Google receives the backup files already encrypted with your key, and their names; finpanel sees only the files it created.
+- **Price sources**, for your investments. finpanel asks Yahoo Finance, CoinGecko and, if you add a key in Admin → Integrations, Alpha Vantage for the prices of the listings you hold, by their tickers, and sends them what you type in Record a buy's search. It reads the European Central Bank's public exchange-rate files. None of them receives your units, amounts or accounts.
 - **The web-search link.** Without a key, the same cleaned words open a Google, DuckDuckGo or Bing search in a new tab. Your browser makes that request, not finpanel, and finpanel's pages send no referrer.
 
-Nothing else goes out. Prices are not fetched yet: the CoinGecko and Alpha Vantage keys in Admin → Integrations are kept for the planned investments feature, and nothing calls them today. Backups are written to a folder on the same machine, and to Google Drive only if you connect it.
+Nothing else goes out. Backups are written to a folder on the same machine, and to Google Drive only if you connect it.
 
 ## Security
 
@@ -173,7 +176,7 @@ Commit what `make screenshots` and `make gen-docs` change: CI fails while a gene
 ## Status
 
 finpanel is in active development. Bank sync, expenses and rules, the monthly plan, investments, Home, and backups (on this computer and in your Google Drive, restorable from the browser) are in place.
-Children's savings, a start from a broker's export, Kraken and utilities come next.
+Investments' next steps and utilities come next.
 
 ## Trademarks
 
