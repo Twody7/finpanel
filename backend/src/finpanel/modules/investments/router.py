@@ -140,10 +140,13 @@ async def relist(
 )
 async def delete_entry(
     entry_id: uuid.UUID,
+    owner: uuid.UUID | None = None,
     user: User = Depends(current_user),
     db: AsyncSession = Depends(get_session),
 ) -> DeletedEntryOut:
-    out = await service.delete_entry(db, user.id, user.household_id, entry_id)
+    """Delete an entry from the overview's view (`owner`, as there): another owner's entry is
+    not found."""
+    out = await service.delete_entry(db, user.id, user.household_id, entry_id, owner)
     await db.commit()
     return out
 
@@ -151,9 +154,11 @@ async def delete_entry(
 @router.post("/entries/restore", response_model=EntryOut, dependencies=[Depends(require_csrf)])
 async def restore_entry(
     body: DeletedEntryOut,
+    owner: uuid.UUID | None = None,
     user: User = Depends(current_user),
     db: AsyncSession = Depends(get_session),
 ) -> EntryOut:
-    out = await service.restore_entry(db, user.id, user.household_id, body)
+    """Undo a delete, from the view (`owner`) it was deleted in."""
+    out = await service.restore_entry(db, user.id, user.household_id, body, owner)
     await db.commit()
     return out

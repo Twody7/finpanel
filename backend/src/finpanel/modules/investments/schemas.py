@@ -75,7 +75,7 @@ class DeletedEntry(BaseModel):
     """Everything needed to put a deleted entry back under its own id, cash move included.
 
     It comes back from the client on undo, so it is held to what the ledger writes: the
-    holding it was in, units signed by type, and the column bounds.
+    holding it was in, units and cash signed by type, and the column bounds.
     """
 
     id: uuid.UUID
@@ -105,6 +105,16 @@ class DeletedEntry(BaseModel):
             raise ValueError("A sale takes units")
         if (self.cash_amount is None) != (self.cash_currency is None):
             raise ValueError("A cash amount goes with its currency")
+        if self.type == "adjust" and (self.price is not None or self.fees is not None):
+            raise ValueError("An adjustment has no price or fees")
+        # Cash moves the way the entry's type says: out for a buy, in for a sale.
+        if self.cash_amount is not None:
+            if self.type in ("adjust", "opening"):
+                raise ValueError("An adjustment or an opening moves no cash")
+            if self.type == "buy" and self.cash_amount >= 0:
+                raise ValueError("A buy's cash goes out: its amount is below zero")
+            if self.type == "sell" and self.cash_amount <= 0:
+                raise ValueError("A sale's cash comes in: its amount is above zero")
         if self.owner_child_id is not None:
             raise ValueError(NO_CHILDREN_YET)
         return self

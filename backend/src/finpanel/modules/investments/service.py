@@ -553,16 +553,28 @@ async def list_entries(
 
 
 async def delete_entry(
-    session: AsyncSession, actor_id: uuid.UUID, household_id: uuid.UUID, entry_id: uuid.UUID
+    session: AsyncSession,
+    actor_id: uuid.UUID,
+    household_id: uuid.UUID,
+    entry_id: uuid.UUID,
+    owner: uuid.UUID | None = None,
 ) -> DeletedEntryOut:
-    deleted = await ledger.delete_entry(session, actor_id, household_id, entry_id)
+    """Delete an entry seen from `owner`'s view (None: the household's)."""
+    await _check_owner(session, household_id, owner)
+    deleted = await ledger.delete_entry(session, actor_id, household_id, entry_id, owner)
     return DeletedEntryOut(**deleted.model_dump())
 
 
 async def restore_entry(
-    session: AsyncSession, actor_id: uuid.UUID, household_id: uuid.UUID, deleted: DeletedEntry
+    session: AsyncSession,
+    actor_id: uuid.UUID,
+    household_id: uuid.UUID,
+    deleted: DeletedEntry,
+    owner: uuid.UUID | None = None,
 ) -> EntryOut:
-    row = await ledger.restore_entry(session, actor_id, household_id, deleted)
+    """Undo a delete, from the view it was deleted in."""
+    await _check_owner(session, household_id, owner)
+    row = await ledger.restore_entry(session, actor_id, household_id, deleted, owner)
     name = await _account_name(session, household_id, deleted.account_id)
     return _entry_out(row, deleted.account_id, name, deleted.instrument_id)
 

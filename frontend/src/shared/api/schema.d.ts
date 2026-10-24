@@ -1737,7 +1737,11 @@ export interface paths {
     get?: never;
     put?: never;
     post?: never;
-    /** Delete Entry */
+    /**
+     * Delete Entry
+     * @description Delete an entry from the overview's view (`owner`, as there): another owner's entry is
+     *     not found.
+     */
     delete: operations["delete_entry_api_v1_investments_entries__entry_id__delete"];
     options?: never;
     head?: never;
@@ -1753,7 +1757,10 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** Restore Entry */
+    /**
+     * Restore Entry
+     * @description Undo a delete, from the view (`owner`) it was deleted in.
+     */
     post: operations["restore_entry_api_v1_investments_entries_restore_post"];
     delete?: never;
     options?: never;
@@ -7524,7 +7531,9 @@ export interface operations {
   };
   delete_entry_api_v1_investments_entries__entry_id__delete: {
     parameters: {
-      query?: never;
+      query?: {
+        owner?: string | null;
+      };
       header?: never;
       path: {
         entry_id: string;
@@ -7555,7 +7564,9 @@ export interface operations {
   };
   restore_entry_api_v1_investments_entries_restore_post: {
     parameters: {
-      query?: never;
+      query?: {
+        owner?: string | null;
+      };
       header?: never;
       path?: never;
       cookie?: never;

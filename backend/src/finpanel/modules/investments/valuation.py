@@ -119,6 +119,11 @@ class Variation:
 # Who counts
 
 
+def owner_of(account_owner: Owner, entry_owner: Owner) -> Owner:
+    """Whose an entry is: the child who owns its account, else the entry's own owner."""
+    return account_owner if account_owner is not None else entry_owner
+
+
 async def scope(session: AsyncSession, household_id: uuid.UUID, owner: Owner) -> list[HoldingScope]:
     """The holdings whose units count for `owner`.
 

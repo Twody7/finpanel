@@ -703,6 +703,51 @@ async def test_delete_then_restore_an_entry(
     assert r.status_code == 409
 
 
+@pytest.mark.parametrize(
+    ("over", "message"),
+    [
+        ({"cash_amount": "20.0000"}, "A buy's cash goes out: its amount is below zero"),
+        (
+            {"type": "sell", "units": "-2.0000000000", "cash_amount": "-20.0000"},
+            "A sale's cash comes in: its amount is above zero",
+        ),
+        (
+            {"type": "adjust", "price": None, "fees": None},
+            "An adjustment or an opening moves no cash",
+        ),
+        (
+            {"type": "opening", "price": None, "fees": None},
+            "An adjustment or an opening moves no cash",
+        ),
+    ],
+)
+async def test_an_undo_whose_cash_contradicts_its_type_is_refused(
+    app: FastAPI,
+    logged_in: httpx.AsyncClient,
+    broker: Account,
+    listing: Instrument,
+    over: dict[str, Any],
+    message: str,
+) -> None:
+    h = await _csrf(logged_in)
+    buy = {
+        "type": "buy",
+        "instrument_id": str(listing.id),
+        "account_id": str(broker.id),
+        "day": "2026-10-21",
+        "units": "2",
+        "price": "10",
+    }
+    entry = (await logged_in.post(f"{BASE}/entries", json=buy, headers=h)).json()["entries"][0]
+    deleted = (await logged_in.delete(f"{BASE}/entries/{entry['id']}", headers=h)).json()
+    r = await logged_in.post(f"{BASE}/entries/restore", json={**deleted, **over}, headers=h)
+    assert r.status_code == 422, r.text
+    assert message in r.text
+    async with _committed(app) as s:
+        assert await s.get(LedgerEntry, uuid.UUID(entry["id"])) is None
+        assert await banking.manual_balance(s, broker.id) == Decimal("1000.0000")
+
+
 async def test_entries_of_another_households_instrument_are_not_found(
     logged_in: httpx.AsyncClient, household: Household
 ) -> None:
@@ -1473,3 +1518,62 @@ async def test_a_holding_with_only_upcoming_units_still_has_a_line(
     assert line["price"]["amount"] is not None
     assert Decimal(line["upcoming"]["units"]) == 3 and line["upcoming"]["day"] == "2026-10-24"
     assert body["worth"] == "1580.0000"
+
+
+# A child's entries, seen from the household and from the child
+
+
+async def test_a_childs_entries_are_listed_only_in_the_childs_view(
+    logged_in: httpx.AsyncClient, seeded_with_child: WithChild
+) -> None:
+    family = seeded_with_child
+    path = f"{BASE}/instruments/{family.etf.id}/entries"
+    own = (await logged_in.get(path)).json()
+    # The household's: its 2 at the broker, neither the child's own account nor their 1 unit.
+    assert [(e["units"], e["account_id"]) for e in own] == [("2.0000000000", str(family.broker.id))]
+    kids = (await logged_in.get(path, params={"owner": str(family.child)})).json()
+    assert sorted((e["units"], e["account_id"]) for e in kids) == sorted(
+        [
+            ("1.0000000000", str(family.broker.id)),
+            ("5.0000000000", str(family.childs_account.id)),
+        ]
+    )
+
+
+async def test_the_household_view_cannot_delete_or_restore_a_childs_entry(
+    app: FastAPI, logged_in: httpx.AsyncClient, seeded_with_child: WithChild
+) -> None:
+    family = seeded_with_child
+    h = await _csrf(logged_in)
+    path = f"{BASE}/instruments/{family.etf.id}/entries"
+    kids = (await logged_in.get(path, params={"owner": str(family.child)})).json()
+    for entry in kids:
+        r = await logged_in.delete(f"{BASE}/entries/{entry['id']}", headers=h)
+        assert (r.status_code, r.json()["detail"]) == (404, "Entry not found"), entry
+    # Nothing moved.
+    again = (await logged_in.get(path, params={"owner": str(family.child)})).json()
+    assert [e["id"] for e in again] == [e["id"] for e in kids]
+
+    # From the child's view, the one in their own account can go, and come back only there.
+    [mine] = [e for e in kids if e["account_id"] == str(family.childs_account.id)]
+    child = {"owner": str(family.child)}
+    r = await logged_in.delete(f"{BASE}/entries/{mine['id']}", params=child, headers=h)
+    assert r.status_code == 200, r.text
+    deleted = r.json()
+    r = await logged_in.post(f"{BASE}/entries/restore", json=deleted, headers=h)
+    assert (r.status_code, r.json()["detail"]) == (404, "Entry not found")
+    r = await logged_in.post(f"{BASE}/entries/restore", json=deleted, params=child, headers=h)
+    assert r.status_code == 200, r.text
+    # Their unit at the household's broker is theirs by the entry alone: no undo could put
+    # that back yet, so it isn't deleted.
+    [theirs] = [e for e in kids if e["account_id"] == str(family.broker.id)]
+    r = await logged_in.delete(f"{BASE}/entries/{theirs['id']}", params=child, headers=h)
+    assert (r.status_code, r.json()["detail"]) == (
+        409,
+        "Holdings for a child aren't available yet",
+    )
+    # A child that isn't the household's is no view at all.
+    r = await logged_in.delete(
+        f"{BASE}/entries/{mine['id']}", params={"owner": str(uuid.uuid4())}, headers=h
+    )
+    assert r.status_code == 404

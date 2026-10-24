@@ -23,7 +23,12 @@ from finpanel.modules.banking import service as banking
 from finpanel.modules.investments import fx, valuation
 from finpanel.modules.investments.errors import Unprocessable
 from finpanel.modules.investments.models import Holding, Instrument, LedgerEntry
-from finpanel.modules.investments.schemas import MAX_CASH, DeletedEntry, EntryIn
+from finpanel.modules.investments.schemas import (
+    MAX_CASH,
+    NO_CHILDREN_YET,
+    DeletedEntry,
+    EntryIn,
+)
 
 ZERO = Decimal(0)
 FROM_KRAKEN = "Kraken's units come from Kraken"
@@ -76,6 +81,8 @@ class _Account:
     kind: str
     currency: str
     archived: bool
+    # The child who owns it; None: the household's.
+    owner: uuid.UUID | None
 
 
 async def _account(
@@ -87,7 +94,9 @@ async def _account(
         raise Conflict(FROM_KRAKEN)
     if account.archived_at is not None:
         raise Conflict(ARCHIVED)
-    return _Account(account.id, account.kind, account.currency, archived=False)
+    return _Account(
+        account.id, account.kind, account.currency, archived=False, owner=account.owner_child_id
+    )
 
 
 def _refuse_future(day: date) -> None:
@@ -338,7 +347,11 @@ async def _entry_in_household(
         row,
         holding,
         _Account(
-            account.id, account.kind, account.currency, archived=account.archived_at is not None
+            account.id,
+            account.kind,
+            account.currency,
+            archived=account.archived_at is not None,
+            owner=account.owner_child_id,
         ),
     )
 
@@ -463,10 +476,21 @@ async def record(
 
 
 async def delete_entry(
-    session: AsyncSession, actor_id: uuid.UUID, household_id: uuid.UUID, entry_id: uuid.UUID
+    session: AsyncSession,
+    actor_id: uuid.UUID,
+    household_id: uuid.UUID,
+    entry_id: uuid.UUID,
+    owner: valuation.Owner = None,
 ) -> DeletedEntry:
-    """Delete an entry and reverse the cash it moved. The result puts it back (`restore_entry`)."""
+    """Delete an entry and reverse the cash it moved. The result puts it back (`restore_entry`).
+    Only from its owner's view (`owner`, None for the household's): another's entry is not
+    found there, as it isn't listed there."""
     row, holding, account = await _entry_in_household(session, household_id, entry_id, lock=True)
+    if valuation.owner_of(account.owner, row.owner_child_id) != owner:
+        raise NotFound(ENTRY_NOT_FOUND)
+    if row.owner_child_id is not None:
+        # Its undo (`DeletedEntry`) can't carry a child's entry yet.
+        raise Conflict(NO_CHILDREN_YET)
     if holding.source == "exchange" or account.kind == "exchange":
         raise Conflict(FROM_KRAKEN)
     if account.archived:
@@ -520,13 +544,20 @@ async def delete_entry(
 
 
 async def restore_entry(
-    session: AsyncSession, actor_id: uuid.UUID, household_id: uuid.UUID, deleted: DeletedEntry
+    session: AsyncSession,
+    actor_id: uuid.UUID,
+    household_id: uuid.UUID,
+    deleted: DeletedEntry,
+    owner: valuation.Owner = None,
 ) -> LedgerEntry:
     """Put a deleted entry back under its own id, in the holding it was in, and move its cash
     again. The payload comes back from the client, so all of it is checked before anything is
-    written: the account and instrument are this household's, and the holding is theirs."""
+    written: the account and instrument are this household's, the holding is theirs, and the
+    entry would be the view's owner's (`owner`, as `delete_entry`)."""
     _refuse_future(deleted.day)
     account = await _account(session, household_id, deleted.account_id)
+    if valuation.owner_of(account.owner, deleted.owner_child_id) != owner:
+        raise NotFound(ENTRY_NOT_FOUND)
     instrument = await _instrument(session, household_id, deleted.instrument_id)
     if await session.get(LedgerEntry, deleted.id) is not None:
         await _entry_in_household(session, household_id, deleted.id, lock=False)
