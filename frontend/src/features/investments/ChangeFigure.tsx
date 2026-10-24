@@ -9,9 +9,12 @@ import type { Change } from "./api";
 import { usePlainFigures } from "./holdingParts";
 import { formatPct, shortDay } from "./units";
 
-/** A gain is green; a fall keeps the body colour and its minus sign (a dip is not an error). */
-const toneOf = (direction: number) =>
-  direction > 0 ? "text-success" : "text-text";
+/**
+ * A gain is green, a fall red (owner decision, Ruling 44; the kit's default keeps a fall in
+ * the body colour). Never colour alone: the amount keeps its sign, the % its arrow.
+ */
+export const toneOf = (direction: number) =>
+  direction > 0 ? "text-success" : direction < 0 ? "text-danger" : "text-text";
 
 /**
  * A change in value as the page and Home show it: the amount, then the market's part as a
@@ -129,7 +132,7 @@ export function ChangePct({
 }
 
 /** ▲ or ▼ as a shape, not a font glyph (which differs per platform), sized to the text. */
-function Arrow({ up }: { up: boolean }) {
+export function Arrow({ up }: { up: boolean }) {
   return (
     <svg
       aria-hidden="true"

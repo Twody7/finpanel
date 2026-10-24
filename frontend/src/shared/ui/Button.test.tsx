@@ -56,3 +56,65 @@ test("the danger-outline variant is an outlined button with danger text and no f
   expect(button).not.toHaveClass("bg-danger");
   expect(button).not.toHaveClass("text-text");
 });
+
+// Investments' Buy and Sell only (owner decision, Ruling 44): a light green and red outline
+// on the secondary shape, an exception to "green is never a button". The text stays the body
+// colour, and neither is filled.
+test("the buy and sell variants are outlined in success and danger, with body text", () => {
+  render(
+    <>
+      <Button variant="buy">Buy</Button>
+      <Button variant="sell">Sell</Button>
+    </>,
+  );
+  const buy = screen.getByRole("button", { name: "Buy" });
+  const sell = screen.getByRole("button", { name: "Sell" });
+  expect(buy).toHaveClass(
+    "border",
+    "border-success/60",
+    "bg-surface",
+    "text-text",
+  );
+  expect(sell).toHaveClass(
+    "border",
+    "border-danger/50",
+    "bg-surface",
+    "text-text",
+  );
+  for (const b of [buy, sell]) {
+    expect(b).not.toHaveClass(
+      "bg-success",
+      "bg-danger",
+      "text-success",
+      "text-danger",
+    );
+  }
+});
+
+// "Green is never a button" (Brand Kit v2) holds everywhere but the one recorded owner
+// decision: the success colour appears in the `buy` variant alone, and only Investments'
+// holding rows use `buy` and `sell`.
+const sources = import.meta.glob<string>("../../**/*.tsx", {
+  query: "?raw",
+  import: "default",
+  eager: true,
+});
+
+test("green is never a button, except Investments' Buy (Ruling 44)", () => {
+  // Vite keys a file beside this one as "./Button.tsx".
+  const button = sources["./Button.tsx"]!;
+  const variants = button.slice(
+    button.indexOf("const variants"),
+    button.indexOf("const sizes"),
+  );
+  const green = variants
+    .split("\n")
+    .filter((l) => /\bsuccess\b/.test(l))
+    .map((l) => l.trim().split(":")[0]);
+  expect(green).toEqual(["buy"]);
+  const users = Object.entries(sources)
+    .filter(([file]) => !/\.test\.tsx$/.test(file))
+    .filter(([, text]) => /variant=["{]+\s*["']?(?:buy|sell)["']/.test(text))
+    .map(([file]) => file.replace(/^(\.\.\/)+/, ""));
+  expect(users).toEqual(["features/investments/HoldingGroup.tsx"]);
+});

@@ -1,5 +1,10 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { InstrumentLogo, logoLetter, logoTone } from "./InstrumentLogo";
+import {
+  GroupLogo,
+  InstrumentLogo,
+  logoLetter,
+  logoTone,
+} from "./InstrumentLogo";
 
 test("a ticker always gets the same tone, and tickers spread over all six", () => {
   expect(logoTone("BTC")).toBe(logoTone("BTC"));
@@ -138,4 +143,34 @@ test("one badge given another listing starts over: the last one's load or failur
     <InstrumentLogo instrument={listing("i-third", "TRD")} size="sm" />,
   );
   expect(view.container.querySelector("img")).toHaveClass("opacity-0");
+});
+
+test("the large logo is 40px, for the donut's centre", () => {
+  const { container } = render(
+    <InstrumentLogo
+      instrument={{ id: "i-1", symbol: "GIX", name: "Global Index Fund" }}
+      size="lg"
+    />,
+  );
+  expect(container.firstElementChild).toHaveClass("size-10");
+  expect(screen.getByText("G")).toHaveClass("text-base");
+});
+
+test("Altcoins and Other have neutral marks of their own, silent for screen readers", () => {
+  const { container } = render(
+    <>
+      <GroupLogo group="altcoins" size="xs" />
+      <GroupLogo group="other" size="lg" />
+    </>,
+  );
+  const [altcoins, other] = [...container.children];
+  expect(altcoins).toHaveAttribute("aria-hidden", "true");
+  expect(altcoins).toHaveClass(
+    "size-5",
+    "bg-surface-subtle",
+    "text-text-muted",
+  );
+  expect(altcoins!.querySelector("svg")).toHaveClass("lucide-coins", "h-3");
+  expect(other).toHaveClass("size-10");
+  expect(other!.querySelector("svg")).toHaveClass("lucide-layers", "h-5");
 });

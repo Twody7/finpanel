@@ -28,6 +28,32 @@ export const KIND_FILL: Record<Kind, string> = {
 };
 
 /**
+ * The ink of a % label drawn on each chart colour (UX review feedback-2 §3.3): the chart
+ * colours are the same in both themes, so the ink is fixed per colour. The surface colour on
+ * blue and indigo (the near-white text colour in dark), the brand navy (navy in both themes)
+ * on the light fills. Indigo stays under 4.5:1 with any token; its label is a copy of the
+ * legend's %, which keeps full contrast.
+ */
+export const INK: Record<string, string> = {
+  "fill-chart-1": "fill-surface dark:fill-text",
+  "fill-chart-5": "fill-surface dark:fill-text",
+  "fill-chart-2": "fill-brand-navy",
+  "fill-chart-3": "fill-brand-navy",
+  "fill-chart-4": "fill-brand-navy",
+  "fill-chart-6": "fill-brand-navy",
+  "fill-chart-other": "fill-brand-navy",
+};
+
+/** The ink of each kind's label, by its colour. */
+export const KIND_INK: Record<Kind, string> = {
+  etf: INK["fill-chart-1"]!,
+  stock: INK["fill-chart-3"]!,
+  fund: INK["fill-chart-2"]!,
+  crypto: INK["fill-chart-6"]!,
+  other: INK["fill-chart-other"]!,
+};
+
+/**
  * "BTC, NVD", at most five, then "and 3 more": the symbols a tip names. `more` is the
  * translated "{{list}} and {{count}} more".
  */
@@ -129,6 +155,9 @@ export function when(iso: string, now: Date, vocab: string, locale: string) {
         : ("date" as const);
   return { kind, date, time };
 }
+
+/** Whether a calendar day ("YYYY-MM-DD") is today, on the local clock. */
+export const isToday = (day: string, now: Date) => day === localDay(now);
 
 /** A stale price's age in the unit a person would use: hours, then days, then weeks. */
 export function age(iso: string, now: Date) {

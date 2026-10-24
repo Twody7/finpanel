@@ -980,7 +980,7 @@ describe("the investments figure", () => {
     );
   });
 
-  test("a fall keeps its minus sign and the body colour", async () => {
+  test("a fall keeps its minus sign and is red, the amount and the ▼ % alike (Ruling 44)", async () => {
     holdings({
       last_30_days: {
         base_day: "2026-09-24",
@@ -996,13 +996,13 @@ describe("the investments figure", () => {
       /^−€75\.50 Market down 4\.3%.* · last 30 days$/,
     );
     expect(
-      within(figure).getByText("−€75.50").closest(".text-success"),
-    ).toBeNull();
+      within(figure).getByText("−€75.50").closest(".text-danger"),
+    ).not.toBeNull();
     expect(
       within(figure)
         .getByRole("button", { name: "Market down 4.3%" })
-        .closest(".text-success"),
-    ).toBeNull();
+        .closest(".text-xs.text-danger"),
+    ).not.toBeNull();
   });
 
   test("money put in is in the %'s tooltip, not the note", async () => {

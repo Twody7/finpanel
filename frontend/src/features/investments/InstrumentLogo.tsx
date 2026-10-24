@@ -1,12 +1,15 @@
 import { useState } from "react";
+import { Coins, Layers } from "lucide-react";
 
-type Size = "xs" | "sm" | "md";
+type Size = "xs" | "sm" | "md" | "lg";
 
-/** The circle, and the fallback letter's type, by size: 20px, 24px or 32px. */
+/** The circle, and the fallback letter's type, by size: 20px, 24px, 32px or 40px (the
+ *  donut's centre). */
 const SIZES: Record<Size, { box: string; px: number; letter: string }> = {
   xs: { box: "size-5", px: 20, letter: "text-[10px] font-semibold" },
   sm: { box: "size-6", px: 24, letter: "text-[11px] font-semibold" },
   md: { box: "size-8", px: 32, letter: "text-sm font-semibold" },
+  lg: { box: "size-10", px: 40, letter: "text-base font-semibold" },
 };
 
 /**
@@ -116,6 +119,30 @@ export function InstrumentLogo({
           showImage && loaded ? "ring-border" : tone.ring
         }`}
       />
+    </span>
+  );
+}
+
+/**
+ * The mark of a slice that stands for several holdings: Altcoins (coins) or Other (layers).
+ * The badge's circle, but neutral: it names no ticker, so it takes no ticker's tint (UX review
+ * feedback-2 §4). Decorative: the name beside it, or the legend, says what it is.
+ */
+export function GroupLogo({
+  group,
+  size,
+}: {
+  group: "altcoins" | "other";
+  size: "xs" | "lg";
+}) {
+  const Icon = group === "altcoins" ? Coins : Layers;
+  return (
+    <span
+      aria-hidden="true"
+      data-group={group}
+      className={`inline-flex shrink-0 items-center justify-center rounded-full bg-surface-subtle text-text-muted ring-1 ring-inset ring-border ${SIZES[size].box}`}
+    >
+      <Icon className={size === "xs" ? "h-3 w-3" : "h-5 w-5"} />
     </span>
   );
 }

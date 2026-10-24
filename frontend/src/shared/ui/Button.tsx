@@ -1,6 +1,7 @@
 import { forwardRef, type ButtonHTMLAttributes, type ReactNode } from "react";
 
-type Variant = "primary" | "secondary" | "danger" | "danger-outline";
+type Variant =
+  "primary" | "secondary" | "danger" | "danger-outline" | "buy" | "sell";
 type Size = "sm" | "md";
 
 type Props = ButtonHTMLAttributes<HTMLButtonElement> & {
@@ -13,7 +14,7 @@ type Props = ButtonHTMLAttributes<HTMLButtonElement> & {
 
 // Brand Kit v2: primary is the one blue action in a context; secondary sits on the surface
 // with a strong border so it reads on a card and on the page alike; danger only for an action
-// that destroys something. Green is never a button. There is no borderless variant: anything
+// that destroys something. Green is never a button (one owner exception: `buy`, below). There is no borderless variant: anything
 // that acts looks like a button (src/styles/noTextButtons.test.ts).
 const variants: Record<Variant, string> = {
   primary: "bg-primary text-on-primary hover:bg-primary-hover",
@@ -24,6 +25,11 @@ const variants: Record<Variant, string> = {
   // to Copy): the secondary shape with danger text, so the filled red doesn't compete.
   "danger-outline":
     "border border-border-strong bg-surface text-danger hover:border-danger/60 hover:bg-danger/[0.06]",
+  // Investments' Buy and Sell only: the owner asked for a light green and red outline
+  // (Ruling 44), an exception to "green is never a button". Text stays the body colour.
+  // Named for the trade, so they don't spread as generic green buttons (Button.test.tsx).
+  buy: "border border-success/60 bg-surface text-text hover:border-success hover:bg-success/[0.06]",
+  sell: "border border-danger/50 bg-surface text-text hover:border-danger hover:bg-danger/[0.06]",
 };
 
 const sizes: Record<Size, string> = {

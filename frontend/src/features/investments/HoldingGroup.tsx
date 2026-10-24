@@ -3,18 +3,22 @@ import { Trans, useTranslation } from "react-i18next";
 import { AlertCircle } from "lucide-react";
 import { RowMenu } from "@/features/expenses/transactions/RowMenu";
 import { useLocale } from "@/features/household/useLocale";
+import { abs, compare, sign } from "@/shared/decimal";
 import { displayLocale, formatMoney } from "@/shared/format";
 import { Badge } from "@/shared/ui/Badge";
 import { Button } from "@/shared/ui/Button";
 import { Sensitive } from "@/shared/ui/Sensitive";
 import type { Group, Line } from "./api";
+import { Arrow, toneOf } from "./ChangeFigure";
 import { compareUnits } from "./entryForm";
 import type { MenuAction } from "./HoldingDialog";
 import { InstrumentLogo } from "./InstrumentLogo";
 import {
   age,
   closeAge,
+  formatPct,
   formatPrice,
+  isToday,
   KIND_SWATCH,
   lineUnits,
   listingLabel,
@@ -182,6 +186,44 @@ function HoldingLine({
     ? formatPrice(price.amount, price.currency, locale)
     : null;
 
+  // The day's move (Rulings 45, 48): the price's colour and a "▲ 1.2%" beside it, judged on
+  // the 1-decimal rounding shown, so the two always agree. None on a stale price (an old
+  // day's move), a line sold out, or without a previous price.
+  const dayPct =
+    price && !price.stale && !soldOut ? price.day_change_pct : null;
+  const dayDir =
+    dayPct === null
+      ? null
+      : compare(abs(dayPct), "0.05") < 0
+        ? 0
+        : sign(dayPct);
+  const priceTone = dayDir === null || dayDir === 0 ? "" : toneOf(dayDir);
+  const dayTone =
+    dayDir === null ? "" : dayDir === 0 ? "text-text-muted" : toneOf(dayDir);
+  const dayMove =
+    dayPct === null ? null : (
+      <>
+        {dayDir !== 0 && <Arrow up={dayDir! > 0} />}
+        {formatPct(abs(dayPct), locale, { decimals: 1 })}
+      </>
+    );
+  // Said with the price for screen readers: "Up 1.2% today", or the day it is from.
+  const daySaid =
+    dayPct === null
+      ? null
+      : t(
+          `investments.line.day.${dayDir! > 0 ? "up" : dayDir! < 0 ? "down" : "flat"}${
+            isToday(price!.day, now) ? "" : "On"
+          }`,
+          {
+            pct: formatPct(abs(dayPct), locale, { decimals: 1 }),
+            date: weekDay(price!.day, vocab),
+          },
+        );
+  const priceSaid = daySaid
+    ? t("investments.line.priceSr", { priceFrom, move: daySaid })
+    : priceFrom;
+
   // Only units still to come: nothing is held yet, so there is no value to show. Units at
   // their own scale: 0.00005 of a coin is something.
   const notYet = compareUnits(line.units, "0") === 0 && !!line.upcoming;
@@ -251,7 +293,21 @@ function HoldingLine({
               <span className="tabular-nums">
                 {listing} · {units}
                 {priceText ? (
-                  <> × {priceText}</>
+                  <>
+                    {" "}
+                    {/* The price and its move never part across lines. */}
+                    <span className="whitespace-nowrap">
+                      × <span className={priceTone}>{priceText}</span>
+                      {dayMove && (
+                        <>
+                          {" "}
+                          <span className={`font-medium ${dayTone}`}>
+                            {dayMove}
+                          </span>
+                        </>
+                      )}
+                    </span>
+                  </>
                 ) : (
                   <> · {t("investments.line.noPrice")}</>
                 )}
@@ -279,10 +335,21 @@ function HoldingLine({
         >
           {priceText ? (
             <>
-              <span title={priceFrom} className="whitespace-nowrap">
-                {priceText}
+              <span className="inline-flex items-baseline justify-end gap-1.5 whitespace-nowrap">
+                <span title={priceFrom} className={priceTone}>
+                  {priceText}
+                </span>
+                {/* A fixed slot, empty without a move, so every price's right edge lines
+                    up down the column. */}
+                <span
+                  aria-hidden="true"
+                  data-day-move=""
+                  className={`inline-block min-w-[3.75rem] whitespace-nowrap text-right text-xs font-medium tabular-nums ${dayTone}`}
+                >
+                  {dayMove}
+                </span>
               </span>
-              <span className="sr-only">{priceFrom}</span>
+              <span className="sr-only">{priceSaid}</span>
               {staleBadge && <span className="mt-0.5 block">{staleBadge}</span>}
             </>
           ) : (
@@ -332,7 +399,7 @@ function HoldingLine({
             <div className={ACTIONS}>
               {line.can_buy_more ? (
                 <Button
-                  variant="secondary"
+                  variant="buy"
                   size="sm"
                   className="w-full"
                   aria-label={t("investments.line.buyNamed", named)}
@@ -345,7 +412,7 @@ function HoldingLine({
               )}
               {canSell ? (
                 <Button
-                  variant="secondary"
+                  variant="sell"
                   size="sm"
                   className="w-full"
                   aria-label={t("investments.line.sellNamed", named)}

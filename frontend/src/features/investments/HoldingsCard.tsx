@@ -1,13 +1,25 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { ArrowDownUp } from "lucide-react";
+import { ArrowDown, ArrowDownUp, ArrowUp, ArrowUpDown } from "lucide-react";
 import { useAccounts } from "@/features/accounts/useAccounts";
 import { Button } from "@/shared/ui/Button";
 import { CARD, SectionHeader } from "@/shared/ui/Card";
+import { Select } from "@/shared/ui/Select";
 import { TableSkeleton } from "@/shared/ui/TableSkeleton";
 import type { Overview } from "./api";
 import type { HoldingActions } from "./HoldingDialog";
 import { HoldingGroup, SUBGRID, WIDE_GRID } from "./HoldingGroup";
+import {
+  firstDirection,
+  ORDER_OPTIONS,
+  orderLines,
+  orderValue,
+  parseOrder,
+  useHoldingOrder,
+  type HoldingOrder,
+  type OrderDir,
+  type OrderKey,
+} from "./holdingOrder";
 import { KINDS } from "./units";
 
 /** The id of the Holdings heading, where focus goes when the line it came from is gone. */
@@ -17,10 +29,12 @@ const HEADER_ROW = `sr-only [@container(min-width:52rem)]:not-sr-only [@containe
 
 /**
  * Every holding in one table, so Units, Price and Value line up across the kinds: one row
- * group per kind (ETFs, Stocks, Funds, Crypto, Other), each line's largest value first and
- * never-priced lines last, as the server orders them. Trade, the page's one primary action,
- * sits in the card's header, next to what it changes. One DOM at every width; the table
- * decides its layout by its own width.
+ * group per kind (ETFs, Stocks, Funds, Crypto, Other), in that order. Within each, the lines
+ * follow the order chosen (Ruling 47): a header click from 52rem, the "Order by" select
+ * below, the same order for every kind, remembered per browser; value, largest first, until
+ * someone picks another. Lines with no value and lines sold out stay last. Trade, the page's
+ * one primary action, sits in the card's header, next to what it changes. One DOM at every
+ * width; the table decides its layout by its own width.
  */
 export function HoldingsCard({
   overview,
@@ -31,55 +45,153 @@ export function HoldingsCard({
   actions: HoldingActions;
   className?: string;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   // Open accounts only: a line's account missing from them is archived.
   const open = useAccounts().data;
   const isArchived = (id: string) => !!open && !open.some((a) => a.id === id);
+  const [order, setOrder] = useHoldingOrder();
+  // A header click is announced; the select's own value is spoken already.
+  const [announced, setAnnounced] = useState("");
   const groups = KINDS.flatMap((kind) =>
     overview.groups.filter((g) => g.kind === kind),
-  );
-  const columns = [
-    ["holding", ""],
-    ["units", "text-right"],
-    ["price", "text-right"],
-    ["value", "text-right"],
-    ["actions", "text-right"],
-  ] as const;
+  ).map((g) => ({ ...g, lines: orderLines(g.lines, order, i18n.language) }));
+  const optionLabel = (o: HoldingOrder) =>
+    t(`investments.holdings.order.${orderValue(o)}`);
+  const orderBy = (key: OrderKey) => {
+    const next: HoldingOrder =
+      order.key === key
+        ? { key, dir: order.dir === "asc" ? "desc" : "asc" }
+        : { key, dir: firstDirection(key) };
+    setOrder(next);
+    setAnnounced(optionLabel(next));
+  };
   return (
     <HoldingsFrame
       className={className}
       action={<TradeButton onClick={actions.trade} />}
     >
-      <div
-        role="table"
-        aria-labelledby={HOLDINGS_HEADING_ID}
-        className="[container-type:inline-size]"
-      >
-        <div className={WIDE_GRID}>
-          <div role="rowgroup" className={SUBGRID}>
-            <div role="row" className={HEADER_ROW}>
-              {columns.map(([key, align]) => (
-                <span key={key} role="columnheader" className={align}>
-                  {t(`investments.holdings.columns.${key}`)}
-                </span>
-              ))}
+      {/* The container both the select's row and the table decide their layout by. */}
+      <div className="[container-type:inline-size]">
+        <div className="flex justify-end px-4 pb-3 sm:px-5 [@container(min-width:52rem)]:hidden">
+          <Select
+            hideLabel
+            label={t("investments.holdings.order.label")}
+            className="w-56"
+            value={orderValue(order)}
+            onChange={(e) => setOrder(parseOrder(e.target.value))}
+            options={ORDER_OPTIONS.map((value) => ({
+              value,
+              label: optionLabel(parseOrder(value)),
+            }))}
+          />
+        </div>
+        <div role="table" aria-labelledby={HOLDINGS_HEADING_ID}>
+          <div className={WIDE_GRID}>
+            <div role="rowgroup" className={SUBGRID}>
+              <div role="row" className={HEADER_ROW}>
+                {COLUMN_HEADERS.map(({ column, key, align }) =>
+                  key ? (
+                    <OrderHeader
+                      key={column}
+                      label={t(`investments.holdings.columns.${column}`)}
+                      align={align}
+                      active={order.key === key ? order.dir : null}
+                      onClick={() => orderBy(key)}
+                    />
+                  ) : (
+                    <span key={column} role="columnheader" className={align}>
+                      {t(`investments.holdings.columns.${column}`)}
+                    </span>
+                  ),
+                )}
+              </div>
             </div>
+            {groups.map((group) => (
+              <HoldingGroup
+                key={group.kind}
+                group={group}
+                currency={overview.currency}
+                onBuy={actions.buy}
+                onSell={actions.sell}
+                onMenu={actions.menu}
+                onRelist={actions.relist}
+                isArchived={isArchived}
+              />
+            ))}
           </div>
-          {groups.map((group) => (
-            <HoldingGroup
-              key={group.kind}
-              group={group}
-              currency={overview.currency}
-              onBuy={actions.buy}
-              onSell={actions.sell}
-              onMenu={actions.menu}
-              onRelist={actions.relist}
-              isArchived={isArchived}
-            />
-          ))}
+        </div>
+        <div role="status" aria-live="polite" className="sr-only">
+          {announced}
         </div>
       </div>
     </HoldingsFrame>
+  );
+}
+
+const COLUMN_HEADERS: {
+  column: "holding" | "units" | "price" | "value" | "actions";
+  key: OrderKey | null;
+  align: string;
+}[] = [
+  { column: "holding", key: "name", align: "" },
+  { column: "units", key: "units", align: "text-right" },
+  { column: "price", key: "price", align: "text-right" },
+  { column: "value", key: "value", align: "text-right" },
+  { column: "actions", key: null, align: "text-right" },
+];
+
+/**
+ * A header that orders the lines by its column, from 52rem (the button is gone while the
+ * table is stacked, so the sr-only header row holds no hidden tab stop: the select is the
+ * control there). The active column always shows its arrow; the others show ⇅ on hover or
+ * focus, in a space kept for it. Right-aligned columns put the arrow before the label, so the
+ * label stays flush with the figures. `aria-sort` says the state; the name is the label.
+ */
+function OrderHeader({
+  label,
+  align,
+  active,
+  onClick,
+}: {
+  label: string;
+  align: string;
+  active: OrderDir | null;
+  onClick: () => void;
+}) {
+  const Icon =
+    active === "asc" ? ArrowUp : active === "desc" ? ArrowDown : ArrowUpDown;
+  const icon = (
+    <Icon
+      aria-hidden="true"
+      className={`h-3.5 w-3.5 shrink-0 ${
+        active
+          ? ""
+          : "text-text-muted opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"
+      }`}
+    />
+  );
+  const before = align === "text-right";
+  return (
+    <div
+      role="columnheader"
+      aria-sort={
+        active ? (active === "asc" ? "ascending" : "descending") : undefined
+      }
+      className={align}
+    >
+      <span className="[@container(min-width:52rem)]:hidden">{label}</span>
+      <button
+        type="button"
+        onClick={onClick}
+        className={`group -mx-1 hidden h-6 items-center gap-1 rounded px-1 transition-colors hover:text-text [@container(min-width:52rem)]:inline-flex ${
+          active ? "text-text" : ""
+        }`}
+      >
+        {before && icon}
+        {label}
+        {!before && icon}
+      </button>
+    </div>
   );
 }
 

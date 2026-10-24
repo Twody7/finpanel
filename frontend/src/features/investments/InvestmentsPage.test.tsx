@@ -79,12 +79,21 @@ test("groups holdings by kind with the accounts under each line", async () => {
   ).toEqual(["ETFs", "Crypto"]);
   expect(within(groups[0]!).getByText("Global Index Fund")).toBeInTheDocument();
   expect(within(groups[1]!).getByText("Example Coin")).toBeInTheDocument();
-  // The column headers stay a table's, at every width.
+  // The column headers stay a table's, at every width; four of them order the lines, by
+  // value, largest first, until someone picks another order.
+  const headers = within(table).getAllByRole("columnheader");
   expect(
-    within(table)
-      .getAllByRole("columnheader")
-      .map((h) => h.textContent),
+    headers.map(
+      (h) => within(h).queryByRole("button")?.textContent ?? h.textContent,
+    ),
   ).toEqual(["Holding", "Units", "Price", "Value", "Actions"]);
+  expect(headers.map((h) => h.getAttribute("aria-sort"))).toEqual([
+    null,
+    null,
+    null,
+    "descending",
+    null,
+  ]);
   // Paid vs worth is gone, everywhere.
   expect(screen.queryByText(/Paid vs worth/)).not.toBeInTheDocument();
 
@@ -310,7 +319,7 @@ test("Last 30 days and Since January: the amount, then the market's part with an
   expect(band.queryByText(/Paid vs worth/)).not.toBeInTheDocument();
 });
 
-test("a fall is signed, not red, and money taken out is in the %'s tooltip", async () => {
+test("a fall is signed and red (Ruling 44), and money taken out is in the %'s tooltip", async () => {
   renderPage(
     overviewFixture({
       last_30_days: {
@@ -325,12 +334,13 @@ test("a fall is signed, not red, and money taken out is in the %'s tooltip", asy
   const band = await kpis();
   const recent = band.getByText("Last 30 days").parentElement!;
   const figure = within(recent).getByText("−€80.00");
-  expect(figure.closest(".text-danger")).toBe(null);
+  expect(figure.closest(".text-danger")).not.toBe(null);
   expect(figure.closest(".text-success")).toBe(null);
   const pct = within(recent).getByRole("button", {
     name: "Market down 4.5%",
   });
-  expect(pct.closest(".text-success, .text-danger")).toBe(null);
+  expect(pct.closest(".text-danger")).not.toBe(null);
+  expect(pct.querySelector("svg")).toHaveClass("rotate-180");
   expect(pct).toHaveAccessibleDescription(
     "Includes €120.00 you took out. The % is the market alone.",
   );
@@ -413,6 +423,7 @@ test("money added that outweighs a market fall: a green amount, but the ▼ % ke
     name: "Market down 1.0%",
   });
   expect(pct.closest(".text-success")).toBe(null);
+  expect(pct.closest(".text-danger")).not.toBe(null);
   expect(pct.querySelector("svg")).toHaveClass("rotate-180");
 });
 
@@ -515,7 +526,7 @@ test("an empty household sees the ways to start", async () => {
 test("the header says when the prices were updated", async () => {
   renderPage(overviewFixture({ prices_as_of: at(24, 9, 10) }));
   const line = await screen.findByText(/^Updated/);
-  expect(line).toHaveTextContent(/^Updated 09:10$/);
+  expect(line).toHaveTextContent(/^Updated at 09:10$/);
   // Nothing out of date: no ⓘ.
   expect(
     screen.queryByRole("button", { name: /out of date/ }),
@@ -527,7 +538,7 @@ test("the header says when the prices were updated", async () => {
 test("prices from an earlier day name it", async () => {
   renderPage(overviewFixture({ prices_as_of: at(23, 20, 10) }));
   expect(await screen.findByText(/^Updated/)).toHaveTextContent(
-    "Updated yesterday, 20:10",
+    "Updated yesterday at 20:10",
   );
 });
 
@@ -637,6 +648,11 @@ test("each line offers Buy and Sell, and a menu with Edit units and History", as
     const control = index.getByRole("button", { name: button });
     // Short words to the eye; the holding for screen readers.
     expect(control).toHaveTextContent(/^(Buy|Sell)$/);
+    // A light green or red outline (owner decision, Ruling 44), the text in the body colour.
+    expect(control).toHaveClass(
+      button.startsWith("Buy") ? "border-success/60" : "border-danger/50",
+      "text-text",
+    );
     await user.click(control);
     const dialog = await screen.findByRole("dialog", { name: title });
     // The side is chosen: no switch.
@@ -1088,4 +1104,406 @@ test("holdings no source has priced yet read as waiting for a price, not as €0
     /^Last 30 days—$/,
   );
   expect(band.queryByText("+€50.00")).not.toBeInTheDocument();
+});
+
+// Round 2 (UX review feedback-2)
+
+/** A line's Price cell: the third of its row's cells. */
+const priceCell = async (name: string) => {
+  const table = await holdings();
+  const row = within(table).getByText(name).closest('[role="row"]')!;
+  return row.querySelectorAll('[role="cell"]')[2] as HTMLElement;
+};
+
+/** The visible day move beside a price: the fixed slot after it. */
+const daySlot = (cell: HTMLElement) =>
+  cell.querySelector("[data-day-move]") as HTMLElement;
+
+const moving = (
+  name: string,
+  day_change_pct: string | null,
+  price: Partial<NonNullable<ReturnType<typeof lineFixture>["price"]>> = {},
+  extra: Partial<ReturnType<typeof lineFixture>> = {},
+) =>
+  lineFixture({
+    instrument: {
+      ...lineFixture().instrument,
+      id: `i-${name}`,
+      name,
+      symbol: name.slice(0, 3).toUpperCase(),
+    },
+    price: {
+      ...lineFixture().price!,
+      as_of: at(24, 9, 10),
+      day: "2026-10-24",
+      day_change_pct,
+      ...price,
+    },
+    ...extra,
+  });
+
+test("each price takes the day's colour, with the day's % always beside it (Rulings 45, 48)", async () => {
+  renderPage(
+    overviewFixture({
+      groups: [
+        {
+          kind: "etf",
+          value: "1200.00",
+          lines: [
+            moving("Up Fund", "1.24"),
+            moving("Down Fund", "-0.80"),
+            moving("Flat Fund", "0.04"),
+            moving("New Fund", null),
+            moving("Old Fund", "5.00", { stale: true }),
+            moving(
+              "Gone Fund",
+              "3.00",
+              {},
+              { sold_out: true, units: "0.0000000000", value: "0.0000" },
+            ),
+          ],
+        },
+      ],
+    }),
+  );
+  const up = await priceCell("Up Fund");
+  expect(within(up).getByText("€100.00")).toHaveClass("text-success");
+  expect(daySlot(up)).toHaveTextContent(/^1\.2%$/);
+  expect(daySlot(up)).toHaveClass("text-success", "min-w-[3.75rem]");
+  expect(daySlot(up).querySelector("svg")).not.toHaveClass("rotate-180");
+  expect(daySlot(up)).toHaveAttribute("aria-hidden", "true");
+  expect(
+    within(up).getByText("Price from today, 09:10. Up 1.2% today."),
+  ).toHaveClass("sr-only");
+
+  const down = await priceCell("Down Fund");
+  expect(within(down).getByText("€100.00")).toHaveClass("text-danger");
+  expect(daySlot(down)).toHaveTextContent(/^0\.8%$/);
+  expect(daySlot(down)).toHaveClass("text-danger");
+  expect(daySlot(down).querySelector("svg")).toHaveClass("rotate-180");
+  expect(
+    within(down).getByText("Price from today, 09:10. Down 0.8% today."),
+  ).toBeInTheDocument();
+
+  // Rounds to 0.0%: unchanged, the body colour, no arrow.
+  const flat = await priceCell("Flat Fund");
+  expect(within(flat).getByText("€100.00")).not.toHaveClass(
+    "text-success",
+    "text-danger",
+  );
+  expect(daySlot(flat)).toHaveTextContent(/^0\.0%$/);
+  expect(daySlot(flat)).toHaveClass("text-text-muted");
+  expect(daySlot(flat).querySelector("svg")).toBe(null);
+  expect(
+    within(flat).getByText("Price from today, 09:10. Unchanged today."),
+  ).toBeInTheDocument();
+
+  // No previous price, a stale price, a line sold out: the slot is there, and empty.
+  for (const name of ["New Fund", "Old Fund", "Gone Fund"]) {
+    const cell = await priceCell(name);
+    expect(daySlot(cell)).toBeEmptyDOMElement();
+    expect(within(cell).getByText("€100.00")).not.toHaveClass("text-success");
+    expect(within(cell).queryByText(/today\.$/)).not.toBeInTheDocument();
+  }
+  expect(
+    within(await priceCell("New Fund")).getByText("Price from today, 09:10"),
+  ).toBeInTheDocument();
+  // A line sold out keeps its muted price.
+  expect(await priceCell("Gone Fund")).toHaveClass("text-text-muted");
+
+  // Stacked, the move follows the price in the line under the name, as one unit.
+  const row = (await priceCell("Up Fund")).closest('[role="row"]')!;
+  const together = [...row.querySelectorAll(".whitespace-nowrap")].find((e) =>
+    e.textContent?.startsWith("×"),
+  );
+  expect(together).toHaveTextContent("× €100.00 1.2%");
+  // The price and its move, both green; the listing and units never coloured.
+  expect(
+    [...together!.querySelectorAll(".text-success")].map((e) => e.textContent),
+  ).toEqual(["€100.00", "1.2%"]);
+});
+
+test("on a weekend the move names the day it is from", async () => {
+  renderPage(
+    overviewFixture({
+      groups: [
+        {
+          kind: "etf",
+          value: "1200.00",
+          lines: [
+            moving("Friday Fund", "-2.50", {
+              as_of: "2026-10-23T23:59:59Z",
+              day: "2026-10-23",
+              is_close: true,
+            }),
+          ],
+        },
+      ],
+    }),
+  );
+  const cell = await priceCell("Friday Fund");
+  expect(
+    within(cell).getByText(
+      "Closing price of Fri 23 Oct. Down 2.5% on Fri 23 Oct.",
+    ),
+  ).toBeInTheDocument();
+  // The hover says which day alone.
+  expect(within(cell).getByText("€100.00")).toHaveAttribute(
+    "title",
+    "Closing price of Fri 23 Oct",
+  );
+});
+
+const ordered = (
+  name: string,
+  units: string,
+  base: string,
+  value: string | null,
+  extra = {},
+) =>
+  lineFixture({
+    instrument: {
+      ...lineFixture().instrument,
+      id: `i-${name}`,
+      name,
+      symbol: name.slice(0, 3).toUpperCase(),
+    },
+    units,
+    price:
+      value === null ? null : { ...lineFixture().price!, base_amount: base },
+    value,
+    ...extra,
+  });
+
+const orderOverview = () =>
+  overviewFixture({
+    groups: [
+      {
+        kind: "etf",
+        value: "1500.00",
+        lines: [
+          ordered("Waiting Fund", "5.0000000000", "0", null),
+          ordered(
+            "Global Index Fund",
+            "12.0000000000",
+            "100.0000000000",
+            "1200.00",
+          ),
+          ordered("Alpha World", "30.0000000000", "10.0000000000", "300.00"),
+        ],
+      },
+      { kind: "crypto", value: "500.00", lines: [coinLine()] },
+    ],
+  });
+
+const ETF_NAMES = /^(Waiting Fund|Global Index Fund|Alpha World)$/;
+const etfOrder = async () =>
+  within(await holdings())
+    .getAllByText(ETF_NAMES)
+    .map((n) => n.textContent);
+
+describe("ordering the holdings within each kind (Ruling 47)", () => {
+  afterEach(() => localStorage.removeItem("finpanel.investments.order"));
+
+  test("by value, largest first, with the line without a price last", async () => {
+    renderPage(orderOverview());
+    expect(await etfOrder()).toEqual([
+      "Global Index Fund",
+      "Alpha World",
+      "Waiting Fund",
+    ]);
+  });
+
+  test("a header orders by its column, and a second click turns it round", async () => {
+    const { user } = renderPage(orderOverview());
+    const table = within(await holdings());
+    const header = (name: string) =>
+      table.getByRole("button", { name }).closest('[role="columnheader"]')!;
+
+    await user.click(table.getByRole("button", { name: "Holding" }));
+    expect(header("Holding")).toHaveAttribute("aria-sort", "ascending");
+    expect(header("Value")).not.toHaveAttribute("aria-sort");
+    expect(await etfOrder()).toEqual([
+      "Alpha World",
+      "Global Index Fund",
+      "Waiting Fund",
+    ]);
+    expect(
+      screen.getByText("Name, A to Z", { selector: '[role="status"]' }),
+    ).toHaveAttribute("aria-live", "polite");
+    expect(localStorage.getItem("finpanel.investments.order")).toBe("name-asc");
+
+    await user.click(table.getByRole("button", { name: "Holding" }));
+    expect(header("Holding")).toHaveAttribute("aria-sort", "descending");
+    // The line without a price stays last, whatever the direction.
+    expect(await etfOrder()).toEqual([
+      "Global Index Fund",
+      "Alpha World",
+      "Waiting Fund",
+    ]);
+    expect(
+      screen.getByText("Name, Z to A", { selector: '[role="status"]' }),
+    ).toHaveAttribute("aria-live", "polite");
+
+    // Units: most first on the first click.
+    await user.click(table.getByRole("button", { name: "Units" }));
+    expect(header("Units")).toHaveAttribute("aria-sort", "descending");
+    expect(await etfOrder()).toEqual([
+      "Alpha World",
+      "Global Index Fund",
+      "Waiting Fund",
+    ]);
+
+    // Price: by the price in the household's currency, highest first.
+    await user.click(table.getByRole("button", { name: "Price" }));
+    expect(await etfOrder()).toEqual([
+      "Global Index Fund",
+      "Alpha World",
+      "Waiting Fund",
+    ]);
+    await user.click(table.getByRole("button", { name: "Price" }));
+    expect(header("Price")).toHaveAttribute("aria-sort", "ascending");
+    expect(await etfOrder()).toEqual([
+      "Alpha World",
+      "Global Index Fund",
+      "Waiting Fund",
+    ]);
+
+    // The kinds keep their own order.
+    expect(
+      table.getAllByRole("heading", { level: 3 }).map((h) => h.textContent),
+    ).toEqual(["ETFs", "Crypto"]);
+  });
+
+  test("the Order by select reads and sets the same order", async () => {
+    const { user } = renderPage(orderOverview());
+    const select = await screen.findByRole("combobox", { name: "Order by" });
+    expect(select).toHaveValue("value-desc");
+    expect(
+      within(select)
+        .getAllByRole("option")
+        .map((o) => o.textContent),
+    ).toEqual([
+      "Value, largest first",
+      "Value, smallest first",
+      "Name, A to Z",
+      "Name, Z to A",
+      "Units, most first",
+      "Units, fewest first",
+      "Price, highest first",
+      "Price, lowest first",
+    ]);
+    await user.selectOptions(select, "value-asc");
+    expect(await etfOrder()).toEqual([
+      "Alpha World",
+      "Global Index Fund",
+      "Waiting Fund",
+    ]);
+    const table = within(await holdings());
+    expect(
+      table
+        .getByRole("button", { name: "Value" })
+        .closest('[role="columnheader"]'),
+    ).toHaveAttribute("aria-sort", "ascending");
+    expect(localStorage.getItem("finpanel.investments.order")).toBe(
+      "value-asc",
+    );
+  });
+
+  test("the order chosen before is the one shown", async () => {
+    localStorage.setItem("finpanel.investments.order", "name-desc");
+    renderPage(orderOverview());
+    expect(await etfOrder()).toEqual([
+      "Global Index Fund",
+      "Alpha World",
+      "Waiting Fund",
+    ]);
+    expect(screen.getByRole("combobox", { name: "Order by" })).toHaveValue(
+      "name-desc",
+    );
+  });
+});
+
+describe("the split (UX review feedback-2 §3–§5)", () => {
+  test("the centre is empty, and slices of 9% or more carry their %", async () => {
+    renderPage();
+    const split = await screen.findByRole("region", { name: "Split" });
+    // No count of kinds or holdings in the centre any more.
+    expect(
+      within(split).queryByText(/^(kinds?|holdings?)$/),
+    ).not.toBeInTheDocument();
+    const labels = [...split.querySelectorAll("svg text")].map(
+      (t) => t.textContent,
+    );
+    expect(labels).toEqual(["71%", "29%", "71%", "29%"]);
+  });
+
+  test("hovering a holding shows its logo in the centre; By kind's centre stays empty", async () => {
+    const { user } = renderPage();
+    const byHolding = await screen.findByRole("region", { name: "By holding" });
+    const centre = within(byHolding).getByTestId("donut-centre");
+    expect(centre).toHaveClass("opacity-0");
+    await user.hover(within(byHolding).getAllByRole("listitem")[0]!);
+    expect(centre).toHaveClass("opacity-100");
+    expect(centre).toHaveAttribute("aria-hidden", "true");
+    expect(centre).toHaveTextContent("G");
+    expect(centre.firstElementChild).toHaveClass("size-10");
+    await user.unhover(within(byHolding).getAllByRole("listitem")[0]!);
+    expect(centre).toHaveClass("opacity-0");
+
+    const byKind = screen.getByRole("region", { name: "By kind" });
+    expect(
+      within(byKind).queryByTestId("donut-centre"),
+    ).not.toBeInTheDocument();
+  });
+
+  test("Bitcoin and Ether alone, the other coins as Altcoins with their symbols", async () => {
+    const coinOf = (symbol: string, id: string, value: string) =>
+      coinLine({
+        instrument: {
+          ...coinLine().instrument,
+          id: `i-${symbol}`,
+          symbol,
+          name: `${symbol} coin`,
+          coingecko_id: id,
+        },
+        value,
+      });
+    const { user } = renderPage(
+      overviewFixture({
+        worth: "1000.00",
+        groups: [
+          {
+            kind: "crypto",
+            value: "1000.00",
+            lines: [
+              coinOf("XBT", "bitcoin", "500.00"),
+              coinOf("ETH", "ethereum", "300.00"),
+              coinOf("SOL", "solana", "150.00"),
+              coinOf("ADA", "cardano", "50.00"),
+            ],
+          },
+        ],
+        split: [{ kind: "crypto", value: "1000.00", pct: "100.00" }],
+      }),
+    );
+    const byHolding = await screen.findByRole("region", { name: "By holding" });
+    const rows = within(byHolding).getAllByRole("listitem");
+    expect(rows.map((r) => r.textContent)).toEqual([
+      "XXBT coin50%, €500.00",
+      "EETH coin30%, €300.00",
+      "Altcoins (2)20%, €200.00",
+    ]);
+    expect(within(rows[2]!).getByText("Altcoins (2)")).toHaveAttribute(
+      "title",
+      "SOL, ADA",
+    );
+    expect(rows[2]!.querySelector("[data-group='altcoins']")).not.toBe(null);
+    await user.hover(rows[2]!);
+    expect(
+      within(byHolding)
+        .getByTestId("donut-centre")
+        .querySelector("[data-group='altcoins']"),
+    ).not.toBe(null);
+  });
 });

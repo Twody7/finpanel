@@ -112,7 +112,7 @@ function Sections({
 }
 
 /**
- * When the prices were last updated, under the title ("Updated 19:23"), and an ⓘ naming the
+ * When the prices were last updated, under the title ("Updated at 19:23"), and an ⓘ naming the
  * ones out of date. Plain text, never announced: automatic refreshes would chatter.
  */
 function UpdatedLine({ overview }: { overview: Overview }) {

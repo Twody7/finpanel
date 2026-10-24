@@ -2374,9 +2374,9 @@
   "investments": {
     "title": "Investments",
     "updated": {
-      "today": "Updated <time>{{time}}</time>",
-      "yesterday": "Updated yesterday, <time>{{time}}</time>",
-      "date": "Updated {{date}}, <time>{{time}}</time>",
+      "today": "Updated at <time>{{time}}</time>",
+      "yesterday": "Updated yesterday at <time>{{time}}</time>",
+      "date": "Updated {{date}} at <time>{{time}}</time>",
       "waiting": "Waiting for prices"
     },
     "stale": {
@@ -2425,10 +2425,7 @@
       "title": "Split",
       "byKind": "By kind",
       "byHolding": "By holding",
-      "kinds_one": "kind",
-      "kinds_other": "kinds",
-      "holdings_one": "holding",
-      "holdings_other": "holdings",
+      "altcoins": "Altcoins ({{count}})",
       "other": "Other ({{count}})",
       "small": "<1%"
     },
@@ -2441,6 +2438,17 @@
         "price": "Price",
         "value": "Value",
         "actions": "Actions"
+      },
+      "order": {
+        "label": "Order by",
+        "value-desc": "Value, largest first",
+        "value-asc": "Value, smallest first",
+        "name-asc": "Name, A to Z",
+        "name-desc": "Name, Z to A",
+        "units-desc": "Units, most first",
+        "units-asc": "Units, fewest first",
+        "price-desc": "Price, highest first",
+        "price-asc": "Price, lowest first"
       }
     },
     "line": {
@@ -2450,6 +2458,15 @@
         "date": "Price from {{date}}, {{time}}",
         "close": "Closing price of {{date}}"
       },
+      "day": {
+        "up": "Up {{pct}} today",
+        "down": "Down {{pct}} today",
+        "flat": "Unchanged today",
+        "upOn": "Up {{pct}} on {{date}}",
+        "downOn": "Down {{pct}} on {{date}}",
+        "flatOn": "Unchanged on {{date}}"
+      },
+      "priceSr": "{{priceFrom}}. {{move}}.",
       "age": {
         "hours_one": "{{count}} hour old",
         "hours_other": "{{count}} hours old",
