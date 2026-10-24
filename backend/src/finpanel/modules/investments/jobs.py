@@ -11,7 +11,8 @@ result, and the next run asks again.
 `investments.snapshot` runs at 23:30 UTC and writes the day's snapshots, catching up from the
 last one written (a missed day, or an entry recorded after the run), and from the earliest
 `from` of any recompute that failed since the last daily run that succeeded (`_failed_from`),
-so a failed recompute never leaves stale snapshots for good. `{"from": "YYYY-MM-DD"}`
+so a failed recompute never leaves stale snapshots for good. It also drops the listings picked
+a day or more ago and never bought (`instruments.prune_unused`). `{"from": "YYYY-MM-DD"}`
 recomputes from that day to today, after a backdated entry; `{"backfill": true}` values the
 year so far (`valuation.backfill`). A recompute from a day on or before a closed month's last
 day freezes that month again from the rewritten snapshot (`valuation.refreeze_from`): the
@@ -34,7 +35,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from finpanel.core.registry import JobDescriptor, job_registry
 from finpanel.modules.household import service as household_service
-from finpanel.modules.investments import fx, prices, valuation
+from finpanel.modules.investments import fx, instruments, prices, valuation
 from finpanel.modules.investments.models import FxRate
 from finpanel.modules.investments.pricing import service as pricing_service
 from finpanel.modules.investments.pricing.service import Pricing
@@ -197,6 +198,7 @@ async def snapshot(ctx: JobContext, payload: dict[str, Any]) -> dict[str, Any]:
             for household_id in await _households(session):
                 start = await _catch_up_from(session, household_id, today)
                 written += await valuation.write_snapshots(session, household_id, start, today)
+                await _prune(session, household_id)
                 await session.commit()
         return {"status": "ok", "written": written}
     # A recompute failed since: redo it from its day (or the catch-up's, if earlier).
@@ -208,8 +210,19 @@ async def snapshot(ctx: JobContext, payload: dict[str, Any]) -> dict[str, Any]:
             written += await valuation.write_snapshots(session, household_id, start, today)
             # What the failed recompute owed, not the catch-up's own day.
             await valuation.refreeze_from(session, household_id, owed)
+            await _prune(session, household_id)
             await session.commit()
     return {"status": "ok", "written": written, "redone_from": owed.isoformat()}
+
+
+# A listing picked and never bought is kept this long: a Record a buy may still be open.
+UNUSED_KEPT = timedelta(days=1)
+
+
+async def _prune(session: AsyncSession, household_id: uuid.UUID) -> None:
+    pruned = await instruments.prune_unused(session, household_id, _now() - UNUSED_KEPT)
+    if pruned:
+        log.info("unused instruments removed", extra={"count": pruned})
 
 
 async def _catch_up_from(session: AsyncSession, household_id: uuid.UUID, today: date) -> date:

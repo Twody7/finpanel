@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import uuid
+from datetime import datetime
 
-from sqlalchemy import select
+from sqlalchemy import delete, exists, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from finpanel.modules.investments.models import Instrument
+from finpanel.modules.investments.models import Holding, Instrument, LedgerEntry
 from finpanel.modules.investments.pricing.provider import Listing
 
 
@@ -63,3 +64,29 @@ def listing_of(instrument: Instrument) -> Listing:
         av_symbol=instrument.av_symbol,
         coingecko_id=instrument.coingecko_id,
     )
+
+
+async def prune_unused(session: AsyncSession, household_id: uuid.UUID, before: datetime) -> int:
+    """Delete the household's instruments created before `before` that nothing has an entry in
+    and Kraken doesn't hold: a listing picked in Record a buy and never bought (it is created
+    on pick, to be priced for the preview), or one whose every entry was deleted. Their prices
+    and empty holdings go with them. Returns how many."""
+    entries = (
+        select(LedgerEntry.id)
+        .join(Holding, Holding.id == LedgerEntry.holding_id)
+        .where(Holding.instrument_id == Instrument.id)
+    )
+    at_kraken = select(Holding.id).where(
+        Holding.instrument_id == Instrument.id, Holding.source == "exchange"
+    )
+    result = await session.execute(
+        delete(Instrument)
+        .where(
+            Instrument.household_id == household_id,
+            Instrument.created_at < before,
+            ~exists(entries),
+            ~exists(at_kraken),
+        )
+        .execution_options(synchronize_session=False)
+    )
+    return int(getattr(result, "rowcount", 0) or 0)

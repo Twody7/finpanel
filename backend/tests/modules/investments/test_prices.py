@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from finpanel.modules.banking.models import Account
 from finpanel.modules.household.models import Household
 from finpanel.modules.investments import instruments, jobs, prices
-from finpanel.modules.investments.models import FxRate, Holding, Instrument, Price
+from finpanel.modules.investments.models import FxRate, Holding, Instrument, LedgerEntry, Price
 from finpanel.modules.investments.prices import RefreshResult
 from finpanel.modules.investments.pricing.provider import PriceRateLimited
 from finpanel.modules.investments.pricing.service import USAGE_KEY
@@ -44,7 +44,18 @@ async def _hold(db: AsyncSession, household: Household, *held: Instrument) -> No
     db.add(account)
     await db.flush()
     for instrument in held:
-        db.add(Holding(account_id=account.id, instrument_id=instrument.id, source="manual"))
+        holding = Holding(account_id=account.id, instrument_id=instrument.id, source="manual")
+        db.add(holding)
+        await db.flush()
+        db.add(
+            LedgerEntry(
+                holding_id=holding.id,
+                day=date(2026, 10, 1),
+                type="buy",
+                units=Decimal(1),
+                source="manual",
+            )
+        )
     await db.flush()
 
 
@@ -219,6 +230,33 @@ async def test_refresh_only_asks_for_the_kinds_it_was_given(
     assert result == RefreshResult(refreshed=1, failed=0)
     assert fake_pricing.alpha_vantage.asked == [] and fake_pricing.yahoo.asked == []
     assert (await prices.latest_prices(db, [coin.id]))[coin.id].price == Decimal("3")
+
+
+async def test_refresh_skips_an_instrument_sold_out_everywhere(
+    household: Household, db: AsyncSession, svc: SettingsService, fake_pricing: FakePricing
+) -> None:
+    """Sold out, it would still take a share of Alpha Vantage's 25 a day, four times a day,
+    for good (M4)."""
+    held, sold, _ = await _three(db, household)
+    holding = (
+        await db.execute(select(Holding).where(Holding.instrument_id == sold.id))
+    ).scalar_one()
+    db.add(
+        LedgerEntry(
+            holding_id=holding.id,
+            day=date(2026, 10, 2),
+            type="sell",
+            units=Decimal(-1),
+            source="manual",
+        )
+    )
+    await db.flush()
+    fake_pricing.alpha_vantage.default_price = Decimal("10")
+    pricing = await fake_pricing_factory(svc)
+    result = await prices.refresh(db, pricing, household.id)
+    assert result == RefreshResult(refreshed=2, failed=0)
+    assert sold.av_symbol not in {item.av_symbol for item in fake_pricing.alpha_vantage.asked}
+    assert held.av_symbol in {item.av_symbol for item in fake_pricing.alpha_vantage.asked}
 
 
 async def test_refresh_skips_an_instrument_nothing_holds_unless_asked_for_it(

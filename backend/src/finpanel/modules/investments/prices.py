@@ -13,12 +13,12 @@ from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import exists, func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finpanel.modules.investments.instruments import listing_of
-from finpanel.modules.investments.models import Holding, Instrument, Price
+from finpanel.modules.investments.models import Holding, Instrument, LedgerEntry, Price
 from finpanel.modules.investments.pricing.provider import Listing
 from finpanel.modules.investments.pricing.service import Pricing
 
@@ -155,8 +155,10 @@ async def refresh(
     instrument_ids: Iterable[uuid.UUID] | None = None,
 ) -> RefreshResult:
     """Ask for the latest price of the household's instruments (of `kinds`, or all) and store
-    what came back as intraday rows. Only instruments something holds are asked for: one added
-    and never held (a buy that was cancelled) would spend Alpha Vantage's 25 a day for nothing.
+    what came back as intraday rows. Only instruments something holds units of are asked for:
+    one added and never held (a buy that was cancelled), or sold out everywhere, would spend
+    Alpha Vantage's 25 a day for nothing. A Kraken holding counts as held (its units come from
+    Kraken, not the ledger); units dated tomorrow count too.
     `instrument_ids` asks for exactly those instead, held or not (a listing just added is
     priced at once). An instrument the sources couldn't price keeps its old row and counts as
     failed; the rest is kept either way. Flushes; the caller commits."""
@@ -166,8 +168,22 @@ async def refresh(
     if instrument_ids is not None:
         query = query.where(Instrument.id.in_(list(instrument_ids)))
     else:
-        query = query.where(exists().where(Holding.instrument_id == Instrument.id))
-    found = list((await session.execute(query)).scalars())
+        held = (
+            select(Holding.instrument_id)
+            .outerjoin(LedgerEntry, LedgerEntry.holding_id == Holding.id)
+            .group_by(Holding.id)
+            .having(
+                or_(
+                    func.bool_or(Holding.source == "exchange"),
+                    func.coalesce(func.sum(LedgerEntry.units), 0) != 0,
+                )
+            )
+        )
+        query = query.where(Instrument.id.in_(held))
+    # In the order they were added: which ones a provider's daily limit leaves out is stable.
+    found = list(
+        (await session.execute(query.order_by(Instrument.created_at, Instrument.id))).scalars()
+    )
     if not found:
         return RefreshResult(0, 0)
     by_listing: dict[Listing, Instrument] = {listing_of(i): i for i in found}

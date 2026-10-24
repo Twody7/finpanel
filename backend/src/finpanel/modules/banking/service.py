@@ -939,7 +939,7 @@ def manual_balance_after(before: Decimal, delta: Decimal) -> Decimal:
 
 async def adjust_manual_balance(
     session: AsyncSession,
-    actor_id: uuid.UUID,
+    actor_id: uuid.UUID | None,
     account_id: uuid.UUID,
     household_id: uuid.UUID,
     delta: Decimal,
@@ -948,9 +948,10 @@ async def adjust_manual_balance(
 ) -> AccountBalance:
     """Move a manual account's balance by `delta` from its latest snapshot (none counts as 0).
 
-    For what another module moves on its own (a buy paid from broker cash): `reason` names it
-    in the audit log. The account row is locked first, so two moves at once add up instead of
-    one overwriting the other. An archived account's balance stays as it was archived.
+    For what another module moves on its own (a buy paid from broker cash, a transfer the
+    plan's checklist matched): `reason` names it in the audit log; no actor is the system.
+    The account row is locked first, so two moves at once add up instead of one overwriting
+    the other. An archived account's balance stays as it was archived.
     """
     account = await get_account(session, account_id, household_id)
     if account.archived_at is not None:

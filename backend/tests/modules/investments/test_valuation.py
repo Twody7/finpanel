@@ -807,6 +807,39 @@ async def test_deleting_the_only_account_with_holdings_clears_their_history(
     assert year is not None and (year.change, year.added) == (_d("0"), _d("0"))
 
 
+async def test_the_daily_run_drops_listings_picked_but_never_held(
+    app: FastAPI, household: Household, fake_pricing: FakePricing, fake_ecb: FakeEcb
+) -> None:
+    """Record a buy creates the listing on pick (Ruling 17): a cancelled pick leaves it and
+    its prices behind, until the next daily run a day later (M5)."""
+    long_ago = datetime.now(UTC) - timedelta(days=2)
+    async with app.state.session_factory() as s:
+        broker = await _account(s, household, "Broker")
+        kraken = await _account(s, household, "Kraken", kind="exchange")
+        picked = await _instrument(s, household, "OLD")
+        fresh = await _instrument(s, household, "NEW")
+        held = await _instrument(s, household, "HLD")
+        at_kraken = await _instrument(s, household, "KRK", kind="crypto")
+        emptied = await _instrument(s, household, "EMP")
+        await _price(s, picked, date(2026, 10, 20), "5")
+        await _entry(s, await _holding(s, broker, held), "1", date(2026, 10, 1))
+        await _holding(s, kraken, at_kraken, source="exchange")
+        # Its only entry deleted: a holding with nothing in it.
+        await _holding(s, broker, emptied)
+        for instrument in (picked, held, at_kraken, emptied):
+            instrument.created_at = long_ago
+        await s.commit()
+        ids = {i.symbol: i.id for i in (picked, fresh, held, at_kraken, emptied)}
+
+    await jobs.snapshot(_ctx(app), {})
+    async with app.state.session_factory() as s:
+        left = set((await s.execute(select(Instrument.symbol))).scalars())
+        assert left == {"NEW", "HLD", "KRK"}
+        assert (
+            await s.execute(select(func.count()).where(Price.instrument_id == ids["OLD"]))
+        ).scalar_one() == 0
+
+
 def _run(status: str, payload: dict[str, Any], minute: int) -> JobRun:
     at = datetime(2026, 10, 22, 12, minute, tzinfo=UTC)
     return JobRun(

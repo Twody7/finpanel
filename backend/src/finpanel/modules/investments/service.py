@@ -444,6 +444,12 @@ async def before_account_deleted(
         await valuation.queue_recompute(session, household_id, earliest)
 
 
+async def freeze_month(session: AsyncSession, household_id: uuid.UUID, month: date) -> None:
+    """Keep the household's investments value on a month's last day as it is closed (the
+    plan's month close): `valuation.freeze_month`."""
+    await valuation.freeze_month(session, household_id, month)
+
+
 async def _has_entries(session: AsyncSession, household_id: uuid.UUID) -> bool:
     found = await session.execute(
         select(LedgerEntry.id)

@@ -1,14 +1,17 @@
 from __future__ import annotations
 
+import asyncio
 from datetime import date
 from decimal import Decimal
 
+from fastapi import FastAPI
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finpanel.core.audit import AuditLog
 from finpanel.modules.banking import service as banking
 from finpanel.modules.household.models import Household
+from finpanel.modules.plan.models import MonthlyPlan
 from tests.modules.plan.conftest import add_tx
 from tests.modules.plan.test_matching import _confirmed, _match
 
@@ -82,3 +85,32 @@ async def test_an_archived_broker_is_skipped_without_failing_the_match(
     await db.refresh(line)
     assert (line.state, line.balance_recorded_at) == ("matched", None)  # type: ignore[attr-defined]
     assert await _audits(db) == []
+
+
+async def test_a_buy_saved_while_the_sync_adds_a_transfer_keeps_both_moves(
+    app: FastAPI, household: Household
+) -> None:
+    """The automatic add locks the broker's account row as the ledger does, so neither move
+    overwrites the other (M3)."""
+    factory = app.state.session_factory
+    async with factory() as setup:
+        s = await _confirmed(household, setup, crypto_kind="broker_cash")
+        await add_tx(
+            setup, s["joint"], "-400", date(2026, 10, 5), counterparty="Crypto X", remittance="R"
+        )
+        crypto_id = s["crypto"].id  # type: ignore[attr-defined]
+        plan_id = s["plan"].id  # type: ignore[attr-defined]
+        await setup.commit()
+    async with factory() as buying, factory() as syncing:
+        # A buy paid from the broker's cash, not yet committed.
+        await banking.adjust_manual_balance(
+            buying, household.id, crypto_id, household.id, D("-100"), reason="investments.buy"
+        )
+        plan = await syncing.get(MonthlyPlan, plan_id)
+        late = asyncio.create_task(_match(syncing, household, plan))
+        await asyncio.sleep(0.5)  # the sync waits on the buy's lock
+        await buying.commit()
+        assert await late == 1
+        await syncing.commit()
+    async with factory() as check:
+        assert await _balance(check, household, s["crypto"]) == D("1300")
