@@ -665,14 +665,21 @@ async def last_snapshot_day(session: AsyncSession, household_id: uuid.UUID) -> d
 async def queue_recompute(session: AsyncSession, household_id: uuid.UUID, day: date) -> None:
     """The holdings' history changed from `day` on: when a snapshot of that day (or a later
     one) is already written, or the day is before today, queue the snapshots' recompute from
-    it. An entry dated today and recorded after the day's 23:30 snapshot is recomputed into it
-    too, or tomorrow would read it as the market's doing; before that run, the run writes it.
-    A recompute already waiting from as early covers it, and is held so it can't start before
-    this transaction commits."""
+    it (`queue_from`). An entry dated today and recorded after the day's 23:30 snapshot is
+    recomputed into it too, or tomorrow would read it as the market's doing; before that run,
+    the run writes it."""
     if day >= today():
         last = await last_snapshot_day(session, household_id)
         if last is None or day > last:
             return
+    await queue_from(session, day)
+
+
+async def queue_from(session: AsyncSession, day: date) -> None:
+    """Queue the snapshots' recompute from `day`, for every household: after a backdated entry,
+    or once exchange rates missing since `day` are caught up (`fx.catch_up`). A recompute
+    already waiting from as early covers it, and is held so it can't start before this
+    transaction commits."""
     start = day.isoformat()
     for run in await jobs_service.queued_runs_held(session, JOB_NAME):
         waiting = run.payload.get("from")
@@ -955,8 +962,8 @@ async def _has_close(session: AsyncSession, instrument_id: uuid.UUID, day: date)
     return found.first() is not None
 
 
-async def _fetch(session: AsyncSession, svc: Pricing, instrument: Instrument, start: date) -> None:
-    """Closes from `start` on, as far as the sources go.
+async def _fetch(session: AsyncSession, svc: Pricing, instrument: Instrument, start: date) -> bool:
+    """Closes from `start` on, as far as the sources go; False when none could be had.
 
     - CoinGecko serves 365 days at most, and silently less when asked for more: the start is
       clamped to that.
@@ -969,28 +976,38 @@ async def _fetch(session: AsyncSession, svc: Pricing, instrument: Instrument, st
         start = max(start, now - timedelta(days=MAX_HISTORY_DAYS - 1))
     try:
         await prices.fetch_history(session, svc, instrument, start)
-        return
+        return True
     except PriceError as exc:
         error: PriceError = exc
     compact = now - timedelta(days=COMPACT_DAYS)
     if instrument.kind != "crypto" and start < compact:
         try:
             await prices.fetch_history(session, svc, instrument, compact)
-            return
+            return True
         except PriceError as exc:
             error = exc
-    log.info(
+    # Those days are valued without the listing (counted in `missing`). Never a URL.
+    log.warning(
         "price history unavailable",
-        extra={"instrument_id": str(instrument.id), "error": type(error).__name__},
+        extra={
+            "instrument_id": str(instrument.id),
+            "kind": instrument.kind,
+            "symbol": instrument.symbol,
+            "start": start.isoformat(),
+            "end": now.isoformat(),
+            "error": type(error).__name__,
+        },
     )
+    return False
 
 
 async def load_history(
     session: AsyncSession, svc: Pricing, household_id: uuid.UUID, start: date, end: date
-) -> None:
+) -> int:
     """Make sure each listing held between `start` and `end` has its closes from `start` (or
     its first entry, if later), and the ECB's rates that far back. A source that can't answer
-    is logged and skipped: those days are valued without it."""
+    is logged and skipped: those days are valued without it. Returns how many listings' closes
+    couldn't be had."""
     rows = await session.execute(
         select(Holding.instrument_id, func.min(LedgerEntry.day))
         .join(LedgerEntry, LedgerEntry.holding_id == Holding.id)
@@ -1010,12 +1027,13 @@ async def load_history(
     )
     wanted = set(firsts) | kraken
     if not wanted:
-        return
+        return 0
     instruments = (
         await session.execute(select(Instrument).where(Instrument.id.in_(wanted)))
     ).scalars()
     currency = await _base_currency(session)
     foreign = False
+    failed = 0
     for instrument in sorted(instruments, key=lambda i: i.symbol):
         first = firsts.get(instrument.id)
         needed = max(start, first) if first is not None else start
@@ -1023,23 +1041,35 @@ async def load_history(
             continue
         foreign = foreign or instrument.currency != currency
         if not await _has_close(session, instrument.id, needed):
-            await _fetch(session, svc, instrument, needed - HISTORY_MARGIN)
+            if not await _fetch(session, svc, instrument, needed - HISTORY_MARGIN):
+                failed += 1
     if foreign:
         oldest = (await session.execute(select(func.min(FxRate.day)))).scalar_one()
         if oldest is None or oldest > start - HISTORY_MARGIN:
             try:
                 await fx.refresh_rates(session, full=True)
-            except fx.FxUnavailable:
-                log.warning("ecb rates unavailable")
+            except fx.FxUnavailable as exc:
+                # The message carries a status code at most, never a body.
+                log.warning("ecb rates unavailable", extra={"cause": str(exc)})
+    return failed
 
 
-async def backfill(session: AsyncSession, svc: Pricing, household_id: uuid.UUID) -> int:
+@dataclass(frozen=True)
+class Backfill:
+    written: int
+    # Listings whose closes couldn't be had (`load_history`).
+    history_failed: int
+
+
+async def backfill(session: AsyncSession, svc: Pricing, household_id: uuid.UUID) -> Backfill:
     """Value every day of the year so far, from the ledger's units then and the closes and
     rates of each day: from 31 December, so that "since January" has its base, to yesterday
     (the daily run writes today). Days before a listing held then had any price, where its
     history couldn't be had, are not written: the figures run from the first snapshot
-    instead. Returns how many snapshots were written. Flushes; the caller commits."""
+    instead. Returns how many snapshots were written, and how many listings had no history.
+    Flushes; the caller commits."""
     now = today()
     start, end = date(now.year - 1, 12, 31), now - timedelta(days=1)
-    await load_history(session, svc, household_id, start, end)
-    return await _write(session, household_id, start, end, priced_only=True)
+    failed = await load_history(session, svc, household_id, start, end)
+    written = await _write(session, household_id, start, end, priced_only=True)
+    return Backfill(written, failed)

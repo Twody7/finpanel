@@ -1307,7 +1307,33 @@ async def test_a_foreign_buy_is_refused_while_the_ecb_does_not_answer(
         f"{BASE}/entries", json=_dollar_buy(dollars), headers=await _csrf(logged_in)
     )
     assert r.status_code == 409
-    assert r.json()["detail"] == "Exchange rates aren't loaded yet: try again in a minute"
+    assert r.json()["detail"] == (
+        "The European Central Bank isn't answering: try again in a few minutes"
+    )
+
+
+async def test_a_foreign_buy_after_a_gap_in_the_rates_catches_them_up_first(
+    app: FastAPI, logged_in: httpx.AsyncClient, dollars: Dollars, fake_ecb: FakeEcb
+) -> None:
+    # Rates are stored, but the newest is ten days old: the scheduled fetch stalled.
+    async with _committed(app) as s:
+        s.add(FxRate(day=date(2026, 10, 13), currency="USD", per_eur=Decimal("1.25")))
+    fake_ecb.days = {date(2026, 10, 21): {"USD": Decimal("1.25")}}
+    buy = {**_dollar_buy(dollars), "day": "2026-10-23"}
+    h = await _csrf(logged_in)
+    r = await logged_in.post(f"{BASE}/entries/preview", json=buy, headers=h)
+    assert r.status_code == 200, r.text
+    assert r.json()["cash"]["after"] == "920.0000"
+    assert fake_ecb.calls == ["recent"]
+    saved = await logged_in.post(f"{BASE}/entries", json=buy, headers=h)
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["entries"][0]["cash_amount"] == "-80.0000"
+    async with _committed(app) as s:
+        runs = (
+            await s.execute(select(JobRun.payload).where(JobRun.job_name == "investments.snapshot"))
+        ).scalars()
+        # The days the rates were missing are valued again.
+        assert {"from": "2026-10-14"} in list(runs)
 
 
 async def test_previews_in_a_row_download_the_rates_at_most_once(

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
@@ -169,7 +169,8 @@ def listing(**overrides: Any) -> Listing:
 
 
 class FakeEcb:
-    """An in-memory `EcbSource`: `today` answers `daily`, `days` answers `history`."""
+    """An in-memory `EcbSource`: `today` answers `daily`, `days` answers `history` and, the
+    last 90 of them before `today_on`, `recent`."""
 
     def __init__(self) -> None:
         self.today: dict[str, Decimal] = {}
@@ -184,6 +185,11 @@ class FakeEcb:
     async def history(self) -> dict[date, dict[str, Decimal]]:
         self.calls.append("history")
         return {day: dict(rates) for day, rates in self.days.items()}
+
+    async def recent(self) -> dict[date, dict[str, Decimal]]:
+        self.calls.append("recent")
+        since = self.today_on - timedelta(days=90)
+        return {day: dict(rates) for day, rates in self.days.items() if day > since}
 
 
 @pytest.fixture(autouse=True)

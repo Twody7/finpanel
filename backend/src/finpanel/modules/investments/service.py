@@ -585,8 +585,8 @@ async def _converted_prices(
 ) -> list[tuple[LedgerEntry, Decimal | None, Decimal | None]]:
     """The moved entries' prices and fees in the new listing's currency, each at its own
     day's rate (prices and fees are in the listing's currency): what was paid stays what was
-    paid. Refused, before anything moves, when a rate is missing. With no rates stored at all
-    the ECB is asked first, in a session of its own (`fx.load_on_demand`)."""
+    paid. Refused, before anything moves, when a rate is missing. When the stored rates stop
+    before those days the ECB is asked first, in a session of its own (`ledger.load_rates`)."""
     entries = list(
         (
             await session.execute(
@@ -608,11 +608,14 @@ async def _converted_prices(
 
     found = await factors()
     if any(f is None for f in found.values()):
-        empty, _ = await fx.missing_currencies(session, (old, new))
-        if empty and rates is not None and await fx.load_on_demand(rates):
+        answered = True
+        if rates is not None and await fx.behind(session, max(e.day for e in entries)):
+            answered = await ledger.load_rates(rates)
             found = await factors()
-            empty, _ = await fx.missing_currencies(session, (old, new))
+        empty, _ = await fx.missing_currencies(session, (old, new))
         if any(f is None for f in found.values()):
+            if not answered:
+                raise Conflict(ledger.ECB_DOWN)
             raise Conflict(ledger.NO_RATES if empty else NO_RELIST_RATE.format(old=old, new=new))
     out: list[tuple[LedgerEntry, Decimal | None, Decimal | None]] = []
     for e in entries:

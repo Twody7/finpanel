@@ -32,6 +32,7 @@ ENTRY_NOT_FOUND = "Entry not found"
 ARCHIVED = "The account is archived: restore it to record entries"
 FUTURE = "The date is in the future: pick today or an earlier day"
 NO_RATES = "Exchange rates aren't loaded yet: try again in a minute"
+ECB_DOWN = "The European Central Bank isn't answering: try again in a few minutes"
 NOT_QUOTED = (
     "There's no exchange rate for {currency}, so finpanel can't move the cash: leave the "
     "price empty, then update the cash by hand"
@@ -256,9 +257,10 @@ async def _cash_amount(
 ) -> Decimal | None:
     """What the entry moves in the account's cash, or None when it moves none. With no rate
     for the day it is refused, never saved without the cash it promised: a currency the ECB
-    doesn't quote says so; otherwise the rates aren't loaded yet. A new install records its
-    first buys before the first scheduled fetch, so with no rate stored at all the ECB is
-    asked first (`fx.load_on_demand`, in its own session, never this one)."""
+    doesn't quote says so; an ECB that didn't answer says so; otherwise the rates aren't loaded
+    yet. When the stored rates stop before the day (none yet on a new install, or a scheduled
+    fetch that stalled) the ECB is asked first (`fx.load_on_demand`, in its own session, never
+    this one)."""
     if account.kind != "manual" or entry.price is None or entry.type == "adjust":
         return None
     gross = entry.units * entry.price
@@ -266,16 +268,23 @@ async def _cash_amount(
     amount = -(gross + fees) if entry.type == "buy" else gross - fees
     pair = (instrument.currency, account.currency)
     cash = await fx.convert(session, entry.day, amount, *pair)
+    answered = True
     if cash is None:
-        empty, missing = await fx.missing_currencies(session, pair)
-        if empty and rates is not None and await fx.load_on_demand(rates):
+        if rates is not None and await fx.behind(session, entry.day):
+            answered = await load_rates(rates)
             cash = await fx.convert(session, entry.day, amount, *pair)
-            empty, missing = await fx.missing_currencies(session, pair)
+        empty, missing = await fx.missing_currencies(session, pair)
         if cash is None and not empty and missing:
             raise Conflict(NOT_QUOTED.format(currency=sorted(missing)[0]))
     if cash is None:
-        raise Conflict(NO_RATES)
+        raise Conflict(NO_RATES if answered else ECB_DOWN)
     return _cash_or_none(cash)
+
+
+async def load_rates(rates: async_sessionmaker[AsyncSession]) -> bool:
+    """Catch the exchange rates up now (`fx.load_on_demand`); a gap it fills queues the
+    snapshots' recompute from its first day. False when the ECB didn't answer."""
+    return await fx.load_on_demand(rates, today=valuation.today(), on_gap=valuation.queue_from)
 
 
 async def _move_cash(

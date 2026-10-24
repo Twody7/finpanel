@@ -9,6 +9,7 @@ today (`valuation.today` is patched); every figure is invented.
 from __future__ import annotations
 
 import base64
+import logging
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
@@ -24,7 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from finpanel.modules.banking import service as banking
 from finpanel.modules.banking.models import Account
 from finpanel.modules.household.models import Household, HouseholdChild
-from finpanel.modules.investments import jobs, ledger, valuation
+from finpanel.modules.investments import fx, jobs, ledger, valuation
 from finpanel.modules.investments.models import (
     FxRate,
     Holding,
@@ -948,7 +949,7 @@ async def test_the_daily_run_catches_up_from_the_last_snapshot(
         await s.commit()
 
     result = await jobs.snapshot(_ctx(app), {})
-    assert result == {"status": "ok", "written": 4}
+    assert result == {"status": "ok", "written": 4, "history_failed": 0}
     async with app.state.session_factory() as s:
         days = (
             (await s.execute(select(ValuationSnapshot.day).order_by(ValuationSnapshot.day.asc())))
@@ -1008,7 +1009,7 @@ async def test_backfill_values_each_month_end_from_history_and_the_ledger(
     fake_pricing.yahoo.history = history  # type: ignore[method-assign]
 
     pricing = await pricing_service.FACTORY(_svc(db))
-    written = await valuation.backfill(db, pricing, household.id)
+    written = (await valuation.backfill(db, pricing, household.id)).written
 
     # From the week before 31 December, or the week before the first entry if that is later.
     assert sorted(asked) == [("EXW", date(2025, 12, 24)), ("USS", date(2026, 4, 27))]
@@ -1053,7 +1054,7 @@ async def test_backfill_starts_where_a_listing_without_history_has_a_price(
     await _price(db, no_history, date(2026, 10, 20), "10", close=False)
 
     pricing = await pricing_service.FACTORY(_svc(db))
-    written = await valuation.backfill(db, pricing, household.id)
+    written = (await valuation.backfill(db, pricing, household.id)).written
     assert written == 3  # 20, 21 and 22 October
     assert await _snapshot(db, household, date(2026, 10, 19)) is None
     first = await _snapshot(db, household, date(2026, 10, 20))
@@ -1170,11 +1171,12 @@ async def test_a_childs_variation_ignores_the_households_frozen_close(
     assert own is not None and own.change == _d("-949.0000")
 
 
-async def test_a_from_that_is_not_a_date_is_ignored_without_failing_the_run(
+async def test_a_from_that_is_not_a_date_fails_the_run(
     app: FastAPI, household: Household, fake_pricing: FakePricing, fake_ecb: FakeEcb
 ) -> None:
-    result = await jobs.snapshot(_ctx(app), {"from": "not-a-date"})
-    assert result["status"] == "ignored"
+    # Only finpanel queues these: a bad one is a bug, and the run shows failed.
+    with pytest.raises(ValueError, match="not a date"):
+        await jobs.snapshot(_ctx(app), {"from": "not-a-date"})
     async with app.state.session_factory() as s:
         assert (await s.execute(select(ValuationSnapshot))).first() is None
 
@@ -1192,3 +1194,92 @@ async def test_snapshot_writes_wait_for_each_other(app: FastAPI, household: Hous
             await valuation.write_snapshots(waiter, household.id, TODAY, TODAY)
         await waiter.rollback()
         await holder.rollback()
+
+
+async def test_the_days_the_rates_were_missing_are_valued_again_once_caught_up(
+    app: FastAPI,
+    household: Household,
+    fake_pricing: FakePricing,
+    fake_ecb: FakeEcb,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    factory = app.state.session_factory
+    async with factory() as s:
+        account = await _account(s, household, "Test broker")
+        stock = await _instrument(s, household, "USX", kind="stock", currency="USD")
+        await _entry(s, await _holding(s, account, stock), "10", date(2026, 10, 1))
+        await _price(s, stock, date(2026, 10, 1), "10")
+        # The last rate finpanel fetched before the worker stopped.
+        s.add(FxRate(day=date(2026, 10, 1), currency="USD", per_eur=Decimal("1.25")))
+        await valuation.write_snapshots(s, household.id, date(2026, 10, 1), date(2026, 10, 22))
+        await s.commit()
+        gap_day = await _snapshot(s, household, date(2026, 10, 15))
+        # A week past the last rate the dollar listing drops out: never a made-up figure.
+        assert gap_day is not None and (gap_day.value, gap_day.missing) == (_d("0.0000"), 1)
+
+    fake_ecb.days = {
+        date(2026, 10, 1) + timedelta(days=n): {"USD": Decimal("1.25")} for n in range(22)
+    }
+    monkeypatch.setattr(jobs, "_now", lambda: datetime(2026, 10, 23, 9, 10, tzinfo=UTC))
+    await jobs.refresh_prices(_ctx(app), {})
+    async with factory() as s:
+        run = (
+            await s.execute(select(JobRun).where(JobRun.job_name == "investments.snapshot"))
+        ).scalar_one()
+    await jobs.snapshot(_ctx(app), run.payload)
+
+    async with factory() as s:
+        gap_day = await _snapshot(s, household, date(2026, 10, 15))
+        # 10 units at 10 dollars, at 0.80 euro.
+        assert gap_day is not None and (gap_day.value, gap_day.missing) == (_d("80.0000"), 0)
+
+
+async def test_a_history_that_cannot_be_had_is_a_warning_and_a_count_in_the_result(
+    app: FastAPI,
+    household: Household,
+    fake_pricing: FakePricing,
+    fake_ecb: FakeEcb,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    factory = app.state.session_factory
+    async with factory() as s:
+        account = await _account(s, household, "Test broker")
+        # The fakes know no history for it, and it was never priced.
+        etf = await _instrument(s, household, "NOH")
+        await _entry(s, await _holding(s, account, etf), "3", date(2026, 10, 5))
+        await s.commit()
+    caplog.set_level(logging.INFO, logger="finpanel.investments")
+    result = await jobs.snapshot(_ctx(app), {"from": "2026-10-10"})
+    assert result["status"] == "ok" and result["history_failed"] == 1
+    [record] = [r for r in caplog.records if r.getMessage() == "price history unavailable"]
+    assert record.levelno == logging.WARNING
+    fields = {k: getattr(record, k, None) for k in ("kind", "symbol", "start", "end")}
+    assert fields == {"kind": "etf", "symbol": "NOH", "start": "2026-10-03", "end": "2026-10-23"}
+    assert "http" not in caplog.text
+
+    backfilled = await jobs.snapshot(_ctx(app), {"backfill": True})
+    assert backfilled["history_failed"] == 1
+
+
+async def test_rates_the_ecb_cannot_send_for_a_recompute_are_logged_with_the_cause(
+    app: FastAPI,
+    household: Household,
+    fake_pricing: FakePricing,
+    fake_ecb: FakeEcb,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    factory = app.state.session_factory
+    async with factory() as s:
+        account = await _account(s, household, "Test broker")
+        stock = await _instrument(s, household, "USY", kind="stock", currency="USD")
+        await _entry(s, await _holding(s, account, stock), "1", date(2026, 10, 5))
+        await _price(s, stock, date(2026, 10, 1), "10")
+        await s.commit()
+
+    async def down() -> dict[date, dict[str, Decimal]]:
+        raise fx.FxUnavailable("The ECB answered 500")
+
+    fake_ecb.history = down  # type: ignore[method-assign]
+    caplog.set_level(logging.WARNING, logger="finpanel.investments")
+    await jobs.snapshot(_ctx(app), {"from": "2026-10-10"})
+    assert "The ECB answered 500" in [getattr(r, "cause", None) for r in caplog.records]

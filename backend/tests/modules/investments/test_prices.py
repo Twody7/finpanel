@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import logging
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
@@ -14,11 +15,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from finpanel.modules.banking.models import Account
 from finpanel.modules.household.models import Household
-from finpanel.modules.investments import instruments, jobs, prices
+from finpanel.modules.investments import fx, instruments, jobs, prices
 from finpanel.modules.investments.models import FxRate, Holding, Instrument, LedgerEntry, Price
 from finpanel.modules.investments.prices import RefreshResult
 from finpanel.modules.investments.pricing.provider import PriceRateLimited
 from finpanel.modules.investments.pricing.service import USAGE_KEY
+from finpanel.modules.jobs.models import JobRun
 from finpanel.modules.settings.service import DataKeyProvider, SettingsService
 from finpanel.worker.runner import JobContext
 from tests.conftest import MASTER_KEY
@@ -394,3 +396,49 @@ async def test_the_job_commits_the_alpha_vantage_budget_before_its_requests(
     monkeypatch.setattr(jobs, "_now", lambda: datetime(2026, 10, 23, 12, 10, tzinfo=UTC))
     await jobs.refresh_prices(_ctx(app), {})
     assert seen and all(s == {"day": "2026-10-23", "count": 3} for s in seen)
+
+
+async def test_rates_ten_days_old_are_caught_up_at_any_hour_and_the_gap_recomputed(
+    app: FastAPI,
+    household: Household,
+    fake_pricing: FakePricing,
+    fake_ecb: FakeEcb,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async with app.state.session_factory() as s:
+        s.add(FxRate(day=date(2026, 10, 13), currency="USD", per_eur=Decimal("1.1")))
+        await s.commit()
+    fake_ecb.days = {date(2026, 10, 22): {"USD": Decimal("1.2")}}
+    # 13:10 on a Friday: not the daily file's hour.
+    monkeypatch.setattr(jobs, "_now", lambda: datetime(2026, 10, 23, 13, 10, tzinfo=UTC))
+    result = await jobs.refresh_prices(_ctx(app), {})
+    assert fake_ecb.calls == ["recent"]
+    assert result["fx_rows"] == 1 and "fx_failed" not in result
+    async with app.state.session_factory() as s:
+        runs = (
+            await s.execute(select(JobRun.payload).where(JobRun.job_name == "investments.snapshot"))
+        ).scalars()
+        assert list(runs) == [{"from": "2026-10-14"}]
+    # Caught up: the next run asks nothing until 16:10.
+    await jobs.refresh_prices(_ctx(app), {})
+    assert fake_ecb.calls == ["recent"]
+
+
+async def test_an_ecb_that_does_not_answer_is_logged_with_its_cause_and_flagged(
+    app: FastAPI,
+    household: Household,
+    fake_pricing: FakePricing,
+    fake_ecb: FakeEcb,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    async def down() -> dict[date, dict[str, Decimal]]:
+        raise fx.FxUnavailable("The ECB answered 502")
+
+    fake_ecb.history = down  # type: ignore[method-assign]
+    caplog.set_level(logging.WARNING, logger="finpanel.investments")
+    monkeypatch.setattr(jobs, "_now", lambda: datetime(2026, 10, 23, 13, 10, tzinfo=UTC))
+    result = await jobs.refresh_prices(_ctx(app), {})
+    assert result["status"] == "ok"
+    assert (result["fx_rows"], result["fx_failed"]) == (0, True)
+    assert "The ECB answered 502" in [getattr(r, "cause", None) for r in caplog.records]

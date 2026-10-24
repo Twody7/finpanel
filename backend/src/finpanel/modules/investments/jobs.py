@@ -2,8 +2,9 @@
 
 Hourly at :10. Crypto trades round the clock and is priced every run; stocks, ETFs and funds
 only at 08, 12, 16 and 20 UTC on weekdays, which keeps Alpha Vantage's 25 requests a day
-enough. The ECB's rates ride along: all of history once while `fx_rate` is empty, then the
-daily file at 16:10 UTC.
+enough. The ECB's rates ride along: caught up whenever their newest day is more than three days
+old (all of history while `fx_rate` is empty or the gap is long, else the 90-day file, and the
+gap's snapshots recomputed), then the daily file at 16:10 UTC.
 
 The run never fails because prices were unavailable: a source with no answer is a count in the
 result, and the next run asks again.
@@ -27,16 +28,15 @@ import logging
 import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finpanel.core.registry import JobDescriptor, job_registry
 from finpanel.modules.household import service as household_service
 from finpanel.modules.investments import fx, instruments, prices, valuation
-from finpanel.modules.investments.models import FxRate
 from finpanel.modules.investments.pricing import service as pricing_service
 from finpanel.modules.investments.pricing.service import Pricing
 from finpanel.modules.jobs import service as jobs_service
@@ -77,25 +77,42 @@ def next_refresh_at(kind: str, now: datetime) -> datetime:
     return at
 
 
-async def _refresh_fx(ctx: JobContext, now: datetime) -> int:
+@dataclass(frozen=True)
+class _Fx:
+    rows: int = 0
+    failed: bool = False
+
+
+async def _refresh_fx(ctx: JobContext, now: datetime) -> _Fx:
+    """The ECB's rates: caught up at any hour while their newest day is more than three days
+    old (none yet, or a worker that was down, or ECB fetches that failed), then the daily file
+    at 16:10 UTC. A gap the catch-up fills queues the snapshots' recompute from its first
+    day: those days were valued without the listings the rates convert."""
     async with ctx.session_factory() as session:
-        empty = (await session.execute(select(func.count()).select_from(FxRate))).scalar_one() == 0
-        if not empty and now.hour != FX_DAILY_HOUR:
-            return 0
+        stale = fx.is_stale(await fx.newest_day(session), now.date())
+        if not stale and now.hour != FX_DAILY_HOUR:
+            return _Fx()
         try:
-            written = await fx.refresh_rates(session, full=empty)
+            if stale:
+                caught = await fx.catch_up(session, now.date())
+                written = caught.written
+                if caught.gap_from is not None:
+                    await valuation.queue_from(session, caught.gap_from)
+            else:
+                written = await fx.refresh_rates(session, full=False)
             await session.commit()
-        except fx.FxUnavailable:
-            log.warning("ecb rates unavailable")
-            return 0
-        return written
+        except fx.FxUnavailable as exc:
+            # The message carries a status code at most, never a body (`fx.EcbSource._get`).
+            log.warning("ecb rates unavailable", extra={"cause": str(exc)})
+            return _Fx(failed=True)
+        return _Fx(rows=written)
 
 
 async def refresh_prices(ctx: JobContext, payload: dict[str, Any]) -> dict[str, Any]:
     now = _now()
     # None: every kind. Off market hours only the kinds that trade round the clock.
     kinds: set[str] | None = None if refreshes("stock", now) else {"crypto"}
-    fx_rows = await _refresh_fx(ctx, now)
+    rates = await _refresh_fx(ctx, now)
 
     refreshed = failed = 0
     async with _pricing(ctx) as pricing, ctx.session_factory() as session:
@@ -105,7 +122,15 @@ async def refresh_prices(ctx: JobContext, payload: dict[str, Any]) -> dict[str, 
             await session.commit()
             refreshed += result.refreshed
             failed += result.failed
-    return {"status": "ok", "refreshed": refreshed, "failed": failed, "fx_rows": fx_rows}
+    out: dict[str, Any] = {
+        "status": "ok",
+        "refreshed": refreshed,
+        "failed": failed,
+        "fx_rows": rates.rows,
+    }
+    if rates.failed:
+        out["fx_failed"] = True
+    return out
 
 
 @asynccontextmanager
@@ -161,58 +186,77 @@ async def _failed_from(session: AsyncSession, today: date) -> date | None:
     return min((day for day, _ in owed), default=None)
 
 
-async def _recompute(ctx: JobContext, start: date, today: date) -> int:
-    written = 0
+@dataclass
+class _Written:
+    snapshots: int = 0
+    history_failed: int = 0
+
+
+async def _recompute(ctx: JobContext, start: date, today: date) -> _Written:
+    out = _Written()
     async with _pricing(ctx) as pricing, ctx.session_factory() as session:
         for household_id in await _households(session):
             # A backdated entry may be in a listing whose closes don't go back that far.
-            await valuation.load_history(session, pricing, household_id, start, today)
+            out.history_failed += await valuation.load_history(
+                session, pricing, household_id, start, today
+            )
             await session.commit()
-            written += await valuation.write_snapshots(session, household_id, start, today)
+            out.snapshots += await valuation.write_snapshots(session, household_id, start, today)
             await valuation.refreeze_from(session, household_id, start)
             await session.commit()
-    return written
+    return out
 
 
 async def snapshot(ctx: JobContext, payload: dict[str, Any]) -> dict[str, Any]:
     today = valuation.today()
-    written = 0
+    out = _Written()
     if payload.get("backfill"):
         async with _pricing(ctx) as pricing, ctx.session_factory() as session:
             for household_id in await _households(session):
-                written += await valuation.backfill(session, pricing, household_id)
+                filled = await valuation.backfill(session, pricing, household_id)
+                out.snapshots += filled.written
+                out.history_failed += filled.history_failed
                 await session.commit()
-        return {"status": "ok", "written": written}
+        return _result(out)
     if "from" in payload:
         start = _from(payload, today)
         if start is None:
-            # Only finpanel queues these: a bad one is a bug or tampering, and recomputes
-            # nothing. The next daily run still writes the day.
-            log.warning("snapshot recompute ignored: from is not a date")
-            return {"status": "ignored", "written": 0}
-        return {"status": "ok", "written": await _recompute(ctx, start, today)}
+            # Only finpanel queues these: a bad one is a bug or tampering. The run fails so it
+            # shows; it recomputes nothing, and the next daily run still writes the day.
+            raise ValueError("snapshot recompute: from is not a date")
+        return _result(await _recompute(ctx, start, today))
     async with ctx.session_factory() as session:
         owed = await _failed_from(session, today)
     if owed is None:
         async with ctx.session_factory() as session:
             for household_id in await _households(session):
                 start = await _catch_up_from(session, household_id, today)
-                written += await valuation.write_snapshots(session, household_id, start, today)
+                out.snapshots += await valuation.write_snapshots(
+                    session, household_id, start, today
+                )
                 await _prune(session, household_id)
                 await session.commit()
-        return {"status": "ok", "written": written}
+        return _result(out)
     # A recompute failed since: redo it from its day (or the catch-up's, if earlier).
     async with _pricing(ctx) as pricing, ctx.session_factory() as session:
         for household_id in await _households(session):
             start = min(owed, await _catch_up_from(session, household_id, today))
-            await valuation.load_history(session, pricing, household_id, start, today)
+            out.history_failed += await valuation.load_history(
+                session, pricing, household_id, start, today
+            )
             await session.commit()
-            written += await valuation.write_snapshots(session, household_id, start, today)
+            out.snapshots += await valuation.write_snapshots(session, household_id, start, today)
             # What the failed recompute owed, not the catch-up's own day.
             await valuation.refreeze_from(session, household_id, owed)
             await _prune(session, household_id)
             await session.commit()
-    return {"status": "ok", "written": written, "redone_from": owed.isoformat()}
+    return {**_result(out), "redone_from": owed.isoformat()}
+
+
+def _result(out: _Written) -> dict[str, Any]:
+    """`history_failed` counts listings whose closes couldn't be had: those days are valued
+    without them."""
+    return {"status": "ok", "written": out.snapshots, "history_failed": out.history_failed}
 
 
 # A listing picked and never bought is kept this long: a Record a buy may still be open.

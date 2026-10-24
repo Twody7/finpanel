@@ -4,15 +4,18 @@ ECB's two files (inline sample bodies over httpx.MockTransport)."""
 from __future__ import annotations
 
 import io
+import logging
 import zipfile
 from datetime import date
 from decimal import Decimal
 
 import httpx
 import pytest
+from fastapi import FastAPI
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from finpanel.modules.household.models import Household
 from finpanel.modules.investments import fx
 from finpanel.modules.investments.models import FxRate
 
@@ -156,3 +159,138 @@ async def test_a_daily_file_with_an_entity_is_refused() -> None:
     source = fx.EcbSource(client=httpx.AsyncClient(transport=httpx.MockTransport(handler)))
     with pytest.raises(fx.FxUnavailable):
         await source.daily()
+
+
+RECENT = b"""<?xml version="1.0" encoding="UTF-8"?>
+<gesmes:Envelope xmlns:gesmes="http://www.gesmes.org/xml/2002-08-01"
+  xmlns="http://www.ecb.int/vocabulary/2002-08-01/eurofxref">
+  <Cube>
+    <Cube time="2026-10-22"><Cube currency="USD" rate="1.1023"/></Cube>
+    <Cube time="2026-10-21"><Cube currency="USD" rate="1.1"/><Cube currency="JPY" rate="160.5"/>
+    </Cube>
+  </Cube>
+</gesmes:Envelope>"""
+
+
+async def test_the_source_reads_the_90_day_xml() -> None:
+    seen: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(str(request.url))
+        return httpx.Response(200, content=RECENT)
+
+    source = fx.EcbSource(client=httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+    assert await source.recent() == {
+        date(2026, 10, 22): {"USD": Decimal("1.1023")},
+        date(2026, 10, 21): {"USD": Decimal("1.1"), "JPY": Decimal("160.5")},
+    }
+    assert seen == ["https://www.ecb.europa.eu/stats/eurofxref/eurofxref-hist-90d.xml"]
+
+
+# Catching up after a gap
+
+TODAY = date(2026, 10, 23)
+
+
+async def test_rates_ten_days_old_are_caught_up_from_the_90_day_file(
+    db: AsyncSession, fake_ecb: FakeEcb
+) -> None:
+    await _seed(db, date(2026, 10, 13), USD="1.10")
+    fake_ecb.days = {
+        date(2026, 10, 13): {"USD": Decimal("1.10")},
+        date(2026, 10, 22): {"USD": Decimal("1.20")},
+    }
+    assert await fx.rate(db, TODAY, "EUR", "USD") is None
+    caught = await fx.catch_up(db, TODAY)
+    assert fake_ecb.calls == ["recent"]
+    # The gap starts the day after the newest rate finpanel had.
+    assert (caught.written, caught.gap_from) == (2, date(2026, 10, 14))
+    assert await fx.rate(db, TODAY, "EUR", "USD") == Decimal("1.20")
+
+
+async def test_rates_older_than_the_90_day_file_are_caught_up_from_the_whole_history(
+    db: AsyncSession, fake_ecb: FakeEcb
+) -> None:
+    await _seed(db, date(2026, 6, 1), USD="1.10")
+    fake_ecb.days = {date(2026, 10, 22): {"USD": Decimal("1.20")}}
+    caught = await fx.catch_up(db, TODAY)
+    assert fake_ecb.calls == ["history"]
+    assert caught.gap_from == date(2026, 6, 2)
+
+
+async def test_rates_three_days_old_need_no_catch_up(db: AsyncSession, fake_ecb: FakeEcb) -> None:
+    # Friday's fixing read on a Monday.
+    await _seed(db, date(2026, 10, 20), USD="1.10")
+    caught = await fx.catch_up(db, TODAY)
+    assert (caught.written, caught.gap_from, fake_ecb.calls) == (0, None, [])
+
+
+async def test_a_catch_up_that_brings_no_newer_day_names_no_gap(
+    db: AsyncSession, fake_ecb: FakeEcb
+) -> None:
+    # A long holiday: the ECB has published nothing since.
+    await _seed(db, date(2026, 10, 16), USD="1.10")
+    fake_ecb.days = {date(2026, 10, 16): {"USD": Decimal("1.10")}}
+    caught = await fx.catch_up(db, TODAY)
+    assert fake_ecb.calls == ["recent"]
+    assert caught.gap_from is None
+
+
+async def test_an_empty_table_is_filled_from_the_whole_history_with_no_gap(
+    db: AsyncSession, fake_ecb: FakeEcb
+) -> None:
+    fake_ecb.days = {date(2026, 10, 22): {"USD": Decimal("1.20")}}
+    caught = await fx.catch_up(db, TODAY)
+    assert fake_ecb.calls == ["history"]
+    assert (caught.written, caught.gap_from) == (1, None)
+
+
+async def test_behind_means_no_rate_on_or_after_the_lookback_of_the_day(db: AsyncSession) -> None:
+    assert await fx.behind(db, TODAY) is True  # nothing stored
+    await _seed(db, date(2026, 10, 13), USD="1.10")
+    assert await fx.behind(db, TODAY) is True
+    # A backdated day the stored rates already cover is not behind: a hole there is the ECB's.
+    assert await fx.behind(db, date(2026, 1, 12)) is False
+    await _seed(db, date(2026, 10, 16), USD="1.10")
+    assert await fx.behind(db, TODAY) is False
+
+
+# The on-demand download
+
+
+async def test_a_failed_download_logs_its_cause_and_is_retried_after_a_minute(
+    app: FastAPI,
+    household: Household,
+    fake_ecb: FakeEcb,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    async def down() -> dict[date, dict[str, Decimal]]:
+        raise fx.FxUnavailable("The ECB answered 503")
+
+    fake_ecb.history = down  # type: ignore[method-assign]
+    clock = [1000.0]
+    monkeypatch.setattr(fx.time, "monotonic", lambda: clock[0])
+    caplog.set_level(logging.WARNING, logger="finpanel.investments")
+    factory = app.state.session_factory
+
+    assert await fx.load_on_demand(factory, today=TODAY) is False
+    causes = [getattr(r, "cause", None) for r in caplog.records]
+    assert "The ECB answered 503" in causes
+    clock[0] += 30
+    assert await fx.load_on_demand(factory, today=TODAY) is False  # still cooling down
+    assert fake_ecb.calls == []  # `down` replaced the recording method
+    clock[0] += 31
+    calls: list[str] = []
+
+    async def up() -> dict[date, dict[str, Decimal]]:
+        calls.append("history")
+        return {date(2026, 10, 22): {"USD": Decimal("1.2")}}
+
+    fake_ecb.history = up  # type: ignore[method-assign]
+    assert await fx.load_on_demand(factory, today=TODAY) is True
+    assert calls == ["history"]
+    # After a success, the next five minutes ask nothing and say the rates are loaded.
+    clock[0] += 120
+    assert await fx.load_on_demand(factory, today=TODAY) is True
+    assert calls == ["history"]
