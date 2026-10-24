@@ -322,7 +322,7 @@ def _result(out: _Written) -> dict[str, Any]:
     return {"status": "ok", "written": out.snapshots, "history_failed": out.history_failed}
 
 
-# A listing picked and never bought is kept this long: a Record a buy may still be open.
+# A listing picked and never bought is kept this long: a Trade may still be open.
 UNUSED_KEPT = timedelta(days=1)
 
 

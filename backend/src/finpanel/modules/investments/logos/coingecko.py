@@ -56,25 +56,36 @@ class CoinGeckoLogos:
             await self._client.aclose()
 
     async def _details(self, coin_id: str) -> Any:
-        headers = {"Accept": "application/json"}
+        """The coin's details, read as `download` reads an image: raw bytes counted as they
+        arrive, no compression unpacked, nothing past `_MAX_DETAILS`. None when there are none
+        finpanel reads."""
+        headers = {"Accept": "application/json", "Accept-Encoding": "identity"}
         if self.api_key:
             headers[KEY_HEADER] = self.api_key
+        body = bytearray()
         try:
-            response = await self._client.get(
+            async with self._client.stream(
+                "GET",
                 f"{BASE}/coins/{quote(coin_id, safe='')}",
                 params=_ONLY_IMAGE,
                 headers=headers,
                 timeout=TIMEOUT_S,
                 follow_redirects=False,
-            )
+            ) as response:
+                if transient(response.status_code):
+                    raise LogoUnavailable(f"CoinGecko answered {response.status_code}")
+                if response.status_code != 200:
+                    return None
+                if response.headers.get("Content-Encoding", "identity").lower() != "identity":
+                    return None
+                async for chunk in response.aiter_raw():
+                    body += chunk
+                    if len(body) > _MAX_DETAILS:
+                        return None
         except httpx.HTTPError:
             raise LogoUnavailable("CoinGecko did not answer") from None
-        if transient(response.status_code):
-            raise LogoUnavailable(f"CoinGecko answered {response.status_code}")
-        if response.status_code != 200 or len(response.content) > _MAX_DETAILS:
-            return None
         try:
-            return json.loads(response.content)
+            return json.loads(bytes(body))
         except ValueError:
             return None
 

@@ -68,7 +68,7 @@ def listing_of(instrument: Instrument) -> Listing:
 
 async def prune_unused(session: AsyncSession, household_id: uuid.UUID, before: datetime) -> int:
     """Delete the household's instruments created before `before` that nothing has an entry in
-    and Kraken doesn't hold: a listing picked in Record a buy and never bought (it is created
+    and Kraken doesn't hold: a listing picked in Trade and never bought (it is created
     on pick, to be priced for the preview), or one whose every entry was deleted. Their prices
     and empty holdings go with them. Returns how many."""
     entries = (

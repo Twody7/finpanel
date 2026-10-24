@@ -8,6 +8,7 @@ fixture's open transaction, so the other order deadlocks the teardown.
 from __future__ import annotations
 
 import gzip
+import json
 import uuid
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
@@ -177,7 +178,8 @@ def _coingecko(image: dict[str, Any] | None) -> Handler:
         if request.url.host == "api.coingecko.com":
             assert request.url.path == "/api/v3/coins/bitcoin"
             assert request.url.params["market_data"] == "false"
-            return httpx.Response(200, json={"id": "bitcoin", "image": image})
+            body = json.dumps({"id": "bitcoin", "image": image}).encode()
+            return httpx.Response(200, stream=httpx.ByteStream(body))
         return _image(PNG)
 
     return handler
@@ -223,6 +225,36 @@ async def test_coingecko_without_an_image_or_coin_has_none() -> None:
     assert found is None
     found, _ = await _coin(lambda r: httpx.Response(404, json={"error": "coin not found"}))
     assert found is None
+
+
+def _details_stream(body: bytes, **headers: str) -> Handler:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "api.coingecko.com":
+            # A stream, as an answer off the network is: never a body read at once.
+            return httpx.Response(
+                200,
+                stream=httpx.ByteStream(body),
+                headers={"Content-Type": "application/json", **headers},
+            )
+        return _image(PNG)
+
+    return handler
+
+
+async def test_coingecko_details_are_read_raw_and_capped() -> None:
+    """A coin's details are counted as they arrive, like an image (M6): no compressed answer is
+    unpacked, and nothing past the cap is read."""
+    details = json.dumps({"id": "bitcoin", "image": {"large": COIN_IMAGE}}).encode()
+    found, seen = await _coin(_details_stream(details))
+    assert found == Image(PNG, "image/png")
+    assert seen[0].headers["accept-encoding"] == "identity"
+    found, seen = await _coin(
+        _details_stream(gzip.compress(details), **{"Content-Encoding": "gzip"})
+    )
+    assert found is None and len(seen) == 1
+    padded = details[:-1] + b',"pad":"' + b"x" * (1024 * 1024) + b'"}'
+    found, seen = await _coin(_details_stream(padded))
+    assert found is None and len(seen) == 1
 
 
 async def test_coingecko_rate_limited_is_asked_again() -> None:

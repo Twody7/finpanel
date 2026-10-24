@@ -479,6 +479,31 @@ async def test_an_undo_into_a_wallet_puts_no_cash_back(
     assert await _cash(db, wallet) == Decimal("50.0000")
 
 
+async def test_deleting_a_wallet_entry_from_before_ruling_36_gives_its_cash_back_for_good(
+    household: Household, db: AsyncSession, pepe: Instrument
+) -> None:
+    """Not a round trip, on purpose (review M7): a wallet buy recorded before Ruling 36 took
+    cash it should never have taken. Its delete gives that back; its undo stores no cash and
+    takes none again, so the wallet's balance ends where Ruling 36 says it should be."""
+    wallet = await _wallet(db, household, "other")
+    recorded = await _record(db, household, _entry(wallet, pepe, price=Decimal("10")))
+    (row,) = recorded.entries
+    entry = await db.get(LedgerEntry, row.id)
+    assert entry is not None
+    # As the ledger stored it before Ruling 36, with the cash already gone from the wallet.
+    entry.cash_amount, entry.cash_currency = Decimal("-21.0000"), "EUR"
+    await banking.adjust_manual_balance(
+        db, ACTOR, wallet.id, household.id, Decimal("-21.0000"), reason="test"
+    )
+    assert await _cash(db, wallet) == Decimal("29.0000")
+
+    deleted = await ledger.delete_entry(db, ACTOR, household.id, row.id)
+    assert await _cash(db, wallet) == Decimal("50.0000")
+    restored = await ledger.restore_entry(db, ACTOR, household.id, deleted)
+    assert restored.cash_amount is None
+    assert await _cash(db, wallet) == Decimal("50.0000")
+
+
 async def test_units_at_kraken_cannot_be_recorded_by_hand(
     household: Household, db: AsyncSession, exchange_account: Account, listing: Instrument
 ) -> None:

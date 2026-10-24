@@ -228,7 +228,7 @@ async def overview(
                 price=price,
                 value=None if position.value is None else _money(position.value),
                 accounts=line_accounts,
-                # A sold-out line offers History only: buying it again is Record a buy.
+                # A sold-out line offers History only: buying it again is Trade.
                 can_buy_more=not position.sold_out and any(a.by_hand for a in line_accounts),
                 next_price_at=(
                     jobs.next_refresh_at(position.kind, at)
@@ -505,7 +505,7 @@ async def record_entry(
     *,
     rates: ledger.Rates = None,
 ) -> RecordOut:
-    """Record a buy, a sale or a unit edit. The household's first entry ever queues the
+    """Record an entry (a buy, a sale or a unit edit). The household's first entry ever queues the
     backfill of the year's snapshots (`investments.snapshot {"backfill": true}`): from then on
     it holds something whose history can be valued."""
     first = not await _has_entries(session, household_id)

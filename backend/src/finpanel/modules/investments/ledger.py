@@ -464,9 +464,9 @@ async def record(
     *,
     rates: Rates = None,
 ) -> RecordResult:
-    """Record a buy, a sale or a unit edit, finding or creating the holding, and move the
-    broker cash a priced buy or sale moves. Every refusal comes before anything is written.
-    `rates` lets a buy before the first rates download them (`_cash_amount`)."""
+    """Record an entry (a buy, a sale or a unit edit), finding or creating the holding, and
+    move the broker cash a priced buy or sale moves. Every refusal comes before anything is
+    written. `rates` lets a buy before the first rates download them (`_cash_amount`)."""
     plan = await _plan(session, household_id, entry, rates)
     account, instrument, units, cash = plan.account, plan.instrument, plan.units, plan.cash
     holding = plan.holding or await _holding(session, account.id, instrument.id)
@@ -586,7 +586,12 @@ async def restore_entry(
     """Put a deleted entry back under its own id, in the holding it was in, and move its cash
     again. The payload comes back from the client, so all of it is checked before anything is
     written: the account and instrument are this household's, the holding is theirs, and the
-    entry would be the view's owner's (`owner`, as `delete_entry`)."""
+    entry would be the view's owner's (`owner`, as `delete_entry`).
+
+    Not always a round trip, on purpose: a wallet entry recorded before Ruling 36 stored a cash
+    move its account should never have had. Its delete gives that cash back (`delete_entry`
+    reverses what was stored); its undo stores none and takes none again, so the wallet ends
+    where Ruling 36 puts it."""
     _refuse_future(deleted.day)
     account = await _account(session, household_id, deleted.account_id)
     if valuation.owner_of(account.owner, deleted.owner_child_id) != owner:
