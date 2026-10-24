@@ -59,7 +59,7 @@ Once the month's incomes have landed, finpanel works out what's left after the b
 
 ### Investments
 
-Record a buy, a sale or a change of units in one short form: search a name, ticker or ISIN, pick the market you bought on, and enter the units. Prices for ETFs, stocks, funds and coins arrive on their own during the day, converted to your currency. The Investments page shows your holdings by kind, what they're worth, how that changed since last month's close and since January, and what they're worth against what you paid. Cash left at a broker is a balance like any other and counts in Cash available. Each holding keeps its entries in **History**, where a delete can be undone.
+Record a buy, a sale or a change of units in one short form: search a name, ticker or ISIN, pick the market you bought on, and enter the units. Prices for ETFs, stocks, funds and coins arrive on their own during the day, converted to your currency. The Investments page shows your holdings by kind, each with its logo, what they're worth, and how that changed over the last 30 days and since January. finpanel fetches each listing's logo once and keeps it, so your browser never asks anyone else (Admin can turn this off). Cash left at a broker is a balance like any other, kept on the Accounts tab, and counts in Cash available. Each holding keeps its entries in **History**, where a delete can be undone.
 
 ![The Investments page: what the holdings are worth and how that changed, the split by kind, and every holding grouped by kind.](docs/images/app/investments.webp)
 
@@ -180,7 +180,7 @@ Investments' next steps and utilities come next.
 
 ## Trademarks
 
-Enable Banking, Yahoo Finance, Alpha Vantage, CoinGecko, Google Drive and Google Cloud are trademarks of their respective owners. Their names, and the Enable Banking, Alpha Vantage, CoinGecko and Google Drive logos, appear in the integrations screens only to identify the services being configured, and Yahoo Finance's name only to say where prices come from; this project is not affiliated with or endorsed by them. The logos' sources are listed in `frontend/src/features/settings/providerLogos.ts`.
+Enable Banking, Yahoo Finance, Alpha Vantage, CoinGecko, Google Drive and Google Cloud are trademarks of their respective owners. Their names, and the Enable Banking, Alpha Vantage, CoinGecko and Google Drive logos, appear in the integrations screens only to identify the services being configured, and Yahoo Finance's name only to say where prices come from. The logos of the listings you hold are their owners', fetched from CoinGecko and Financial Modeling Prep only to show beside your holdings. This project is not affiliated with or endorsed by them. The sources of the integrations screens' logos are listed in `frontend/src/features/settings/providerLogos.ts`.
 
 ## License
 
