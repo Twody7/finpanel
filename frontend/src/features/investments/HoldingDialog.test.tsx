@@ -537,7 +537,6 @@ test("a listing sold out is bought again as a new holding, never as one held", a
   const soldOut = lineFixture({
     units: "0.0000000000",
     value: "0.0000",
-    paid_vs_worth: null,
     can_buy_more: false,
     sold_out: true,
     accounts: [
@@ -1195,10 +1194,10 @@ test("Choose another market follows the picked listing for everything held", asy
       currency: "EUR",
       isin: "US0000000001",
       coingecko_id: null,
+      has_logo: false,
     },
     price: null,
     value: null,
-    paid_vs_worth: null,
   });
   const listing = listingFixture({
     kind: "stock",

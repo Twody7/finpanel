@@ -16,6 +16,7 @@ export function lineFixture(overrides: Partial<Line> = {}): Line {
       currency: "EUR",
       isin: null,
       coingecko_id: null,
+      has_logo: false,
     },
     units: "12.0000000000",
     price: {
@@ -27,7 +28,6 @@ export function lineFixture(overrides: Partial<Line> = {}): Line {
       stale: false,
     },
     value: "1200.00",
-    paid_vs_worth: { amount: "200.00", partial: false },
     accounts: [
       {
         account_id: "a-broker",
@@ -56,6 +56,7 @@ export const coinLine = (overrides: Partial<Line> = {}): Line =>
       currency: "EUR",
       isin: null,
       coingecko_id: "example-coin",
+      has_logo: false,
     },
     units: "1.2040000000",
     price: {
@@ -67,7 +68,6 @@ export const coinLine = (overrides: Partial<Line> = {}): Line =>
       stale: false,
     },
     value: "500.00",
-    paid_vs_worth: null,
     accounts: [
       {
         account_id: "a-wallet",
@@ -92,7 +92,7 @@ export function overviewFixture(overrides: Partial<Overview> = {}): Overview {
     stale: 0,
     unpriced: 0,
     worth: "1700.00",
-    since_month: {
+    last_30_days: {
       base_day: "2026-09-30",
       change: "50.00",
       pct: "3.03",
@@ -104,7 +104,6 @@ export function overviewFixture(overrides: Partial<Overview> = {}): Overview {
       pct: "21.43",
       added: "200.00",
     },
-    paid_vs_worth: { amount: "200.00", partial: true },
     split: [
       { kind: "etf", value: "1200.00", pct: "70.59" },
       { kind: "crypto", value: "500.00", pct: "29.41" },
@@ -112,14 +111,6 @@ export function overviewFixture(overrides: Partial<Overview> = {}): Overview {
     groups: [
       { kind: "etf", value: "1200.00", lines: [lineFixture()] },
       { kind: "crypto", value: "500.00", lines: [coinLine()] },
-    ],
-    broker_cash: [
-      {
-        account_id: "a-broker",
-        display_name: "Broker One",
-        amount: "350.0000",
-        currency: "EUR",
-      },
     ],
     owned_accounts: [],
     accounts: [

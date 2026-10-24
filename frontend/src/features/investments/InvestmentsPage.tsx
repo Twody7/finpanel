@@ -9,7 +9,6 @@ import { Alert } from "@/shared/ui/Alert";
 import { PAGE, PageHeader } from "@/shared/ui/PageHeader";
 import { Skeleton } from "@/shared/ui/Skeleton";
 import { useOverview, type Overview } from "./api";
-import { BrokerCashCard } from "./BrokerCash";
 import {
   HoldingDialog,
   type HoldingActions,
@@ -28,7 +27,6 @@ import { when } from "./units";
  * view (a short panel beside a long list is not its peer).
  */
 const GRID = "grid grid-cols-1 gap-6 3xl:grid-cols-[minmax(0,1fr)_32rem]";
-const SIDE = "3xl:sticky 3xl:top-6 3xl:self-start";
 
 /**
  * The household's investments: what its holdings are worth today and how that moved, how it
@@ -79,7 +77,6 @@ export function InvestmentsPage() {
       ) : data.groups.length === 0 ? (
         <>
           <StartPanel onRecordBuy={actions.recordBuy} />
-          {data.broker_cash.length > 0 && <BrokerCashCard overview={data} />}
         </>
       ) : (
         <Sections overview={data} actions={actions} />
@@ -99,7 +96,6 @@ function Sections({
   actions: HoldingActions;
 }) {
   const split = splitShown(overview).length >= 2;
-  const cash = overview.broker_cash.length > 0;
 
   return (
     <div className={GRID}>
@@ -112,7 +108,6 @@ function Sections({
       {/* Holdings keep the first column even with no cash beside them: across both, a
           six-column table is mostly air between a name and its figures. */}
       <HoldingsCard overview={overview} actions={actions} />
-      {cash && <BrokerCashCard overview={overview} className={SIDE} />}
     </div>
   );
 }

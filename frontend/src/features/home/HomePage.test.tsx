@@ -966,7 +966,7 @@ describe("the investments figure", () => {
 
   test("a fall keeps its minus sign and the body colour", async () => {
     holdings({
-      since_month: {
+      last_30_days: {
         base_day: "2026-09-30",
         change: "-75.50",
         pct: "-4.25",
@@ -983,7 +983,7 @@ describe("the investments figure", () => {
 
   test("money put in or taken out is said beside the change, as on the page", async () => {
     holdings({
-      since_month: {
+      last_30_days: {
         base_day: "2026-09-30",
         change: "5102.00",
         pct: "2.04",
@@ -1000,7 +1000,7 @@ describe("the investments figure", () => {
 
   test("money taken out is said as taken out", async () => {
     holdings({
-      since_month: {
+      last_30_days: {
         base_day: "2026-09-30",
         change: "-1180.00",
         pct: "1.67",
@@ -1016,7 +1016,7 @@ describe("the investments figure", () => {
 
   test("a line sold out this month is not counted as a holding", async () => {
     holdings({
-      since_month: null,
+      last_30_days: null,
       groups: [
         { kind: "etf", value: "1200.00", lines: [lineFixture()] },
         {
@@ -1039,7 +1039,7 @@ describe("the investments figure", () => {
 
   test("a base that isn't a month's end is named by its day", async () => {
     holdings({
-      since_month: {
+      last_30_days: {
         base_day: "2026-10-23",
         change: "12.00",
         pct: "0.71",
@@ -1053,7 +1053,7 @@ describe("the investments figure", () => {
 
   test("no change says so in words", async () => {
     holdings({
-      since_month: {
+      last_30_days: {
         base_day: "2026-09-30",
         change: "0.00",
         pct: "0.00",
@@ -1073,9 +1073,7 @@ describe("the investments figure", () => {
         {
           kind: "etf",
           value: "0.00",
-          lines: [
-            lineFixture({ price: null, value: null, paid_vs_worth: null }),
-          ],
+          lines: [lineFixture({ price: null, value: null })],
         },
       ],
     });
@@ -1087,7 +1085,7 @@ describe("the investments figure", () => {
   });
 
   test("before the first month's close it counts the holdings", async () => {
-    holdings({ since_month: null });
+    holdings({ last_30_days: null });
     show();
     const figure = await cell();
     expect(note(figure)).toHaveTextContent(/^In 2 holdings$/);

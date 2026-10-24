@@ -58,7 +58,7 @@ export function InvestmentsKpis({
     formatMoney(v, overview.currency, locale, {
       signDisplay: signed ? "exceptZero" : undefined,
     });
-  const { since_month: month, since_year: year } = overview;
+  const { last_30_days: month, since_year: year } = overview;
   const merged = !!month && !!year && month.base_day === year.base_day;
   const layout = LAYOUT[merged ? 3 : 4];
   const counted = overview.accounts.filter((a) => sign(a.value) > 0).length;
@@ -127,7 +127,8 @@ export function InvestmentsKpis({
     );
   };
 
-  const paid = overview.paid_vs_worth;
+  // Paid vs worth left the API (owner feedback round 1); the frontend task removes its cell.
+  const paid = null as { amount: string; partial: boolean } | null;
   return (
     <section aria-labelledby={headingId} className={`${BAND} ${className}`}>
       <h2 id={headingId} className="sr-only">

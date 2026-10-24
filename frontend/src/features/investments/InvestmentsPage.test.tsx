@@ -161,10 +161,10 @@ test("flags a stale price with its age and leaves a never-priced line out of the
                 currency: "EUR",
                 isin: null,
                 coingecko_id: null,
+                has_logo: false,
               },
               price: null,
               value: null,
-              paid_vs_worth: null,
               next_price_at: at(24, 12, 10),
             }),
           ],
@@ -212,10 +212,10 @@ test("a never-priced line says 'No price for ABC on Xetra yet. finpanel will try
                 currency: "EUR",
                 isin: null,
                 coingecko_id: null,
+                has_logo: false,
               },
               price: null,
               value: null,
-              paid_vs_worth: null,
               next_price_at: at(24, 12, 10),
             }),
           ],
@@ -295,7 +295,7 @@ test("shows Since January with what was added beside it", async () => {
 test("a fall is signed, not red, and money taken out says so", async () => {
   renderPage(
     overviewFixture({
-      since_month: {
+      last_30_days: {
         base_day: "2026-09-30",
         change: "-80.00",
         pct: "-4.49",
@@ -314,7 +314,7 @@ test("a fall is signed, not red, and money taken out says so", async () => {
 test("shows the first snapshot's day when there is no year-end yet", async () => {
   renderPage(
     overviewFixture({
-      since_month: {
+      last_30_days: {
         base_day: "2026-10-23",
         change: "12.00",
         pct: "0.71",
@@ -339,9 +339,8 @@ test("shows the first snapshot's day when there is no year-end yet", async () =>
 test("before the first valuation the changes wait for tonight", async () => {
   renderPage(
     overviewFixture({
-      since_month: null,
+      last_30_days: null,
       since_year: null,
-      paid_vs_worth: null,
     }),
   );
   const band = await kpis();
@@ -350,106 +349,6 @@ test("before the first valuation the changes wait for tonight", async () => {
     band.getByText("Add a price when you record a buy to see this"),
   ).toBeInTheDocument();
 });
-
-test.each([
-  ["pt-PT", "12,345"],
-  ["en-GB", "12.345"],
-])(
-  "broker cash of 12.3450 in a %s household is prefilled as %s and accepted untouched",
-  async (locale, shown) => {
-    server.use(
-      http.get("/api/v1/household", () =>
-        HttpResponse.json({
-          id: "h",
-          name: "My household",
-          base_currency: "EUR",
-          locale,
-          number_format: "auto",
-          setup_completed: true,
-          setup_progress: {},
-        }),
-      ),
-      http.get("/api/v1/accounts", () =>
-        HttpResponse.json([
-          {
-            id: "a-broker",
-            kind: "manual",
-            connection_id: null,
-            aspsp_name: null,
-            connection_status: null,
-            display_name: "Broker One",
-            provider_name: null,
-            product: null,
-            iban_tail: null,
-            currency: "EUR",
-            manual_kind: "broker_cash",
-            in_expenses: false,
-            sync_interval_hours: 6,
-            history_days: 90,
-            last_synced_at: null,
-            last_sync_status: null,
-            last_sync_error: null,
-            archived_at: null,
-            transaction_count: 0,
-            balance: {
-              amount: "12.3450",
-              currency: "EUR",
-              balance_type: "manual",
-              reference_date: null,
-              source: "manual",
-              captured_at: at(21, 10, 0),
-            },
-          },
-        ]),
-      ),
-    );
-    const puts: unknown[] = [];
-    server.use(
-      http.put("/api/v1/accounts/:id/balance", async ({ request, params }) => {
-        const body = (await request.json()) as { amount: string };
-        puts.push({ id: params.id, ...body });
-        return HttpResponse.json({
-          amount: body.amount,
-          currency: "EUR",
-          balance_type: "manual",
-          reference_date: null,
-          source: "manual",
-          captured_at: at(24, 10, 0),
-        });
-      }),
-    );
-    const base = overviewFixture();
-    const { user } = renderPage({
-      ...base,
-      broker_cash: [
-        { ...base.broker_cash[0]!, amount: "12.3450", currency: "EUR" },
-      ],
-    });
-    const cash = within(
-      await screen.findByRole("region", {
-        name: "Cash at brokers and exchanges",
-      }),
-    );
-    await user.click(
-      await cash.findByRole("button", {
-        name: "Update the cash at Broker One",
-      }),
-    );
-    const dialog = within(
-      await screen.findByRole("dialog", { name: "Cash at Broker One" }),
-    );
-    const field = dialog.getByLabelText("Balance in EUR");
-    await waitFor(() => expect(field).toHaveValue(shown));
-    await user.tab();
-    expect(
-      dialog.queryByText("Enter the balance as a number, like 3685.50."),
-    ).not.toBeInTheDocument();
-    await user.click(dialog.getByRole("button", { name: "Save" }));
-    await waitFor(() =>
-      expect(puts).toEqual([{ id: "a-broker", amount: "12.345" }]),
-    );
-  },
-);
 
 test("broker cash sits under its own heading and is not in Worth today", async () => {
   server.use(
@@ -576,9 +475,8 @@ test("an empty household sees the ways to start", async () => {
     overviewFixture({
       worth: "0.00",
       prices_as_of: null,
-      since_month: null,
+      last_30_days: null,
       since_year: null,
-      paid_vs_worth: null,
       split: [],
       groups: [],
       accounts: [],
@@ -759,7 +657,6 @@ const soldOutLine = () =>
     units: "0.0000000000",
     price: null,
     value: "0.0000",
-    paid_vs_worth: null,
     can_buy_more: false,
     sold_out: true,
     accounts: [
@@ -820,7 +717,6 @@ test("a priced line with no exchange rate says so, not that it has no price", as
           lines: [
             lineFixture({
               value: null,
-              paid_vs_worth: null,
               price: {
                 amount: "512.0000000000",
                 currency: "TWD",
@@ -858,9 +754,7 @@ test("a tiny holding is a holding: units are compared at their own scale", async
         {
           kind: "etf",
           value: "0.00",
-          lines: [
-            lineFixture({ price: null, value: null, paid_vs_worth: null }),
-          ],
+          lines: [lineFixture({ price: null, value: null })],
         },
         {
           kind: "crypto",
@@ -1056,7 +950,6 @@ test("a line with only units still to come shows no value rather than €0.00", 
             lineFixture({
               units: "0.0000000000",
               value: "0.0000",
-              paid_vs_worth: null,
               upcoming: { units: "3.0000000000", day: "2026-10-25" },
             }),
           ],
@@ -1080,9 +973,7 @@ test("holdings no source has priced yet read as waiting for a price, not as €0
         {
           kind: "etf",
           value: "0.00",
-          lines: [
-            lineFixture({ price: null, value: null, paid_vs_worth: null }),
-          ],
+          lines: [lineFixture({ price: null, value: null })],
         },
       ],
       split: [],

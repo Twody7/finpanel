@@ -31,7 +31,7 @@ export function InvestmentsFigure({
   const { t, i18n } = useTranslation();
   const locale = useLocale();
   const vocab = displayLocale(i18n.language, locale);
-  const change = overview.since_month;
+  const change = overview.last_30_days;
 
   const note = () => {
     // Held, but nothing priced yet: €0.00 is no figure, and the tile says why.

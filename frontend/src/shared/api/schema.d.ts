@@ -1640,7 +1640,8 @@ export interface paths {
     put?: never;
     /**
      * Add Instrument
-     * @description The household's instrument for this listing (created on first use), priced at once.
+     * @description The household's instrument for this listing (created on first use), priced at once, and
+     *     its logo fetched (unless the setting `investments.fetch_logos` is off).
      */
     post: operations["add_instrument_api_v1_investments_instruments_post"];
     delete?: never;
@@ -1683,6 +1684,27 @@ export interface paths {
      *     transaction of their own.
      */
     post: operations["preview_entry_api_v1_investments_entries_preview_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/investments/instruments/{instrument_id}/logo": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Logo
+     * @description The listing's logo, served from finpanel itself so the browser never asks a third
+     *     party. Only PNG, JPEG or WEBP is ever kept (`logos.provider`).
+     */
+    get: operations["logo_api_v1_investments_instruments__instrument_id__logo_get"];
+    put?: never;
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -2125,20 +2147,6 @@ export interface components {
       short: string;
       /** Remainder */
       remainder: string;
-    };
-    /** BrokerCashOut */
-    BrokerCashOut: {
-      /**
-       * Account Id
-       * Format: uuid
-       */
-      account_id: string;
-      /** Display Name */
-      display_name: string;
-      /** Amount */
-      amount: string | null;
-      /** Currency */
-      currency: string;
     };
     /** BulkTriageIn */
     BulkTriageIn: {
@@ -2992,6 +3000,8 @@ export interface components {
       isin: string | null;
       /** Coingecko Id */
       coingecko_id: string | null;
+      /** Has Logo */
+      has_logo: boolean;
     };
     /** JobOut */
     JobOut: {
@@ -3076,7 +3086,6 @@ export interface components {
       price: components["schemas"]["PriceOut"] | null;
       /** Value */
       value: string | null;
-      paid_vs_worth: components["schemas"]["PaidVsWorthOut"] | null;
       /** Accounts */
       accounts: components["schemas"]["LineAccountOut"][];
       /** Can Buy More */
@@ -3399,15 +3408,12 @@ export interface components {
       unpriced: number;
       /** Worth */
       worth: string;
-      since_month: components["schemas"]["ChangeOut"] | null;
+      last_30_days: components["schemas"]["ChangeOut"] | null;
       since_year: components["schemas"]["ChangeOut"] | null;
-      paid_vs_worth: components["schemas"]["PaidVsWorthOut"] | null;
       /** Split */
       split: components["schemas"]["SplitOut"][];
       /** Groups */
       groups: components["schemas"]["GroupOut"][];
-      /** Broker Cash */
-      broker_cash: components["schemas"]["BrokerCashOut"][];
       /** Owned Accounts */
       owned_accounts: components["schemas"]["OwnedAccountOut"][];
       /** Accounts */
@@ -3430,17 +3436,6 @@ export interface components {
       cash: components["schemas"]["CashOut"] | null;
       /** Holdings Value */
       holdings_value: string;
-    };
-    /**
-     * PaidVsWorthOut
-     * @description Worth less cost, over the units whose price paid is known; `partial` when some units'
-     *     price paid isn't.
-     */
-    PaidVsWorthOut: {
-      /** Amount */
-      amount: string;
-      /** Partial */
-      partial: boolean;
     };
     /** PasswordOnly */
     PasswordOnly: {
@@ -7451,6 +7446,55 @@ export interface operations {
         content: {
           "application/json": components["schemas"]["EntryPreviewOut"];
         };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  logo_api_v1_investments_instruments__instrument_id__logo_get: {
+    parameters: {
+      query?: never;
+      header?: {
+        "if-none-match"?: string | null;
+      };
+      path: {
+        instrument_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The listing's logo, as finpanel keeps it */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "image/png": unknown;
+          "image/jpeg": unknown;
+          "image/webp": unknown;
+        };
+      };
+      /** @description Not modified since the ETag sent */
+      304: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description No logo kept for this listing */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
       };
       /** @description Validation Error */
       422: {

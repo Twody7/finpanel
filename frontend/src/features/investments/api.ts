@@ -16,7 +16,6 @@ export type Line = S["LineOut"];
 export type LineAccount = S["LineAccountOut"];
 export type Change = S["ChangeOut"];
 export type Kind = S["InstrumentOut"]["kind"];
-export type BrokerCash = S["BrokerCashOut"];
 export type Listing = S["ListingOut"];
 export type ListingIn = S["ListingIn"];
 export type Instrument = S["InstrumentOut"];

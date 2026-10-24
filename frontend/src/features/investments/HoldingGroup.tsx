@@ -3,7 +3,6 @@ import { Trans, useTranslation } from "react-i18next";
 import { AlertCircle, Plus } from "lucide-react";
 import { RowMenu } from "@/features/expenses/transactions/RowMenu";
 import { useLocale } from "@/features/household/useLocale";
-import { sign } from "@/shared/decimal";
 import { displayLocale, formatMoney } from "@/shared/format";
 import { Badge } from "@/shared/ui/Badge";
 import { Button } from "@/shared/ui/Button";
@@ -307,35 +306,12 @@ function HoldingLine({
           role="cell"
           className={`flex flex-col items-end text-right [grid-area:pvw] ${STACK_GAP} ${AT_WIDE}`}
         >
-          {line.paid_vs_worth ? (
-            <>
-              <span
-                className={`whitespace-nowrap text-sm tabular-nums ${
-                  sign(line.paid_vs_worth.amount) > 0
-                    ? "text-success"
-                    : "text-text"
-                }`}
-              >
-                <Sensitive>
-                  {formatMoney(line.paid_vs_worth.amount, currency, locale, {
-                    signDisplay: "exceptZero",
-                  })}
-                </Sensitive>
-              </span>
-              {line.paid_vs_worth.partial && (
-                <span className="text-xs text-text-muted">
-                  {t("investments.line.partial")}
-                </span>
-              )}
-            </>
-          ) : (
-            <span className="text-sm text-text-muted">
-              <span aria-hidden="true">—</span>
-              <span className="sr-only">
-                {t("investments.line.paidUnknown")}
-              </span>
-            </span>
-          )}
+          {/* Paid vs worth left the API (owner feedback round 1); the frontend task removes
+              this column. */}
+          <span className="text-sm text-text-muted">
+            <span aria-hidden="true">—</span>
+            <span className="sr-only">{t("investments.line.paidUnknown")}</span>
+          </span>
         </div>
 
         {/* Bought more, then the menu in the outer slot. The cell keeps both buttons' width
