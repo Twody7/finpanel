@@ -46,12 +46,21 @@ async def _keep_children_switch(
 ) -> None:
     """Dropping the children page here (`value`, or the default for a reset) switches
     children's savings off: refused as the switch refuses it, while a child owns something
-    (Ruling 55). A value that isn't a list is left to the validator."""
-    if key != ENABLED_PAGES or not isinstance(value, list) or CHILDREN_PAGE in value:
+    (Ruling 55). Adding or dropping it is audited as the switch audits it. A value that isn't
+    a list is left to the validator."""
+    if key != ENABLED_PAGES or not isinstance(value, list):
         return
+    will = CHILDREN_PAGE in value
+    if not will:
+        # Before reading the switch, as `household.service.set_children_enabled` does.
+        await household_service.lock_children(db, user.household_id)
     current = await svc.get(key)
-    if isinstance(current, list) and CHILDREN_PAGE in current:
+    was = isinstance(current, list) and CHILDREN_PAGE in current
+    if was == will:
+        return
+    if not will:
         await household_service.refuse_children_off(db, user.household_id)
+    await household_service.record_children_switch(db, user.id, user.household_id, will)
 
 
 @router.get("/schema", response_model=list[SettingViewOut])

@@ -282,17 +282,20 @@ class ChildDependentsRegistry:
 
     Each function gets (session, household_id, child_id) and returns (key, count) pairs:
     banking counts the accounts in the child's name ("accounts", archived ones included), and
-    investments the holdings where the child's own entries leave them units ("holdings"). The
+    investments the holdings in the household's own accounts where the child's entries leave
+    them units ("holdings"; what sits in an account in their name counts with the account). The
     household asks this registry for its list of children, for the refusal to switch children
     off while one owns something, and for what moves back when a child is removed, instead of
     importing the modules that point rows at a child.
 
     It only COUNTS. Removing a child deletes nothing it owns: `account.owner_child_id` and
-    `ledger_entry.owner_child_id` are ON DELETE SET NULL, so those accounts and entries go back
-    to the household; `valuation_snapshot.owner_child_id` is ON DELETE CASCADE, so the child's
-    snapshots are deleted with the child. A counter that raises fails the list, the switch and
-    the removal: closed. Re-registering a name replaces it, so the API and the worker can both
-    register.
+    `ledger_entry.owner_child_id` are ON DELETE SET NULL, so their accounts become the
+    household's, and so do their entries in the household's accounts and in their own. Their
+    entries left in another child's account (from before it changed hands, netting to
+    nothing) become that account's, so its owner's History lists them from then on.
+    `valuation_snapshot.owner_child_id` is ON DELETE CASCADE, so the child's snapshots are
+    deleted with the child. A counter that raises fails the list, the switch and the removal:
+    closed. Re-registering a name replaces it, so the API and the worker can both register.
     """
 
     def __init__(self) -> None:

@@ -30,6 +30,15 @@ from finpanel.modules.settings.service import SettingsService
 
 router = APIRouter(prefix="/investments", tags=["investments"])
 
+
+async def _children_on(
+    db: AsyncSession, settings: SettingsService, user: User, body: EntryIn
+) -> bool:
+    """The switch, read under the children lock when the entry gives a child something."""
+    locking = body.owner_child_id is not None or bool(body.children)
+    return await household_service.children_on(db, settings, user.household_id, locking=locking)
+
+
 # A name, ticker or ISIN: two characters at least, once trimmed.
 SearchQuery = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=2, max_length=80), Query()
@@ -110,7 +119,7 @@ async def record_entry(
         user.household_id,
         body,
         rates=request.app.state.session_factory,
-        children_on=await household_service.children_enabled(settings),
+        children_on=await _children_on(db, settings, user, body),
     )
     await db.commit()
     return out
@@ -135,7 +144,7 @@ async def preview_entry(
         user.household_id,
         body,
         rates=request.app.state.session_factory,
-        children_on=await household_service.children_enabled(settings),
+        children_on=await _children_on(db, settings, user, body),
     )
 
 
@@ -244,8 +253,15 @@ async def restore_entry(
     owner: uuid.UUID | None = None,
     user: User = Depends(current_user),
     db: AsyncSession = Depends(get_session),
+    settings: SettingsService = Depends(settings_service),
 ) -> EntryOut:
-    """Undo a delete, from the view (`owner`) it was deleted in."""
-    out = await service.restore_entry(db, user.id, user.household_id, body, owner)
+    """Undo a delete, from the view (`owner`) it was deleted in. A child's entry comes back
+    only while children's savings is on."""
+    children_on = await household_service.children_on(
+        db, settings, user.household_id, locking=body.owner_child_id is not None
+    )
+    out = await service.restore_entry(
+        db, user.id, user.household_id, body, owner, children_on=children_on
+    )
     await db.commit()
     return out

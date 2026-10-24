@@ -134,7 +134,9 @@ async def patch(
             account_id,
             user.household_id,
             body.owner_child_id,
-            children_on=await household_service.children_enabled(settings),
+            children_on=await household_service.children_on(
+                db, settings, user.household_id, locking=body.owner_child_id is not None
+            ),
         )
     await db.commit()
     return await _one(db, user.household_id, account_id)

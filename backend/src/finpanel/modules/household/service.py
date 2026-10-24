@@ -65,6 +65,46 @@ async def children_enabled(settings: SettingsService) -> bool:
     return isinstance(pages, list) and CHILDREN_PAGE in pages
 
 
+async def lock_children(session: AsyncSession, household_id: uuid.UUID) -> None:
+    """Hold the household's children lock until the transaction ends. Switching children off
+    (`refuse_children_off`), putting an account in a child's name and recording a child's
+    entry all take it before they read the switch or count, so none of them can slip past
+    another: a child never ends up owning something while children are off. An advisory lock,
+    as the setting's row may not exist while its default applies."""
+    await session.execute(
+        text("select pg_advisory_xact_lock(hashtext(:key))"),
+        {"key": f"household.children:{household_id}"},
+    )
+
+
+async def children_on(
+    session: AsyncSession,
+    settings: SettingsService,
+    household_id: uuid.UUID,
+    *,
+    locking: bool,
+) -> bool:
+    """Whether children's savings is on, read under the children lock when `locking` (the
+    request is about to give a child something)."""
+    if locking:
+        await lock_children(session, household_id)
+    return await children_enabled(settings)
+
+
+async def record_children_switch(
+    session: AsyncSession, actor_id: uuid.UUID, household_id: uuid.UUID, enabled: bool
+) -> None:
+    """Audit children's savings going on or off, from the switch or the settings route."""
+    await audit(
+        session,
+        "household.children_enabled" if enabled else "household.children_disabled",
+        actor_user_id=actor_id,
+        target_type="household",
+        target_id=str(household_id),
+        metadata={},
+    )
+
+
 async def get_child(
     session: AsyncSession, household_id: uuid.UUID, child_id: uuid.UUID
 ) -> HouseholdChild:
@@ -109,7 +149,8 @@ async def refuse_children_off(session: AsyncSession, household_id: uuid.UUID) ->
     """Children's savings can't go off while a child owns something: their holdings and
     accounts would vanish from every page while counting in none. The refusal names who and
     what. The switch and the settings route (`PUT`/`DELETE /settings/navigation.enabled_pages`)
-    both ask this."""
+    both ask this. Takes the children lock first (`lock_children`)."""
+    await lock_children(session, household_id)
     owning = [(c, n) for c, n in await list_children(session, household_id) if any(n.values())]
     if not owning:
         return
@@ -135,21 +176,17 @@ async def set_children_enabled(
     """Switch children's savings on (the children page joins the enabled pages, the others as
     they are) or off. Off is refused while any child owns something: their holdings and
     accounts would vanish from every page while still counting nowhere."""
-    pages = await settings.get(ENABLED_PAGES)
-    pages = [p for p in pages if p != CHILDREN_PAGE] if isinstance(pages, list) else []
     if not enabled:
-        await refuse_children_off(session, household_id)
+        # Before reading the switch: a child's buy waiting on the lock reads it after us.
+        await lock_children(session, household_id)
     if enabled == await children_enabled(settings):
         return
+    if not enabled:
+        await refuse_children_off(session, household_id)
+    pages = await settings.get(ENABLED_PAGES)
+    pages = [p for p in pages if p != CHILDREN_PAGE] if isinstance(pages, list) else []
     await settings.set(ENABLED_PAGES, [*pages, CHILDREN_PAGE] if enabled else pages, actor_id)
-    await audit(
-        session,
-        "household.children_enabled" if enabled else "household.children_disabled",
-        actor_user_id=actor_id,
-        target_type="household",
-        target_id=str(household_id),
-        metadata={},
-    )
+    await record_children_switch(session, actor_id, household_id, enabled)
     await session.flush()
 
 

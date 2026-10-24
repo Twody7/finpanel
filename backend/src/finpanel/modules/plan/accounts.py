@@ -102,8 +102,9 @@ async def everyday_cash(
 ) -> EverydayCashOut:
     """The everyday accounts' balances and buffers, live (never a confirmed plan's snapshot).
 
-    Same accounts as the plan counts: the everyday role, the household's currency, not
-    archived.
+    Same accounts as the plan counts (the everyday role, the household's currency, not
+    archived), less an account in a child's name: Home's cells are the household's money, as
+    Cash available is (Ruling 57). The plan itself still counts it.
     """
     rs = await roles(session, household_id)
     everyday = [
@@ -112,6 +113,7 @@ async def everyday_cash(
         if (r := rs.get(row.account.id)) is not None
         and r.role == "everyday"
         and row.account.currency == currency
+        and row.account.owner_child_id is None
     ]
     total = sum((row.balance.amount for row in everyday if row.balance is not None), ZERO)
     buffers = sum((rs[row.account.id].buffer or ZERO for row in everyday), ZERO)

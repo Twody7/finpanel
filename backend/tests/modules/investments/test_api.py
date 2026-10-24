@@ -1640,6 +1640,11 @@ async def test_the_household_view_cannot_delete_or_restore_a_childs_entry(
     assert deleted["owner_child_id"] == str(family.child)
     r = await logged_in.post(f"{BASE}/entries/restore", json=deleted, headers=h)
     assert (r.status_code, r.json()["detail"]) == (404, "Entry not found")
+    # Only while children's savings is on: it would count on no page.
+    r = await logged_in.post(f"{BASE}/entries/restore", json=deleted, params=child, headers=h)
+    assert r.status_code == 409, r.text
+    r = await logged_in.put("/api/v1/household/children/enabled", json={"enabled": True}, headers=h)
+    assert r.status_code == 200, r.text
     r = await logged_in.post(f"{BASE}/entries/restore", json=deleted, params=child, headers=h)
     assert (r.status_code, r.json()["owner_child_id"]) == (200, str(family.child))
     # A child that isn't the household's is no view at all.

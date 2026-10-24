@@ -521,7 +521,7 @@ async def before_account_deleted(
 # Children
 
 
-IN_ANOTHER_NAME = "{name} has units here: it can belong only to {name} or the household"
+IN_ANOTHER_NAME = "{name} has units here: it can belong only to {name} or the household."
 
 
 async def child_counts(
@@ -572,7 +572,8 @@ async def before_owner_changed(
 ) -> None:
     """An account is about to be put in a child's name, or back in the household's. Refused
     while another child holds units there: everything in a child's account is theirs. The
-    snapshots are recomputed from the account's first entry, as its holdings change hands."""
+    snapshots are recomputed from the account's first entry, as its holdings change hands;
+    closed months keep their frozen figure (Ruling 56)."""
     if new_owner is not None:
         other = (
             await session.execute(
@@ -593,14 +594,15 @@ async def before_owner_changed(
             raise Conflict(IN_ANOTHER_NAME.format(name=child.name))
     earliest = await _first_day(session, Holding.account_id == account_id)
     if earliest is not None:
-        await valuation.queue_recompute(session, household_id, earliest)
+        await valuation.queue_recompute(session, household_id, earliest, refreeze=False)
 
 
 async def before_child_removed(
     session: AsyncSession, household_id: uuid.UUID, child_id: uuid.UUID
 ) -> None:
     """A child is about to be removed: their entries and accounts become the household's, so
-    the snapshots are recomputed from the first of them."""
+    the snapshots are recomputed from the first of them; closed months keep their frozen
+    figure (Ruling 56)."""
     theirs = [
         account_id
         for account_id, owner in (await banking.account_owners(session, household_id)).items()
@@ -611,7 +613,7 @@ async def before_child_removed(
         or_(LedgerEntry.owner_child_id == child_id, Holding.account_id.in_(theirs)),
     )
     if earliest is not None:
-        await valuation.queue_recompute(session, household_id, earliest)
+        await valuation.queue_recompute(session, household_id, earliest, refreeze=False)
 
 
 async def freeze_month(session: AsyncSession, household_id: uuid.UUID, month: date) -> None:
@@ -750,10 +752,14 @@ async def restore_entry(
     household_id: uuid.UUID,
     deleted: DeletedEntry,
     owner: uuid.UUID | None = None,
+    *,
+    children_on: bool = False,
 ) -> EntryOut:
     """Undo a delete, from the view it was deleted in."""
     await _check_owner(session, household_id, owner)
-    row = await ledger.restore_entry(session, actor_id, household_id, deleted, owner)
+    row = await ledger.restore_entry(
+        session, actor_id, household_id, deleted, owner, children_on=children_on
+    )
     name = await _account_name(session, household_id, deleted.account_id)
     return _entry_out(row, deleted.account_id, name, deleted.instrument_id)
 

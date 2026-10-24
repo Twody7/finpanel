@@ -1893,7 +1893,8 @@ export interface paths {
     put?: never;
     /**
      * Restore Entry
-     * @description Undo a delete, from the view (`owner`) it was deleted in.
+     * @description Undo a delete, from the view (`owner`) it was deleted in. A child's entry comes back
+     *     only while children's savings is on.
      */
     post: operations["restore_entry_api_v1_investments_entries_restore_post"];
     delete?: never;

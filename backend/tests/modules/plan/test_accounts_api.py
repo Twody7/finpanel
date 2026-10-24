@@ -326,6 +326,29 @@ async def test_everyday_cash_with_no_everyday_account_is_empty_and_can_go_negati
     assert Decimal(body["after_buffers"]) == Decimal("-20")
 
 
+async def test_everyday_cash_leaves_out_an_account_in_a_childs_name(
+    app: FastAPI, household: Household, logged_in: httpx.AsyncClient
+) -> None:
+    """Ruling 57: Home's everyday cell is the household's money, as Cash available is."""
+    from finpanel.modules.household.models import HouseholdChild
+
+    async with committed(app) as s:
+        child = HouseholdChild(household_id=household.id, name="Kiddo")
+        s.add(child)
+        await s.flush()
+        joint = await bank_account(household, s, name="Joint")
+        theirs = await bank_account(household, s, name="Kiddo current", uid="u2")
+        theirs.owner_child_id = child.id
+        await balance(s, joint, "100")
+        await balance(s, theirs, "40")
+        await role(s, household, joint, "everyday", buffer="10")
+        await role(s, household, theirs, "everyday", buffer="5")
+    body = (await logged_in.get("/api/v1/plan/everyday")).json()
+    assert body["accounts"] == 1 and body["account_ids"] == [str(joint.id)]
+    assert Decimal(body["total"]) == Decimal("100")
+    assert Decimal(body["buffers"]) == Decimal("10")
+
+
 async def test_shares_total_counts_only_the_plans_currency(
     app: FastAPI, household: Household, logged_in: httpx.AsyncClient
 ) -> None:

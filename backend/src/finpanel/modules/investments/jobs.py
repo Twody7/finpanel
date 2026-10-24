@@ -25,7 +25,9 @@ so a failed recompute never leaves stale snapshots for good. It also drops the l
 a day or more ago and never bought (`instruments.prune_unused`), and asks for the logos the
 listings are still without (`logos.fetch_missing`, unless `investments.fetch_logos` is off;
 never failing the run). `{"from": "YYYY-MM-DD"}`
-recomputes from that day to today, after a backdated entry; `{"backfill": true}` values the
+recomputes from that day to today, after a backdated entry (with `"refreeze": false`, after an
+account changed hands or a child was removed, it never freezes a closed month again: Ruling
+56); `{"backfill": true}` values the
 year so far (`valuation.backfill`). A recompute from a day on or before a closed month's last
 day freezes that month again from the rewritten snapshot (`valuation.refreeze_from`). Only a
 recompute re-freezes (a ledger change's, a rates catch-up's, or the daily run's redo of a
@@ -198,11 +200,16 @@ def _daily(payload: dict[str, Any]) -> bool:
     return "from" not in payload and not payload.get("backfill")
 
 
-async def _failed_from(session: AsyncSession, today: date) -> date | None:
-    """The earliest day a failed recompute should have rewritten from, counting only those
-    that failed after the last successful daily run and that no later successful recompute
-    from as early (or earlier) has covered since. None when nothing is owed."""
-    owed: list[tuple[date, Any]] = []
+def _refreezes(payload: dict[str, Any]) -> bool:
+    return payload.get("refreeze", True) is not False
+
+
+async def _owed(session: AsyncSession, today: date) -> tuple[date | None, date | None]:
+    """What failed recomputes still owe: the earliest day to rewrite the snapshots from, and
+    the earliest day to freeze closed months again from (only recomputes that refreeze owe
+    that). Counting only those that failed after the last successful daily run and that no
+    later successful recompute from as early (or earlier), refreezing as much, has covered."""
+    owed: list[tuple[date, bool]] = []
     for run in await jobs_service.finished_runs_of(session, SNAPSHOT_JOB):
         if run.status == "success" and _daily(run.payload):
             owed = []
@@ -212,11 +219,20 @@ async def _failed_from(session: AsyncSession, today: date) -> date | None:
         start = _from(run.payload, today)
         if start is None:
             continue
+        refreeze = _refreezes(run.payload)
         if run.status == "success":
-            owed = [(day, at) for day, at in owed if day < start]
+            owed = [(day, f) for day, f in owed if day < start or (f and not refreeze)]
         else:
-            owed.append((start, run.created_at))
-    return min((day for day, _ in owed), default=None)
+            owed.append((start, refreeze))
+    return (
+        min((day for day, _ in owed), default=None),
+        min((day for day, f in owed if f), default=None),
+    )
+
+
+async def _failed_from(session: AsyncSession, today: date) -> date | None:
+    """The earliest day a failed recompute should have rewritten from (`_owed`)."""
+    return (await _owed(session, today))[0]
 
 
 @dataclass
@@ -225,7 +241,7 @@ class _Written:
     history_failed: int = 0
 
 
-async def _recompute(ctx: JobContext, start: date, today: date) -> _Written:
+async def _recompute(ctx: JobContext, start: date, today: date, *, refreeze: bool) -> _Written:
     out = _Written()
     async with _pricing(ctx) as pricing, ctx.session_factory() as session:
         for household_id in await _households(session):
@@ -235,7 +251,8 @@ async def _recompute(ctx: JobContext, start: date, today: date) -> _Written:
             )
             await session.commit()
             out.snapshots += await valuation.write_snapshots(session, household_id, start, today)
-            await valuation.refreeze_from(session, household_id, start)
+            if refreeze:
+                await valuation.refreeze_from(session, household_id, start)
             await session.commit()
     return out
 
@@ -257,9 +274,9 @@ async def snapshot(ctx: JobContext, payload: dict[str, Any]) -> dict[str, Any]:
             # Only finpanel queues these: a bad one is a bug or tampering. The run fails so it
             # shows; it recomputes nothing, and the next daily run still writes the day.
             raise ValueError("snapshot recompute: from is not a date")
-        return _result(await _recompute(ctx, start, today))
+        return _result(await _recompute(ctx, start, today, refreeze=_refreezes(payload)))
     async with ctx.session_factory() as session:
-        owed = await _failed_from(session, today)
+        owed, refreeze_owed = await _owed(session, today)
     if owed is None:
         async with ctx.session_factory() as session:
             for household_id in await _households(session):
@@ -280,8 +297,10 @@ async def snapshot(ctx: JobContext, payload: dict[str, Any]) -> dict[str, Any]:
             )
             await session.commit()
             out.snapshots += await valuation.write_snapshots(session, household_id, start, today)
-            # What the failed recompute owed, not the catch-up's own day.
-            await valuation.refreeze_from(session, household_id, owed)
+            # What the failed recomputes owed, not the catch-up's own day; none for those that
+            # never refreeze (Ruling 56).
+            if refreeze_owed is not None:
+                await valuation.refreeze_from(session, household_id, refreeze_owed)
             await _prune(session, household_id)
             await session.commit()
     await _fetch_logos(ctx)

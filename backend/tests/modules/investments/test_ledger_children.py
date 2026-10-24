@@ -393,7 +393,9 @@ async def test_a_childs_entry_is_deleted_and_put_back_from_their_view(
     deleted = await ledger.delete_entry(db, ACTOR, household.id, theirs.id, child.id)
     assert deleted.owner_child_id == child.id
     assert await _cash(db, broker) == Decimal("799.0000")
-    restored = await ledger.restore_entry(db, ACTOR, household.id, deleted, child.id)
+    restored = await ledger.restore_entry(
+        db, ACTOR, household.id, deleted, child.id, children_on=True
+    )
     assert (restored.id, restored.owner_child_id) == (theirs.id, child.id)
     assert await _cash(db, broker) == Decimal("698.5000")
 
@@ -412,10 +414,10 @@ async def test_an_undo_cannot_put_another_childs_entry_into_a_childs_account(
     deleted = await ledger.delete_entry(db, ACTOR, household.id, entry.id, child.id)
     forged = DeletedEntry(**{**deleted.model_dump(), "owner_child_id": other_child.id})
     with pytest.raises(Conflict, match="in Alex's name"):
-        await ledger.restore_entry(db, ACTOR, household.id, forged, child.id)
+        await ledger.restore_entry(db, ACTOR, household.id, forged, child.id, children_on=True)
     stranger = DeletedEntry(**{**deleted.model_dump(), "owner_child_id": uuid.uuid4()})
     with pytest.raises((Conflict, NotFound)):
-        await ledger.restore_entry(db, ACTOR, household.id, stranger, child.id)
+        await ledger.restore_entry(db, ACTOR, household.id, stranger, child.id, children_on=True)
 
 
 # Undoing a save (Ruling 54)
@@ -452,30 +454,84 @@ async def test_undoing_a_split_buy_takes_back_every_entry_and_moves_the_cash_onc
     assert await _balances(db, broker) == balances + 1
 
 
-async def test_a_save_is_undone_only_whole_and_from_its_own_view(
+async def test_a_save_is_undone_from_its_own_view(
     household: Household,
     db: AsyncSession,
     broker: Account,
     listing: Instrument,
     child: HouseholdChild,
 ) -> None:
+    """Whole saves, as separate transactions, are tested through the API (test_children)."""
     split = _entry(broker, listing, children=[{"child_id": child.id, "units": "1"}])
     ours, theirs = (await _record(db, household, split)).entries
     # From the child's view, the household's remainder isn't theirs to take back.
     with pytest.raises(NotFound):
         await ledger.undo_save(db, ACTOR, household.id, [ours.id, theirs.id], child.id)
-    # Another holding's entry is no part of this save.
-    other = await instruments.get_or_create_instrument(
-        db, household.id, make_listing(symbol="XYZ", yahoo_symbol="XYZ.DE", av_symbol=None)
-    )
-    (elsewhere,) = (await _record(db, household, _entry(broker, other))).entries
-    with pytest.raises(Conflict, match="weren't recorded together"):
-        await ledger.undo_save(db, ACTOR, household.id, [ours.id, elsewhere.id])
     assert await _units(db, broker, listing, None) == Decimal(2)
     assert await _units(db, broker, listing, child.id) == Decimal(1)
-    # A child's own save is undone from their view.
+    # From the household's view, the whole split goes.
+    await ledger.undo_save(db, ACTOR, household.id, [ours.id, theirs.id])
+    assert await _units(db, broker, listing, child.id) == Decimal(0)
+
+
+# Restoring while children are off (review I1)
+
+
+async def test_a_childs_entry_is_not_put_back_while_children_are_off(
+    household: Household,
+    db: AsyncSession,
+    broker: Account,
+    listing: Instrument,
+    child: HouseholdChild,
+) -> None:
     (mine,) = (
         await _record(db, household, _entry(broker, listing, owner_child_id=child.id))
     ).entries
-    await ledger.undo_save(db, ACTOR, household.id, [mine.id], child.id)
-    assert await _units(db, broker, listing, child.id) == Decimal(1)
+    deleted = await ledger.delete_entry(db, ACTOR, household.id, mine.id, child.id)
+    with pytest.raises(Conflict, match="Turn children's savings on first"):
+        await ledger.restore_entry(db, ACTOR, household.id, deleted, child.id)
+    restored = await ledger.restore_entry(
+        db, ACTOR, household.id, deleted, child.id, children_on=True
+    )
+    assert restored.owner_child_id == child.id
+
+
+# Another child's old entries in an account now in a child's name (review I2)
+
+
+async def test_another_childs_old_entries_count_for_nobody_in_a_childs_account(
+    household: Household,
+    db: AsyncSession,
+    broker: Account,
+    listing: Instrument,
+    child: HouseholdChild,
+    other_child: HouseholdChild,
+) -> None:
+    from finpanel.modules.investments import valuation
+
+    # Sam bought and sold at the household's broker, which then became Alex's.
+    bought = _entry(broker, listing, owner_child_id=other_child.id, units=Decimal(2), fees=None)
+    (sam_buy,) = (await _record(db, household, bought)).entries
+    sold = _entry(
+        broker, listing, type="sell", owner_child_id=other_child.id, units=Decimal(2), fees=None
+    )
+    await _record(db, household, sold)
+    await _record(db, household, _entry(broker, listing, units=Decimal(1), fees=None))
+    broker.owner_child_id = child.id
+    await db.flush()
+
+    # Alex's: the household's 1, never Sam's history.
+    scopes = await valuation.scope(db, household.id, child.id)
+    listed = await valuation.owner_entries(db, scopes, child.id)
+    assert [e.owner_child_id for e in listed] == [None]
+    positions = await valuation.positions(db, household.id, child.id, DAY)
+    assert [p.units for p in positions.lines] == [Decimal(1)]
+    # Nor can Alex's view delete them, or sell more than the 1.
+    with pytest.raises(NotFound):
+        await ledger.delete_entry(db, ACTOR, household.id, sam_buy.id, child.id)
+    with pytest.raises(Conflict, match="You hold 1 there"):
+        await _record(
+            db,
+            household,
+            _entry(broker, listing, type="sell", owner_child_id=child.id, units=Decimal(2)),
+        )

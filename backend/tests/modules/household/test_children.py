@@ -19,7 +19,13 @@ from finpanel.core.audit import AuditLog
 from finpanel.modules.banking import service as banking
 from finpanel.modules.banking.models import Account
 from finpanel.modules.household.models import Household, HouseholdChild
-from finpanel.modules.investments.models import Holding, Instrument, LedgerEntry
+from finpanel.modules.investments.models import (
+    Holding,
+    Instrument,
+    LedgerEntry,
+    ValuationSnapshot,
+)
+from finpanel.modules.jobs.models import JobRun
 
 BASE = "/api/v1/household/children"
 OLD_PAGES = ["home", "expenses", "plan", "investments"]
@@ -384,7 +390,7 @@ async def test_an_account_holding_another_childs_units_is_not_given_to_a_child(
         headers=await _csrf(logged_in),
     )
     assert r.status_code == 409, r.text
-    assert "Alex" in r.json()["detail"]
+    assert r.json()["detail"] == "Alex has units here: it can belong only to Alex or the household."
     # Alex's own units are no obstacle to the account becoming Alex's.
     r = await logged_in.patch(
         f"/api/v1/accounts/{child_with_units.broker.id}",
@@ -462,3 +468,273 @@ async def test_undo_takes_back_a_split_buy_in_one_call(
     assert (
         await logged_in.post("/api/v1/investments/entries/undo", json={"entry_ids": []}, headers=h)
     ).status_code == 422
+
+
+# Fix round 1
+
+
+async def _queued(app: FastAPI) -> list[dict[str, object]]:
+    async with app.state.session_factory() as s:
+        rows = await s.execute(
+            select(JobRun.payload).where(
+                JobRun.job_name == "investments.snapshot", JobRun.status == "queued"
+            )
+        )
+        return [dict(p) for p in rows.scalars()]
+
+
+async def test_a_childs_restore_is_refused_once_children_are_off(
+    app: FastAPI, logged_in: httpx.AsyncClient, household: Household
+) -> None:
+    await _switch(logged_in, True)
+    child = (await _add(logged_in, "Alex")).json()["id"]
+    async with _committed(app) as s:
+        broker = await _manual(s, household, "Test broker")
+        etf = await _instrument(s, household, "AAA")
+    h = await _csrf(logged_in)
+    body = {
+        "type": "buy",
+        "instrument_id": str(etf.id),
+        "account_id": str(broker.id),
+        "day": "2026-09-02",
+        "units": "1",
+        "owner_child_id": child,
+    }
+    (entry,) = (await logged_in.post("/api/v1/investments/entries", json=body, headers=h)).json()[
+        "entries"
+    ]
+    r = await logged_in.delete(
+        f"/api/v1/investments/entries/{entry['id']}", params={"owner": child}, headers=h
+    )
+    deleted = r.json()
+    assert (await _switch(logged_in, False)).status_code == 200
+    r = await logged_in.post(
+        "/api/v1/investments/entries/restore", json=deleted, params={"owner": child}, headers=h
+    )
+    assert (r.status_code, r.json()["detail"]) == (
+        409,
+        "Turn children's savings on first, in Admin",
+    )
+
+
+async def test_a_previous_childs_entries_never_show_for_the_accounts_new_owner(
+    app: FastAPI, logged_in: httpx.AsyncClient, child_with_units: Owning
+) -> None:
+    family = child_with_units
+    sam = (await _add(logged_in, "Sam")).json()["id"]
+    h = await _csrf(logged_in)
+    async with _committed(app) as s:
+        etf = (await s.execute(select(Instrument).where(Instrument.symbol == "AAA"))).scalar_one()
+        broker = await s.get(Account, family.broker.id)
+        assert broker is not None
+        # Alex's 2 AAA go; their CCC already nets to nothing.
+        await _entry(s, broker, etf, "-2", family.child)
+        bbb = (await s.execute(select(Instrument).where(Instrument.symbol == "BBB"))).scalar_one()
+        await _entry(s, broker, bbb, "-1", family.child)
+        alex_ids = [
+            str(i)
+            for i in (
+                await s.execute(
+                    select(LedgerEntry.id).where(LedgerEntry.owner_child_id == family.child)
+                )
+            ).scalars()
+        ]
+    r = await logged_in.patch(
+        f"/api/v1/accounts/{family.broker.id}", json={"owner_child_id": sam}, headers=h
+    )
+    assert r.status_code == 200, r.text
+    listed = (
+        await logged_in.get(
+            f"/api/v1/investments/instruments/{etf.id}/entries", params={"owner": sam}
+        )
+    ).json()
+    assert [e["owner_child_id"] for e in listed] == [None]
+    overview = (await logged_in.get("/api/v1/investments/overview", params={"owner": sam})).json()
+    units = {
+        line["instrument"]["symbol"]: line["units"]
+        for g in overview["groups"]
+        for line in g["lines"]
+    }
+    assert units == {"AAA": "5.0000000000"}
+    for entry_id in alex_ids:
+        r = await logged_in.delete(
+            f"/api/v1/investments/entries/{entry_id}", params={"owner": sam}, headers=h
+        )
+        assert r.status_code == 404, entry_id
+
+
+async def _buy(
+    client: httpx.AsyncClient, broker: Account, etf: Instrument, **over: object
+) -> list[str]:
+    body = {
+        "type": "buy",
+        "instrument_id": str(etf.id),
+        "account_id": str(broker.id),
+        "day": "2026-09-02",
+        "units": "3",
+        "price": "10",
+        **over,
+    }
+    r = await client.post("/api/v1/investments/entries", json=body, headers=await _csrf(client))
+    assert r.status_code == 200, r.text
+    return [e["id"] for e in r.json()["entries"]]
+
+
+async def test_undo_takes_back_only_a_whole_save(
+    app: FastAPI, logged_in: httpx.AsyncClient, household: Household
+) -> None:
+    await _switch(logged_in, True)
+    child = (await _add(logged_in, "Alex")).json()["id"]
+    async with _committed(app) as s:
+        broker = await _manual(s, household, "Test broker")
+        etf = await _instrument(s, household, "AAA")
+    split = await _buy(logged_in, broker, etf, children=[{"child_id": child, "units": "1"}])
+    other = await _buy(logged_in, broker, etf)
+    h = await _csrf(logged_in)
+    path = "/api/v1/investments/entries/undo"
+    # Part of a save, or two saves, are refused.
+    for ids in ([split[1]], [*split, *other]):
+        r = await logged_in.post(path, json={"entry_ids": ids}, headers=h)
+        assert (r.status_code, r.json()["detail"]) == (
+            409,
+            "These entries weren't recorded together",
+        ), ids
+    assert (await logged_in.post(path, json={"entry_ids": other}, headers=h)).status_code == 200
+    assert (await logged_in.post(path, json={"entry_ids": split}, headers=h)).status_code == 200
+    # No CSRF header: refused.
+    assert (await logged_in.post(path, json={"entry_ids": split})).status_code == 403
+
+
+async def test_giving_an_account_away_queues_a_recompute_that_never_refreezes(
+    app: FastAPI, logged_in: httpx.AsyncClient, child_with_units: Owning
+) -> None:
+    h = await _csrf(logged_in)
+    r = await logged_in.patch(
+        f"/api/v1/accounts/{child_with_units.broker.id}",
+        json={"owner_child_id": str(child_with_units.child)},
+        headers=h,
+    )
+    assert r.status_code == 200, r.text
+    assert await _queued(app) == [{"from": "2026-09-01", "refreeze": False}]
+
+
+async def test_removing_a_child_recomputes_and_drops_their_snapshots(
+    app: FastAPI, logged_in: httpx.AsyncClient, household: Household, child_with_units: Owning
+) -> None:
+    async with _committed(app) as s:
+        s.add(
+            ValuationSnapshot(
+                household_id=household.id,
+                owner_child_id=child_with_units.child,
+                day=date(2026, 9, 30),
+                value=Decimal("10"),
+                currency="EUR",
+                added=Decimal("0"),
+                by_kind={},
+                missing=0,
+            )
+        )
+    r = await logged_in.delete(f"{BASE}/{child_with_units.child}", headers=await _csrf(logged_in))
+    assert r.status_code == 200, r.text
+    assert await _queued(app) == [{"from": "2026-09-01", "refreeze": False}]
+    async with app.state.session_factory() as s:
+        assert (await s.execute(select(ValuationSnapshot))).first() is None
+
+
+async def test_an_account_goes_back_to_the_household_while_children_are_off(
+    app: FastAPI, logged_in: httpx.AsyncClient, household: Household
+) -> None:
+    async with _committed(app) as s:
+        child = HouseholdChild(household_id=household.id, name="Alex")
+        s.add(child)
+        await s.flush()
+        broker = await _manual(s, household, "Test broker")
+        broker.owner_child_id = child.id
+    r = await logged_in.patch(
+        f"/api/v1/accounts/{broker.id}",
+        json={"owner_child_id": None},
+        headers=await _csrf(logged_in),
+    )
+    assert (r.status_code, r.json()["owner_child_id"]) == (200, None)
+
+
+async def test_switching_off_when_already_off_is_a_no_op(
+    app: FastAPI, logged_in: httpx.AsyncClient, household: Household
+) -> None:
+    async with _committed(app) as s:
+        child = HouseholdChild(household_id=household.id, name="Alex")
+        s.add(child)
+        await s.flush()
+        broker = await _manual(s, household, "Test broker")
+        broker.owner_child_id = child.id
+    r = await _switch(logged_in, False)
+    assert (r.status_code, r.json()["enabled"]) == (200, False)
+
+
+async def test_the_settings_route_audits_the_switch_as_the_switch_does(
+    app: FastAPI, logged_in: httpx.AsyncClient
+) -> None:
+    h = await _csrf(logged_in)
+    path = "/api/v1/settings/navigation.enabled_pages"
+    assert (
+        await logged_in.put(path, json={"value": [*OLD_PAGES, "children"]}, headers=h)
+    ).status_code == 200
+    assert (await logged_in.put(path, json={"value": OLD_PAGES}, headers=h)).status_code == 200
+    async with app.state.session_factory() as s:
+        actions = (
+            (await s.execute(select(AuditLog.action).order_by(AuditLog.created_at))).scalars().all()
+        )
+    assert [a for a in actions if a.startswith("household.children")] == [
+        "household.children_enabled",
+        "household.children_disabled",
+    ]
+
+
+async def test_the_switch_off_waits_for_a_child_being_given_something(
+    app: FastAPI, household: Household
+) -> None:
+    """One lock per household serialises the switch-off with an owner change or a child's
+    entry: the switch counts only once they have committed."""
+    from sqlalchemy import text
+    from sqlalchemy.exc import DBAPIError
+
+    from finpanel.modules.household import service as household_service
+    from finpanel.modules.settings.service import SettingsService
+
+    factory = app.state.session_factory
+    async with factory() as holder, factory() as waiter:
+        await household_service.lock_children(holder, household.id)
+        await waiter.execute(text("set local lock_timeout = '200ms'"))
+        with pytest.raises(DBAPIError):
+            await household_service.refuse_children_off(waiter, household.id)
+        await waiter.rollback()
+        await waiter.execute(text("set local lock_timeout = '200ms'"))
+        settings = SettingsService(waiter, app.state.data_keys)
+        with pytest.raises(DBAPIError):
+            await household_service.children_on(waiter, settings, household.id, locking=True)
+        await waiter.rollback()
+        await holder.rollback()
+
+
+async def test_child_units_above_the_buy_are_refused_by_the_api(
+    app: FastAPI, logged_in: httpx.AsyncClient, household: Household
+) -> None:
+    await _switch(logged_in, True)
+    child = (await _add(logged_in, "Alex")).json()["id"]
+    async with _committed(app) as s:
+        broker = await _manual(s, household, "Test broker")
+        etf = await _instrument(s, household, "AAA")
+    body = {
+        "type": "buy",
+        "instrument_id": str(etf.id),
+        "account_id": str(broker.id),
+        "day": "2026-09-02",
+        "units": "3",
+        "children": [{"child_id": child, "units": "4"}],
+    }
+    r = await logged_in.post(
+        "/api/v1/investments/entries", json=body, headers=await _csrf(logged_in)
+    )
+    assert r.status_code == 422, r.text
+    async with app.state.session_factory() as s:
+        assert (await s.execute(select(LedgerEntry.id))).first() is None

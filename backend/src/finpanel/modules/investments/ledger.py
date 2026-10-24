@@ -24,7 +24,7 @@ from decimal import ROUND_DOWN, Decimal
 from typing import Any
 
 from pydantic import ValidationError
-from sqlalchemy import func, select, true
+from sqlalchemy import func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from uuid6 import uuid7
@@ -193,11 +193,12 @@ async def _holding(
     return holding
 
 
-def _owner_filter(owner_child_id: uuid.UUID | None, whole: bool) -> Any:
-    """The owner's entries in a holding; with `whole` (an account in a child's name) all of
-    them."""
-    if whole:
-        return true()
+def _owner_filter(owner_child_id: uuid.UUID | None, in_name_of: uuid.UUID | None) -> Any:
+    """The owner's entries in a holding. In an account in a child's name (`in_name_of`), the
+    account's: those with no owner of their own or that child's. Another child's old entries
+    there (from before the account changed hands) count for nobody."""
+    if in_name_of is not None:
+        return or_(LedgerEntry.owner_child_id.is_(None), LedgerEntry.owner_child_id == in_name_of)
     if owner_child_id is None:
         return LedgerEntry.owner_child_id.is_(None)
     return LedgerEntry.owner_child_id == owner_child_id
@@ -208,14 +209,14 @@ async def units_held(
     holding_id: uuid.UUID,
     owner_child_id: uuid.UUID | None,
     *,
-    whole: bool = False,
+    in_name_of: uuid.UUID | None = None,
 ) -> Decimal:
     """What the owner (None: the household) holds in this holding: the sum of its entries.
-    With `whole`, everything the holding holds."""
+    In an account in a child's name (`in_name_of`), everything the account's entries hold."""
     total = (
         await session.execute(
             select(func.coalesce(func.sum(LedgerEntry.units), ZERO)).where(
-                LedgerEntry.holding_id == holding_id, _owner_filter(owner_child_id, whole)
+                LedgerEntry.holding_id == holding_id, _owner_filter(owner_child_id, in_name_of)
             )
         )
     ).scalar_one()
@@ -244,13 +245,13 @@ async def _running(
     owner_child_id: uuid.UUID | None,
     day: date,
     *,
-    whole: bool = False,
+    in_name_of: uuid.UUID | None = None,
 ) -> _Running:
     """Units held is a running total, not just today's: a sale dated before its buy would
     leave none (or less) on the days between. One ordered pass over the owner's entries."""
     rows = await session.execute(
         select(LedgerEntry.day, func.sum(LedgerEntry.units))
-        .where(LedgerEntry.holding_id == holding_id, _owner_filter(owner_child_id, whole))
+        .where(LedgerEntry.holding_id == holding_id, _owner_filter(owner_child_id, in_name_of))
         .group_by(LedgerEntry.day)
         .order_by(LedgerEntry.day)
     )
@@ -274,13 +275,13 @@ async def _refuse_below_zero(
     day: date,
     units: Decimal,
     *,
-    whole: bool = False,
+    in_name_of: uuid.UUID | None = None,
 ) -> None:
     """Units can't go below none on any day: a sale or a negative edit dated `day` takes at
     most what is held then and still leaves later sales and edits what they took."""
     if units >= 0:
         return
-    held = await _running(session, holding_id, owner_child_id, day, whole=whole)
+    held = await _running(session, holding_id, owner_child_id, day, in_name_of=in_name_of)
     if held.least + units >= 0:
         return
     if held.total + units < 0:
@@ -485,15 +486,16 @@ async def _plan(
     holding = await _find_holding(session, account.id, instrument.id)
     if units < 0 and holding is None:
         raise _hold_none()
-    whole = account.owner is not None
     shares = _shares(account, entry, units)
     # What the view's owner holds: the household's (or the entry's child's) part.
     mine = entry.owner_child_id
     held = ZERO
     if holding is not None:
-        held = await units_held(session, holding.id, mine, whole=whole)
+        held = await units_held(session, holding.id, mine, in_name_of=account.owner)
         # Only a sale or an edit takes units, and neither is ever shared.
-        await _refuse_below_zero(session, holding.id, mine, entry.day, units, whole=whole)
+        await _refuse_below_zero(
+            session, holding.id, mine, entry.day, units, in_name_of=account.owner
+        )
     before = after = None
     if cash is not None:
         # The balance's own bound, so a balance too large to store refuses the entry.
@@ -626,7 +628,10 @@ async def _deletable(
 ) -> DeletedEntry:
     """Check the entry can go from `owner`'s view and what its undo would hold; writes nothing.
     The holding is locked."""
-    if valuation.owner_of(account.owner, row.owner_child_id) != owner:
+    if (
+        not valuation.counts_in(account.owner, row.owner_child_id)
+        or valuation.owner_of(account.owner, row.owner_child_id) != owner
+    ):
         raise NotFound(ENTRY_NOT_FOUND)
     if holding.source == "exchange" or account.kind == "exchange":
         raise Conflict(FROM_KRAKEN)
@@ -638,7 +643,7 @@ async def _deletable(
         # Taking a buy away takes its units from its day on: the sales and edits after it
         # must still find theirs.
         held = await _running(
-            session, holding.id, row.owner_child_id, row.day, whole=account.owner is not None
+            session, holding.id, row.owner_child_id, row.day, in_name_of=account.owner
         )
         if held.total - row.units < 0:
             raise Conflict(
@@ -718,9 +723,12 @@ async def undo_save(
 ) -> list[DeletedEntry]:
     """Take back a save (`record`): delete every entry it wrote and move their cash back once,
     for the whole buy (Ruling 54). The entries must be one save's: one holding, written in one
-    transaction (the same `created_at`, the transaction's time). From the view the save was
-    made in (`owner`): each entry is that owner's, or, from the household's view, a child's
-    share of a buy the household shared. All or nothing, as `delete_entry` for each."""
+    transaction (the same `created_at`, the transaction's time), and every entry that holding
+    has from that transaction: never part of a save. From the view the save was made in
+    (`owner`): each entry is that owner's; from the household's view, in a household account,
+    a child's too, for a buy shared with (or wholly for) children made on the household's page.
+    That also lets the household's view take back a child's own save there: one household, one
+    authority, and only whole. All or nothing, as `delete_entry` for each."""
     found = [
         await _entry_in_household(session, household_id, entry_id, lock=True)
         for entry_id in sorted(set(entry_ids))
@@ -729,6 +737,18 @@ async def undo_save(
     if any(
         r.holding_id != first.holding_id or r.created_at != first.created_at for r, _, _ in found
     ):
+        raise Conflict(NOT_ONE_SAVE)
+    whole_save = set(
+        (
+            await session.execute(
+                select(LedgerEntry.id).where(
+                    LedgerEntry.holding_id == first.holding_id,
+                    LedgerEntry.created_at == first.created_at,
+                )
+            )
+        ).scalars()
+    )
+    if whole_save != set(entry_ids):
         raise Conflict(NOT_ONE_SAVE)
     deleted = []
     for row, _, _ in found:
@@ -759,11 +779,14 @@ async def restore_entry(
     household_id: uuid.UUID,
     deleted: DeletedEntry,
     owner: valuation.Owner = None,
+    *,
+    children_on: bool = False,
 ) -> LedgerEntry:
     """Put a deleted entry back under its own id, in the holding it was in, and move its cash
     again. The payload comes back from the client, so all of it is checked before anything is
     written: the account and instrument are this household's, the holding is theirs, and the
-    entry would be the view's owner's (`owner`, as `delete_entry`).
+    entry would be the view's owner's (`owner`, as `delete_entry`). A child's own entry comes
+    back only while children's savings is on (`children_on`): it would count on no page.
 
     Not always a round trip, on purpose: a wallet entry recorded before Ruling 36 stored a cash
     move its account should never have had. Its delete gives that cash back (`delete_entry`
@@ -774,6 +797,8 @@ async def restore_entry(
     if valuation.owner_of(account.owner, deleted.owner_child_id) != owner:
         raise NotFound(ENTRY_NOT_FOUND)
     if deleted.owner_child_id is not None:
+        if not children_on:
+            raise Conflict(CHILDREN_OFF)
         if account.owner is not None and deleted.owner_child_id != account.owner:
             # Never another child's entry inside a child's account.
             await _refuse_in_name(session, household_id, account.owner)
@@ -811,7 +836,7 @@ async def restore_entry(
         deleted.owner_child_id,
         deleted.day,
         deleted.units,
-        whole=account.owner is not None,
+        in_name_of=account.owner,
     )
     if cash is not None:
         await _move_cash(
