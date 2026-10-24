@@ -71,6 +71,11 @@ class Holding(UUIDPrimaryKeyMixin, TimestampMixin, Base):
             postgresql_nulls_not_distinct=True,
         ),
         CheckConstraint("source IN ('manual', 'exchange')", name="holding_source_ck"),
+        # Only a holding at an exchange names the exchange's asset.
+        CheckConstraint(
+            "(source = 'exchange') = (exchange_asset IS NOT NULL)",
+            name="holding_exchange_asset_ck",
+        ),
     )
     account_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("account.id", ondelete="CASCADE"), nullable=False
@@ -93,6 +98,31 @@ class LedgerEntry(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         ),
         CheckConstraint(
             "source IN ('manual', 'import_xtb', 'import_degiro')", name="ledger_entry_source_ck"
+        ),
+        # The ledger's rules (`ledger`, `schemas.EntryIn`), kept by the database too: a sale
+        # takes units, a buy or an opening adds them, an adjust moves some either way and
+        # carries no price or fees of its own; cash moves with its currency or not at all.
+        CheckConstraint(
+            "(type = 'sell' AND units < 0)"
+            " OR (type IN ('buy', 'opening') AND units > 0)"
+            " OR (type = 'adjust' AND units <> 0)",
+            name="ledger_entry_units_ck",
+        ),
+        CheckConstraint(
+            "price IS NULL OR price > 0",
+            name="ledger_entry_price_ck",
+        ),
+        CheckConstraint(
+            "fees IS NULL OR fees >= 0",
+            name="ledger_entry_fees_ck",
+        ),
+        CheckConstraint(
+            "(cash_amount IS NULL) = (cash_currency IS NULL)",
+            name="ledger_entry_cash_ck",
+        ),
+        CheckConstraint(
+            "type <> 'adjust' OR (price IS NULL AND fees IS NULL)",
+            name="ledger_entry_adjust_ck",
         ),
     )
     holding_id: Mapped[uuid.UUID] = mapped_column(
@@ -121,6 +151,7 @@ class Price(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __table_args__ = (
         # The latest intraday quote of a day replaces the earlier one; one close per day.
         UniqueConstraint("instrument_id", "day", "is_close", name="price_instrument_day_uq"),
+        CheckConstraint("price > 0", name="price_price_ck"),
     )
     instrument_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("instrument.id", ondelete="CASCADE"), nullable=False
@@ -135,7 +166,10 @@ class Price(UUIDPrimaryKeyMixin, TimestampMixin, Base):
 
 class FxRate(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "fx_rate"
-    __table_args__ = (UniqueConstraint("day", "currency", name="fx_rate_day_currency_uq"),)
+    __table_args__ = (
+        UniqueConstraint("day", "currency", name="fx_rate_day_currency_uq"),
+        CheckConstraint("per_eur > 0", name="fx_rate_per_eur_ck"),
+    )
     day: Mapped[date] = mapped_column(Date, nullable=False)
     currency: Mapped[str] = mapped_column(String(3), nullable=False)
     per_eur: Mapped[Decimal] = mapped_column(Quantity, nullable=False)

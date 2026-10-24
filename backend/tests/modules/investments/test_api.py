@@ -135,7 +135,7 @@ async def _entry(
         holding_id=holding.id,
         owner_child_id=owner,
         day=day,
-        type="buy",
+        type="buy" if Decimal(units) > 0 else "sell",
         units=Decimal(units),
         price=None if price is None else Decimal(price),
         fees=None if fees is None else Decimal(fees),
@@ -440,8 +440,7 @@ async def test_a_sold_out_line_stays_listed_for_a_month_so_its_history_can_be_co
         broker = await s.get(Account, seeded.broker.id)
         etf = await s.get(Instrument, seeded.etf.id)
         assert broker is not None and etf is not None
-        sale = await _entry(s, broker, etf, "-2", date(2026, 10, 20), price="110")
-        sale.type = "sell"
+        await _entry(s, broker, etf, "-2", date(2026, 10, 20), price="110")
     body = (await logged_in.get(f"{BASE}/overview")).json()
     etfs = body["groups"][0]["lines"]
     # Last in its group, after the never-priced line.

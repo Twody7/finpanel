@@ -90,6 +90,10 @@ def upgrade() -> None:
         sa.Column("source", sa.String(length=10), nullable=False),
         sa.Column("exchange_asset", sa.String(length=20), nullable=True),
         sa.CheckConstraint("source IN ('manual', 'exchange')", name="holding_source_ck"),
+        sa.CheckConstraint(
+            "(source = 'exchange') = (exchange_asset IS NOT NULL)",
+            name="holding_exchange_asset_ck",
+        ),
         sa.ForeignKeyConstraint(["account_id"], ["account.id"], ondelete="CASCADE"),
         sa.ForeignKeyConstraint(["instrument_id"], ["instrument.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
@@ -123,6 +127,28 @@ def upgrade() -> None:
         sa.CheckConstraint(
             "source IN ('manual', 'import_xtb', 'import_degiro')", name="ledger_entry_source_ck"
         ),
+        sa.CheckConstraint(
+            "(type = 'sell' AND units < 0)"
+            " OR (type IN ('buy', 'opening') AND units > 0)"
+            " OR (type = 'adjust' AND units <> 0)",
+            name="ledger_entry_units_ck",
+        ),
+        sa.CheckConstraint(
+            "price IS NULL OR price > 0",
+            name="ledger_entry_price_ck",
+        ),
+        sa.CheckConstraint(
+            "fees IS NULL OR fees >= 0",
+            name="ledger_entry_fees_ck",
+        ),
+        sa.CheckConstraint(
+            "(cash_amount IS NULL) = (cash_currency IS NULL)",
+            name="ledger_entry_cash_ck",
+        ),
+        sa.CheckConstraint(
+            "type <> 'adjust' OR (price IS NULL AND fees IS NULL)",
+            name="ledger_entry_adjust_ck",
+        ),
         sa.ForeignKeyConstraint(["holding_id"], ["holding.id"], ondelete="CASCADE"),
         sa.ForeignKeyConstraint(["owner_child_id"], ["household_child.id"], ondelete="SET NULL"),
         sa.PrimaryKeyConstraint("id"),
@@ -142,6 +168,7 @@ def upgrade() -> None:
         sa.ForeignKeyConstraint(["instrument_id"], ["instrument.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
         sa.UniqueConstraint("instrument_id", "day", "is_close", name="price_instrument_day_uq"),
+        sa.CheckConstraint("price > 0", name="price_price_ck"),
     )
 
     op.create_table(
@@ -152,6 +179,7 @@ def upgrade() -> None:
         sa.Column("per_eur", sa.Numeric(precision=28, scale=10), nullable=False),
         sa.PrimaryKeyConstraint("id"),
         sa.UniqueConstraint("day", "currency", name="fx_rate_day_currency_uq"),
+        sa.CheckConstraint("per_eur > 0", name="fx_rate_per_eur_ck"),
     )
 
     op.create_table(
