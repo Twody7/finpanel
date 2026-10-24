@@ -13,7 +13,7 @@ from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -93,21 +93,22 @@ async def days_before(
 ) -> dict[uuid.UUID, PriceRow]:
     """For each instrument's latest price, the price `price_on` reads for the calendar day
     before that price's day (Ruling 45), when it is at most `DAY_MOVE_LOOKBACK` older and in
-    the same currency. Instruments without one are left out. One query."""
+    the same currency. Instruments without one are left out. One query, each instrument's rows
+    read from its own week only: a line priced long ago never widens what the others read."""
     if not latest:
         return {}
-    earliest = min(row.day for row in latest.values()) - DAY_MOVE_LOOKBACK
-    rows = (
-        await session.execute(
-            select(Price).where(Price.instrument_id.in_(list(latest)), Price.day >= earliest)
+    windows = [
+        and_(
+            Price.instrument_id == instrument_id,
+            Price.day >= row.day - DAY_MOVE_LOOKBACK,
+            Price.day < row.day,
         )
-    ).scalars()
+        for instrument_id, row in latest.items()
+    ]
+    rows = (await session.execute(select(Price).where(or_(*windows)))).scalars()
     found: dict[uuid.UUID, Price] = {}
     for price in rows:
-        now = latest[price.instrument_id]
-        if not now.day - DAY_MOVE_LOOKBACK <= price.day < now.day:
-            continue
-        if price.currency != now.currency:
+        if price.currency != latest[price.instrument_id].currency:
             continue
         held = found.get(price.instrument_id)
         if held is None or _preferred(price) > _preferred(held):

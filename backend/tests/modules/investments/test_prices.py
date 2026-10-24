@@ -11,7 +11,7 @@ from typing import Any
 import httpx
 import pytest
 from fastapi import FastAPI
-from sqlalchemy import func, select
+from sqlalchemy import event, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finpanel.modules.banking.models import Account
@@ -168,6 +168,53 @@ async def test_price_on_takes_the_newest_row_up_to_the_day_and_a_close_wins_its_
     assert (await prices.price_on(db, a.id, date(2026, 10, 21))).price == Decimal("1")  # type: ignore[union-attr]
     assert (await prices.price_on(db, a.id, date(2026, 10, 25))).price == Decimal("3")  # type: ignore[union-attr]
     assert await prices.price_on(db, a.id, date(2026, 10, 19)) is None
+
+
+async def test_days_before_reads_only_each_listings_own_week(
+    household: Household, db: AsyncSession
+) -> None:
+    """A line priced weeks ago (its source failing) never widens what the others read: each
+    listing's rows are read from its own latest day back, not from the oldest line's."""
+    fresh, old = (await _three(db, household))[:2]
+    today = date(2026, 10, 23)
+
+    def price(instrument: Instrument, day: date, amount: str) -> Price:
+        return Price(
+            instrument_id=instrument.id,
+            as_of=datetime.combine(day, datetime.min.time(), UTC),
+            day=day,
+            price=Decimal(amount),
+            currency="EUR",
+            provider="history",
+            is_close=True,
+        )
+
+    db.add_all([price(fresh, today - timedelta(days=n), str(100 + n)) for n in range(31)])
+    db.add_all([price(old, today - timedelta(days=n), str(50 + n)) for n in range(20, 26)])
+    await db.flush()
+    latest = await prices.latest_prices(db, [fresh.id, old.id])
+
+    read: list[Any] = []
+
+    def capture(state: Any) -> None:
+        if state.is_select:
+            read.append(state.statement)
+
+    event.listen(db.sync_session, "do_orm_execute", capture)
+    try:
+        before = await prices.days_before(db, latest)
+    finally:
+        event.remove(db.sync_session, "do_orm_execute", capture)
+
+    assert {i: row.price for i, row in before.items()} == {
+        fresh.id: Decimal("101"),
+        old.id: Decimal("71"),
+    }
+    (statement,) = read
+    rows = (await db.execute(statement)).scalars().all()
+    # The fresh listing's 7 days before today, and the old one's 5 rows in the week before its
+    # own latest day: never the fresh listing's month back to the old one's day.
+    assert len(rows) == 12
 
 
 async def test_fetch_history_stores_closes_and_is_repeatable(

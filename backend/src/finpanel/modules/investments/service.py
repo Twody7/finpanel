@@ -181,7 +181,11 @@ async def overview(
     with_logo = await logos.kept(session, list(by_id))
 
     latest = {p.instrument_id: p.price for p in found.lines if p.price is not None}
-    before = await prices.days_before(session, latest)
+    # A line held no more shows no day move: its rows are not read for one.
+    before = await prices.days_before(
+        session,
+        {p.instrument_id: p.price for p in found.lines if p.price is not None and not p.sold_out},
+    )
     rates: dict[str, Decimal | None] = {}
     for currency in {row.currency for row in latest.values()}:
         rates[currency] = await fx.rate(session, today, currency, found.total.currency)

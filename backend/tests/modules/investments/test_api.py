@@ -438,6 +438,8 @@ async def test_a_sold_out_line_stays_listed_for_a_month_so_its_history_can_be_co
         etf = await s.get(Instrument, seeded.etf.id)
         assert broker is not None and etf is not None
         await _entry(s, broker, etf, "-2", date(2026, 10, 20), price="110")
+        # The close the day before its latest price: a held line would show a day move.
+        await _price(s, etf, _at(date(2026, 10, 21), 20), "105", close=True)
     body = (await logged_in.get(f"{BASE}/overview")).json()
     etfs = body["groups"][0]["lines"]
     # Last in its group, after the never-priced line.
@@ -446,6 +448,8 @@ async def test_a_sold_out_line_stays_listed_for_a_month_so_its_history_can_be_co
     assert exw["sold_out"] is True
     assert (exw["units"], exw["value"]) == ("0.0000000000", "0.0000")
     assert exw["can_buy_more"] is False and exw["next_price_at"] is None
+    # A line held no more has no day move: its price rows are never read for one.
+    assert exw["price"]["day_change_pct"] is None
     assert [(a["display_name"], a["units"], a["by_hand"]) for a in exw["accounts"]] == [
         ("Test broker", "0.0000000000", True)
     ]
