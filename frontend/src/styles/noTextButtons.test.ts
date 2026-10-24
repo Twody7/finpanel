@@ -7,6 +7,10 @@
  * - a raw `<button>` with the `.link` class, or painted in primary or underlined text, with no
  *   border and no resting fill.
  *
+ * One exception: a toggletip on a figure (`InfoTip` with children, the "▲ 2.1%" of a change)
+ * is a dotted underline, the established "there's more here" cue for a term. It reveals a
+ * sentence and does nothing, so it is not an action that must look like a button.
+ *
  * Known limit: the scan reads class names written out in the tag. A class held in a constant
  * (`className={LINK}`) or built elsewhere cannot be followed statically, so a raw button styled
  * that way is not caught; review keeps those out.
@@ -63,10 +67,12 @@ function openingTag(text: string, from: number): string {
 }
 
 /** A raw <button> styled as text: the `.link` class, or primary (any opacity) or underlined
- *  text, with no border and no resting background class (`hover:bg-…` alone is not a fill). */
+ *  text, with no border and no resting background class (`hover:bg-…` alone is not a fill).
+ *  A dotted underline (a toggletip on a figure) is not an action. */
 function isTextButton(tag: string): boolean {
   // Variant prefixes stay on their token, so `hover:bg-x` never counts as `bg-x`.
   const tokens = tag.split(/[\s"'`{}(),?$]+/);
+  if (tokens.includes("decoration-dotted")) return false;
   const looksLikeText = tokens.some(
     (c) =>
       c === "link" || c === "underline" || /^text-primary(?:\/\d+)?$/.test(c),
@@ -138,6 +144,12 @@ test("the scan tells a text button from a real one", () => {
   expect(
     caught(
       '<button className="text-text"><span className="text-primary">Go</span></button>',
+    ),
+  ).toBe(false);
+  // A toggletip on a figure: a dotted underline reveals a sentence, it runs nothing.
+  expect(
+    caught(
+      '<button aria-describedby={id} className="underline decoration-dotted">2.1%</button>',
     ),
   ).toBe(false);
 });
