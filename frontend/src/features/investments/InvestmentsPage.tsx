@@ -1,9 +1,10 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { useDocumentTitle } from "@/app/useDocumentTitle";
 import { useLocale } from "@/features/household/useLocale";
 import { errorMessage } from "@/shared/api/errorMessage";
 import { displayLocale } from "@/shared/format";
+import { useMediaQuery } from "@/shared/useMediaQuery";
 import { useNow } from "@/shared/useNow";
 import { Alert } from "@/shared/ui/Alert";
 import { InfoTip } from "@/shared/ui/InfoTip";
@@ -28,10 +29,12 @@ import { symbolList, when } from "./units";
  * both rows, kept in view while the holdings scroll (a summary beside the list it sums up,
  * not its peer). The second row is `1fr`, so the tall split never stretches the figures.
  */
-const GRID =
+export const GRID =
   "grid grid-cols-1 gap-6 3xl:grid-cols-[minmax(0,1fr)_36rem] 3xl:grid-rows-[auto_1fr]";
-const SIDE =
+export const SIDE =
   "3xl:sticky 3xl:top-6 3xl:col-start-2 3xl:row-span-2 3xl:row-start-1 3xl:self-start";
+/** Tailwind's `3xl`, where the split moves to its side column. */
+const WIDE = "(min-width: 1800px)";
 
 /**
  * The household's investments: what its holdings are worth today and how that moved, how it
@@ -94,20 +97,36 @@ export function InvestmentsPage() {
   );
 }
 
-function Sections({
+/**
+ * The figures, the split and the holdings. `extra` is one more card (a child's "Accounts in
+ * their name"): after the holdings, or from 3xl in the side column under the split.
+ */
+export function Sections({
   overview,
   actions,
+  extra,
 }: {
   overview: Overview;
   actions: HoldingActions;
+  extra?: ReactNode;
 }) {
   // With nothing to split, one column at every width.
   const split = splitShown(overview);
+  const wide = useMediaQuery(WIDE);
+  const aside = split && !!extra && wide;
   return (
     <div className={split ? GRID : "grid grid-cols-1 gap-6"}>
       <InvestmentsKpis overview={overview} />
-      {split && <SplitDonuts overview={overview} className={SIDE} />}
+      {aside ? (
+        <div className={`${SIDE} flex flex-col gap-6`}>
+          <SplitDonuts overview={overview} />
+          {extra}
+        </div>
+      ) : (
+        split && <SplitDonuts overview={overview} className={SIDE} />
+      )}
       <HoldingsCard overview={overview} actions={actions} />
+      {!aside && extra}
     </div>
   );
 }
@@ -117,7 +136,7 @@ function Sections({
  * them now (Ruling 52), and an ⓘ naming the ones out of date. The time is plain text, never
  * announced: automatic refreshes would chatter.
  */
-function UpdatedLine({ overview }: { overview: Overview }) {
+export function UpdatedLine({ overview }: { overview: Overview }) {
   const { t, i18n } = useTranslation();
   const locale = useLocale();
   const now = useNow(60_000);

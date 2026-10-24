@@ -9,12 +9,15 @@ import { useNavigateFn } from "./navigate";
 export function AppLink({
   to,
   search,
+  hash,
   children,
   onClick: onClickProp,
   ...rest
 }: Omit<AnchorHTMLAttributes<HTMLAnchorElement>, "href"> & {
   to: string;
   search?: Record<string, string>;
+  /** An element id on the target page to land on. */
+  hash?: string;
   children: ReactNode;
 }) {
   const navigate = useNavigateFn();
@@ -26,10 +29,18 @@ export function AppLink({
     if (e.defaultPrevented || e.button !== 0) return;
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     e.preventDefault();
-    navigate(search ? { to, search: () => search } : { to });
+    navigate({
+      to,
+      ...(search ? { search: () => search } : {}),
+      ...(hash ? { hash } : {}),
+    });
   };
   return (
-    <a href={`${to}${query}`} {...rest} onClick={onClick}>
+    <a
+      href={`${to}${query}${hash ? `#${hash}` : ""}`}
+      {...rest}
+      onClick={onClick}
+    >
       {children}
     </a>
   );

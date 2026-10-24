@@ -61,6 +61,10 @@ export const handlers = [
       setup_progress: {},
     }),
   ),
+  // Children's savings off, with no children, unless a test says otherwise.
+  http.get("/api/v1/household/children", () =>
+    HttpResponse.json({ enabled: false, children: [] }),
+  ),
   // Ditto for the Enable Banking public key: no key stored by default.
   http.get("/api/v1/settings/enable-banking/certificate", () =>
     problem(404, "not_found"),

@@ -2,7 +2,7 @@ import { CardRow } from "@/shared/ui/Card";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { PAGES } from "@/app/navigation";
+import { DEFAULT_PAGES } from "@/app/navigation";
 import { useCategories } from "@/features/categories/useCategories";
 import { useSummary, useYear } from "@/features/expenses/api";
 import { yearOf } from "@/features/expenses/month";
@@ -44,7 +44,7 @@ export function HomePage() {
   useFollowSyncs(accounts.data);
   const enabledPages = useSetting<string[]>(
     "navigation.enabled_pages",
-    PAGES.map((p) => p.key),
+    DEFAULT_PAGES,
   );
   // Spending blocks link into Expenses; a household that hid that page doesn't get them.
   const expenses = enabledPages.includes("expenses");

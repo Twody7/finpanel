@@ -19,13 +19,14 @@ import {
   Menu,
   PanelLeftClose,
   Pin,
+  PiggyBank,
   ReceiptText,
   Settings,
   TrendingUp,
   X,
   type LucideIcon,
 } from "lucide-react";
-import { PAGES, type PageKey } from "./navigation";
+import { DEFAULT_PAGES, PAGES, type PageKey } from "./navigation";
 import { useSession, useLogout } from "@/features/auth/useSession";
 import { useSetting } from "@/features/settings/useSettings";
 import { useBackdropDismiss } from "@/shared/ui/backdropDismiss";
@@ -47,6 +48,7 @@ const ICONS: Record<PageKey, LucideIcon> = {
   expenses: ReceiptText,
   plan: CalendarCheck,
   investments: TrendingUp,
+  children: PiggyBank,
 };
 
 const PIN_KEY = "sidebarPinned";
@@ -91,7 +93,7 @@ export function Layout({ children }: { children: ReactNode }) {
   const { t } = useTranslation();
   const enabledPages = useSetting<string[]>(
     "navigation.enabled_pages",
-    PAGES.map((p) => p.key),
+    DEFAULT_PAGES,
   );
   const visiblePages = PAGES.filter((p) => enabledPages.includes(p.key));
   const desktop = useMediaQuery("(min-width: 768px)");

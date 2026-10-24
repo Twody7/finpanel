@@ -12,6 +12,7 @@ import { addUnits, compareUnits, subUnits } from "./entryForm";
 import { UnitsFigure, type Choice } from "./holdingParts";
 import { lineUnits } from "./units";
 import type { Kind, Line } from "./api";
+import type { Owner } from "./owner";
 
 /** The ledger's "You hold N there": the units field says that one in its own words. */
 const HELD = /^you hold \S+ there$/i;
@@ -117,6 +118,11 @@ function Summary({
  * account), worked out here as the line's units ± the entry; "none at X" is the account's
  * own units after, from the dry-run. When the dry-run fails, only the units part is said,
  * and, for a priced entry, that the cash effect couldn't be worked out.
+ *
+ * On a child's page the units part names the child ("Teo will hold 12 SXR8"). A household
+ * buy shared with children says the household's part from what is left of it (left out when
+ * nothing is), then each child's ("6 for Teo"); the cash part is the whole buy's
+ * (children's UX review §3.7, §4.4).
  */
 export function TradeSummary({
   id,
@@ -128,6 +134,8 @@ export function TradeSummary({
   units,
   priced,
   preview,
+  owner,
+  split = [],
 }: {
   id: string;
   type: "buy" | "sell";
@@ -140,44 +148,63 @@ export function TradeSummary({
   /** Whether a price was given: a bank account's cash then moves with its own sync. */
   priced: boolean;
   preview: Preview;
+  /** A child's page: the units are that child's. */
+  owner?: Owner;
+  /** A household buy's units given to children, each above zero. */
+  split?: { name: string; units: string }[];
 }) {
   const locale = useLocale();
   const answer = preview.failed ? undefined : preview.data;
+  // What the household (or the page's child) gets of it: a shared buy's remainder.
+  const own = split.reduce((left, p) => subUnits(left, p.units), units);
   const lineAfter = line
     ? type === "buy"
-      ? addUnits(line.units, units)
+      ? addUnits(line.units, own)
       : subUnits(line.units, units)
-    : units;
+    : own;
   const accountAfter =
     answer?.units_after ??
     (type === "buy"
-      ? addUnits(account.held, units)
+      ? addUnits(account.held, own)
       : subUnits(account.held, units));
   const none = compareUnits(accountAfter, "0") === 0;
-  const named = { account: account.name, symbol };
+  const named = { account: account.name, symbol, name: owner?.name };
   const figures = {
     units: <UnitsFigure />,
     m: <Money />,
     delta: <Sensitive />,
   };
+  const key = (household: string, child: string) =>
+    `investments.summary.${owner ? child : household}`;
 
-  const parts: ReactNode[] = [
-    !line ? (
+  const parts: ReactNode[] = [];
+  // All of it to children: the household's part says nothing.
+  if (!(split.length && compareUnits(own, "0") === 0))
+    parts.push(
+      !line ? (
+        <Trans
+          i18nKey={key("newHolding", "childNewHolding")}
+          values={{ ...named, units: lineUnits(own, kind, locale) }}
+          components={figures}
+        />
+      ) : none ? (
+        <Trans i18nKey={key("holdNone", "childHoldNone")} values={named} />
+      ) : (
+        <Trans
+          i18nKey={key("hold", "childHold")}
+          values={{ ...named, units: lineUnits(lineAfter, kind, locale) }}
+          components={figures}
+        />
+      ),
+    );
+  for (const p of split)
+    parts.push(
       <Trans
-        i18nKey="investments.summary.newHolding"
-        values={{ ...named, units: lineUnits(units, kind, locale) }}
+        i18nKey="investments.summary.forChild"
+        values={{ name: p.name, units: lineUnits(p.units, kind, locale) }}
         components={figures}
-      />
-    ) : none ? (
-      <Trans i18nKey="investments.summary.holdNone" values={named} />
-    ) : (
-      <Trans
-        i18nKey="investments.summary.hold"
-        values={{ ...named, units: lineUnits(lineAfter, kind, locale) }}
-        components={figures}
-      />
-    ),
-  ];
+      />,
+    );
   const cash = answer?.cash;
   let warning: ReactNode;
   if (cash) {

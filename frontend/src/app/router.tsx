@@ -36,6 +36,10 @@ const InvestmentsPage = named(
   () => import("@/features/investments/InvestmentsPage"),
   "InvestmentsPage",
 );
+const ChildrenPage = named(
+  () => import("@/features/children/ChildrenPage"),
+  "ChildrenPage",
+);
 const AdminPage = named(
   () => import("@/features/admin/AdminPage"),
   "AdminPage",
@@ -166,6 +170,8 @@ const transfersRoute = createRoute({
   },
 });
 const investmentsRoute = protectedRoute("/investments", InvestmentsPage);
+// Its tab is a child's id; the page shows its own notice while Children's savings is off.
+const childrenRoute = protectedRoute("/children/{-$tab}", ChildrenPage);
 // The bank sends the browser back here after a connection attempt via a full page load,
 // carrying ?connected= or ?banking_error=. useReturnFromBank reads these once and strips
 // them with a replacing navigation, so they must survive typed search validation.
@@ -192,6 +198,7 @@ export const routeTree = rootRoute.addChildren([
     planRoute,
     transfersRoute,
     investmentsRoute,
+    childrenRoute,
     adminRoute,
   ]),
 ]);

@@ -259,3 +259,20 @@ test("with two currencies every account row names its own", async () => {
   expect(within(rows).getByText("EUR")).toBeInTheDocument();
   expect(within(rows).getByText("USD")).toBeInTheDocument();
 });
+
+test("a child's account is in neither Cash available nor the balances list", async () => {
+  show([
+    account({}),
+    account({
+      id: "a2",
+      display_name: "Junior savings",
+      owner_child_id: "c-1",
+      balance: { ...base.balance, amount: "500.0000" },
+    }),
+  ]);
+  expect(await screen.findByText("Current account")).toBeInTheDocument();
+  const totals = screen.getByTestId("currency-totals");
+  expect(within(totals).getByText("€2,480.15")).toBeInTheDocument();
+  expect(screen.queryByText("Junior savings")).not.toBeInTheDocument();
+  expect(screen.getByText(/Across 1 account/)).toBeInTheDocument();
+});

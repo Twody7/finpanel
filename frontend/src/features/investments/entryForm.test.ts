@@ -1,7 +1,10 @@
 import {
   addUnits,
   adjustDelta,
+  checkChildUnits,
   checkEditUnits,
+  checkUnits,
+  childrenSum,
   compareUnits,
   isUpcoming,
   nextUtcMidnight,
@@ -150,5 +153,62 @@ test("Edit units checks each mode in its own words", () => {
   expect(checkEditUnits("take", "0.9936", ctx)).toBeUndefined();
   expect(checkEditUnits("add", "0.12345678901", ctx)).toEqual({
     key: "investments.form.errors.unitsDecimals",
+  });
+});
+
+describe("the For <name> fields", () => {
+  const ctx = (units: string | null, sum: string) => ({
+    locale: "en-GB",
+    units,
+    label: units ?? "",
+    sum,
+  });
+  test("empty is 0 and needs nothing", () => {
+    expect(checkChildUnits("", ctx("8", "0"))).toBeUndefined();
+    expect(checkChildUnits("  ", ctx(null, "0"))).toBeUndefined();
+  });
+  test("a figure must read as units", () => {
+    expect(checkChildUnits("abc", ctx("8", "0"))?.key).toBe(
+      "investments.form.errors.childUnitsInvalid",
+    );
+    expect(checkChildUnits("-1", ctx("8", "0"))?.key).toBe(
+      "investments.form.errors.childUnitsInvalid",
+    );
+    expect(checkChildUnits("0.12345678901", ctx("8", "0"))?.key).toBe(
+      "investments.form.errors.unitsDecimals",
+    );
+    // A zero is a valid "none for this child".
+    expect(checkChildUnits("0", ctx("8", "0"))).toBeUndefined();
+  });
+  test("one child above the buy, then the children together", () => {
+    expect(checkChildUnits("9", ctx("8", "9"))).toEqual({
+      key: "investments.form.errors.childUnitsAbove",
+      values: { units: "8" },
+    });
+    expect(checkChildUnits("6", ctx("8", "9"))).toEqual({
+      key: "investments.form.errors.childrenUnitsAbove",
+      values: { units: "8" },
+    });
+    expect(checkChildUnits("6", ctx("8", "8"))).toBeUndefined();
+    // Units not valid yet: only the figure itself is checked.
+    expect(checkChildUnits("9", ctx(null, "9"))).toBeUndefined();
+  });
+  test("the sum counts what parses, never through a float", () => {
+    expect(childrenSum(["0.1", "0.2", "", "x"], "en-GB")).toBe("0.3");
+    expect(childrenSum(["6", "2,5"], "pt-PT")).toBe("8.5");
+  });
+});
+
+test("a child's sale above what they hold names them", () => {
+  expect(
+    checkUnits("7", {
+      type: "sell",
+      locale: "en-GB",
+      today: "2026-10-24",
+      held: { units: "6", label: "6", account: "Broker A", owner: "Teo" },
+    }),
+  ).toEqual({
+    key: "investments.form.errors.unitsAboveHeldChild",
+    values: { name: "Teo", units: "6", account: "Broker A" },
   });
 });

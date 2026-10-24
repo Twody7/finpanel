@@ -3,6 +3,16 @@ export const PAGES = [
   { key: "expenses", path: "/expenses/{-$tab}", labelKey: "nav.expenses" },
   { key: "plan", path: "/plan", labelKey: "nav.plan" },
   { key: "investments", path: "/investments", labelKey: "nav.investments" },
+  // Its tab is a child's id. Only Admin → General's Children's savings switch turns it on.
+  { key: "children", path: "/children/{-$tab}", labelKey: "nav.children" },
 ] as const;
 
 export type PageKey = (typeof PAGES)[number]["key"];
+
+/** What `navigation.enabled_pages` holds when unset: Children is switched on in Admin. */
+export const DEFAULT_PAGES: PageKey[] = [
+  "home",
+  "expenses",
+  "plan",
+  "investments",
+];

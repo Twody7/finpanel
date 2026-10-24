@@ -1096,3 +1096,53 @@ describe("an account holding investments", () => {
     expect(asked).toBe(false);
   });
 });
+
+test("an account in a child's name says whose it is, and keeps what it holds", async () => {
+  server.use(
+    http.get("/api/v1/settings/schema", () =>
+      HttpResponse.json([
+        {
+          key: "navigation.enabled_pages",
+          type: "json",
+          is_secret: false,
+          group: "general",
+          label_key: "settings.navigation.pages",
+          is_set: true,
+          hint: null,
+          value: ["home", "expenses", "plan", "investments", "children"],
+        },
+      ]),
+    ),
+    http.get("/api/v1/household/children", () =>
+      HttpResponse.json({
+        enabled: true,
+        children: [{ id: "c-1", name: "Teo", holdings: 0, accounts: 1 }],
+      }),
+    ),
+    // The household's figures leave the account out; Teo's list it.
+    http.get("/api/v1/investments/overview", ({ request }) =>
+      HttpResponse.json(
+        new URL(request.url).searchParams.get("owner") === "c-1"
+          ? overviewFixture({
+              accounts: [],
+              owned_accounts: [
+                {
+                  account_id: "a1",
+                  display_name: "Current account",
+                  cash: { amount: "2480.15", currency: "EUR" },
+                  holdings_value: "750.00",
+                },
+              ],
+            })
+          : overviewFixture({ accounts: [] }),
+      ),
+    ),
+  );
+  show([{ ...bankAccount, owner_child_id: "c-1" }], [connection]);
+  const row = await rowOf("Current account");
+  expect(await within(row).findByText("Teo")).toBeInTheDocument();
+  expect(within(row).getByText("Belongs to")).toHaveClass("sr-only");
+  expect(
+    await within(row).findByText("Holds €750.00 in investments"),
+  ).toBeInTheDocument();
+});

@@ -25,6 +25,7 @@ import {
   type Line,
 } from "./api";
 import { LineSubtitle, usePlainFigures } from "./holdingParts";
+import { useOwner } from "./owner";
 import { formatPrice, shortDay } from "./units";
 
 /** "23 Oct 2026", for a calendar day: in UTC, so it never slips a day. */
@@ -66,10 +67,12 @@ export function HistoryDialog({
   const locale = useLocale();
   const vocab = displayLocale(i18n.language, locale);
   const { instrument } = line;
-  const entries = useEntries(instrument.id);
+  // A child's page lists, deletes and restores that child's entries only.
+  const owner = useOwner();
+  const entries = useEntries(instrument.id, owner?.id);
   const open = useAccounts().data;
-  const remove = useDeleteEntry();
-  const restore = useRestoreEntry();
+  const remove = useDeleteEntry(owner?.id);
+  const restore = useRestoreEntry(owner?.id);
   const qc = useQueryClient();
   const toast = useToast();
   const plain = usePlainFigures();
@@ -177,9 +180,18 @@ export function HistoryDialog({
       open
       size="md"
       onClose={onClose}
-      title={t("investments.dialog.title.history", {
-        symbol: instrument.symbol,
-      })}
+      title={
+        owner
+          ? t("investments.dialog.titleFor", {
+              title: t("investments.dialog.title.history", {
+                symbol: instrument.symbol,
+              }),
+              name: owner.name,
+            })
+          : t("investments.dialog.title.history", {
+              symbol: instrument.symbol,
+            })
+      }
     >
       <LineSubtitle line={line} show="name" />
       {entries.isError ? (

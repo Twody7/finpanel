@@ -26,7 +26,8 @@
     "showAmounts": "Show amounts",
     "notifications": "Notifications",
     "notificationsNew_one": "Notifications, {{count}} new",
-    "notificationsNew_other": "Notifications, {{count}} new"
+    "notificationsNew_other": "Notifications, {{count}} new",
+    "children": "Children"
   },
   "errors": {
     "title": "Something went wrong",
@@ -625,7 +626,15 @@
     },
     "bankName": "Bank’s name: {{name}}",
     "deepLinkMissing": "That account isn’t in the list: it may be archived. Restore it from Archived accounts to change its role.",
-    "investments": "Holds <amount>{{amount}}</amount> in investments"
+    "investments": "Holds <amount>{{amount}}</amount> in investments",
+    "owner": {
+      "label": "Belongs to",
+      "household": "Household",
+      "hint": "A child's account counts on their page only.",
+      "srPrefix": "Belongs to ",
+      "saved": "{{account}} now belongs to {{name}}",
+      "savedHousehold": "{{account}} is back with the household"
+    }
   },
   "settings": {
     "eb": {
@@ -2527,7 +2536,8 @@
       },
       "youHold": "You hold <units>{{units}}</units>",
       "today": "today {{price}}",
-      "subtitle": "{{name}} · {{exchange}}"
+      "subtitle": "{{name}} · {{exchange}}",
+      "titleFor": "{{title}} · {{name}}"
     },
     "kind": {
       "etf": "ETF",
@@ -2598,8 +2608,16 @@
         "dayFuture": "That's a day still to come: pick today or an earlier day.",
         "price": "Enter the price per unit as a number above zero, or leave it empty.",
         "fees": "Enter the fees as a number, like 1.50, or leave them empty.",
-        "feesNeedPrice": "Fees go with a price: enter the price per unit too, or leave fees empty."
-      }
+        "feesNeedPrice": "Fees go with a price: enter the price per unit too, or leave fees empty.",
+        "childUnitsInvalid": "Enter units like 2 or 0.5, or leave it empty.",
+        "childUnitsAbove": "More than the {{units}} bought: enter {{units}} or fewer.",
+        "childrenUnitsAbove": "Together that's more than the {{units}} bought.",
+        "unitsAboveHeldChild": "{{name}} holds {{units}} at {{account}}: enter {{units}} or fewer."
+      },
+      "forChild": "For {{name}}",
+      "childrenHint": "Of the units above. The rest is yours.",
+      "ownerGroupHousehold": "Household",
+      "heldHintChild": "{{name}} holds <units>{{units}}</units> at {{account}}."
     },
     "summary": {
       "hold": "You'll hold <units>{{units}}</units> {{symbol}}",
@@ -2620,7 +2638,11 @@
       "bankSync": "the cash at {{account}} updates with its next sync",
       "untouched": "cash isn't touched",
       "unanswered": "Couldn't work out the cash effect. Save still checks it.",
-      "belowZero": "That takes the cash at {{account}} below zero. Check the units and price, or update the cash first."
+      "belowZero": "That takes the cash at {{account}} below zero. Check the units and price, or update the cash first.",
+      "forChild": "<units>{{units}}</units> for {{name}}",
+      "childHold": "{{name}} will hold <units>{{units}}</units> {{symbol}}",
+      "childHoldNone": "{{name}} will hold none at {{account}}",
+      "childNewHolding": "New for {{name}}: <units>{{units}}</units> {{symbol}} at {{account}}"
     },
     "saved": {
       "bought": "Saved: bought {{units}} {{symbol}} on {{date}}.",
@@ -2628,7 +2650,12 @@
       "edited": "Saved: you now hold {{units}} {{symbol}} at {{account}}.",
       "cash": "Cash at {{account}}: {{amount}}.",
       "upcoming": "finpanel's days run on UTC, so it shows on this page from {{time}}. Until then the page still shows what you held before: there's no need to record it again.",
-      "done": "Done"
+      "done": "Done",
+      "boughtSplit": "Saved: bought {{units}} {{symbol}} on {{date}} · {{split}}.",
+      "splitPart": "{{units}} for {{name}}",
+      "boughtFor": "Saved: bought {{units}} {{symbol}} for {{name}} on {{date}}.",
+      "soldFor": "Saved: sold {{units}} of {{name}}'s {{symbol}} on {{date}}.",
+      "editedFor": "Saved: {{name}} now holds {{units}} {{symbol}} at {{account}}."
     },
     "history": {
       "bought": "Bought <units>{{units}}</units>",
@@ -2709,6 +2736,70 @@
     "oldMachine": "If the old machine still runs finpanel with Google Drive connected, stop finpanel there (docker compose down in its finpanel folder): two finpanels sending to one folder delete each other's backups. Don't choose Disconnect on the old one: both use the same access, so it would end this one's too, and you would then choose Reconnect here.",
     "announce": {
       "back": "finpanel is back. Opening sign-in."
+    }
+  },
+  "children": {
+    "title": "Children",
+    "tabsLabel": "Children",
+    "docTitle": "{{name}} · Children",
+    "admin": {
+      "title": "Children's savings",
+      "description": "Their own page, outside your totals.",
+      "switch": "Children's savings",
+      "none": "No children yet.",
+      "holdings_one": "{{count}} holding",
+      "holdings_other": "{{count}} holdings",
+      "accounts_one": "{{count}} account",
+      "accounts_other": "{{count}} accounts",
+      "nothing": "Nothing yet",
+      "rename": "Rename {{name}}",
+      "renameField": "New name for {{name}}",
+      "remove": "Remove {{name}}",
+      "addLabel": "Add a child",
+      "addPlaceholder": "Name",
+      "add": "Add",
+      "added": "{{name}} added",
+      "renamed": "Renamed to {{name}}",
+      "errors": {
+        "nameEmpty": "Enter a name.",
+        "nameTaken": "There's already a child called {{name}}."
+      },
+      "removeTitle": "Remove {{name}}?",
+      "removeBody": {
+        "both": "{{holdings}} and {{accounts}} move back to the household and count in your totals.",
+        "holdings_one": "{{count}} holding moves back to the household and counts in your totals.",
+        "holdings_other": "{{count}} holdings move back to the household and count in your totals.",
+        "accounts_one": "{{count}} account moves back to the household and counts in your totals.",
+        "accounts_other": "{{count}} accounts move back to the household and count in your totals.",
+        "none": "Nothing of {{name}}'s is recorded."
+      },
+      "removeConfirm": "Remove",
+      "removed": "{{name}} removed",
+      "removedMoved": "{{name}} removed · {{moved}} back with the household",
+      "openChildren": "Open Children",
+      "openAccounts": "Open Accounts"
+    },
+    "accounts": {
+      "title": "Accounts in their name",
+      "none": "None yet. Give one from its Manage account on <accounts>Admin → Accounts</accounts>.",
+      "noBalance": "No balance yet"
+    },
+    "empty": {
+      "title": "Nothing for {{name}} yet",
+      "body": "Trade for {{name}}, or give {{name}} one of your accounts.",
+      "titleAccounts": "No holdings for {{name}} yet",
+      "bodyAccounts": "Add what {{name}} holds. Prices update on their own.",
+      "openAccounts": "Open Accounts"
+    },
+    "noChildren": {
+      "title": "No children yet",
+      "body": "Add them on Admin → General.",
+      "action": "Add a child"
+    },
+    "off": {
+      "title": "Children's savings is off",
+      "body": "Switch it on in Admin → General.",
+      "action": "Open Admin"
     }
   }
 }
