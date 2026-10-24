@@ -2572,6 +2572,7 @@
       },
       "bankSync": "the cash at {{account}} updates with its next sync",
       "untouched": "cash isn't touched",
+      "unanswered": "Couldn't work out the cash effect. Save still checks it.",
       "belowZero": "That takes the cash at {{account}} below zero. Check the units and price, or update the cash first."
     },
     "saved": {

@@ -1663,6 +1663,27 @@ test("a refusal no field can point at, like rates not loaded yet, is said before
   expect(await dialog.findByRole("alert")).toHaveTextContent(message);
 });
 
+test("a dry-run that fails some other way says the cash effect is unknown, and Save still checks it", async () => {
+  const { user } = open(
+    { mode: "more", line: lineFixture() },
+    { preview: () => problem(500, "internal", "Internal error") },
+  );
+  const dialog = await dialogNamed("Bought more GIX");
+  await user.type(dialog.getByLabelText("Units"), "2");
+  const save = dialog.getByRole("button", { name: "Save" });
+  // Without a price nothing moves the cash: there is no cash effect to miss.
+  await waitFor(() =>
+    expect(summaryOf(save)).toHaveTextContent("You'll hold 14 GIX"),
+  );
+  expect(summaryOf(save)).not.toHaveTextContent(/cash effect/);
+  await user.type(dialog.getByLabelText(/Price per unit/), "50");
+  const note = await within(summaryOf(save)).findByText(
+    "Couldn't work out the cash effect. Save still checks it.",
+  );
+  expect(note).toHaveClass("text-text-muted");
+  expect(summaryOf(save)).toHaveTextContent("You'll hold 14 GIX");
+});
+
 test("the summary sits in the footer with Save, so it never scrolls under it", async () => {
   const { user } = open({ mode: "more", line: lineFixture() });
   const dialog = await dialogNamed("Bought more GIX");

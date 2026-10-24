@@ -33,6 +33,7 @@ export function useEntryPreview(body: EntryIn | null) {
   );
   const preview = usePreview(askedBody);
   const failed = preview.isError && !preview.isFetching;
+  const refused = isApiError(preview.error) && preview.error.status === 409;
   return {
     data: key ? preview.data : undefined,
     stale: key !== asked || preview.isFetching,
@@ -42,11 +43,14 @@ export function useEntryPreview(body: EntryIn | null) {
     refusal:
       key &&
       failed &&
+      refused &&
       isApiError(preview.error) &&
-      preview.error.status === 409 &&
       !HELD.test(preview.error.detail)
         ? preview.error.detail
         : undefined,
+    /** The dry-run failed some other way (no answer, a server error): what it would have
+     *  said isn't known, though Save is still checked by the server. */
+    unanswered: Boolean(key) && failed && !refused,
   };
 }
 
@@ -69,11 +73,14 @@ function Summary({
   dim,
   parts,
   warning,
+  note,
 }: {
   id: string;
   dim: boolean;
   parts: ReactNode[];
   warning?: ReactNode;
+  /** A muted aside under the parts. */
+  note?: ReactNode;
 }) {
   // Not a live region: Save is described by it, so it is heard on reaching Save without
   // chattering on every keystroke.
@@ -90,6 +97,7 @@ function Summary({
           </span>
         ))}
       </p>
+      {note && <p className="text-text-muted">{note}</p>}
       {warning && (
         <p className="flex items-start gap-1.5 text-text">
           <AlertTriangle
@@ -107,7 +115,8 @@ function Summary({
  * What a buy or a sale will do (UX review §2.3): the units held once it is in, and the cash
  * it moves, both from the server's dry-run. "You'll hold N" is the line's total (every
  * account), worked out here as the line's units ± the entry; "none at X" is the account's
- * own units after, from the dry-run. When the dry-run fails, only the units part is said.
+ * own units after, from the dry-run. When the dry-run fails, only the units part is said,
+ * and, for a priced entry, that the cash effect couldn't be worked out.
  */
 export function TradeSummary({
   id,
@@ -212,8 +221,19 @@ export function TradeSummary({
       />,
     );
   }
+  // A price moves cash: when the dry-run couldn't say how, the summary says it doesn't know.
+  const note =
+    priced && preview.unanswered ? (
+      <Trans i18nKey="investments.summary.unanswered" />
+    ) : undefined;
   return (
-    <Summary id={id} dim={preview.stale} parts={parts} warning={warning} />
+    <Summary
+      id={id}
+      dim={preview.stale}
+      parts={parts}
+      warning={warning}
+      note={note}
+    />
   );
 }
 
