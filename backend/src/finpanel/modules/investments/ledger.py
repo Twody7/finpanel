@@ -170,15 +170,72 @@ def _hold_none() -> Conflict:
     return Conflict(f"You hold {plain(ZERO)} there")
 
 
+@dataclass(frozen=True)
+class _Running:
+    """The owner's units in a holding as they run from one day on, before a change."""
+
+    # At the end of the day the change falls on.
+    on_day: Decimal
+    # The least at the end of that day or any later one.
+    least: Decimal
+    # Today's total: what the entries add up to.
+    total: Decimal
+
+
+async def _running(
+    session: AsyncSession, holding_id: uuid.UUID, owner_child_id: uuid.UUID | None, day: date
+) -> _Running:
+    """Units held is a running total, not just today's: a sale dated before its buy would
+    leave none (or less) on the days between. One ordered pass over the owner's entries."""
+    owner = (
+        LedgerEntry.owner_child_id.is_(None)
+        if owner_child_id is None
+        else LedgerEntry.owner_child_id == owner_child_id
+    )
+    rows = await session.execute(
+        select(LedgerEntry.day, func.sum(LedgerEntry.units))
+        .where(LedgerEntry.holding_id == holding_id, owner)
+        .group_by(LedgerEntry.day)
+        .order_by(LedgerEntry.day)
+    )
+    on_day, later = ZERO, []
+    for entry_day, units in rows.tuples():
+        if entry_day <= day:
+            on_day += units
+        else:
+            later.append(Decimal(units))
+    running = least = on_day
+    for units in later:
+        running += units
+        least = min(least, running)
+    return _Running(on_day, least, running)
+
+
 async def _refuse_below_zero(
-    session: AsyncSession, holding_id: uuid.UUID, owner_child_id: uuid.UUID | None, units: Decimal
+    session: AsyncSession,
+    holding_id: uuid.UUID,
+    owner_child_id: uuid.UUID | None,
+    day: date,
+    units: Decimal,
 ) -> None:
-    """Units can't go below none: a sale or a negative edit takes at most what is held."""
+    """Units can't go below none on any day: a sale or a negative edit dated `day` takes at
+    most what is held then and still leaves later sales and edits what they took."""
     if units >= 0:
         return
-    held = await units_held(session, holding_id, owner_child_id)
-    if held + units < 0:
-        raise Conflict(f"You hold {plain(held)} there")
+    held = await _running(session, holding_id, owner_child_id, day)
+    if held.least + units >= 0:
+        return
+    if held.total + units < 0:
+        raise Conflict(f"You hold {plain(held.total)} there")
+    if held.on_day + units < 0:
+        raise Conflict(
+            f"You held {plain(held.on_day)} there on that date: pick a later date, or record "
+            "the buy first"
+        )
+    raise Conflict(
+        "Later sales or edits need some of these units: on that date you can take at most "
+        f"{plain(held.least)} there"
+    )
 
 
 def _cash_or_none(cash: Decimal | None) -> Decimal | None:
@@ -308,11 +365,10 @@ async def _plan(
     holding = await _find_holding(session, account.id, instrument.id)
     if units < 0 and holding is None:
         raise _hold_none()
-    held = (
-        await units_held(session, holding.id, entry.owner_child_id) if holding is not None else ZERO
-    )
-    if units < 0 and held + units < 0:
-        raise Conflict(f"You hold {plain(held)} there")
+    held = ZERO
+    if holding is not None:
+        held = await units_held(session, holding.id, entry.owner_child_id)
+        await _refuse_below_zero(session, holding.id, entry.owner_child_id, entry.day, units)
     before = after = None
     if cash is not None:
         # The balance's own bound, so a balance too large to store refuses the entry.
@@ -409,11 +465,17 @@ async def delete_entry(
         raise Conflict(ARCHIVED)
     await session.execute(select(Holding.id).where(Holding.id == holding.id).with_for_update())
     if row.units > 0:
-        held = await units_held(session, holding.id, row.owner_child_id)
-        if held - row.units < 0:
+        # Taking a buy away takes its units from its day on: the sales and edits after it
+        # must still find theirs.
+        held = await _running(session, holding.id, row.owner_child_id, row.day)
+        if held.total - row.units < 0:
             raise Conflict(
-                f"Later sales or edits took some of these units (you hold {plain(held)} "
+                f"Later sales or edits took some of these units (you hold {plain(held.total)} "
                 "there): delete those first, then this one"
+            )
+        if held.least - row.units < 0:
+            raise Conflict(
+                "Later sales or edits took some of these units: delete those first, then this one"
             )
     deleted = DeletedEntry(
         id=row.id,
@@ -482,7 +544,9 @@ async def restore_entry(
         if holding.id != deleted.holding_id:
             # The account already holds the instrument under another id: not where it was.
             raise NotFound(ENTRY_NOT_FOUND)
-    await _refuse_below_zero(session, holding.id, deleted.owner_child_id, deleted.units)
+    await _refuse_below_zero(
+        session, holding.id, deleted.owner_child_id, deleted.day, deleted.units
+    )
     if cash is not None:
         await _move_cash(
             session, actor_id, household_id, account.id, cash, "investments.entry_restored"

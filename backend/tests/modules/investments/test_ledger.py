@@ -291,6 +291,106 @@ async def test_selling_more_than_you_hold_there_is_refused(
     assert await _cash(db, broker) == Decimal("735.4000")
 
 
+def _undated(account: Account, instrument: Instrument, day: date, **over: Any) -> EntryIn:
+    """An entry with no price: no cash moves, so only the units are in question."""
+    return _entry(account, instrument, day=day, price=None, fees=None, **over)
+
+
+async def test_a_sale_dated_before_its_buy_is_refused(
+    household: Household, db: AsyncSession, broker: Account, listing: Instrument
+) -> None:
+    """A date typo: the units would be below none between the sale and the buy (I6)."""
+    await _record(db, household, _undated(broker, listing, date(2026, 10, 1), units=Decimal(10)))
+    before = await _writes(db)
+    for entry in (
+        _undated(broker, listing, date(2026, 9, 1), type="sell", units=Decimal(5)),
+        _undated(broker, listing, date(2026, 9, 1), type="adjust", units=Decimal(-5)),
+    ):
+        with pytest.raises(Conflict) as refused:
+            await _record(db, household, entry)
+        assert refused.value.detail == (
+            "You held 0 there on that date: pick a later date, or record the buy first"
+        )
+        with pytest.raises(Conflict) as previewed:
+            await ledger.preview(db, household.id, entry)
+        assert previewed.value.detail == refused.value.detail
+    assert await _writes(db) == before
+    # On the buy's day and after, they are there.
+    await _record(
+        db, household, _undated(broker, listing, date(2026, 10, 1), type="sell", units=Decimal(5))
+    )
+    assert await _held(db, broker, listing) == Decimal(5)
+
+
+async def test_a_backdated_sale_cannot_take_units_a_later_sale_already_took(
+    household: Household, db: AsyncSession, broker: Account, listing: Instrument
+) -> None:
+    await _record(db, household, _undated(broker, listing, date(2026, 9, 1), units=Decimal(10)))
+    await _record(
+        db, household, _undated(broker, listing, date(2026, 10, 1), type="sell", units=Decimal(8))
+    )
+    await _record(db, household, _undated(broker, listing, date(2026, 10, 10), units=Decimal(10)))
+    # 12 held today and 10 on 15 Sep, but the sale of 8 on 1 Oct leaves only 2 to take
+    # before it.
+    with pytest.raises(Conflict) as refused:
+        await _record(
+            db,
+            household,
+            _undated(broker, listing, date(2026, 9, 15), type="sell", units=Decimal(5)),
+        )
+    assert refused.value.detail == (
+        "Later sales or edits need some of these units: on that date you can take at most 2 there"
+    )
+    await _record(
+        db, household, _undated(broker, listing, date(2026, 9, 15), type="sell", units=Decimal(2))
+    )
+    assert await _held(db, broker, listing) == Decimal(10)
+
+
+async def test_deleting_a_buy_a_sale_rests_on_is_refused_even_when_a_later_buy_covers_it(
+    household: Household, db: AsyncSession, broker: Account, listing: Instrument
+) -> None:
+    (first,) = (
+        await _record(db, household, _undated(broker, listing, date(2026, 9, 1), units=Decimal(5)))
+    ).entries
+    await _record(
+        db, household, _undated(broker, listing, date(2026, 9, 20), type="sell", units=Decimal(3))
+    )
+    await _record(db, household, _undated(broker, listing, date(2026, 10, 10), units=Decimal(5)))
+    # 7 held today, so the total would allow it; on 20 Sep the sale would take 3 of none.
+    with pytest.raises(Conflict) as refused:
+        await ledger.delete_entry(db, ACTOR, household.id, first.id)
+    assert refused.value.detail == (
+        "Later sales or edits took some of these units: delete those first, then this one"
+    )
+    assert await db.get(LedgerEntry, first.id) is not None
+
+
+async def test_an_undo_of_a_sale_dated_before_any_buy_left_is_refused(
+    household: Household, db: AsyncSession, broker: Account, listing: Instrument
+) -> None:
+    (buy,) = (
+        await _record(db, household, _undated(broker, listing, date(2026, 9, 1), units=Decimal(5)))
+    ).entries
+    (sale,) = (
+        await _record(
+            db,
+            household,
+            _undated(broker, listing, date(2026, 9, 10), type="sell", units=Decimal(3)),
+        )
+    ).entries
+    deleted = await ledger.delete_entry(db, ACTOR, household.id, sale.id)
+    await ledger.delete_entry(db, ACTOR, household.id, buy.id)
+    await _record(db, household, _undated(broker, listing, date(2026, 10, 1), units=Decimal(5)))
+    # 5 held today, but none on 10 Sep, the sale's day.
+    with pytest.raises(Conflict) as refused:
+        await ledger.restore_entry(db, ACTOR, household.id, deleted)
+    assert refused.value.detail == (
+        "You held 0 there on that date: pick a later date, or record the buy first"
+    )
+    assert await db.get(LedgerEntry, sale.id) is None
+
+
 async def test_units_held_in_another_account_cannot_be_sold_from_this_one(
     household: Household, db: AsyncSession, broker: Account, listing: Instrument
 ) -> None:
