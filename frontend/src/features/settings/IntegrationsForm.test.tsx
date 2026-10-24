@@ -709,3 +709,59 @@ describe("Google Drive", () => {
     await waitFor(() => expect(connect).toBeEnabled());
   });
 });
+
+test('fieldLayout="grid" puts a switch after the keys, across both columns', () => {
+  const pricing = [
+    {
+      key: "investments.fetch_logos",
+      type: "boolean",
+      is_secret: false,
+      group: "pricing",
+      label_key: "settings.pricing.fetch_logos",
+      is_set: false,
+      hint: null,
+      value: true,
+    },
+    {
+      key: "pricing.coingecko.api_key",
+      type: "string",
+      is_secret: true,
+      group: "pricing",
+      label_key: "settings.pricing.coingecko",
+      is_set: false,
+      hint: null,
+      value: null,
+    },
+    {
+      key: "pricing.alpha_vantage.api_key",
+      type: "string",
+      is_secret: true,
+      group: "pricing",
+      label_key: "settings.pricing.alpha_vantage",
+      is_set: false,
+      hint: null,
+      value: null,
+    },
+  ];
+  render(
+    <TestProviders>
+      <IntegrationsForm
+        items={pricing}
+        onSave={vi.fn()}
+        onClear={vi.fn().mockResolvedValue(undefined)}
+        onProbe={vi.fn()}
+        fieldLayout="grid"
+      />
+    </TestProviders>,
+  );
+  const control = screen.getByRole("switch", {
+    name: "Fetch logos for your holdings",
+  });
+  const cell = control.closest(".xl\\:col-span-2")!;
+  expect(cell).not.toBe(null);
+  // Last in the grid, after both provider keys.
+  expect(cell.parentElement!.lastElementChild).toBe(cell);
+  expect(control).toHaveAccessibleDescription(
+    "finpanel downloads each listing's logo once, by its ticker, and keeps it.",
+  );
+});

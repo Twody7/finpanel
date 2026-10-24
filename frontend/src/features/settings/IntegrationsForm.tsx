@@ -49,6 +49,15 @@ const FIELD_NOTES: Record<string, string> = {
   "expenses.search_engine": "settings.search.note",
 };
 
+/** In the grid, switches come after the fields with a guide beside them. */
+function gridOrder(items: SettingView[], layout: string) {
+  if (layout !== "grid") return items;
+  return [
+    ...items.filter((i) => i.type !== "boolean"),
+    ...items.filter((i) => i.type === "boolean"),
+  ];
+}
+
 type Props = {
   items: SettingView[];
   onSave: (key: string, value: unknown) => unknown;
@@ -556,15 +565,20 @@ export function IntegrationsForm({
                         : "flex w-full max-w-2xl flex-col gap-4"
                   }
                 >
-                  {groupItems.map((item) => {
+                  {gridOrder(groupItems, fieldLayout).map((item) => {
                     const fieldGuide = FIELD_GUIDES[item.key];
                     const fieldNote = FIELD_NOTES[item.key];
+                    // A switch in the grid is a line under the providers, across both
+                    // columns: in a column of its own it would be pushed down beside the
+                    // other's key field and leave a hole above it.
+                    const wide =
+                      fieldLayout === "grid" && item.type === "boolean";
                     return (
                       // h-full + mt-auto on the field below bottom-align the two provider
                       // columns' controls regardless of how many lines their prose wraps to.
                       <div
                         key={item.key}
-                        className="flex h-full flex-col gap-3"
+                        className={`flex h-full flex-col gap-3${wide ? " xl:col-span-2" : ""}`}
                       >
                         {fieldGuide && (
                           <SettingGuide
