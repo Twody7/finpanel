@@ -374,7 +374,8 @@ class OverviewOut(BaseModel):
     stale: int
     unpriced: int
     worth: Decimal
-    since_month: ChangeOut | None
+    # Against the snapshot of today less 30 days (or the first one after it).
+    last_30_days: ChangeOut | None
     since_year: ChangeOut | None
     paid_vs_worth: PaidVsWorthOut | None
     split: list[SplitOut]

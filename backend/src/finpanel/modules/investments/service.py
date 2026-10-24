@@ -318,7 +318,7 @@ async def overview(
         stale=stale,
         unpriced=sum(1 for p in found.lines if p.value is None),
         worth=worth,
-        since_month=_change(variation.since_month),
+        last_30_days=_change(variation.last_30_days),
         since_year=_change(variation.since_year),
         paid_vs_worth=(PaidVsWorthOut(amount=_money(gain), partial=partial) if any_gain else None),
         split=split,

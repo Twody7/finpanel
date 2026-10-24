@@ -1,5 +1,5 @@
-"""What the holdings are worth: on a day and per owner, the daily snapshots, the change since
-last month and since January, a closed month's frozen figure, and the backfill.
+"""What the holdings are worth: on a day and per owner, the daily snapshots, the change over
+the last 30 days and since January, a closed month's frozen figure, and the backfill.
 
 Investments means the holdings only: broker cash is cash, and never in these figures.
 
@@ -17,7 +17,8 @@ Investments means the holdings only: broker cash is cash, and never in these fig
   household's last-day value apart (`investment_month_close`). Only a recompute re-freezes
   it (a ledger change's, a rates catch-up's, or the daily run's redo of a failed one), from a
   day on or before its last day (`refreeze_from`), valued at the prices then stored; a price
-  correction alone, the plain daily run and the backfill never touch it.
+  correction alone, the plain daily run and the backfill never touch it. The frozen figure is
+  the plan's month close only: the change figures read the snapshots.
 """
 
 from __future__ import annotations
@@ -64,6 +65,8 @@ MONEY = Decimal("0.0001")
 PERCENT = Decimal("0.01")
 # How far back a recompute or the daily catch-up goes at most.
 MAX_DAYS = 366
+# "Last 30 days" compares today with the snapshot of this many days before.
+RECENT_DAYS = timedelta(days=30)
 # History is fetched from a week before the day it is needed for: a close on or before a day
 # that fell on a weekend or a market holiday.
 HISTORY_MARGIN = timedelta(days=7)
@@ -113,7 +116,7 @@ class Change:
 
 @dataclass(frozen=True)
 class Variation:
-    since_month: Change | None
+    last_30_days: Change | None
     since_year: Change | None
 
 
@@ -836,45 +839,18 @@ def market_pct(change: Decimal, base: Decimal, added: Decimal) -> Decimal | None
 
 
 async def _base(
-    session: AsyncSession,
-    days: _Days,
-    day: date,
-    current: DayValue,
-    until: date,
-    *,
-    frozen: bool,
+    days: _Days, day: date, current: DayValue, until: date
 ) -> tuple[date, Decimal] | None:
-    """The figure to compare with: a month's frozen close, else the day's snapshot, else the
-    first snapshot after it (before `until`). None when there is nothing to compare with. A
-    close whose last day a waiting recompute rewrites is about to be frozen again from it
-    (`refreeze_from`): that figure, valued here, is the one compared with meanwhile."""
-    if frozen and (days.start is None or day < days.start):
-        close = (
-            await session.execute(
-                select(InvestmentMonthClose.value, InvestmentMonthClose.currency).where(
-                    InvestmentMonthClose.household_id == days.household_id,
-                    InvestmentMonthClose.month == day.replace(day=1),
-                )
-            )
-        ).one_or_none()
-        if close is not None and close.currency == current.currency:
-            return day, close.value
+    """The figure to compare with: the day's snapshot, else the first snapshot after it
+    (before `until`). None when there is nothing to compare with."""
     snap = await days.on(day) or await days.first_after(day, until)
     if snap is None or snap.currency != current.currency:
         return None
     return snap.day, snap.value
 
 
-async def _change(
-    session: AsyncSession,
-    days: _Days,
-    current: DayValue,
-    on: date,
-    base_day: date,
-    *,
-    frozen: bool,
-) -> Change | None:
-    base = await _base(session, days, base_day, current, on, frozen=frozen)
+async def _change(days: _Days, current: DayValue, on: date, base_day: date) -> Change | None:
+    base = await _base(days, base_day, current, on)
     if base is None:
         return None
     day, value = base
@@ -886,12 +862,13 @@ async def _change(
 async def variation(
     session: AsyncSession, household_id: uuid.UUID, owner: Owner, today: date
 ) -> Variation:
-    """Today's live value against the previous month's last day (its frozen close once the
-    month is closed: the household's only) and against 31 December. Without a snapshot of that
-    day, the first one after it is the base, and its day says so ("Since 23 Oct"). While a
-    recompute waits or runs, the days it rewrites are valued here instead (`_Days`)."""
+    """Today's live value against the snapshot of 30 days ago (a rolling window, Ruling 37)
+    and against 31 December. Without a snapshot of that day, the first one after it is the
+    base, and its day says so ("Since 23 Oct"). A closed month's frozen figure is the plan's,
+    never a base here. While a recompute waits or runs, the days it rewrites are valued here
+    instead (`_Days`)."""
     current = await value_on(session, household_id, owner, today, live=True)
-    month_end = today.replace(day=1) - timedelta(days=1)
+    recent = today - RECENT_DAYS
     year_end = date(today.year - 1, 12, 31)
     start = await _pending_start(session, today)
     pending = None
@@ -899,8 +876,8 @@ async def variation(
         pending = await _pending(session, household_id, owner, start, today)
     days = _Days(session, household_id, owner, pending)
     return Variation(
-        since_month=await _change(session, days, current, today, month_end, frozen=owner is None),
-        since_year=await _change(session, days, current, today, year_end, frozen=False),
+        last_30_days=await _change(days, current, today, recent),
+        since_year=await _change(days, current, today, year_end),
     )
 
 
@@ -1075,13 +1052,15 @@ class Backfill:
 
 async def backfill(session: AsyncSession, svc: Pricing, household_id: uuid.UUID) -> Backfill:
     """Value every day of the year so far, from the ledger's units then and the closes and
-    rates of each day: from 31 December, so that "since January" has its base, to yesterday
-    (the daily run writes today). Days before a listing held then had any price, where its
+    rates of each day: from 31 December, so that "since January" has its base (or from 30 days
+    ago when that is earlier, so that "Last 30 days" has its own), to yesterday (the daily run
+    writes today). Days before a listing held then had any price, where its
     history couldn't be had, are not written: the figures run from the first snapshot
     instead. Returns how many snapshots were written, and how many listings had no history.
     Flushes; the caller commits."""
     now = today()
-    start, end = date(now.year - 1, 12, 31), now - timedelta(days=1)
+    start = min(date(now.year - 1, 12, 31), now - RECENT_DAYS)
+    end = now - timedelta(days=1)
     failed = await load_history(session, svc, household_id, start, end)
     written = await _write(session, household_id, start, end, priced_only=True)
     return Backfill(written, failed)

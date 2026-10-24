@@ -381,12 +381,13 @@ async def test_since_january_reads_31_december_and_reports_what_was_added(
     # The market's part only: (200 - 60) of (100 + 60), never the 200% the buy would make it.
     assert year.pct == _d("87.50")
 
-    month = got.since_month
-    assert month is not None
-    assert month.base_day == date(2026, 9, 30)
-    assert month.change == _d("30.0000")  # 15 x 18 -> 15 x 20
-    assert month.added == _d("0.0000")
-    assert month.pct == _d("11.11")
+    recent = got.last_30_days
+    assert recent is not None
+    # Today less 30 days, a rolling window: never the previous month's last day.
+    assert recent.base_day == date(2026, 9, 23)
+    assert recent.change == _d("120.0000")  # 15 x 12 -> 15 x 20
+    assert recent.added == _d("0.0000")
+    assert recent.pct == _d("66.67")
 
 
 async def test_without_a_year_end_snapshot_the_first_one_is_the_base(
@@ -399,11 +400,11 @@ async def test_without_a_year_end_snapshot_the_first_one_is_the_base(
     await _price(db, etf, TODAY, "11", close=False)
 
     nothing = await valuation.variation(db, household.id, None, TODAY)
-    assert (nothing.since_month, nothing.since_year) == (None, None)
+    assert (nothing.last_30_days, nothing.since_year) == (None, None)
 
     await valuation.write_snapshots(db, household.id, date(2026, 10, 20), date(2026, 10, 22))
     got = await valuation.variation(db, household.id, None, TODAY)
-    for change in (got.since_month, got.since_year):
+    for change in (got.last_30_days, got.since_year):
         assert change is not None
         assert change.base_day == date(2026, 10, 20)
         assert change.change == _d("2.0000")
@@ -422,7 +423,7 @@ async def test_a_base_worth_nothing_counts_only_what_was_added(
     await _entry(db, holding, "2", date(2026, 10, 5))
     await _price(db, etf, date(2026, 9, 1), "10")
     await valuation.write_snapshots(db, household.id, date(2026, 9, 30), date(2026, 10, 22))
-    month = (await valuation.variation(db, household.id, None, TODAY)).since_month
+    month = (await valuation.variation(db, household.id, None, TODAY)).last_30_days
     assert month is not None
     # What was added alone: the market did nothing to it.
     assert (month.change, month.added, month.pct) == (_d("20.0000"), _d("20.0000"), _d("0.00"))
@@ -450,7 +451,7 @@ async def test_a_partial_sale_is_money_out_and_the_percentage_is_the_markets(
     # Money out is a negative added: minus the units sold times that day's price.
     assert (sale_day.value, sale_day.added) == (_d("60.0000"), _d("-36.0000"))
 
-    month = (await valuation.variation(db, household.id, None, TODAY)).since_month
+    month = (await valuation.variation(db, household.id, None, TODAY)).last_30_days
     assert month is not None and month.base_day == date(2026, 9, 30)
     # 80 then, 5 x 15 now. Only the sale after the base counts as taken out; the market made
     # 8 x 2 to 10 October, then 5 x 3: 31, on the 80 there (what was taken out never shrinks
@@ -551,10 +552,10 @@ async def test_a_backdated_buy_into_a_closed_month_recomputes_it_and_freezes_it_
         # late are no gain since its close (Ruling 29).
         close = (await s.execute(select(InvestmentMonthClose))).scalar_one()
         assert close.value == _d("150.0000")
-        month = (await valuation.variation(s, household.id, None, TODAY)).since_month
+        month = (await valuation.variation(s, household.id, None, TODAY)).last_30_days
         assert month is not None
         assert (month.base_day, month.change, month.added) == (
-            date(2026, 9, 30),
+            date(2026, 9, 23),
             _d("0.0000"),
             _d("0"),
         )
@@ -597,7 +598,7 @@ async def test_a_month_closed_before_any_holding_was_recorded_is_frozen_again(
         )
         assert run.payload == {"from": "2026-08-01"}
         # Before the recompute runs, the month it will freeze again is valued live.
-        early = (await valuation.variation(s, household.id, None, TODAY)).since_month
+        early = (await valuation.variation(s, household.id, None, TODAY)).last_30_days
 
     await jobs.snapshot(_ctx(app), run.payload)
     async with factory() as s:
@@ -607,10 +608,10 @@ async def test_a_month_closed_before_any_holding_was_recorded_is_frozen_again(
             await s.execute(select(InvestmentMonthClose).execution_options(populate_existing=True))
         ).scalar_one()
         assert close.value == _d("100.0000")
-        settled = (await valuation.variation(s, household.id, None, TODAY)).since_month
+        settled = (await valuation.variation(s, household.id, None, TODAY)).last_30_days
     assert settled is not None
     assert (settled.base_day, settled.change, settled.added, settled.pct) == (
-        date(2026, 9, 30),
+        date(2026, 9, 23),
         _d("0.0000"),
         _d("0"),
         _d("0.00"),
@@ -691,11 +692,11 @@ async def test_a_backdated_buy_is_never_read_as_the_markets_before_its_recompute
         settled = await valuation.variation(s, household.id, None, TODAY)
 
     assert early == settled
-    month = settled.since_month
+    month = settled.last_30_days
     assert month is not None
-    # 15 x 11 at September's close; 17 x 13 now; the 2 bought on 10 Oct added 2 x 12.
+    # 15 x 11 thirty days ago; 17 x 13 now; the 2 bought on 10 Oct added 2 x 12.
     assert (month.base_day, month.change, month.added) == (
-        date(2026, 9, 30),
+        date(2026, 9, 23),
         _d("56.0000"),
         _d("24.0000"),
     )
@@ -752,7 +753,7 @@ async def test_an_entry_recorded_after_the_days_snapshot_is_not_read_as_the_mark
         monkeypatch.setattr(valuation, "today", lambda: TODAY + timedelta(days=1))
         month = (
             await valuation.variation(s, household.id, None, TODAY + timedelta(days=1))
-        ).since_month
+        ).last_30_days
     assert month is not None
     assert (month.change, month.added, month.pct) == (_d("50"), _d("50"), _d("0.00"))
 
@@ -808,7 +809,7 @@ async def test_deleting_an_account_names_its_holdings_and_rewrites_the_history_w
         close = (await s.execute(select(InvestmentMonthClose))).scalar_one()
         assert close.value == _d("100.0000")
         found = await valuation.variation(s, household.id, None, TODAY)
-    month, year = found.since_month, found.since_year
+    month, year = found.last_30_days, found.since_year
     assert month is not None and year is not None
     assert (month.change, month.added, month.pct) == (_d("0"), _d("0"), _d("0.00"))
     # The kept broker's 10 came in on 1 Aug: added, and nothing lost to the market.
@@ -1068,6 +1069,40 @@ async def test_backfill_values_each_month_end_from_history_and_the_ledger(
     assert asked == []
 
 
+async def test_backfill_in_january_reaches_back_30_days_for_the_rolling_figure(
+    household: Household,
+    db: AsyncSession,
+    fake_pricing: FakePricing,
+    fake_ecb: FakeEcb,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Early in a year, 31 December is less than 30 days back: the backfill starts at today
+    less 30 days instead, so "Last 30 days" has its base from the first day (Ruling 37)."""
+    from finpanel.modules.investments.pricing import service as pricing_service
+
+    january = date(2027, 1, 10)
+    monkeypatch.setattr(valuation, "today", lambda: january)
+    broker = await _account(db, household, "Broker")
+    etf = await _instrument(db, household, "EXW")
+    await _entry(db, await _holding(db, broker, etf), "10", date(2026, 11, 2))
+    # Closes stored already: the history is asked for nothing.
+    await _price(db, etf, date(2026, 12, 7), "10")
+    await _price(db, etf, date(2027, 1, 8), "12")
+    await _price(db, etf, january, "13", close=False)
+    pricing = await pricing_service.FACTORY(_svc(db))
+    written = (await valuation.backfill(db, pricing, household.id)).written
+    assert written == 30  # 11 December to 9 January
+    assert await _snapshot(db, household, date(2026, 12, 10)) is None
+
+    got = await valuation.variation(db, household.id, None, january)
+    assert got.last_30_days is not None and got.since_year is not None
+    assert (got.last_30_days.base_day, got.last_30_days.change) == (
+        date(2026, 12, 11),
+        _d("30.0000"),
+    )
+    assert got.since_year.base_day == date(2026, 12, 31)
+
+
 async def test_backfill_starts_where_a_listing_without_history_has_a_price(
     household: Household, db: AsyncSession, fake_pricing: FakePricing, fake_ecb: FakeEcb
 ) -> None:
@@ -1141,7 +1176,7 @@ async def test_a_buy_priced_only_from_the_next_day_counts_as_added_not_as_a_gain
     priced = await _snapshot(db, household, date(2026, 10, 21))
     assert priced is not None and (priced.missing, priced.added) == (0, _d("20.0000"))
 
-    month = (await valuation.variation(db, household.id, None, TODAY)).since_month
+    month = (await valuation.variation(db, household.id, None, TODAY)).last_30_days
     assert month is not None
     assert (month.change, month.added) == (_d("20.0000"), _d("20.0000"))
 
@@ -1181,9 +1216,11 @@ async def test_each_day_is_valued_at_that_days_rate(household: Household, db: As
     assert second is not None and second.value == _d("5.0000")
 
 
-async def test_a_childs_variation_ignores_the_households_frozen_close(
+async def test_the_last_30_days_never_read_a_frozen_close(
     household: Household, db: AsyncSession, family: Family
 ) -> None:
+    """Ruling 37: the month close keeps its own figure for the plan; the rolling 30 days
+    compare with the day's snapshot, the household's as a child's."""
     await _price(db, family.etf, date(2026, 9, 1), "10")
     await valuation.write_snapshots(db, household.id, date(2026, 9, 30), date(2026, 10, 22))
     db.add(
@@ -1195,10 +1232,10 @@ async def test_a_childs_variation_ignores_the_households_frozen_close(
         )
     )
     await db.flush()
-    kid = (await valuation.variation(db, household.id, family.child, TODAY)).since_month
+    kid = (await valuation.variation(db, household.id, family.child, TODAY)).last_30_days
     assert kid is not None and (kid.base_day, kid.change) == (date(2026, 9, 30), _d("0.0000"))
-    own = (await valuation.variation(db, household.id, None, TODAY)).since_month
-    assert own is not None and own.change == _d("-949.0000")
+    own = (await valuation.variation(db, household.id, None, TODAY)).last_30_days
+    assert own is not None and (own.base_day, own.change) == (date(2026, 9, 30), _d("0.0000"))
 
 
 async def test_a_from_that_is_not_a_date_fails_the_run(

@@ -331,7 +331,7 @@ async def test_overview_groups_by_kind_and_lists_accounts_under_each_line(
     assert body["worth"] == "1580.0000"
     assert body["unpriced"] == 1 and body["stale"] == 1
     assert body["prices_as_of"] == "2026-10-23T15:00:00Z"
-    assert body["since_month"] == {
+    assert body["last_30_days"] == {
         "base_day": "2026-09-30",
         "change": "580.0000",
         # The market's part: (580 - 50) of (1000 + 50).
@@ -553,7 +553,7 @@ async def test_an_empty_household_has_nothing_to_show(
     body = r.json()
     assert body["worth"] == "0.0000"
     assert body["groups"] == [] and body["split"] == []
-    assert body["since_month"] is None and body["paid_vs_worth"] is None
+    assert body["last_30_days"] is None and body["paid_vs_worth"] is None
     assert body["prices_as_of"] is None
 
 
@@ -1551,7 +1551,7 @@ async def test_a_tomorrow_dated_buy_shows_as_upcoming_and_not_in_worth(
     assert Decimal(line["upcoming"]["units"]) == 2
     assert Decimal(line["units"]) == 2
     assert _line(before, "EXW")["upcoming"] is None
-    for key in ("worth", "split", "since_month", "since_year", "paid_vs_worth"):
+    for key in ("worth", "split", "last_30_days", "since_year", "paid_vs_worth"):
         assert after[key] == before[key], key
     assert _line(after, "EXW")["value"] == _line(before, "EXW")["value"]
 
@@ -1652,7 +1652,7 @@ async def test_the_overview_reads_a_partial_sale_as_money_out(
         await valuation.write_snapshots(s, household.id, date(2026, 9, 30), date(2026, 10, 22))
     body = (await logged_in.get(f"{BASE}/overview")).json()
     assert body["worth"] == "75.0000"
-    assert body["since_month"] == {
+    assert body["last_30_days"] == {
         "base_day": "2026-09-30",
         "change": "-5.0000",
         # The market's 31 on the 80 held at the base, never the -6.25% the sale makes it.
