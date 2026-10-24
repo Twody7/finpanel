@@ -26,6 +26,7 @@ import {
 } from "./entryForm";
 import {
   AccountField,
+  AccountsFailed,
   accountChoice,
   eligibleAccounts,
   exactUnits,
@@ -50,10 +51,20 @@ const LABEL: Record<How, string> = {
  * signed figure: phone decimal keypads have no minus key. No price, no fees, no cash.
  */
 export function EditUnitsDialog(props: { line: Line; onClose: () => void }) {
+  const { t } = useTranslation();
   const accounts = useAccounts();
-  const list = accounts.data ?? (accounts.isError ? [] : undefined);
-  if (!list) return null;
-  return <EditForm {...props} accounts={list} />;
+  if (accounts.isError)
+    return (
+      <AccountsFailed
+        title={t("investments.dialog.title.edit", {
+          symbol: props.line.instrument.symbol,
+        })}
+        error={accounts.error}
+        onClose={props.onClose}
+      />
+    );
+  if (!accounts.data) return null;
+  return <EditForm {...props} accounts={accounts.data} />;
 }
 
 function EditForm({
@@ -89,6 +100,9 @@ function EditForm({
 
   const [how, setHow] = useState<How>("set");
   const [text, setText] = useState(() => shown(held));
+  // Whether the person typed in the units field since it was last filled in for them: the
+  // total it opens with isn't an attempt, so leaving it says nothing (Save still checks).
+  const [typedIn, setTypedIn] = useState(false);
   const [day, setDay] = useState(today);
   const [note, setNote] = useState("");
   const [errors, setErrors] = useState<{ units?: string; day?: string }>({});
@@ -127,13 +141,17 @@ function EditForm({
   function chooseAccount(id: string) {
     setAccountId(id);
     const next = offered.find((c) => c.id === id);
-    if (how === "set") setText(shown(next?.held ?? "0"));
+    if (how === "set") {
+      setText(shown(next?.held ?? "0"));
+      setTypedIn(false);
+    }
     setErrors((x) => ({ ...x, units: undefined }));
   }
 
   function chooseHow(next: How) {
     setHow(next);
     setText(next === "set" ? shown(held) : "");
+    setTypedIn(false);
     setErrors((x) => ({ ...x, units: undefined }));
   }
 
@@ -254,9 +272,11 @@ function EditForm({
               onFocus={(e) => how === "set" && e.currentTarget.select()}
               onChange={(e) => {
                 setText(e.target.value);
+                setTypedIn(true);
                 setErrors((x) => ({ ...x, units: undefined }));
               }}
               onBlur={() =>
+                typedIn &&
                 text.trim() &&
                 setErrors((x) => ({ ...x, units: say(unitsProblem) }))
               }
@@ -285,21 +305,24 @@ function EditForm({
             value={note}
             onChange={(e) => setNote(e.target.value)}
           />
-          {delta && account && (
-            <EditSummary
-              id={summaryId}
-              symbol={instrument.symbol}
-              account={account}
-              delta={delta}
-              preview={preview}
-            />
-          )}
           {failure && (
             <Alert tone="danger" role="alert">
               {failure}
             </Alert>
           )}
-          <DialogActions>
+          <DialogActions
+            lead={
+              delta && account ? (
+                <EditSummary
+                  id={summaryId}
+                  symbol={instrument.symbol}
+                  account={account}
+                  delta={delta}
+                  preview={preview}
+                />
+              ) : undefined
+            }
+          >
             <Button
               variant="secondary"
               onClick={onClose}

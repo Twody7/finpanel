@@ -4,7 +4,6 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Trash2 } from "lucide-react";
 import { useAccounts, type Account } from "@/features/accounts/useAccounts";
 import { useLocale } from "@/features/household/useLocale";
-import { api, unwrap } from "@/shared/api/client";
 import { errorMessage } from "@/shared/api/errorMessage";
 import { sign } from "@/shared/decimal";
 import { displayLocale, formatMoney, formatUnits } from "@/shared/format";
@@ -18,9 +17,9 @@ import { Sensitive } from "@/shared/ui/Sensitive";
 import { Skeleton } from "@/shared/ui/Skeleton";
 import { useToast } from "@/shared/ui/Toast";
 import {
-  refreshAfterEntry,
   useDeleteEntry,
   useEntries,
+  useRestoreEntry,
   type DeletedEntry,
   type Entry,
   type Line,
@@ -70,6 +69,7 @@ export function HistoryDialog({
   const entries = useEntries(instrument.id);
   const open = useAccounts().data;
   const remove = useDeleteEntry();
+  const restore = useRestoreEntry();
   const qc = useQueryClient();
   const toast = useToast();
   const plain = usePlainFigures();
@@ -159,14 +159,12 @@ export function HistoryDialog({
       dedupeKey: `investments-deleted-${deleted.id}-${++deletes}`,
       action: {
         label: t("common.undo"),
+        // A mutation's own refresh still runs once the dialog has closed.
         onClick: () =>
-          void api
-            .POST("/investments/entries/restore", { body: deleted })
-            .then(unwrap)
-            .then(
-              () => refreshAfterEntry(qc),
-              (e: unknown) =>
-                toast.push({ kind: "error", message: errorMessage(e, t) }),
+          void restore
+            .mutateAsync(deleted)
+            .catch((e: unknown) =>
+              toast.push({ kind: "error", message: errorMessage(e, t) }),
             ),
       },
     });

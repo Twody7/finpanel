@@ -43,6 +43,7 @@ import {
 } from "./entryForm";
 import {
   AccountField,
+  AccountsFailed,
   accountChoice,
   eligibleAccounts,
   exactUnits,
@@ -72,11 +73,28 @@ export function TradeDialog(props: {
   line?: Line;
   onClose: () => void;
 }) {
+  const { t } = useTranslation();
   const accounts = useAccounts();
-  const list = accounts.data ?? (accounts.isError ? [] : undefined);
-  if (!list) return null;
-  return <TradeForm {...props} accounts={list} />;
+  if (accounts.isError)
+    return (
+      <AccountsFailed
+        title={titleOf(props.mode, props.line, t)}
+        error={accounts.error}
+        onClose={props.onClose}
+      />
+    );
+  if (!accounts.data) return null;
+  return <TradeForm {...props} accounts={accounts.data} />;
 }
+
+const titleOf = (
+  mode: Mode,
+  given: Line | undefined,
+  t: ReturnType<typeof useTranslation>["t"],
+) =>
+  given
+    ? t(`investments.dialog.title.${mode}`, { symbol: given.instrument.symbol })
+    : t("investments.dialog.title.buy");
 
 function TradeForm({
   mode,
@@ -133,14 +151,20 @@ function TradeForm({
           .filter((a) => !held.some((c) => c.id === a.id))
           .map(accountChoice)
       : [];
-  const newest = useEntries(line?.instrument.id ?? "", undefined, {
+  // Held in several accounts: the default is where the newest entry went.
+  const entries = useEntries(line?.instrument.id ?? "", undefined, {
     enabled: held.length > 1,
-  }).data?.find((e) => held.some((c) => c.id === e.account_id))?.account_id;
+  });
+  const newest = entries.data?.find((e) =>
+    held.some((c) => c.id === e.account_id),
+  )?.account_id;
   const [chosen, setChosen] = useState<string>();
+  // The default once the person starts typing: it never changes under them after that.
+  const [kept, setKept] = useState<string>();
   const offered = [...choices, ...others];
   const remembered = !line ? rememberedAccount() : undefined;
   const accountId =
-    [chosen, newest, remembered].find(
+    [chosen, kept, newest, remembered].find(
       (id) => id && offered.some((c) => c.id === id),
     ) ?? offered[0]?.id;
   const account: Choice | undefined = offered.find((c) => c.id === accountId);
@@ -208,6 +232,7 @@ function TradeForm({
   }
 
   const set = (field: TradeField) => (text: string) => {
+    if (!kept) setKept(accountId);
     setValues((v) => ({ ...v, [field]: text }));
     setErrors((x) => ({ ...x, [field]: undefined }));
   };
@@ -350,14 +375,29 @@ function TradeForm({
     }
   }
 
-  const title = given
-    ? t(`investments.dialog.title.${mode}`, { symbol })
-    : t("investments.dialog.title.buy");
+  const title = titleOf(mode, given, t);
   const noAccount = offered.length === 0;
   const where = t(
     type === "sell" ? "investments.form.soldFrom" : "investments.form.boughtAt",
   );
   const fields = !searching && (given || picked) && !noAccount;
+  const summary = fields && showSummary && account && (
+    <TradeSummary
+      id={summaryId}
+      type={type}
+      line={line}
+      symbol={symbol}
+      kind={kind}
+      account={account}
+      units={units!}
+      priced={!!price}
+      preview={preview}
+    />
+  );
+
+  // A line held in several accounts opens once it is known where its newest entry went, so
+  // the account shown first is the one it stays on.
+  if (given && held.length > 1 && entries.isPending) return null;
 
   return (
     <Dialog
@@ -482,28 +522,24 @@ function TradeForm({
                   hint={
                     !line ? (
                       <Trans
-                        i18nKey="investments.form.addAccountHint"
+                        i18nKey={
+                          offered.length > 1
+                            ? "investments.form.addAccountHint"
+                            : "investments.form.addAccountHintOne"
+                        }
                         components={{
                           accounts: <AccountsLink />,
                         }}
                       />
                     ) : held.length > 1 ? (
-                      t("investments.form.whereHint", { count: held.length })
+                      t(
+                        type === "sell"
+                          ? "investments.form.whereHintSold"
+                          : "investments.form.whereHint",
+                        { count: held.length },
+                      )
                     ) : undefined
                   }
-                />
-              )}
-              {showSummary && account && (
-                <TradeSummary
-                  id={summaryId}
-                  type={type}
-                  line={line}
-                  symbol={symbol}
-                  kind={kind}
-                  account={account}
-                  units={units!}
-                  priced={!!price}
-                  preview={preview}
                 />
               )}
             </>
@@ -513,7 +549,7 @@ function TradeForm({
               {failure}
             </Alert>
           )}
-          <DialogActions>
+          <DialogActions lead={summary || undefined}>
             <Button variant="secondary" onClick={onClose} disabled={busy}>
               {t("common.cancel")}
             </Button>
@@ -521,7 +557,7 @@ function TradeForm({
               <Button
                 type="submit"
                 loading={busy}
-                aria-describedby={showSummary ? summaryId : undefined}
+                aria-describedby={summary ? summaryId : undefined}
               >
                 {t("common.save")}
               </Button>

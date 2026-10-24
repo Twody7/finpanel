@@ -4,6 +4,7 @@ import { useLocale } from "@/features/household/useLocale";
 import { Button } from "@/shared/ui/Button";
 import { nextUtcMidnight } from "./entryForm";
 import { useUndoEntry } from "./holdingParts";
+import { clockTime } from "./units";
 
 /**
  * A save dated after the server's (UTC) day, said in the dialog rather than in a toast (UX
@@ -25,12 +26,7 @@ export function UpcomingPanel({
   const undo = useUndoEntry();
   const [undoing, setUndoing] = useState(false);
   // The next UTC midnight in local time: when the entry shows.
-  const [time] = useState(() =>
-    new Intl.DateTimeFormat(locale, {
-      hour: "2-digit",
-      minute: "2-digit",
-    }).format(nextUtcMidnight(new Date())),
-  );
+  const [time] = useState(() => clockTime(nextUtcMidnight(new Date()), locale));
   useEffect(() => first.current?.focus(), []);
 
   async function undoIt() {

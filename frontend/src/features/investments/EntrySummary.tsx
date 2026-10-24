@@ -5,12 +5,16 @@ import { useDebounced } from "@/features/expenses/useDebounced";
 import { useLocale } from "@/features/household/useLocale";
 import { abs, add, negate, sign } from "@/shared/decimal";
 import { formatMoney, formatUnits } from "@/shared/format";
+import { isApiError } from "@/shared/api/errors";
 import { Sensitive } from "@/shared/ui/Sensitive";
 import { usePreview, type EntryIn } from "./api";
 import { addUnits, compareUnits, subUnits } from "./entryForm";
 import { UnitsFigure, type Choice } from "./holdingParts";
 import { lineUnits } from "./units";
 import type { Kind, Line } from "./api";
+
+/** The ledger's "You hold N there": the units field says that one in its own words. */
+const HELD = /^you hold \S+ there$/i;
 
 /** The dry-run is asked for once typing pauses. */
 const DEBOUNCE_MS = 300;
@@ -28,10 +32,21 @@ export function useEntryPreview(body: EntryIn | null) {
     [asked],
   );
   const preview = usePreview(askedBody);
+  const failed = preview.isError && !preview.isFetching;
   return {
     data: key ? preview.data : undefined,
     stale: key !== asked || preview.isFetching,
-    failed: preview.isError && !preview.isFetching,
+    failed,
+    /** A refusal Save would meet that no field can point at (exchange rates not loaded yet):
+     *  said in the summary, so it is known before Save. */
+    refusal:
+      key &&
+      failed &&
+      isApiError(preview.error) &&
+      preview.error.status === 409 &&
+      !HELD.test(preview.error.detail)
+        ? preview.error.detail
+        : undefined,
   };
 }
 
@@ -55,7 +70,7 @@ function Summary({
   return (
     <div
       id={id}
-      className={`flex flex-col gap-1.5 border-t border-border pt-3 text-sm text-text transition-opacity ${dim ? "opacity-60" : ""}`}
+      className={`flex flex-col gap-1.5 text-sm text-text transition-opacity ${dim ? "opacity-60" : ""}`}
     >
       <p>
         {parts.map((p, i) => (
@@ -170,6 +185,8 @@ export function TradeSummary({
           values={{ account: account.name }}
         />
       );
+  } else if (preview.refusal) {
+    warning = preview.refusal;
   } else if (answer && priced && account.account?.kind === "bank") {
     parts.push(
       <Trans

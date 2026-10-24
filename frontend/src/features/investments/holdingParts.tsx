@@ -1,17 +1,19 @@
 import { useEffect, useState, type ReactNode, type Ref } from "react";
 import { Trans, useTranslation } from "react-i18next";
-import { useQueryClient } from "@tanstack/react-query";
 import type { Account } from "@/features/accounts/useAccounts";
 import { useLocale } from "@/features/household/useLocale";
-import { api, unwrap } from "@/shared/api/client";
 import { errorMessage } from "@/shared/api/errorMessage";
 import { isApiError } from "@/shared/api/errors";
 import { formatMoney, formatUnits } from "@/shared/format";
 import { useHideAmounts } from "@/shared/privacy";
+import { DialogActions } from "@/features/accounts/DialogActions";
+import { Alert } from "@/shared/ui/Alert";
+import { Button } from "@/shared/ui/Button";
+import { Dialog } from "@/shared/ui/Dialog";
 import { Select } from "@/shared/ui/Select";
 import { Sensitive } from "@/shared/ui/Sensitive";
 import { useToast } from "@/shared/ui/Toast";
-import { refreshAfterEntry, type Line } from "./api";
+import { useDeleteEntry, type Line } from "./api";
 import { HOLDINGS_HEADING_ID } from "./HoldingsCard";
 import { formatPrice, lineUnits } from "./units";
 
@@ -50,7 +52,7 @@ export function LineSubtitle({
         ? instrument.name
         : t("investments.dialog.subtitle", {
             name: instrument.name,
-            exchange: instrument.exchange,
+            exchange: instrument.exchange_name,
           })}
       {show !== "name" && (
         <>
@@ -181,6 +183,34 @@ export function AccountField({
   );
 }
 
+/**
+ * A form that couldn't load the accounts it records into: the reason, and Close. Never "no
+ * account yet", which would send the person off to add one they already have.
+ */
+export function AccountsFailed({
+  title,
+  error,
+  onClose,
+}: {
+  title: string;
+  error: unknown;
+  onClose: () => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <Dialog open size="md" onClose={onClose} title={title}>
+      <Alert tone="danger" role="alert">
+        {errorMessage(error, t)}
+      </Alert>
+      <DialogActions>
+        <Button variant="secondary" onClick={onClose}>
+          {t("common.close")}
+        </Button>
+      </DialogActions>
+    </Dialog>
+  );
+}
+
 /** What a refused save means for the form: a field to point at, or a message to show. */
 export type Refusal =
   | { field: "units"; held: string }
@@ -227,21 +257,20 @@ export function useSavedToast() {
     });
 }
 
-/** Deletes an entry just saved, and refreshes; a failure is said in an error toast. */
+/**
+ * Deletes an entry just saved (`useDeleteEntry`, which refreshes); a failure is said in an
+ * error toast. The toast's Undo runs after the dialog has closed: a mutation's own callbacks
+ * still run then, only per-call ones would not.
+ */
 export function useUndoEntry() {
   const { t } = useTranslation();
-  const qc = useQueryClient();
+  const remove = useDeleteEntry();
   const toast = useToast();
   return {
     label: t("common.undo"),
     run: async (entryId: string) => {
       try {
-        unwrap(
-          await api.DELETE("/investments/entries/{entry_id}", {
-            params: { path: { entry_id: entryId } },
-          }),
-        );
-        await refreshAfterEntry(qc);
+        await remove.mutateAsync(entryId);
         return true;
       } catch (e) {
         toast.push({ kind: "error", message: errorMessage(e, t) });
