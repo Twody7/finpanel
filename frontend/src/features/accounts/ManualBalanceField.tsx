@@ -37,6 +37,17 @@ export function parseBalance(text: string, locale: string): string | null {
 }
 
 /**
+ * A stored balance as the field shows it: `amountForInput`, with the household's own decimal
+ * mark, so the prefill goes back through `parseBalance` unchanged ("12.345" would read as a
+ * thousand in a comma-decimal household and be refused).
+ */
+export function balanceForInput(amount: string, locale: string): string {
+  const mark = decimalMark(locale);
+  const shown = amountForInput(amount);
+  return mark === "," ? shown.replace(".", ",") : shown;
+}
+
+/**
  * The state behind a `ManualBalanceField`: the raw text (the stored balance as an input shows
  * it), its error, shown on blur and on submit and cleared as soon as it is edited, and
  * `check`, which a Save calls first: the balance to send, or null after showing the error.
@@ -44,7 +55,10 @@ export function parseBalance(text: string, locale: string): string | null {
 export function useBalanceInput(current: string | null | undefined) {
   const { t } = useTranslation();
   const locale = useLocale();
-  const [value, setValue] = useState(current ? amountForInput(current) : "");
+  // Undefined until the person types, so the prefill follows the locale once the household
+  // has loaded (the first render may still have the default one).
+  const [edited, setValue] = useState<string>();
+  const value = edited ?? (current ? balanceForInput(current, locale) : "");
   const [error, setError] = useState<string>();
   const invalid = () => t("accounts.manage.balanceInvalid");
   return {

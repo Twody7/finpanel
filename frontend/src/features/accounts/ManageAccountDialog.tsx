@@ -9,10 +9,14 @@ import { Select } from "@/shared/ui/Select";
 import { SectionHeader } from "@/shared/ui/Card";
 import { AccountNameField } from "./AccountNameField";
 import { AccountPlanSection } from "./AccountPlanSection";
-import { amountForInput } from "./amount";
+import { useLocale } from "@/features/household/useLocale";
 import { DeleteAccountDialog } from "./DeleteAccountDialog";
 import { focusAccountsHeading } from "./focus";
-import { ManualBalanceField, useBalanceInput } from "./ManualBalanceField";
+import {
+  balanceForInput,
+  ManualBalanceField,
+  useBalanceInput,
+} from "./ManualBalanceField";
 import { useAccountMutations, useAccounts, type Account } from "./useAccounts";
 
 type Props = {
@@ -34,6 +38,7 @@ export const SYNC_INTERVAL_OPTIONS = [6, 12, 24] as const;
  */
 export function ManageAccountDialog({ account: opened, onClose }: Props) {
   const { t } = useTranslation();
+  const locale = useLocale();
   // The account as the list has it now, so the title follows a rename and the sync interval a
   // change; the one it was opened with until the list has it (or once it no longer does).
   const account = useAccounts().data?.find((a) => a.id === opened.id) ?? opened;
@@ -66,7 +71,7 @@ export function ManageAccountDialog({ account: opened, onClose }: Props) {
   // Compared as trimmed strings (never Number): the API's "2300.0000" shows as "2300.00".
   const balanceDirty =
     !!account.balance &&
-    balance.value.trim() !== amountForInput(account.balance.amount);
+    balance.value.trim() !== balanceForInput(account.balance.amount, locale);
 
   function saveBalance() {
     // Explicit Save only — never on blur. A mistyped category name is an annoyance; a

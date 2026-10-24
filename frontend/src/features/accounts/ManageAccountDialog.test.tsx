@@ -353,6 +353,58 @@ test("a pt-PT household's point before three digits is a thousand, never a fract
   await waitFor(() => expect(puts).toEqual([{ amount: "1.234" }]));
 });
 
+test.each([
+  ["pt-PT", "12,345"],
+  ["en-GB", "12.345"],
+])(
+  "a %s household's own prefill of 12.3450 is accepted untouched",
+  async (locale, shown) => {
+    server.use(
+      http.get("/api/v1/household", () =>
+        HttpResponse.json({
+          id: "h",
+          name: "My household",
+          base_currency: "EUR",
+          locale,
+          number_format: "auto",
+          setup_completed: true,
+          setup_progress: {},
+        }),
+      ),
+    );
+    const puts: unknown[] = [];
+    server.use(
+      http.put("/api/v1/accounts/:id/balance", async ({ request }) => {
+        puts.push(await request.json());
+        return HttpResponse.json(manual.balance);
+      }),
+    );
+    const user = userEvent.setup();
+    render(
+      <ManageAccountDialog
+        account={{
+          ...manual,
+          balance: { ...manual.balance, amount: "12.3450" },
+        }}
+        onClose={() => {}}
+      />,
+      { wrapper: TestProviders },
+    );
+    const field = screen.getByLabelText("Balance in USD");
+    await waitFor(() => expect(field).toHaveValue(shown));
+    const save = screen.getByRole("button", { name: /^save$/i });
+    // Untouched, it is no change, and leaving it is no error.
+    expect(save).toBeDisabled();
+    await user.click(field);
+    await user.tab();
+    expect(field).not.toHaveAccessibleDescription(/Enter the balance/);
+    // A trailing zero is a real edit that keeps the exact stored decimal.
+    await user.type(field, "0");
+    await user.click(save);
+    await waitFor(() => expect(puts).toEqual([{ amount: "12.3450" }]));
+  },
+);
+
 test("a balance with more than two decimals is shown whole, so an edit never shortens it", () => {
   render(
     <ManageAccountDialog

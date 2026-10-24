@@ -351,6 +351,106 @@ test("before the first valuation the changes wait for tonight", async () => {
   ).toBeInTheDocument();
 });
 
+test.each([
+  ["pt-PT", "12,345"],
+  ["en-GB", "12.345"],
+])(
+  "broker cash of 12.3450 in a %s household is prefilled as %s and accepted untouched",
+  async (locale, shown) => {
+    server.use(
+      http.get("/api/v1/household", () =>
+        HttpResponse.json({
+          id: "h",
+          name: "My household",
+          base_currency: "EUR",
+          locale,
+          number_format: "auto",
+          setup_completed: true,
+          setup_progress: {},
+        }),
+      ),
+      http.get("/api/v1/accounts", () =>
+        HttpResponse.json([
+          {
+            id: "a-broker",
+            kind: "manual",
+            connection_id: null,
+            aspsp_name: null,
+            connection_status: null,
+            display_name: "Broker One",
+            provider_name: null,
+            product: null,
+            iban_tail: null,
+            currency: "EUR",
+            manual_kind: "broker_cash",
+            in_expenses: false,
+            sync_interval_hours: 6,
+            history_days: 90,
+            last_synced_at: null,
+            last_sync_status: null,
+            last_sync_error: null,
+            archived_at: null,
+            transaction_count: 0,
+            balance: {
+              amount: "12.3450",
+              currency: "EUR",
+              balance_type: "manual",
+              reference_date: null,
+              source: "manual",
+              captured_at: at(21, 10, 0),
+            },
+          },
+        ]),
+      ),
+    );
+    const puts: unknown[] = [];
+    server.use(
+      http.put("/api/v1/accounts/:id/balance", async ({ request, params }) => {
+        const body = (await request.json()) as { amount: string };
+        puts.push({ id: params.id, ...body });
+        return HttpResponse.json({
+          amount: body.amount,
+          currency: "EUR",
+          balance_type: "manual",
+          reference_date: null,
+          source: "manual",
+          captured_at: at(24, 10, 0),
+        });
+      }),
+    );
+    const base = overviewFixture();
+    const { user } = renderPage({
+      ...base,
+      broker_cash: [
+        { ...base.broker_cash[0]!, amount: "12.3450", currency: "EUR" },
+      ],
+    });
+    const cash = within(
+      await screen.findByRole("region", {
+        name: "Cash at brokers and exchanges",
+      }),
+    );
+    await user.click(
+      await cash.findByRole("button", {
+        name: "Update the cash at Broker One",
+      }),
+    );
+    const dialog = within(
+      await screen.findByRole("dialog", { name: "Cash at Broker One" }),
+    );
+    const field = dialog.getByLabelText("Balance in EUR");
+    await waitFor(() => expect(field).toHaveValue(shown));
+    await user.tab();
+    expect(
+      dialog.queryByText("Enter the balance as a number, like 3685.50."),
+    ).not.toBeInTheDocument();
+    await user.click(dialog.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(puts).toEqual([{ id: "a-broker", amount: "12.345" }]),
+    );
+  },
+);
+
 test("broker cash sits under its own heading and is not in Worth today", async () => {
   server.use(
     http.get("/api/v1/accounts", () =>
