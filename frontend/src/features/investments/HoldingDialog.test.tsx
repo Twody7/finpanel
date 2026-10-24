@@ -325,7 +325,7 @@ test("the summary shows the cash before and after when a price is given", async 
       "You'll hold 14 GIX · €201.00 comes off the cash at Broker One (€350.00 → €149.00)",
     ),
   );
-  // The dry-run is the same body the save sends; no child fields in phase 1.
+  // The dry-run is the same body the save sends; no child fields yet.
   expect(calls.preview.at(-1)).toEqual({
     type: "buy",
     instrument_id: "i-gix",

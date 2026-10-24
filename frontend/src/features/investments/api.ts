@@ -25,7 +25,7 @@ export type Entry = S["EntryOut"];
 export type Recorded = S["RecordOut"];
 export type DeletedEntry = S["DeletedEntryOut-Output"];
 
-/** The household's own figures when `owner` is absent; a child's (phase 2) with their id. */
+/** The household's own figures when `owner` is absent; a child's (not available yet) with their id. */
 const ownerKey = (owner?: string) => owner ?? "household";
 const ownerQuery = (owner?: string) => (owner ? { owner } : undefined);
 

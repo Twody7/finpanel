@@ -2,7 +2,8 @@
 
 A holding's units are the sum of its entries. Cash moves only on a manual account (broker cash
 finpanel keeps itself) and only when a price is given: a bank's account has the bank's own
-balance, and Kraken's units come from Kraken, so neither is touched here.
+balance, and a Kraken holding's units will come from Kraken (not written yet: a seam), so
+neither is touched here.
 """
 
 from __future__ import annotations
@@ -31,6 +32,7 @@ from finpanel.modules.investments.schemas import (
 )
 
 ZERO = Decimal(0)
+# Kraken holdings are not written yet (a seam): an exchange account's units will be Kraken's.
 FROM_KRAKEN = "Kraken's units come from Kraken"
 TOO_MUCH = "That is more money than an account can hold"
 ENTRY_NOT_FOUND = "Entry not found"

@@ -11,12 +11,12 @@ Investments means the holdings only: broker cash is cash, and never in these fig
   that day (or whose price has no rate to convert it) is left out and counted in `missing`:
   never as a silent zero.
 - **Added.** Per instrument and owner, the change in units over the day times that day's price:
-  a move between two accounts of one owner adds nothing, and units at Kraken count without a
-  ledger. Value change minus added is what the market did.
+  a move between two accounts of one owner adds nothing, and units at Kraken (not written
+  yet: a seam) count without a ledger. Value change minus added is what the market did.
 - **Snapshots** keep a day's figures per owner (`valuation_snapshot`); a month close keeps the
-  household's last-day value apart (`investment_month_close`). A price correction never moves
-  it; a ledger change dated on or before its last day freezes it again once its recompute has
-  run (`refreeze_from`).
+  household's last-day value apart (`investment_month_close`). A price correction alone
+  never moves it; a ledger change dated on or before its last day freezes it again once its
+  recompute has run (`refreeze_from`).
 """
 
 from __future__ import annotations
@@ -160,9 +160,8 @@ async def scope(session: AsyncSession, household_id: uuid.UUID, owner: Owner) ->
 async def exchange_units(
     session: AsyncSession, holding_ids: Sequence[uuid.UUID], day: date
 ) -> dict[uuid.UUID, Decimal]:
-    """Units each Kraken holding held at the end of `day`. Seam: phase 4 (Task 17) reads them
-    from `exchange_balance`, the balances as first seen standing for the days before. Until
-    then a Kraken holding holds nothing."""
+    """Units each Kraken holding held at the end of `day`. A seam: Kraken holdings are not
+    written yet, so until they are a Kraken holding holds nothing."""
     return {}
 
 
@@ -467,7 +466,7 @@ async def positions(
     """What `owner` holds at the end of `day`, line by line, at each listing's latest quote:
     units per holding, value, and paid vs worth (each buy's cost converted at its own day's
     rate, so the figure keeps the gain or loss on the exchange rate). A line that holds
-    nothing is left out, unless its last entry is less than `SOLD_OUT_DAYS` old: it is then
+    nothing is left out, unless its last entry is at most `SOLD_OUT_DAYS` old: it is then
     listed as sold out (no units, a value of nothing), in no total."""
     p = _Pass(session, await _base_currency(session))
     scopes = await scope(session, household_id, owner)
@@ -919,8 +918,9 @@ async def _lock(session: AsyncSession) -> None:
 
 async def freeze_month(session: AsyncSession, household_id: uuid.UUID, month: date) -> None:
     """Keep the household's investments value on the month's last day, from that day's
-    snapshot (computed first when missing). Closing a month again takes the figure anew; a
-    recompute of snapshots never changes it."""
+    snapshot (computed first when missing). Closing a month again, or a ledger-triggered
+    recompute (`refreeze_from`), takes the figure anew; the daily run and the backfill never
+    change it."""
     await _lock(session)  # before reading: a recompute in flight finishes first
     last = _last_day(month)
     snap = await _snapshot(session, household_id, None, last)

@@ -25,12 +25,12 @@ Currency = Annotated[str, Field(pattern=r"^[A-Z]{3}$")]
 Plain = Annotated[Decimal, PlainSerializer(lambda v: format(v, "f"), return_type=str)]
 Kind = Literal["etf", "stock", "fund", "crypto", "other"]
 
-# Children's own holdings arrive in phase 2; until then everything is the household's.
+# Holdings for a child are not available yet: everything is the household's.
 NO_CHILDREN_YET = "Holdings for a child aren't available yet"
 
 
 class ChildUnitsIn(BaseModel):
-    """Part of an entry's units set aside for one child (phase 2: refused until then)."""
+    """Part of an entry's units set aside for one child (not available yet: refused)."""
 
     child_id: uuid.UUID
     units: Annotated[Units, Field(gt=0)]

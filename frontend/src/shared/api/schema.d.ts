@@ -2278,7 +2278,7 @@ export interface components {
     };
     /**
      * ChildUnitsIn
-     * @description Part of an entry's units set aside for one child (phase 2: refused until then).
+     * @description Part of an entry's units set aside for one child (not available yet: refused).
      */
     ChildUnitsIn: {
       /**

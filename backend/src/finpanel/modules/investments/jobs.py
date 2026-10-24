@@ -17,9 +17,10 @@ a day or more ago and never bought (`instruments.prune_unused`). `{"from": "YYYY
 recomputes from that day to today, after a backdated entry; `{"backfill": true}` values the
 year so far (`valuation.backfill`). A recompute from a day on or before a closed month's last
 day freezes that month again from the rewritten snapshot (`valuation.refreeze_from`): the
-ledger changed then. The daily run and the backfill never do, so a price correction alone
-never moves a close. Snapshot writes hold one advisory lock (`valuation._write`), so two runs
-never interleave.
+ledger changed then (or the rates it was valued without came in). The daily run refreezes only
+what a failed recompute owed, and the backfill never does, so a price correction alone never
+moves a close. Snapshot writes hold one advisory lock (`valuation._lock`, taken by `_write`),
+so two runs never interleave. An unparseable `from` fails its run.
 """
 
 from __future__ import annotations
