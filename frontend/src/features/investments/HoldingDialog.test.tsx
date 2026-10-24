@@ -589,7 +589,7 @@ test("picking a listing you already hold becomes Bought more", async () => {
   await waitFor(() => expect(search).toHaveFocus());
   expect(
     dialog.getByText(
-      "A name, ticker or ISIN, like iShares Core S&P 500, NVDA or IE00B5BMR087.",
+      "A name, ticker or ISIN, like Vanguard FTSE All-World, AAPL or IE00B3RBWM25.",
     ),
   ).toBeInTheDocument();
   await user.type(search, "glo");

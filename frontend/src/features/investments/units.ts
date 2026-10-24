@@ -49,7 +49,7 @@ export function formatPrice(amount: string, currency: string, locale: string) {
     .replace("-", "−");
 }
 
-/** "SXR8 · Xetra"; a coin shows its symbol only, since its "exchange" is the price source. */
+/** "VWRL · Amsterdam"; a coin shows its symbol only, since its "exchange" is the price source. */
 export const listingLabel = (i: Instrument) =>
   i.kind === "crypto" ? i.symbol : `${i.symbol} · ${i.exchange_name}`;
 

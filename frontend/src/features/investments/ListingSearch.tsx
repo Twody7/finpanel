@@ -36,7 +36,7 @@ export const sameListing = (line: Line, l: Listing) =>
   (l.kind !== "crypto" ||
     (!!l.coingecko_id && line.instrument.coingecko_id === l.coingecko_id));
 
-/** "Xetra · EUR · IE00B5BMR087": where it trades, its currency, and its ISIN when known. */
+/** "Amsterdam · EUR · IE00B3RBWM25": where it trades, its currency, and its ISIN when known. */
 const whereLabel = (l: Listing) =>
   [l.exchange_name, l.currency, l.isin].filter(Boolean).join(" · ");
 
