@@ -1678,7 +1678,8 @@ export interface paths {
     /**
      * Preview Entry
      * @description What `POST /entries` would do with this body, with the same refusals. Writes nothing:
-     *     nothing is committed, queued or audited.
+     *     nothing is queued or audited, and no entry or cash is committed. Only the ECB's rates, when
+     *     a foreign-currency buy needs them and none are stored yet, are fetched and kept.
      */
     post: operations["preview_entry_api_v1_investments_entries_preview_post"];
     delete?: never;
@@ -2974,6 +2975,8 @@ export interface components {
       symbol: string;
       /** Exchange */
       exchange: string;
+      /** Exchange Name */
+      exchange_name: string;
       /** Currency */
       currency: string;
       /** Isin */
@@ -3111,6 +3114,8 @@ export interface components {
       symbol: string;
       /** Exchange */
       exchange: string;
+      /** Exchange Name */
+      exchange_name: string;
       /** Currency */
       currency: string;
       /** Isin */
@@ -3629,6 +3634,13 @@ export interface components {
        * Format: date-time
        */
       as_of: string;
+      /**
+       * Day
+       * Format: date
+       */
+      day: string;
+      /** Is Close */
+      is_close: boolean;
       /** Stale */
       stale: boolean;
     };

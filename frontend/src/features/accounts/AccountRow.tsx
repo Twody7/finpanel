@@ -144,8 +144,10 @@ function AccountRow({
               {renamed ? "· " : ""}••••{a.iban_tail}
             </span>
           )}
+          {/* Stacked, it may wrap: beside a balance with a "Holds …" line under it, a long
+              kind ("Cash on a crypto exchange") would otherwise run into that line. */}
           {a.kind === "manual" && a.manual_kind && (
-            <span className="shrink-0 whitespace-nowrap">
+            <span className="min-w-0 [@container(min-width:70rem)]:shrink-0 [@container(min-width:70rem)]:whitespace-nowrap">
               {a.iban_tail ? "· " : ""}
               {t(`accounts.manual.kind.${a.manual_kind}`, {
                 defaultValue: a.manual_kind,

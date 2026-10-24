@@ -54,7 +54,7 @@ export function RelistDialog({
         message: t("investments.relist.done", {
           old: instrument.symbol,
           symbol: out.symbol,
-          exchange: out.exchange,
+          exchange: out.exchange_name,
         }),
         dedupeKey: `investments-relist-${instrument.id}-${out.id}`,
       });

@@ -4,6 +4,7 @@ import { AppLink } from "@/app/AppLink";
 import { monthName } from "@/features/expenses/month";
 import { useLocale } from "@/features/household/useLocale";
 import type { Overview } from "@/features/investments/api";
+import { nothingPriced } from "@/features/investments/InvestmentsKpis";
 import { isMonthEnd, shortDay } from "@/features/investments/units";
 import { sign } from "@/shared/decimal";
 import { displayLocale, formatMoney } from "@/shared/format";
@@ -30,6 +31,9 @@ export function InvestmentsFigure({
   const change = overview.since_month;
 
   const note = () => {
+    // Held, but nothing priced yet: €0.00 is no figure, and the tile says why.
+    if (nothingPriced(overview))
+      return t("investments.kpi.unpriced", { count: overview.unpriced });
     if (!change) {
       const count = overview.groups.reduce((n, g) => n + g.lines.length, 0);
       return t("home.kpi.investmentsHoldings", { count });

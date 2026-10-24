@@ -5,7 +5,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, PlainSerializer, model_validator
 
 from finpanel.modules.investments.pricing.provider import Listing
 
@@ -20,6 +20,9 @@ Cash = Annotated[
     Field(gt=-MAX_CASH, lt=MAX_CASH, max_digits=18, decimal_places=4, allow_inf_nan=False),
 ]
 Currency = Annotated[str, Field(pattern=r"^[A-Z]{3}$")]
+# Units and unit prices sent out in plain form: ten decimals of zero would otherwise read
+# "0E-10", and a tiny holding "1E-7", which no decimal parser on the other end takes.
+Plain = Annotated[Decimal, PlainSerializer(lambda v: format(v, "f"), return_type=str)]
 Kind = Literal["etf", "stock", "fund", "crypto", "other"]
 
 # Children's own holdings arrive in phase 2; until then everything is the household's.
@@ -135,7 +138,9 @@ class ListingOut(BaseModel):
     kind: Kind
     name: str
     symbol: str
+    # The source's code ("GER"), which identifies the listing; `exchange_name` is what to show.
     exchange: str
+    exchange_name: str
     currency: str
     isin: str | None
     yahoo_symbol: str | None
@@ -148,7 +153,9 @@ class InstrumentOut(BaseModel):
     kind: Kind
     name: str
     symbol: str
+    # The source's code ("GER"); `exchange_name` is the market's name to show ("Xetra").
     exchange: str
+    exchange_name: str
     currency: str
     isin: str | None
 
@@ -173,9 +180,9 @@ class EntryOut(BaseModel):
     day: date
     type: Literal["buy", "sell", "adjust", "opening"]
     # Signed: a sale is negative.
-    units: Decimal
+    units: Plain
     # In the instrument's currency.
-    price: Decimal | None
+    price: Plain | None
     fees: Decimal | None
     # What moved in the account's cash, signed, in `cash_currency`.
     cash_amount: Decimal | None
@@ -246,16 +253,20 @@ class SplitOut(BaseModel):
 class PriceOut(BaseModel):
     """The price followed, in the listing's currency."""
 
-    amount: Decimal
+    amount: Plain
     currency: str
     as_of: datetime
+    # The day the price is for. A close (`is_close`) is that day's closing price: its `as_of`
+    # is the day's last second (UTC), so the day says when it is from, not the time.
+    day: date
+    is_close: bool
     stale: bool
 
 
 class LineAccountOut(BaseModel):
     account_id: uuid.UUID
     display_name: str
-    units: Decimal
+    units: Plain
     # Units recorded by hand in an open account: entries can be recorded there.
     by_hand: bool
 
@@ -263,14 +274,14 @@ class LineAccountOut(BaseModel):
 class UpcomingOut(BaseModel):
     """Units in entries dated after today (UTC): not in the worth, the split or the change."""
 
-    units: Decimal
+    units: Plain
     # The first such day.
     day: date
 
 
 class LineOut(BaseModel):
     instrument: InstrumentOut
-    units: Decimal
+    units: Plain
     price: PriceOut | None
     # In the base currency; None when never priced (left out of the totals).
     value: Decimal | None

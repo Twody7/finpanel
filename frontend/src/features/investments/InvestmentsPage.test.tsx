@@ -50,6 +50,13 @@ const rowOf = async (name: string) => {
   return within(cell.closest('[role="row"]') as HTMLElement);
 };
 
+/** A never-priced line's notice: the row right after the line's own. */
+const noticeOf = async (name: string) => {
+  const table = await holdings();
+  const row = within(table).getByText(name).closest('[role="row"]')!;
+  return row.nextElementSibling as HTMLElement;
+};
+
 const kpis = async () =>
   within(
     await screen.findByRole("region", {
@@ -132,6 +139,8 @@ test("flags a stale price with its age and leaves a never-priced line out of the
                 amount: "100.0000000000",
                 currency: "EUR",
                 as_of: at(21, 9, 10),
+                day: "2026-10-21",
+                is_close: false,
                 stale: true,
               },
             }),
@@ -148,6 +157,7 @@ test("flags a stale price with its age and leaves a never-priced line out of the
                 name: "Alpha Beta Corp",
                 symbol: "ABC",
                 exchange: "GER",
+                exchange_name: "Xetra",
                 currency: "EUR",
                 isin: null,
               },
@@ -181,7 +191,7 @@ test("flags a stale price with its age and leaves a never-priced line out of the
   expect(screen.getByText(/1 price is out of date/)).toBeInTheDocument();
 });
 
-test("a never-priced line says 'No price for ABC on GER yet. finpanel will try again at 12:10.' with Choose another market", async () => {
+test("a never-priced line says 'No price for ABC on Xetra yet. finpanel will try again at 12:10.' with Choose another market", async () => {
   const { user } = renderPage(
     overviewFixture({
       unpriced: 1,
@@ -197,6 +207,7 @@ test("a never-priced line says 'No price for ABC on GER yet. finpanel will try a
                 name: "Alpha Beta Corp",
                 symbol: "ABC",
                 exchange: "GER",
+                exchange_name: "Xetra",
                 currency: "EUR",
                 isin: null,
               },
@@ -210,10 +221,17 @@ test("a never-priced line says 'No price for ABC on GER yet. finpanel will try a
       ],
     }),
   );
-  const abc = await rowOf("Alpha Beta Corp");
+  const notice = await noticeOf("Alpha Beta Corp");
+  // A row of its own, one cell across the six columns: never read as a seventh column.
+  expect(notice).toHaveAttribute("role", "row");
+  const cells = within(notice).getAllByRole("cell");
+  expect(cells).toHaveLength(1);
+  expect(cells[0]).toHaveAttribute("aria-colspan", "6");
+  const abc = within(notice);
+  // The market by its name, never Yahoo's code.
   expect(
     abc.getByText(
-      "No price for ABC on GER yet. finpanel will try again at 12:10.",
+      "No price for ABC on Xetra yet. finpanel will try again at 12:10.",
     ),
   ).toBeInTheDocument();
   // A button, not a link: it opens a dialog.
@@ -239,7 +257,7 @@ test("without a next try time, a never-priced line says when finpanel tries agai
       split: [],
     }),
   );
-  const coin = await rowOf("Example Coin");
+  const coin = within(await noticeOf("Example Coin"));
   expect(
     coin.getByText(
       "No price for EXC yet. finpanel will try again within the hour.",
@@ -252,7 +270,8 @@ test("shows Since January with what was added beside it", async () => {
   const band = await kpis();
   const year = band.getByText("Since January").parentElement!;
   expect(within(year).getByText("+€300.00")).toBeInTheDocument();
-  expect(year).toHaveTextContent("+21.4% · €200.00 added");
+  // The percentage is the market's part, and says so beside money added.
+  expect(year).toHaveTextContent("+21.4% from the market · €200.00 added");
   // The month's close, with nothing added: no "added" part.
   const month = band.getByText("Since September close").parentElement!;
   expect(within(month).getByText("+€50.00")).toBeInTheDocument();
@@ -287,7 +306,7 @@ test("a fall is signed, not red, and money taken out says so", async () => {
   const figure = within(month).getByText("−€80.00");
   expect(figure.closest(".text-danger")).toBe(null);
   expect(figure.closest(".text-success")).toBe(null);
-  expect(month).toHaveTextContent("−4.5% · €120.00 taken out");
+  expect(month).toHaveTextContent("−4.5% from the market · €120.00 taken out");
 });
 
 test("shows the first snapshot's day when there is no year-end yet", async () => {
@@ -735,4 +754,98 @@ test("selling everything of a line moves focus to the Holdings heading once the 
   );
   expect(screen.queryByText("Global Index Fund")).not.toBeInTheDocument();
   expect(screen.getByRole("heading", { name: "Holdings" })).toHaveFocus();
+});
+
+// The browser pass (QA): what jsdom can hold to.
+
+test("lines name their market, never Yahoo's code", async () => {
+  renderPage();
+  const index = await rowOf("Global Index Fund");
+  expect(index.getAllByText(/GIX · Xetra/).length).toBeGreaterThan(0);
+  expect(index.queryByText(/GER/)).not.toBeInTheDocument();
+});
+
+test("a stale close says the day it closed, and its age from that day", async () => {
+  renderPage(
+    overviewFixture({
+      stale: 1,
+      groups: [
+        {
+          kind: "etf",
+          value: "1200.00",
+          lines: [
+            lineFixture({
+              price: {
+                amount: "100.0000000000",
+                currency: "EUR",
+                // The close of 20 Oct, stored at that day's last second (UTC).
+                as_of: "2026-10-20T23:59:59Z",
+                day: "2026-10-20",
+                is_close: true,
+                stale: true,
+              },
+            }),
+          ],
+        },
+      ],
+      split: [{ kind: "etf", value: "1200.00", pct: "100.00" }],
+    }),
+  );
+  const index = await rowOf("Global Index Fund");
+  // 20 Oct to today (24 Oct): four days, whatever the zone.
+  expect(index.getAllByText("4 days old").length).toBeGreaterThan(0);
+  expect(index.getAllByText("Closing price of Tue 20 Oct").length).toBe(1);
+  expect(index.queryByText(/21 Oct/)).not.toBeInTheDocument();
+});
+
+test("a line with only units still to come shows no value rather than €0.00", async () => {
+  renderPage(
+    overviewFixture({
+      groups: [
+        {
+          kind: "etf",
+          value: "0.00",
+          lines: [
+            lineFixture({
+              units: "0.0000000000",
+              value: "0.0000",
+              paid_vs_worth: null,
+              upcoming: { units: "3.0000000000", day: "2026-10-25" },
+            }),
+          ],
+        },
+      ],
+      split: [],
+    }),
+  );
+  const index = await rowOf("Global Index Fund");
+  expect(index.getByText("Not held yet")).toBeInTheDocument();
+  expect(index.queryByText("€0.00")).not.toBeInTheDocument();
+});
+
+test("holdings no source has priced yet read as waiting for a price, not as €0.00 changes", async () => {
+  renderPage(
+    overviewFixture({
+      worth: "0.00",
+      unpriced: 1,
+      accounts: [{ account_id: "a-broker", value: "0.0000" }],
+      groups: [
+        {
+          kind: "etf",
+          value: "0.00",
+          lines: [
+            lineFixture({ price: null, value: null, paid_vs_worth: null }),
+          ],
+        },
+      ],
+      split: [],
+    }),
+  );
+  const band = await kpis();
+  expect(band.queryByText(/Across 0 accounts/)).not.toBeInTheDocument();
+  expect(
+    band.getByText("1 holding has no price yet and isn't counted"),
+  ).toBeInTheDocument();
+  expect(band.getAllByText("Shown once a price arrives")).toHaveLength(2);
+  expect(band.queryByText("+€50.00")).not.toBeInTheDocument();
 });

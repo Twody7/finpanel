@@ -5,7 +5,7 @@ import { summary, year } from "@/features/expenses/fixtures";
 import { HomePage } from "./HomePage";
 import { TestProviders } from "@/test/providers";
 import { currentFixture, everydayFixture } from "@/features/plan/fixtures";
-import { overviewFixture } from "@/features/investments/fixtures";
+import { lineFixture, overviewFixture } from "@/features/investments/fixtures";
 import { delay } from "msw";
 import { server, http, HttpResponse } from "@/test/server";
 
@@ -1003,6 +1003,27 @@ describe("the investments figure", () => {
     show();
     const figure = await cell();
     expect(note(figure)).toHaveTextContent(/^No change since September close$/);
+  });
+
+  test("holdings no source has priced yet say so, not just €0.00", async () => {
+    holdings({
+      worth: "0.00",
+      unpriced: 1,
+      groups: [
+        {
+          kind: "etf",
+          value: "0.00",
+          lines: [
+            lineFixture({ price: null, value: null, paid_vs_worth: null }),
+          ],
+        },
+      ],
+    });
+    show();
+    const figure = await cell();
+    expect(note(figure)).toHaveTextContent(
+      /^1 holding has no price yet and isn't counted$/,
+    );
   });
 
   test("before the first month's close it counts the holdings", async () => {

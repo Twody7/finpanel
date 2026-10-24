@@ -1,4 +1,11 @@
-import { useId, useState, type KeyboardEvent, type RefObject } from "react";
+import {
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type RefObject,
+} from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { useDebounced } from "@/features/expenses/useDebounced";
 import { useLocale } from "@/features/household/useLocale";
@@ -16,15 +23,21 @@ const MIN_QUERY = 2;
 /** The sources are rate-limited: one request once typing pauses. */
 const DEBOUNCE_MS = 300;
 
-/** Whether a line is this listing: the same symbol on the same market, in the same currency. */
+/**
+ * Whether a line is this listing: the same symbol on the same market, in the same currency.
+ * Never for a coin: two coins can share a ticker, so a coin is the line it became only once
+ * its instrument is known (by id).
+ */
 export const sameListing = (line: Line, l: Listing) =>
+  l.kind !== "crypto" &&
+  line.instrument.kind !== "crypto" &&
   line.instrument.symbol === l.symbol &&
   line.instrument.exchange === l.exchange &&
   line.instrument.currency === l.currency;
 
 /** "Xetra · EUR · IE00B5BMR087": where it trades, its currency, and its ISIN when known. */
 const whereLabel = (l: Listing) =>
-  [l.exchange, l.currency, l.isin].filter(Boolean).join(" · ");
+  [l.exchange_name, l.currency, l.isin].filter(Boolean).join(" · ");
 
 /**
  * Find a listing by name, ticker or ISIN (UX review §2.4): a combobox over a listbox, with
@@ -85,6 +98,16 @@ export function ListingSearch({
         : t("investments.search.none")
       : "";
   const optionId = (i: number) => `${listboxId}-${i}`;
+
+  // Whether results are hidden below the list's edge: then a fade says so, as an overlay
+  // scrollbar (macOS) takes no room and shows nothing until the list is scrolled.
+  const listRef = useRef<HTMLUListElement>(null);
+  const [more, setMore] = useState(false);
+  const measure = () => {
+    const el = listRef.current;
+    setMore(!!el && el.scrollHeight - el.scrollTop - el.clientHeight > 1);
+  };
+  useLayoutEffect(measure, [shown, results.length]);
 
   function pick(l: Listing) {
     onPick(l, query);
@@ -170,59 +193,69 @@ export function ListingSearch({
       </span>
       {shown && (
         <>
-          <ul
-            role="listbox"
-            id={listboxId}
-            aria-label={label}
-            // Ends mid-item, so more results are visibly there; the scrollbar stays.
-            className="max-h-[19rem] divide-y divide-border overflow-y-auto rounded-md border border-border [scrollbar-gutter:stable]"
-          >
-            {results.map((l, i) => {
-              const line = held(l);
-              return (
-                <li
-                  key={`${l.kind}|${l.symbol}|${l.exchange}|${l.currency}|${l.coingecko_id ?? ""}|${i}`}
-                  id={optionId(i)}
-                  role="option"
-                  aria-selected={i === active}
-                  // Keep focus in the field: the pick moves it on.
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => pick(l)}
-                  className={`relative flex cursor-pointer flex-col gap-0.5 px-3 py-2 ${
-                    i === active
-                      ? "bg-surface-subtle before:absolute before:inset-y-0 before:left-0 before:w-[3px] before:bg-primary"
-                      : "hover:bg-surface-subtle/60"
-                  }`}
-                >
-                  <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                    <span className="text-sm font-medium text-text">
-                      {l.name} · {l.symbol}
+          <div className="relative">
+            <ul
+              ref={listRef}
+              role="listbox"
+              id={listboxId}
+              aria-label={label}
+              onScroll={measure}
+              // Ends mid-item, so more results are visibly there; the scrollbar stays.
+              className="max-h-[19rem] divide-y divide-border overflow-y-auto rounded-md border border-border [scrollbar-gutter:stable]"
+            >
+              {results.map((l, i) => {
+                const line = held(l);
+                return (
+                  <li
+                    key={`${l.kind}|${l.symbol}|${l.exchange}|${l.currency}|${l.coingecko_id ?? ""}|${i}`}
+                    id={optionId(i)}
+                    role="option"
+                    aria-selected={i === active}
+                    // Keep focus in the field: the pick moves it on.
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => pick(l)}
+                    className={`relative flex cursor-pointer flex-col gap-0.5 px-3 py-2 ${
+                      i === active
+                        ? "bg-surface-subtle before:absolute before:inset-y-0 before:left-0 before:w-[3px] before:bg-primary"
+                        : "hover:bg-surface-subtle/60"
+                    }`}
+                  >
+                    <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                      <span className="text-sm font-medium text-text">
+                        {l.name} · {l.symbol}
+                      </span>
+                      <Badge>{t(`investments.kind.${l.kind}`)}</Badge>
                     </span>
-                    <Badge>{t(`investments.kind.${l.kind}`)}</Badge>
-                  </span>
-                  <span className="text-xs text-text-muted">
-                    {whereLabel(l)}
-                    {line && (
-                      <>
-                        {" · "}
-                        <Trans
-                          i18nKey="investments.search.youHold"
-                          values={{
-                            units: lineUnits(
-                              line.units,
-                              line.instrument.kind,
-                              locale,
-                            ),
-                          }}
-                          components={{ units: <Sensitive /> }}
-                        />
-                      </>
-                    )}
-                  </span>
-                </li>
-              );
-            })}
-          </ul>
+                    <span className="text-xs text-text-muted">
+                      {whereLabel(l)}
+                      {line && (
+                        <>
+                          {" · "}
+                          <Trans
+                            i18nKey="investments.search.youHold"
+                            values={{
+                              units: lineUnits(
+                                line.units,
+                                line.instrument.kind,
+                                locale,
+                              ),
+                            }}
+                            components={{ units: <Sensitive /> }}
+                          />
+                        </>
+                      )}
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+            {more && (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-px bottom-px h-12 rounded-b-md bg-gradient-to-t from-surface to-transparent"
+              />
+            )}
+          </div>
           <p className="text-xs text-text-muted">
             {t("investments.search.pickHint")}
           </p>

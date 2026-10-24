@@ -365,6 +365,7 @@ async def test_overview_groups_by_kind_and_lists_accounts_under_each_line(
         "name": "Example EXW",
         "symbol": "EXW",
         "exchange": "AMS",
+        "exchange_name": "Amsterdam",
         "currency": "EUR",
         "isin": None,
     }
@@ -373,8 +374,13 @@ async def test_overview_groups_by_kind_and_lists_accounts_under_each_line(
         "amount": "110.0000000000",
         "currency": "EUR",
         "as_of": "2026-10-22T20:00:00Z",
+        "day": "2026-10-22",
+        "is_close": False,
         "stale": False,
     }
+    # A close says it is one, and the day it closed.
+    coin = _line(body, "CNX")
+    assert (coin["price"]["day"], coin["price"]["is_close"]) == ("2026-10-23", False)
     assert exw["value"] == "220.0000"
     assert exw["paid_vs_worth"] == {"amount": "19.0000", "partial": False}
     assert exw["can_buy_more"] is True
@@ -681,7 +687,7 @@ async def test_search_returns_listings(
             kind="crypto",
             name="Example coin",
             symbol="EXC",
-            exchange="CRYPTO",
+            exchange="CoinGecko",
             currency="USD",
             yahoo_symbol=None,
             av_symbol=None,
@@ -696,6 +702,8 @@ async def test_search_returns_listings(
             "name": "Example ETF",
             "symbol": "ABC",
             "exchange": "GER",
+            # The market as people know it; the code stays the listing's identity.
+            "exchange_name": "Xetra",
             "currency": "EUR",
             "isin": "IE00EXAMPLE1",
             "yahoo_symbol": "ABC.DE",
@@ -706,7 +714,8 @@ async def test_search_returns_listings(
             "kind": "crypto",
             "name": "Example coin",
             "symbol": "EXC",
-            "exchange": "CRYPTO",
+            "exchange": "CoinGecko",
+            "exchange_name": "Crypto",
             # Coins come in the household's currency.
             "currency": "EUR",
             "isin": None,
@@ -743,10 +752,11 @@ async def test_adding_an_instrument_prices_it_at_once(
     r = await logged_in.post(f"{BASE}/instruments", json=_listing_body(make_listing()), headers=h)
     assert r.status_code == 200, r.text
     body = r.json()
-    assert {k: body[k] for k in ("kind", "symbol", "exchange", "currency")} == {
+    assert {k: body[k] for k in ("kind", "symbol", "exchange", "exchange_name", "currency")} == {
         "kind": "etf",
         "symbol": "ABC",
         "exchange": "GER",
+        "exchange_name": "Xetra",
         "currency": "EUR",
     }
     async with app.state.session_factory() as s:
@@ -1191,7 +1201,9 @@ async def test_a_holding_with_only_upcoming_units_still_has_a_line(
         await _entry(s, broker, fresh, "3", date(2026, 10, 24))
     body = (await logged_in.get(f"{BASE}/overview")).json()
     line = _line(body, "FRS")
-    assert Decimal(line["units"]) == 0
+    # Plain decimals, never "0E-10": the page reads them exactly, without a float.
+    assert line["units"] == "0.0000000000"
+    assert line["accounts"][0]["units"] == "0.0000000000"
     assert Decimal(line["value"]) == 0
     assert line["price"]["amount"] is not None
     assert Decimal(line["upcoming"]["units"]) == 3 and line["upcoming"]["day"] == "2026-10-24"

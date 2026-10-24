@@ -61,6 +61,7 @@ export function InvestmentsKpis({
   const merged = !!month && !!year && month.base_day === year.base_day;
   const layout = LAYOUT[merged ? 3 : 4];
   const counted = overview.accounts.filter((a) => sign(a.value) > 0).length;
+  const waiting = nothingPriced(overview);
 
   const label = (change: Change | null, kind: "month" | "year") => {
     if (change && !isMonthEnd(change.base_day))
@@ -77,10 +78,16 @@ export function InvestmentsKpis({
   };
 
   const changeCell = (change: Change | null, kind: "month" | "year") => {
-    const pct =
+    // The market's part of the change: with money added or taken out, the percentage says
+    // so, as it is not the whole amount beside it.
+    const pctText =
       change?.pct != null
         ? formatPct(change.pct, locale, { decimals: 1, signed: true })
         : null;
+    const pct =
+      pctText && change && sign(change.added) !== 0
+        ? t("investments.kpi.marketPct", { pct: pctText })
+        : pctText;
     const moved =
       change && sign(change.added) !== 0 ? (
         <Trans
@@ -99,7 +106,7 @@ export function InvestmentsKpis({
           fit
           label={label(change, kind)}
           value={
-            change ? (
+            change && !waiting ? (
               <span className={tone(change.change)}>
                 <Sensitive>{money(change.change, true)}</Sensitive>
               </span>
@@ -107,7 +114,13 @@ export function InvestmentsKpis({
               "—"
             )
           }
-          note={change ? join([pct, moved]) : t("investments.kpi.readyTonight")}
+          note={
+            waiting
+              ? t("investments.kpi.waitingPrice")
+              : change
+                ? join([pct, moved])
+                : t("investments.kpi.readyTonight")
+          }
         />
       </div>
     );
@@ -127,7 +140,12 @@ export function InvestmentsKpis({
             fit
             label={t("investments.kpi.worth")}
             value={<Sensitive>{money(overview.worth)}</Sensitive>}
-            note={t("investments.kpi.accounts", { count: counted })}
+            // No "Across 0 accounts": with nothing priced the note below says why.
+            note={
+              counted > 0
+                ? t("investments.kpi.accounts", { count: counted })
+                : undefined
+            }
             extra={
               overview.unpriced > 0 && (
                 <dd className="flex items-center gap-1.5 text-xs text-text-muted">
@@ -186,6 +204,16 @@ export function InvestmentsKpisSkeleton() {
     </div>
   );
 }
+
+/**
+ * Whether the lines held have no price at all yet (a first holding on a market no source has
+ * priced): every figure is then €0.00 for want of a price, not because nothing moved.
+ */
+export const nothingPriced = (overview: Overview) =>
+  overview.unpriced > 0 &&
+  !overview.groups.some((g) =>
+    g.lines.some((l) => l.value !== null && sign(l.units) !== 0),
+  );
 
 /** "+3.0% · €200.00 added": the parts that are there, joined. */
 function join(parts: ReactNode[]) {

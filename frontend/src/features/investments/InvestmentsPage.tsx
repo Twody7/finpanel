@@ -100,6 +100,7 @@ function Sections({
 }) {
   const split = splitShown(overview).length >= 2;
   const cash = overview.broker_cash.length > 0;
+
   return (
     <div className={GRID}>
       {/* With one kind there is no split: the figures take the whole row. */}
@@ -108,11 +109,9 @@ function Sections({
         className={split ? "" : "3xl:col-span-2"}
       />
       {split && <SplitBar overview={overview} />}
-      <HoldingsCard
-        overview={overview}
-        actions={actions}
-        className={cash ? "" : "3xl:col-span-2"}
-      />
+      {/* Holdings keep the first column even with no cash beside them: across both, a
+          six-column table is mostly air between a name and its figures. */}
+      <HoldingsCard overview={overview} actions={actions} />
       {cash && <BrokerCashCard overview={overview} className={SIDE} />}
     </div>
   );

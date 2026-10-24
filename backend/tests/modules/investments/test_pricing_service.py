@@ -335,3 +335,17 @@ async def test_a_commit_hook_releases_the_budget_before_the_first_request(
     await pricing.latest([etf])
 
     assert seen == [([], {"day": "2026-10-23", "count": 1})]
+
+
+def test_exchanges_are_named_as_people_know_them() -> None:
+    from finpanel.modules.investments.pricing.exchanges import exchange_name
+
+    assert [exchange_name(c) for c in ("GER", "NMS", "LSE", "AMS", "CoinGecko")] == [
+        "Xetra",
+        "NASDAQ",
+        "London",
+        "Amsterdam",
+        "Crypto",
+    ]
+    # A code finpanel doesn't know is shown as it is, never dropped.
+    assert exchange_name("ZZZ") == "ZZZ"

@@ -25,6 +25,7 @@ from finpanel.modules.household import service as household_service
 from finpanel.modules.investments import instruments, jobs, ledger, prices, valuation
 from finpanel.modules.investments.models import Holding, Instrument, LedgerEntry
 from finpanel.modules.investments.pricing import service as pricing_service
+from finpanel.modules.investments.pricing.exchanges import exchange_name
 from finpanel.modules.investments.pricing.provider import Listing, PriceError, PriceRateLimited
 from finpanel.modules.investments.schemas import (
     AccountValueOut,
@@ -103,6 +104,7 @@ def instrument_out(instrument: Instrument) -> InstrumentOut:
         name=instrument.name,
         symbol=instrument.symbol,
         exchange=instrument.exchange,
+        exchange_name=exchange_name(instrument.exchange),
         currency=instrument.currency,
         isin=instrument.isin,
     )
@@ -185,6 +187,8 @@ async def overview(
                 amount=position.price.price,
                 currency=position.price.currency,
                 as_of=position.price.as_of,
+                day=position.price.day,
+                is_close=position.price.is_close,
                 stale=is_stale,
             )
         line_accounts: list[LineAccountOut] = []
@@ -323,6 +327,7 @@ def _listing_out(listing: Listing) -> ListingOut:
         name=listing.name,
         symbol=listing.symbol,
         exchange=listing.exchange,
+        exchange_name=exchange_name(listing.exchange),
         currency=listing.currency,
         isin=listing.isin,
         yahoo_symbol=listing.yahoo_symbol,

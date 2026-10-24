@@ -2384,7 +2384,9 @@
       "sinceDay": "Since {{date}}",
       "added": "<amount>{{amount}}</amount> added",
       "takenOut": "<amount>{{amount}}</amount> taken out",
+      "marketPct": "{{pct}} from the market",
       "readyTonight": "Ready after tonight's valuation",
+      "waitingPrice": "Shown once a price arrives",
       "paidVsWorth": "Paid vs worth",
       "paidNote": "Worth today minus what you paid",
       "paidPartial": "Only where the price paid is known",
@@ -2418,7 +2420,8 @@
       "priceFrom": {
         "today": "Price from today, {{time}}",
         "yesterday": "Price from yesterday, {{time}}",
-        "date": "Price from {{date}}, {{time}}"
+        "date": "Price from {{date}}, {{time}}",
+        "close": "Closing price of {{date}}"
       },
       "age": {
         "hours_one": "{{count}} hour old",
@@ -2430,6 +2433,7 @@
       },
       "noPrice": "No price yet",
       "notCounted": "Not counted",
+      "notHeldYet": "Not held yet",
       "noPriceAt": "No price for {{listing}} yet. finpanel will try again at {{time}}.",
       "noPriceHour": "No price for {{listing}} yet. finpanel will try again within the hour.",
       "noPriceMarket": "No price for {{listing}} yet. finpanel will try again at the next market-hours refresh.",

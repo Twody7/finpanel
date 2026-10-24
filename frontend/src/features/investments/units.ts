@@ -51,7 +51,7 @@ export function formatPrice(amount: string, currency: string, locale: string) {
 
 /** "SXR8 · Xetra"; a coin shows its symbol only, since its "exchange" is the price source. */
 export const listingLabel = (i: Instrument) =>
-  i.kind === "crypto" ? i.symbol : `${i.symbol} · ${i.exchange}`;
+  i.kind === "crypto" ? i.symbol : `${i.symbol} · ${i.exchange_name}`;
 
 /** A percentage the API sends in percent units ("3.03"), formatted exactly from the string. */
 export const formatPct = (
@@ -70,6 +70,12 @@ export const formatPct = (
     .replace("-", "−");
 
 const pad = (n: number) => String(n).padStart(2, "0");
+
+/** A time of day the way every investments screen says it, in the household's own convention:
+ *  "8:10 AM" (never "08:10 AM"), or "08:10" where hours take two digits. */
+export const clockTime = (at: Date, locale: string) =>
+  new Intl.DateTimeFormat(locale, { timeStyle: "short" }).format(at);
+
 const localDay = (d: Date) =>
   `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 
@@ -83,10 +89,7 @@ export function when(iso: string, now: Date, vocab: string, locale: string) {
   const yesterday = new Date(now);
   yesterday.setDate(now.getDate() - 1);
   const day = localDay(at);
-  const time = new Intl.DateTimeFormat(locale, {
-    hour: "2-digit",
-    minute: "2-digit",
-  }).format(at);
+  const time = clockTime(at, locale);
   const date = new Intl.DateTimeFormat(vocab, {
     weekday: "short",
     day: "numeric",
@@ -111,6 +114,32 @@ export function age(iso: string, now: Date) {
   const days = Math.floor(hours / 24);
   if (days < 14) return { unit: "days" as const, count: days };
   return { unit: "weeks" as const, count: Math.floor(days / 7) };
+}
+
+/**
+ * How old a closing price is: whole days from the day it closed to today (local), never less
+ * than one. Its `as_of` is that day's last second in UTC, which reads a day late east of UTC.
+ */
+export function closeAge(day: string, now: Date) {
+  const [y, m, d] = day.split("-").map(Number);
+  const today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+  const days = Math.max(
+    1,
+    Math.round((today - Date.UTC(y!, m! - 1, d!)) / 86_400_000),
+  );
+  if (days < 14) return { unit: "days" as const, count: days };
+  return { unit: "weeks" as const, count: Math.floor(days / 7) };
+}
+
+/** "Mon 20 Oct", for a calendar day: in UTC, so it never slips a day. */
+export function weekDay(day: string, vocab: string) {
+  const [y, m, d] = day.split("-").map(Number);
+  return new Intl.DateTimeFormat(vocab, {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    timeZone: "UTC",
+  }).format(new Date(Date.UTC(y!, m! - 1, d!)));
 }
 
 /** "23 Oct", for a calendar day ("YYYY-MM-DD"): formatted in UTC so it never slips a day. */
