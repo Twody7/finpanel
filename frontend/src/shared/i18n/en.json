@@ -560,7 +560,11 @@
         "groupPlanRole_one": "One of these accounts has a role in the Monthly plan. Give the role to another account on the Accounts tab, then set its buffer or share in Admin → Monthly plan so the shares add up to 100% again.",
         "groupPlanRole_other": "{{formatted}} of these accounts have a role in the Monthly plan. Give their roles to other accounts on the Accounts tab, then set their buffers or shares in Admin → Monthly plan so the shares add up to 100% again.",
         "groupClosedMonthBalances_one": "{{formatted}} balance in closed months",
-        "groupClosedMonthBalances_other": "{{formatted}} balances in closed months"
+        "groupClosedMonthBalances_other": "{{formatted}} balances in closed months",
+        "holdings_one": "{{formatted}} investment holding",
+        "holdings_other": "{{formatted}} investment holdings",
+        "investmentEntries_one": "{{formatted}} buy, sale or unit edit in the investments history. The investments figures are worked out again without it, closed months included.",
+        "investmentEntries_other": "{{formatted}} buys, sales and unit edits in the investments history. The investments figures are worked out again without them, closed months included."
       },
       "consequence": "Its transactions leave Expenses, so totals for past months change. Closed months keep their figures: the Monthly plan shows them under Changed since closing, where Update figures brings them up to date.",
       "consequencePlural": "Their transactions leave Expenses, so totals for past months change. Closed months keep their figures: the Monthly plan shows them under Changed since closing, where Update figures brings them up to date.",

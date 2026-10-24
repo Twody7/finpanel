@@ -25,6 +25,8 @@ const KNOWN: Record<string, string> = {
   plan_checklist_lines: "planChecklistLines",
   closed_month_rows: "closedMonthBalances",
   closed_month_balances: "closedMonthBalances",
+  holdings: "holdings",
+  investment_entries: "investmentEntries",
 };
 const ORDER = Object.keys(KNOWN);
 
