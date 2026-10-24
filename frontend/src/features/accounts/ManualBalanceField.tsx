@@ -1,29 +1,38 @@
 import { forwardRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocale } from "@/features/household/useLocale";
-import { formatMoney } from "@/shared/format";
+import { decimalMark, formatMoney } from "@/shared/format";
 import { useHideAmounts } from "@/shared/privacy";
 import { Input } from "@/shared/ui/Input";
 import { amountForInput } from "./amount";
 
 /**
- * An optional sign (a real minus too), digits, then up to four decimals after "." or up to
- * two after a decimal ",". A comma before three digits ("3,685") is a thousands separator,
- * so it is refused rather than read as 3.685. (Not `expenses/amountInput`: a balance may be
- * zero and keeps the stored four decimals.)
+ * An optional sign (a real minus too), digits, then up to four decimals after a point or a
+ * comma (phone keypads differ). (Not `expenses/amountInput`: a balance may be zero and keeps
+ * the stored four decimals.)
  */
-const TYPED = /^([+\-−])?\s*(\d+)(?:\.(\d{1,4})|,(\d{1,2}))?$/;
+const TYPED = /^([+\-−])?\s*(\d+)(?:([.,])(\d{1,4}))?$/;
 
 /**
  * A typed balance as the decimal string the API takes ("-12.5"), or null when it isn't one
- * number. Zero and negative balances are real ones. By string, never through Number.
+ * number. Zero and negative balances are real ones. By string, never through Number. The
+ * household's own thousands separator before exactly three digits ("3,685" in English,
+ * "1.234" in Portuguese) most likely means a thousand, so it is refused rather than read as
+ * 3.685 or 1.234, as the holding forms do (`entryForm.parseNumber`).
  */
-export function parseBalance(text: string): string | null {
+export function parseBalance(text: string, locale: string): string | null {
   const m = TYPED.exec(text.trim());
   if (!m) return null;
-  const negative = m[1] === "-" || m[1] === "−";
-  const whole = m[2]!.replace(/^0+(?=\d)/, "");
-  const fraction = m[3] ?? m[4];
+  const [, sign, digits, mark, fraction] = m;
+  const whole = digits!.replace(/^0+(?=\d)/, "");
+  if (
+    mark &&
+    mark !== decimalMark(locale) &&
+    /^[1-9]\d{0,2}$/.test(whole) &&
+    fraction!.length === 3
+  )
+    return null;
+  const negative = sign === "-" || sign === "−";
   return `${negative ? "-" : ""}${whole}${fraction ? `.${fraction}` : ""}`;
 }
 
@@ -34,6 +43,7 @@ export function parseBalance(text: string): string | null {
  */
 export function useBalanceInput(current: string | null | undefined) {
   const { t } = useTranslation();
+  const locale = useLocale();
   const [value, setValue] = useState(current ? amountForInput(current) : "");
   const [error, setError] = useState<string>();
   const invalid = () => t("accounts.manage.balanceInvalid");
@@ -51,11 +61,13 @@ export function useBalanceInput(current: string | null | undefined) {
       // An empty field is not an error until Save: leaving it is no attempt to save.
       onBlur: () =>
         setError(
-          value.trim() && parseBalance(value) === null ? invalid() : undefined,
+          value.trim() && parseBalance(value, locale) === null
+            ? invalid()
+            : undefined,
         ),
     },
     check: (): string | null => {
-      const parsed = parseBalance(value);
+      const parsed = parseBalance(value, locale);
       if (parsed === null) setError(invalid());
       return parsed;
     },

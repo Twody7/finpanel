@@ -1,4 +1,7 @@
 import { fromScaled, toScaled } from "@/shared/decimal";
+import { decimalMark } from "@/shared/format";
+
+export { decimalMark };
 
 /**
  * The rules behind the holding forms (Record a buy, Bought more, Sold, Edit units), kept
@@ -13,15 +16,6 @@ export const FEE_DECIMALS = 4;
 
 export type Parsed =
   { value: string } | { problem: "empty" | "invalid" | "decimals" };
-
-/** The household's decimal mark: "." for en-GB, "," for pt-PT. */
-export function decimalMark(locale: string) {
-  return (
-    new Intl.NumberFormat(locale)
-      .formatToParts(1.5)
-      .find((p) => p.type === "decimal")?.value ?? "."
-  );
-}
 
 const TYPED = /^(\d+)(?:([.,])(\d+))?$/;
 

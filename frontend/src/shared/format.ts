@@ -137,3 +137,12 @@ export function formatRelative(iso: string, locale: string, now = new Date()) {
   }
   return format.format(0, "second");
 }
+
+/** The household's decimal mark: "." for en-GB, "," for pt-PT. */
+export function decimalMark(locale: string) {
+  return (
+    new Intl.NumberFormat(locale)
+      .formatToParts(1.5)
+      .find((p) => p.type === "decimal")?.value ?? "."
+  );
+}
