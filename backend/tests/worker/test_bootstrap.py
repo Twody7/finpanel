@@ -172,6 +172,34 @@ def test_the_worker_entrypoint_registers_the_account_dependents() -> None:
     assert "plan" in result.stdout.strip().split(",")
 
 
+def test_the_worker_entrypoint_registers_the_child_dependents() -> None:
+    """What a child owns is counted through `child_dependents` (and what giving an account to a
+    child or removing one does, through `account_owner_changing` and `child_deleting`); the
+    worker registers the same as the API."""
+    code = (
+        "from finpanel.worker.__main__ import register_registries; "
+        "from finpanel.core.registry import account_owner_changing, child_deleting, "
+        "child_dependents; "
+        "register_registries(); "
+        "print(','.join(child_dependents.names())); "
+        "print(','.join(account_owner_changing.names())); "
+        "print(','.join(child_deleting.names()))"
+    )
+    # S603: the command is a literal defined just above and this interpreter's own path.
+    result = subprocess.run(  # noqa: S603
+        [sys.executable, "-c", code],
+        capture_output=True,
+        text=True,
+        check=True,
+        cwd=BACKEND_DIR,
+    )
+    assert result.stdout.strip().splitlines() == [
+        "banking,investments",
+        "investments",
+        "investments",
+    ]
+
+
 def test_the_worker_entrypoint_registers_the_backup_job_and_its_settings() -> None:
     code = (
         "from finpanel.worker.__main__ import register_registries; "

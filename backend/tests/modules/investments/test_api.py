@@ -1631,14 +1631,17 @@ async def test_the_household_view_cannot_delete_or_restore_a_childs_entry(
     assert (r.status_code, r.json()["detail"]) == (404, "Entry not found")
     r = await logged_in.post(f"{BASE}/entries/restore", json=deleted, params=child, headers=h)
     assert r.status_code == 200, r.text
-    # Their unit at the household's broker is theirs by the entry alone: no undo could put
-    # that back yet, so it isn't deleted.
+    # Their unit at the household's broker is theirs by the entry alone: it goes from their view
+    # too, and its undo puts it back as theirs.
     [theirs] = [e for e in kids if e["account_id"] == str(family.broker.id)]
     r = await logged_in.delete(f"{BASE}/entries/{theirs['id']}", params=child, headers=h)
-    assert (r.status_code, r.json()["detail"]) == (
-        409,
-        "Holdings for a child aren't available yet",
-    )
+    assert r.status_code == 200, r.text
+    deleted = r.json()
+    assert deleted["owner_child_id"] == str(family.child)
+    r = await logged_in.post(f"{BASE}/entries/restore", json=deleted, headers=h)
+    assert (r.status_code, r.json()["detail"]) == (404, "Entry not found")
+    r = await logged_in.post(f"{BASE}/entries/restore", json=deleted, params=child, headers=h)
+    assert (r.status_code, r.json()["owner_child_id"]) == (200, str(family.child))
     # A child that isn't the household's is no view at all.
     r = await logged_in.delete(
         f"{BASE}/entries/{mine['id']}", params={"owner": str(uuid.uuid4())}, headers=h

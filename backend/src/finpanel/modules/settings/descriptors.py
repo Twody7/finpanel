@@ -5,7 +5,12 @@ from typing import Any
 from finpanel.core.registry import SettingDescriptor, SettingsRegistry
 from finpanel.modules.settings.keypair import validate_private_key_pem
 
-PAGES = ["home", "expenses", "plan", "investments"]
+# The page Admin's children's savings switch shows and hides (`household.service`). Dropping it
+# through PUT/DELETE /settings is refused as the switch refuses it (settings/router.py).
+CHILDREN_PAGE = "children"
+PAGES = ["home", "expenses", "plan", "investments", CHILDREN_PAGE]
+# Children's savings stays off until the household switches it on.
+DEFAULT_PAGES = ["home", "expenses", "plan", "investments"]
 
 
 def _range(lo: int, hi: int):  # type: ignore[no-untyped-def]
@@ -56,7 +61,7 @@ def register_all(reg: SettingsRegistry) -> None:
         SettingDescriptor(
             "navigation.enabled_pages",
             "json",
-            default=PAGES,
+            default=DEFAULT_PAGES,
             label_key="settings.navigation.pages",
             group="general",
             validator=_pages,

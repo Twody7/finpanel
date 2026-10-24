@@ -942,7 +942,6 @@ def _deleted_body(**over: Any) -> dict[str, Any]:
         {"cash_amount": None},
         {"external_id": "x" * 81},
         {"note": "x" * 201},
-        {"owner_child_id": str(uuid.uuid4())},
     ],
 )
 def test_deleted_entry_refuses_what_the_ledger_never_wrote(over: dict[str, Any]) -> None:
@@ -984,8 +983,8 @@ def _body(**over: Any) -> dict[str, Any]:
         {"type": "adjust", "units": "1", "fees": "1"},
         {"type": "opening"},
         {"units": "0.00000000001"},
-        {"owner_child_id": str(uuid.uuid4())},
-        {"children": [{"child_id": str(uuid.uuid4()), "units": "1"}]},
+        {"children": [{"child_id": str(uuid.uuid4()), "units": "3"}]},
+        {"type": "sell", "children": [{"child_id": str(uuid.uuid4()), "units": "1"}]},
     ],
 )
 def test_entry_in_refuses_what_the_ledger_cannot_take(over: dict[str, Any]) -> None:

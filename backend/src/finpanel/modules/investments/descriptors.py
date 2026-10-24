@@ -1,5 +1,6 @@
 """Registrations for the investments module: its settings, its jobs, what an account's
-deletion takes from it, and what it does before one."""
+deletion takes from it, and what it does before one; what a child holds, and what it does
+before an account changes hands or a child is removed."""
 
 from __future__ import annotations
 
@@ -8,6 +9,9 @@ from finpanel.core.registry import (
     SettingsRegistry,
     account_deleting,
     account_dependents,
+    account_owner_changing,
+    child_deleting,
+    child_dependents,
     settings_registry,
 )
 from finpanel.modules.investments import jobs, service
@@ -37,3 +41,6 @@ def register(reg: SettingsRegistry = settings_registry) -> None:
     jobs.register()
     account_dependents.register("investments", service.deletion_counts)
     account_deleting.register("investments", service.before_account_deleted)
+    child_dependents.register("investments", service.child_counts)
+    account_owner_changing.register("investments", service.before_owner_changed)
+    child_deleting.register("investments", service.before_child_removed)

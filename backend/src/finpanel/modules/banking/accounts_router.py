@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, Query, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finpanel.core.db import get_session
-from finpanel.core.deps import current_user, require_csrf
+from finpanel.core.deps import current_user, require_csrf, settings_service
 from finpanel.core.errors import NotFound
 from finpanel.modules.auth.models import User
 from finpanel.modules.banking import service
@@ -24,7 +24,9 @@ from finpanel.modules.banking.schemas import (
     ManualAccountIn,
     SyncAllOut,
 )
+from finpanel.modules.household import service as household_service
 from finpanel.modules.jobs import service as jobs_service
+from finpanel.modules.settings.service import SettingsService
 
 router = APIRouter(prefix="/accounts", tags=["accounts"])
 
@@ -58,6 +60,7 @@ def _account_out(row: service.AccountRow) -> AccountOut:
         currency=a.currency,
         manual_kind=a.manual_kind,
         in_expenses=a.in_expenses,
+        owner_child_id=a.owner_child_id,
         sync_interval_hours=a.sync_interval_hours,
         history_days=a.history_days,
         last_synced_at=a.last_synced_at,
@@ -117,10 +120,22 @@ async def patch(
     body: AccountPatch,
     user: User = Depends(current_user),
     db: AsyncSession = Depends(get_session),
+    settings: SettingsService = Depends(settings_service),
 ) -> AccountOut:
-    await service.update_account(
-        db, user.id, account_id, user.household_id, **body.model_dump(exclude_none=True)
-    )
+    fields = body.model_dump(exclude_none=True)
+    fields.pop("owner_child_id", None)
+    if fields or "owner_child_id" not in body.model_fields_set:
+        await service.update_account(db, user.id, account_id, user.household_id, **fields)
+    # Null is a value here (back to the household): only a field left out means no change.
+    if "owner_child_id" in body.model_fields_set:
+        await service.set_owner(
+            db,
+            user.id,
+            account_id,
+            user.household_id,
+            body.owner_child_id,
+            children_on=await household_service.children_enabled(settings),
+        )
     await db.commit()
     return await _one(db, user.household_id, account_id)
 

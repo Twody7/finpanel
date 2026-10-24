@@ -69,6 +69,8 @@ class AccountOut(BaseModel):
     currency: str
     manual_kind: str | None
     in_expenses: bool
+    # The child the account is in the name of; None: the household's own.
+    owner_child_id: uuid.UUID | None
     sync_interval_hours: int
     history_days: int
     last_synced_at: datetime | None
@@ -95,6 +97,9 @@ class AccountPatch(BaseModel):
     in_expenses: bool | None = None
     sync_interval_hours: int | None = Field(default=None, ge=1, le=168)
     history_days: int | None = Field(default=None, ge=1, le=730)
+    # Belongs to: a child of the household (only while children's savings is on), or null to
+    # give it back to the household. Left out, the owner stays as it is.
+    owner_child_id: uuid.UUID | None = None
 
 
 class BalanceIn(BaseModel):

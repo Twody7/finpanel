@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from finpanel.core.db import get_session
 from finpanel.core.deps import current_user, require_csrf, settings_service
 from finpanel.modules.auth.models import User
+from finpanel.modules.household import service as household_service
 from finpanel.modules.investments import service
 from finpanel.modules.investments.schemas import (
     DeletedEntryOut,
@@ -22,6 +23,7 @@ from finpanel.modules.investments.schemas import (
     OverviewOut,
     RecordOut,
     RelistIn,
+    SaveUndoIn,
 )
 from finpanel.modules.jobs.schemas import JobRunOut
 from finpanel.modules.settings.service import SettingsService
@@ -98,9 +100,17 @@ async def record_entry(
     request: Request,
     user: User = Depends(current_user),
     db: AsyncSession = Depends(get_session),
+    settings: SettingsService = Depends(settings_service),
 ) -> RecordOut:
+    """Record a buy, a sale or a unit edit. A child's (`owner_child_id`) or a buy shared with
+    children (`children`) only while children's savings is on."""
     out = await service.record_entry(
-        db, user.id, user.household_id, body, rates=request.app.state.session_factory
+        db,
+        user.id,
+        user.household_id,
+        body,
+        rates=request.app.state.session_factory,
+        children_on=await household_service.children_enabled(settings),
     )
     await db.commit()
     return out
@@ -114,13 +124,18 @@ async def preview_entry(
     request: Request,
     user: User = Depends(current_user),
     db: AsyncSession = Depends(get_session),
+    settings: SettingsService = Depends(settings_service),
 ) -> EntryPreviewOut:
     """What `POST /entries` would do with this body, with the same refusals. Writes nothing:
     nothing is queued or audited, and no entry or cash is committed. Only the ECB's rates, when
     a foreign-currency buy needs them and none are stored yet, are fetched and kept, in a
     transaction of their own."""
     return await service.preview_entry(
-        db, user.household_id, body, rates=request.app.state.session_factory
+        db,
+        user.household_id,
+        body,
+        rates=request.app.state.session_factory,
+        children_on=await household_service.children_enabled(settings),
     )
 
 
@@ -203,6 +218,22 @@ async def delete_entry(
     """Delete an entry from the overview's view (`owner`, as there): another owner's entry is
     not found."""
     out = await service.delete_entry(db, user.id, user.household_id, entry_id, owner)
+    await db.commit()
+    return out
+
+
+@router.post(
+    "/entries/undo", response_model=list[DeletedEntryOut], dependencies=[Depends(require_csrf)]
+)
+async def undo_save(
+    body: SaveUndoIn,
+    owner: uuid.UUID | None = None,
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_session),
+) -> list[DeletedEntryOut]:
+    """Undo a save from the view it was made in (`owner`): every entry `POST /entries`
+    answered goes, and the cash moves back once for the whole buy (Ruling 54)."""
+    out = await service.undo_save(db, user.id, user.household_id, body.entry_ids, owner)
     await db.commit()
     return out
 

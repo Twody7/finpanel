@@ -31,6 +31,7 @@ from finpanel.modules.backup import descriptors as backup_descriptors
 from finpanel.modules.backup import guard as backup_guard
 from finpanel.modules.backup import restore as backup_restore
 from finpanel.modules.backup import startup as backup_startup
+from finpanel.modules.banking import descriptors as banking_descriptors
 from finpanel.modules.banking import jobs as banking_jobs
 from finpanel.modules.banking.descriptors import register_probes as register_banking_probes
 from finpanel.modules.banking.service import CALLBACK_RATE_PER_MINUTE
@@ -62,6 +63,7 @@ register_banking_probes(settings_registry)
 # without risk of a duplicate-job-name error.
 maintenance.register()
 banking_jobs.register()
+banking_descriptors.register()
 expenses_descriptors.register()
 plan_descriptors.register()
 backup_descriptors.register()

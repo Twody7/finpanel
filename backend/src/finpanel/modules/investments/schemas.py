@@ -25,12 +25,9 @@ Currency = Annotated[str, Field(pattern=r"^[A-Z]{3}$")]
 Plain = Annotated[Decimal, PlainSerializer(lambda v: format(v, "f"), return_type=str)]
 Kind = Literal["etf", "stock", "fund", "crypto", "other"]
 
-# Holdings for a child are not available yet: everything is the household's.
-NO_CHILDREN_YET = "Holdings for a child aren't available yet"
-
 
 class ChildUnitsIn(BaseModel):
-    """Part of an entry's units set aside for one child (not available yet: refused)."""
+    """Part of a buy's units that is one child's."""
 
     child_id: uuid.UUID
     units: Annotated[Units, Field(gt=0)]
@@ -42,6 +39,10 @@ class EntryIn(BaseModel):
     `units` is what changes hands: above zero for a buy or a sale (the ledger stores a sale
     negative), signed and other than zero for an adjustment. `price` and `fees` are in the
     instrument's currency; an adjustment has neither, as it never moves cash.
+
+    `owner_child_id` makes it a child's (None: the household's). A household buy can give some
+    of its units to children (`children`, each child once, at most the buy's units): the ledger
+    records one entry per child and one for the household's remainder, and moves the cash once.
     """
 
     type: Literal["buy", "sell", "adjust"]
@@ -66,8 +67,15 @@ class EntryIn(BaseModel):
             raise ValueError("Enter a number of units above zero")
         if self.fees is not None and self.price is None:
             raise ValueError("Fees go with a price: enter the price too, or leave fees empty")
-        if self.owner_child_id is not None or self.children:
-            raise ValueError(NO_CHILDREN_YET)
+        if self.children:
+            if self.type != "buy":
+                raise ValueError("Only a buy is shared with children")
+            if self.owner_child_id is not None:
+                raise ValueError("A child's own buy isn't shared again")
+            if len({c.child_id for c in self.children}) != len(self.children):
+                raise ValueError("Each child appears once")
+            if sum(c.units for c in self.children) > self.units:
+                raise ValueError("The children's units add up to more than the buy")
         return self
 
 
@@ -118,8 +126,6 @@ class DeletedEntry(BaseModel):
                 raise ValueError(
                     "A sale's cash is its proceeds less its fees: its sign doesn't match them"
                 )
-        if self.owner_child_id is not None:
-            raise ValueError(NO_CHILDREN_YET)
         return self
 
 
@@ -137,6 +143,12 @@ def _sale_sign(entry: DeletedEntry) -> int:
 
 class DeletedEntryOut(DeletedEntry):
     """What `DELETE /investments/entries/{id}` answers, and what its undo sends back."""
+
+
+class SaveUndoIn(BaseModel):
+    """A save to take back: the ids of every entry `POST /investments/entries` answered."""
+
+    entry_ids: Annotated[list[uuid.UUID], Field(min_length=1, max_length=50)]
 
 
 # Listings and instruments
@@ -248,6 +260,8 @@ class EntryPreviewOut(BaseModel):
 
 
 class RecordOut(BaseModel):
+    # Every entry the save wrote: one, or a buy shared with children's household remainder and
+    # each child's share. Undo sends all their ids to `POST /investments/entries/undo`.
     entries: list[EntryOut]
     cash: CashMoveOut | None
 

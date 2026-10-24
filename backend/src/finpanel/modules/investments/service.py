@@ -14,8 +14,9 @@ import uuid
 from collections import defaultdict
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
+from typing import Any
 
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finpanel.core.audit import record as audit
@@ -517,6 +518,102 @@ async def before_account_deleted(
         await valuation.queue_recompute(session, household_id, earliest)
 
 
+# Children
+
+
+IN_ANOTHER_NAME = "{name} has units here: it can belong only to {name} or the household"
+
+
+async def child_counts(
+    session: AsyncSession, household_id: uuid.UUID, child_id: uuid.UUID
+) -> list[tuple[str, int]]:
+    """The holdings where a child's own entries leave them units, in the household's accounts
+    (`child_dependents`). What sits in an account in their name is counted with the account."""
+    household_accounts = [
+        account_id
+        for account_id, owner in (await banking.account_owners(session, household_id)).items()
+        if owner is None
+    ]
+    if not household_accounts:
+        return [("holdings", 0)]
+    held = (
+        select(LedgerEntry.holding_id)
+        .join(Holding, Holding.id == LedgerEntry.holding_id)
+        .join(Instrument, Instrument.id == Holding.instrument_id)
+        .where(
+            Instrument.household_id == household_id,
+            Holding.account_id.in_(household_accounts),
+            LedgerEntry.owner_child_id == child_id,
+        )
+        .group_by(LedgerEntry.holding_id)
+        .having(func.sum(LedgerEntry.units) != 0)
+        .subquery()
+    )
+    count = (await session.execute(select(func.count()).select_from(held))).scalar_one()
+    return [("holdings", int(count))]
+
+
+async def _first_day(session: AsyncSession, *where: Any) -> date | None:
+    day: date | None = (
+        await session.execute(
+            select(func.min(LedgerEntry.day))
+            .join(Holding, Holding.id == LedgerEntry.holding_id)
+            .where(*where)
+        )
+    ).scalar_one()
+    return day
+
+
+async def before_owner_changed(
+    session: AsyncSession,
+    household_id: uuid.UUID,
+    account_id: uuid.UUID,
+    new_owner: uuid.UUID | None,
+) -> None:
+    """An account is about to be put in a child's name, or back in the household's. Refused
+    while another child holds units there: everything in a child's account is theirs. The
+    snapshots are recomputed from the account's first entry, as its holdings change hands."""
+    if new_owner is not None:
+        other = (
+            await session.execute(
+                select(LedgerEntry.owner_child_id)
+                .join(Holding, Holding.id == LedgerEntry.holding_id)
+                .where(
+                    Holding.account_id == account_id,
+                    LedgerEntry.owner_child_id.is_not(None),
+                    LedgerEntry.owner_child_id != new_owner,
+                )
+                .group_by(LedgerEntry.holding_id, LedgerEntry.owner_child_id)
+                .having(func.sum(LedgerEntry.units) != 0)
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        if other is not None:
+            child = await household_service.get_child(session, household_id, other)
+            raise Conflict(IN_ANOTHER_NAME.format(name=child.name))
+    earliest = await _first_day(session, Holding.account_id == account_id)
+    if earliest is not None:
+        await valuation.queue_recompute(session, household_id, earliest)
+
+
+async def before_child_removed(
+    session: AsyncSession, household_id: uuid.UUID, child_id: uuid.UUID
+) -> None:
+    """A child is about to be removed: their entries and accounts become the household's, so
+    the snapshots are recomputed from the first of them."""
+    theirs = [
+        account_id
+        for account_id, owner in (await banking.account_owners(session, household_id)).items()
+        if owner == child_id
+    ]
+    earliest = await _first_day(
+        session,
+        or_(LedgerEntry.owner_child_id == child_id, Holding.account_id.in_(theirs)),
+    )
+    if earliest is not None:
+        await valuation.queue_recompute(session, household_id, earliest)
+
+
 async def freeze_month(session: AsyncSession, household_id: uuid.UUID, month: date) -> None:
     """Keep the household's investments value on a month's last day as it is closed (the
     plan's month close): `valuation.freeze_month`."""
@@ -541,10 +638,15 @@ async def _account_name(
 
 
 async def preview_entry(
-    session: AsyncSession, household_id: uuid.UUID, entry: EntryIn, *, rates: ledger.Rates = None
+    session: AsyncSession,
+    household_id: uuid.UUID,
+    entry: EntryIn,
+    *,
+    rates: ledger.Rates = None,
+    children_on: bool = False,
 ) -> EntryPreviewOut:
     """What `record_entry` would do, refusing what it would refuse; writes nothing."""
-    plan = await ledger.preview(session, household_id, entry, rates=rates)
+    plan = await ledger.preview(session, household_id, entry, rates=rates, children_on=children_on)
     cash = None
     if plan.cash is not None:
         cash = PreviewCashOut(
@@ -565,12 +667,15 @@ async def record_entry(
     entry: EntryIn,
     *,
     rates: ledger.Rates = None,
+    children_on: bool = False,
 ) -> RecordOut:
     """Record an entry (a buy, a sale or a unit edit). The household's first entry ever queues the
     backfill of the year's snapshots (`investments.snapshot {"backfill": true}`): from then on
     it holds something whose history can be valued."""
     first = not await _has_entries(session, household_id)
-    result = await ledger.record(session, actor_id, household_id, entry, rates=rates)
+    result = await ledger.record(
+        session, actor_id, household_id, entry, rates=rates, children_on=children_on
+    )
     if first:
         await jobs_service.enqueue(session, valuation.JOB_NAME, {"backfill": True})
     name = await _account_name(session, household_id, entry.account_id)
@@ -624,6 +729,19 @@ async def delete_entry(
     await _check_owner(session, household_id, owner)
     deleted = await ledger.delete_entry(session, actor_id, household_id, entry_id, owner)
     return DeletedEntryOut(**deleted.model_dump())
+
+
+async def undo_save(
+    session: AsyncSession,
+    actor_id: uuid.UUID,
+    household_id: uuid.UUID,
+    entry_ids: list[uuid.UUID],
+    owner: uuid.UUID | None = None,
+) -> list[DeletedEntryOut]:
+    """Take back a save, every entry it wrote and its cash once (`ledger.undo_save`)."""
+    await _check_owner(session, household_id, owner)
+    deleted = await ledger.undo_save(session, actor_id, household_id, entry_ids, owner)
+    return [DeletedEntryOut(**d.model_dump()) for d in deleted]
 
 
 async def restore_entry(

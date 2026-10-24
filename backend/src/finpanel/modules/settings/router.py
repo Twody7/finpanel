@@ -9,6 +9,8 @@ from finpanel.core.deps import current_user, require_csrf, settings_service
 from finpanel.core.errors import BadRequest, NotFound
 from finpanel.core.registry import settings_registry
 from finpanel.modules.auth.models import User
+from finpanel.modules.household import service as household_service
+from finpanel.modules.settings.descriptors import CHILDREN_PAGE
 from finpanel.modules.settings.keypair import (
     certificate_pem_from_private,
     fingerprint,
@@ -24,6 +26,7 @@ from finpanel.modules.settings.schemas import (
 from finpanel.modules.settings.service import SettingsService, SettingView
 
 ENABLE_BANKING_PRIVATE_KEY = "enable_banking.private_key"
+ENABLED_PAGES = "navigation.enabled_pages"
 
 router = APIRouter(prefix="/settings", tags=["settings"])
 
@@ -36,6 +39,19 @@ def _public(key: str) -> None:
     """Internal keys (a module's own state) are not the settings API's to read or write."""
     if not settings_registry.has(key) or settings_registry.get(key).internal:
         raise NotFound("Unknown setting")
+
+
+async def _keep_children_switch(
+    svc: SettingsService, db: AsyncSession, user: User, key: str, value: object
+) -> None:
+    """Dropping the children page here (`value`, or the default for a reset) switches
+    children's savings off: refused as the switch refuses it, while a child owns something
+    (Ruling 55). A value that isn't a list is left to the validator."""
+    if key != ENABLED_PAGES or not isinstance(value, list) or CHILDREN_PAGE in value:
+        return
+    current = await svc.get(key)
+    if isinstance(current, list) and CHILDREN_PAGE in current:
+        await household_service.refuse_children_off(db, user.household_id)
 
 
 @router.get("/schema", response_model=list[SettingViewOut])
@@ -54,6 +70,7 @@ async def put(
     db: AsyncSession = Depends(get_session),
 ) -> SettingViewOut:
     _public(key)
+    await _keep_children_switch(svc, db, user, key, body.value)
     try:
         await svc.set(key, body.value, user.id)
     except KeyError:
@@ -74,6 +91,7 @@ async def delete(
     db: AsyncSession = Depends(get_session),
 ) -> Response:
     _public(key)
+    await _keep_children_switch(svc, db, user, key, settings_registry.get(key).default)
     try:
         await svc.unset(key, user.id)
     except KeyError:
