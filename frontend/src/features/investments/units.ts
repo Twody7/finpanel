@@ -4,14 +4,40 @@ import type { Instrument, Kind } from "./api";
 /** Kinds in the order the split, its legend and the holdings groups all use. */
 export const KINDS: Kind[] = ["etf", "stock", "fund", "crypto", "other"];
 
-/** Each kind's colour in the split: fixed per kind, never assigned by rank. */
+/**
+ * Each kind's colour in the split and beside its group's heading: fixed per kind, never
+ * assigned by rank. Stocks are green, not indigo: the kit's blue and indigo can't be told
+ * apart by colour-blind readers, and ETFs beside Stocks is the commonest pair (UX review
+ * feedback-1 §1.4, validated with the dataviz palette check).
+ */
 export const KIND_SWATCH: Record<Kind, string> = {
   etf: "bg-chart-1",
-  stock: "bg-chart-5",
+  stock: "bg-chart-3",
   fund: "bg-chart-2",
   crypto: "bg-chart-6",
   other: "bg-chart-other",
 };
+
+/** The same colours as SVG fills, for the donut. */
+export const KIND_FILL: Record<Kind, string> = {
+  etf: "fill-chart-1",
+  stock: "fill-chart-3",
+  fund: "fill-chart-2",
+  crypto: "fill-chart-6",
+  other: "fill-chart-other",
+};
+
+/**
+ * "BTC, NVD", at most five, then "and 3 more": the symbols a tip names. `more` is the
+ * translated "{{list}} and {{count}} more".
+ */
+export function symbolList(
+  symbols: string[],
+  more: (list: string, count: number) => string,
+) {
+  const list = symbols.slice(0, 5).join(", ");
+  return symbols.length > 5 ? more(list, symbols.length - 5) : list;
+}
 
 /**
  * Units as a line shows them: at most 4 decimals for shares and funds, which brokers deal in
@@ -152,8 +178,12 @@ export function shortDay(day: string, vocab: string) {
   }).format(new Date(Date.UTC(y!, m! - 1, d!)));
 }
 
-/** Whether a calendar day is its month's last: a change from then is "since <month> close". */
-export function isMonthEnd(day: string) {
-  const [y, m, d] = day.split("-").map(Number);
-  return new Date(Date.UTC(y!, m!, 0)).getUTCDate() === d;
+/**
+ * Whether a change compares with the day 30 days back, as "Last 30 days" says; with a
+ * shorter history it starts later, and is "Since 23 Oct". finpanel's days run on UTC.
+ */
+export function isLast30(baseDay: string, now: Date) {
+  const back = new Date(now.getTime());
+  back.setUTCDate(back.getUTCDate() - 30);
+  return baseDay <= back.toISOString().slice(0, 10);
 }

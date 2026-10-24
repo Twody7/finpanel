@@ -93,7 +93,7 @@ export function overviewFixture(overrides: Partial<Overview> = {}): Overview {
     unpriced: 0,
     worth: "1700.00",
     last_30_days: {
-      base_day: "2026-09-30",
+      base_day: "2026-09-24",
       change: "50.00",
       pct: "3.03",
       added: "0.00",

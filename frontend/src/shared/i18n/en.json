@@ -74,12 +74,13 @@
       "toSort_other": "{{count}} entries to categorise · figures may change",
       "previous": "{{month}}: <amount>{{amount}}</amount>",
       "investments": "Investments",
-      "investmentsSince": "<amount>{{amount}}</amount> since {{month}} close",
-      "investmentsSinceDay": "<amount>{{amount}}</amount> since {{date}}",
-      "investmentsSame": "No change since {{month}} close",
+      "investmentsLast30": "<amount>{{amount}}</amount> <pct/> · last 30 days",
+      "investmentsSinceDay": "<amount>{{amount}}</amount> <pct/> · since {{date}}",
+      "investmentsSame": "No change in 30 days",
       "investmentsSameDay": "No change since {{date}}",
       "investmentsHoldings_one": "In {{count}} holding",
-      "investmentsHoldings_other": "In {{count}} holdings"
+      "investmentsHoldings_other": "In {{count}} holdings",
+      "investmentsWaiting": "Waiting for prices"
     },
     "sync": {
       "button": "Sync",
@@ -2371,35 +2372,42 @@
   },
   "investments": {
     "title": "Investments",
-    "prices": {
-      "today": "Prices from today, <time>{{time}}</time>",
-      "yesterday": "Prices from yesterday, <time>{{time}}</time>",
-      "date": "Prices from {{date}}, <time>{{time}}</time>",
-      "outOfDate_one": "{{count}} price is out of date",
-      "outOfDate_other": "{{count}} prices are out of date",
-      "waiting": "Waiting for the first prices"
+    "updated": {
+      "today": "Updated <time>{{time}}</time>",
+      "yesterday": "Updated yesterday, <time>{{time}}</time>",
+      "date": "Updated {{date}}, <time>{{time}}</time>",
+      "waiting": "Waiting for prices"
+    },
+    "stale": {
+      "label_one": "{{count}} price is out of date",
+      "label_other": "{{count}} prices are out of date",
+      "tip": "Out of date: {{symbols}}. They still count, at their last price."
     },
     "kpi": {
       "title": "Your investments at a glance",
       "worth": "Worth today",
       "accounts_one": "Across {{count}} account",
       "accounts_other": "Across {{count}} accounts",
-      "unpriced_one": "{{count}} holding has no price yet and isn't counted",
-      "unpriced_other": "{{count}} holdings have no price yet and aren't counted",
-      "noRate_one": "{{count}} holding has no exchange rate for {{currencies}} and isn't counted",
-      "noRate_other": "{{count}} holdings have no exchange rate for {{currencies}} and aren't counted",
-      "sinceClose": "Since {{month}} close",
+      "leftOut": {
+        "label_one": "{{count}} holding isn't counted",
+        "label_other": "{{count}} holdings aren't counted",
+        "noPrice": "No price yet: {{symbols}}.",
+        "noRate": "No rate for {{currencies}}: {{symbols}}.",
+        "more": "{{list}} and {{count}} more"
+      },
+      "last30": "Last 30 days",
       "sinceStart": "Since {{month}}",
       "sinceDay": "Since {{date}}",
-      "added": "<amount>{{amount}}</amount> added",
-      "takenOut": "<amount>{{amount}}</amount> taken out",
-      "marketPct": "{{pct}} from the market",
-      "readyTonight": "Ready after tonight's valuation",
-      "waitingPrice": "Shown once a price arrives",
-      "paidVsWorth": "Paid vs worth",
-      "paidNote": "Worth today minus what you paid",
-      "paidPartial": "Only where the price paid is known",
-      "paidNone": "Add a price when you record a buy to see this"
+      "readyTomorrow": "Ready tomorrow",
+      "waiting": "Waiting for prices"
+    },
+    "change": {
+      "up": "Market up",
+      "down": "Market down",
+      "flat": "Market unchanged",
+      "added": "Includes {{amount}} you added. The % is the market alone.",
+      "takenOut": "Includes {{amount}} you took out. The % is the market alone.",
+      "noFlow": "All from the market: nothing added or taken out."
     },
     "kinds": {
       "etf": "ETFs",
@@ -2409,23 +2417,28 @@
       "other": "Other"
     },
     "split": {
-      "title": "Split by kind"
+      "title": "Split",
+      "byKind": "By kind",
+      "byHolding": "By holding",
+      "kinds_one": "kind",
+      "kinds_other": "kinds",
+      "holdings_one": "holding",
+      "holdings_other": "holdings",
+      "other": "Other ({{count}})",
+      "small": "<1%"
     },
     "holdings": {
       "title": "Holdings",
-      "recordBuy": "Record a buy",
+      "trade": "Trade",
       "columns": {
         "holding": "Holding",
         "units": "Units",
         "price": "Price",
         "value": "Value",
-        "paidVsWorth": "Paid vs worth",
         "actions": "Actions"
       }
     },
     "line": {
-      "partial": "Some prices paid unknown",
-      "paidUnknown": "Price paid not known",
       "priceFrom": {
         "today": "Price from today, {{time}}",
         "yesterday": "Price from yesterday, {{time}}",
@@ -2446,42 +2459,37 @@
       "soldOut": "Sold out",
       "soldOutHint": "Held no more. It stays here for 30 days after its last entry, so History can still correct it.",
       "notHeldYet": "Not held yet",
-      "noPriceAt": "No price for {{listing}} yet. finpanel will try again at {{time}}.",
-      "noPriceHour": "No price for {{listing}} yet. finpanel will try again within the hour.",
-      "noPriceMarket": "No price for {{listing}} yet. finpanel will try again at the next market-hours refresh.",
+      "noPriceAt": "No price yet. Next try at {{time}}.",
+      "noPriceHour": "No price yet. Next try within the hour.",
+      "noPriceMarket": "No price yet. Next try during market hours.",
       "listingOn": "{{symbol}} on {{exchange}}",
-      "relist": "Choose another market",
+      "relist": "Change market",
       "archived": "{{name}} (archived)",
       "upcoming": "<units>{{units}}</units> from {{day}}",
-      "boughtMore": "Bought more",
-      "boughtMoreNamed": "Bought more {{name}} · {{symbol}}",
+      "buy": "Buy",
+      "buyNamed": "Buy {{name}} · {{symbol}}",
+      "sell": "Sell",
+      "sellNamed": "Sell {{name}} · {{symbol}}",
       "more": "More for {{name}} · {{symbol}}",
-      "sold": "Sold",
       "editUnits": "Edit units",
       "history": "History"
     },
-    "cash": {
-      "title": "Cash at brokers and exchanges",
-      "description": "Not in the investments total. It counts in Cash available on your Dashboard.",
-      "updated": "Updated <time>{{relative}}</time>",
-      "noBalance": "No balance yet",
-      "update": "Update",
-      "updateNamed": "Update the cash at {{account}}",
-      "dialogTitle": "Cash at {{account}}",
-      "saved": "Cash at {{account}} set to {{amount}}."
-    },
     "empty": {
       "title": "No investments yet",
-      "body": "Record what you hold and finpanel keeps its value current: prices arrive on their own during the day."
+      "body": "Add what you hold. Prices update on their own."
     },
     "dialog": {
       "title": {
-        "buy": "Record a buy",
-        "more": "Bought more {{symbol}}",
-        "sold": "Sold {{symbol}}",
+        "trade": "Trade",
+        "more": "Buy {{symbol}}",
+        "sold": "Sell {{symbol}}",
         "edit": "Edit units of {{symbol}}",
         "history": "History of {{symbol}}",
-        "relist": "Choose another market for {{symbol}}"
+        "relist": "Change market for {{symbol}}"
+      },
+      "side": {
+        "buy": "Buy",
+        "sell": "Sell"
       },
       "youHold": "You hold <units>{{units}}</units>",
       "today": "today {{price}}",
@@ -2496,6 +2504,7 @@
     },
     "search": {
       "label": "What did you buy?",
+      "sellLabel": "What did you sell?",
       "relistLabel": "Which market do you want to follow?",
       "hint": "A name, ticker or ISIN, like Vanguard FTSE All-World, AAPL or IE00B3RBWM25.",
       "pickHint": "Pick the market you bought on: its price is the one finpanel follows. Coins are in the same search.",
@@ -2504,10 +2513,12 @@
       "none": "No results",
       "searching": "Searching",
       "empty": "Nothing found for \"{{query}}\". Try the ticker or the ISIN: both are on your broker's statement.",
+      "noneHeld": "You hold nothing matching \"{{query}}\".",
       "busy": "That's a lot of searches in a row: wait a minute, then search again.",
       "youHold": "You hold <units>{{units}}</units>",
       "change": "Change",
       "pick": "Pick what you bought from the list: search by name, ticker or ISIN.",
+      "pickSold": "Pick what you sold from the list.",
       "pickMarket": "Pick the market to follow from the list: search by name, ticker or ISIN."
     },
     "form": {
@@ -2528,7 +2539,7 @@
       "unitsTake": "Units to take off",
       "note": "Note (optional)",
       "otherAccounts": "Other accounts",
-      "priceHintBuy": "Leave it empty if you don't know it: only Paid vs worth leaves these units out.",
+      "priceHintBuy": "Leave it empty if you don't know it: the cash at the account then stays as it is.",
       "priceHintSold": "Leave it empty if you don't know it: the cash at the account then stays as it is.",
       "whereHint": "You hold it in {{count}} accounts: pick the one this buy went into.",
       "whereHintSold": "You hold it in {{count}} accounts: pick the one this sale came from.",

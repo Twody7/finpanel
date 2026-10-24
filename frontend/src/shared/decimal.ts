@@ -47,6 +47,16 @@ export function ratio(a: string, b: string): number {
 }
 
 /**
+ * What share of `b` is `a`, in percent units with four decimals ("47.0003"), cut, never
+ * rounded through a float: a legend's percentage, formatted from the string. 0 of nothing.
+ */
+export function percentOf(a: string, b: string): string {
+  const denominator = toUnits(b);
+  if (denominator === 0n) return fromUnits(0n);
+  return fromUnits((toUnits(a) * 100n * FACTOR) / denominator);
+}
+
+/**
  * The same exact arithmetic at another scale: units and unit prices carry ten decimals
  * (Numeric(28,10)), where money's four would round a coin's fraction away. Digits beyond
  * `scale` are cut, never rounded through a float.

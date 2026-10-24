@@ -12,6 +12,7 @@ import { DialogActions } from "@/features/accounts/DialogActions";
 import { useAccounts, type Account } from "@/features/accounts/useAccounts";
 import { todayIso } from "@/features/expenses/month";
 import { useLocale } from "@/features/household/useLocale";
+import { compareUnits } from "./entryForm";
 import { displayLocale } from "@/shared/format";
 import { Alert } from "@/shared/ui/Alert";
 import { Button } from "@/shared/ui/Button";
@@ -58,17 +59,24 @@ import {
   useSavedToast,
   type Choice,
 } from "./holdingParts";
-import { ListingSearch, PickedListing, sameListing } from "./ListingSearch";
+import {
+  HeldSearch,
+  ListingSearch,
+  PickedListing,
+  sameListing,
+} from "./ListingSearch";
 import { UpcomingPanel } from "./UpcomingPanel";
 import { shortDay } from "./units";
 
-type Mode = "buy" | "more" | "sold";
+type Mode = "trade" | "more" | "sold";
+type Side = "buy" | "sell";
 
 /**
- * Record a buy (from the search), Bought more and Sold (from a line): Units, Date, Price per
- * unit and Fees, where the entry goes when there is a choice, and the server's summary of
- * what it will do (UX review §2.1–§2.5). Mounted while open; it waits for the accounts, so
- * the field it focuses first is there when it opens.
+ * Trade (from the Holdings header: Buy from the search, or Sell from what is held), and a
+ * line's Buy and Sell: Units, Date, Price per unit and Fees, where the entry goes when there
+ * is a choice, and the server's summary of what it will do (UX review §2.1–§2.5, feedback-1
+ * §7). Mounted while open; it waits for the accounts, so the field it focuses first is there
+ * when it opens.
  */
 export function TradeDialog(props: {
   mode: Mode;
@@ -94,13 +102,17 @@ const titleOf = (
   given: Line | undefined,
   t: ReturnType<typeof useTranslation>["t"],
 ) =>
-  given
+  given && mode !== "trade"
     ? t(`investments.dialog.title.${mode}`, { symbol: given.instrument.symbol })
-    : t("investments.dialog.title.buy");
+    : t("investments.dialog.title.trade");
+
+/** Units held by hand somewhere: there is something to sell. */
+const sellable = (l: Line) =>
+  l.accounts.some((a) => a.by_hand && compareUnits(a.units, "0") > 0);
 
 function TradeForm({
   mode,
-  line: given,
+  line: opened,
   onClose,
   accounts,
 }: {
@@ -112,12 +124,23 @@ function TradeForm({
   const { t, i18n } = useTranslation();
   const locale = useLocale();
   const vocab = displayLocale(i18n.language, locale);
-  const type = mode === "sold" ? "sell" : "buy";
   // The lines held: one sold out is bought again as a new holding.
   const lines =
     useOverview()
       .data?.groups.flatMap((g) => g.lines)
       .filter((l) => !l.sold_out) ?? [];
+  const toSell = lines.filter(sellable);
+  // Trade's Buy | Sell; a line's Buy and Sell come with their side chosen. No switch when
+  // nothing can be sold: a Sell that leads nowhere never shows.
+  const [side, setSide] = useState<Side>(mode === "sold" ? "sell" : "buy");
+  const switchable = mode === "trade" && toSell.length > 0;
+  const type = side;
+  // Sell from Trade: the line picked from what is held.
+  const [sellPick, setSellPick] = useState<Line | null>(null);
+  const given =
+    opened ?? (side === "sell" ? (sellPick ?? undefined) : undefined);
+  // Buy from Trade: a listing from the search.
+  const searchBuy = mode === "trade" && side === "buy";
   const searchRef = useRef<HTMLInputElement>(null);
   const unitsRef = useRef<HTMLInputElement>(null);
   const dayRef = useRef<HTMLInputElement>(null);
@@ -129,7 +152,7 @@ function TradeForm({
   // The listing: a line's own, or the one picked in the search (Record a buy).
   const [picked, setPicked] = useState<Listing | null>(null);
   const [query, setQuery] = useState("");
-  const [searching, setSearching] = useState(mode === "buy");
+  const [searching, setSearching] = useState(mode === "trade");
   const [created, setCreated] = useState<Instrument | null>(null);
   const creating = useRef<Promise<Instrument> | null>(null);
   const create = useCreateInstrument();
@@ -150,9 +173,10 @@ function TradeForm({
   const eligible = eligibleAccounts(accounts);
   const held = line ? lineChoices(line, accounts) : [];
   const choices = line ? held : eligible.map(accountChoice);
-  // Record a buy of something held may still go to an account that doesn't hold it yet.
+  // A buy from the search of something held may still go to an account that doesn't hold
+  // it yet.
   const others =
-    mode === "buy" && line
+    searchBuy && line
       ? eligible
           .filter((a) => !held.some((c) => c.id === a.id))
           .map(accountChoice)
@@ -206,11 +230,12 @@ function TradeForm({
   } as const;
   const say = (p?: Problem) => (p ? t(p.key, p.values) : undefined);
 
-  // Focus follows the steps: Units once a listing is picked, the search again on Change.
-  const [focusNext, setFocusNext] = useState<"units" | "search">();
+  // Focus follows the steps: Units once a listing is picked, the search again on Change or
+  // on switching sides. A new object each time, so asking twice for the same field works.
+  const [focusNext, setFocusNext] = useState<{ to: "units" | "search" }>();
   useEffect(() => {
-    if (focusNext === "units") unitsRef.current?.focus();
-    if (focusNext === "search") searchRef.current?.focus();
+    if (focusNext?.to === "units") unitsRef.current?.focus();
+    if (focusNext?.to === "search") searchRef.current?.focus();
   }, [focusNext]);
 
   function pick(listing: Listing, typed: string) {
@@ -221,7 +246,7 @@ function TradeForm({
     // Another listing: its own default account, not the one kept for the last.
     setKept(undefined);
     setErrors((x) => ({ ...x, listing: undefined }));
-    setFocusNext("units");
+    setFocusNext({ to: "units" });
     // Added now, so the dry-run can run on it; the same listing gives back the same
     // instrument, so a cancelled form leaves nothing that is held.
     const pending = create.mutateAsync(listing);
@@ -236,7 +261,34 @@ function TradeForm({
 
   function change() {
     setSearching(true);
-    setFocusNext("search");
+    setFocusNext({ to: "search" });
+  }
+
+  /** Sell from Trade: a held line picked, whose Sell form follows. */
+  function pickHeld(l: Line) {
+    setSellPick(l);
+    setSearching(false);
+    setChosen(undefined);
+    setKept(undefined);
+    setErrors({});
+    setFocusNext({ to: "units" });
+  }
+
+  /** Buy | Sell: the figures typed stay; the pick goes, and focus returns to the search. */
+  function switchTo(next: Side) {
+    if (next === side) return;
+    setSide(next);
+    setPicked(null);
+    setQuery("");
+    setCreated(null);
+    creating.current = null;
+    setSellPick(null);
+    setChosen(undefined);
+    setKept(undefined);
+    setSearching(true);
+    setErrors({});
+    setFailure(undefined);
+    setFocusNext({ to: "search" });
   }
 
   const set = (field: TradeField) => (text: string) => {
@@ -288,8 +340,14 @@ function TradeForm({
 
   async function submit(e: FormEvent) {
     e.preventDefault();
-    if (searching || (mode === "buy" && !picked)) {
-      setErrors({ listing: t("investments.search.pick") });
+    if (searching || (searchBuy && !picked) || !(given || picked)) {
+      setErrors({
+        listing: t(
+          type === "sell"
+            ? "investments.search.pickSold"
+            : "investments.search.pick",
+        ),
+      });
       searchRef.current?.focus();
       return;
     }
@@ -383,7 +441,7 @@ function TradeForm({
     }
   }
 
-  const title = titleOf(mode, given, t);
+  const title = titleOf(mode, opened, t);
   const noAccount = offered.length === 0;
   const where = t(
     type === "sell" ? "investments.form.soldFrom" : "investments.form.boughtAt",
@@ -406,11 +464,11 @@ function TradeForm({
   // A line held in several accounts shows its fields once it is known where its newest entry
   // went, so the account shown first is the one it stays on; a slow answer shows the dialog
   // loading meanwhile.
-  if (given && held.length > 1 && entries.isPending)
+  if (opened && held.length > 1 && entries.isPending)
     return (
       <Delayed>
         <Dialog open size="md" onClose={onClose} title={title}>
-          <LineSubtitle line={given} />
+          <LineSubtitle line={opened} />
           <div aria-busy="true" className="flex flex-col gap-4">
             <Skeleton className="h-16" />
             <Skeleton className="h-16" />
@@ -425,10 +483,10 @@ function TradeForm({
       size="md"
       onClose={onClose}
       closeDisabled={busy}
-      initialFocus={mode === "buy" ? searchRef : unitsRef}
+      initialFocus={mode === "trade" ? searchRef : unitsRef}
       title={title}
     >
-      {given && !saved && <LineSubtitle line={given} />}
+      {opened && !saved && <LineSubtitle line={opened} />}
       {saved ? (
         <UpcomingPanel
           message={saved.message}
@@ -441,7 +499,10 @@ function TradeForm({
           onSubmit={(e) => void submit(e)}
           className="flex flex-col gap-4"
         >
-          {mode === "buy" && noAccount ? (
+          {switchable && (
+            <SideSwitch label={title} side={side} onChange={switchTo} />
+          )}
+          {searchBuy && noAccount ? (
             <Alert tone="info">
               <Trans
                 i18nKey="investments.form.noAccount"
@@ -450,7 +511,26 @@ function TradeForm({
                 }}
               />
             </Alert>
-          ) : mode === "buy" && (searching || !picked) ? (
+          ) : mode === "trade" &&
+            side === "sell" &&
+            (searching || !sellPick) ? (
+            <HeldSearch
+              label={t("investments.search.sellLabel")}
+              lines={toSell}
+              inputRef={searchRef}
+              error={errors.listing}
+              onPick={pickHeld}
+              onEdit={() => setErrors((x) => ({ ...x, listing: undefined }))}
+            />
+          ) : mode === "trade" && side === "sell" ? (
+            sellPick && (
+              <PickedListing
+                listing={sellPick.instrument}
+                line={sellPick}
+                onChange={change}
+              />
+            )
+          ) : searchBuy && (searching || !picked) ? (
             <ListingSearch
               label={t("investments.search.label")}
               initialQuery={query}
@@ -573,7 +653,7 @@ function TradeForm({
             <Button variant="secondary" onClick={onClose} disabled={busy}>
               {t("common.cancel")}
             </Button>
-            {!(mode === "buy" && noAccount) && (
+            {!(searchBuy && noAccount) && (
               <Button
                 type="submit"
                 loading={busy}
@@ -595,5 +675,40 @@ function AccountsLink({ children }: { children?: ReactNode }) {
     <AppLink to="/admin/accounts" className="link">
       {children}
     </AppLink>
+  );
+}
+
+/**
+ * Trade's Buy | Sell, ManualEntryDialog's direction toggle: both in view, one tap apart,
+ * pressed state by fill and ring, not colour alone. Buy first, the common path.
+ */
+function SideSwitch({
+  label,
+  side,
+  onChange,
+}: {
+  label: string;
+  side: Side;
+  onChange: (side: Side) => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <div
+      role="group"
+      aria-label={label}
+      className="flex h-10 gap-0.5 rounded-md border border-border bg-surface-subtle p-0.5"
+    >
+      {(["buy", "sell"] as const).map((s) => (
+        <button
+          key={s}
+          type="button"
+          aria-pressed={side === s}
+          onClick={() => onChange(s)}
+          className={`flex flex-1 items-center justify-center whitespace-nowrap rounded-[calc(var(--radius-md)-3px)] px-3 text-sm text-text transition-colors ${side === s ? "bg-surface font-medium shadow-sm ring-1 ring-border" : "hover:bg-surface/60"}`}
+        >
+          {t(`investments.dialog.side.${s}`)}
+        </button>
+      ))}
+    </div>
   );
 }

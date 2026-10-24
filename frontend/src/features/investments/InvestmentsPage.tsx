@@ -6,6 +6,7 @@ import { errorMessage } from "@/shared/api/errorMessage";
 import { displayLocale } from "@/shared/format";
 import { useNow } from "@/shared/useNow";
 import { Alert } from "@/shared/ui/Alert";
+import { InfoTip } from "@/shared/ui/InfoTip";
 import { PAGE, PageHeader } from "@/shared/ui/PageHeader";
 import { Skeleton } from "@/shared/ui/Skeleton";
 import { useOverview, type Overview } from "./api";
@@ -16,23 +17,26 @@ import {
 } from "./HoldingDialog";
 import { HoldingsCard, HoldingsCardSkeleton } from "./HoldingsCard";
 import { InvestmentsKpis, InvestmentsKpisSkeleton } from "./InvestmentsKpis";
-import { SplitBar, splitShown } from "./SplitBar";
+import { SplitDonuts, SplitDonutsSkeleton, splitShown } from "./SplitDonuts";
 import { StartPanel } from "./StartPanel";
-import { when } from "./units";
+import { symbolList, when } from "./units";
 
 /**
- * Below 1800px the sections stack in reading order: figures, split, holdings, cash. From 3xl,
- * two columns on one template, so their edges line up: the figures beside the split (peers,
- * equal height), then the holdings beside the cash, which keeps its own height and stays in
- * view (a short panel beside a long list is not its peer).
+ * Below 1800px the sections stack in reading order: figures, split, holdings. From 3xl, two
+ * columns: the figures, then the holdings, on the left; the split in a side column across
+ * both rows, kept in view while the holdings scroll (a summary beside the list it sums up,
+ * not its peer). The second row is `1fr`, so the tall split never stretches the figures.
  */
-const GRID = "grid grid-cols-1 gap-6 3xl:grid-cols-[minmax(0,1fr)_32rem]";
+const GRID =
+  "grid grid-cols-1 gap-6 3xl:grid-cols-[minmax(0,1fr)_36rem] 3xl:grid-rows-[auto_1fr]";
+const SIDE =
+  "3xl:sticky 3xl:top-6 3xl:col-start-2 3xl:row-span-2 3xl:row-start-1 3xl:self-start";
 
 /**
  * The household's investments: what its holdings are worth today and how that moved, how it
- * splits by kind, every holding grouped by kind with the accounts it is held in, and the cash
- * at brokers and exchanges, which stays outside the total. Children's holdings never appear
- * here.
+ * splits by kind and by holding, and every holding grouped by kind with the accounts it is
+ * held in. The cash at brokers and exchanges is edited on Admin → Accounts. Children's
+ * holdings never appear here.
  */
 export function InvestmentsPage() {
   const { t } = useTranslation();
@@ -41,8 +45,9 @@ export function InvestmentsPage() {
   const [request, setRequest] = useState<HoldingRequest | null>(null);
   const actions: HoldingActions = useMemo(
     () => ({
-      recordBuy: () => setRequest({ mode: "buy" }),
-      buyMore: (line) => setRequest({ mode: "more", line }),
+      trade: () => setRequest({ mode: "trade" }),
+      buy: (line) => setRequest({ mode: "more", line }),
+      sell: (line) => setRequest({ mode: "sold", line }),
       menu: (line, action) => setRequest({ mode: action, line }),
       relist: (line) => setRequest({ mode: "relist", line }),
     }),
@@ -56,9 +61,9 @@ export function InvestmentsPage() {
         title={t("investments.title")}
         description={
           data ? (
-            <PricesLine overview={data} />
+            <UpdatedLine overview={data} />
           ) : overview.isPending ? (
-            <Skeleton className="mt-1 h-4 w-48" />
+            <Skeleton className="mt-1 h-4 w-32" />
           ) : undefined
         }
       />
@@ -71,13 +76,13 @@ export function InvestmentsPage() {
       ) : !data ? (
         <div aria-busy="true" className={GRID}>
           <InvestmentsKpisSkeleton />
-          <Skeleton className="h-28 rounded-lg" />
+          <div className={SIDE}>
+            <SplitDonutsSkeleton />
+          </div>
           <HoldingsCardSkeleton />
         </div>
       ) : data.groups.length === 0 ? (
-        <>
-          <StartPanel onRecordBuy={actions.recordBuy} />
-        </>
+        <StartPanel onTrade={actions.trade} />
       ) : (
         <Sections overview={data} actions={actions} />
       )}
@@ -95,59 +100,56 @@ function Sections({
   overview: Overview;
   actions: HoldingActions;
 }) {
-  const split = splitShown(overview).length >= 2;
-
+  // With nothing to split, one column at every width.
+  const split = splitShown(overview);
   return (
-    <div className={GRID}>
-      {/* With one kind there is no split: the figures take the whole row. */}
-      <InvestmentsKpis
-        overview={overview}
-        className={split ? "" : "3xl:col-span-2"}
-      />
-      {split && <SplitBar overview={overview} />}
-      {/* Holdings keep the first column even with no cash beside them: across both, a
-          six-column table is mostly air between a name and its figures. */}
+    <div className={split ? GRID : "grid grid-cols-1 gap-6"}>
+      <InvestmentsKpis overview={overview} />
+      {split && <SplitDonuts overview={overview} className={SIDE} />}
       <HoldingsCard overview={overview} actions={actions} />
     </div>
   );
 }
 
 /**
- * How fresh the prices are, under the title: "Prices from today, 16:10", and how many are out
- * of date. Plain text, never announced: automatic refreshes would chatter.
+ * When the prices were last updated, under the title ("Updated 19:23"), and an ⓘ naming the
+ * ones out of date. Plain text, never announced: automatic refreshes would chatter.
  */
-function PricesLine({ overview }: { overview: Overview }) {
+function UpdatedLine({ overview }: { overview: Overview }) {
   const { t, i18n } = useTranslation();
   const locale = useLocale();
   const now = useNow(60_000);
   if (overview.groups.length === 0) return null;
-  if (!overview.prices_as_of) return <>{t("investments.prices.waiting")}</>;
+  if (!overview.prices_as_of) return <>{t("investments.updated.waiting")}</>;
   const at = when(
     overview.prices_as_of,
     now,
     displayLocale(i18n.language, locale),
     locale,
   );
+  const stale = overview.groups
+    .flatMap((g) => g.lines)
+    .filter((l) => !l.sold_out && l.price?.stale)
+    .map((l) => l.instrument.symbol);
   return (
     <span className="flex flex-wrap items-center gap-x-1.5">
       <span>
         <Trans
-          i18nKey={`investments.prices.${at.kind}`}
+          i18nKey={`investments.updated.${at.kind}`}
           values={at}
           components={{ time: <time dateTime={overview.prices_as_of} /> }}
         />
       </span>
       {overview.stale > 0 && (
-        <>
-          <span aria-hidden="true">·</span>
-          <span
-            aria-hidden="true"
-            className="size-1.5 shrink-0 rounded-full bg-warning"
-          />
-          <span>
-            {t("investments.prices.outOfDate", { count: overview.stale })}
-          </span>
-        </>
+        <InfoTip
+          tone="warning"
+          label={t("investments.stale.label", { count: overview.stale })}
+          tip={t("investments.stale.tip", {
+            symbols: symbolList(stale, (list, count) =>
+              t("investments.kpi.leftOut.more", { list, count }),
+            ),
+          })}
+        />
       )}
     </span>
   );

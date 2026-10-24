@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { Trans, useTranslation } from "react-i18next";
-import { AlertCircle, Plus } from "lucide-react";
+import { AlertCircle } from "lucide-react";
 import { RowMenu } from "@/features/expenses/transactions/RowMenu";
 import { useLocale } from "@/features/household/useLocale";
 import { displayLocale, formatMoney } from "@/shared/format";
@@ -10,10 +10,12 @@ import { Sensitive } from "@/shared/ui/Sensitive";
 import type { Group, Line } from "./api";
 import { compareUnits } from "./entryForm";
 import type { MenuAction } from "./HoldingDialog";
+import { InstrumentLogo } from "./InstrumentLogo";
 import {
   age,
   closeAge,
   formatPrice,
+  KIND_SWATCH,
   lineUnits,
   listingLabel,
   shortDay,
@@ -23,23 +25,30 @@ import {
 
 /**
  * The table's grid from 52rem of its own width (container query on the Holdings table):
- * Holding, Units, Price, Value, Paid vs worth, Actions. Every row group and row is a subgrid
- * of it, so the columns line up across the kinds.
+ * Holding, Units, Price, Value, Actions. Every row group and row is a subgrid of it, so the
+ * columns line up across the kinds.
  */
 export const WIDE_GRID =
-  "[@container(min-width:52rem)]:grid [@container(min-width:52rem)]:grid-cols-[minmax(16rem,1fr)_repeat(4,auto)_auto] [@container(min-width:52rem)]:gap-x-6";
+  "[@container(min-width:52rem)]:grid [@container(min-width:52rem)]:grid-cols-[minmax(18rem,1fr)_repeat(3,auto)_auto] [@container(min-width:52rem)]:gap-x-6";
+/** How many columns the table has: a row of one cell across them all says so. */
+export const COLUMNS = 5;
 export const SUBGRID =
   "[@container(min-width:52rem)]:col-span-full [@container(min-width:52rem)]:grid [@container(min-width:52rem)]:grid-cols-subgrid [@container(min-width:52rem)]:gap-x-6";
 
-// Below 52rem a line stacks: the holding (name, then "GIX · Xetra · 12 × €100.00", then its
-// accounts) on the left, the value and Paid vs worth on the right. The buttons take a line of
-// their own on a phone; from 36rem they sit on the right, beside the accounts. From 52rem it
-// takes the table's columns. Cells align to the top, so whatever grows grows downward. No
-// row gap: a cell that is there sets its own space, so an empty one (an archived line has no
-// buttons) leaves none.
-const ROW = `grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-4 border-t border-border px-4 py-2.5 transition-colors hover:bg-surface-subtle/40 [grid-template-areas:'id_value'_'id_pvw'_'actions_actions'] [@container(min-width:36rem)]:[grid-template-areas:'id_value'_'id_pvw'_'id_actions'] sm:px-5 ${SUBGRID} [@container(min-width:52rem)]:[grid-template-areas:none]`;
-/** Space above a stacked cell, none once the line takes the table's columns. */
-const STACK_GAP = "mt-1 [@container(min-width:52rem)]:mt-0";
+// Below 52rem a line stacks: the holding (its logo, then its name, "GIX · Xetra · 12 ×
+// €100.00" and its accounts) on the left, the value on the right. The buttons take a line of
+// their own on a phone; from 36rem they sit on the right, under the value, level with the
+// accounts. From 52rem it takes the table's columns. Cells align to the top, so whatever
+// grows grows downward. No row gap: a cell that is there sets its own space, so an empty one
+// (an archived line has no buttons) leaves none.
+const ROW = `grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-4 border-t border-border px-4 py-2.5 transition-colors hover:bg-surface-subtle/40 [grid-template-areas:'id_value'_'actions_actions'] [@container(min-width:36rem)]:[grid-template-areas:'id_value'_'id_actions'] sm:px-5 ${SUBGRID} [@container(min-width:52rem)]:[grid-template-areas:none] [@container(min-width:52rem)]:items-center`;
+/**
+ * Buy, Sell and ⋯ always in the same three slots, so no button moves from row to row: a
+ * missing one leaves its slot empty. On a phone, a line of their own, right-aligned; from
+ * 36rem under the value, level with the accounts; from 52rem their own column.
+ */
+const ACTIONS =
+  "mt-1.5 grid grid-cols-[minmax(3.5rem,auto)_minmax(3.5rem,auto)_2rem] justify-end gap-2 [@container(min-width:36rem)]:self-end [@container(min-width:52rem)]:mt-0 [@container(min-width:52rem)]:min-w-[10rem] [@container(min-width:52rem)]:self-auto";
 
 /** A column cell on the table's grid; `area` is its place in the stacked layout. */
 const AT_WIDE = "[@container(min-width:52rem)]:[grid-area:auto]";
@@ -49,7 +58,8 @@ const WIDE_ONLY =
   "sr-only [@container(min-width:52rem)]:not-sr-only [@container(min-width:52rem)]:text-right";
 
 export type LineHandlers = {
-  onBuyMore: (line: Line) => void;
+  onBuy: (line: Line) => void;
+  onSell: (line: Line) => void;
   onMenu: (line: Line, action: MenuAction) => void;
   onRelist: (line: Line) => void;
   /** Whether an account the line is held in is archived (known once accounts load). */
@@ -76,10 +86,17 @@ export function HoldingGroup({
       >
         <div
           role="rowheader"
-          aria-colspan={6}
+          aria-colspan={COLUMNS}
           className={`flex items-baseline justify-between gap-4 ${SUBGRID}`}
         >
-          <h3>{t(`investments.kinds.${group.kind}`)}</h3>
+          {/* The kind's colour ties the table to the By kind donut. */}
+          <span className="flex items-center gap-2">
+            <span
+              aria-hidden="true"
+              className={`size-2 shrink-0 rounded-full ${KIND_SWATCH[group.kind]}`}
+            />
+            <h3>{t(`investments.kinds.${group.kind}`)}</h3>
+          </span>
           <span className="whitespace-nowrap text-right tabular-nums [@container(min-width:52rem)]:col-start-4">
             <Sensitive>{formatMoney(group.value, currency, locale)}</Sensitive>
           </span>
@@ -100,7 +117,8 @@ export function HoldingGroup({
 function HoldingLine({
   line,
   currency,
-  onBuyMore,
+  onBuy,
+  onSell,
   onMenu,
   onRelist,
   isArchived,
@@ -170,21 +188,19 @@ function HoldingLine({
   const byHand = line.accounts.some((a) => a.by_hand);
   const named = { name, symbol: instrument.symbol };
   // History reads the entries, so it is there whenever any were recorded by hand: in an open
-  // account, a sold-out line, or an archived account (read-only there). Sold and Edit units
-  // need units held in an open account.
+  // account, a sold-out line, or an archived account (read-only there). Sell needs units held
+  // by hand in an open account; Edit units an open by-hand account.
   const readable =
     byHand || soldOut || line.accounts.some((a) => isArchived(a.account_id));
-  const actionsOffered = (
-    byHand && !soldOut
-      ? ([
-          ["sold", "investments.line.sold"],
-          ["edit", "investments.line.editUnits"],
-          ["history", "investments.line.history"],
-        ] as const)
-      : readable
-        ? ([["history", "investments.line.history"]] as const)
-        : []
-  ) as readonly (readonly [MenuAction, string])[];
+  const canSell =
+    !soldOut &&
+    line.accounts.some((a) => a.by_hand && compareUnits(a.units, "0") > 0);
+  const actionsOffered = [
+    ...(byHand && !soldOut
+      ? [["edit", "investments.line.editUnits"] as const]
+      : []),
+    ...(readable ? [["history", "investments.line.history"] as const] : []),
+  ] as readonly (readonly [MenuAction, string])[];
   const menu = actionsOffered.map(([action, key]) => ({
     label: t(key),
     onSelect: () => onMenu(line, action),
@@ -192,56 +208,59 @@ function HoldingLine({
   // Priced, but not in the base currency: no rate to count it with.
   const noRate = line.value === null && price !== null && !soldOut;
 
-  const actions = line.can_buy_more || menu.length > 0;
+  const actions = line.can_buy_more || canSell || menu.length > 0;
 
   return (
     <>
       <div role="row" className={ROW}>
-        {/* The holding: its name, then (stacked only, shown to the eye) units × price, then the
-          accounts it is held in. */}
+        {/* The holding: its logo, its name, then (stacked only, shown to the eye) units ×
+          price, then the accounts it is held in. */}
         <div
           role="cell"
-          className={`flex min-w-0 flex-col gap-0.5 [grid-area:id] ${AT_WIDE}`}
+          className={`flex min-w-0 items-start gap-3 [grid-area:id] ${AT_WIDE} [@container(min-width:52rem)]:items-center`}
         >
-          <div className="flex min-w-0 items-baseline gap-2">
-            <span
-              title={name}
-              className={`min-w-0 truncate text-sm font-medium ${muted}`}
-            >
-              {name}
-            </span>
-            {soldOut && (
+          <InstrumentLogo instrument={instrument} size="md" />
+          <div className="flex min-w-0 flex-col gap-0.5">
+            <div className="flex min-w-0 items-baseline gap-2">
               <span
-                title={t("investments.line.soldOutHint")}
-                className="shrink-0 self-center"
+                title={name}
+                className={`min-w-0 truncate text-sm font-medium ${muted}`}
               >
-                <Badge>{t("investments.line.soldOut")}</Badge>
-                <span className="sr-only">
-                  {" "}
-                  {t("investments.line.soldOutHint")}
-                </span>
+                {name}
               </span>
-            )}
-            <span className="sr-only shrink-0 whitespace-nowrap text-xs text-text-muted [@container(min-width:52rem)]:not-sr-only">
-              {listing}
-            </span>
-          </div>
-          <div
-            aria-hidden="true"
-            className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-text-muted [@container(min-width:52rem)]:hidden"
-          >
-            <span className="tabular-nums">
-              {listing} · {units}
-              {priceText ? (
-                <> × {priceText}</>
-              ) : (
-                <> · {t("investments.line.noPrice")}</>
+              {soldOut && (
+                <span
+                  title={t("investments.line.soldOutHint")}
+                  className="shrink-0 self-center"
+                >
+                  <Badge>{t("investments.line.soldOut")}</Badge>
+                  <span className="sr-only">
+                    {" "}
+                    {t("investments.line.soldOutHint")}
+                  </span>
+                </span>
               )}
-              {upcoming && <> · {upcoming}</>}
-            </span>
-            {staleBadge}
+              <span className="sr-only shrink-0 whitespace-nowrap text-xs text-text-muted [@container(min-width:52rem)]:not-sr-only">
+                {listing}
+              </span>
+            </div>
+            <div
+              aria-hidden="true"
+              className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-text-muted [@container(min-width:52rem)]:hidden"
+            >
+              <span className="tabular-nums">
+                {listing} · {units}
+                {priceText ? (
+                  <> × {priceText}</>
+                ) : (
+                  <> · {t("investments.line.noPrice")}</>
+                )}
+                {upcoming && <> · {upcoming}</>}
+              </span>
+              {staleBadge}
+            </div>
+            <Accounts line={line} isArchived={isArchived} />
           </div>
-          <Accounts line={line} isArchived={isArchived} />
         </div>
 
         <div
@@ -268,7 +287,8 @@ function HoldingLine({
             </>
           ) : (
             <span className="text-text-muted">
-              {t("investments.line.noPrice")}
+              <span aria-hidden="true">—</span>
+              <span className="sr-only">{t("investments.line.noPrice")}</span>
             </span>
           )}
         </div>
@@ -290,65 +310,74 @@ function HoldingLine({
             >
               <Sensitive>{formatMoney(line.value, currency, locale)}</Sensitive>
             </span>
-          ) : (
+          ) : noRate ? (
             <span className="flex flex-col items-end text-sm text-text-muted">
               {t("investments.line.notCounted")}
-              {noRate && (
-                <span className="text-xs">
-                  {t("investments.line.noRate", { currency: price.currency })}
-                </span>
-              )}
+              <span className="text-xs">
+                {t("investments.line.noRate", { currency: price.currency })}
+              </span>
+            </span>
+          ) : (
+            <span className="text-sm text-text-muted">
+              <span aria-hidden="true">—</span>
+              <span className="sr-only">
+                {t("investments.line.notCounted")}
+              </span>
             </span>
           )}
         </div>
 
-        <div
-          role="cell"
-          className={`flex flex-col items-end text-right [grid-area:pvw] ${STACK_GAP} ${AT_WIDE}`}
-        >
-          {/* Paid vs worth left the API (owner feedback round 1); the frontend task removes
-              this column. */}
-          <span className="text-sm text-text-muted">
-            <span aria-hidden="true">—</span>
-            <span className="sr-only">{t("investments.line.paidUnknown")}</span>
-          </span>
-        </div>
-
-        {/* Bought more, then the menu in the outer slot. The cell keeps both buttons' width
-          from 52rem, so a line with fewer actions keeps the column steady. */}
-        <div
-          role="cell"
-          className={`flex items-center justify-end gap-2 [grid-area:actions] ${actions ? STACK_GAP : ""} ${AT_WIDE} [@container(min-width:52rem)]:min-w-[11.5rem]`}
-        >
-          {line.can_buy_more && (
-            <Button
-              variant="secondary"
-              size="sm"
-              icon={<Plus aria-hidden="true" className="h-4 w-4" />}
-              aria-label={t("investments.line.boughtMoreNamed", named)}
-              onClick={() => onBuyMore(line)}
-            >
-              {t("investments.line.boughtMore")}
-            </Button>
-          )}
-          {menu.length > 0 && (
-            <RowMenu
-              label={t("investments.line.more", named)}
-              items={menu}
-              tabbable
-              open={menuOpen}
-              onOpenChange={setMenuOpen}
-            />
+        <div role="cell" className={`[grid-area:actions] ${AT_WIDE}`}>
+          {actions && (
+            <div className={ACTIONS}>
+              {line.can_buy_more ? (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  className="w-full"
+                  aria-label={t("investments.line.buyNamed", named)}
+                  onClick={() => onBuy(line)}
+                >
+                  {t("investments.line.buy")}
+                </Button>
+              ) : (
+                <span />
+              )}
+              {canSell ? (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  className="w-full"
+                  aria-label={t("investments.line.sellNamed", named)}
+                  onClick={() => onSell(line)}
+                >
+                  {t("investments.line.sell")}
+                </Button>
+              ) : (
+                <span />
+              )}
+              {menu.length > 0 ? (
+                <RowMenu
+                  label={t("investments.line.more", named)}
+                  items={menu}
+                  tabbable
+                  open={menuOpen}
+                  onOpenChange={setMenuOpen}
+                />
+              ) : (
+                <span />
+              )}
+            </div>
           )}
         </div>
       </div>
-      {/* A never-priced line's notice: a row of its own, one cell across the six columns, so
-        it is never announced as a seventh column. It reads as part of the line above. */}
+      {/* A never-priced line's notice: a row of its own, one cell across the columns, so it
+        is never announced as another column. It reads as part of the line above. */}
       {price === null && !soldOut && (
         <div role="row" className={`px-4 pb-2.5 sm:px-5 ${SUBGRID}`}>
           <div
             role="cell"
-            aria-colspan={6}
+            aria-colspan={COLUMNS}
             className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-text [@container(min-width:52rem)]:col-span-full"
           >
             <span className="flex items-start gap-1.5">
@@ -372,7 +401,7 @@ function HoldingLine({
   );
 }
 
-/** "No price for ABC on Xetra yet. finpanel will try again at 12:10.", with the server's time. */
+/** "No price yet. Next try at 12:10.", with the server's time. */
 function NextTry({
   line,
   now,
@@ -386,13 +415,6 @@ function NextTry({
 }) {
   const { t } = useTranslation();
   const { instrument } = line;
-  const listing =
-    instrument.kind === "crypto"
-      ? instrument.symbol
-      : t("investments.line.listingOn", {
-          symbol: instrument.symbol,
-          exchange: instrument.exchange_name,
-        });
   if (!line.next_price_at) {
     // Never worked out here: the schedule is the server's.
     return (
@@ -401,7 +423,6 @@ function NextTry({
           instrument.kind === "crypto"
             ? "investments.line.noPriceHour"
             : "investments.line.noPriceMarket",
-          { listing },
         )}
       </span>
     );
@@ -410,7 +431,6 @@ function NextTry({
   return (
     <span>
       {t("investments.line.noPriceAt", {
-        listing,
         time: next.kind === "today" ? next.time : `${next.date}, ${next.time}`,
       })}
     </span>

@@ -1,15 +1,11 @@
-import type { ReactNode } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { AppLink } from "@/app/AppLink";
-import { monthName } from "@/features/expenses/month";
 import { useLocale } from "@/features/household/useLocale";
 import type { Overview } from "@/features/investments/api";
-import {
-  leftOutNotes,
-  nothingPriced,
-} from "@/features/investments/InvestmentsKpis";
-import { isMonthEnd, shortDay } from "@/features/investments/units";
-import { abs, sign } from "@/shared/decimal";
+import { ChangeAmount, ChangePct } from "@/features/investments/ChangeFigure";
+import { nothingPriced } from "@/features/investments/InvestmentsKpis";
+import { isLast30, shortDay } from "@/features/investments/units";
+import { sign } from "@/shared/decimal";
 import { displayLocale, formatMoney } from "@/shared/format";
 import { Sensitive } from "@/shared/ui/Sensitive";
 import { Stat } from "@/shared/ui/Stat";
@@ -17,9 +13,11 @@ import { Stat } from "@/shared/ui/Stat";
 const CELL = "bg-surface p-4 sm:p-5";
 
 /**
- * What the household's investments are worth today, in its currency, and how that moved since
- * last month's close (or, before the first close, how many holdings there are). The label
- * opens the Investments page. Broker cash is not in it: it is a balance, in Cash available.
+ * What the household's investments are worth today, in its currency, and how that moved over
+ * the last 30 days: "+€1,234.56 ▲ 2.1% · last 30 days", the % being the market's part, with
+ * what was added in its tooltip (or, before the first valuation, how many holdings there are).
+ * The label opens the Investments page. Broker cash is not in it: it is a balance, in Cash
+ * available.
  */
 export function InvestmentsFigure({
   overview,
@@ -34,8 +32,8 @@ export function InvestmentsFigure({
   const change = overview.last_30_days;
 
   const note = () => {
-    // Held, but nothing priced yet: €0.00 is no figure, and the tile says why.
-    if (nothingPriced(overview)) return leftOutNotes(overview, t).join(" · ");
+    // Held, but nothing priced yet: €0.00 is no figure.
+    if (nothingPriced(overview)) return t("home.kpi.investmentsWaiting");
     if (!change) {
       // The lines held: one sold out this month is listed on the page, not held.
       const count = overview.groups.reduce(
@@ -44,47 +42,35 @@ export function InvestmentsFigure({
       );
       return t("home.kpi.investmentsHoldings", { count });
     }
-    const byDay = !isMonthEnd(change.base_day);
-    const base = byDay
-      ? { date: shortDay(change.base_day, vocab) }
-      : { month: monthName(change.base_day.slice(0, 7), vocab) };
-    const moved = sign(change.change);
-    // Money put in or taken out is in the change, not the market's doing: said beside it,
-    // as the Investments page says it.
-    const added = sign(change.added);
-    const addedPart =
-      added === 0 ? null : (
-        <Trans
-          i18nKey={
-            added > 0 ? "investments.kpi.added" : "investments.kpi.takenOut"
-          }
-          values={{
-            amount: formatMoney(abs(change.added), overview.currency, locale),
-          }}
-          components={{ amount: <Sensitive>{null}</Sensitive> }}
-        />
-      );
-    if (moved === 0 && !addedPart)
+    const full = isLast30(change.base_day, new Date());
+    const date = shortDay(change.base_day, vocab);
+    if (sign(change.change) === 0 && sign(change.added) === 0)
       return t(
-        byDay ? "home.kpi.investmentsSameDay" : "home.kpi.investmentsSame",
-        base,
+        full ? "home.kpi.investmentsSame" : "home.kpi.investmentsSameDay",
+        { date },
       );
     return (
-      <>
-        <Trans
-          i18nKey={
-            byDay ? "home.kpi.investmentsSinceDay" : "home.kpi.investmentsSince"
-          }
-          values={{
-            ...base,
-            amount: formatMoney(change.change, overview.currency, locale, {
-              signDisplay: "exceptZero",
-            }),
-          }}
-          components={{ amount: <Change up={moved > 0} /> }}
-        />
-        {addedPart && <> · {addedPart}</>}
-      </>
+      <Trans
+        i18nKey={
+          full ? "home.kpi.investmentsLast30" : "home.kpi.investmentsSinceDay"
+        }
+        values={{
+          date,
+          amount: formatMoney(change.change, overview.currency, locale, {
+            signDisplay: "exceptZero",
+          }),
+        }}
+        components={{
+          amount: <ChangeAmount change={change} />,
+          pct: (
+            <ChangePct
+              change={change}
+              currency={overview.currency}
+              size="note"
+            />
+          ),
+        }}
+      />
     );
   };
 
@@ -105,15 +91,5 @@ export function InvestmentsFigure({
         note={note()}
       />
     </div>
-  );
-}
-
-/** The change's amount, which `Trans` fills in: a gain is green; a fall keeps the body colour
- *  and its minus sign (a dip is not an error). */
-function Change({ up, children }: { up: boolean; children?: ReactNode }) {
-  return (
-    <span className={up ? "text-success" : undefined}>
-      <Sensitive>{children}</Sensitive>
-    </span>
   );
 }

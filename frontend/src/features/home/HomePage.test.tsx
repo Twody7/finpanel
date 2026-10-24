@@ -902,6 +902,14 @@ describe("the everyday money figure", () => {
 });
 
 describe("the investments figure", () => {
+  // "Last 30 days" is 30 days back from finpanel's day.
+  beforeEach(() =>
+    vi.useFakeTimers({
+      toFake: ["Date"],
+      now: new Date("2026-10-24T09:00:00Z"),
+    }),
+  );
+  afterEach(() => vi.useRealTimers());
   const holdings = (over: Parameters<typeof overviewFixture>[0] = {}) =>
     server.use(
       http.get("/api/v1/investments/overview", () =>
@@ -954,20 +962,28 @@ describe("the investments figure", () => {
     expect(cash).toHaveTextContent(/across 1 account/i);
   });
 
-  test("says the change since last month's close, signed and green when up", async () => {
+  test("says the change over the last 30 days, then the market's part with an arrow", async () => {
     holdings();
     show();
     const figure = await cell();
-    expect(note(figure)).toHaveTextContent(/^\+€50\.00 since September close$/);
+    expect(note(figure)).toHaveTextContent(
+      /^\+€50\.00 Market up 3\.0%.* · last 30 days$/,
+    );
     expect(
       within(figure).getByText("+€50.00").closest(".text-success"),
     ).not.toBeNull();
+    // The % at the note's size, green as it is up, with what was added in its tooltip.
+    const pct = within(figure).getByRole("button", { name: "Market up 3.0%" });
+    expect(pct.closest(".text-xs.text-success")).not.toBeNull();
+    expect(pct).toHaveAccessibleDescription(
+      "All from the market: nothing added or taken out.",
+    );
   });
 
   test("a fall keeps its minus sign and the body colour", async () => {
     holdings({
       last_30_days: {
-        base_day: "2026-09-30",
+        base_day: "2026-09-24",
         change: "-75.50",
         pct: "-4.25",
         added: "0.00",
@@ -975,16 +991,23 @@ describe("the investments figure", () => {
     });
     show();
     const figure = await cell();
-    expect(note(figure)).toHaveTextContent(/^−€75\.50 since September close$/);
+    expect(note(figure)).toHaveTextContent(
+      /^−€75\.50 Market down 4\.3%.* · last 30 days$/,
+    );
     expect(
       within(figure).getByText("−€75.50").closest(".text-success"),
     ).toBeNull();
+    expect(
+      within(figure)
+        .getByRole("button", { name: "Market down 4.3%" })
+        .closest(".text-success"),
+    ).toBeNull();
   });
 
-  test("money put in or taken out is said beside the change, as on the page", async () => {
+  test("money put in is in the %'s tooltip, not the note", async () => {
     holdings({
       last_30_days: {
-        base_day: "2026-09-30",
+        base_day: "2026-09-24",
         change: "5102.00",
         pct: "2.04",
         added: "5000.00",
@@ -992,16 +1015,18 @@ describe("the investments figure", () => {
     });
     show();
     const figure = await cell();
-    // Most of it was put in, not earned: the tile says so (M8).
-    expect(note(figure)).toHaveTextContent(
-      /^\+€5,102\.00 since September close · €5,000\.00 added$/,
+    expect(note(figure)).not.toHaveTextContent(/€5,000\.00 added/);
+    expect(
+      within(figure).getByRole("button", { name: "Market up 2.0%" }),
+    ).toHaveAccessibleDescription(
+      "Includes €5,000.00 you added. The % is the market alone.",
     );
   });
 
   test("money taken out is said as taken out", async () => {
     holdings({
       last_30_days: {
-        base_day: "2026-09-30",
+        base_day: "2026-09-24",
         change: "-1180.00",
         pct: "1.67",
         added: "-1200.00",
@@ -1009,8 +1034,11 @@ describe("the investments figure", () => {
     });
     show();
     const figure = await cell();
-    expect(note(figure)).toHaveTextContent(
-      /^−€1,180\.00 since September close · €1,200\.00 taken out$/,
+    // The amount fell, the market rose: each part in its own sign's colour.
+    const pct = within(figure).getByRole("button", { name: "Market up 1.7%" });
+    expect(pct.closest(".text-success")).not.toBeNull();
+    expect(pct).toHaveAccessibleDescription(
+      "Includes €1,200.00 you took out. The % is the market alone.",
     );
   });
 
@@ -1037,7 +1065,7 @@ describe("the investments figure", () => {
     expect(note(figure)).toHaveTextContent(/^In 1 holding$/);
   });
 
-  test("a base that isn't a month's end is named by its day", async () => {
+  test("a shorter history is named by its day", async () => {
     holdings({
       last_30_days: {
         base_day: "2026-10-23",
@@ -1048,13 +1076,15 @@ describe("the investments figure", () => {
     });
     show();
     const figure = await cell();
-    expect(note(figure)).toHaveTextContent(/^\+€12\.00 since 23 Oct$/);
+    expect(note(figure)).toHaveTextContent(
+      /^\+€12\.00 Market up 0\.7%.* · since 23 Oct$/,
+    );
   });
 
   test("no change says so in words", async () => {
     holdings({
       last_30_days: {
-        base_day: "2026-09-30",
+        base_day: "2026-09-24",
         change: "0.00",
         pct: "0.00",
         added: "0.00",
@@ -1062,7 +1092,7 @@ describe("the investments figure", () => {
     });
     show();
     const figure = await cell();
-    expect(note(figure)).toHaveTextContent(/^No change since September close$/);
+    expect(note(figure)).toHaveTextContent(/^No change in 30 days$/);
   });
 
   test("holdings no source has priced yet say so, not just €0.00", async () => {
@@ -1079,12 +1109,10 @@ describe("the investments figure", () => {
     });
     show();
     const figure = await cell();
-    expect(note(figure)).toHaveTextContent(
-      /^1 holding has no price yet and isn't counted$/,
-    );
+    expect(note(figure)).toHaveTextContent(/^Waiting for prices$/);
   });
 
-  test("before the first month's close it counts the holdings", async () => {
+  test("before the first valuation it counts the holdings", async () => {
     holdings({ last_30_days: null });
     show();
     const figure = await cell();

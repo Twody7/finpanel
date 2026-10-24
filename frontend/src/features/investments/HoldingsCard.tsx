@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { Plus } from "lucide-react";
+import { ArrowDownUp } from "lucide-react";
 import { useAccounts } from "@/features/accounts/useAccounts";
 import { Button } from "@/shared/ui/Button";
 import { CARD, SectionHeader } from "@/shared/ui/Card";
@@ -18,9 +18,9 @@ const HEADER_ROW = `sr-only [@container(min-width:52rem)]:not-sr-only [@containe
 /**
  * Every holding in one table, so Units, Price and Value line up across the kinds: one row
  * group per kind (ETFs, Stocks, Funds, Crypto, Other), each line's largest value first and
- * never-priced lines last, as the server orders them. Record a buy, the page's one primary
- * action, sits in the card's header, next to what it adds to. One DOM at every width; the
- * table decides its layout by its own width.
+ * never-priced lines last, as the server orders them. Trade, the page's one primary action,
+ * sits in the card's header, next to what it changes. One DOM at every width; the table
+ * decides its layout by its own width.
  */
 export function HoldingsCard({
   overview,
@@ -43,20 +43,12 @@ export function HoldingsCard({
     ["units", "text-right"],
     ["price", "text-right"],
     ["value", "text-right"],
-    ["paidVsWorth", "text-right"],
     ["actions", "text-right"],
   ] as const;
   return (
     <HoldingsFrame
       className={className}
-      action={
-        <Button
-          icon={<Plus aria-hidden="true" className="h-4 w-4" />}
-          onClick={actions.recordBuy}
-        >
-          {t("investments.holdings.recordBuy")}
-        </Button>
-      }
+      action={<TradeButton onClick={actions.trade} />}
     >
       <div
         role="table"
@@ -78,7 +70,8 @@ export function HoldingsCard({
               key={group.kind}
               group={group}
               currency={overview.currency}
-              onBuyMore={actions.buyMore}
+              onBuy={actions.buy}
+              onSell={actions.sell}
               onMenu={actions.menu}
               onRelist={actions.relist}
               isArchived={isArchived}
@@ -87,6 +80,20 @@ export function HoldingsCard({
         </div>
       </div>
     </HoldingsFrame>
+  );
+}
+
+/** Trade: the page's one primary action, in the Holdings header and the empty state. ⇅, not
+ *  ⇄, which means a transfer in Expenses. */
+export function TradeButton({ onClick }: { onClick: () => void }) {
+  const { t } = useTranslation();
+  return (
+    <Button
+      icon={<ArrowDownUp aria-hidden="true" className="h-4 w-4" />}
+      onClick={onClick}
+    >
+      {t("investments.holdings.trade")}
+    </Button>
   );
 }
 

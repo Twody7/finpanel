@@ -84,13 +84,17 @@ test("groups holdings by kind with the accounts under each line", async () => {
     within(table)
       .getAllByRole("columnheader")
       .map((h) => h.textContent),
-  ).toEqual(["Holding", "Units", "Price", "Value", "Paid vs worth", "Actions"]);
+  ).toEqual(["Holding", "Units", "Price", "Value", "Actions"]);
+  // Paid vs worth is gone, everywhere.
+  expect(screen.queryByText(/Paid vs worth/)).not.toBeInTheDocument();
 
   const index = await rowOf("Global Index Fund");
   // One account: just its name.
   expect(index.getByText("Broker One")).toBeInTheDocument();
   expect(index.getAllByText("€1,200.00").length).toBeGreaterThan(0);
-  expect(index.getAllByText("+€200.00").length).toBeGreaterThan(0);
+  // No logo kept for it: its letter, silent beside the name.
+  expect(index.getByText("G")).toHaveAttribute("aria-hidden", "true");
+  expect(within(table).queryAllByRole("img")).toHaveLength(0);
 
   // Several accounts: each with its units, trailing zeros trimmed.
   const coin = await rowOf("Example Coin");
@@ -180,19 +184,28 @@ test("flags a stale price with its age and leaves a never-priced line out of the
   expect(index.getAllByText("€1,200.00").length).toBeGreaterThan(0);
 
   const abc = await rowOf("Alpha Beta Corp");
+  // A dash to the eye; words for screen readers.
   expect(abc.getAllByText("No price yet").length).toBeGreaterThan(0);
-  expect(abc.getByText("Not counted")).toBeInTheDocument();
-  expect(abc.getByText("Price paid not known")).toBeInTheDocument();
+  expect(abc.getByText("Not counted")).toHaveClass("sr-only");
 
+  // Worth today names what it leaves out behind a warning ⓘ after "Across N accounts".
   const band = await kpis();
+  const worth = band.getByText("Worth today").parentElement!;
+  expect(worth).toHaveTextContent("Across 3 accounts");
+  const leftOut = within(worth).getByRole("button", {
+    name: "1 holding isn't counted",
+  });
+  expect(leftOut).toHaveAccessibleDescription("No price yet: ABC.");
+  expect(leftOut.querySelector("svg")).toHaveClass("text-warning");
+  // The header names the prices out of date behind its own ⓘ.
   expect(
-    band.getByText("1 holding has no price yet and isn't counted"),
-  ).toBeInTheDocument();
-  // The header says how many prices are out of date.
-  expect(screen.getByText(/1 price is out of date/)).toBeInTheDocument();
+    screen.getByRole("button", { name: "1 price is out of date" }),
+  ).toHaveAccessibleDescription(
+    "Out of date: GIX. They still count, at their last price.",
+  );
 });
 
-test("a never-priced line says 'No price for ABC on Xetra yet. finpanel will try again at 12:10.' with Choose another market", async () => {
+test("a never-priced line says 'No price yet. Next try at 12:10.' with Change market", async () => {
   const { user } = renderPage(
     overviewFixture({
       unpriced: 1,
@@ -224,24 +237,17 @@ test("a never-priced line says 'No price for ABC on Xetra yet. finpanel will try
     }),
   );
   const notice = await noticeOf("Alpha Beta Corp");
-  // A row of its own, one cell across the six columns: never read as a seventh column.
+  // A row of its own, one cell across the five columns: never read as a sixth column.
   expect(notice).toHaveAttribute("role", "row");
   const cells = within(notice).getAllByRole("cell");
   expect(cells).toHaveLength(1);
-  expect(cells[0]).toHaveAttribute("aria-colspan", "6");
+  expect(cells[0]).toHaveAttribute("aria-colspan", "5");
   const abc = within(notice);
-  // The market by its name, never Yahoo's code.
-  expect(
-    abc.getByText(
-      "No price for ABC on Xetra yet. finpanel will try again at 12:10.",
-    ),
-  ).toBeInTheDocument();
+  expect(abc.getByText("No price yet. Next try at 12:10.")).toBeInTheDocument();
   // A button, not a link: it opens a dialog.
-  await user.click(abc.getByRole("button", { name: "Choose another market" }));
+  await user.click(abc.getByRole("button", { name: "Change market" }));
   expect(
-    await screen.findByRole("dialog", {
-      name: "Choose another market for ABC",
-    }),
+    await screen.findByRole("dialog", { name: "Change market for ABC" }),
   ).toBeInTheDocument();
 });
 
@@ -261,42 +267,52 @@ test("without a next try time, a never-priced line says when finpanel tries agai
   );
   const coin = within(await noticeOf("Example Coin"));
   expect(
-    coin.getByText(
-      "No price for EXC yet. finpanel will try again within the hour.",
-    ),
+    coin.getByText("No price yet. Next try within the hour."),
   ).toBeInTheDocument();
 });
 
-test("shows Since January with what was added beside it", async () => {
+test("Last 30 days and Since January: the amount, then the market's part with an arrow", async () => {
   renderPage();
   const band = await kpis();
   const year = band.getByText("Since January").parentElement!;
-  expect(within(year).getByText("+€300.00")).toBeInTheDocument();
-  // The percentage is the market's part, and says so beside money added.
-  expect(year).toHaveTextContent("+21.4% from the market · €200.00 added");
-  // The month's close, with nothing added: no "added" part.
-  const month = band.getByText("Since September close").parentElement!;
-  expect(within(month).getByText("+€50.00")).toBeInTheDocument();
-  expect(month).toHaveTextContent("+3.0%");
-  expect(month).not.toHaveTextContent("added");
-  // A gain is green; the worth and Paid vs worth are there too.
-  expect(within(year).getByText("+€300.00").closest(".text-success")).not.toBe(
-    null,
+  const amount = within(year).getByText("+€300.00");
+  // A gain is green.
+  expect(amount.closest(".text-success")).not.toBe(null);
+  // The %: the market's part, smaller, in its own sign's colour, with what was added in its
+  // tooltip rather than in words beside it.
+  const pct = within(year).getByRole("button", { name: "Market up 21.4%" });
+  expect(pct).toHaveAccessibleDescription(
+    "Includes €200.00 you added. The % is the market alone.",
   );
+  expect(pct.closest(".text-success")).not.toBe(null);
+  expect(pct.closest(".text-sm")).not.toBe(null);
+  expect(pct.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+  expect(year).not.toHaveTextContent(/€200\.00 added|from the market/);
+
+  // 30 days back from today: "Last 30 days", nothing added.
+  const recent = band.getByText("Last 30 days").parentElement!;
+  expect(within(recent).getByText("+€50.00")).toBeInTheDocument();
+  expect(
+    within(recent).getByRole("button", { name: "Market up 3.0%" }),
+  ).toHaveAccessibleDescription(
+    "All from the market: nothing added or taken out.",
+  );
+
   expect(band.getByText("Worth today").parentElement!).toHaveTextContent(
-    "€1,700.00",
+    "€1,700.00Across 3 accounts",
   );
-  expect(band.getByText("Across 3 accounts")).toBeInTheDocument();
-  expect(band.getByText("Paid vs worth").parentElement!).toHaveTextContent(
-    "+€200.00Only where the price paid is known",
-  );
+  // Nothing left out: no ⓘ.
+  expect(
+    within(band.getByText("Worth today").parentElement!).queryByRole("button"),
+  ).not.toBeInTheDocument();
+  expect(band.queryByText(/Paid vs worth/)).not.toBeInTheDocument();
 });
 
-test("a fall is signed, not red, and money taken out says so", async () => {
+test("a fall is signed, not red, and money taken out is in the %'s tooltip", async () => {
   renderPage(
     overviewFixture({
       last_30_days: {
-        base_day: "2026-09-30",
+        base_day: "2026-09-24",
         change: "-80.00",
         pct: "-4.49",
         added: "-120.00",
@@ -304,14 +320,43 @@ test("a fall is signed, not red, and money taken out says so", async () => {
     }),
   );
   const band = await kpis();
-  const month = band.getByText("Since September close").parentElement!;
-  const figure = within(month).getByText("−€80.00");
+  const recent = band.getByText("Last 30 days").parentElement!;
+  const figure = within(recent).getByText("−€80.00");
   expect(figure.closest(".text-danger")).toBe(null);
   expect(figure.closest(".text-success")).toBe(null);
-  expect(month).toHaveTextContent("−4.5% from the market · €120.00 taken out");
+  const pct = within(recent).getByRole("button", {
+    name: "Market down 4.5%",
+  });
+  expect(pct.closest(".text-success, .text-danger")).toBe(null);
+  expect(pct).toHaveAccessibleDescription(
+    "Includes €120.00 you took out. The % is the market alone.",
+  );
 });
 
-test("shows the first snapshot's day when there is no year-end yet", async () => {
+test("money added that outweighs a market fall: a green amount, but the ▼ % keeps its own colour", async () => {
+  renderPage(
+    overviewFixture({
+      last_30_days: {
+        base_day: "2026-09-24",
+        change: "1800.00",
+        pct: "-1.02",
+        added: "2000.00",
+      },
+    }),
+  );
+  const band = await kpis();
+  const recent = band.getByText("Last 30 days").parentElement!;
+  expect(
+    within(recent).getByText("+€1,800.00").closest(".text-success"),
+  ).not.toBe(null);
+  const pct = within(recent).getByRole("button", {
+    name: "Market down 1.0%",
+  });
+  expect(pct.closest(".text-success")).toBe(null);
+  expect(pct.querySelector("svg")).toHaveClass("rotate-180");
+});
+
+test("a shorter history says the day it starts from, and one cell when both start then", async () => {
   renderPage(
     overviewFixture({
       last_30_days: {
@@ -332,11 +377,11 @@ test("shows the first snapshot's day when there is no year-end yet", async () =>
   // Both changes start on the same day: one cell, not two identical figures.
   expect(band.getAllByText("Since 23 Oct")).toHaveLength(1);
   expect(band.queryByText("Since January")).not.toBeInTheDocument();
-  expect(band.queryByText(/close$/)).not.toBeInTheDocument();
+  expect(band.queryByText("Last 30 days")).not.toBeInTheDocument();
   expect(band.getAllByText("+€12.00")).toHaveLength(1);
 });
 
-test("before the first valuation the changes wait for tonight", async () => {
+test("before the first valuation the changes are ready tomorrow", async () => {
   renderPage(
     overviewFixture({
       last_30_days: null,
@@ -344,130 +389,24 @@ test("before the first valuation the changes wait for tonight", async () => {
     }),
   );
   const band = await kpis();
-  expect(band.getAllByText("Ready after tonight's valuation")).toHaveLength(2);
-  expect(
-    band.getByText("Add a price when you record a buy to see this"),
-  ).toBeInTheDocument();
+  expect(band.getByText("Last 30 days").parentElement!).toHaveTextContent(
+    "Last 30 days—Ready tomorrow",
+  );
+  expect(band.getByText("Since January").parentElement!).toHaveTextContent(
+    "Since January—Ready tomorrow",
+  );
 });
 
-test("broker cash sits under its own heading and is not in Worth today", async () => {
-  server.use(
-    http.get("/api/v1/accounts", () =>
-      HttpResponse.json([
-        {
-          id: "a-broker",
-          kind: "manual",
-          connection_id: null,
-          aspsp_name: null,
-          connection_status: null,
-          display_name: "Broker One",
-          provider_name: null,
-          product: null,
-          iban_tail: null,
-          currency: "EUR",
-          manual_kind: "broker_cash",
-          in_expenses: false,
-          sync_interval_hours: 6,
-          history_days: 90,
-          last_synced_at: null,
-          last_sync_status: null,
-          last_sync_error: null,
-          archived_at: null,
-          transaction_count: 0,
-          balance: {
-            amount: "350.0000",
-            currency: "EUR",
-            balance_type: "manual",
-            reference_date: null,
-            source: "manual",
-            captured_at: at(21, 10, 0),
-          },
-        },
-      ]),
-    ),
-  );
-  const puts: unknown[] = [];
-  server.use(
-    http.put("/api/v1/accounts/:id/balance", async ({ request, params }) => {
-      const body = (await request.json()) as { amount: string };
-      puts.push({ id: params.id, ...body });
-      return HttpResponse.json({
-        amount: body.amount,
-        currency: "EUR",
-        balance_type: "manual",
-        reference_date: null,
-        source: "manual",
-        captured_at: at(24, 10, 0),
-      });
-    }),
-  );
-  const { user } = renderPage();
-  const cash = within(
-    await screen.findByRole("region", {
-      name: "Cash at brokers and exchanges",
-    }),
-  );
+test("the cash at brokers is not on the page: it is edited on Admin → Accounts", async () => {
+  renderPage();
+  await holdings();
   expect(
-    cash.getByText(
-      "Not in the investments total. It counts in Cash available on your Dashboard.",
-    ),
-  ).toBeInTheDocument();
-  expect(cash.getByText("Broker One")).toBeInTheDocument();
-  expect(cash.getByText("€350.00")).toBeInTheDocument();
-  expect(await cash.findByText(/^Updated/)).toHaveTextContent(
-    "Updated 3 days ago",
-  );
-  // The total is the holdings' worth alone: 1,700, not 2,050.
-  const band = await kpis();
-  expect(band.getByText("Worth today").parentElement!).toHaveTextContent(
-    "€1,700.00",
-  );
-  expect(screen.queryByText("€2,050.00")).not.toBeInTheDocument();
-
-  // Update: one field, the same one Manage account uses.
-  await user.click(
-    cash.getByRole("button", { name: "Update the cash at Broker One" }),
-  );
-  const dialog = within(
-    await screen.findByRole("dialog", { name: "Cash at Broker One" }),
-  );
-  const field = dialog.getByLabelText("Balance in EUR");
-  expect(field).toHaveFocus();
+    screen.queryByRole("region", { name: /Cash at brokers/ }),
+  ).not.toBeInTheDocument();
+  expect(screen.queryByText(/Cash at/)).not.toBeInTheDocument();
   expect(
-    dialog.getByText("Currently €350.00. Set it to what Broker One shows."),
-  ).toBeInTheDocument();
-  await user.clear(field);
-  await user.type(field, "abc");
-  await user.tab();
-  expect(
-    dialog.getByText("Enter the balance as a number, like 3685.50."),
-  ).toBeInTheDocument();
-  // A thousands separator is no decimal comma: "3,685" is refused, never saved as 3.685.
-  await user.clear(field);
-  await user.type(field, "3,685");
-  await user.tab();
-  expect(
-    dialog.getByText("Enter the balance as a number, like 3685.50."),
-  ).toBeInTheDocument();
-  await user.click(dialog.getByRole("button", { name: "Save" }));
-  expect(puts).toEqual([]);
-  await user.clear(field);
-  await user.type(field, "400");
-  await user.click(dialog.getByRole("button", { name: "Save" }));
-  await waitFor(() =>
-    expect(puts).toEqual([{ id: "a-broker", amount: "400" }]),
-  );
-  expect(
-    await screen.findByText("Cash at Broker One set to €400.00."),
-  ).toBeInTheDocument();
-  // Undo puts the previous balance back.
-  await user.click(screen.getByRole("button", { name: "Undo" }));
-  await waitFor(() =>
-    expect(puts).toEqual([
-      { id: "a-broker", amount: "400" },
-      { id: "a-broker", amount: "350.0000" },
-    ]),
-  );
+    screen.queryByRole("button", { name: /Update the cash/ }),
+  ).not.toBeInTheDocument();
 });
 
 test("an empty household sees the ways to start", async () => {
@@ -486,43 +425,47 @@ test("an empty household sees the ways to start", async () => {
     await screen.findByRole("heading", { name: "No investments yet" }),
   ).toBeInTheDocument();
   expect(
-    screen.getByText(
-      "Record what you hold and finpanel keeps its value current: prices arrive on their own during the day.",
-    ),
+    screen.getByText("Add what you hold. Prices update on their own."),
   ).toBeInTheDocument();
   // Nothing to sum yet: no band, no split, no Holdings card, no promises of later versions.
   expect(
     screen.queryByRole("region", { name: "Your investments at a glance" }),
   ).not.toBeInTheDocument();
-  expect(screen.queryByText("Split by kind")).not.toBeInTheDocument();
+  expect(screen.queryByText("Split")).not.toBeInTheDocument();
   expect(screen.queryByRole("table")).not.toBeInTheDocument();
   expect(screen.queryByText(/coming soon/i)).not.toBeInTheDocument();
-  expect(screen.queryByText(/prices from/i)).not.toBeInTheDocument();
-  // The cash still shows.
-  expect(
-    screen.getByRole("region", { name: "Cash at brokers and exchanges" }),
-  ).toBeInTheDocument();
-  // The one way to start is a real button that opens the dialog.
-  const buttons = screen.getAllByRole("button", { name: "Record a buy" });
+  expect(screen.queryByText(/updated/i)).not.toBeInTheDocument();
+  // No cash card below it.
+  expect(screen.queryByText(/Cash at/)).not.toBeInTheDocument();
+  // The one way to start is a real button that opens Trade, with no Sell: nothing is held.
+  const buttons = screen.getAllByRole("button", { name: "Trade" });
   expect(buttons).toHaveLength(1);
   await user.click(buttons[0]!);
+  const dialog = await screen.findByRole("dialog", { name: "Trade" });
   expect(
-    await screen.findByRole("dialog", { name: "Record a buy" }),
+    await within(dialog).findByRole("button", { name: "Cancel" }),
   ).toBeInTheDocument();
+  expect(
+    within(dialog).queryByRole("button", { name: "Sell" }),
+  ).not.toBeInTheDocument();
 });
 
-test("the header says how fresh the prices are", async () => {
+test("the header says when the prices were updated", async () => {
   renderPage(overviewFixture({ prices_as_of: at(24, 9, 10) }));
-  const line = await screen.findByText(/^Prices from/);
-  expect(line).toHaveTextContent("Prices from today, 09:10");
+  const line = await screen.findByText(/^Updated/);
+  expect(line).toHaveTextContent(/^Updated 09:10$/);
+  // Nothing out of date: no ⓘ.
+  expect(
+    screen.queryByRole("button", { name: /out of date/ }),
+  ).not.toBeInTheDocument();
   // The time is a <time>, for assistive tech and the machine-readable instant.
   expect(line.querySelector("time")).toHaveAttribute("dateTime", at(24, 9, 10));
 });
 
 test("prices from an earlier day name it", async () => {
   renderPage(overviewFixture({ prices_as_of: at(23, 20, 10) }));
-  expect(await screen.findByText(/^Prices from/)).toHaveTextContent(
-    "Prices from yesterday, 20:10",
+  expect(await screen.findByText(/^Updated/)).toHaveTextContent(
+    "Updated yesterday, 20:10",
   );
 });
 
@@ -547,7 +490,7 @@ test("units dated after today show beside the units, not in them", async () => {
   expect(index.getAllByText("+2 from 25 Oct").length).toBeGreaterThan(0);
 });
 
-test("one kind needs no split; two or more get a bar with a legend", async () => {
+test("one holding needs no split; two kinds get both donuts, each with its legend", async () => {
   serve(
     overviewFixture({
       groups: [{ kind: "etf", value: "1200.00", lines: [lineFixture()] }],
@@ -556,33 +499,94 @@ test("one kind needs no split; two or more get a bar with a legend", async () =>
   );
   const { unmount } = render(<InvestmentsPage />, { wrapper: TestProviders });
   await holdings();
-  expect(screen.queryByText("Split by kind")).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("region", { name: "Split" }),
+  ).not.toBeInTheDocument();
   unmount();
 
   renderPage();
-  const split = within(
-    await screen.findByRole("region", { name: "Split by kind" }),
-  );
-  const items = split.getAllByRole("listitem");
-  expect(items.map((i) => i.textContent)).toEqual([
-    "ETFs71%€1,200.00",
-    "Crypto29%€500.00",
+  const split = within(await screen.findByRole("region", { name: "Split" }));
+  expect(
+    split.getAllByRole("heading", { level: 3 }).map((h) => h.textContent),
+  ).toEqual(["By kind", "By holding"]);
+  // The legend is the donut's accessible version: name, %, and the amount for screen readers.
+  const kinds = within(split.getByRole("region", { name: "By kind" }));
+  expect(kinds.getAllByRole("listitem").map((i) => i.textContent)).toEqual([
+    "ETFs71%, €1,200.00",
+    "Crypto29%, €500.00",
   ]);
+  const byHolding = within(split.getByRole("region", { name: "By holding" }));
+  expect(byHolding.getAllByRole("listitem").map((i) => i.textContent)).toEqual([
+    "GGlobal Index Fund71%, €1,200.00",
+    "EExample Coin29%, €500.00",
+  ]);
+  // The donuts are for the eye.
+  for (const svg of document.querySelectorAll("svg[viewBox='0 0 100 100']"))
+    expect(svg).toHaveAttribute("aria-hidden", "true");
 });
 
-test("each line offers Bought more and a menu with Sold, Edit units and History", async () => {
+test("two holdings of one kind: the split by holding alone", async () => {
+  renderPage(
+    overviewFixture({
+      worth: "1500.00",
+      groups: [
+        {
+          kind: "etf",
+          value: "1500.00",
+          lines: [
+            lineFixture(),
+            lineFixture({
+              instrument: {
+                ...lineFixture().instrument,
+                id: "i-wld",
+                name: "World Example",
+                symbol: "WLD",
+              },
+              value: "300.00",
+            }),
+          ],
+        },
+      ],
+      split: [{ kind: "etf", value: "1500.00", pct: "100.00" }],
+    }),
+  );
+  const split = within(await screen.findByRole("region", { name: "Split" }));
+  expect(
+    split.getAllByRole("heading", { level: 3 }).map((h) => h.textContent),
+  ).toEqual(["By holding"]);
+});
+
+test("Hide amounts blurs the legend's amounts, never its percentages", async () => {
+  localStorage.setItem("finpanel.hideAmounts", "true");
+  renderPage();
+  const kinds = within(await screen.findByRole("region", { name: "By kind" }));
+  const [etfs] = kinds.getAllByRole("listitem");
+  expect(etfs).toHaveTextContent("71%");
+  expect(within(etfs!).getByText("hidden")).toBeInTheDocument();
+});
+
+test("each line offers Buy and Sell, and a menu with Edit units and History", async () => {
   const { user } = renderPage();
   const index = await rowOf("Global Index Fund");
-  await user.click(
-    index.getByRole("button", { name: "Bought more Global Index Fund · GIX" }),
-  );
-  const dialog = await screen.findByRole("dialog", { name: "Bought more GIX" });
-  await user.click(
-    within(dialog).getAllByRole("button", { name: "Close" })[0]!,
-  );
+  for (const [button, title] of [
+    ["Buy Global Index Fund · GIX", "Buy GIX"],
+    ["Sell Global Index Fund · GIX", "Sell GIX"],
+  ] as const) {
+    const control = index.getByRole("button", { name: button });
+    // Short words to the eye; the holding for screen readers.
+    expect(control).toHaveTextContent(/^(Buy|Sell)$/);
+    await user.click(control);
+    const dialog = await screen.findByRole("dialog", { name: title });
+    // The side is chosen: no switch.
+    expect(
+      within(dialog).queryByRole("group", { name: "Trade" }),
+    ).not.toBeInTheDocument();
+    await user.click(
+      within(dialog).getAllByRole("button", { name: "Close" })[0]!,
+    );
+  }
 
   for (const [item, title] of [
-    ["Sold", "Sold GIX"],
     ["Edit units", "Edit units of GIX"],
     ["History", "History of GIX"],
   ] as const) {
@@ -590,7 +594,6 @@ test("each line offers Bought more and a menu with Sold, Edit units and History"
       index.getByRole("button", { name: "More for Global Index Fund · GIX" }),
     );
     expect(screen.getAllByRole("menuitem").map((m) => m.textContent)).toEqual([
-      "Sold",
       "Edit units",
       "History",
     ]);
@@ -601,11 +604,38 @@ test("each line offers Bought more and a menu with Sold, Edit units and History"
     );
   }
 
-  // Record a buy is the Holdings card's one primary action.
-  await user.click(screen.getByRole("button", { name: "Record a buy" }));
+  // Trade is the Holdings card's one primary action.
+  await user.click(screen.getByRole("button", { name: "Trade" }));
   expect(
-    await screen.findByRole("dialog", { name: "Record a buy" }),
+    await screen.findByRole("dialog", { name: "Trade" }),
   ).toBeInTheDocument();
+});
+
+test("the action slots stay put: a line without Buy keeps Sell and ⋯ where they are", async () => {
+  renderPage(
+    overviewFixture({
+      groups: [
+        {
+          kind: "etf",
+          value: "1200.00",
+          lines: [lineFixture({ can_buy_more: false })],
+        },
+        { kind: "crypto", value: "500.00", lines: [coinLine()] },
+      ],
+    }),
+  );
+  const index = await rowOf("Global Index Fund");
+  const sell = index.getByRole("button", {
+    name: "Sell Global Index Fund · GIX",
+  });
+  const slots = sell.parentElement!;
+  expect(slots.children).toHaveLength(3);
+  expect(slots.children[0]!.tagName).toBe("SPAN");
+  expect(slots.children[0]).toBeEmptyDOMElement();
+  expect(slots.children[1]).toBe(sell);
+  expect(
+    index.queryByRole("button", { name: /^Buy / }),
+  ).not.toBeInTheDocument();
 });
 
 test("a line in an archived account offers History only and says the account is archived", async () => {
@@ -636,7 +666,7 @@ test("a line in an archived account offers History only and says the account is 
   const index = await rowOf("Global Index Fund");
   expect(await index.findByText("Old broker (archived)")).toBeInTheDocument();
   expect(
-    index.queryByRole("button", { name: /^Bought more/ }),
+    index.queryByRole("button", { name: /^(Buy|Sell) / }),
   ).not.toBeInTheDocument();
   // Its entries can still be read (M14): History, read-only there.
   const { user } = { user: userEvent.setup() };
@@ -687,12 +717,12 @@ test("a line sold out stays listed, muted, with History to correct a mistaken sa
   ).toBeInTheDocument();
   expect(index.getByText("Global Index Fund")).toHaveClass("text-text-muted");
   expect(index.getAllByText("€0.00")[0]).toHaveClass("text-text-muted");
-  // No Bought more, and no never-priced notice: a price for it no longer matters.
+  // No Buy or Sell, and no never-priced notice: a price for it no longer matters.
   expect(
-    index.queryByRole("button", { name: /^Bought more/ }),
+    index.queryByRole("button", { name: /^(Buy|Sell) / }),
   ).not.toBeInTheDocument();
   expect(
-    screen.queryByRole("button", { name: "Choose another market" }),
+    screen.queryByRole("button", { name: "Change market" }),
   ).not.toBeInTheDocument();
   await user.click(
     index.getByRole("button", { name: "More for Global Index Fund · GIX" }),
@@ -737,12 +767,12 @@ test("a priced line with no exchange rate says so, not that it has no price", as
   expect(index.getByText("No exchange rate for TWD")).toBeInTheDocument();
   const band = await kpis();
   expect(
-    band.getByText("1 holding has no exchange rate for TWD and isn't counted"),
-  ).toBeInTheDocument();
-  expect(band.queryByText(/no price yet/)).not.toBeInTheDocument();
+    band.getByRole("button", { name: "1 holding isn't counted" }),
+  ).toHaveAccessibleDescription("No rate for TWD: GIX.");
+  expect(band.queryByText(/No price yet/)).not.toBeInTheDocument();
   // It has a price, so no notice offers another market.
   expect(
-    screen.queryByRole("button", { name: "Choose another market" }),
+    screen.queryByRole("button", { name: "Change market" }),
   ).not.toBeInTheDocument();
 });
 
@@ -772,9 +802,10 @@ test("a tiny holding is a holding: units are compared at their own scale", async
   );
   const band = await kpis();
   // A priced line holds something: the figures are figures, not "waiting for a price".
-  expect(
-    band.queryByText("Shown once a price arrives"),
-  ).not.toBeInTheDocument();
+  expect(band.queryByText("Waiting for prices")).not.toBeInTheDocument();
+  expect(band.getByText("Worth today").parentElement!).toHaveTextContent(
+    "€1,700.00",
+  );
   const coin = await rowOf("Example Coin");
   expect(coin.getAllByText("€3.00").length).toBeGreaterThan(0);
 });
@@ -882,11 +913,10 @@ test("selling everything of a line moves focus to the Holdings heading once the 
   const user = userEvent.setup();
   const index = await rowOf("Global Index Fund");
   await user.click(
-    index.getByRole("button", { name: "More for Global Index Fund · GIX" }),
+    index.getByRole("button", { name: "Sell Global Index Fund · GIX" }),
   );
-  await user.click(screen.getByRole("menuitem", { name: "Sold" }));
   const dialog = within(
-    await screen.findByRole("dialog", { name: "Sold GIX" }),
+    await screen.findByRole("dialog", { name: "Sell GIX" }),
   );
   await user.type(await dialog.findByLabelText("Units"), "12");
   await user.click(dialog.getByRole("button", { name: "Save" }));
@@ -981,9 +1011,15 @@ test("holdings no source has priced yet read as waiting for a price, not as €0
   );
   const band = await kpis();
   expect(band.queryByText(/Across 0 accounts/)).not.toBeInTheDocument();
+  const worth = band.getByText("Worth today").parentElement!;
+  // No €0.00 for want of a price: a dash, "Waiting for prices" and why behind the ⓘ.
+  expect(worth).toHaveTextContent(/^Worth today—Waiting for prices/);
   expect(
-    band.getByText("1 holding has no price yet and isn't counted"),
-  ).toBeInTheDocument();
-  expect(band.getAllByText("Shown once a price arrives")).toHaveLength(2);
+    within(worth).getByRole("button", { name: "1 holding isn't counted" }),
+  ).toHaveAccessibleDescription("No price yet: GIX.");
+  // The changes: a dash, and no note (the ⓘ already says why).
+  expect(band.getByText("Last 30 days").parentElement!).toHaveTextContent(
+    /^Last 30 days—$/,
+  );
   expect(band.queryByText("+€50.00")).not.toBeInTheDocument();
 });

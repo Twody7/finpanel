@@ -1,4 +1,4 @@
-import { clockTime, closeAge, weekDay } from "./units";
+import { clockTime, closeAge, isLast30, symbolList, weekDay } from "./units";
 
 test("a time of day follows the household's convention, without a padded hour in 12-hour time", () => {
   const at = new Date(2026, 9, 26, 8, 10);
@@ -15,4 +15,20 @@ test("a close is as old as the days since it closed, never less than one", () =>
 
 test("a calendar day names its weekday without slipping a day", () => {
   expect(weekDay("2026-10-20", "en-GB")).toBe("Tue 20 Oct");
+});
+
+test("a tip names at most five symbols, then how many more", () => {
+  const more = (list: string, count: number) => `${list} and ${count} more`;
+  expect(symbolList(["BTC", "NVD"], more)).toBe("BTC, NVD");
+  expect(symbolList(["A", "B", "C", "D", "E", "F", "G"], more)).toBe(
+    "A, B, C, D, E and 2 more",
+  );
+});
+
+test("Last 30 days: the base is 30 days back on finpanel's UTC day, else the history is shorter", () => {
+  const now = new Date("2026-10-24T09:00:00Z");
+  expect(isLast30("2026-09-24", now)).toBe(true);
+  expect(isLast30("2026-09-20", now)).toBe(true);
+  expect(isLast30("2026-09-25", now)).toBe(false);
+  expect(isLast30("2026-10-23", now)).toBe(false);
 });

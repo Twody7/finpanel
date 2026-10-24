@@ -1,6 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 
-// Drives the Investments page against the real stack: a buy recorded through Record a buy,
+// Drives the Investments page against the real stack: a buy recorded through Trade,
 // the line it makes, then a delete from History and its Undo.
 //
 // Nothing here depends on a price source. The search's answer comes from outside finpanel
@@ -59,8 +59,8 @@ test("records a buy of a listing with no price, and shows it as not counted", as
     page.getByRole("heading", { level: 1, name: "Investments" }),
   ).toBeVisible();
 
-  await page.getByRole("button", { name: "Record a buy" }).first().click();
-  const dialog = page.getByRole("dialog", { name: "Record a buy" });
+  await page.getByRole("button", { name: "Trade" }).first().click();
+  const dialog = page.getByRole("dialog", { name: "Trade" });
   await dialog
     .getByRole("combobox", { name: "What did you buy?" })
     .fill("e2ex");
@@ -94,15 +94,9 @@ test("records a buy of a listing with no price, and shows it as not counted", as
   await expect(line(page)).toContainText("2");
   await expect(line(page)).toContainText("No price yet");
   await expect(line(page)).toContainText("Not counted");
+  await expect(page.getByText(/^No price yet\. Next try /)).toBeVisible();
   await expect(
-    page.getByText(
-      new RegExp(
-        `^No price for ${SYMBOL} on ${EXCHANGE} yet\\. finpanel will try again`,
-      ),
-    ),
-  ).toBeVisible();
-  await expect(
-    page.getByRole("button", { name: "Choose another market" }),
+    page.getByRole("button", { name: "Change market" }),
   ).toBeVisible();
 });
 

@@ -15,6 +15,7 @@ import { Sensitive } from "@/shared/ui/Sensitive";
 import { useToast } from "@/shared/ui/Toast";
 import { useDeleteEntry, type Line } from "./api";
 import { HOLDINGS_HEADING_ID } from "./HoldingsCard";
+import { InstrumentLogo } from "./InstrumentLogo";
 import { formatPrice, lineUnits } from "./units";
 
 /** A unit count in a summary: bold, and blurred under Hide amounts. */
@@ -31,8 +32,9 @@ export const exactUnits = (units: string, locale: string) =>
   formatUnits(units, locale);
 
 /**
- * Under a dialog's title: the holding's name and market, and, where the form changes it, what
- * is held and today's price ("Global Index Fund · Xetra · You hold 12 · today €100.00").
+ * Under a dialog's title: the holding's logo, name and market, and, where the form changes
+ * it, what is held and today's price ("Global Index Fund · Xetra · You hold 12 · today
+ * €100.00").
  */
 export function LineSubtitle({
   line,
@@ -47,28 +49,31 @@ export function LineSubtitle({
   const { instrument } = line;
   const crypto = instrument.kind === "crypto";
   return (
-    <p className="-mt-3 text-sm text-text-muted">
-      {crypto || show === "units"
-        ? instrument.name
-        : t("investments.dialog.subtitle", {
-            name: instrument.name,
-            exchange: instrument.exchange_name,
-          })}
-      {show !== "name" && (
-        <>
-          {" · "}
-          <Trans
-            i18nKey="investments.dialog.youHold"
-            values={{ units: lineUnits(line.units, instrument.kind, locale) }}
-            components={{ units: <Sensitive /> }}
-          />
-        </>
-      )}
-      {show === "holding" &&
-        line.price &&
-        ` · ${t("investments.dialog.today", {
-          price: formatPrice(line.price.amount, line.price.currency, locale),
-        })}`}
+    <p className="-mt-3 flex items-start gap-2 text-sm text-text-muted">
+      <InstrumentLogo instrument={instrument} size="xs" />
+      <span className="min-w-0">
+        {crypto || show === "units"
+          ? instrument.name
+          : t("investments.dialog.subtitle", {
+              name: instrument.name,
+              exchange: instrument.exchange_name,
+            })}
+        {show !== "name" && (
+          <>
+            {" · "}
+            <Trans
+              i18nKey="investments.dialog.youHold"
+              values={{ units: lineUnits(line.units, instrument.kind, locale) }}
+              components={{ units: <Sensitive /> }}
+            />
+          </>
+        )}
+        {show === "holding" &&
+          line.price &&
+          ` · ${t("investments.dialog.today", {
+            price: formatPrice(line.price.amount, line.price.currency, locale),
+          })}`}
+      </span>
     </p>
   );
 }

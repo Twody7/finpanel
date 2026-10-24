@@ -3,6 +3,7 @@ import {
   add,
   compare,
   fromScaled,
+  percentOf,
   fromUnits,
   negate,
   ratio,
@@ -45,4 +46,12 @@ test("units keep ten decimals exactly, trailing zeros trimmed", () => {
   expect(fromScaled(toScaled("12.0000000000", 10), 10)).toBe("12");
   expect(fromScaled(toScaled("0.1", 10) + toScaled("0.2", 10), 10)).toBe("0.3");
   expect(fromScaled(-64_000_000n, 10)).toBe("-0.0064");
+});
+
+test("a share in percent, exactly: no float on the way", () => {
+  expect(percentOf("86786.00", "184650.00")).toBe("47.0002");
+  expect(percentOf("1", "3")).toBe("33.3333");
+  expect(percentOf("0.10", "0.30")).toBe("33.3333");
+  expect(percentOf("5", "1000")).toBe("0.5000");
+  expect(percentOf("1", "0")).toBe("0.0000");
 });

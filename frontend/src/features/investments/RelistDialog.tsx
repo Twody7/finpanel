@@ -9,7 +9,7 @@ import { useRelist, type Line, type Listing } from "./api";
 import { ListingSearch, PickedListing } from "./ListingSearch";
 
 /**
- * Choose another market (UX review §2.7), for a line no price has reached: the search,
+ * Change market (UX review §2.7), for a line no price has reached: the search,
  * prefilled with the ISIN (else the name), and everything held of it, history included,
  * follows the market picked. No Undo: choosing again moves it back.
  */
