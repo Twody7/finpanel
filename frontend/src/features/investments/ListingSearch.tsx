@@ -344,17 +344,17 @@ export function PickedListing({
   );
 }
 
-/**
- * Sell's picker: what is held by hand, filtered here as the person types (no search goes
- * out), largest value first, each with its logo, name · symbol and how much is held. The
- * same combobox as the search: arrows, Home/End, Enter to pick, Escape closes the list first.
- */
 /** Sell's order: the largest holding first, never-priced ones last, each by name. */
 export const sellOrder = (a: Line, b: Line) =>
   (a.value === null ? 1 : 0) - (b.value === null ? 1 : 0) ||
   (a.value !== null && b.value !== null ? compare(b.value, a.value) : 0) ||
   a.instrument.name.localeCompare(b.instrument.name);
 
+/**
+ * Sell's picker: what is held by hand, filtered here as the person types (no search goes
+ * out), largest value first, each with its logo, name · symbol and how much is held. The
+ * same combobox as the search: arrows, Home/End, Enter to pick, Escape closes the list first.
+ */
 export function HeldSearch({
   label,
   lines,

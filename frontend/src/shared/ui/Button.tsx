@@ -14,8 +14,10 @@ type Props = ButtonHTMLAttributes<HTMLButtonElement> & {
 
 // Brand Kit v2: primary is the one blue action in a context; secondary sits on the surface
 // with a strong border so it reads on a card and on the page alike; danger only for an action
-// that destroys something. Green is never a button (one owner exception: `buy`, below). There is no borderless variant: anything
-// that acts looks like a button (src/styles/noTextButtons.test.ts).
+// that destroys something. Green is never a button. Owner exceptions on Investments: `buy`
+// and `sell`, below (green, and red on an action that destroys nothing; CLAUDE.md). There is
+// no borderless variant: anything that acts looks like a button
+// (src/styles/noTextButtons.test.ts).
 const variants: Record<Variant, string> = {
   primary: "bg-primary text-on-primary hover:bg-primary-hover",
   secondary:
