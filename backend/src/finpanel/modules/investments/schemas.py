@@ -379,3 +379,5 @@ class OverviewOut(BaseModel):
     owned_accounts: list[OwnedAccountOut]
     accounts: list[AccountValueOut]
     exchanges: list[ExchangeOut]
+    # Refresh prices waits until then (five minutes from the last click's run); None: now.
+    next_refresh_allowed_at: datetime | None

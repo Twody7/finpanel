@@ -3,7 +3,7 @@ from __future__ import annotations
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Header, Query, Request, Response
+from fastapi import APIRouter, Depends, Header, Query, Request, Response, status
 from pydantic import StringConstraints
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -23,6 +23,7 @@ from finpanel.modules.investments.schemas import (
     RecordOut,
     RelistIn,
 )
+from finpanel.modules.jobs.schemas import JobRunOut
 from finpanel.modules.settings.service import SettingsService
 
 router = APIRouter(prefix="/investments", tags=["investments"])
@@ -41,6 +42,25 @@ async def overview(
 ) -> OverviewOut:
     """The household's holdings (or, with `owner`, a child's), grouped by kind."""
     return await service.overview(db, user.household_id, owner)
+
+
+@router.post(
+    "/prices/refresh",
+    response_model=JobRunOut,
+    status_code=status.HTTP_202_ACCEPTED,
+    dependencies=[Depends(require_csrf)],
+    responses={429: {"description": "Refreshed less than five minutes ago; see Retry-After"}},
+)
+async def refresh_prices(
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_session),
+) -> JobRunOut:
+    """Queue a refresh of the household's prices now, whatever the hour (Ruling 52), or hand
+    back the one already queued or running. The page follows the run to its end. At most one
+    every five minutes: inside that, 429 with `Retry-After` and `retry_at`."""
+    run = await service.refresh_prices_now(db, user.household_id)
+    await db.commit()
+    return run
 
 
 @router.get("/search", response_model=list[ListingOut])

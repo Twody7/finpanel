@@ -9,6 +9,10 @@ gap's snapshots recomputed), then the daily file at 16:10 UTC.
 The run never fails because prices were unavailable: a source with no answer is a count in the
 result, and the next run asks again.
 
+Refresh prices (Ruling 52) queues `{"household_id": ..., "force": true}`: that household's held
+listings of every kind, whatever the hour, through the same sources, fallbacks and Alpha
+Vantage budget. `service.refresh_prices_now` queues it and keeps the five-minute cooldown.
+
 `investments.logos` is queued when a listing is added (`{"instrument_id": ...}`) and fetches
 its logo in the worker, so no request waits on CoinGecko or FMP (Ruling 43). Run now, with no
 payload, fetches every listing still without one. With `investments.fetch_logos` off it asks
@@ -118,15 +122,32 @@ async def _refresh_fx(ctx: JobContext, now: datetime) -> _Fx:
         return _Fx(rows=written)
 
 
+def _forced_for(payload: dict[str, Any]) -> uuid.UUID | None:
+    """The household a Refresh prices click asked for; None for the hourly run."""
+    if "household_id" not in payload:
+        return None
+    try:
+        return uuid.UUID(str(payload["household_id"]))
+    except ValueError:
+        # Only finpanel queues these: a bad one is a bug or tampering, and the run fails.
+        raise ValueError("price refresh: household_id is not an id") from None
+
+
 async def refresh_prices(ctx: JobContext, payload: dict[str, Any]) -> dict[str, Any]:
     now = _now()
-    # None: every kind. Off market hours only the kinds that trade round the clock.
-    kinds: set[str] | None = None if refreshes("stock", now) else {"crypto"}
+    only = _forced_for(payload)
+    force = only is not None and payload.get("force") is True
+    # None: every kind. Off market hours only the kinds that trade round the clock, unless a
+    # person asked for the prices now.
+    kinds: set[str] | None = None if force or refreshes("stock", now) else {"crypto"}
     rates = await _refresh_fx(ctx, now)
 
     refreshed = failed = 0
     async with _pricing(ctx) as pricing, ctx.session_factory() as session:
-        for household_id in await _households(session):
+        households = await _households(session)
+        if only is not None:
+            households = [h for h in households if h == only]
+        for household_id in households:
             result = await prices.refresh(session, pricing, household_id, kinds=kinds)
             # The rows are written after the requests, in their own short commit.
             await session.commit()

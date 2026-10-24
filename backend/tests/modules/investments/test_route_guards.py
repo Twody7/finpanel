@@ -26,6 +26,7 @@ def _routes(app: FastAPI) -> list[tuple[str, str]]:
     assert out, "no investments routes found"
     assert any(path.endswith("/investments/overview") for _, path in out)
     assert any(m == "POST" and path.endswith("/investments/entries") for m, path in out)
+    assert any(m == "POST" and path.endswith("/investments/prices/refresh") for m, path in out)
     return out
 
 

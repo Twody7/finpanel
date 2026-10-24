@@ -12,7 +12,7 @@ from __future__ import annotations
 import logging
 import uuid
 from collections import defaultdict
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
 from sqlalchemy import delete, func, select, update
@@ -23,6 +23,7 @@ from finpanel.core.errors import BadGateway, BadRequest, Conflict, NotFound
 from finpanel.modules.banking import service as banking
 from finpanel.modules.household import service as household_service
 from finpanel.modules.investments import fx, instruments, jobs, ledger, prices, valuation
+from finpanel.modules.investments.errors import RefreshTooSoon
 from finpanel.modules.investments.logos import service as logos
 from finpanel.modules.investments.models import Holding, Instrument, LedgerEntry
 from finpanel.modules.investments.pricing import service as pricing_service
@@ -53,6 +54,7 @@ from finpanel.modules.investments.schemas import (
     UpcomingOut,
 )
 from finpanel.modules.jobs import service as jobs_service
+from finpanel.modules.jobs.schemas import JobRunOut
 from finpanel.modules.settings.service import SettingsService
 
 log = logging.getLogger("finpanel.investments")
@@ -74,6 +76,48 @@ INSTRUMENT_NOT_FOUND = "Instrument not found"
 def now() -> datetime:
     """When staleness is judged from. Tests patch this."""
     return datetime.now(UTC)
+
+
+# Refresh prices (Ruling 52): one forced run per household in this long, from its start. The
+# sources are rate-limited (Alpha Vantage: 25 requests a day), so a click can't spend them.
+REFRESH_COOLDOWN = timedelta(minutes=5)
+
+
+async def next_refresh_allowed_at(
+    session: AsyncSession, household_id: uuid.UUID, at: datetime
+) -> datetime | None:
+    """When Refresh prices may queue a run again: five minutes after the household's last
+    forced run started (queued and not started yet: after it was queued). None when it may
+    now. The hourly run never counts."""
+    last = await jobs_service.latest_run_by(
+        session, jobs.JOB_NAME, "household_id", str(household_id)
+    )
+    if last is None:
+        return None
+    allowed = (last.started_at or last.created_at) + REFRESH_COOLDOWN
+    return allowed if allowed > at else None
+
+
+async def refresh_prices_now(session: AsyncSession, household_id: uuid.UUID) -> JobRunOut:
+    """Queue the household's forced price refresh, or hand back the one already queued or
+    running, so a second click (another tab, a reload) follows it. Outside that, at most one
+    every five minutes (`RefreshTooSoon`). Two requests at once queue nothing twice: the
+    second waits for the first's commit (a transaction lock per household). Flushes; the
+    caller commits."""
+    await session.execute(
+        select(func.pg_advisory_xact_lock(func.hashtext(f"investments.refresh:{household_id}")))
+    )
+    key = str(household_id)
+    run = (await jobs_service.active_runs_by(session, jobs.JOB_NAME, "household_id")).get(key)
+    if run is None:
+        at = now()
+        allowed = await next_refresh_allowed_at(session, household_id, at)
+        if allowed is not None:
+            raise RefreshTooSoon(allowed, at)
+        run = await jobs_service.enqueue(
+            session, jobs.JOB_NAME, {"household_id": key, "force": True}
+        )
+    return jobs_service.run_out(run)
 
 
 def _money(amount: Decimal) -> Decimal:
@@ -327,6 +371,7 @@ async def overview(
             for account_id, value in per_account.items()
         ],
         exchanges=exchanges,
+        next_refresh_allowed_at=await next_refresh_allowed_at(session, household_id, at),
     )
 
 

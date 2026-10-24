@@ -67,6 +67,24 @@ async def active_runs_by(
     return {str(run.payload[key]): run for run in (await session.execute(q)).scalars()}
 
 
+async def latest_run_by(
+    session: AsyncSession,
+    job_name: str,
+    key: str,
+    value: str,
+    registry: JobRegistry = job_registry,
+) -> JobRun | None:
+    """A job's newest run, in any state, whose payload has `key` set to `value`."""
+    _ensure_registered(job_name, registry)
+    q = (
+        select(JobRun)
+        .where(JobRun.job_name == job_name, JobRun.payload[key].astext == value)
+        .order_by(JobRun.created_at.desc(), JobRun.id.desc())
+        .limit(1)
+    )
+    return (await session.execute(q)).scalar_one_or_none()
+
+
 async def queued_runs_held(
     session: AsyncSession, job_name: str, registry: JobRegistry = job_registry
 ) -> list[JobRun]:

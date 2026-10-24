@@ -1669,3 +1669,110 @@ async def test_the_overview_reads_a_partial_sale_as_money_out(
         "added": "-36.0000",
         "left_out": 0,
     }
+
+
+# Refresh prices (Ruling 52)
+
+REFRESH = f"{BASE}/prices/refresh"
+
+
+async def _run(app: FastAPI, run_id: str) -> JobRun:
+    async with app.state.session_factory() as s:
+        run = await s.get(JobRun, uuid.UUID(run_id))
+        assert run is not None
+        return run
+
+
+async def _set_run(app: FastAPI, run_id: str, **values: Any) -> None:
+    async with _committed(app) as s:
+        run = await s.get(JobRun, uuid.UUID(run_id))
+        assert run is not None
+        for name, value in values.items():
+            setattr(run, name, value)
+
+
+async def test_refresh_prices_queues_a_forced_run_for_the_household(
+    app: FastAPI, logged_in: httpx.AsyncClient, household: Household
+) -> None:
+    before = (await logged_in.get(f"{BASE}/overview")).json()
+    assert before["next_refresh_allowed_at"] is None
+
+    r = await logged_in.post(REFRESH, headers=await _csrf(logged_in))
+    assert r.status_code == 202, r.text
+    run = r.json()
+    assert (run["job_name"], run["status"]) == ("investments.refresh_prices", "queued")
+    assert run["payload"] == {"household_id": str(household.id), "force": True}
+    stored = await _run(app, run["id"])
+    assert stored.status == "queued"
+
+
+async def test_a_second_click_follows_the_run_already_queued_or_running(
+    app: FastAPI, logged_in: httpx.AsyncClient
+) -> None:
+    h = await _csrf(logged_in)
+    first = (await logged_in.post(REFRESH, headers=h)).json()
+    again = await logged_in.post(REFRESH, headers=h)
+    assert again.status_code == 202 and again.json()["id"] == first["id"]
+
+    await _set_run(app, first["id"], status="running", started_at=NOW)
+    running = await logged_in.post(REFRESH, headers=h)
+    assert running.status_code == 202, running.text
+    assert (running.json()["id"], running.json()["status"]) == (first["id"], "running")
+    async with app.state.session_factory() as s:
+        count = (
+            await s.execute(
+                select(func.count())
+                .select_from(JobRun)
+                .where(JobRun.job_name == "investments.refresh_prices")
+            )
+        ).scalar_one()
+    assert count == 1
+
+
+async def test_refresh_prices_waits_five_minutes_from_the_last_forced_runs_start(
+    app: FastAPI, logged_in: httpx.AsyncClient
+) -> None:
+    h = await _csrf(logged_in)
+    first = (await logged_in.post(REFRESH, headers=h)).json()
+    started = datetime(2026, 10, 23, 15, 59, tzinfo=UTC)  # a minute before now
+    await _set_run(
+        app, first["id"], status="success", started_at=started, finished_at=NOW, metadata_={}
+    )
+
+    r = await logged_in.post(REFRESH, headers=h)
+    assert r.status_code == 429, r.text
+    assert r.headers["Retry-After"] == "240"
+    problem = r.json()
+    assert problem["type"].endswith("/rate-limited")
+    assert datetime.fromisoformat(problem["retry_at"]) == datetime(2026, 10, 23, 16, 4, tzinfo=UTC)
+    assert problem["detail"]
+    # The overview says the same, so the button is disabled without asking.
+    body = (await logged_in.get(f"{BASE}/overview")).json()
+    assert body["next_refresh_allowed_at"] == "2026-10-23T16:04:00Z"
+
+    # Five minutes after it started, a click queues a new run; the overview has no wait.
+    await _set_run(app, first["id"], started_at=datetime(2026, 10, 23, 15, 55, tzinfo=UTC))
+    assert (await logged_in.get(f"{BASE}/overview")).json()["next_refresh_allowed_at"] is None
+    later = await logged_in.post(REFRESH, headers=h)
+    assert later.status_code == 202, later.text
+    assert later.json()["id"] != first["id"]
+
+
+async def test_the_hourly_run_never_starts_the_cooldown(
+    app: FastAPI, logged_in: httpx.AsyncClient
+) -> None:
+    """Only a click's forced run counts: the scheduled run (no payload) is the same job, and
+    neither follows it nor waits on it."""
+    async with _committed(app) as s:
+        s.add(
+            JobRun(
+                job_name="investments.refresh_prices",
+                status="running",
+                started_at=NOW,
+                payload={},
+            )
+        )
+    assert (await logged_in.get(f"{BASE}/overview")).json()["next_refresh_allowed_at"] is None
+    r = await logged_in.post(REFRESH, headers=await _csrf(logged_in))
+    assert r.status_code == 202, r.text
+    assert r.json()["payload"]["force"] is True

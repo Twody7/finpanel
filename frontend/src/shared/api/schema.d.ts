@@ -1612,6 +1612,28 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/investments/prices/refresh": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Refresh Prices
+     * @description Queue a refresh of the household's prices now, whatever the hour (Ruling 52), or hand
+     *     back the one already queued or running. The page follows the run to its end. At most one
+     *     every five minutes: inside that, 429 with `Retry-After` and `retry_at`.
+     */
+    post: operations["refresh_prices_api_v1_investments_prices_refresh_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/investments/search": {
     parameters: {
       query?: never;
@@ -3423,6 +3445,8 @@ export interface components {
       accounts: components["schemas"]["AccountValueOut"][];
       /** Exchanges */
       exchanges: components["schemas"]["ExchangeOut"][];
+      /** Next Refresh Allowed At */
+      next_refresh_allowed_at: string | null;
     };
     /**
      * OwnedAccountOut
@@ -7332,6 +7356,33 @@ export interface operations {
         content: {
           "application/json": components["schemas"]["HTTPValidationError"];
         };
+      };
+    };
+  };
+  refresh_prices_api_v1_investments_prices_refresh_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["JobRunOut"];
+        };
+      };
+      /** @description Refreshed less than five minutes ago; see Retry-After */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
       };
     };
   };

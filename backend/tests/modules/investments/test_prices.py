@@ -418,6 +418,48 @@ async def test_the_job_prices_crypto_every_hour_and_the_rest_at_market_hours(
     assert (market["refreshed"], market["failed"]) == (4, 0)
 
 
+async def test_a_forced_run_prices_every_kind_at_any_hour_within_the_alpha_vantage_budget(
+    app: FastAPI,
+    household: Household,
+    fake_pricing: FakePricing,
+    fake_ecb: FakeEcb,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Refresh prices (Ruling 52): the household's held listings, whatever the hour, through
+    the same sources and the same Alpha Vantage budget as the hourly run."""
+    await _committed_instruments(app, household)
+    fake_pricing.coingecko.default_price = Decimal("3")
+    fake_pricing.alpha_vantage.default_price = Decimal("9")
+    fake_pricing.today = date(2026, 10, 24)
+    async with app.state.session_factory() as s:
+        # Today's 25 Alpha Vantage requests are spent.
+        await SettingsService(s, app.state.data_keys).set(
+            USAGE_KEY, {"day": "2026-10-24", "count": 25}, None
+        )
+        await s.commit()
+    monkeypatch.setattr(jobs, "_now", lambda: datetime(2026, 10, 24, 12, 10, tzinfo=UTC))  # Sat
+
+    forced = await jobs.refresh_prices(
+        _ctx(app), {"household_id": str(household.id), "force": True}
+    )
+    # The stocks were asked for on a Saturday; Yahoo had nothing and Alpha Vantage, its budget
+    # spent, was asked nothing: they keep their old rows and count as failed.
+    assert (forced["refreshed"], forced["failed"]) == (1, 3)
+    assert {item.symbol for item in fake_pricing.yahoo.asked} == {"AAA", "BBB", "CCC"}
+    assert fake_pricing.alpha_vantage.asked == []
+
+    fake_pricing.yahoo.default_price = Decimal("9")
+    again = await jobs.refresh_prices(_ctx(app), {"household_id": str(household.id), "force": True})
+    assert (again["refreshed"], again["failed"]) == (4, 0)
+
+
+async def test_a_forced_run_for_an_id_that_is_not_one_fails(
+    app: FastAPI, household: Household, fake_pricing: FakePricing, fake_ecb: FakeEcb
+) -> None:
+    with pytest.raises(ValueError, match="household_id"):
+        await jobs.refresh_prices(_ctx(app), {"household_id": "not-an-id", "force": True})
+
+
 async def test_the_job_backfills_fx_once_then_refreshes_it_daily_at_16(
     app: FastAPI,
     household: Household,
