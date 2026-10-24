@@ -709,7 +709,7 @@ async def test_delete_then_restore_an_entry(
         ({"cash_amount": "20.0000"}, "A buy's cash goes out: its amount is below zero"),
         (
             {"type": "sell", "units": "-2.0000000000", "cash_amount": "-20.0000"},
-            "A sale's cash comes in: its amount is above zero",
+            "A sale's cash is its proceeds less its fees: its sign doesn't match them",
         ),
         (
             {"type": "adjust", "price": None, "fees": None},
@@ -746,6 +746,64 @@ async def test_an_undo_whose_cash_contradicts_its_type_is_refused(
     async with _committed(app) as s:
         assert await s.get(LedgerEntry, uuid.UUID(entry["id"])) is None
         assert await banking.manual_balance(s, broker.id) == Decimal("1000.0000")
+
+
+async def test_a_sale_whose_fees_outweigh_its_proceeds_can_be_deleted_and_put_back(
+    app: FastAPI, logged_in: httpx.AsyncClient, broker: Account, listing: Instrument
+) -> None:
+    h = await _csrf(logged_in)
+    base = {"instrument_id": str(listing.id), "account_id": str(broker.id), "day": "2026-10-21"}
+    r = await logged_in.post(
+        f"{BASE}/entries", json={**base, "type": "buy", "units": "2", "price": "10"}, headers=h
+    )
+    assert r.status_code == 200, r.text
+    # 1 unit at 1, with 5 of fees: the sale costs 4 of cash.
+    r = await logged_in.post(
+        f"{BASE}/entries",
+        json={**base, "type": "sell", "units": "1", "price": "1", "fees": "5"},
+        headers=h,
+    )
+    assert r.status_code == 200, r.text
+    sale = r.json()["entries"][0]
+    assert sale["cash_amount"] == "-4.0000"
+
+    r = await logged_in.delete(f"{BASE}/entries/{sale['id']}", headers=h)
+    assert r.status_code == 200, r.text
+    deleted = r.json()
+    assert deleted["cash_amount"] == "-4.0000"
+    async with _committed(app) as s:
+        assert await banking.manual_balance(s, broker.id) == Decimal("980.0000")
+
+    # A forged undo whose cash says the sale brought money in is refused.
+    r = await logged_in.post(
+        f"{BASE}/entries/restore", json={**deleted, "cash_amount": "4.0000"}, headers=h
+    )
+    assert r.status_code == 422, r.text
+    assert "A sale's cash is its proceeds less its fees" in r.text
+
+    r = await logged_in.post(f"{BASE}/entries/restore", json=deleted, headers=h)
+    assert r.status_code == 200, r.text
+    assert r.json()["cash_amount"] == "-4.0000"
+    async with _committed(app) as s:
+        assert await banking.manual_balance(s, broker.id) == Decimal("976.0000")
+
+
+async def test_an_entry_its_undo_would_refuse_is_not_deleted_rather_than_a_500(
+    app: FastAPI, logged_in: httpx.AsyncClient, broker: Account, listing: Instrument
+) -> None:
+    async with _committed(app) as s:
+        await _entry(s, broker, listing, "3", date(2026, 10, 1), price="10")
+        # Written some other way than the ledger: a sale whose cash contradicts its fees.
+        row = await _entry(s, broker, listing, "-1", date(2026, 10, 2), price="1", fees="5")
+        row.cash_amount, row.cash_currency = Decimal("4"), "EUR"
+        row_id = row.id
+    r = await logged_in.delete(f"{BASE}/entries/{row_id}", headers=await _csrf(logged_in))
+    assert (r.status_code, r.json()["detail"]) == (
+        409,
+        "This entry holds values its undo couldn't put back, so it isn't deleted",
+    )
+    async with _committed(app) as s:
+        assert await s.get(LedgerEntry, row_id) is not None
 
 
 async def test_entries_of_another_households_instrument_are_not_found(

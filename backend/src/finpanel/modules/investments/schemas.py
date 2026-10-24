@@ -107,17 +107,32 @@ class DeletedEntry(BaseModel):
             raise ValueError("A cash amount goes with its currency")
         if self.type == "adjust" and (self.price is not None or self.fees is not None):
             raise ValueError("An adjustment has no price or fees")
-        # Cash moves the way the entry's type says: out for a buy, in for a sale.
+        # Cash moves the way the entry says: out for a buy; for a sale, its proceeds less its
+        # fees, which is money out when the fees are the larger (Ruling 35).
         if self.cash_amount is not None:
             if self.type in ("adjust", "opening"):
                 raise ValueError("An adjustment or an opening moves no cash")
             if self.type == "buy" and self.cash_amount >= 0:
                 raise ValueError("A buy's cash goes out: its amount is below zero")
-            if self.type == "sell" and self.cash_amount <= 0:
-                raise ValueError("A sale's cash comes in: its amount is above zero")
+            if self.type == "sell" and _sign(self.cash_amount) != _sale_sign(self):
+                raise ValueError(
+                    "A sale's cash is its proceeds less its fees: its sign doesn't match them"
+                )
         if self.owner_child_id is not None:
             raise ValueError(NO_CHILDREN_YET)
         return self
+
+
+def _sign(value: Decimal) -> int:
+    return (value > 0) - (value < 0)
+
+
+def _sale_sign(entry: DeletedEntry) -> int:
+    """The sign of what a sale moves: |units| x price less fees; 0 without a price (a sale
+    with no price moves no cash, so any cash it carries is refused)."""
+    if entry.price is None:
+        return 0
+    return _sign(-entry.units * entry.price - (entry.fees or Decimal(0)))
 
 
 class DeletedEntryOut(DeletedEntry):

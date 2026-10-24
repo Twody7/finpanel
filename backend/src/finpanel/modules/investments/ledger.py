@@ -8,11 +8,13 @@ neither is touched here.
 
 from __future__ import annotations
 
+import logging
 import uuid
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
 
+from pydantic import ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -31,11 +33,14 @@ from finpanel.modules.investments.schemas import (
     EntryIn,
 )
 
+log = logging.getLogger("finpanel.investments")
+
 ZERO = Decimal(0)
 # Kraken holdings are not written yet (a seam): an exchange account's units will be Kraken's.
 FROM_KRAKEN = "Kraken's units come from Kraken"
 TOO_MUCH = "That is more money than an account can hold"
 ENTRY_NOT_FOUND = "Entry not found"
+UNDOABLE = "This entry holds values its undo couldn't put back, so it isn't deleted"
 ARCHIVED = "The account is archived: restore it to record entries"
 FUTURE = "The date is in the future: pick today or an earlier day"
 NO_RATES = "Exchange rates aren't loaded yet: try again in a minute"
@@ -512,23 +517,31 @@ async def delete_entry(
             raise Conflict(
                 "Later sales or edits took some of these units: delete those first, then this one"
             )
-    deleted = DeletedEntry(
-        id=row.id,
-        holding_id=holding.id,
-        account_id=account.id,
-        instrument_id=holding.instrument_id,
-        owner_child_id=row.owner_child_id,
-        day=row.day,
-        type=row.type,
-        units=row.units,
-        price=row.price,
-        fees=row.fees,
-        cash_amount=row.cash_amount,
-        cash_currency=row.cash_currency,
-        source=row.source,
-        external_id=row.external_id,
-        note=row.note,
-    )
+    try:
+        deleted = DeletedEntry(
+            id=row.id,
+            holding_id=holding.id,
+            account_id=account.id,
+            instrument_id=holding.instrument_id,
+            owner_child_id=row.owner_child_id,
+            day=row.day,
+            type=row.type,
+            units=row.units,
+            price=row.price,
+            fees=row.fees,
+            cash_amount=row.cash_amount,
+            cash_currency=row.cash_currency,
+            source=row.source,
+            external_id=row.external_id,
+            note=row.note,
+        )
+    except ValidationError:
+        # Every rule the undo checks is one the ledger keeps when it writes, so this is a row
+        # written some other way: refused (and logged), never a 500.
+        log.warning(
+            "entry not deletable: its undo would be refused", extra={"entry_id": str(row.id)}
+        )
+        raise Conflict(UNDOABLE) from None
     if deleted.cash_amount is not None and account.kind == "manual":
         await _move_cash(
             session,
