@@ -3,7 +3,7 @@ from __future__ import annotations
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from pydantic import StringConstraints
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -61,12 +61,14 @@ async def add_instrument(
     db: AsyncSession = Depends(get_session),
     settings: SettingsService = Depends(settings_service),
 ) -> InstrumentOut:
-    """The household's instrument for this listing (created on first use), priced at once."""
+    """The household's instrument for this listing (created on first use), priced at once, and
+    its logo fetched (unless the setting `investments.fetch_logos` is off)."""
     instrument = await service.add_instrument(db, user.household_id, body.to_listing())
-    out = service.instrument_out(instrument)
+    out = service.instrument_out(instrument, has_logo=False)
     await db.commit()
     await service.price_now(db, settings, user.household_id, out.id)
-    return out
+    has_logo = await service.logo_now(db, settings, user.household_id, out.id)
+    return out.model_copy(update={"has_logo": has_logo})
 
 
 @router.post("/entries", response_model=RecordOut, dependencies=[Depends(require_csrf)])
@@ -101,6 +103,38 @@ async def preview_entry(
     )
 
 
+# A logo changes only when finpanel fetches it again: a day in the browser's own cache.
+LOGO_CACHE = "private, max-age=86400"
+
+
+@router.get(
+    "/instruments/{instrument_id}/logo",
+    response_class=Response,
+    responses={
+        200: {
+            "description": "The listing's logo, as finpanel keeps it",
+            "content": {"image/png": {}, "image/jpeg": {}, "image/webp": {}},
+        },
+        304: {"description": "Not modified since the ETag sent"},
+        404: {"description": "No logo kept for this listing"},
+    },
+)
+async def logo(
+    instrument_id: uuid.UUID,
+    if_none_match: Annotated[str | None, Header()] = None,
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_session),
+) -> Response:
+    """The listing's logo, served from finpanel itself so the browser never asks a third
+    party. Only PNG, JPEG or WEBP is ever kept (`logos.provider`)."""
+    found = await service.logo(db, user.household_id, instrument_id)
+    etag = f'"{found.etag}"'
+    headers = {"ETag": etag, "Cache-Control": LOGO_CACHE, "X-Content-Type-Options": "nosniff"}
+    if if_none_match is not None and etag in (t.strip() for t in if_none_match.split(",")):
+        return Response(status_code=304, headers=headers)
+    return Response(content=found.content, media_type=found.content_type, headers=headers)
+
+
 @router.get("/instruments/{instrument_id}/entries", response_model=list[EntryOut])
 async def list_entries(
     instrument_id: uuid.UUID,
@@ -129,10 +163,11 @@ async def relist(
         body.listing.to_listing(),
         rates=request.app.state.session_factory,
     )
-    out = service.instrument_out(instrument)
+    out = service.instrument_out(instrument, has_logo=False)
     await db.commit()
     await service.price_now(db, settings, user.household_id, out.id)
-    return out
+    has_logo = await service.logo_now(db, settings, user.household_id, out.id)
+    return out.model_copy(update={"has_logo": has_logo})
 
 
 @router.delete(

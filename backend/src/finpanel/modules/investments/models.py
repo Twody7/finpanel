@@ -12,6 +12,7 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Integer,
+    LargeBinary,
     Numeric,
     String,
     UniqueConstraint,
@@ -210,3 +211,34 @@ class InvestmentMonthClose(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     month: Mapped[date] = mapped_column(Date, nullable=False)
     value: Mapped[Decimal] = mapped_column(Money, nullable=False)
     currency: Mapped[str] = mapped_column(String(3), nullable=False)
+
+
+class InstrumentLogo(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """A listing's logo as finpanel fetched it (`logos.service`), or that its source has none:
+    then `retry_after` says when to ask again. Served from finpanel's own origin only."""
+
+    __tablename__ = "instrument_logo"
+    __table_args__ = (
+        UniqueConstraint("instrument_id", name="instrument_logo_instrument_uq"),
+        # An image with its type and tag, or none and a day to ask again.
+        CheckConstraint(
+            "(content IS NULL) = (content_type IS NULL) AND (content IS NULL) = (etag IS NULL)"
+            " AND (content IS NOT NULL OR retry_after IS NOT NULL)",
+            name="instrument_logo_found_ck",
+        ),
+        CheckConstraint(
+            "content_type IN ('image/png', 'image/jpeg', 'image/webp')",
+            name="instrument_logo_type_ck",
+        ),
+        CheckConstraint("octet_length(content) <= 204800", name="instrument_logo_size_ck"),
+    )
+    instrument_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("instrument.id", ondelete="CASCADE"), nullable=False
+    )
+    content: Mapped[bytes | None] = mapped_column(LargeBinary)
+    content_type: Mapped[str | None] = mapped_column(String(20))
+    # A hash of the content: the logo route's ETag.
+    etag: Mapped[str | None] = mapped_column(String(64))
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    # When a source with no logo is asked again; None once one is kept.
+    retry_after: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

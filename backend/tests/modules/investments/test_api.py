@@ -368,6 +368,7 @@ async def test_overview_groups_by_kind_and_lists_accounts_under_each_line(
         "currency": "EUR",
         "isin": None,
         "coingecko_id": None,
+        "has_logo": False,
     }
     assert exw["units"] == "2.0000000000"
     assert exw["price"] == {

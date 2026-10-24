@@ -185,6 +185,9 @@ class InstrumentOut(BaseModel):
     isin: str | None
     # A coin's identity beside its ticker, which two coins can share; None for a listing.
     coingecko_id: str | None
+    # A logo is kept for it: GET /investments/instruments/{id}/logo serves it. False: show
+    # none (finpanel fetches each listing's logo itself, so the page never asks elsewhere).
+    has_logo: bool
 
 
 class RelistIn(BaseModel):

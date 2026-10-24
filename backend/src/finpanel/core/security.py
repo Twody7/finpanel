@@ -32,7 +32,8 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         h["Permissions-Policy"] = PERMISSIONS
         h["Cross-Origin-Opener-Policy"] = "same-origin"
         h["Cross-Origin-Resource-Policy"] = "same-origin"
-        h["Cache-Control"] = "no-store"
+        # Nothing is cached unless its route says how (only a listing's logo does, `private`).
+        h.setdefault("Cache-Control", "no-store")
         return response
 
 

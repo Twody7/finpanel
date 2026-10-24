@@ -23,6 +23,7 @@ from finpanel.core.errors import BadGateway, BadRequest, Conflict, NotFound
 from finpanel.modules.banking import service as banking
 from finpanel.modules.household import service as household_service
 from finpanel.modules.investments import fx, instruments, jobs, ledger, prices, valuation
+from finpanel.modules.investments.logos import service as logos
 from finpanel.modules.investments.models import Holding, Instrument, LedgerEntry
 from finpanel.modules.investments.pricing import service as pricing_service
 from finpanel.modules.investments.pricing.exchanges import exchange_name
@@ -95,7 +96,7 @@ async def _check_owner(
         raise NotFound("Child not found")
 
 
-def instrument_out(instrument: Instrument) -> InstrumentOut:
+def instrument_out(instrument: Instrument, *, has_logo: bool) -> InstrumentOut:
     return InstrumentOut(
         id=instrument.id,
         kind=instrument.kind,
@@ -106,6 +107,7 @@ def instrument_out(instrument: Instrument) -> InstrumentOut:
         currency=instrument.currency,
         isin=instrument.isin,
         coingecko_id=instrument.coingecko_id,
+        has_logo=has_logo,
     )
 
 
@@ -175,6 +177,7 @@ async def overview(
         )
     ).scalars()
     by_id = {i.id: i for i in held}
+    with_logo = await logos.kept(session, list(by_id))
 
     lines: dict[str, list[LineOut]] = defaultdict(list)
     per_account: dict[uuid.UUID, Decimal] = defaultdict(Decimal)
@@ -216,7 +219,10 @@ async def overview(
         line_accounts.sort(key=lambda a: (a.display_name.lower(), str(a.account_id)))
         lines[position.kind].append(
             LineOut(
-                instrument=instrument_out(by_id[position.instrument_id]),
+                instrument=instrument_out(
+                    by_id[position.instrument_id],
+                    has_logo=position.instrument_id in with_logo,
+                ),
                 units=position.units.quantize(UNITS),
                 price=price,
                 value=None if position.value is None else _money(position.value),
@@ -371,6 +377,28 @@ async def price_now(
     if result.failed:
         log.info("price on add unavailable", extra={"instrument_id": str(instrument_id)})
     await session.commit()
+
+
+async def logo_now(
+    session: AsyncSession,
+    settings: SettingsService,
+    household_id: uuid.UUID,
+    instrument_id: uuid.UUID,
+) -> bool:
+    """Fetch a listing's logo once it is added, after its price; whether one is kept. Never
+    fails the caller (`logos.fetch_now`). Commits."""
+    return await logos.fetch_now(session, settings, household_id, instrument_id)
+
+
+async def logo(
+    session: AsyncSession, household_id: uuid.UUID, instrument_id: uuid.UUID
+) -> logos.Stored:
+    """The listing's kept logo; not found when there is none or the listing isn't this
+    household's (the same answer: it proves nothing)."""
+    found = await logos.stored(session, household_id, instrument_id)
+    if found is None:
+        raise NotFound("No logo")
+    return found
 
 
 # Entries

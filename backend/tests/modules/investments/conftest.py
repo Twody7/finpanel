@@ -213,3 +213,62 @@ def fake_ecb(monkeypatch: pytest.MonkeyPatch) -> FakeEcb:
     fake = FakeEcb()
     monkeypatch.setattr(fx, "FACTORY", lambda: fake)
     return fake
+
+
+# Logos
+
+
+PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 24
+
+
+class FakeLogoSource:
+    """An in-memory `LogoSource`: `images` answers by symbol (or CoinGecko id) with an image,
+    None (no logo) or an exception to raise; anything it isn't told about has no logo.
+    `asked` records every target."""
+
+    def __init__(self, name: str) -> None:
+        self.name = name
+        self.images: dict[str, Any] = {}
+        self.asked: list[Any] = []
+        self.closed = False
+
+    async def logo(self, target: Any) -> Any:
+        self.asked.append(target)
+        key = target.coingecko_id if target.kind == "crypto" else target.symbol
+        answer = self.images.get(key)
+        if isinstance(answer, BaseException):
+            raise answer
+        return answer
+
+    async def aclose(self) -> None:
+        self.closed = True
+
+
+class FakeLogos:
+    def __init__(self) -> None:
+        self.coins = FakeLogoSource("coingecko")
+        self.stocks = FakeLogoSource("fmp")
+
+    def build(self) -> Any:
+        from finpanel.modules.investments.logos.service import Logos
+
+        return Logos(coins=self.coins, stocks=self.stocks)
+
+    @property
+    def asked(self) -> list[Any]:
+        return [*self.coins.asked, *self.stocks.asked]
+
+
+@pytest.fixture(autouse=True)
+def fake_logos(monkeypatch: pytest.MonkeyPatch) -> FakeLogos:
+    """Nothing in these tests reaches CoinGecko's or FMP's logos: `logos.service.FACTORY`
+    builds fakes, which have no logo unless a test gives them one."""
+    from finpanel.modules.investments.logos import service as logos_service
+
+    fake = FakeLogos()
+
+    async def factory(settings: SettingsService) -> Any:
+        return fake.build()
+
+    monkeypatch.setattr(logos_service, "FACTORY", factory)
+    return fake

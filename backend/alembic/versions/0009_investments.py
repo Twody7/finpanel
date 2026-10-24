@@ -1,4 +1,4 @@
-"""investments: children, instruments, holdings, ledger, prices, snapshots
+"""investments: children, instruments, holdings, ledger, prices, snapshots, logos
 
 Revision ID: 0009
 Revises: 0008
@@ -217,10 +217,35 @@ def upgrade() -> None:
         sa.UniqueConstraint("household_id", "month", name="investment_month_close_month_uq"),
     )
 
+    op.create_table(
+        "instrument_logo",
+        *_base(),
+        sa.Column("instrument_id", sa.Uuid(), nullable=False),
+        sa.Column("content", sa.LargeBinary(), nullable=True),
+        sa.Column("content_type", sa.String(length=20), nullable=True),
+        sa.Column("etag", sa.String(length=64), nullable=True),
+        sa.Column("fetched_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("retry_after", sa.DateTime(timezone=True), nullable=True),
+        sa.CheckConstraint(
+            "(content IS NULL) = (content_type IS NULL) AND (content IS NULL) = (etag IS NULL)"
+            " AND (content IS NOT NULL OR retry_after IS NOT NULL)",
+            name="instrument_logo_found_ck",
+        ),
+        sa.CheckConstraint(
+            "content_type IN ('image/png', 'image/jpeg', 'image/webp')",
+            name="instrument_logo_type_ck",
+        ),
+        sa.CheckConstraint("octet_length(content) <= 204800", name="instrument_logo_size_ck"),
+        sa.ForeignKeyConstraint(["instrument_id"], ["instrument.id"], ondelete="CASCADE"),
+        sa.PrimaryKeyConstraint("id"),
+        sa.UniqueConstraint("instrument_id", name="instrument_logo_instrument_uq"),
+    )
+
 
 def downgrade() -> None:
     # Exchange accounts exist only for the holdings below; they go with them.
     op.execute("DELETE FROM account WHERE kind = 'exchange'")
+    op.drop_table("instrument_logo")
     op.drop_table("investment_month_close")
     op.drop_table("valuation_snapshot")
     op.drop_table("fx_rate")

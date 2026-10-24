@@ -1,5 +1,5 @@
-"""Registrations for the investments module: its internal setting, its jobs, what an
-account's deletion takes from it, and what it does before one."""
+"""Registrations for the investments module: its settings, its jobs, what an account's
+deletion takes from it, and what it does before one."""
 
 from __future__ import annotations
 
@@ -11,11 +11,21 @@ from finpanel.core.registry import (
     settings_registry,
 )
 from finpanel.modules.investments import jobs, service
+from finpanel.modules.investments.logos.service import ENABLED_KEY as FETCH_LOGOS
 from finpanel.modules.investments.pricing.service import GROUP, USAGE_KEY
 
 SETTINGS = (
     # Alpha Vantage's requests today, against its free tier's 25 (`pricing.service.budget_take`).
     SettingDescriptor(USAGE_KEY, "json", group=GROUP, internal=True),
+    # Whether finpanel downloads each listing's logo (`logos.service`); off, it asks nothing
+    # and still serves the logos it kept. In the Price providers card, beside the sources.
+    SettingDescriptor(
+        FETCH_LOGOS,
+        "boolean",
+        default=True,
+        label_key="settings.pricing.fetch_logos",
+        group=GROUP,
+    ),
 )
 
 

@@ -13,7 +13,9 @@ result, and the next run asks again.
 last one written (a missed day, or an entry recorded after the run), and from the earliest
 `from` of any recompute that failed since the last daily run that succeeded (`_failed_from`),
 so a failed recompute never leaves stale snapshots for good. It also drops the listings picked
-a day or more ago and never bought (`instruments.prune_unused`). `{"from": "YYYY-MM-DD"}`
+a day or more ago and never bought (`instruments.prune_unused`), and asks for the logos the
+listings are still without (`logos.fetch_missing`, unless `investments.fetch_logos` is off;
+never failing the run). `{"from": "YYYY-MM-DD"}`
 recomputes from that day to today, after a backdated entry; `{"backfill": true}` values the
 year so far (`valuation.backfill`). A recompute from a day on or before a closed month's last
 day freezes that month again from the rewritten snapshot (`valuation.refreeze_from`). Only a
@@ -39,6 +41,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from finpanel.core.registry import JobDescriptor, job_registry
 from finpanel.modules.household import service as household_service
 from finpanel.modules.investments import fx, instruments, prices, valuation
+from finpanel.modules.investments.logos import service as logos
 from finpanel.modules.investments.pricing import service as pricing_service
 from finpanel.modules.investments.pricing.service import Pricing
 from finpanel.modules.jobs import service as jobs_service
@@ -238,6 +241,7 @@ async def snapshot(ctx: JobContext, payload: dict[str, Any]) -> dict[str, Any]:
                 )
                 await _prune(session, household_id)
                 await session.commit()
+        await _fetch_logos(ctx)
         return _result(out)
     # A recompute failed since: redo it from its day (or the catch-up's, if earlier).
     async with _pricing(ctx) as pricing, ctx.session_factory() as session:
@@ -252,7 +256,29 @@ async def snapshot(ctx: JobContext, payload: dict[str, Any]) -> dict[str, Any]:
             await valuation.refreeze_from(session, household_id, owed)
             await _prune(session, household_id)
             await session.commit()
+    await _fetch_logos(ctx)
     return {**_result(out), "redone_from": owed.isoformat()}
+
+
+async def _fetch_logos(ctx: JobContext) -> None:
+    """The daily run's last step: the logos the listings are still without. A logo is
+    decoration: whatever goes wrong here is logged and never fails the run, whose snapshots
+    are already committed."""
+    try:
+        async with ctx.session_factory() as session:
+            settings = SettingsService(session, ctx.data_keys)
+            if not await logos.enabled(settings):
+                return
+            async with await logos.FACTORY(settings) as sources:
+                for household_id in await _households(session):
+                    got = await logos.fetch_missing(session, sources, household_id)
+                    if got.found or got.none or got.failed:
+                        log.info(
+                            "logos fetched",
+                            extra={"found": got.found, "none": got.none, "failed": got.failed},
+                        )
+    except Exception as exc:  # never the snapshots' failure
+        log.warning("logos not fetched", extra={"error": type(exc).__name__})
 
 
 def _result(out: _Written) -> dict[str, Any]:

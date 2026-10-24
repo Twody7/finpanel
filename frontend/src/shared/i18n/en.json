@@ -668,6 +668,8 @@
     },
     "pricing": {
       "coingecko": "CoinGecko API key (optional)",
+      "fetch_logos": "Fetch logos for your holdings",
+      "fetch_logos_hint": "finpanel downloads each listing's logo once, by its ticker, and keeps it.",
       "alpha_vantage": "Alpha Vantage API key (optional)"
     },
     "groups": {
@@ -748,7 +750,7 @@
         "policies": {
           "privacy": {
             "label": "Privacy policy",
-            "text": "finpanel is a personal, self-hosted finance panel used only by its owner's household. Bank data fetched through Enable Banking (accounts, balances and transactions) is stored on a computer the owner controls. If the owner turns on Google Drive backups, encrypted copies of that data are also kept in the owner's own Google Drive; they are encrypted before they leave, with a key Google never receives. The data is never shared with or sold to anyone else, and it isn't used for advertising or profiling. If the owner sets a Brave Search API key, the cleaned-up description of an entry they choose to look up is sent to Brave Search. To price investments, finpanel sends Yahoo Finance and CoinGecko what the owner types in an investment search, sends Yahoo Finance the ticker of each search result to look up its currency, and asks them (and Alpha Vantage, if the owner sets its key) for the prices of the listings the owner picks or holds, by their tickers. It fetches exchange rates from the European Central Bank. It never sends units, amounts or accounts. The owner can disconnect a bank and delete its data at any time."
+            "text": "finpanel is a personal, self-hosted finance panel used only by its owner's household. Bank data fetched through Enable Banking (accounts, balances and transactions) is stored on a computer the owner controls. If the owner turns on Google Drive backups, encrypted copies of that data are also kept in the owner's own Google Drive; they are encrypted before they leave, with a key Google never receives. The data is never shared with or sold to anyone else, and it isn't used for advertising or profiling. If the owner sets a Brave Search API key, the cleaned-up description of an entry they choose to look up is sent to Brave Search. To price investments, finpanel sends Yahoo Finance and CoinGecko what the owner types in an investment search, sends Yahoo Finance the ticker of each search result to look up its currency, and asks them (and Alpha Vantage, if the owner sets its key) for the prices of the listings the owner picks or holds, by their tickers. It fetches each listing's logo once, from CoinGecko for a coin or from Financial Modeling Prep by its ticker, unless the owner turns that off, and keeps it. It fetches exchange rates from the European Central Bank. It never sends units, amounts or accounts. The owner can disconnect a bank and delete its data at any time."
           },
           "terms": {
             "label": "Terms",
