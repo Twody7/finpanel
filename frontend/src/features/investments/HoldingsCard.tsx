@@ -99,9 +99,12 @@ export function HoldingsCard({
                       onClick={() => orderBy(key)}
                     />
                   ) : (
-                    <span key={column} role="columnheader" className={align}>
-                      {t(`investments.holdings.columns.${column}`)}
-                    </span>
+                    <div key={column} role="columnheader" className={align}>
+                      {/* The ordering buttons' height, so every label sits on one line. */}
+                      <span className="inline-flex h-6 items-center">
+                        {t(`investments.holdings.columns.${column}`)}
+                      </span>
+                    </div>
                   ),
                 )}
               </div>

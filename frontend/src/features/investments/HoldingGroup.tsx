@@ -354,7 +354,13 @@ function HoldingLine({
             </>
           ) : (
             <span className="text-text-muted">
-              <span aria-hidden="true">—</span>
+              {/* The dash where the prices end, beside the same empty slot. */}
+              <span
+                aria-hidden="true"
+                className="inline-flex items-baseline justify-end gap-1.5"
+              >
+                —<span className="inline-block min-w-[3.75rem]" />
+              </span>
               <span className="sr-only">{t("investments.line.noPrice")}</span>
             </span>
           )}
