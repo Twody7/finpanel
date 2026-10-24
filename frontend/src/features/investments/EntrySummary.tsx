@@ -54,6 +54,16 @@ type Preview = ReturnType<typeof useEntryPreview>;
 
 const SEP = " · ";
 
+/** An amount in a sentence: never broken across lines (a minus sign left at a line's end
+ *  reads as a dash), and blurred under Hide amounts. `Trans` fills it in. */
+function Money({ children }: { children?: ReactNode }) {
+  return (
+    <span className="whitespace-nowrap">
+      <Sensitive>{children}</Sensitive>
+    </span>
+  );
+}
+
 function Summary({
   id,
   dim,
@@ -138,7 +148,7 @@ export function TradeSummary({
   const named = { account: account.name, symbol };
   const figures = {
     units: <UnitsFigure />,
-    m: <Sensitive />,
+    m: <Money />,
     delta: <Sensitive />,
   };
 

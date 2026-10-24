@@ -1359,6 +1359,7 @@
     "off": "Off",
     "offUntilNeeded": "Only after a failed upload",
     "dailyAt": "Daily at {{time}} UTC",
+    "hourlyAt": "Every hour at :{{minute}}",
     "weeklyAt": "Every {{day}} at {{time}} UTC",
     "onceAt": "Once, {{when}} UTC",
     "weekdays": {

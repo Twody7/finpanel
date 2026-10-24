@@ -1111,6 +1111,39 @@ test("a delete the ledger refuses says why under its row", async () => {
   expect(dialog.getAllByRole("listitem")).toHaveLength(1);
 });
 
+test("a refusal goes once another delete has changed what it rested on", async () => {
+  // A sold-out line: its buy can't go while the sale stands; deleting the sale first
+  // leaves the buy deletable, and the old refusal would now be wrong.
+  let entries = [
+    entryFixture({ id: "e-sale", type: "sell", units: "-2.0000000000" }),
+    entryFixture({ id: "e-buy", day: "2026-10-01" }),
+  ];
+  const { user } = open(
+    { mode: "history", line: lineFixture() },
+    {
+      entries: () => entries,
+      remove: (id) => {
+        if (id === "e-buy")
+          return problem(
+            409,
+            "conflict",
+            "Later sales or edits took some of these units (you hold 0 there): delete those first, then this one",
+          );
+        entries = entries.filter((e) => e.id !== id);
+        return deletedFixture(id);
+      },
+    },
+  );
+  const dialog = await dialogNamed("History of GIX");
+  const items = await dialog.findAllByRole("listitem");
+  await user.click(within(items[1]!).getByRole("button", { name: /^Delete:/ }));
+  const refusal = await within(items[1]!).findByText(/Later sales or edits/);
+  await user.click(within(items[0]!).getByRole("button", { name: /^Delete:/ }));
+  await waitFor(() => expect(dialog.getAllByRole("listitem")).toHaveLength(1));
+  expect(refusal).not.toBeInTheDocument();
+  expect(dialog.queryByText(/Later sales or edits/)).not.toBeInTheDocument();
+});
+
 test("History lists sales and edits in words, and says when none is left", async () => {
   const { user } = open(
     { mode: "history", line: lineFixture() },

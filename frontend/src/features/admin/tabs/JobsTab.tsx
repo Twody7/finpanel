@@ -52,7 +52,8 @@ const isWeekday = (v: unknown): v is Weekday => WEEKDAYS.includes(v as Weekday);
 
 /**
  * Turns a scheduler trigger into a sentence. The shapes come straight from APScheduler's
- * descriptors - `{trigger: "interval", hours: 1}`, `{trigger: "cron", hour: 3, minute: 0}`,
+ * descriptors - `{trigger: "interval", hours: 1}`, `{trigger: "cron", hour: 3, minute: 0}`
+ * (or a minute alone, every hour),
  * optionally with one `day_of_week`, and `{trigger: "date", run_date}` for a one-off run - plus
  * `{trigger: "off"}` for a settings-driven job that is switched off (or, per `OFF_LABEL`, has
  * nothing to do yet). Scheduler times are UTC, and say so. Anything else (a day range such as
@@ -78,6 +79,14 @@ function triggerLabel(
   }
   if (spec.trigger === "cron") {
     const hour = num("hour");
+    const onlyMinute = Object.keys(spec).every((k) =>
+      ["trigger", "minute"].includes(k),
+    );
+    if (hour === undefined && onlyMinute && num("minute") !== undefined) {
+      return t("jobs.hourlyAt", {
+        minute: String(num("minute")).padStart(2, "0"),
+      });
+    }
     if (hour !== undefined) {
       const minute = num("minute") ?? 0;
       const time = `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;

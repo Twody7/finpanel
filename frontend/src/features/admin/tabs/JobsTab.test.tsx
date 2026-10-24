@@ -269,6 +269,8 @@ test("schedules read in words, in UTC, including a weekly and a switched-off one
           day_of_week: "sun",
         }),
         job("c.off", { trigger: "off" }),
+        // A minute alone: every hour, at that minute (the price refresh).
+        job("c.hourly", { trigger: "cron", minute: 10 }),
         // A range is not one weekday: shown as it is rather than guessed at.
         job("d.range", {
           trigger: "cron",
@@ -287,6 +289,7 @@ test("schedules read in words, in UTC, including a weekly and a switched-off one
   expect(await screen.findByText("Daily at 03:30 UTC")).toBeInTheDocument();
   expect(screen.getByText("Every Sunday at 22:15 UTC")).toBeInTheDocument();
   expect(screen.getByText("Off")).toBeInTheDocument();
+  expect(screen.getByText("Every hour at :10")).toBeInTheDocument();
   expect(
     screen.getByText(
       JSON.stringify({

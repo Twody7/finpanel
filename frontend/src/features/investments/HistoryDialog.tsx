@@ -110,6 +110,8 @@ export function HistoryDialog({
     const rows = list ?? [];
     try {
       const deleted = await remove.mutateAsync(entry.id);
+      // What another row was refused for rested on this one: it may be allowed now.
+      setRefused({});
       setFocusAfter({
         gone: entry.id,
         next: [rows[index + 1], rows[index - 1]]
