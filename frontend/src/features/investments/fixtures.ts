@@ -125,6 +125,7 @@ export function overviewFixture(overrides: Partial<Overview> = {}): Overview {
       { account_id: "a-exchange", value: "87.39" },
     ],
     exchanges: [],
+    next_refresh_allowed_at: null,
     ...overrides,
   };
 }

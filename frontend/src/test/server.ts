@@ -158,6 +158,7 @@ export const handlers = [
       owned_accounts: [],
       accounts: [],
       exchanges: [],
+      next_refresh_allowed_at: null,
     }),
   ),
   // The bell reads the backup status on every page: nothing to report by default.
