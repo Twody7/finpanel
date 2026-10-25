@@ -77,9 +77,7 @@
       "previous": "{{month}}: <amount>{{amount}}</amount>",
       "investments": "Investments",
       "investmentsLast30": "<amount>{{amount}}</amount> <pct/> · last 30 days",
-      "investmentsSinceDay": "<amount>{{amount}}</amount> <pct/> · since {{date}}",
       "investmentsSame": "No change in 30 days",
-      "investmentsSameDay": "No change since {{date}}",
       "investmentsHoldings_one": "In {{count}} holding",
       "investmentsHoldings_other": "In {{count}} holdings",
       "investmentsWaiting": "Waiting for prices"
@@ -2420,7 +2418,6 @@
       },
       "last30": "Last 30 days",
       "sinceStart": "Since {{month}}",
-      "sinceDay": "Since {{date}}",
       "readyTomorrow": "Ready tomorrow",
       "waiting": "Waiting for prices",
       "titleChild": "{{name}}'s investments at a glance"
@@ -2432,6 +2429,8 @@
       "added": "{{amount}} added",
       "takenOut": "{{amount}} taken out",
       "noFlow": "Nothing added or taken out",
+      "from": "From {{date}}",
+      "startsLabel": "Starts {{date}}",
       "leftOut_one": "{{count}} left out · no price on {{date}}",
       "leftOut_other": "{{count}} left out · no price on {{date}}",
       "leftOutLabel_one": "{{count}} holding left out",

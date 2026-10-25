@@ -1061,7 +1061,7 @@ describe("the investments figure", () => {
     expect(note(figure)).toHaveTextContent(/^In 1 holding$/);
   });
 
-  test("a shorter history is named by its day", async () => {
+  test('a shorter history keeps "last 30 days" and says its start behind an ⓘ', async () => {
     holdings({
       last_30_days: {
         base_day: "2026-10-23",
@@ -1074,8 +1074,29 @@ describe("the investments figure", () => {
     show();
     const figure = await cell();
     expect(note(figure)).toHaveTextContent(
-      /^\+€12\.00 Market up 0\.7%.* · since 23 Oct$/,
+      /^\+€12\.00 Market up 0\.7%.* · last 30 days$/,
     );
+    expect(
+      within(note(figure)).getByRole("button", { name: "Starts 23 Oct" }),
+    ).toHaveAccessibleDescription("From 23 Oct");
+  });
+
+  test("no change over a shorter history keeps the words and the ⓘ", async () => {
+    holdings({
+      last_30_days: {
+        base_day: "2026-10-23",
+        change: "0.00",
+        pct: "0.00",
+        added: "0.00",
+        left_out: 0,
+      },
+    });
+    show();
+    const figure = await cell();
+    expect(note(figure)).toHaveTextContent(/^No change in 30 days/);
+    expect(
+      within(note(figure)).getByRole("button", { name: "Starts 23 Oct" }),
+    ).toHaveAccessibleDescription("From 23 Oct");
   });
 
   test("no change says so in words", async () => {

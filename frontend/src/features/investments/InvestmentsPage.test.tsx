@@ -417,7 +417,7 @@ test("money added that outweighs a market fall: a green amount, but the ▼ % ke
   expect(pct.querySelector("svg")).toHaveClass("rotate-180");
 });
 
-test("a shorter history says the day it starts from, and one cell when both start then", async () => {
+test("a shorter history keeps the labels and says the day it starts from behind an ⓘ (Ruling 60)", async () => {
   renderPage(
     overviewFixture({
       last_30_days: {
@@ -437,11 +437,53 @@ test("a shorter history says the day it starts from, and one cell when both star
     }),
   );
   const band = await kpis();
-  // Both changes start on the same day: one cell, not two identical figures.
-  expect(band.getAllByText("Since 23 Oct")).toHaveLength(1);
-  expect(band.queryByText("Since January")).not.toBeInTheDocument();
-  expect(band.queryByText("Last 30 days")).not.toBeInTheDocument();
-  expect(band.getAllByText("+€12.00")).toHaveLength(1);
+  // Never "Since <date>", and never one merged cell: both keep their own label.
+  expect(band.queryByText(/^Since \d/)).not.toBeInTheDocument();
+  const recent = band.getByText("Last 30 days").parentElement!;
+  const year = band.getByText("Since January").parentElement!;
+  expect(band.getAllByText("+€12.00")).toHaveLength(2);
+  for (const cell of [recent, year]) {
+    expect(
+      within(cell).getByRole("button", { name: "Starts 23 Oct" }),
+    ).toHaveAccessibleDescription("From 23 Oct");
+    // The %'s tooltip is unchanged.
+    expect(
+      within(cell).getByRole("button", { name: "Market up 0.7%" }),
+    ).toHaveAccessibleDescription("Nothing added or taken out");
+  }
+});
+
+test("with a full history there is no ⓘ for the start", async () => {
+  renderPage();
+  const band = await kpis();
+  for (const label of ["Last 30 days", "Since January"])
+    expect(
+      within(band.getByText(label).parentElement!).queryByRole("button", {
+        name: /^Starts/,
+      }),
+    ).not.toBeInTheDocument();
+});
+
+test("the start's fragment joins the holdings left out in one ⓘ", async () => {
+  renderPage(
+    overviewFixture({
+      since_year: {
+        base_day: "2026-10-23",
+        change: "0.00",
+        pct: null,
+        added: "0.00",
+        left_out: 1,
+      },
+    }),
+  );
+  const band = await kpis();
+  const year = band.getByText("Since January").parentElement!;
+  expect(within(year).getAllByRole("button")).toHaveLength(1);
+  expect(
+    within(year).getByRole("button", { name: "1 holding left out" }),
+  ).toHaveAccessibleDescription(
+    "From 23 Oct · 1 left out · no price on 23 Oct",
+  );
 });
 
 test("before the first valuation the changes are ready tomorrow", async () => {
