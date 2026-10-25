@@ -2791,11 +2791,7 @@
     "accounts": {
       "title": "Accounts in their name",
       "none": "None yet. Give one from its Manage account on <accounts>Admin → Accounts</accounts>.",
-      "noBalance": "No balance yet",
-      "more": "+{{count}} more",
-      "less": "Show less",
-      "investedTip": "In investments",
-      "investedSr": "{{amount}} in investments"
+      "noBalance": "No balance yet"
     },
     "recent": {
       "title": "Recent activity",

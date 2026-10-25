@@ -255,14 +255,8 @@ test("a child's tab lists the accounts in their name, or says how to give them o
   const row = card.getByRole("listitem");
   expect(row).toHaveTextContent("Junior savings");
   expect(row).toHaveTextContent("€2,000.00");
-  // What it is moves to the name's tooltip at this size, once the accounts are read.
-  await waitFor(() =>
-    expect(card.getByText("Junior savings")).toHaveAttribute(
-      "title",
-      "Junior savings · Physical cash",
-    ),
-  );
-  expect(row).not.toHaveTextContent("Physical cash");
+  // What it is, in the Accounts tab's words, once the accounts are read.
+  await waitFor(() => expect(row).toHaveTextContent("Physical cash"));
 
   await user.click(screen.getByRole("tab", { name: "Maria" }));
   const empty = within(
@@ -400,101 +394,75 @@ function showTeo(opts: Partial<Parameters<typeof serve>[0]> = {}) {
 
 const region = async (name: string) => screen.findByRole("region", { name });
 
-test("left column: the split then accounts; right: recent activity alone; nothing stretches", async () => {
+test("the row holds the split and recent activity, stretched; holdings, then accounts full width", async () => {
   showTeo();
   const split = await region("Split");
-  const accounts = await region("Accounts in their name");
   const recent = await region("Recent activity");
-  const column = split.parentElement!;
-  expect([...column.children]).toEqual([split, accounts]);
-  expect(column).toHaveClass("flex", "flex-col", "min-w-0");
-  const row = column.parentElement!;
-  expect([...row.children]).toEqual([column, recent]);
-  // Top-aligned; half and half once the row is 44rem wide, never widened by a long name.
+  const accounts = await region("Accounts in their name");
+  const row = split.parentElement!;
+  expect([...row.children]).toEqual([split, recent]);
+  // Half and half once the row is 44rem wide, stretched to one height.
   expect(row).toHaveClass(
     "grid-cols-1",
-    "items-start",
     "[@container(min-width:44rem)]:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]",
   );
+  expect(row).not.toHaveClass("items-start");
   expect(row.parentElement).toHaveClass("[container-type:inline-size]");
-  expect(split).not.toHaveClass("h-full");
-  expect(recent).not.toHaveClass("flex-1");
-  // DOM order is the narrow order and the tab order: Split, Accounts, Recent.
+  expect(split).toHaveClass("h-full");
+  expect(recent).toHaveClass("h-full", "flex", "flex-col");
+  // The accounts are outside the row, in the page's own column, after the holdings.
+  expect(row.contains(accounts)).toBe(false);
+  expect(accounts.parentElement).toBe(row.parentElement!.parentElement);
+  // DOM order is the narrow order and the tab order: Split, Recent, Holdings, Accounts.
   const follows = (a: Element, b: Element) =>
     a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING;
-  expect(follows(split, accounts)).toBeTruthy();
-  expect(follows(accounts, recent)).toBeTruthy();
-  // The accounts sit in the row now, above the holdings, never under them.
+  expect(follows(split, recent)).toBeTruthy();
   const table = screen.getByRole("table", { name: "Holdings" });
   expect(follows(recent, table)).toBeTruthy();
+  expect(follows(table, accounts)).toBeTruthy();
   expect(
     screen.getAllByRole("region", { name: "Accounts in their name" }),
   ).toHaveLength(1);
 });
 
-test("with no accounts in their name, the one-line card sits under the split", async () => {
+test("with no accounts in their name, the one-line card still comes last", async () => {
   showTeo({ overviews: { "c-1": withSplit([]) } });
   const split = await region("Split");
+  const recent = await region("Recent activity");
   const accounts = await region("Accounts in their name");
-  expect([...split.parentElement!.children]).toEqual([split, accounts]);
+  expect([...split.parentElement!.children]).toEqual([split, recent]);
+  expect(split.parentElement!.contains(accounts)).toBe(false);
   expect(
     within(accounts).getByRole("link", { name: /accounts/i }),
   ).toHaveAttribute("href", expect.stringContaining("/admin/accounts"));
 });
 
-test("two accounts at most, then +N more expands in place and Show less folds it", async () => {
-  const { user } = showTeo({
-    overviews: { "c-1": withSplit([piggy, junior, broker]) },
-  });
+test("every account is listed, sorted by name, with no +N more", async () => {
+  showTeo({ overviews: { "c-1": withSplit([piggy, junior, broker]) } });
   const card = within(await region("Accounts in their name"));
-  // Sorted by name: Junior savings, Kid broker; Piggy bank behind +1 more.
   expect(card.getAllByRole("listitem").map((r) => r.textContent)).toEqual([
     expect.stringContaining("Junior savings"),
     expect.stringContaining("Kid broker"),
+    expect.stringContaining("Piggy bank"),
   ]);
-  const more = card.getByRole("button", { name: "+1 more" });
-  expect(more).toHaveAttribute("aria-expanded", "false");
-  expect(more).toHaveAttribute("aria-controls", card.getByRole("list").id);
-  await user.click(more);
-  expect(card.getAllByRole("listitem")).toHaveLength(3);
-  const less = card.getByRole("button", { name: "Show less" });
-  expect(less).toHaveAttribute("aria-expanded", "true");
-  // The control stays the card's last item.
-  expect(card.getByRole("list").compareDocumentPosition(less)).toBe(
-    Node.DOCUMENT_POSITION_FOLLOWING,
-  );
-  await user.click(less);
-  expect(card.getAllByRole("listitem")).toHaveLength(2);
+  expect(card.queryByRole("button")).not.toBeInTheDocument();
 });
 
 test("an account's row: its balance, red below zero, and what it holds in investments", async () => {
-  const { user } = showTeo({
+  showTeo({
     overviews: { "c-1": withSplit([junior, piggy, broker]) },
   });
   const card = within(await region("Accounts in their name"));
-  expect(card.queryByRole("button", { name: /more/ })).toBeInTheDocument();
-  await user.click(card.getByRole("button", { name: "+1 more" }));
   const [first, second, third] = card.getAllByRole("listitem");
   expect(first).toHaveTextContent("€2,000.00");
-  const chip = within(first!).getByTitle("In investments");
-  expect(chip).toHaveTextContent("€300.00");
-  expect(within(first!).getByText("€300.00 in investments")).toHaveClass(
-    "sr-only",
-  );
+  expect(first).toHaveTextContent("€300.00 in investments");
   // Kid broker has no balance and nothing invested.
   expect(second).toHaveTextContent("No balance yet");
-  expect(within(second!).queryByTitle("In investments")).toBeNull();
+  expect(second).not.toHaveTextContent("in investments");
   // Piggy bank is overdrawn.
   expect(within(third!).getByText("−€15.00").closest(".text-danger")).not.toBe(
     null,
   );
-});
-
-test("two accounts: no +N more", async () => {
-  showTeo({ overviews: { "c-1": withSplit([junior, piggy]) } });
-  const card = within(await region("Accounts in their name"));
-  expect(card.getAllByRole("listitem")).toHaveLength(2);
-  expect(card.queryByRole("button")).not.toBeInTheDocument();
 });
 
 test("no buys or sales yet: one line says what will show", async () => {
@@ -674,17 +642,14 @@ test("recent activity that fails to load says so in one line, and Try again relo
   expect(await card.findAllByRole("listitem")).toHaveLength(2);
 });
 
-test("one holding, no split: the accounts alone on the left, recent activity on the right", async () => {
+test("one holding, no split: recent activity alone in the row, then holdings, then accounts", async () => {
   showTeo({ overviews: { "c-1": teoOverview } });
-  const accounts = await region("Accounts in their name");
   const recent = await region("Recent activity");
+  const accounts = await region("Accounts in their name");
   expect(screen.queryByRole("region", { name: "Split" })).toBeNull();
-  const column = accounts.parentElement!;
-  expect([...column.children]).toEqual([accounts]);
-  const row = column.parentElement!;
-  expect([...row.children]).toEqual([column, recent]);
-  expect(row).toHaveClass(
-    "items-start",
-    "[@container(min-width:44rem)]:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]",
-  );
+  const follows = (a: Element, b: Element) =>
+    a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING;
+  const table = screen.getByRole("table", { name: "Holdings" });
+  expect(follows(recent, table)).toBeTruthy();
+  expect(follows(table, accounts)).toBeTruthy();
 });

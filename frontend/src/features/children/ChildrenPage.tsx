@@ -38,7 +38,8 @@ import { RecentActivity, RecentActivitySkeleton } from "./RecentActivity";
 
 /**
  * Children's savings (UX review §3): the Investments page pointed at one child, with what
- * is in their name besides. One tab per child, the child's id in the URL; with one child, no
+ * is in their name besides (Ruling 67: the split beside recent activity, stretched to one
+ * height; then the holdings; then their accounts, the full list, full width). One tab per child, the child's id in the URL; with one child, no
  * tabs and the name as the heading. Children never count in the household's figures, and the
  * household's never show here.
  */
@@ -206,14 +207,12 @@ function LoadingGrid() {
       <InvestmentsKpisSkeleton />
       <div className={ROW_CONTAINER}>
         <div className={ROW}>
-          <div className="flex min-w-0 flex-col gap-6">
-            <SplitDonutsSkeleton />
-            <OwnedAccountsSkeleton />
-          </div>
+          <SplitDonutsSkeleton />
           <RecentActivitySkeleton />
         </div>
       </div>
       <HoldingsCardSkeleton />
+      <OwnedAccountsSkeleton />
     </div>
   );
 }
@@ -282,8 +281,8 @@ function ChildView({
       <Sections
         overview={data}
         actions={actions}
-        under={<OwnedAccounts overview={data} compact />}
         beside={<RecentActivity overview={data} />}
+        below={<OwnedAccounts overview={data} />}
       />
     );
   return (
