@@ -18,8 +18,8 @@ export const toneOf = (direction: number) =>
 
 /**
  * A change in value as the page and Home show it: the amount, then the market's part as a
- * smaller "▲ 2.1%" (UX review feedback-1 §4.1). The amount includes money added or taken
- * out; the % does not, and its tooltip says how much was added. The % takes the colour of its
+ * smaller "▲ 2.1%" (UX review feedback-1 §4.1). The amount includes money put in or taken
+ * out; the % does not, and its tooltip says how much was put in. The % takes the colour of its
  * own sign (Ruling 38): a green ▼ would contradict itself when deposits outweigh a fall.
  * Holdings with no price on the base day are in none of it (Ruling 42): the tip names how
  * many. Under Hide amounts the amount blurs; the % stays, as it gives no amount away.
@@ -107,7 +107,7 @@ export function ChangeAmount({
 
 /**
  * The market's part, "▲ 2.1%", smaller, in the colour of its own sign; its tooltip says what
- * was added or taken out, and how many holdings had no price on the base day. A shorter
+ * was put in or taken out, and how many holdings had no price on the base day. A shorter
  * history's start follows in an ⓘ (`StartTip`). With no percentage, the start and those
  * holdings share one ⓘ (or there is nothing).
  */
@@ -147,13 +147,10 @@ export function ChangePct({
       />
     ) : null;
   }
-  // The direction of what is shown: 0.04% shows as 0.0%, unchanged, not a green ▲.
-  const shown = formatPct(abs(pct), locale, { decimals: 1 });
-  const direction = compare(abs(pct), "0.05") < 0 ? 0 : sign(pct);
   const added = sign(change.added);
   const tip =
     added > 0
-      ? t("investments.change.added", {
+      ? t("investments.change.putIn", {
           amount: plain.money(change.added, currency),
         })
       : added < 0
@@ -163,29 +160,65 @@ export function ChangePct({
         : t("investments.change.noFlow");
   return (
     <>
-      <span
-        className={`whitespace-nowrap font-medium tabular-nums ${
-          size === "kpi" ? "text-sm" : "text-xs"
-        } ${direction === 0 ? "text-text-muted" : toneOf(direction)}`}
-      >
-        <InfoTip tip={leftOut ? `${tip} · ${leftOut}` : tip}>
-          <span className="sr-only">
-            {t(
-              direction > 0
-                ? "investments.change.up"
-                : direction < 0
-                  ? "investments.change.down"
-                  : "investments.change.flat",
-            )}
-          </span>{" "}
-          {direction !== 0 && <Arrow up={direction > 0} />}
-          {shown}
-        </InfoTip>
-      </span>
+      <MarketPct
+        pct={pct}
+        size={size}
+        tip={leftOut ? `${tip} · ${leftOut}` : tip}
+      />
       {start && <InfoTip label={start.label} tip={start.tip} />}
     </>
   );
 }
+
+/**
+ * The market's part as "▲ 2.1%": the sr-only up, down or unchanged word, the arrow and the %,
+ * in the colour of its own sign. Under 0.05% it shows as 0.0%, unchanged, never a green ▲.
+ * `ChangePct` gives it its tooltip (`tip`); the Value card's readout shows it bare, as it
+ * prints what was put in beside it. Nothing for a null %.
+ */
+export function MarketPct({
+  pct,
+  size,
+  tip,
+}: {
+  pct: string | null;
+  size: "kpi" | "note";
+  tip?: ReactNode;
+}) {
+  const { t } = useTranslation();
+  const locale = useLocale();
+  if (pct === null) return null;
+  const shown = formatPct(abs(pct), locale, { decimals: 1 });
+  const direction = pctDirection(pct);
+  const content = (
+    <>
+      <span className="sr-only">
+        {t(
+          direction > 0
+            ? "investments.change.up"
+            : direction < 0
+              ? "investments.change.down"
+              : "investments.change.flat",
+        )}
+      </span>{" "}
+      {direction !== 0 && <Arrow up={direction > 0} />}
+      {shown}
+    </>
+  );
+  return (
+    <span
+      className={`whitespace-nowrap font-medium tabular-nums ${
+        size === "kpi" ? "text-sm" : "text-xs"
+      } ${direction === 0 ? "text-text-muted" : toneOf(direction)}`}
+    >
+      {tip ? <InfoTip tip={tip}>{content}</InfoTip> : content}
+    </span>
+  );
+}
+
+/** A market % as the page reads it: up, down, or unchanged under 0.05% (what 0.0% shows). */
+export const pctDirection = (pct: string | null): -1 | 0 | 1 =>
+  pct === null || compare(abs(pct), "0.05") < 0 ? 0 : sign(pct);
 
 /** ▲ or ▼ as a shape, not a font glyph (which differs per platform), sized to the text. */
 export function Arrow({ up }: { up: boolean }) {

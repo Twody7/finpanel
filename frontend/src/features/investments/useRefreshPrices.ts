@@ -7,7 +7,7 @@ import { errorMessage } from "@/shared/api/errorMessage";
 import { isApiError } from "@/shared/api/errors";
 import { useToast } from "@/shared/ui/Toast";
 import type { components } from "@/shared/api/schema";
-import { investmentsKeys } from "./api";
+import { investmentsKeys, refreshFigures } from "./api";
 import { clockTime } from "./units";
 
 type JobRun = components["schemas"]["JobRunOut"];
@@ -57,13 +57,11 @@ export function useRefreshPrices(nextAllowedAt: string | null) {
 
   function settle(message?: Parameters<typeof toast.push>[0]) {
     setPhase("settling");
-    void qc
-      .invalidateQueries({ queryKey: investmentsKeys.overviews })
-      .finally(() => {
-        setPhase("idle");
-        setRunId(null);
-        if (message) toast.push(message);
-      });
+    void refreshFigures(qc).finally(() => {
+      setPhase("idle");
+      setRunId(null);
+      if (message) toast.push(message);
+    });
   }
 
   useEffect(() => {

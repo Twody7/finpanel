@@ -17,6 +17,7 @@ import {
   TradeButton,
 } from "@/features/investments/HoldingsCard";
 import {
+  ChartRowSkeleton,
   GRID,
   SIDE,
   Sections,
@@ -24,7 +25,6 @@ import {
 } from "@/features/investments/InvestmentsPage";
 import { InvestmentsKpisSkeleton } from "@/features/investments/InvestmentsKpis";
 import { OwnerContext, type Owner } from "@/features/investments/owner";
-import { SplitDonutsSkeleton } from "@/features/investments/SplitDonuts";
 import { useSettingsSchema } from "@/features/settings/useSettings";
 import { errorMessage } from "@/shared/api/errorMessage";
 import { sign } from "@/shared/decimal";
@@ -208,15 +208,13 @@ function LoadingGrid() {
   return (
     <div aria-busy="true" className={GRID}>
       <InvestmentsKpisSkeleton />
-      <div className={SIDE}>
-        <SplitDonutsSkeleton />
-      </div>
+      <ChartRowSkeleton className={SIDE} />
       <HoldingsCardSkeleton />
     </div>
   );
 }
 
-/** One child's figures, split, holdings and accounts, and the dialogs acting for them. */
+/** One child's figures, charts, holdings and accounts, and the dialogs acting for them. */
 function ChildView({
   child,
   overview,

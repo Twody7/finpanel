@@ -290,7 +290,7 @@ test("Last 30 days and Since January: the amount, then the market's part with an
   // The %: the market's part, smaller, in its own sign's colour, with what was added in its
   // tooltip rather than in words beside it.
   const pct = within(year).getByRole("button", { name: "Market up 21.4%" });
-  expect(pct).toHaveAccessibleDescription("€200.00 added");
+  expect(pct).toHaveAccessibleDescription("€200.00 put in");
   expect(pct.closest(".text-success")).not.toBe(null);
   expect(pct.closest(".text-sm")).not.toBe(null);
   expect(pct.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
@@ -301,7 +301,7 @@ test("Last 30 days and Since January: the amount, then the market's part with an
   expect(within(recent).getByText("+€50.00")).toBeInTheDocument();
   expect(
     within(recent).getByRole("button", { name: "Market up 3.0%" }),
-  ).toHaveAccessibleDescription("Nothing added or taken out");
+  ).toHaveAccessibleDescription("Nothing put in or taken out");
 
   expect(band.getByText("Worth today").parentElement!).toHaveTextContent(
     "€1,700.00Across 3 accounts",
@@ -363,13 +363,13 @@ test("holdings with no price on the base day are named in the figure's tip (Ruli
     within(recent).getByRole("button", { name: "Market up 3.0%" }),
   ).toHaveAccessibleDescription(
     // The month as the locale shortens it ("Sep", or "Sept" in newer ICU data).
-    /^Nothing added or taken out · 1 left out · no price on 24 Sept?$/,
+    /^Nothing put in or taken out · 1 left out · no price on 24 Sept?$/,
   );
   const year = band.getByText("Since January").parentElement!;
   expect(
     within(year).getByRole("button", { name: "Market up 21.4%" }),
   ).toHaveAccessibleDescription(
-    "€200.00 added · 2 left out · no price on 31 Dec",
+    "€200.00 put in · 2 left out · no price on 31 Dec",
   );
 });
 
@@ -449,7 +449,7 @@ test("a shorter history keeps the labels and says the day it starts from behind 
     // The %'s tooltip is unchanged.
     expect(
       within(cell).getByRole("button", { name: "Market up 0.7%" }),
-    ).toHaveAccessibleDescription("Nothing added or taken out");
+    ).toHaveAccessibleDescription("Nothing put in or taken out");
   }
 });
 
@@ -595,6 +595,46 @@ test("units dated after today show beside the units, not in them", async () => {
   expect(index.getAllByText("+2 from 25 Oct").length).toBeGreaterThan(0);
 });
 
+test("one holding needs no split, and the Value card takes the row alone", async () => {
+  serve(
+    overviewFixture({
+      groups: [{ kind: "etf", value: "1200.00", lines: [lineFixture()] }],
+      split: [{ kind: "etf", value: "1200.00", pct: "100.00" }],
+    }),
+  );
+  render(<InvestmentsPage />, { wrapper: TestProviders });
+  await holdings();
+  const value = await screen.findByRole("region", { name: "Value" });
+  expect(
+    screen.queryByRole("region", { name: "Split" }),
+  ).not.toBeInTheDocument();
+  // The row has no Split column to make room for.
+  expect(value.parentElement).toHaveClass("grid-cols-1");
+  expect(value.parentElement!.className).not.toMatch(/grid-cols-\[/);
+});
+
+test("the chart row: Split, then Value, side by side once the row is 54rem wide", async () => {
+  renderPage();
+  const split = await screen.findByRole("region", { name: "Split" });
+  const value = await screen.findByRole("region", { name: "Value" });
+  const row = split.parentElement!;
+  expect(value.parentElement).toBe(row);
+  expect([...row.children]).toEqual([split, value]);
+  // Two donuts: a fixed 28rem column, never auto (the Split card is a size container).
+  expect(row).toHaveClass(
+    "[@container(min-width:54rem)]:grid-cols-[28rem_minmax(0,1fr)]",
+  );
+  // The row wrapper is the container both cards size against, in the side column from 3xl,
+  // kept in view only on a window tall enough to show it whole.
+  expect(row.parentElement).toHaveClass(
+    "[container-type:inline-size]",
+    "3xl:[@media(min-height:60rem)]:sticky",
+  );
+  // Peer cards: the same height.
+  expect(split).toHaveClass("h-full");
+  expect(value).toHaveClass("h-full");
+});
+
 test("one holding needs no split; two kinds get both donuts, each with its legend", async () => {
   serve(
     overviewFixture({
@@ -621,10 +661,17 @@ test("one holding needs no split; two kinds get both donuts, each with its legen
     "Crypto29%, €500.00",
   ]);
   const byHolding = within(split.getByRole("region", { name: "By holding" }));
-  expect(byHolding.getAllByRole("listitem").map((i) => i.textContent)).toEqual([
-    "GGlobal Index Fund71%, €1,200.00",
-    "EExample Coin29%, €500.00",
+  // Each holding by its ticker beside its logo; the full name in its title and for screen
+  // readers (UX review value-card §1.3).
+  const rows = byHolding.getAllByRole("listitem");
+  expect(rows.map((i) => i.textContent)).toEqual([
+    "GGlobal Index Fund, GIX71%, €1,200.00",
+    "EExample Coin, EXC29%, €500.00",
   ]);
+  expect(within(rows[0]!).getByText("GIX")).toHaveAttribute(
+    "title",
+    "Global Index Fund",
+  );
   // The donuts are for the eye.
   for (const svg of document.querySelectorAll("svg[viewBox='0 0 100 100']"))
     expect(svg).toHaveAttribute("aria-hidden", "true");
@@ -1529,8 +1576,8 @@ describe("the split (UX review feedback-2 §3–§5)", () => {
     const byHolding = await screen.findByRole("region", { name: "By holding" });
     const rows = within(byHolding).getAllByRole("listitem");
     expect(rows.map((r) => r.textContent)).toEqual([
-      "XXBT coin50%, €500.00",
-      "EETH coin30%, €300.00",
+      "XXBT coin, XBT50%, €500.00",
+      "EETH coin, ETH30%, €300.00",
       "Altcoins (2)20%, €200.00",
     ]);
     expect(within(rows[2]!).getByText("Altcoins (2)")).toHaveAttribute(

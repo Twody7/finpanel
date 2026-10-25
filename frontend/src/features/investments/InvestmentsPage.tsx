@@ -19,20 +19,37 @@ import {
 import { HoldingsCard, HoldingsCardSkeleton } from "./HoldingsCard";
 import { InvestmentsKpis, InvestmentsKpisSkeleton } from "./InvestmentsKpis";
 import { RefreshPricesButton } from "./RefreshPricesButton";
-import { SplitDonuts, SplitDonutsSkeleton, splitShown } from "./SplitDonuts";
+import { halvesOf, SplitDonuts, SplitDonutsSkeleton } from "./SplitDonuts";
 import { StartPanel } from "./StartPanel";
 import { symbolList, when } from "./units";
+import { ROW_CONTAINER, ValueCard, ValueCardSkeleton } from "./ValueCard";
 
 /**
- * Below 1800px the sections stack in reading order: figures, split, holdings. From 3xl, two
- * columns: the figures, then the holdings, on the left; the split in a side column across
- * both rows, kept in view while the holdings scroll (a summary beside the list it sums up,
- * not its peer). The second row is `1fr`, so the tall split never stretches the figures.
+ * Below 1800px the sections stack in reading order: figures, the chart row (Split, then
+ * Value), holdings. From 3xl, two columns: the figures, then the holdings, on the left; the
+ * chart row in a side column across both rows (a summary beside the list it sums up, not its
+ * peer), where its two cards stack. The second row is `1fr`, so the tall side column never
+ * stretches the figures.
  */
 export const GRID =
   "grid grid-cols-1 gap-6 3xl:grid-cols-[minmax(0,1fr)_36rem] 3xl:grid-rows-[auto_1fr]";
-export const SIDE =
-  "3xl:sticky 3xl:top-6 3xl:col-start-2 3xl:row-span-2 3xl:row-start-1 3xl:self-start";
+/** The side column, never kept in view: taller than most windows (a child's, with their
+ *  accounts under the charts). */
+export const SIDE_STATIC =
+  "3xl:col-start-2 3xl:row-span-2 3xl:row-start-1 3xl:self-start";
+/** The side column, kept in view while the holdings scroll on a window tall enough to show
+ *  it whole (60rem): a sticky block taller than the window hides its bottom. */
+export const SIDE = `3xl:[@media(min-height:60rem)]:sticky 3xl:[@media(min-height:60rem)]:top-6 ${SIDE_STATIC}`;
+/**
+ * The chart row by how many donuts the split draws: Split in a fixed column (never `auto`:
+ * the Split card is a size container, with no width of its own) and Value beside it, once the
+ * row is 54rem wide; stacked below. Written out whole, so Tailwind finds every class.
+ */
+const ROW = {
+  0: "grid grid-cols-1 gap-6",
+  1: "grid grid-cols-1 gap-6 [@container(min-width:54rem)]:grid-cols-[24.5rem_minmax(0,1fr)]",
+  2: "grid grid-cols-1 gap-6 [@container(min-width:54rem)]:grid-cols-[28rem_minmax(0,1fr)]",
+} as const;
 /** Tailwind's `3xl`, where the split moves to its side column. */
 const WIDE = "(min-width: 1800px)";
 
@@ -80,9 +97,7 @@ export function InvestmentsPage() {
       ) : !data ? (
         <div aria-busy="true" className={GRID}>
           <InvestmentsKpisSkeleton />
-          <div className={SIDE}>
-            <SplitDonutsSkeleton />
-          </div>
+          <ChartRowSkeleton className={SIDE} />
           <HoldingsCardSkeleton />
         </div>
       ) : data.groups.length === 0 ? (
@@ -98,8 +113,8 @@ export function InvestmentsPage() {
 }
 
 /**
- * The figures, the split and the holdings. `extra` is one more card (a child's "Accounts in
- * their name"): after the holdings, or from 3xl in the side column under the split.
+ * The figures, the chart row and the holdings. `extra` is one more card (a child's "Accounts
+ * in their name"): after the holdings, or from 3xl in the side column under the charts.
  */
 export function Sections({
   overview,
@@ -110,23 +125,55 @@ export function Sections({
   actions: HoldingActions;
   extra?: ReactNode;
 }) {
-  // With nothing to split, one column at every width.
-  const split = splitShown(overview);
   const wide = useMediaQuery(WIDE);
-  const aside = split && !!extra && wide;
+  const aside = !!extra && wide;
   return (
-    <div className={split ? GRID : "grid grid-cols-1 gap-6"}>
+    <div className={GRID}>
       <InvestmentsKpis overview={overview} />
       {aside ? (
-        <div className={`${SIDE} flex flex-col gap-6`}>
-          <SplitDonuts overview={overview} />
+        <div className={`${SIDE_STATIC} flex flex-col gap-6`}>
+          <ChartRow overview={overview} />
           {extra}
         </div>
       ) : (
-        split && <SplitDonuts overview={overview} className={SIDE} />
+        <ChartRow overview={overview} className={SIDE} />
       )}
       <HoldingsCard overview={overview} actions={actions} />
       {!aside && extra}
+    </div>
+  );
+}
+
+/**
+ * The Split and Value cards as one row (UX review value-card §1): a size container that picks
+ * its own layout by its width, so the same rule works in the main column and in the 3xl side
+ * column. Both cards share the row's height. With no donut, Value takes the row alone.
+ */
+function ChartRow({
+  overview,
+  className = "",
+}: {
+  overview: Overview;
+  className?: string;
+}) {
+  return (
+    <div className={`${ROW_CONTAINER} ${className}`}>
+      <div className={ROW[halvesOf(overview)]}>
+        <SplitDonuts overview={overview} className="h-full" />
+        <ValueCard overview={overview} />
+      </div>
+    </div>
+  );
+}
+
+/** The chart row's outline while the overview loads: two donuts beside the Value card. */
+export function ChartRowSkeleton({ className = "" }: { className?: string }) {
+  return (
+    <div aria-hidden="true" className={`${ROW_CONTAINER} ${className}`}>
+      <div className={ROW[2]}>
+        <SplitDonutsSkeleton />
+        <ValueCardSkeleton />
+      </div>
     </div>
   );
 }

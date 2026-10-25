@@ -5,6 +5,7 @@ import {
   fromScaled,
   percentOf,
   fromUnits,
+  marketPct,
   negate,
   ratio,
   sign,
@@ -54,4 +55,20 @@ test("a share in percent, exactly: no float on the way", () => {
   expect(percentOf("0.10", "0.30")).toBe("33.3333");
   expect(percentOf("5", "1000")).toBe("0.5000");
   expect(percentOf("1", "0")).toBe("0.0000");
+});
+
+test("marketPct is the market's part of a change, to two places, as the API works it out", () => {
+  // (change − put in) × 100 / (base + what was put in); money taken out never shrinks it.
+  expect(marketPct("200.0000", "100.0000", "60.0000")).toBe("87.50");
+  expect(marketPct("120.0000", "180.0000", "0.0000")).toBe("66.67");
+  expect(marketPct("-5.0000", "80.0000", "-36.0000")).toBe("38.75");
+  expect(marketPct("12.1250", "16.0000", "6.0000")).toBe("27.84");
+  expect(marketPct("20.0000", "0.0000", "20.0000")).toBe("0.00");
+  expect(marketPct("-1.0000", "300.0000", "0")).toBe("-0.33");
+  // Half to even, as Python's Decimal quantizes: 0.125 → 0.12, 0.135 → 0.14.
+  expect(marketPct("0.125", "100", "0")).toBe("0.12");
+  expect(marketPct("0.135", "100", "0")).toBe("0.14");
+  // Nothing there to move: no percentage.
+  expect(marketPct("0.0000", "0.0000", "0.0000")).toBeNull();
+  expect(marketPct("-5.0000", "0.0000", "-5.0000")).toBeNull();
 });

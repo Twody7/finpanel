@@ -81,3 +81,36 @@ export function fromScaled(u: bigint, scale: number): string {
     .replace(/0+$/, "");
   return `${negative ? "-" : ""}${whole}${fraction ? `.${fraction}` : ""}`;
 }
+
+/** `n / d` for a positive `d`, rounded half to even, as Python's Decimal quantizes. */
+function divideHalfEven(n: bigint, d: bigint): bigint {
+  const q = n / d;
+  const twice = 2n * (n - q * d);
+  const over = (twice < 0n ? -twice : twice) - d;
+  if (over > 0n || (over === 0n && q % 2n !== 0n))
+    return q + (n < 0n ? -1n : 1n);
+  return q;
+}
+
+/**
+ * The market's part of a change, in percent of what was there to move: the base and what was
+ * put in since (money taken out never shrinks it), to two places ("87.50"). The same formula
+ * as the API's `valuation.market_pct`, so a figure worked out here matches the one it sends.
+ * Null when the base and what was put in come to nothing or less.
+ */
+export function marketPct(
+  change: string,
+  base: string,
+  putIn: string,
+): string | null {
+  const added = toUnits(putIn);
+  const invested = toUnits(base) + (added > 0n ? added : 0n);
+  if (invested <= 0n) return null;
+  const hundredths = divideHalfEven(
+    (toUnits(change) - added) * 10_000n,
+    invested,
+  );
+  const a = hundredths < 0n ? -hundredths : hundredths;
+  const digits = `${a / 100n}.${(a % 100n).toString().padStart(2, "0")}`;
+  return hundredths < 0n ? `-${digits}` : digits;
+}

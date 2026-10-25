@@ -6,7 +6,7 @@ import {
 } from "@tanstack/react-query";
 import { DEFAULT_PAGES } from "@/app/navigation";
 import { useSetting } from "@/features/settings/useSettings";
-import { investmentsKeys } from "@/features/investments/api";
+import { refreshFigures } from "@/features/investments/api";
 import { api, unwrap } from "@/shared/api/client";
 import type { components } from "@/shared/api/schema";
 
@@ -49,7 +49,7 @@ export function useActiveChildren(): Child[] {
 export function refreshAfterChildren(qc: QueryClient) {
   return Promise.all([
     qc.invalidateQueries({ queryKey: childrenKeys.all }),
-    qc.invalidateQueries({ queryKey: investmentsKeys.overviews }),
+    refreshFigures(qc),
     qc.invalidateQueries({ queryKey: ["accounts"] }),
   ]);
 }
