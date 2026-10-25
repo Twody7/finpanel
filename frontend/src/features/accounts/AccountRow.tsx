@@ -1,6 +1,12 @@
 import { useId, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
-import { CheckCircle2, ChevronUp, Info, Settings2 } from "lucide-react";
+import {
+  CheckCircle2,
+  ChevronUp,
+  Info,
+  PiggyBank,
+  Settings2,
+} from "lucide-react";
 import { Badge } from "@/shared/ui/Badge";
 import { Spinner } from "@/shared/ui/Button";
 import { IconButton } from "@/shared/ui/IconButton";
@@ -8,6 +14,7 @@ import { sign } from "@/shared/decimal";
 import { formatDate, formatMoney, formatRelative } from "@/shared/format";
 import { Sensitive } from "@/shared/ui/Sensitive";
 import { useLocale } from "@/features/household/useLocale";
+import { useActiveChildren } from "@/features/children/api";
 import { useAccountInvestments } from "@/features/investments/api";
 import { useAccountRoles } from "@/features/plan/api";
 import { AppLink } from "@/app/AppLink";
@@ -102,6 +109,11 @@ function AccountRow({
   const syncRow = syncState(a);
   // Absent while the plan's settings load or fail: the account's dialog says why.
   const role = useAccountRoles().get(a.id)?.role;
+  // Whose it is, while children are on: a child's account lives on their page.
+  const children = useActiveChildren();
+  const owner = a.owner_child_id
+    ? children.find((c) => c.id === a.owner_child_id)?.name
+    : undefined;
   const renamed = isRenamed(a);
   const bankNameText = renamed
     ? t("accounts.bankName", { name: bankName(a) })
@@ -156,8 +168,15 @@ function AccountRow({
           )}
         </div>
         <div className="contents [@container(min-width:70rem)]:flex [@container(min-width:70rem)]:flex-wrap [@container(min-width:70rem)]:items-center [@container(min-width:70rem)]:gap-1.5 [@container(min-width:70rem)]:justify-self-start">
-          {/* What the account is, then what it is left out of. No badge for "Not in the
-              routine": on every unassigned account it would be noise. */}
+          {/* Who it belongs to, what the account is, then what it is left out of. No badge
+              for the household or "Not in the routine": on every other account it would be
+              noise. */}
+          {owner && (
+            <Badge icon={<PiggyBank aria-hidden="true" className="h-3 w-3" />}>
+              <span className="sr-only">{t("accounts.owner.srPrefix")}</span>
+              {owner}
+            </Badge>
+          )}
           {role && (
             <Badge>
               <span className="sr-only">{t("accounts.role.srPrefix")}</span>
@@ -214,7 +233,7 @@ function BalanceCell({
   // unambiguous and "EUR 2,480.15 €" just says it twice. (A cached query, no extra fetch.)
   const accounts = useAccounts().data ?? [];
   const mixed = new Set(accounts.map((x) => x.currency)).size > 1;
-  const investments = useAccountInvestments();
+  const investments = useAccountInvestments(a.owner_child_id);
   const held = investments?.value(a.id);
   // The account's full worth: its cash, then what it holds in investments. The last line of
   // the column, visible at every width; cells align to the top, so it grows downward only.

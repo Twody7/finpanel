@@ -209,7 +209,7 @@ export function shortDay(day: string, vocab: string) {
 
 /**
  * Whether a change compares with the day 30 days back, as "Last 30 days" says; with a
- * shorter history it starts later, and is "Since 23 Oct". finpanel's days run on UTC.
+ * shorter history it starts later, and an ⓘ says "From 23 Oct". finpanel's days run on UTC.
  */
 export function isLast30(baseDay: string, now: Date) {
   const back = new Date(now.getTime());

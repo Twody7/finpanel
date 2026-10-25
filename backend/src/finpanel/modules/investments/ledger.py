@@ -1,10 +1,17 @@
 """The ledger: buys, sales and unit edits recorded by hand, and the broker cash they move.
 
-A holding's units are the sum of its entries. Cash moves only on a manual account kept as
-broker or exchange cash (`CASH_KINDS`, the cash finpanel keeps itself) and only when a price is
-given: a wallet or any other manual account holds the units, never the money they cost; a
-bank's account has the bank's own balance; and a Kraken holding's units will come from Kraken
-(not written yet: a seam). None of those is touched here.
+A holding's units are the sum of its entries, per owner: the household's own (no child) and
+each child's. In an account in a child's name everything is that child's: its entries are
+stored with no owner of their own (the account decides, `valuation.owner_of`), and a sale or an
+edit there counts all of the holding's units. A household buy can be shared with children:
+one entry per child plus the household's remainder, each with its share of the fees and the
+cash, and a single move of the account's cash for the whole buy.
+
+Cash moves only on a manual account kept as broker or exchange cash (`CASH_KINDS`, the cash
+finpanel keeps itself) and only when a price is given: a wallet or any other manual account
+holds the units, never the money they cost; a bank's account has the bank's own balance; and
+a Kraken holding's units will come from Kraken (not written yet: a seam). None of those is
+touched here.
 """
 
 from __future__ import annotations
@@ -13,10 +20,11 @@ import logging
 import uuid
 from dataclasses import dataclass
 from datetime import date, timedelta
-from decimal import Decimal
+from decimal import ROUND_DOWN, Decimal
+from typing import Any
 
 from pydantic import ValidationError
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from uuid6 import uuid7
@@ -24,12 +32,12 @@ from uuid6 import uuid7
 from finpanel.core.audit import record as audit
 from finpanel.core.errors import BadRequest, Conflict, NotFound
 from finpanel.modules.banking import service as banking
+from finpanel.modules.household import service as household_service
 from finpanel.modules.investments import fx, valuation
 from finpanel.modules.investments.errors import Unprocessable
 from finpanel.modules.investments.models import Holding, Instrument, LedgerEntry
 from finpanel.modules.investments.schemas import (
     MAX_CASH,
-    NO_CHILDREN_YET,
     DeletedEntry,
     EntryIn,
 )
@@ -53,6 +61,10 @@ NOT_QUOTED = (
     "There's no exchange rate for {currency}, so finpanel can't move the cash: leave the "
     "price empty, then update the cash by hand"
 )
+CHILDREN_OFF = "Turn children's savings on first, in Admin"
+IN_NAME = "This account is in {name}'s name: everything in it is theirs"
+NOT_ONE_SAVE = "These entries weren't recorded together"
+MONEY = Decimal("0.0001")
 # Where an on-demand ECB download gets a session of its own; None: no download.
 Rates = async_sessionmaker[AsyncSession] | None
 # finpanel keeps no household time zone, and days are UTC days: a person ahead of UTC is
@@ -72,7 +84,8 @@ class CashMove:
 
 @dataclass(frozen=True)
 class RecordResult:
-    # One entry today; an entry split across children would be several.
+    # One entry, or for a buy shared with children the household's remainder (when there is
+    # one) and then each child's, in the order asked.
     entries: tuple[LedgerEntry, ...]
     # None when no cash moved: no price, or not a manual account. A move that needs a rate
     # nobody has is refused (`NO_RATES`), never saved without its cash.
@@ -180,19 +193,30 @@ async def _holding(
     return holding
 
 
+def _owner_filter(owner_child_id: uuid.UUID | None, in_name_of: uuid.UUID | None) -> Any:
+    """The owner's entries in a holding. In an account in a child's name (`in_name_of`), the
+    account's: those with no owner of their own or that child's. Another child's old entries
+    there (from before the account changed hands) count for nobody."""
+    if in_name_of is not None:
+        return or_(LedgerEntry.owner_child_id.is_(None), LedgerEntry.owner_child_id == in_name_of)
+    if owner_child_id is None:
+        return LedgerEntry.owner_child_id.is_(None)
+    return LedgerEntry.owner_child_id == owner_child_id
+
+
 async def units_held(
-    session: AsyncSession, holding_id: uuid.UUID, owner_child_id: uuid.UUID | None
+    session: AsyncSession,
+    holding_id: uuid.UUID,
+    owner_child_id: uuid.UUID | None,
+    *,
+    in_name_of: uuid.UUID | None = None,
 ) -> Decimal:
-    """What the owner (None: the household) holds in this holding: the sum of its entries."""
-    owner = (
-        LedgerEntry.owner_child_id.is_(None)
-        if owner_child_id is None
-        else LedgerEntry.owner_child_id == owner_child_id
-    )
+    """What the owner (None: the household) holds in this holding: the sum of its entries.
+    In an account in a child's name (`in_name_of`), everything the account's entries hold."""
     total = (
         await session.execute(
             select(func.coalesce(func.sum(LedgerEntry.units), ZERO)).where(
-                LedgerEntry.holding_id == holding_id, owner
+                LedgerEntry.holding_id == holding_id, _owner_filter(owner_child_id, in_name_of)
             )
         )
     ).scalar_one()
@@ -216,18 +240,18 @@ class _Running:
 
 
 async def _running(
-    session: AsyncSession, holding_id: uuid.UUID, owner_child_id: uuid.UUID | None, day: date
+    session: AsyncSession,
+    holding_id: uuid.UUID,
+    owner_child_id: uuid.UUID | None,
+    day: date,
+    *,
+    in_name_of: uuid.UUID | None = None,
 ) -> _Running:
     """Units held is a running total, not just today's: a sale dated before its buy would
     leave none (or less) on the days between. One ordered pass over the owner's entries."""
-    owner = (
-        LedgerEntry.owner_child_id.is_(None)
-        if owner_child_id is None
-        else LedgerEntry.owner_child_id == owner_child_id
-    )
     rows = await session.execute(
         select(LedgerEntry.day, func.sum(LedgerEntry.units))
-        .where(LedgerEntry.holding_id == holding_id, owner)
+        .where(LedgerEntry.holding_id == holding_id, _owner_filter(owner_child_id, in_name_of))
         .group_by(LedgerEntry.day)
         .order_by(LedgerEntry.day)
     )
@@ -250,12 +274,14 @@ async def _refuse_below_zero(
     owner_child_id: uuid.UUID | None,
     day: date,
     units: Decimal,
+    *,
+    in_name_of: uuid.UUID | None = None,
 ) -> None:
     """Units can't go below none on any day: a sale or a negative edit dated `day` takes at
     most what is held then and still leaves later sales and edits what they took."""
     if units >= 0:
         return
-    held = await _running(session, holding_id, owner_child_id, day)
+    held = await _running(session, holding_id, owner_child_id, day, in_name_of=in_name_of)
     if held.least + units >= 0:
         return
     if held.total + units < 0:
@@ -397,30 +423,103 @@ class _Plan:
     cash: Decimal | None
     cash_before: Decimal | None
     cash_after: Decimal | None
+    # Who gets which units, signed: (owner stored on the entry, units). One pair, or for a
+    # buy shared with children the household's remainder (left out when nothing remains)
+    # and each child's.
+    shares: tuple[tuple[uuid.UUID | None, Decimal], ...]
+
+
+async def _check_owners(
+    session: AsyncSession,
+    household_id: uuid.UUID,
+    account: _Account,
+    entry: EntryIn,
+    children_on: bool,
+) -> None:
+    """A child's entry, or a buy shared with children, only while children's savings is on
+    and only for the household's children. In an account in a child's name, only that
+    child's entries: never another child's, the household's, or a shared buy."""
+    if (entry.owner_child_id is not None or entry.children) and not children_on:
+        raise Conflict(CHILDREN_OFF)
+    if account.owner is not None:
+        if entry.owner_child_id != account.owner:
+            await _refuse_in_name(session, household_id, account.owner)
+        return
+    for child_id in [entry.owner_child_id, *(c.child_id for c in entry.children)]:
+        if child_id is not None:
+            await household_service.get_child(session, household_id, child_id)
+
+
+async def _refuse_in_name(session: AsyncSession, household_id: uuid.UUID, owner: uuid.UUID) -> None:
+    child = await household_service.get_child(session, household_id, owner)
+    raise Conflict(IN_NAME.format(name=child.name))
+
+
+def _shares(
+    account: _Account, entry: EntryIn, units: Decimal
+) -> tuple[tuple[uuid.UUID | None, Decimal], ...]:
+    if account.owner is not None:
+        # The account decides whose its entries are: stored with no owner of their own.
+        return ((None, units),)
+    if not entry.children:
+        return ((entry.owner_child_id, units),)
+    rest = units - sum(c.units for c in entry.children)
+    children = tuple((c.child_id, c.units) for c in entry.children)
+    return (((None, rest),) if rest > 0 else ()) + children
 
 
 async def _plan(
-    session: AsyncSession, household_id: uuid.UUID, entry: EntryIn, rates: Rates = None
+    session: AsyncSession,
+    household_id: uuid.UUID,
+    entry: EntryIn,
+    rates: Rates = None,
+    *,
+    children_on: bool = False,
 ) -> _Plan:
     """Validate the entry and work out its effect, writing nothing. Every refusal is here."""
     _refuse_future(entry.day)
     account = await _account(session, household_id, entry.account_id)
+    await _check_owners(session, household_id, account, entry, children_on)
     instrument = await _instrument(session, household_id, entry.instrument_id)
     units = -entry.units if entry.type == "sell" else entry.units
     cash = await _cash_amount(session, account, instrument, entry, rates)
     holding = await _find_holding(session, account.id, instrument.id)
     if units < 0 and holding is None:
         raise _hold_none()
+    shares = _shares(account, entry, units)
+    # What the view's owner holds: the household's (or the entry's child's) part.
+    mine = entry.owner_child_id
     held = ZERO
     if holding is not None:
-        held = await units_held(session, holding.id, entry.owner_child_id)
-        await _refuse_below_zero(session, holding.id, entry.owner_child_id, entry.day, units)
+        held = await units_held(session, holding.id, mine, in_name_of=account.owner)
+        # Only a sale or an edit takes units, and neither is ever shared.
+        await _refuse_below_zero(
+            session, holding.id, mine, entry.day, units, in_name_of=account.owner
+        )
     before = after = None
     if cash is not None:
         # The balance's own bound, so a balance too large to store refuses the entry.
         before = await banking.manual_balance(session, account.id)
         after = banking.manual_balance_after(before, cash)
-    return _Plan(account, instrument, units, holding, held, cash, before, after)
+    return _Plan(account, instrument, units, holding, held, cash, before, after, shares)
+
+
+def _mine(plan: _Plan, entry: EntryIn) -> Decimal:
+    """The units the entry gives its own owner (the household's remainder of a shared buy)."""
+    if plan.account.owner is not None or not entry.children:
+        return plan.units
+    return sum((u for owner, u in plan.shares if owner is None), ZERO)
+
+
+def _split(total: Decimal | None, parts: list[Decimal]) -> list[Decimal | None]:
+    """`total` shared out by `parts`, to the cent's hundredth: every share but the first is
+    rounded towards zero and the first takes what is left, so they add up to `total` exactly
+    and none changes sign. A share of nothing is None. One part takes it all."""
+    if total is None:
+        return [None] * len(parts)
+    whole = sum(parts, ZERO)
+    rest = [(total * p / whole).quantize(MONEY, rounding=ROUND_DOWN) for p in parts[1:]]
+    return [v if v != 0 else None for v in [total - sum(rest, ZERO), *rest]]
 
 
 @dataclass(frozen=True)
@@ -439,18 +538,25 @@ class Preview:
 
 
 async def preview(
-    session: AsyncSession, household_id: uuid.UUID, entry: EntryIn, *, rates: Rates = None
+    session: AsyncSession,
+    household_id: uuid.UUID,
+    entry: EntryIn,
+    *,
+    rates: Rates = None,
+    children_on: bool = False,
 ) -> Preview:
     """What `record` would do with this entry, refusing what it would refuse. Writes nothing
-    (an on-demand rates download, with `rates`, is written and committed on its own)."""
-    plan = await _plan(session, household_id, entry, rates)
+    (an on-demand rates download, with `rates`, is written and committed on its own). The
+    cash is the whole buy's; the units after are the view owner's (the household's remainder
+    of a buy shared with children)."""
+    plan = await _plan(session, household_id, entry, rates, children_on=children_on)
     cash = None
     if plan.cash is not None and plan.cash_before is not None and plan.cash_after is not None:
         cash = PreviewCash(
             plan.account.id, plan.account.currency, plan.cash_before, plan.cash_after
         )
     return Preview(
-        plan.held + plan.units,
+        plan.held + _mine(plan, entry),
         cash,
         converted=cash is not None and plan.instrument.currency != plan.account.currency,
     )
@@ -463,12 +569,16 @@ async def record(
     entry: EntryIn,
     *,
     rates: Rates = None,
+    children_on: bool = False,
 ) -> RecordResult:
     """Record an entry (a buy, a sale or a unit edit), finding or creating the holding, and
     move the broker cash a priced buy or sale moves. Every refusal comes before anything is
-    written. `rates` lets a buy before the first rates download them (`_cash_amount`)."""
-    plan = await _plan(session, household_id, entry, rates)
-    account, instrument, units, cash = plan.account, plan.instrument, plan.units, plan.cash
+    written. `rates` lets a buy before the first rates download them (`_cash_amount`).
+    `children_on` says children's savings is on: a child's entry or a shared buy needs it.
+    A buy shared with children writes one entry per owner, each with its share of the fees and
+    the cash, and moves the cash once for the whole buy."""
+    plan = await _plan(session, household_id, entry, rates, children_on=children_on)
+    account, instrument, cash = plan.account, plan.instrument, plan.cash
     holding = plan.holding or await _holding(session, account.id, instrument.id)
     move = None
     if cash is not None:
@@ -477,44 +587,52 @@ async def record(
             session, actor_id, household_id, account.id, cash, f"investments.{entry.type}"
         )
         move = CashMove(account.id, cash, account.currency, balance)
-    row = LedgerEntry(
-        holding_id=holding.id,
-        owner_child_id=entry.owner_child_id,
-        day=entry.day,
-        type=entry.type,
-        units=units,
-        price=entry.price,
-        fees=entry.fees,
-        cash_amount=cash,
-        cash_currency=account.currency if cash is not None else None,
-        source="manual",
-        note=(entry.note or "").strip() or None,
-    )
-    session.add(row)
+    parts = [u for _, u in plan.shares]
+    fees = _split(entry.fees, parts)
+    cashes = _split(cash, parts)
+    rows = []
+    for (owner, part), part_fees, part_cash in zip(plan.shares, fees, cashes, strict=True):
+        row = LedgerEntry(
+            holding_id=holding.id,
+            owner_child_id=owner,
+            day=entry.day,
+            type=entry.type,
+            units=part,
+            price=entry.price,
+            # A share of fees that rounds to nothing is no fee, but a price keeps its fees
+            # stated: zero rather than none.
+            fees=None if entry.fees is None else (part_fees or ZERO),
+            cash_amount=part_cash,
+            cash_currency=account.currency if part_cash is not None else None,
+            source="manual",
+            note=(entry.note or "").strip() or None,
+        )
+        session.add(row)
+        rows.append(row)
     await session.flush()
-    await _audit(session, "investments.entry_recorded", actor_id, row)
+    for row in rows:
+        await _audit(session, "investments.entry_recorded", actor_id, row)
     await session.flush()
-    await session.refresh(row)
-    await _history_changed(session, household_id, row.day)
-    return RecordResult((row,), move)
+    for row in rows:
+        await session.refresh(row)
+    await _history_changed(session, household_id, entry.day)
+    return RecordResult(tuple(rows), move)
 
 
-async def delete_entry(
+async def _deletable(
     session: AsyncSession,
-    actor_id: uuid.UUID,
-    household_id: uuid.UUID,
-    entry_id: uuid.UUID,
-    owner: valuation.Owner = None,
+    row: LedgerEntry,
+    holding: Holding,
+    account: _Account,
+    owner: valuation.Owner,
 ) -> DeletedEntry:
-    """Delete an entry and reverse the cash it moved. The result puts it back (`restore_entry`).
-    Only from its owner's view (`owner`, None for the household's): another's entry is not
-    found there, as it isn't listed there."""
-    row, holding, account = await _entry_in_household(session, household_id, entry_id, lock=True)
-    if valuation.owner_of(account.owner, row.owner_child_id) != owner:
+    """Check the entry can go from `owner`'s view and what its undo would hold; writes nothing.
+    The holding is locked."""
+    if (
+        not valuation.counts_in(account.owner, row.owner_child_id)
+        or valuation.owner_of(account.owner, row.owner_child_id) != owner
+    ):
         raise NotFound(ENTRY_NOT_FOUND)
-    if row.owner_child_id is not None:
-        # Its undo (`DeletedEntry`) can't carry a child's entry yet.
-        raise Conflict(NO_CHILDREN_YET)
     if holding.source == "exchange" or account.kind == "exchange":
         raise Conflict(FROM_KRAKEN)
     if account.archived:
@@ -524,7 +642,9 @@ async def delete_entry(
     if row.units > 0:
         # Taking a buy away takes its units from its day on: the sales and edits after it
         # must still find theirs.
-        held = await _running(session, holding.id, row.owner_child_id, row.day)
+        held = await _running(
+            session, holding.id, row.owner_child_id, row.day, in_name_of=account.owner
+        )
         if held.total - row.units < 0:
             raise Conflict(
                 f"Later sales or edits took some of these units (you hold {plain(held.total)} "
@@ -535,7 +655,7 @@ async def delete_entry(
                 "Later sales or edits took some of these units: delete those first, then this one"
             )
     try:
-        deleted = DeletedEntry(
+        return DeletedEntry(
             id=row.id,
             holding_id=holding.id,
             account_id=account.id,
@@ -559,6 +679,26 @@ async def delete_entry(
             "entry not deletable: its undo would be refused", extra={"entry_id": str(row.id)}
         )
         raise Conflict(UNDOABLE) from None
+
+
+async def _remove(session: AsyncSession, actor_id: uuid.UUID, row: LedgerEntry) -> None:
+    await _audit(session, "investments.entry_deleted", actor_id, row)
+    await session.delete(row)
+    await session.flush()
+
+
+async def delete_entry(
+    session: AsyncSession,
+    actor_id: uuid.UUID,
+    household_id: uuid.UUID,
+    entry_id: uuid.UUID,
+    owner: valuation.Owner = None,
+) -> DeletedEntry:
+    """Delete an entry and reverse the cash it moved. The result puts it back (`restore_entry`).
+    Only from its owner's view (`owner`, None for the household's): another's entry is not
+    found there, as it isn't listed there."""
+    row, holding, account = await _entry_in_household(session, household_id, entry_id, lock=True)
+    deleted = await _deletable(session, row, holding, account, owner)
     # What the entry did move goes back, whatever kind the account is now: its cash followed.
     if deleted.cash_amount is not None and account.kind == "manual":
         await _move_cash(
@@ -569,11 +709,68 @@ async def delete_entry(
             -deleted.cash_amount,
             "investments.entry_deleted",
         )
-    await _audit(session, "investments.entry_deleted", actor_id, row)
-    await session.delete(row)
-    await session.flush()
+    await _remove(session, actor_id, row)
     await _history_changed(session, household_id, deleted.day)
     return deleted
+
+
+async def undo_save(
+    session: AsyncSession,
+    actor_id: uuid.UUID,
+    household_id: uuid.UUID,
+    entry_ids: list[uuid.UUID],
+    owner: valuation.Owner = None,
+) -> list[DeletedEntry]:
+    """Take back a save (`record`): delete every entry it wrote and move their cash back once,
+    for the whole buy (Ruling 54). The entries must be one save's: one holding, written in one
+    transaction (the same `created_at`, the transaction's time), and every entry that holding
+    has from that transaction: never part of a save. From the view the save was made in
+    (`owner`): each entry is that owner's; from the household's view, in a household account,
+    a child's too, for a buy shared with (or wholly for) children made on the household's page.
+    That also lets the household's view take back a child's own save there: one household, one
+    authority, and only whole. All or nothing, as `delete_entry` for each."""
+    found = [
+        await _entry_in_household(session, household_id, entry_id, lock=True)
+        for entry_id in sorted(set(entry_ids))
+    ]
+    first, holding, account = found[0]
+    if any(
+        r.holding_id != first.holding_id or r.created_at != first.created_at for r, _, _ in found
+    ):
+        raise Conflict(NOT_ONE_SAVE)
+    whole_save = set(
+        (
+            await session.execute(
+                select(LedgerEntry.id).where(
+                    LedgerEntry.holding_id == first.holding_id,
+                    LedgerEntry.created_at == first.created_at,
+                )
+            )
+        ).scalars()
+    )
+    if whole_save != set(entry_ids):
+        raise Conflict(NOT_ONE_SAVE)
+    deleted = []
+    for row, _, _ in found:
+        whose = valuation.owner_of(account.owner, row.owner_child_id)
+        # A child's share of a household buy goes from the household's view too.
+        view = whose if owner is None and account.owner is None else owner
+        deleted.append(await _deletable(session, row, holding, account, view))
+    moved = [d.cash_amount for d in deleted if d.cash_amount is not None]
+    if moved and account.kind == "manual":
+        await _move_cash(
+            session,
+            actor_id,
+            household_id,
+            account.id,
+            -sum(moved, ZERO),
+            "investments.save_undone",
+        )
+    for row, _, _ in found:
+        await _remove(session, actor_id, row)
+    await _history_changed(session, household_id, min(d.day for d in deleted))
+    by_id = {d.id: d for d in deleted}
+    return [by_id[i] for i in dict.fromkeys(entry_ids)]
 
 
 async def restore_entry(
@@ -582,11 +779,14 @@ async def restore_entry(
     household_id: uuid.UUID,
     deleted: DeletedEntry,
     owner: valuation.Owner = None,
+    *,
+    children_on: bool = False,
 ) -> LedgerEntry:
     """Put a deleted entry back under its own id, in the holding it was in, and move its cash
     again. The payload comes back from the client, so all of it is checked before anything is
     written: the account and instrument are this household's, the holding is theirs, and the
-    entry would be the view's owner's (`owner`, as `delete_entry`).
+    entry would be the view's owner's (`owner`, as `delete_entry`). A child's own entry comes
+    back only while children's savings is on (`children_on`): it would count on no page.
 
     Not always a round trip, on purpose: a wallet entry recorded before Ruling 36 stored a cash
     move its account should never have had. Its delete gives that cash back (`delete_entry`
@@ -596,6 +796,13 @@ async def restore_entry(
     account = await _account(session, household_id, deleted.account_id)
     if valuation.owner_of(account.owner, deleted.owner_child_id) != owner:
         raise NotFound(ENTRY_NOT_FOUND)
+    if deleted.owner_child_id is not None:
+        if not children_on:
+            raise Conflict(CHILDREN_OFF)
+        if account.owner is not None and deleted.owner_child_id != account.owner:
+            # Never another child's entry inside a child's account.
+            await _refuse_in_name(session, household_id, account.owner)
+        await household_service.get_child(session, household_id, deleted.owner_child_id)
     instrument = await _instrument(session, household_id, deleted.instrument_id)
     if await session.get(LedgerEntry, deleted.id) is not None:
         await _entry_in_household(session, household_id, deleted.id, lock=False)
@@ -624,7 +831,12 @@ async def restore_entry(
             # The account already holds the instrument under another id: not where it was.
             raise NotFound(ENTRY_NOT_FOUND)
     await _refuse_below_zero(
-        session, holding.id, deleted.owner_child_id, deleted.day, deleted.units
+        session,
+        holding.id,
+        deleted.owner_child_id,
+        deleted.day,
+        deleted.units,
+        in_name_of=account.owner,
     )
     if cash is not None:
         await _move_cash(

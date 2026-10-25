@@ -36,6 +36,7 @@ import {
   usePlainFigures,
   useSavedToast,
 } from "./holdingParts";
+import { useOwner } from "./owner";
 import { UpcomingPanel } from "./UpcomingPanel";
 
 const HOWS: How[] = ["set", "add", "take"];
@@ -51,20 +52,30 @@ const LABEL: Record<How, string> = {
  * signed figure: phone decimal keypads have no minus key. No price, no fees, no cash.
  */
 export function EditUnitsDialog(props: { line: Line; onClose: () => void }) {
-  const { t } = useTranslation();
   const accounts = useAccounts();
+  const title = useEditTitle(props.line);
   if (accounts.isError)
     return (
       <AccountsFailed
-        title={t("investments.dialog.title.edit", {
-          symbol: props.line.instrument.symbol,
-        })}
+        title={title}
         error={accounts.error}
         onClose={props.onClose}
       />
     );
   if (!accounts.data) return null;
   return <EditForm {...props} accounts={accounts.data} />;
+}
+
+/** "Edit units of GIX", and on a child's page "Edit units of GIX · Teo". */
+function useEditTitle(line: Line) {
+  const { t } = useTranslation();
+  const owner = useOwner();
+  const title = t("investments.dialog.title.edit", {
+    symbol: line.instrument.symbol,
+  });
+  return owner
+    ? t("investments.dialog.titleFor", { title, name: owner.name })
+    : title;
 }
 
 function EditForm({
@@ -83,11 +94,13 @@ function EditForm({
   const unitsRef = useRef<HTMLInputElement>(null);
   const dayRef = useRef<HTMLInputElement>(null);
   const { instrument } = line;
+  const owner = useOwner();
+  const title = useEditTitle(line);
   const [today] = useState(() => todayIso());
 
   // The accounts holding it first, then any other it could move into.
   const choices = lineChoices(line, accounts);
-  const others = eligibleAccounts(accounts)
+  const others = eligibleAccounts(accounts, owner?.id)
     .filter((a) => !choices.some((c) => c.id === a.id))
     .map(accountChoice);
   const offered = [...choices, ...others];
@@ -107,7 +120,10 @@ function EditForm({
   const [note, setNote] = useState("");
   const [errors, setErrors] = useState<{ units?: string; day?: string }>({});
   const [failure, setFailure] = useState<string>();
-  const [saved, setSaved] = useState<{ message: string; entryId: string }>();
+  const [saved, setSaved] = useState<{
+    message: string;
+    entryIds: string[];
+  }>();
   const record = useRecordEntry();
   const toast = useSavedToast();
   const plain = usePlainFigures();
@@ -119,6 +135,7 @@ function EditForm({
       units: held,
       label: exactUnits(held, locale),
       account: account?.name ?? "",
+      owner: owner?.name,
     },
   };
   const unitsProblem = checkEditUnits(how, text, heldCtx);
@@ -133,6 +150,7 @@ function EditForm({
           account_id: account.id,
           day,
           units: delta,
+          ...(owner ? { owner_child_id: owner.id } : {}),
           ...(trimmedNote ? { note: trimmedNote } : {}),
         }
       : null;
@@ -170,15 +188,18 @@ function EditForm({
     setFailure(undefined);
     try {
       const out = await record.mutateAsync(body);
-      const entry = out.entries[0]!;
-      const message = t("investments.saved.edited", {
+      const entryIds = out.entries.map((e) => e.id);
+      const figures = {
         units: plain.units(addUnits(held, delta)),
         symbol: instrument.symbol,
         account: account.name,
-      });
-      if (isUpcoming(day, new Date())) setSaved({ message, entryId: entry.id });
+      };
+      const message = owner
+        ? t("investments.saved.editedFor", { ...figures, name: owner.name })
+        : t("investments.saved.edited", figures);
+      if (isUpcoming(day, new Date())) setSaved({ message, entryIds });
       else {
-        toast(message, entry.id);
+        toast(message, entryIds);
         onClose();
       }
     } catch (err) {
@@ -186,10 +207,16 @@ function EditForm({
       if (refusal.field === "units") {
         setErrors((x) => ({
           ...x,
-          units: t("investments.form.errors.takeAboveHeld", {
-            units: exactUnits(refusal.held, locale),
-            account: account.name,
-          }),
+          units: t(
+            owner
+              ? "investments.form.errors.takeAboveHeldChild"
+              : "investments.form.errors.takeAboveHeld",
+            {
+              units: exactUnits(refusal.held, locale),
+              account: account.name,
+              name: owner?.name,
+            },
+          ),
         }));
         unitsRef.current?.focus();
       } else if (refusal.field === "day") {
@@ -212,13 +239,13 @@ function EditForm({
       onClose={onClose}
       closeDisabled={record.isPending}
       initialFocus={unitsRef}
-      title={t("investments.dialog.title.edit", { symbol: instrument.symbol })}
+      title={title}
     >
       {!saved && <LineSubtitle line={line} show="units" />}
       {saved ? (
         <UpcomingPanel
           message={saved.message}
-          entryId={saved.entryId}
+          entryIds={saved.entryIds}
           onClose={onClose}
         />
       ) : (
@@ -234,6 +261,7 @@ function EditForm({
               others={others}
               value={account.id}
               onChange={chooseAccount}
+              owner={owner}
             />
           )}
           {/* All three in view, one tap apart: the expenses direction toggle's look. */}

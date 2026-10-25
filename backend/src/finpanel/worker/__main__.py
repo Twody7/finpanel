@@ -34,6 +34,7 @@ def register_registries() -> None:
     same way.
     """
     from finpanel.modules.backup import descriptors as backup_descriptors
+    from finpanel.modules.banking import descriptors as banking_descriptors
     from finpanel.modules.banking import jobs as banking_jobs
     from finpanel.modules.expenses import descriptors as expenses_descriptors
     from finpanel.modules.gdrive import descriptors as gdrive_descriptors
@@ -46,6 +47,7 @@ def register_registries() -> None:
         register_all(settings_registry)
     maintenance.register()
     banking_jobs.register()
+    banking_descriptors.register()
     expenses_descriptors.register()
     plan_descriptors.register()
     gdrive_descriptors.register()

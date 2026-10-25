@@ -190,6 +190,24 @@ async def _upsert(session: AsyncSession, rows: list[dict[str, Any]]) -> None:
     await session.execute(stmt)
 
 
+async def newest_fetch(
+    session: AsyncSession, household_id: uuid.UUID, *, exclude_kind: str
+) -> datetime | None:
+    """When the household's newest quote (not of `exclude_kind`) was stored: refreshes alone
+    write intraday rows, and each write stamps `updated_at`. None with no quote at all."""
+    return (
+        await session.execute(
+            select(func.max(Price.updated_at))
+            .join(Instrument, Instrument.id == Price.instrument_id)
+            .where(
+                Instrument.household_id == household_id,
+                Instrument.kind != exclude_kind,
+                Price.is_close.is_(False),
+            )
+        )
+    ).scalar_one()
+
+
 async def refresh(
     session: AsyncSession,
     svc: Pricing,

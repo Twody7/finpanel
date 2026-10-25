@@ -13,9 +13,10 @@ import { Dialog } from "@/shared/ui/Dialog";
 import { Select } from "@/shared/ui/Select";
 import { Sensitive } from "@/shared/ui/Sensitive";
 import { useToast } from "@/shared/ui/Toast";
-import { useDeleteEntry, type Line } from "./api";
+import { useUndoSave, type Line } from "./api";
 import { HOLDINGS_HEADING_ID } from "./HoldingsCard";
 import { InstrumentLogo } from "./InstrumentLogo";
+import { useOwner, type Owner } from "./owner";
 import { formatPrice, lineUnits } from "./units";
 
 /** A unit count in a summary: bold, and blurred under Hide amounts. */
@@ -47,6 +48,7 @@ export function LineSubtitle({
   const { t } = useTranslation();
   const locale = useLocale();
   const { instrument } = line;
+  const owner = useOwner();
   const crypto = instrument.kind === "crypto";
   return (
     <p className="-mt-3 flex items-start gap-2 text-sm text-text-muted">
@@ -62,8 +64,15 @@ export function LineSubtitle({
           <>
             {" · "}
             <Trans
-              i18nKey="investments.dialog.youHold"
-              values={{ units: lineUnits(line.units, instrument.kind, locale) }}
+              i18nKey={
+                owner
+                  ? "investments.dialog.youHoldChild"
+                  : "investments.dialog.youHold"
+              }
+              values={{
+                units: lineUnits(line.units, instrument.kind, locale),
+                name: owner?.name,
+              }}
               components={{ units: <Sensitive /> }}
             />
           </>
@@ -95,10 +104,21 @@ const rank = (a: Account) =>
       : 1
     : 2;
 
-/** Every open account an entry can be recorded in (an exchange's units come from it). */
-export function eligibleAccounts(accounts: Account[]): Account[] {
+/**
+ * Every open account an entry can be recorded in (an exchange's units come from it): the
+ * household's own, and on a child's page that child's too. Another child's never.
+ */
+export function eligibleAccounts(
+  accounts: Account[],
+  owner?: string,
+): Account[] {
   return accounts
-    .filter((a) => !a.archived_at && a.kind !== "exchange")
+    .filter(
+      (a) =>
+        !a.archived_at &&
+        a.kind !== "exchange" &&
+        (a.owner_child_id == null || a.owner_child_id === owner),
+    )
     .sort(
       (a, b) =>
         rank(a) - rank(b) || a.display_name.localeCompare(b.display_name),
@@ -127,6 +147,8 @@ export const accountChoice = (a: Account): Choice => ({
 /**
  * Where an entry goes: a select when there is a choice (the line's accounts, then "Other
  * accounts" when given), else the one account named as fixed text, as ManualEntryDialog does.
+ * On a child's page, offering both the child's accounts and the household's, the two are
+ * grouped under the child's name, then Household (UX review §3.7).
  */
 export function AccountField({
   label,
@@ -136,6 +158,7 @@ export function AccountField({
   onChange,
   hint,
   selectRef,
+  owner,
 }: {
   label: string;
   choices: Choice[];
@@ -144,6 +167,7 @@ export function AccountField({
   onChange: (id: string) => void;
   hint?: ReactNode;
   selectRef?: Ref<HTMLSelectElement>;
+  owner?: Owner;
 }) {
   const { t } = useTranslation();
   const option = (c: Choice) => ({
@@ -166,6 +190,28 @@ export function AccountField({
       </div>
     );
   }
+  const all = [...choices, ...others];
+  const theirs = owner
+    ? all.filter((c) => c.account?.owner_child_id === owner.id)
+    : [];
+  if (theirs.length > 0 && theirs.length < all.length)
+    return (
+      <Select
+        ref={selectRef}
+        label={label}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        hint={hint}
+        options={[]}
+        groups={[
+          { label: owner!.name, options: theirs.map(option) },
+          {
+            label: t("investments.form.ownerGroupHousehold"),
+            options: all.filter((c) => !theirs.includes(c)).map(option),
+          },
+        ]}
+      />
+    );
   return (
     <Select
       ref={selectRef}
@@ -221,6 +267,7 @@ export type Refusal =
   | { field: "units"; held: string }
   | { field: "day" }
   | { field: "fees" }
+  | { field: "children" }
   | { field?: undefined; message: string };
 
 /**
@@ -239,6 +286,12 @@ export function readRefusal(
     const said = [err.detail, ...err.errors.map((e) => e.message)].join(" ");
     if (err.status === 422 && /fees go with a price/i.test(said))
       return { field: "fees" };
+    // A split the schema refuses: more than the buy, or a child twice.
+    if (
+      err.status === 422 &&
+      /children's units add up|each child appears once/i.test(said)
+    )
+      return { field: "children" };
   }
   return { message: errorMessage(err, t) };
 }
@@ -247,35 +300,38 @@ export function readRefusal(
 let saves = 0;
 
 /**
- * The toast after a save, with Undo, which deletes the entry (the ledger reverses its cash).
- * A failed Undo stays on screen as an error; a good one just refreshes.
+ * The toast after a save, with Undo, which takes back every entry the save wrote (the ledger
+ * reverses its cash once). A failed Undo stays on screen as an error; a good one just
+ * refreshes.
  */
 export function useSavedToast() {
   const toast = useToast();
-  const undo = useUndoEntry();
-  return (message: string, entryId: string) =>
+  const undo = useUndoSaved();
+  return (message: string, entryIds: string[]) =>
     toast.push({
       kind: "success",
       message,
-      dedupeKey: `investments-saved-${entryId}-${++saves}`,
-      action: { label: undo.label, onClick: () => void undo.run(entryId) },
+      dedupeKey: `investments-saved-${entryIds.join(",")}-${++saves}`,
+      action: { label: undo.label, onClick: () => void undo.run(entryIds) },
     });
 }
 
 /**
- * Deletes an entry just saved (`useDeleteEntry`, which refreshes); a failure is said in an
- * error toast. The toast's Undo runs after the dialog has closed: a mutation's own callbacks
- * still run then, only per-call ones would not.
+ * Takes back a save just made, all its entries in one call, from the page's owner's view
+ * (`useUndoSave`, which refreshes); a failure is said in an error toast. The toast's Undo runs
+ * after the dialog has closed: a mutation's own callbacks still run then, only per-call ones
+ * would not.
  */
-export function useUndoEntry() {
+export function useUndoSaved() {
   const { t } = useTranslation();
-  const remove = useDeleteEntry();
+  const owner = useOwner();
+  const undo = useUndoSave(owner?.id);
   const toast = useToast();
   return {
     label: t("common.undo"),
-    run: async (entryId: string) => {
+    run: async (entryIds: string[]) => {
       try {
-        await remove.mutateAsync(entryId);
+        await undo.mutateAsync(entryIds);
         return true;
       } catch (e) {
         toast.push({ kind: "error", message: errorMessage(e, t) });

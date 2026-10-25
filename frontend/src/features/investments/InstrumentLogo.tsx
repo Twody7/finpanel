@@ -17,7 +17,7 @@ const SIZES: Record<Size, { box: string; px: number; letter: string }> = {
  * 11:1 in both themes; a solid chart fill under white or navy text is not (UX review §2).
  * Literal strings, so Tailwind finds every class.
  */
-const TONES: Record<number, { fill: string; ring: string }> = {
+export const TONES: Record<number, { fill: string; ring: string }> = {
   1: { fill: "bg-chart-1/20", ring: "ring-chart-1/50" },
   2: { fill: "bg-chart-2/20", ring: "ring-chart-2/50" },
   3: { fill: "bg-chart-3/20", ring: "ring-chart-3/50" },

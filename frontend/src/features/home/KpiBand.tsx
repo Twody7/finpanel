@@ -14,7 +14,7 @@ import { CARD } from "@/shared/ui/Card";
 import { Sensitive } from "@/shared/ui/Sensitive";
 import { Stat } from "@/shared/ui/Stat";
 import { netTone } from "@/shared/tone";
-import { totalsByCurrency } from "./balances";
+import { householdAccounts, totalsByCurrency } from "./balances";
 import { InvestmentsFigure } from "./InvestmentsFigure";
 import { SyncFreshness } from "./SyncFreshness";
 
@@ -112,7 +112,9 @@ export function KpiBand({
   const vocab = displayLocale(i18n.language, locale);
   const headingId = useId();
   const totals = totalsByCurrency(accounts);
-  const counted = accounts.filter((a) => a.balance);
+  // The accounts Cash available sums; freshness still covers every account (a child's bank
+  // syncs too).
+  const counted = householdAccounts(accounts).filter((a) => a.balance);
   const name = monthName(month, vocab);
   const previousName = monthName(addMonths(month, -1), vocab);
   const money = (v: string, signDisplay?: "exceptZero") =>

@@ -10,10 +10,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from finpanel.core.audit import record as audit
 from finpanel.core.config import Settings
 from finpanel.core.errors import Conflict, NotFound
+from finpanel.core.registry import child_deleting, child_dependents
 from finpanel.modules.auth.models import User
 from finpanel.modules.auth.service import SessionCreated, create_session, create_user
 from finpanel.modules.household.models import Household, HouseholdChild
-from finpanel.modules.settings.service import DataKeyProvider
+from finpanel.modules.settings.descriptors import CHILDREN_PAGE
+from finpanel.modules.settings.service import DataKeyProvider, SettingsService
 
 # Arbitrary constant identifying the transaction-scoped advisory lock bootstrap() takes to
 # serialise concurrent callers (see bootstrap() for why).
@@ -46,6 +48,216 @@ async def child_ids(session: AsyncSession, household_id: uuid.UUID) -> list[uuid
         .order_by(HouseholdChild.created_at, HouseholdChild.id)
     )
     return list(rows.scalars())
+
+
+# Children's savings
+
+
+ENABLED_PAGES = "navigation.enabled_pages"
+CHILD_NOT_FOUND = "Child not found"
+# What the switch-off refusal names, by `child_dependents` key: (one, several).
+_DEPENDENT_WORDS = {"holdings": ("holding", "holdings"), "accounts": ("account", "accounts")}
+
+
+async def children_enabled(settings: SettingsService) -> bool:
+    """Whether children's savings is on: the children page is among the enabled pages."""
+    pages = await settings.get(ENABLED_PAGES)
+    return isinstance(pages, list) and CHILDREN_PAGE in pages
+
+
+async def lock_children(session: AsyncSession, household_id: uuid.UUID) -> None:
+    """Hold the household's children lock until the transaction ends. Switching children off
+    (`refuse_children_off`), putting an account in a child's name and recording a child's
+    entry all take it before they read the switch or count, so none of them can slip past
+    another: a child never ends up owning something while children are off. An advisory lock,
+    as the setting's row may not exist while its default applies."""
+    await session.execute(
+        text("select pg_advisory_xact_lock(hashtext(:key))"),
+        {"key": f"household.children:{household_id}"},
+    )
+
+
+async def children_on(
+    session: AsyncSession,
+    settings: SettingsService,
+    household_id: uuid.UUID,
+    *,
+    locking: bool,
+) -> bool:
+    """Whether children's savings is on, read under the children lock when `locking` (the
+    request is about to give a child something)."""
+    if locking:
+        await lock_children(session, household_id)
+    return await children_enabled(settings)
+
+
+async def record_children_switch(
+    session: AsyncSession, actor_id: uuid.UUID, household_id: uuid.UUID, enabled: bool
+) -> None:
+    """Audit children's savings going on or off, from the switch or the settings route."""
+    await audit(
+        session,
+        "household.children_enabled" if enabled else "household.children_disabled",
+        actor_user_id=actor_id,
+        target_type="household",
+        target_id=str(household_id),
+        metadata={},
+    )
+
+
+async def get_child(
+    session: AsyncSession, household_id: uuid.UUID, child_id: uuid.UUID
+) -> HouseholdChild:
+    """The household's child. Another household's id is answered as no such child."""
+    child = await session.get(HouseholdChild, child_id)
+    if child is None or child.household_id != household_id:
+        raise NotFound(CHILD_NOT_FOUND)
+    return child
+
+
+async def _children(session: AsyncSession, household_id: uuid.UUID) -> list[HouseholdChild]:
+    rows = await session.execute(
+        select(HouseholdChild)
+        .where(HouseholdChild.household_id == household_id)
+        .order_by(HouseholdChild.created_at, HouseholdChild.id)
+    )
+    return list(rows.scalars())
+
+
+async def list_children(
+    session: AsyncSession, household_id: uuid.UUID
+) -> list[tuple[HouseholdChild, dict[str, int]]]:
+    """The household's children, oldest first, each with what they own (`child_dependents`)."""
+    return [
+        (child, await child_dependents.counts(session, household_id, child.id))
+        for child in await _children(session, household_id)
+    ]
+
+
+def _owned(counts: dict[str, int]) -> str:
+    """What a child owns ("2 holdings, 1 account"): holdings first, the zeros left out."""
+    order = list(_DEPENDENT_WORDS)
+    parts = []
+    for key in sorted(counts, key=lambda k: (order.index(k) if k in order else len(order), k)):
+        if counts[key]:
+            one, several = _DEPENDENT_WORDS.get(key, (key, key))
+            parts.append(f"{counts[key]} {one if counts[key] == 1 else several}")
+    return ", ".join(parts)
+
+
+async def refuse_children_off(session: AsyncSession, household_id: uuid.UUID) -> None:
+    """Children's savings can't go off while a child owns something: their holdings and
+    accounts would vanish from every page while counting in none. The refusal names who and
+    what. The switch and the settings route (`PUT`/`DELETE /settings/navigation.enabled_pages`)
+    both ask this. Takes the children lock first (`lock_children`)."""
+    await lock_children(session, household_id)
+    owning = [(c, n) for c, n in await list_children(session, household_id) if any(n.values())]
+    if not owning:
+        return
+    if len(owning) == 1:
+        child, counts = owning[0]
+        detail = f"Move or remove what {child.name} holds first: {_owned(counts)}."
+    else:
+        each = " · ".join(f"{c.name} {_owned(n)}" for c, n in owning)
+        detail = f"Move or remove what they hold first: {each}."
+    raise Conflict(
+        detail,
+        extra={"reason": "children_own", "children": [str(c.id) for c, _ in owning]},
+    )
+
+
+async def set_children_enabled(
+    session: AsyncSession,
+    settings: SettingsService,
+    actor_id: uuid.UUID,
+    household_id: uuid.UUID,
+    enabled: bool,
+) -> None:
+    """Switch children's savings on (the children page joins the enabled pages, the others as
+    they are) or off. Off is refused while any child owns something: their holdings and
+    accounts would vanish from every page while still counting nowhere."""
+    if not enabled:
+        # Before reading the switch: a child's buy waiting on the lock reads it after us.
+        await lock_children(session, household_id)
+    if enabled == await children_enabled(settings):
+        return
+    if not enabled:
+        await refuse_children_off(session, household_id)
+    pages = await settings.get(ENABLED_PAGES)
+    pages = [p for p in pages if p != CHILDREN_PAGE] if isinstance(pages, list) else []
+    await settings.set(ENABLED_PAGES, [*pages, CHILDREN_PAGE] if enabled else pages, actor_id)
+    await record_children_switch(session, actor_id, household_id, enabled)
+    await session.flush()
+
+
+async def _named(session: AsyncSession, child: HouseholdChild, name: str) -> HouseholdChild:
+    """Store the child under `name`; one name per household, whatever its case."""
+    try:
+        async with session.begin_nested():
+            child.name = name
+            session.add(child)
+            await session.flush()
+    except IntegrityError:
+        raise Conflict(f"There's already a child called {name}") from None
+    return child
+
+
+async def add_child(
+    session: AsyncSession, actor_id: uuid.UUID, household_id: uuid.UUID, name: str
+) -> HouseholdChild:
+    child = await _named(session, HouseholdChild(household_id=household_id), name.strip())
+    await audit(
+        session,
+        "household.child_added",
+        actor_user_id=actor_id,
+        target_type="household_child",
+        target_id=str(child.id),
+        metadata={},
+    )
+    await session.flush()
+    return child
+
+
+async def rename_child(
+    session: AsyncSession,
+    actor_id: uuid.UUID,
+    household_id: uuid.UUID,
+    child_id: uuid.UUID,
+    name: str,
+) -> HouseholdChild:
+    child = await _named(session, await get_child(session, household_id, child_id), name.strip())
+    await audit(
+        session,
+        "household.child_renamed",
+        actor_user_id=actor_id,
+        target_type="household_child",
+        target_id=str(child.id),
+        metadata={},
+    )
+    await session.flush()
+    return child
+
+
+async def remove_child(
+    session: AsyncSession, actor_id: uuid.UUID, household_id: uuid.UUID, child_id: uuid.UUID
+) -> dict[str, int]:
+    """Remove a child; returns what went back to the household (`child_dependents`' counts).
+    Nothing they owned is deleted: their accounts and entries become the household's through
+    their foreign keys, and only their snapshots go with them."""
+    child = await get_child(session, household_id, child_id)
+    counts = await child_dependents.counts(session, household_id, child.id)
+    await child_deleting.run(session, household_id, child.id)
+    await audit(
+        session,
+        "household.child_removed",
+        actor_user_id=actor_id,
+        target_type="household_child",
+        target_id=str(child.id),
+        metadata={"moved": counts},
+    )
+    await session.delete(child)
+    await session.flush()
+    return counts
 
 
 async def has_users(session: AsyncSession) -> bool:

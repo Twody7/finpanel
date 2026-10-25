@@ -1,9 +1,9 @@
 from __future__ import annotations
 
 import uuid
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, StringConstraints, field_validator
 
 from finpanel.modules.auth.passwords import PASSWORD_MAX_LENGTH, check_password_complexity
 
@@ -64,3 +64,44 @@ class EncryptionKeyOut(BaseModel):
     # True when a generated key can no longer be shown here (setup finished, or the reveal
     # window after account creation has passed) and the owner should read it on the server.
     expired: bool
+
+
+# Children's savings
+
+# Trimmed, then 1 to 60 characters (the column's length).
+ChildName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
+
+
+class ChildIn(BaseModel):
+    name: ChildName
+
+
+class ChildOut(BaseModel):
+    id: uuid.UUID
+    name: str
+    # Holdings where the child's own entries (in the household's accounts) leave them units.
+    holdings: int
+    # Accounts in the child's name, archived ones included.
+    accounts: int
+
+
+class ChildrenOut(BaseModel):
+    # Children's savings is on: the children page is among `navigation.enabled_pages`.
+    enabled: bool
+    # Oldest first.
+    children: list[ChildOut]
+
+
+class ChildrenSwitchIn(BaseModel):
+    enabled: bool
+
+
+class MovedOut(BaseModel):
+    holdings: int
+    accounts: int
+
+
+class ChildRemovedOut(BaseModel):
+    """What went back to the household with the child's removal."""
+
+    moved: MovedOut

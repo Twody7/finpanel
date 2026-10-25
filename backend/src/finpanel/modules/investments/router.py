@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from finpanel.core.db import get_session
 from finpanel.core.deps import current_user, require_csrf, settings_service
 from finpanel.modules.auth.models import User
+from finpanel.modules.household import service as household_service
 from finpanel.modules.investments import service
 from finpanel.modules.investments.schemas import (
     DeletedEntryOut,
@@ -20,13 +21,24 @@ from finpanel.modules.investments.schemas import (
     ListingIn,
     ListingOut,
     OverviewOut,
+    RecentEntriesOut,
     RecordOut,
     RelistIn,
+    SaveUndoIn,
 )
 from finpanel.modules.jobs.schemas import JobRunOut
 from finpanel.modules.settings.service import SettingsService
 
 router = APIRouter(prefix="/investments", tags=["investments"])
+
+
+async def _children_on(
+    db: AsyncSession, settings: SettingsService, user: User, body: EntryIn
+) -> bool:
+    """The switch, read under the children lock when the entry gives a child something."""
+    locking = body.owner_child_id is not None or bool(body.children)
+    return await household_service.children_on(db, settings, user.household_id, locking=locking)
+
 
 # A name, ticker or ISIN: two characters at least, once trimmed.
 SearchQuery = Annotated[
@@ -98,9 +110,17 @@ async def record_entry(
     request: Request,
     user: User = Depends(current_user),
     db: AsyncSession = Depends(get_session),
+    settings: SettingsService = Depends(settings_service),
 ) -> RecordOut:
+    """Record a buy, a sale or a unit edit. A child's (`owner_child_id`) or a buy shared with
+    children (`children`) only while children's savings is on."""
     out = await service.record_entry(
-        db, user.id, user.household_id, body, rates=request.app.state.session_factory
+        db,
+        user.id,
+        user.household_id,
+        body,
+        rates=request.app.state.session_factory,
+        children_on=await _children_on(db, settings, user, body),
     )
     await db.commit()
     return out
@@ -114,13 +134,18 @@ async def preview_entry(
     request: Request,
     user: User = Depends(current_user),
     db: AsyncSession = Depends(get_session),
+    settings: SettingsService = Depends(settings_service),
 ) -> EntryPreviewOut:
     """What `POST /entries` would do with this body, with the same refusals. Writes nothing:
     nothing is queued or audited, and no entry or cash is committed. Only the ECB's rates, when
     a foreign-currency buy needs them and none are stored yet, are fetched and kept, in a
     transaction of their own."""
     return await service.preview_entry(
-        db, user.household_id, body, rates=request.app.state.session_factory
+        db,
+        user.household_id,
+        body,
+        rates=request.app.state.session_factory,
+        children_on=await _children_on(db, settings, user, body),
     )
 
 
@@ -166,6 +191,20 @@ async def list_entries(
     return await service.list_entries(db, user.household_id, instrument_id, owner)
 
 
+# Before any /entries/{entry_id} route, so "recent" is never read as an id.
+@router.get("/entries/recent", response_model=RecentEntriesOut)
+async def recent_entries(
+    owner: uuid.UUID | None = None,
+    limit: Annotated[int, Query(ge=1, le=50)] = 4,
+    before: Annotated[str | None, Query(max_length=200)] = None,
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_session),
+) -> RecentEntriesOut:
+    """The owner's buys and sales across instruments, newest first (the household's own when
+    `owner` is absent, as the overview). `before` is the `next` of the page before."""
+    return await service.recent_entries(db, user.household_id, owner, limit=limit, before=before)
+
+
 @router.post("/holdings/relist", response_model=InstrumentOut, dependencies=[Depends(require_csrf)])
 async def relist(
     body: RelistIn,
@@ -207,14 +246,37 @@ async def delete_entry(
     return out
 
 
+@router.post(
+    "/entries/undo", response_model=list[DeletedEntryOut], dependencies=[Depends(require_csrf)]
+)
+async def undo_save(
+    body: SaveUndoIn,
+    owner: uuid.UUID | None = None,
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_session),
+) -> list[DeletedEntryOut]:
+    """Undo a save from the view it was made in (`owner`): every entry `POST /entries`
+    answered goes, and the cash moves back once for the whole buy (Ruling 54)."""
+    out = await service.undo_save(db, user.id, user.household_id, body.entry_ids, owner)
+    await db.commit()
+    return out
+
+
 @router.post("/entries/restore", response_model=EntryOut, dependencies=[Depends(require_csrf)])
 async def restore_entry(
     body: DeletedEntryOut,
     owner: uuid.UUID | None = None,
     user: User = Depends(current_user),
     db: AsyncSession = Depends(get_session),
+    settings: SettingsService = Depends(settings_service),
 ) -> EntryOut:
-    """Undo a delete, from the view (`owner`) it was deleted in."""
-    out = await service.restore_entry(db, user.id, user.household_id, body, owner)
+    """Undo a delete, from the view (`owner`) it was deleted in. A child's entry comes back
+    only while children's savings is on."""
+    children_on = await household_service.children_on(
+        db, settings, user.household_id, locking=body.owner_child_id is not None
+    )
+    out = await service.restore_entry(
+        db, user.id, user.household_id, body, owner, children_on=children_on
+    )
     await db.commit()
     return out

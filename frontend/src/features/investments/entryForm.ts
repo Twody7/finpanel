@@ -95,6 +95,8 @@ export type Held = {
   /** As the person reads it ("0.9936"). */
   label: string;
   account: string;
+  /** On a child's page, the child's name: whose units these are. */
+  owner?: string;
 };
 
 export type TradeValues = {
@@ -132,10 +134,54 @@ export function checkUnits(text: string, ctx: TradeContext) {
     ctx.held &&
     compareUnits(parsed.value, ctx.held.units) > 0
   )
-    return problem("unitsAboveHeld", {
-      units: ctx.held.label,
-      account: ctx.held.account,
-    });
+    return ctx.held.owner
+      ? problem("unitsAboveHeldChild", {
+          name: ctx.held.owner,
+          units: ctx.held.label,
+          account: ctx.held.account,
+        })
+      : problem("unitsAboveHeld", {
+          units: ctx.held.label,
+          account: ctx.held.account,
+        });
+  return undefined;
+}
+
+/** What the "For <name>" fields add up to: the ones that parse; an empty one is 0. */
+export function childrenSum(texts: string[], locale: string) {
+  return texts
+    .map((text) => valueOf(parseNumber(text, locale)))
+    .reduce<string>((sum, v) => (v ? addUnits(sum, v) : sum), "0");
+}
+
+/**
+ * One "For <name>" field of a household buy (UX review §4.3): empty is 0; otherwise units
+ * like Units' own, at most the buy's units on its own, and with the other children's at most
+ * the buy's units together. The two size checks wait for Units to be valid.
+ */
+export function checkChildUnits(
+  text: string,
+  ctx: {
+    locale: string;
+    /** The buy's units, when they are valid. */
+    units: string | null;
+    /** The buy's units as the message says them. */
+    label: string;
+    /** Every child field's units together, this one included. */
+    sum: string;
+  },
+) {
+  if (!text.trim()) return undefined;
+  const parsed = parseNumber(text, ctx.locale);
+  if ("problem" in parsed)
+    return problem(
+      parsed.problem === "decimals" ? "unitsDecimals" : "childUnitsInvalid",
+    );
+  if (!ctx.units) return undefined;
+  if (compareUnits(parsed.value, ctx.units) > 0)
+    return problem("childUnitsAbove", { units: ctx.label });
+  if (compareUnits(ctx.sum, ctx.units) > 0)
+    return problem("childrenUnitsAbove", { units: ctx.label });
   return undefined;
 }
 
@@ -214,9 +260,15 @@ export function checkEditUnits(
   if (value === null || compareUnits(value, "0") === 0)
     return problem(how === "add" ? "addInvalid" : "takeInvalid");
   if (how === "take" && compareUnits(value, ctx.held.units) > 0)
-    return problem("takeAboveHeld", {
-      units: ctx.held.label,
-      account: ctx.held.account,
-    });
+    return ctx.held.owner
+      ? problem("takeAboveHeldChild", {
+          name: ctx.held.owner,
+          units: ctx.held.label,
+          account: ctx.held.account,
+        })
+      : problem("takeAboveHeld", {
+          units: ctx.held.label,
+          account: ctx.held.account,
+        });
   return undefined;
 }

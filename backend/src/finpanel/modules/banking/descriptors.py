@@ -1,11 +1,13 @@
-"""The Enable Banking connection test behind the Integrations card's button."""
+"""The Enable Banking connection test behind the Integrations card's button, and what banking
+counts of a child's (the accounts in their name)."""
 
 from __future__ import annotations
 
 import contextlib
 
 from finpanel.core.errors import AppError
-from finpanel.core.registry import ProbeReason, ProbeResult, SettingsRegistry
+from finpanel.core.registry import ProbeReason, ProbeResult, SettingsRegistry, child_dependents
+from finpanel.modules.banking import service
 from finpanel.modules.banking.deps import CredentialMissing, build_provider
 from finpanel.modules.banking.provider import (
     ProviderAuthError,
@@ -67,3 +69,8 @@ def _failure(exc: ProviderError) -> ProbeResult:
 
 def register_probes(reg: SettingsRegistry) -> None:
     reg.register_probe(GROUP, probe_enable_banking)
+
+
+def register() -> None:
+    """Idempotent: the API and the worker both call it."""
+    child_dependents.register("banking", service.child_counts)

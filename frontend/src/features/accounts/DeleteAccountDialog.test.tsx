@@ -18,6 +18,7 @@ const manual = {
   currency: "EUR",
   manual_kind: "other",
   in_expenses: true,
+  owner_child_id: null,
   sync_interval_hours: 6,
   history_days: 90,
   last_synced_at: null,

@@ -328,6 +328,70 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/household/children": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List Children
+     * @description Whether children's savings is on, and each child with what they own.
+     */
+    get: operations["list_children_api_v1_household_children_get"];
+    put?: never;
+    /** Add Child */
+    post: operations["add_child_api_v1_household_children_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/household/children/enabled": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Switch Children
+     * @description Switch children's savings on or off (the children page with it). Off is refused (409)
+     *     while a child owns holdings or accounts; the detail names the child and the counts.
+     */
+    put: operations["switch_children_api_v1_household_children_enabled_put"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/household/children/{child_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /**
+     * Remove Child
+     * @description Remove a child. What they owned goes back to the household, and the answer says how
+     *     much: their holdings in the household's accounts, and their accounts.
+     */
+    delete: operations["remove_child_api_v1_household_children__child_id__delete"];
+    options?: never;
+    head?: never;
+    /** Rename Child */
+    patch: operations["rename_child_api_v1_household_children__child_id__patch"];
+    trace?: never;
+  };
   "/categories": {
     parameters: {
       query?: never;
@@ -1682,7 +1746,11 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** Record Entry */
+    /**
+     * Record Entry
+     * @description Record a buy, a sale or a unit edit. A child's (`owner_child_id`) or a buy shared with
+     *     children (`children`) only while children's savings is on.
+     */
     post: operations["record_entry_api_v1_investments_entries_post"];
     delete?: never;
     options?: never;
@@ -1751,6 +1819,27 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/investments/entries/recent": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Recent Entries
+     * @description The owner's buys and sales across instruments, newest first (the household's own when
+     *     `owner` is absent, as the overview). `before` is the `next` of the page before.
+     */
+    get: operations["recent_entries_api_v1_investments_entries_recent_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/investments/holdings/relist": {
     parameters: {
       query?: never;
@@ -1793,6 +1882,27 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/investments/entries/undo": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Undo Save
+     * @description Undo a save from the view it was made in (`owner`): every entry `POST /entries`
+     *     answered goes, and the cash moves back once for the whole buy (Ruling 54).
+     */
+    post: operations["undo_save_api_v1_investments_entries_undo_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/investments/entries/restore": {
     parameters: {
       query?: never;
@@ -1804,7 +1914,8 @@ export interface paths {
     put?: never;
     /**
      * Restore Entry
-     * @description Undo a delete, from the view (`owner`) it was deleted in.
+     * @description Undo a delete, from the view (`owner`) it was deleted in. A child's entry comes back
+     *     only while children's savings is on.
      */
     post: operations["restore_entry_api_v1_investments_entries_restore_post"];
     delete?: never;
@@ -1858,6 +1969,8 @@ export interface components {
       manual_kind: string | null;
       /** In Expenses */
       in_expenses: boolean;
+      /** Owner Child Id */
+      owner_child_id: string | null;
       /** Sync Interval Hours */
       sync_interval_hours: number;
       /** History Days */
@@ -1886,6 +1999,8 @@ export interface components {
       sync_interval_hours?: number | null;
       /** History Days */
       history_days?: number | null;
+      /** Owner Child Id */
+      owner_child_id?: string | null;
     };
     /** AccountSyncRunOut */
     AccountSyncRunOut: {
@@ -2309,9 +2424,35 @@ export interface components {
       /** New Password */
       new_password: string;
     };
+    /** ChildIn */
+    ChildIn: {
+      /** Name */
+      name: string;
+    };
+    /** ChildOut */
+    ChildOut: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Name */
+      name: string;
+      /** Holdings */
+      holdings: number;
+      /** Accounts */
+      accounts: number;
+    };
+    /**
+     * ChildRemovedOut
+     * @description What went back to the household with the child's removal.
+     */
+    ChildRemovedOut: {
+      moved: components["schemas"]["MovedOut"];
+    };
     /**
      * ChildUnitsIn
-     * @description Part of an entry's units set aside for one child (not available yet: refused).
+     * @description Part of a buy's units that is one child's.
      */
     ChildUnitsIn: {
       /**
@@ -2321,6 +2462,18 @@ export interface components {
       child_id: string;
       /** Units */
       units: number | string;
+    };
+    /** ChildrenOut */
+    ChildrenOut: {
+      /** Enabled */
+      enabled: boolean;
+      /** Children */
+      children: components["schemas"]["ChildOut"][];
+    };
+    /** ChildrenSwitchIn */
+    ChildrenSwitchIn: {
+      /** Enabled */
+      enabled: boolean;
     };
     /** CloseOut */
     CloseOut: {
@@ -2634,6 +2787,10 @@ export interface components {
      *     `units` is what changes hands: above zero for a buy or a sale (the ledger stores a sale
      *     negative), signed and other than zero for an adjustment. `price` and `fees` are in the
      *     instrument's currency; an adjustment has neither, as it never moves cash.
+     *
+     *     `owner_child_id` makes it a child's (None: the household's). A household buy can give some
+     *     of its units to children (`children`, each child once, at most the buy's units): the ledger
+     *     records one entry per child and one for the household's remainder, and moves the cash once.
      */
     EntryIn: {
       /**
@@ -3345,6 +3502,13 @@ export interface components {
       /** Other Currency */
       other_currency: number;
     };
+    /** MovedOut */
+    MovedOut: {
+      /** Holdings */
+      holdings: number;
+      /** Accounts */
+      accounts: number;
+    };
     /** OneOffIn */
     OneOffIn: {
       /** Label */
@@ -3730,6 +3894,80 @@ export interface components {
       /** Boot Id */
       boot_id: string;
     };
+    /**
+     * RecentEntriesOut
+     * @description A page of buys and sales, newest first. `next` is the cursor of the page after it
+     *     (`before=`), None on the last page.
+     */
+    RecentEntriesOut: {
+      /** Items */
+      items: components["schemas"]["RecentEntryOut"][];
+      /** Next */
+      next: string | null;
+    };
+    /**
+     * RecentEntryOut
+     * @description A buy or a sale with its instrument, for a list across instruments.
+     */
+    RecentEntryOut: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /**
+       * Holding Id
+       * Format: uuid
+       */
+      holding_id: string;
+      /**
+       * Account Id
+       * Format: uuid
+       */
+      account_id: string;
+      /** Account Name */
+      account_name: string;
+      /**
+       * Instrument Id
+       * Format: uuid
+       */
+      instrument_id: string;
+      /** Owner Child Id */
+      owner_child_id: string | null;
+      /**
+       * Day
+       * Format: date
+       */
+      day: string;
+      /**
+       * Type
+       * @enum {string}
+       */
+      type: "buy" | "sell" | "adjust" | "opening";
+      /** Units */
+      units: string;
+      /** Price */
+      price: string | null;
+      /** Fees */
+      fees: string | null;
+      /** Cash Amount */
+      cash_amount: string | null;
+      /** Cash Currency */
+      cash_currency: string | null;
+      /**
+       * Source
+       * @enum {string}
+       */
+      source: "manual" | "import_xtb" | "import_degiro";
+      /** Note */
+      note: string | null;
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      instrument: components["schemas"]["InstrumentOut"];
+    };
     /** RecordOut */
     RecordOut: {
       /** Entries */
@@ -3989,6 +4227,14 @@ export interface components {
       adopted: number;
       /** Listed */
       listed: number;
+    };
+    /**
+     * SaveUndoIn
+     * @description A save to take back: the ids of every entry `POST /investments/entries` answered.
+     */
+    SaveUndoIn: {
+      /** Entry Ids */
+      entry_ids: string[];
     };
     /** SessionInfo */
     SessionInfo: {
@@ -4894,6 +5140,158 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["HouseholdOut"];
+        };
+      };
+    };
+  };
+  list_children_api_v1_household_children_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ChildrenOut"];
+        };
+      };
+    };
+  };
+  add_child_api_v1_household_children_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ChildIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ChildOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  switch_children_api_v1_household_children_enabled_put: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ChildrenSwitchIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ChildrenOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  remove_child_api_v1_household_children__child_id__delete: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        child_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ChildRemovedOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  rename_child_api_v1_household_children__child_id__patch: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        child_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ChildIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ChildOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
         };
       };
     };
@@ -7598,6 +7996,39 @@ export interface operations {
       };
     };
   };
+  recent_entries_api_v1_investments_entries_recent_get: {
+    parameters: {
+      query?: {
+        owner?: string | null;
+        limit?: number;
+        before?: string | null;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RecentEntriesOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
   relist_api_v1_investments_holdings_relist_post: {
     parameters: {
       query?: never;
@@ -7651,6 +8082,41 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["DeletedEntryOut-Output"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  undo_save_api_v1_investments_entries_undo_post: {
+    parameters: {
+      query?: {
+        owner?: string | null;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SaveUndoIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DeletedEntryOut-Output"][];
         };
       };
       /** @description Validation Error */

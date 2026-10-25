@@ -1,8 +1,20 @@
 import type { KeyboardEvent, ReactNode } from "react";
 
 /** `icon` is decoration before the label (aria-hidden by the caller); the label names the tab. */
-type Tab = { key: string; label: string; icon?: ReactNode };
-type Props = { tabs: Tab[]; value: string; onChange: (key: string) => void };
+type Tab = {
+  key: string;
+  label: string;
+  icon?: ReactNode;
+  /** A label that may be long (a person's name): cut at 12rem, whole in the tooltip. */
+  truncate?: boolean;
+};
+type Props = {
+  tabs: Tab[];
+  value: string;
+  onChange: (key: string) => void;
+  /** Names the strip when nothing visible does ("Children"). */
+  label?: string;
+};
 
 /** Ids shared with the panel the host renders, so `aria-controls`/`aria-labelledby` pair up. */
 export const tabId = (key: string) => `tab-${key}`;
@@ -13,7 +25,7 @@ export const tabPanelId = (key: string) => `panel-${key}`;
  * (roving tabindex) and the arrow keys move between them, so the whole strip costs one Tab
  * press instead of one per tab.
  */
-export function Tabs({ tabs, value, onChange }: Props) {
+export function Tabs({ tabs, value, onChange, label }: Props) {
   function onKeyDown(e: KeyboardEvent<HTMLDivElement>) {
     const keys = tabs.map((t) => t.key);
     const i = keys.indexOf(value);
@@ -45,6 +57,7 @@ export function Tabs({ tabs, value, onChange }: Props) {
   return (
     <div
       role="tablist"
+      aria-label={label}
       onKeyDown={onKeyDown}
       className="flex gap-1 overflow-x-auto border-b border-border"
     >
@@ -70,7 +83,13 @@ export function Tabs({ tabs, value, onChange }: Props) {
             {t.icon ? (
               <span className="inline-flex items-center gap-1.5">
                 {t.icon}
-                {t.label}
+                {t.truncate ? (
+                  <span title={t.label} className="max-w-[12rem] truncate">
+                    {t.label}
+                  </span>
+                ) : (
+                  t.label
+                )}
               </span>
             ) : (
               t.label

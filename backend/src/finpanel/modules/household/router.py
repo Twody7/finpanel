@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 import secrets
+import uuid
 from datetime import UTC, datetime, timedelta
 
-from fastapi import APIRouter, Depends, Request, Response
+from fastapi import APIRouter, Depends, Request, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finpanel.core.audit import record as audit
@@ -15,24 +16,32 @@ from finpanel.core.deps import (
     data_keys,
     require_csrf,
     set_session_cookie,
+    settings_service,
 )
 from finpanel.core.errors import Conflict, Forbidden
 from finpanel.core.master_key import MasterKey
+from finpanel.core.registry import child_dependents
 from finpanel.core.security import client_ip
 from finpanel.modules.auth.models import User
 from finpanel.modules.auth.schemas import LoginResponse
 from finpanel.modules.backup import slot as restore_slot
 from finpanel.modules.household import service
-from finpanel.modules.household.models import Household
+from finpanel.modules.household.models import Household, HouseholdChild
 from finpanel.modules.household.schemas import (
     BootstrapRequest,
+    ChildIn,
+    ChildOut,
+    ChildRemovedOut,
+    ChildrenOut,
+    ChildrenSwitchIn,
     EncryptionKeyOut,
     HouseholdOut,
     HouseholdPatch,
+    MovedOut,
     SetupProgressIn,
     SetupStatus,
 )
-from finpanel.modules.settings.service import DataKeyProvider
+from finpanel.modules.settings.service import DataKeyProvider, SettingsService
 
 RESTORE_RUNNING = (
     "A backup is being restored on this finpanel. Wait for it to finish, then reload this page."
@@ -199,3 +208,104 @@ async def complete_setup_route(
     h = await service.complete_setup(db, user.id)
     await db.commit()
     return _out(h)
+
+
+# Children's savings
+
+
+def _child_out(child: HouseholdChild, counts: dict[str, int]) -> ChildOut:
+    return ChildOut(
+        id=child.id,
+        name=child.name,
+        holdings=counts.get("holdings", 0),
+        accounts=counts.get("accounts", 0),
+    )
+
+
+async def _children_out(
+    db: AsyncSession, settings: SettingsService, household_id: uuid.UUID
+) -> ChildrenOut:
+    return ChildrenOut(
+        enabled=await service.children_enabled(settings),
+        children=[_child_out(c, n) for c, n in await service.list_children(db, household_id)],
+    )
+
+
+@router.get("/household/children", response_model=ChildrenOut)
+async def list_children(
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_session),
+    settings: SettingsService = Depends(settings_service),
+) -> ChildrenOut:
+    """Whether children's savings is on, and each child with what they own."""
+    return await _children_out(db, settings, user.household_id)
+
+
+@router.put(
+    "/household/children/enabled",
+    response_model=ChildrenOut,
+    dependencies=[Depends(require_csrf)],
+)
+async def switch_children(
+    body: ChildrenSwitchIn,
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_session),
+    settings: SettingsService = Depends(settings_service),
+) -> ChildrenOut:
+    """Switch children's savings on or off (the children page with it). Off is refused (409)
+    while a child owns holdings or accounts; the detail names the child and the counts."""
+    await service.set_children_enabled(db, settings, user.id, user.household_id, body.enabled)
+    await db.commit()
+    return await _children_out(db, settings, user.household_id)
+
+
+@router.post(
+    "/household/children",
+    response_model=ChildOut,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_csrf)],
+)
+async def add_child(
+    body: ChildIn,
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_session),
+) -> ChildOut:
+    child = await service.add_child(db, user.id, user.household_id, body.name)
+    await db.commit()
+    return _child_out(child, {})
+
+
+@router.patch(
+    "/household/children/{child_id}",
+    response_model=ChildOut,
+    dependencies=[Depends(require_csrf)],
+)
+async def rename_child(
+    child_id: uuid.UUID,
+    body: ChildIn,
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_session),
+) -> ChildOut:
+    child = await service.rename_child(db, user.id, user.household_id, child_id, body.name)
+    counts = await child_dependents.counts(db, user.household_id, child.id)
+    await db.commit()
+    return _child_out(child, counts)
+
+
+@router.delete(
+    "/household/children/{child_id}",
+    response_model=ChildRemovedOut,
+    dependencies=[Depends(require_csrf)],
+)
+async def remove_child(
+    child_id: uuid.UUID,
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_session),
+) -> ChildRemovedOut:
+    """Remove a child. What they owned goes back to the household, and the answer says how
+    much: their holdings in the household's accounts, and their accounts."""
+    moved = await service.remove_child(db, user.id, user.household_id, child_id)
+    await db.commit()
+    return ChildRemovedOut(
+        moved=MovedOut(holdings=moved.get("holdings", 0), accounts=moved.get("accounts", 0))
+    )

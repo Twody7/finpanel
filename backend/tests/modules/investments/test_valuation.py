@@ -990,6 +990,33 @@ async def test_the_daily_run_catches_up_from_the_last_snapshot(
     assert days == [date(2026, 10, d) for d in (19, 20, 21, 22, 23)]
 
 
+async def test_a_daily_run_missed_while_the_host_slept_still_writes_that_day_after_midnight(
+    app: FastAPI,
+    household: Household,
+    fake_pricing: FakePricing,
+    fake_ecb: FakeEcb,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The 23:30 run of the 23rd was missed; the worker catches it up at 00:20 on the 24th.
+    async with app.state.session_factory() as s:
+        broker = await _account(s, household, "Broker")
+        etf = await _instrument(s, household, "EXW")
+        await _entry(s, await _holding(s, broker, etf), "1", date(2026, 10, 1))
+        await _price(s, etf, date(2026, 10, 1), "10")
+        await valuation.write_snapshots(s, household.id, date(2026, 10, 22), date(2026, 10, 22))
+        await s.commit()
+    monkeypatch.setattr(valuation, "today", lambda: date(2026, 10, 24))
+
+    assert (await jobs.snapshot(_ctx(app), {}))["status"] == "ok"
+    async with app.state.session_factory() as s:
+        days = (
+            (await s.execute(select(ValuationSnapshot.day).order_by(ValuationSnapshot.day.asc())))
+            .scalars()
+            .all()
+        )
+    assert days == [date(2026, 10, 22), date(2026, 10, 23), date(2026, 10, 24)]
+
+
 # Backfill
 
 
@@ -1471,3 +1498,77 @@ async def test_rates_the_ecb_cannot_send_for_a_recompute_are_logged_with_the_cau
     caplog.set_level(logging.WARNING, logger="finpanel.investments")
     await jobs.snapshot(_ctx(app), {"from": "2026-10-10"})
     assert "The ECB answered 500" in [getattr(r, "cause", None) for r in caplog.records]
+
+
+# Ruling 56: a change of hands recomputes the snapshots, never a closed month
+
+
+async def test_giving_an_account_to_a_child_recomputes_without_refreezing(
+    app: FastAPI,
+    household: Household,
+    closed_september: Closed,
+    fake_pricing: FakePricing,
+    fake_ecb: FakeEcb,
+) -> None:
+    from finpanel.modules.investments import service
+
+    factory = app.state.session_factory
+    async with factory() as s:
+        child = HouseholdChild(household_id=household.id, name="Kiddo")
+        s.add(child)
+        await s.flush()
+        await service.before_owner_changed(s, household.id, closed_september.account.id, child.id)
+        account = await s.get(Account, closed_september.account.id)
+        assert account is not None
+        account.owner_child_id = child.id
+        await s.commit()
+        queued = (
+            (await s.execute(select(JobRun).where(JobRun.job_name == "investments.snapshot")))
+            .scalars()
+            .all()
+        )
+        assert [r.payload for r in queued] == [{"from": "2026-08-01", "refreeze": False}]
+
+    assert (await jobs.snapshot(_ctx(app), queued[0].payload))["status"] == "ok"
+    async with factory() as s:
+        # The household's snapshots no longer hold the account; the child's do.
+        month_end = await _snapshot(s, household, date(2026, 9, 30))
+        assert month_end is None or month_end.value == _d("0.0000")
+        # September stays as it was closed.
+        close = (await s.execute(select(InvestmentMonthClose))).scalar_one()
+        assert close.value == _d("100.0000")
+
+
+async def test_a_failed_recompute_that_never_refreezes_is_redone_without_refreezing(
+    app: FastAPI, household: Household
+) -> None:
+    async with app.state.session_factory() as s:
+        s.add_all(
+            [
+                _run("success", {}, 0),
+                _run("failed", {"from": "2026-09-01", "refreeze": False}, 1),
+                _run("failed", {"from": "2026-10-02"}, 2),
+            ]
+        )
+        await s.commit()
+        assert await jobs._owed(s, TODAY) == (date(2026, 9, 1), date(2026, 10, 2))
+        assert await jobs._failed_from(s, TODAY) == date(2026, 9, 1)
+
+
+async def test_a_waiting_recompute_covers_a_later_one_only_if_it_refreezes_as_much(
+    household: Household, db: AsyncSession
+) -> None:
+    await valuation.queue_from(db, date(2026, 9, 1), refreeze=False)
+    # It refreezes: the waiting one doesn't cover it.
+    await valuation.queue_from(db, date(2026, 9, 10))
+    # Covered by the refreezing one, from as early.
+    await valuation.queue_from(db, date(2026, 9, 20), refreeze=False)
+    await valuation.queue_from(db, date(2026, 9, 20))
+    payloads = (
+        (await db.execute(select(JobRun.payload).where(JobRun.job_name == valuation.JOB_NAME)))
+        .scalars()
+        .all()
+    )
+    assert sorted(payloads, key=str) == sorted(
+        [{"from": "2026-09-01", "refreeze": False}, {"from": "2026-09-10"}], key=str
+    )

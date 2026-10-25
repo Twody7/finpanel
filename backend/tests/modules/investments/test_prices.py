@@ -418,6 +418,110 @@ async def test_the_job_prices_crypto_every_hour_and_the_rest_at_market_hours(
     assert (market["refreshed"], market["failed"]) == (4, 0)
 
 
+async def _quoted_at(app: FastAPI, fetched: datetime) -> None:
+    """Every held listing has a quote the hourly run fetched at `fetched`."""
+    async with app.state.session_factory() as s:
+        for instrument in (await s.execute(select(Instrument))).scalars():
+            s.add(
+                Price(
+                    instrument_id=instrument.id,
+                    as_of=fetched,
+                    day=fetched.date(),
+                    price=Decimal("5"),
+                    currency="EUR",
+                    provider="yahoo",
+                    is_close=False,
+                    created_at=fetched,
+                    updated_at=fetched,
+                )
+            )
+        await s.commit()
+
+
+async def test_a_wake_after_a_missed_market_slot_prices_the_stocks_at_once(
+    app: FastAPI,
+    household: Household,
+    fake_pricing: FakePricing,
+    fake_ecb: FakeEcb,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The host slept through Friday's 08:10: its 09:15 catch-up prices the stocks, not just
+    the coin, and the runs after it wait for 12:10 again."""
+    await _committed_instruments(app, household)
+    await _quoted_at(app, datetime(2026, 10, 22, 20, 10, 30, tzinfo=UTC))  # Thursday's last
+    fake_pricing.coingecko.default_price = Decimal("3")
+    fake_pricing.yahoo.default_price = Decimal("9")
+
+    monkeypatch.setattr(jobs, "_now", lambda: datetime(2026, 10, 23, 9, 15, tzinfo=UTC))
+    woke = await jobs.refresh_prices(_ctx(app), {})
+    assert woke["refreshed"] == 4
+    assert {item.symbol for item in fake_pricing.yahoo.asked} == {"AAA", "BBB", "CCC"}
+
+    fake_pricing.yahoo.asked.clear()
+    monkeypatch.setattr(jobs, "_now", lambda: datetime(2026, 10, 23, 10, 10, tzinfo=UTC))
+    assert (await jobs.refresh_prices(_ctx(app), {}))["refreshed"] == 1
+    assert fake_pricing.yahoo.asked == []
+
+
+async def test_quotes_from_the_last_market_slot_need_no_catch_up(
+    app: FastAPI,
+    household: Household,
+    fake_pricing: FakePricing,
+    fake_ecb: FakeEcb,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await _committed_instruments(app, household)
+    fake_pricing.coingecko.default_price = Decimal("3")
+    fake_pricing.yahoo.default_price = Decimal("9")
+    # Friday's 20:10 ran; Saturday and Sunday have no slot of their own.
+    await _quoted_at(app, datetime(2026, 10, 23, 20, 10, 30, tzinfo=UTC))
+    monkeypatch.setattr(jobs, "_now", lambda: datetime(2026, 10, 25, 9, 10, tzinfo=UTC))
+    assert (await jobs.refresh_prices(_ctx(app), {}))["refreshed"] == 1
+    assert fake_pricing.yahoo.asked == []
+
+
+def test_a_missed_market_slot_makes_the_next_hourly_run_the_next_refresh() -> None:
+    woke = datetime(2026, 10, 23, 9, 15, tzinfo=UTC)
+    assert jobs.last_refresh_at("stock", woke) == datetime(2026, 10, 23, 8, 10, tzinfo=UTC)
+    assert jobs.last_refresh_at("etf", datetime(2026, 10, 26, 7, 0, tzinfo=UTC)) == datetime(
+        2026, 10, 23, 20, 10, tzinfo=UTC
+    )
+    assert jobs.next_refresh_at("stock", woke) == datetime(2026, 10, 23, 12, 10, tzinfo=UTC)
+    assert jobs.next_refresh_at("stock", woke, behind=True) == datetime(
+        2026, 10, 23, 10, 10, tzinfo=UTC
+    )
+
+
+async def test_rates_the_16_10_run_missed_are_fetched_on_wake(
+    app: FastAPI,
+    household: Household,
+    fake_pricing: FakePricing,
+    fake_ecb: FakeEcb,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fetched = datetime(2026, 10, 22, 16, 10, 30, tzinfo=UTC)  # Thursday's daily file
+    async with app.state.session_factory() as s:
+        s.add(
+            FxRate(
+                day=date(2026, 10, 22),
+                currency="USD",
+                per_eur=Decimal("1.1"),
+                created_at=fetched,
+                updated_at=fetched,
+            )
+        )
+        await s.commit()
+    fake_ecb.today = {"USD": Decimal("1.2")}
+    # Friday's 16:10 was slept through: the 18:20 catch-up fetches the daily file.
+    monkeypatch.setattr(jobs, "_now", lambda: datetime(2026, 10, 23, 18, 20, tzinfo=UTC))
+    await jobs.refresh_prices(_ctx(app), {})
+    assert fake_ecb.calls == ["daily"]
+    # Fetched: the next runs wait for Saturday's 16:10.
+    monkeypatch.setattr(jobs, "_now", lambda: datetime(2026, 10, 23, 19, 10, tzinfo=UTC))
+    await jobs.refresh_prices(_ctx(app), {})
+    assert fake_ecb.calls == ["daily"]
+
+
 async def test_a_forced_run_prices_every_kind_at_any_hour_within_the_alpha_vantage_budget(
     app: FastAPI,
     household: Household,

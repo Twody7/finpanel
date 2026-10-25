@@ -24,6 +24,7 @@ const manual = {
   currency: "USD",
   manual_kind: "broker_cash",
   in_expenses: true,
+  owner_child_id: null,
   sync_interval_hours: 6,
   history_days: 90,
   last_synced_at: null,
@@ -1002,4 +1003,182 @@ test("a name typed and then left by closing the dialog is still saved", async ()
   await user.click(screen.getAllByRole("button", { name: /^close$/i }).at(-1)!);
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   await waitFor(() => expect(patches).toEqual([{ display_name: "Joint" }]));
+});
+
+// ── Belongs to (children's savings) ─────────────────────────────────────────────────────
+
+/** Children's savings on (or off), with these children. */
+function childrenAre(children: { id: string; name: string }[], enabled = true) {
+  server.use(
+    http.get("/api/v1/settings/schema", () =>
+      HttpResponse.json([
+        {
+          key: "navigation.enabled_pages",
+          type: "json",
+          is_secret: false,
+          group: "general",
+          label_key: "settings.navigation.pages",
+          is_set: true,
+          hint: null,
+          value: enabled
+            ? ["home", "expenses", "plan", "investments", "children"]
+            : ["home", "expenses", "plan", "investments"],
+        },
+      ]),
+    ),
+    http.get("/api/v1/household/children", () =>
+      HttpResponse.json({
+        enabled,
+        children: children.map((c) => ({ ...c, holdings: 0, accounts: 0 })),
+      }),
+    ),
+  );
+}
+
+test("Belongs to appears in Manage account only while children are on", async () => {
+  childrenAre([{ id: "c-1", name: "Teo" }], false);
+  const first = render(
+    <ManageAccountDialog account={manual} onClose={() => {}} />,
+    { wrapper: TestProviders },
+  );
+  await screen.findByRole("dialog");
+  await new Promise((r) => setTimeout(r, 50));
+  expect(
+    screen.queryByRole("combobox", { name: "Belongs to" }),
+  ).not.toBeInTheDocument();
+  first.unmount();
+
+  // On, but no child yet: nothing to choose.
+  childrenAre([]);
+  const second = render(
+    <ManageAccountDialog account={manual} onClose={() => {}} />,
+    { wrapper: TestProviders },
+  );
+  await screen.findByRole("dialog");
+  await new Promise((r) => setTimeout(r, 50));
+  expect(
+    screen.queryByRole("combobox", { name: "Belongs to" }),
+  ).not.toBeInTheDocument();
+  second.unmount();
+
+  childrenAre([
+    { id: "c-1", name: "Teo" },
+    { id: "c-2", name: "Maria" },
+  ]);
+  render(<ManageAccountDialog account={manual} onClose={() => {}} />, {
+    wrapper: TestProviders,
+  });
+  const owner = (await screen.findByRole("combobox", {
+    name: "Belongs to",
+  })) as HTMLSelectElement;
+  expect([...owner.options].map((o) => o.textContent)).toEqual([
+    "Household",
+    "Teo",
+    "Maria",
+  ]);
+  expect(owner).toHaveValue("");
+  expect(owner).toHaveAccessibleDescription(
+    "A child's account counts on their page only.",
+  );
+});
+
+test("giving an account to a child saves at once, with an Undo that gives it back", async () => {
+  childrenAre([{ id: "c-1", name: "Teo" }]);
+  let owner: string | null = null;
+  const patches: unknown[] = [];
+  server.use(
+    http.get("/api/v1/accounts", () =>
+      HttpResponse.json([{ ...manual, owner_child_id: owner }]),
+    ),
+    http.patch("/api/v1/accounts/:id", async ({ request }) => {
+      const body = (await request.json()) as { owner_child_id: string | null };
+      patches.push(body);
+      owner = body.owner_child_id;
+      return HttpResponse.json({ ...manual, owner_child_id: owner });
+    }),
+  );
+  const user = userEvent.setup();
+  render(<ManageAccountDialog account={manual} onClose={() => {}} />, {
+    wrapper: TestProviders,
+  });
+  const select = await screen.findByRole("combobox", { name: "Belongs to" });
+  await user.selectOptions(select, "c-1");
+  await waitFor(() => expect(patches).toEqual([{ owner_child_id: "c-1" }]));
+  expect(
+    await screen.findByText("Cash at a broker now belongs to Teo"),
+  ).toBeInTheDocument();
+  await waitFor(() => expect(select).toHaveValue("c-1"));
+  await user.click(screen.getByRole("button", { name: "Undo" }));
+  await waitFor(() =>
+    expect(patches).toEqual([
+      { owner_child_id: "c-1" },
+      { owner_child_id: null },
+    ]),
+  );
+  expect(
+    await screen.findByText("Cash at a broker is back with the household"),
+  ).toBeInTheDocument();
+  await waitFor(() => expect(select).toHaveValue(""));
+});
+
+test("a refused owner goes back to what it was, and says why under the select", async () => {
+  childrenAre([
+    { id: "c-1", name: "Teo" },
+    { id: "c-2", name: "Maria" },
+  ]);
+  server.use(
+    http.get("/api/v1/accounts", () => HttpResponse.json([manual])),
+    http.patch("/api/v1/accounts/:id", () =>
+      HttpResponse.json(
+        {
+          type: "https://finpanel.dev/problems/conflict",
+          title: "conflict",
+          status: 409,
+          detail:
+            "Maria has units here: it can belong only to Maria or the household",
+        },
+        { status: 409 },
+      ),
+    ),
+  );
+  const user = userEvent.setup();
+  render(<ManageAccountDialog account={manual} onClose={() => {}} />, {
+    wrapper: TestProviders,
+  });
+  const select = await screen.findByRole("combobox", { name: "Belongs to" });
+  await user.selectOptions(select, "c-1");
+  expect(
+    await screen.findByText(
+      "Maria has units here: it can belong only to Maria or the household",
+    ),
+  ).toBeInTheDocument();
+  expect(select).toHaveValue("");
+  expect(select).toHaveAttribute("aria-invalid", "true");
+});
+
+test("Belongs to keeps the keyboard focus while it saves", async () => {
+  childrenAre([{ id: "c-1", name: "Teo" }]);
+  let release!: () => void;
+  const held = new Promise<void>((r) => (release = r));
+  server.use(
+    http.get("/api/v1/accounts", () => HttpResponse.json([manual])),
+    http.patch("/api/v1/accounts/:id", async () => {
+      await held;
+      return HttpResponse.json({ ...manual, owner_child_id: "c-1" });
+    }),
+  );
+  const user = userEvent.setup();
+  render(<ManageAccountDialog account={manual} onClose={() => {}} />, {
+    wrapper: TestProviders,
+  });
+  const select = await screen.findByRole("combobox", { name: "Belongs to" });
+  await user.selectOptions(select, "c-1");
+  await waitFor(() => expect(select).toHaveAttribute("aria-busy", "true"));
+  expect(select).not.toBeDisabled();
+  expect(select).toHaveFocus();
+  release();
+  expect(
+    await screen.findByText("Cash at a broker now belongs to Teo"),
+  ).toBeInTheDocument();
+  expect(select).toHaveFocus();
 });

@@ -12,6 +12,8 @@ type Props = {
   hideLabel?: boolean;
   /** A line under the label saying what the switch does, announced with it. */
   description?: string;
+  /** The id of text elsewhere that describes it (a card's description, beside a hidden label). */
+  describedBy?: string;
 };
 
 export function Switch({
@@ -22,6 +24,7 @@ export function Switch({
   held,
   hideLabel,
   description,
+  describedBy,
 }: Props) {
   const labelId = useId();
   const descId = `${labelId}-desc`;
@@ -35,7 +38,7 @@ export function Switch({
       {...(hideLabel
         ? { "aria-label": label }
         : { "aria-labelledby": labelId })}
-      aria-describedby={described ? descId : undefined}
+      aria-describedby={described ? descId : describedBy}
       disabled={disabled}
       aria-disabled={held || undefined}
       onClick={() => {

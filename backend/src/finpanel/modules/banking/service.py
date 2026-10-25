@@ -16,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from finpanel.core import crypto
 from finpanel.core.audit import record as audit
 from finpanel.core.errors import BadRequest, Conflict, NotFound
-from finpanel.core.registry import account_deleting, account_dependents
+from finpanel.core.registry import account_deleting, account_dependents, account_owner_changing
 from finpanel.modules.banking import transaction_service as tx
 from finpanel.modules.banking.errors import check_confirm_name, provider_error_to_app_error
 from finpanel.modules.banking.models import (
@@ -35,6 +35,7 @@ from finpanel.modules.banking.provider import (
     ProviderError,
     ProviderSession,
 )
+from finpanel.modules.household import service as household_service
 from finpanel.modules.settings.service import DataKeyProvider
 
 # Long enough for a bank's login and SCA, short enough that an abandoned attempt cannot be
@@ -847,6 +848,57 @@ async def update_account(
     )
     await session.flush()
     return account
+
+
+CHILDREN_OFF = "Turn children's savings on first, in Admin"
+
+
+async def set_owner(
+    session: AsyncSession,
+    actor_id: uuid.UUID,
+    account_id: uuid.UUID,
+    household_id: uuid.UUID,
+    owner_child_id: uuid.UUID | None,
+    *,
+    children_on: bool,
+) -> Account:
+    """Put the account in a child's name, or back in the household's (None). A child must be
+    the household's, and only while children's savings is on (`children_on`); giving it back
+    is always allowed. The modules that read ownership check and follow the change first
+    (`account_owner_changing`)."""
+    account = await get_account(session, account_id, household_id)
+    if owner_child_id == account.owner_child_id:
+        return account
+    if owner_child_id is not None:
+        if not children_on:
+            raise Conflict(CHILDREN_OFF)
+        await household_service.get_child(session, household_id, owner_child_id)
+    await account_owner_changing.run(session, household_id, account.id, owner_child_id)
+    account.owner_child_id = owner_child_id
+    await audit(
+        session,
+        "account.owner_changed",
+        actor_user_id=actor_id,
+        target_type="account",
+        target_id=str(account.id),
+        metadata={"owner_child_id": None if owner_child_id is None else str(owner_child_id)},
+    )
+    await session.flush()
+    return account
+
+
+async def child_counts(
+    session: AsyncSession, household_id: uuid.UUID, child_id: uuid.UUID
+) -> list[tuple[str, int]]:
+    """The accounts in a child's name, archived ones included (`child_dependents`)."""
+    count = (
+        await session.execute(
+            select(func.count()).where(
+                Account.household_id == household_id, Account.owner_child_id == child_id
+            )
+        )
+    ).scalar_one()
+    return [("accounts", int(count))]
 
 
 async def set_in_expenses(session: AsyncSession, account: Account, shown: bool) -> None:

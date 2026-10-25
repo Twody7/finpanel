@@ -15,6 +15,7 @@ import {
   overviewFixture,
 } from "./fixtures";
 import { HoldingDialog, type HoldingRequest } from "./HoldingDialog";
+import { OwnerContext, type Owner } from "./owner";
 
 // Lisbon, so the local day and the UTC day agree at 10:00 on 24 Oct (UTC+1 then); the
 // tomorrow-dated tests move east of UTC on purpose.
@@ -76,6 +77,10 @@ function serve(
     preview: [] as EntryIn[],
     record: [] as EntryIn[],
     deleted: [] as string[],
+    /** Each save's Undo: the ids it took back, and the view it was asked from. */
+    undone: [] as { ids: string[]; owner: string | null }[],
+    /** The view each read and delete was asked from (`?owner=`). */
+    owners: [] as string[],
     restored: [] as unknown[],
     relist: [] as unknown[],
     instruments: [] as Listing[],
@@ -87,13 +92,18 @@ function serve(
     http.get("/api/v1/accounts", () =>
       HttpResponse.json(typeof accounts === "function" ? accounts() : accounts),
     ),
-    http.get("/api/v1/investments/overview", () =>
-      HttpResponse.json(opts.overview ?? overviewFixture()),
-    ),
-    http.get("/api/v1/investments/instruments/:id/entries", async () =>
-      HttpResponse.json(
-        typeof entries === "function" ? await entries() : entries,
-      ),
+    http.get("/api/v1/investments/overview", ({ request }) => {
+      calls.owners.push(`overview:${ownerOf(request)}`);
+      return HttpResponse.json(opts.overview ?? overviewFixture());
+    }),
+    http.get(
+      "/api/v1/investments/instruments/:id/entries",
+      async ({ request }) => {
+        calls.owners.push(`entries:${ownerOf(request)}`);
+        return HttpResponse.json(
+          typeof entries === "function" ? await entries() : entries,
+        );
+      },
     ),
     http.get("/api/v1/investments/search", ({ request }) => {
       const q = new URL(request.url).searchParams.get("q") ?? "";
@@ -144,12 +154,22 @@ function serve(
         },
       );
     }),
-    http.delete("/api/v1/investments/entries/:id", ({ params }) => {
+    http.delete("/api/v1/investments/entries/:id", ({ params, request }) => {
+      calls.owners.push(`delete:${ownerOf(request)}`);
       const id = String(params.id);
       calls.deleted.push(id);
       return respond(opts.remove?.(id) ?? deletedFixture(id));
     }),
+    http.post("/api/v1/investments/entries/undo", async ({ request }) => {
+      const { entry_ids } = (await request.json()) as { entry_ids: string[] };
+      calls.undone.push({
+        ids: entry_ids,
+        owner: new URL(request.url).searchParams.get("owner"),
+      });
+      return HttpResponse.json(entry_ids.map((id) => deletedFixture(id)));
+    }),
     http.post("/api/v1/investments/entries/restore", async ({ request }) => {
+      calls.owners.push(`restore:${ownerOf(request)}`);
       const body = await request.json();
       calls.restored.push(body);
       return HttpResponse.json(entryFixture());
@@ -175,6 +195,9 @@ function serve(
   return calls;
 }
 
+const ownerOf = (request: Request) =>
+  new URL(request.url).searchParams.get("owner") ?? "household";
+
 function deletedFixture(id: string) {
   return {
     id,
@@ -195,17 +218,25 @@ function deletedFixture(id: string) {
   };
 }
 
-/** The page's part: the dialog is mounted while a request is open, and closing unmounts it. */
-function Host({ request }: { request: HoldingRequest }) {
+/** The page's part: the dialog is mounted while a request is open, and closing unmounts it.
+ *  A child's page sets the owner every dialog acts for. */
+function Host({ request, owner }: { request: HoldingRequest; owner?: Owner }) {
   const [open, setOpen] = useState(true);
   return open ? (
-    <HoldingDialog request={request} onClose={() => setOpen(false)} />
+    <OwnerContext.Provider value={owner}>
+      <HoldingDialog request={request} onClose={() => setOpen(false)} />
+    </OwnerContext.Provider>
   ) : null;
 }
 
-function open(request: HoldingRequest, opts: Parameters<typeof serve>[0] = {}) {
+function open(
+  request: HoldingRequest,
+  opts: Parameters<typeof serve>[0] & { owner?: Owner } = {},
+) {
   const calls = serve(opts);
-  render(<Host request={request} />, { wrapper: TestProviders });
+  render(<Host request={request} owner={opts.owner} />, {
+    wrapper: TestProviders,
+  });
   return { calls, user: userEvent.setup() };
 }
 
@@ -251,9 +282,11 @@ test("Buy needs only units; the date defaults to today", async () => {
     await screen.findByText("Saved: bought 2 GIX on 24 Oct."),
   ).toBeInTheDocument();
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-  // Undo deletes what was saved.
+  // Undo takes back what was saved.
   await user.click(screen.getByRole("button", { name: "Undo" }));
-  await waitFor(() => expect(calls.deleted).toEqual(["e-new"]));
+  await waitFor(() =>
+    expect(calls.undone).toEqual([{ ids: ["e-new"], owner: null }]),
+  );
 });
 
 test("asks where only when the holding is in more than one place", async () => {
@@ -998,7 +1031,9 @@ describe("east of UTC, just after midnight", () => {
     expect(dialog.queryByLabelText("Units")).not.toBeInTheDocument();
     expect(dialog.getByRole("button", { name: "Done" })).toBeInTheDocument();
     await user.click(dialog.getByRole("button", { name: "Undo" }));
-    await waitFor(() => expect(calls.deleted).toEqual(["e-new"]));
+    await waitFor(() =>
+      expect(calls.undone).toEqual([{ ids: ["e-new"], owner: null }]),
+    );
     await waitFor(() =>
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
     );
@@ -1011,7 +1046,7 @@ describe("east of UTC, just after midnight", () => {
     await user.click(dialog.getByRole("button", { name: "Save" }));
     await user.click(await dialog.findByRole("button", { name: "Done" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(calls.deleted).toEqual([]);
+    expect(calls.undone).toEqual([]);
   });
 });
 
@@ -1866,4 +1901,410 @@ test("a row's Buy and Sell come with their side chosen: no switch", async () => 
     dialog.queryByRole("group", { name: /Trade|Sell GIX/ }),
   ).not.toBeInTheDocument();
   expect(dialog.queryByRole("button", { name: "Buy" })).not.toBeInTheDocument();
+});
+
+// ── Children (phase 2): the household's split buy, and a child's own page ──────────────────
+
+const TEO = { id: "c-1", name: "Teo", holdings: 0, accounts: 0 };
+const MARIA = { id: "c-2", name: "Maria", holdings: 0, accounts: 0 };
+
+/** Children's savings on, with these children (or off). */
+function childrenOn(children = [TEO], enabled = true) {
+  server.use(
+    http.get("/api/v1/settings/schema", () =>
+      HttpResponse.json([
+        {
+          key: "navigation.enabled_pages",
+          type: "json",
+          is_secret: false,
+          group: "general",
+          label_key: "settings.navigation.pages",
+          is_set: true,
+          hint: null,
+          value: enabled
+            ? ["home", "expenses", "plan", "investments", "children"]
+            : ["home", "expenses", "plan", "investments"],
+        },
+      ]),
+    ),
+    http.get("/api/v1/household/children", () =>
+      HttpResponse.json({ enabled, children }),
+    ),
+  );
+}
+
+describe("For <name> on a household buy", () => {
+  test("Record a buy offers 'For Teo' only while a child exists", async () => {
+    childrenOn([]);
+    const first = open({ mode: "more", line: lineFixture() });
+    const empty = await dialogNamed("Buy GIX");
+    await empty.findByLabelText("Units");
+    // Nothing to split with: no field.
+    await waitFor(() =>
+      expect(empty.queryByLabelText("For Teo")).not.toBeInTheDocument(),
+    );
+    await first.user.click(empty.getByRole("button", { name: "Cancel" }));
+
+    childrenOn([TEO]);
+    open({ mode: "more", line: lineFixture() });
+    const dialog = await dialogNamed("Buy GIX");
+    const field = await dialog.findByLabelText("For Teo");
+    expect(field).toHaveAccessibleDescription(
+      "Of the units above. The rest is yours.",
+    );
+  });
+
+  test("never on a sale, and not while the switch is off", async () => {
+    childrenOn([TEO]);
+    const sale = open({ mode: "sold", line: lineFixture() });
+    const dialog = await dialogNamed("Sell GIX");
+    await dialog.findByLabelText("Units");
+    await new Promise((r) => setTimeout(r, 50));
+    expect(dialog.queryByLabelText("For Teo")).not.toBeInTheDocument();
+    await sale.user.click(dialog.getByRole("button", { name: "Cancel" }));
+
+    childrenOn([TEO], false);
+    open({ mode: "more", line: lineFixture() });
+    const off = await dialogNamed("Buy GIX");
+    await off.findByLabelText("Units");
+    await new Promise((r) => setTimeout(r, 50));
+    expect(off.queryByLabelText("For Teo")).not.toBeInTheDocument();
+  });
+
+  test("a split buy: the summary, the body, the toast, and an Undo of every entry", async () => {
+    childrenOn([TEO, MARIA]);
+    const { calls, user } = open(
+      { mode: "more", line: lineFixture() },
+      {
+        record: (body) => ({
+          entries: [
+            entryFixture({ id: "e-house", units: "2.0000000000" }),
+            entryFixture({
+              id: "e-teo",
+              units: "6.0000000000",
+              owner_child_id: "c-1",
+            }),
+          ],
+          cash: null,
+          ...(body ? {} : {}),
+        }),
+        preview: () => ({
+          units_after: "14.0000000000",
+          cash: null,
+          converted: false,
+        }),
+      },
+    );
+    const dialog = await dialogNamed("Buy GIX");
+    await user.type(await dialog.findByLabelText("Units"), "8");
+    await user.type(await dialog.findByLabelText("For Teo"), "6");
+    const save = dialog.getByRole("button", { name: "Save" });
+    // 12 held + the 2 left for the household; Teo's 6 said on their own.
+    await waitFor(() =>
+      expect(summaryOf(save)).toHaveTextContent(
+        /^You'll hold 14 GIX · 6 for Teo$/,
+      ),
+    );
+    await waitFor(() =>
+      expect(calls.preview.at(-1)).toMatchObject({
+        units: "8",
+        children: [{ child_id: "c-1", units: "6" }],
+      }),
+    );
+    await user.click(save);
+    await waitFor(() =>
+      expect(calls.record).toEqual([
+        {
+          type: "buy",
+          instrument_id: "i-gix",
+          account_id: "a-broker",
+          day: "2026-10-24",
+          units: "8",
+          children: [{ child_id: "c-1", units: "6" }],
+        },
+      ]),
+    );
+    expect(
+      await screen.findByText("Saved: bought 8 GIX on 24 Oct · 6 for Teo."),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Undo" }));
+    await waitFor(() =>
+      expect(calls.undone).toEqual([
+        { ids: ["e-house", "e-teo"], owner: null },
+      ]),
+    );
+  });
+
+  test("all to the children: no household part in the summary", async () => {
+    childrenOn([TEO, MARIA]);
+    const { user } = open({ mode: "more", line: lineFixture() });
+    const dialog = await dialogNamed("Buy GIX");
+    await user.type(await dialog.findByLabelText("Units"), "8");
+    await user.type(await dialog.findByLabelText("For Teo"), "6");
+    await user.type(await dialog.findByLabelText("For Maria"), "2");
+    const save = dialog.getByRole("button", { name: "Save" });
+    await waitFor(() =>
+      expect(summaryOf(save)).toHaveTextContent(/^6 for Teo · 2 for Maria$/),
+    );
+  });
+
+  test("checked on leaving a field: one child above the buy, then together, then a new Units", async () => {
+    childrenOn([TEO, MARIA]);
+    const { calls, user } = open({ mode: "more", line: lineFixture() });
+    const dialog = await dialogNamed("Buy GIX");
+    const units = await dialog.findByLabelText("Units");
+    await user.type(units, "8");
+    const teo = await dialog.findByLabelText("For Teo");
+    await user.type(teo, "9");
+    // Typing says nothing yet.
+    expect(
+      dialog.queryByText(/More than the 8 bought/),
+    ).not.toBeInTheDocument();
+    await user.tab();
+    expect(
+      await dialog.findByText("More than the 8 bought: enter 8 or fewer."),
+    ).toBeInTheDocument();
+    await user.clear(teo);
+    expect(
+      dialog.queryByText(/More than the 8 bought/),
+    ).not.toBeInTheDocument();
+    await user.type(teo, "6");
+    const maria = dialog.getByLabelText("For Maria");
+    await user.type(maria, "3");
+    await user.tab();
+    expect(
+      await dialog.findByText("Together that's more than the 8 bought."),
+    ).toBeInTheDocument();
+    expect(maria).toHaveAttribute("aria-invalid", "true");
+    // A bigger buy: leaving Units checks the children again.
+    await user.clear(units);
+    await user.type(units, "10");
+    await user.tab();
+    await waitFor(() =>
+      expect(
+        dialog.queryByText("Together that's more than the 8 bought."),
+      ).not.toBeInTheDocument(),
+    );
+    // Lowering the other child's figure clears the "together" error it caused.
+    await user.clear(units);
+    await user.type(units, "8");
+    await user.tab();
+    // Units checks the children again: both now go over together.
+    expect(
+      await dialog.findAllByText("Together that's more than the 8 bought."),
+    ).toHaveLength(2);
+    await user.clear(teo);
+    await user.type(teo, "2");
+    await user.tab();
+    await waitFor(() =>
+      expect(
+        dialog.queryByText("Together that's more than the 8 bought."),
+      ).not.toBeInTheDocument(),
+    );
+    // Save checks everything again: a figure that doesn't read keeps it from going.
+    await user.clear(maria);
+    await user.type(maria, "x");
+    await user.click(dialog.getByRole("button", { name: "Save" }));
+    expect(
+      await dialog.findByText("Enter units like 2 or 0.5, or leave it empty."),
+    ).toBeInTheDocument();
+    expect(maria).toHaveFocus();
+    expect(calls.record).toEqual([]);
+  });
+
+  test("Trade's Sell hides the fields and keeps what was typed for Buy", async () => {
+    childrenOn([TEO]);
+    const { user } = open(
+      { mode: "trade" },
+      { search: [listingFixture({ symbol: "NEWX", name: "New Example" })] },
+    );
+    const dialog = await dialogNamed("Trade");
+    await user.type(
+      await dialog.findByRole("combobox", { name: "What did you buy?" }),
+      "newx",
+    );
+    await user.click(
+      await dialog.findByRole("option", { name: /New Example/ }),
+    );
+    await user.type(await dialog.findByLabelText("Units"), "4");
+    await user.type(await dialog.findByLabelText("For Teo"), "1");
+    await user.click(dialog.getByRole("button", { name: "Sell" }));
+    expect(dialog.queryByLabelText("For Teo")).not.toBeInTheDocument();
+    await user.click(dialog.getByRole("button", { name: "Buy" }));
+    await user.type(
+      await dialog.findByRole("combobox", { name: "What did you buy?" }),
+      "newx",
+    );
+    await user.click(
+      await dialog.findByRole("option", { name: /New Example/ }),
+    );
+    expect(await dialog.findByLabelText("For Teo")).toHaveValue("1");
+  });
+});
+
+describe("on a child's page", () => {
+  const owner = { id: "c-1", name: "Teo" };
+
+  test("a buy from a child's page belongs to that child", async () => {
+    childrenOn([TEO]);
+    const { calls, user } = open(
+      { mode: "more", line: lineFixture() },
+      {
+        owner,
+        preview: () => ({
+          units_after: "14.0000000000",
+          cash: null,
+          converted: false,
+        }),
+      },
+    );
+    const dialog = await dialogNamed("Buy GIX · Teo");
+    await user.type(await dialog.findByLabelText("Units"), "2");
+    // The whole buy is Teo's: nothing to split.
+    expect(dialog.queryByLabelText("For Teo")).not.toBeInTheDocument();
+    const save = dialog.getByRole("button", { name: "Save" });
+    await waitFor(() =>
+      expect(summaryOf(save)).toHaveTextContent(
+        "Teo will hold 14 GIX · at Broker One",
+      ),
+    );
+    await user.click(save);
+    await waitFor(() =>
+      expect(calls.record).toEqual([
+        {
+          type: "buy",
+          instrument_id: "i-gix",
+          account_id: "a-broker",
+          day: "2026-10-24",
+          units: "2",
+          owner_child_id: "c-1",
+        },
+      ]),
+    );
+    expect(calls.owners).toContain("overview:c-1");
+    expect(calls.owners).not.toContain("overview:household");
+    expect(
+      await screen.findByText("Saved: bought 2 GIX for Teo on 24 Oct."),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Undo" }));
+    await waitFor(() =>
+      expect(calls.undone).toEqual([{ ids: ["e-new"], owner: "c-1" }]),
+    );
+  });
+
+  test("a sale says what the child holds, and refuses more", async () => {
+    const { calls, user } = open(
+      { mode: "sold", line: lineFixture() },
+      { owner },
+    );
+    const dialog = await dialogNamed("Sell GIX · Teo");
+    const units = await dialog.findByLabelText("Units");
+    expect(units).toHaveAccessibleDescription("Teo holds 12 at Broker One.");
+    await user.type(units, "13");
+    await user.tab();
+    expect(
+      await dialog.findByText(
+        "Teo holds 12 at Broker One: enter 12 or fewer.",
+      ),
+    ).toBeInTheDocument();
+    await user.clear(units);
+    await user.type(units, "2");
+    await user.click(dialog.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(calls.record[0]).toMatchObject({
+        type: "sell",
+        owner_child_id: "c-1",
+      }),
+    );
+    expect(
+      await screen.findByText("Saved: sold 2 of Teo's GIX on 24 Oct."),
+    ).toBeInTheDocument();
+  });
+
+  test("Bought at groups the child's accounts, then the household's; another child's never", async () => {
+    const theirs = accountFixture({
+      id: "a-junior",
+      display_name: "Junior savings",
+      owner_child_id: "c-1",
+    });
+    const marias = accountFixture({
+      id: "a-maria",
+      display_name: "Maria's broker",
+      owner_child_id: "c-2",
+    });
+    const { user } = open(
+      { mode: "trade" },
+      {
+        owner,
+        accounts: [accountFixture(), theirs, marias],
+        search: [listingFixture({ symbol: "NEWX", name: "New Example" })],
+      },
+    );
+    const dialog = await dialogNamed("Trade · Teo");
+    await user.type(
+      await dialog.findByRole("combobox", { name: "What did you buy?" }),
+      "newx",
+    );
+    await user.click(
+      await dialog.findByRole("option", { name: /New Example/ }),
+    );
+    const where = await dialog.findByLabelText("Bought at");
+    const groups = within(where).getAllByRole("group");
+    expect(groups.map((g) => g.getAttribute("label"))).toEqual([
+      "Teo",
+      "Household",
+    ]);
+    expect(within(groups[0]!).getByRole("option")).toHaveTextContent(
+      "Junior savings · EUR",
+    );
+    expect(within(groups[1]!).getByRole("option")).toHaveTextContent(
+      "Broker One · EUR",
+    );
+    expect(
+      within(where).queryByRole("option", { name: /Maria's broker/ }),
+    ).not.toBeInTheDocument();
+  });
+
+  test("History lists, deletes and restores the child's entries only", async () => {
+    const { calls, user } = open(
+      { mode: "history", line: lineFixture() },
+      { owner, entries: [entryFixture({ id: "e-2" })] },
+    );
+    const dialog = await dialogNamed("History of GIX · Teo");
+    await user.click(
+      await dialog.findByRole("button", { name: /^Delete: bought 2/ }),
+    );
+    await waitFor(() => expect(calls.owners).toContain("delete:c-1"));
+    expect(calls.owners[0]).toBe("entries:c-1");
+    // The toast's Undo puts it back from the same view.
+    await user.click(await screen.findByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(calls.owners).toContain("restore:c-1"));
+    expect(calls.owners).not.toContain("restore:household");
+  });
+
+  test('the dialogs say whose units these are: the child\'s, never "You"', async () => {
+    const sale = open({ mode: "sold", line: lineFixture() }, { owner });
+    const dialog = await dialogNamed("Sell GIX · Teo");
+    expect(dialog.getByText(/Global Index Fund · Xetra/)).toHaveTextContent(
+      "Global Index Fund · Xetra · Teo holds 12 · today €100.00",
+    );
+    expect(dialog.queryByText(/You hold/)).not.toBeInTheDocument();
+    await sale.user.click(dialog.getByRole("button", { name: "Cancel" }));
+
+    const { user } = open({ mode: "edit", line: lineFixture() }, { owner });
+    const edit = await dialogNamed("Edit units of GIX · Teo");
+    expect(edit.getByText(/Global Index Fund/)).toHaveTextContent(
+      "Global Index Fund · Teo holds 12",
+    );
+    await user.click(edit.getByRole("button", { name: "Take off" }));
+    const units = edit.getByLabelText("Units to take off");
+    await user.type(units, "13");
+    await user.tab();
+    expect(
+      await edit.findByText(
+        "Teo holds 12 at Broker One: take off at most that.",
+      ),
+    ).toBeInTheDocument();
+    expect(edit.queryByText(/You hold/)).not.toBeInTheDocument();
+  });
 });

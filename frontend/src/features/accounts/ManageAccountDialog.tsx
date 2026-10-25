@@ -8,6 +8,7 @@ import { Input } from "@/shared/ui/Input";
 import { Select } from "@/shared/ui/Select";
 import { SectionHeader } from "@/shared/ui/Card";
 import { AccountNameField } from "./AccountNameField";
+import { AccountOwnerSelect } from "./AccountOwnerSelect";
 import { AccountPlanSection } from "./AccountPlanSection";
 import { useLocale } from "@/features/household/useLocale";
 import { DeleteAccountDialog } from "./DeleteAccountDialog";
@@ -103,6 +104,10 @@ export function ManageAccountDialog({ account: opened, onClose }: Props) {
           )}
 
           <AccountNameField account={account} />
+
+          {/* Whose it is: part of what the account is, next to its name. Only while children
+              are on and one exists. */}
+          <AccountOwnerSelect account={account} />
 
           {!isManual && disconnected && (
             <div className="flex flex-col gap-2">

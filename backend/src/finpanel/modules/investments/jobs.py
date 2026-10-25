@@ -6,6 +6,10 @@ enough. The ECB's rates ride along: caught up whenever their newest day is more 
 old (all of history while `fx_rate` is empty or the gap is long, else the 90-day file, and the
 gap's snapshots recomputed), then the daily file at 16:10 UTC.
 
+A slot the host slept through is made up by the first run after the wake: the stocks are
+priced whenever the household's newest quote of them was fetched before the last market slot
+(`market_behind`), and the daily rates whenever the newest was stored before the last 16:10.
+
 The run never fails because prices were unavailable: a source with no answer is a count in the
 result, and the next run asks again.
 
@@ -25,7 +29,9 @@ so a failed recompute never leaves stale snapshots for good. It also drops the l
 a day or more ago and never bought (`instruments.prune_unused`), and asks for the logos the
 listings are still without (`logos.fetch_missing`, unless `investments.fetch_logos` is off;
 never failing the run). `{"from": "YYYY-MM-DD"}`
-recomputes from that day to today, after a backdated entry; `{"backfill": true}` values the
+recomputes from that day to today, after a backdated entry (with `"refreeze": false`, after an
+account changed hands or a child was removed, it never freezes a closed month again: Ruling
+56); `{"backfill": true}` values the
 year so far (`valuation.backfill`). A recompute from a day on or before a closed month's last
 day freezes that month again from the rewritten snapshot (`valuation.refreeze_from`). Only a
 recompute re-freezes (a ledger change's, a rates catch-up's, or the daily run's redo of a
@@ -80,15 +86,39 @@ def refreshes(kind: str, at: datetime) -> bool:
     return at.weekday() < 5 and at.hour in MARKET_HOURS
 
 
-def next_refresh_at(kind: str, now: datetime) -> datetime:
-    """The first run after `now` that prices this kind."""
+def next_refresh_at(kind: str, now: datetime, *, behind: bool = False) -> datetime:
+    """The first run after `now` that prices this kind: the next one when its quotes are
+    `behind` (a slot was missed, `market_behind`), which makes it up."""
     at = now.astimezone(UTC).replace(minute=RUN_MINUTE, second=0, microsecond=0)
     if at <= now:
         at += timedelta(hours=1)
     # Crypto is the next run; a market kind at most a weekend away.
-    while not refreshes(kind, at):
+    while not behind and not refreshes(kind, at):
         at += timedelta(hours=1)
     return at
+
+
+def last_refresh_at(kind: str, now: datetime) -> datetime:
+    """The latest slot at or before `now` that prices this kind."""
+    at = now.astimezone(UTC).replace(minute=RUN_MINUTE, second=0, microsecond=0)
+    if at > now:
+        at -= timedelta(hours=1)
+    while not refreshes(kind, at):
+        at -= timedelta(hours=1)
+    return at
+
+
+async def market_behind(session: AsyncSession, household_id: uuid.UUID, now: datetime) -> bool:
+    """Whether the household's stocks, ETFs and funds missed their last slot (the host slept
+    through it): their newest quote was fetched before it. With none at all, nothing is
+    behind: a new listing is priced when it is added, then at the slots."""
+    newest = await prices.newest_fetch(session, household_id, exclude_kind="crypto")
+    return newest is not None and newest < last_refresh_at("stock", now)
+
+
+def _last_fx_slot(now: datetime) -> datetime:
+    at = now.astimezone(UTC).replace(hour=FX_DAILY_HOUR, minute=RUN_MINUTE, second=0, microsecond=0)
+    return at if at <= now else at - timedelta(days=1)
 
 
 @dataclass(frozen=True)
@@ -105,7 +135,10 @@ async def _refresh_fx(ctx: JobContext, now: datetime) -> _Fx:
     async with ctx.session_factory() as session:
         stale = fx.is_stale(await fx.newest_day(session), now.date())
         if not stale and now.hour != FX_DAILY_HOUR:
-            return _Fx()
+            # The 16:10 run was missed (the host slept): fetch the daily file now.
+            fetched = await fx.newest_fetch(session)
+            if fetched is None or fetched >= _last_fx_slot(now):
+                return _Fx()
         try:
             if stale:
                 caught = await fx.catch_up(session, now.date())
@@ -138,8 +171,8 @@ async def refresh_prices(ctx: JobContext, payload: dict[str, Any]) -> dict[str, 
     only = _forced_for(payload)
     force = only is not None and payload.get("force") is True
     # None: every kind. Off market hours only the kinds that trade round the clock, unless a
-    # person asked for the prices now.
-    kinds: set[str] | None = None if force or refreshes("stock", now) else {"crypto"}
+    # person asked for the prices now or the household's last market slot was missed.
+    market = force or refreshes("stock", now)
     rates = await _refresh_fx(ctx, now)
 
     refreshed = failed = unpriced = 0
@@ -148,6 +181,8 @@ async def refresh_prices(ctx: JobContext, payload: dict[str, Any]) -> dict[str, 
         if only is not None:
             households = [h for h in households if h == only]
         for household_id in households:
+            due = market or await market_behind(session, household_id, now)
+            kinds = None if due else {"crypto"}
             result = await prices.refresh(session, pricing, household_id, kinds=kinds)
             # The rows are written after the requests, in their own short commit.
             await session.commit()
@@ -198,11 +233,16 @@ def _daily(payload: dict[str, Any]) -> bool:
     return "from" not in payload and not payload.get("backfill")
 
 
-async def _failed_from(session: AsyncSession, today: date) -> date | None:
-    """The earliest day a failed recompute should have rewritten from, counting only those
-    that failed after the last successful daily run and that no later successful recompute
-    from as early (or earlier) has covered since. None when nothing is owed."""
-    owed: list[tuple[date, Any]] = []
+def _refreezes(payload: dict[str, Any]) -> bool:
+    return payload.get("refreeze", True) is not False
+
+
+async def _owed(session: AsyncSession, today: date) -> tuple[date | None, date | None]:
+    """What failed recomputes still owe: the earliest day to rewrite the snapshots from, and
+    the earliest day to freeze closed months again from (only recomputes that refreeze owe
+    that). Counting only those that failed after the last successful daily run and that no
+    later successful recompute from as early (or earlier), refreezing as much, has covered."""
+    owed: list[tuple[date, bool]] = []
     for run in await jobs_service.finished_runs_of(session, SNAPSHOT_JOB):
         if run.status == "success" and _daily(run.payload):
             owed = []
@@ -212,11 +252,20 @@ async def _failed_from(session: AsyncSession, today: date) -> date | None:
         start = _from(run.payload, today)
         if start is None:
             continue
+        refreeze = _refreezes(run.payload)
         if run.status == "success":
-            owed = [(day, at) for day, at in owed if day < start]
+            owed = [(day, f) for day, f in owed if day < start or (f and not refreeze)]
         else:
-            owed.append((start, run.created_at))
-    return min((day for day, _ in owed), default=None)
+            owed.append((start, refreeze))
+    return (
+        min((day for day, _ in owed), default=None),
+        min((day for day, f in owed if f), default=None),
+    )
+
+
+async def _failed_from(session: AsyncSession, today: date) -> date | None:
+    """The earliest day a failed recompute should have rewritten from (`_owed`)."""
+    return (await _owed(session, today))[0]
 
 
 @dataclass
@@ -225,7 +274,7 @@ class _Written:
     history_failed: int = 0
 
 
-async def _recompute(ctx: JobContext, start: date, today: date) -> _Written:
+async def _recompute(ctx: JobContext, start: date, today: date, *, refreeze: bool) -> _Written:
     out = _Written()
     async with _pricing(ctx) as pricing, ctx.session_factory() as session:
         for household_id in await _households(session):
@@ -235,7 +284,8 @@ async def _recompute(ctx: JobContext, start: date, today: date) -> _Written:
             )
             await session.commit()
             out.snapshots += await valuation.write_snapshots(session, household_id, start, today)
-            await valuation.refreeze_from(session, household_id, start)
+            if refreeze:
+                await valuation.refreeze_from(session, household_id, start)
             await session.commit()
     return out
 
@@ -257,9 +307,9 @@ async def snapshot(ctx: JobContext, payload: dict[str, Any]) -> dict[str, Any]:
             # Only finpanel queues these: a bad one is a bug or tampering. The run fails so it
             # shows; it recomputes nothing, and the next daily run still writes the day.
             raise ValueError("snapshot recompute: from is not a date")
-        return _result(await _recompute(ctx, start, today))
+        return _result(await _recompute(ctx, start, today, refreeze=_refreezes(payload)))
     async with ctx.session_factory() as session:
-        owed = await _failed_from(session, today)
+        owed, refreeze_owed = await _owed(session, today)
     if owed is None:
         async with ctx.session_factory() as session:
             for household_id in await _households(session):
@@ -280,8 +330,10 @@ async def snapshot(ctx: JobContext, payload: dict[str, Any]) -> dict[str, Any]:
             )
             await session.commit()
             out.snapshots += await valuation.write_snapshots(session, household_id, start, today)
-            # What the failed recompute owed, not the catch-up's own day.
-            await valuation.refreeze_from(session, household_id, owed)
+            # What the failed recomputes owed, not the catch-up's own day; none for those that
+            # never refreeze (Ruling 56).
+            if refreeze_owed is not None:
+                await valuation.refreeze_from(session, household_id, refreeze_owed)
             await _prune(session, household_id)
             await session.commit()
     await _fetch_logos(ctx)

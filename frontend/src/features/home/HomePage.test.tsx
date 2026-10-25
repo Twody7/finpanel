@@ -972,10 +972,10 @@ describe("the investments figure", () => {
     expect(
       within(figure).getByText("+€50.00").closest(".text-success"),
     ).not.toBeNull();
-    // The % at the note's size, green as it is up, with what was added in its tooltip.
+    // The % at the note's size, green as it is up, with the money put in, in its tooltip.
     const pct = within(figure).getByRole("button", { name: "Market up 3.0%" });
     expect(pct.closest(".text-xs.text-success")).not.toBeNull();
-    expect(pct).toHaveAccessibleDescription("Nothing added or taken out");
+    expect(pct).toHaveAccessibleDescription("Nothing put in or taken out");
   });
 
   test("a fall keeps its minus sign and is red, the amount and the ▼ % alike (Ruling 44)", async () => {
@@ -1017,7 +1017,7 @@ describe("the investments figure", () => {
     const figure = await cell();
     expect(
       within(figure).getByRole("button", { name: "Market up 2.0%" }),
-    ).toHaveAccessibleDescription("€5,000.00 added");
+    ).toHaveAccessibleDescription("€5,000.00 put in");
   });
 
   test("money taken out is said as taken out", async () => {
@@ -1061,7 +1061,7 @@ describe("the investments figure", () => {
     expect(note(figure)).toHaveTextContent(/^In 1 holding$/);
   });
 
-  test("a shorter history is named by its day", async () => {
+  test('a shorter history keeps "last 30 days" and says its start behind an ⓘ', async () => {
     holdings({
       last_30_days: {
         base_day: "2026-10-23",
@@ -1074,8 +1074,29 @@ describe("the investments figure", () => {
     show();
     const figure = await cell();
     expect(note(figure)).toHaveTextContent(
-      /^\+€12\.00 Market up 0\.7%.* · since 23 Oct$/,
+      /^\+€12\.00 Market up 0\.7%.* · last 30 days$/,
     );
+    expect(
+      within(note(figure)).getByRole("button", { name: "Starts 23 Oct" }),
+    ).toHaveAccessibleDescription("From 23 Oct");
+  });
+
+  test("no change over a shorter history keeps the words and the ⓘ", async () => {
+    holdings({
+      last_30_days: {
+        base_day: "2026-10-23",
+        change: "0.00",
+        pct: "0.00",
+        added: "0.00",
+        left_out: 0,
+      },
+    });
+    show();
+    const figure = await cell();
+    expect(note(figure)).toHaveTextContent(/^No change in 30 days/);
+    expect(
+      within(note(figure)).getByRole("button", { name: "Starts 23 Oct" }),
+    ).toHaveAccessibleDescription("From 23 Oct");
   });
 
   test("no change says so in words", async () => {

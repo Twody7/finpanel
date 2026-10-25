@@ -12,8 +12,10 @@ import { DialogActions } from "@/features/accounts/DialogActions";
 import { useAccounts, type Account } from "@/features/accounts/useAccounts";
 import { todayIso } from "@/features/expenses/month";
 import { useLocale } from "@/features/household/useLocale";
+import { useActiveChildren, type Child } from "@/features/children/api";
 import { compareUnits } from "./entryForm";
 import { displayLocale } from "@/shared/format";
+import { errorMessage } from "@/shared/api/errorMessage";
 import { Alert } from "@/shared/ui/Alert";
 import { Button } from "@/shared/ui/Button";
 import { Delayed } from "@/shared/ui/Delayed";
@@ -34,7 +36,9 @@ import {
 } from "./api";
 import { TradeSummary, useEntryPreview } from "./EntrySummary";
 import {
+  checkChildUnits,
   checkTradeField,
+  childrenSum,
   FEE_DECIMALS,
   isUpcoming,
   parseNumber,
@@ -65,6 +69,7 @@ import {
   PickedListing,
   sameListing,
 } from "./ListingSearch";
+import { useOwner, type Owner } from "./owner";
 import { UpcomingPanel } from "./UpcomingPanel";
 import { shortDay } from "./units";
 
@@ -84,11 +89,12 @@ export function TradeDialog(props: {
   onClose: () => void;
 }) {
   const { t } = useTranslation();
+  const owner = useOwner();
   const accounts = useAccounts();
   if (accounts.isError)
     return (
       <AccountsFailed
-        title={titleOf(props.mode, props.line, t)}
+        title={titleOf(props.mode, props.line, owner, t)}
         error={accounts.error}
         onClose={props.onClose}
       />
@@ -97,14 +103,23 @@ export function TradeDialog(props: {
   return <TradeForm {...props} accounts={accounts.data} />;
 }
 
-const titleOf = (
+/** "Buy GIX", and on a child's page "Buy GIX · Teo": whose units change, said up front. */
+function titleOf(
   mode: Mode,
   given: Line | undefined,
+  owner: Owner | undefined,
   t: ReturnType<typeof useTranslation>["t"],
-) =>
-  given && mode !== "trade"
-    ? t(`investments.dialog.title.${mode}`, { symbol: given.instrument.symbol })
-    : t("investments.dialog.title.trade");
+) {
+  const title =
+    given && mode !== "trade"
+      ? t(`investments.dialog.title.${mode}`, {
+          symbol: given.instrument.symbol,
+        })
+      : t("investments.dialog.title.trade");
+  return owner
+    ? t("investments.dialog.titleFor", { title, name: owner.name })
+    : title;
+}
 
 /** Units held by hand somewhere: there is something to sell. */
 const sellable = (l: Line) =>
@@ -124,9 +139,13 @@ function TradeForm({
   const { t, i18n } = useTranslation();
   const locale = useLocale();
   const vocab = displayLocale(i18n.language, locale);
+  // A child's page: every entry is that child's. The household's: a buy may give children
+  // some of its units (the "For <name>" fields).
+  const owner = useOwner();
+  const activeChildren = useActiveChildren();
   // The lines held: one sold out is bought again as a new holding.
   const lines =
-    useOverview()
+    useOverview(owner?.id)
       .data?.groups.flatMap((g) => g.lines)
       .filter((l) => !l.sold_out) ?? [];
   const toSell = lines.filter(sellable);
@@ -170,7 +189,7 @@ function TradeForm({
   const currency = instrument?.currency ?? picked?.currency ?? "";
 
   // Where it goes: the line's by-hand accounts; for a new holding every eligible account.
-  const eligible = eligibleAccounts(accounts);
+  const eligible = eligibleAccounts(accounts, owner?.id);
   const held = line ? lineChoices(line, accounts) : [];
   const choices = line ? held : eligible.map(accountChoice);
   // A buy from the search of something held may still go to an account that doesn't hold
@@ -182,7 +201,7 @@ function TradeForm({
           .map(accountChoice)
       : [];
   // Held in several accounts: the default is where the newest entry went.
-  const entries = useEntries(line?.instrument.id ?? "", undefined, {
+  const entries = useEntries(line?.instrument.id ?? "", owner?.id, {
     enabled: held.length > 1,
   });
   const newest = entries.data?.find((e) =>
@@ -208,9 +227,19 @@ function TradeForm({
   const [errors, setErrors] = useState<
     Partial<Record<TradeField | "listing", string>>
   >({});
+  // The "For <name>" fields, by child id: kept across Buy | Sell like the other figures.
+  const [childUnits, setChildUnits] = useState<Record<string, string>>({});
+  const [childErrors, setChildErrors] = useState<
+    Record<string, string | undefined>
+  >({});
+  const childRefs = useRef(new Map<string, HTMLInputElement>());
+  const childrenHintId = useId();
   const [failure, setFailure] = useState<string>();
   const [busy, setBusy] = useState(false);
-  const [saved, setSaved] = useState<{ message: string; entryId: string }>();
+  const [saved, setSaved] = useState<{
+    message: string;
+    entryIds: string[];
+  }>();
   const record = useRecordEntry();
   const toast = useSavedToast();
   const plain = usePlainFigures();
@@ -225,6 +254,7 @@ function TradeForm({
             units: account.held,
             label: exactUnits(account.held, locale),
             account: account.name,
+            owner: owner?.name,
           }
         : undefined,
   } as const;
@@ -287,6 +317,7 @@ function TradeForm({
     setKept(undefined);
     setSearching(true);
     setErrors({});
+    setChildErrors({});
     setFailure(undefined);
     setFocusNext({ to: "search" });
   }
@@ -298,6 +329,8 @@ function TradeForm({
   };
   // On leaving a field; an empty one isn't an attempt yet (the date always is).
   const blur = (field: TradeField) => () => {
+    // A new total for Units: the children's figures are checked against it again.
+    if (field === "units") recheckChildren();
     if (field !== "day" && !values[field].trim()) return;
     setErrors((x) => ({
       ...x,
@@ -305,12 +338,68 @@ function TradeForm({
     }));
   };
 
+  /** Every child field with a figure, against the Units as they are now. */
+  function recheckChildren() {
+    setChildErrors(
+      Object.fromEntries(
+        forChildren
+          .filter((c) => childText(c).trim())
+          .map((c) => [c.id, say(childCheck(c))]),
+      ),
+    );
+  }
+
+  const setChild = (c: Child) => (text: string) => {
+    if (!kept) setKept(accountId);
+    setChildUnits((v) => ({ ...v, [c.id]: text }));
+    setChildErrors((x) => ({ ...x, [c.id]: undefined }));
+  };
+  const blurChild = (c: Child) => () => {
+    // A "together" error elsewhere follows the figures: a lower figure here can clear it.
+    const together = units
+      ? t("investments.form.errors.childrenUnitsAbove", {
+          units: plain.units(units),
+        })
+      : undefined;
+    setChildErrors((x) => ({
+      ...x,
+      ...Object.fromEntries(
+        forChildren
+          .filter((o) => o.id !== c.id && together && x[o.id] === together)
+          .map((o) => [o.id, say(childCheck(o))]),
+      ),
+      ...(childText(c).trim() ? { [c.id]: say(childCheck(c)) } : {}),
+    }));
+  };
+
   const units = valueOf(parseNumber(values.units, locale));
+  // The household's page, a buy, and children to give units to (UX review §4.1).
+  const forChildren = !owner && type === "buy" ? activeChildren : [];
+  const childText = (c: Child) => childUnits[c.id] ?? "";
+  const childCheck = (c: Child, unitsValue = units) =>
+    checkChildUnits(childText(c), {
+      locale,
+      units: unitsValue,
+      label: unitsValue ? plain.units(unitsValue) : "",
+      sum: childrenSum(forChildren.map(childText), locale),
+    });
+  // Each child given units, in the server's order.
+  const split = forChildren
+    .map((c) => ({
+      child: c,
+      units: valueOf(parseNumber(childText(c), locale)),
+    }))
+    .filter(
+      (p): p is { child: Child; units: string } =>
+        !!p.units && compareUnits(p.units, "0") > 0,
+    );
+  const childrenOk = forChildren.every((c) => !childCheck(c));
   const price = valueOf(parseNumber(values.price, locale));
   const fees = valueOf(parseNumber(values.fees, locale, FEE_DECIMALS));
   const unitsOk = !checkTradeField("units", values, ctx);
   const complete =
-    Object.keys(validateTrade(values, { ...ctx, submit: true })).length === 0;
+    Object.keys(validateTrade(values, { ...ctx, submit: true })).length === 0 &&
+    childrenOk;
   const bodyFor = (instrumentId: string): EntryIn | null =>
     account && units
       ? {
@@ -321,12 +410,22 @@ function TradeForm({
           units,
           ...(price ? { price } : {}),
           ...(price && fees ? { fees } : {}),
+          ...(owner ? { owner_child_id: owner.id } : {}),
+          ...(split.length
+            ? {
+                children: split.map((p) => ({
+                  child_id: p.child.id,
+                  units: p.units,
+                })),
+              }
+            : {}),
         }
       : null;
   const preview = useEntryPreview(
     instrument && complete ? bodyFor(instrument.id) : null,
   );
-  const showSummary = !searching && !!account && !!units && unitsOk && !!symbol;
+  const showSummary =
+    !searching && !!account && !!units && unitsOk && childrenOk && !!symbol;
 
   async function instrumentNow(): Promise<Instrument> {
     if (instrument) return instrument;
@@ -358,17 +457,23 @@ function TradeForm({
       price: say(problems.price),
       fees: say(problems.fees),
     });
-    const refs = {
-      units: unitsRef,
-      day: dayRef,
-      price: priceRef,
-      fees: feesRef,
-    };
-    const first = (["units", "day", "price", "fees"] as const).find(
-      (f) => problems[f],
+    const childProblems = Object.fromEntries(
+      forChildren.map((c) => [c.id, say(childCheck(c))]),
     );
+    setChildErrors(childProblems);
+    // Reading order: Units, Date, each child, Price, Fees.
+    const order = [
+      problems.units && unitsRef.current,
+      problems.day && dayRef.current,
+      ...forChildren.map(
+        (c) => childProblems[c.id] && childRefs.current.get(c.id),
+      ),
+      problems.price && priceRef.current,
+      problems.fees && feesRef.current,
+    ];
+    const first = order.find((el): el is HTMLInputElement => !!el);
     if (first) {
-      refs[first].current?.focus();
+      first.focus();
       return;
     }
     if (!account) return;
@@ -381,13 +486,28 @@ function TradeForm({
       done(out);
     } catch (err) {
       const refusal = readRefusal(err, t);
-      if (refusal.field === "units") {
+      if (refusal.field === "children" && forChildren[0]) {
+        const firstChild = forChildren[0];
+        setChildErrors((x) => ({
+          ...x,
+          [firstChild.id]: t("investments.form.errors.childrenUnitsAbove", {
+            units: plain.units(units!),
+          }),
+        }));
+        childRefs.current.get(firstChild.id)?.focus();
+      } else if (refusal.field === "units") {
+        const figures = {
+          units: exactUnits(refusal.held, locale),
+          account: account.name,
+        };
         setErrors((x) => ({
           ...x,
-          units: t("investments.form.errors.unitsAboveHeld", {
-            units: exactUnits(refusal.held, locale),
-            account: account.name,
-          }),
+          units: owner
+            ? t("investments.form.errors.unitsAboveHeldChild", {
+                ...figures,
+                name: owner.name,
+              })
+            : t("investments.form.errors.unitsAboveHeld", figures),
         }));
         unitsRef.current?.focus();
       } else if (refusal.field === "day") {
@@ -402,26 +522,55 @@ function TradeForm({
           fees: t("investments.form.errors.feesNeedPrice"),
         }));
         feesRef.current?.focus();
-      } else setFailure(refusal.message);
+      } else
+        setFailure(
+          "message" in refusal ? refusal.message : errorMessage(err, t),
+        );
     } finally {
       setBusy(false);
     }
   }
 
+  /** What the toast says was saved: whose, and how a shared buy was split. */
+  function savedSentence() {
+    const figures = {
+      units: plain.units(units!),
+      symbol,
+      date: shortDay(values.day, vocab),
+    };
+    if (owner)
+      return t(
+        type === "buy"
+          ? "investments.saved.boughtFor"
+          : "investments.saved.soldFor",
+        { ...figures, name: owner.name },
+      );
+    if (type === "buy" && split.length)
+      return t("investments.saved.boughtSplit", {
+        ...figures,
+        split: new Intl.ListFormat(i18n.language, { type: "unit" }).format(
+          split.map((p) =>
+            t("investments.saved.splitPart", {
+              units: plain.units(p.units),
+              name: p.child.name,
+            }),
+          ),
+        ),
+      });
+    return t(
+      type === "buy" ? "investments.saved.bought" : "investments.saved.sold",
+      figures,
+    );
+  }
+
   function done(out: Recorded) {
-    const entry = out.entries[0]!;
+    // A buy shared with children wrote one entry per owner: Undo takes them all back.
+    const entryIds = out.entries.map((e) => e.id);
     const cashAt = out.cash
       ? accounts.find((a) => a.id === out.cash!.account_id)
       : undefined;
     const message = [
-      t(
-        type === "buy" ? "investments.saved.bought" : "investments.saved.sold",
-        {
-          units: plain.units(units!),
-          symbol,
-          date: shortDay(values.day, vocab),
-        },
-      ),
+      savedSentence(),
       out.cash && cashAt
         ? t("investments.saved.cash", {
             account: cashAt.display_name,
@@ -433,15 +582,14 @@ function TradeForm({
       .join(" ");
     // Dated after the server's day: it won't show yet, so the dialog says so instead of a
     // toast that vanishes while the page still shows the old units.
-    if (isUpcoming(values.day, new Date()))
-      setSaved({ message, entryId: entry.id });
+    if (isUpcoming(values.day, new Date())) setSaved({ message, entryIds });
     else {
-      toast(message, entry.id);
+      toast(message, entryIds);
       onClose();
     }
   }
 
-  const title = titleOf(mode, opened, t);
+  const title = titleOf(mode, opened, owner, t);
   const noAccount = offered.length === 0;
   const where = t(
     type === "sell" ? "investments.form.soldFrom" : "investments.form.boughtAt",
@@ -458,6 +606,8 @@ function TradeForm({
       units={units!}
       priced={!!price}
       preview={preview}
+      owner={owner}
+      split={split.map((p) => ({ name: p.child.name, units: p.units }))}
     />
   );
 
@@ -490,7 +640,7 @@ function TradeForm({
       {saved ? (
         <UpcomingPanel
           message={saved.message}
-          entryId={saved.entryId}
+          entryIds={saved.entryIds}
           onClose={onClose}
         />
       ) : (
@@ -554,10 +704,15 @@ function TradeForm({
                   hint={
                     ctx.held && (
                       <Trans
-                        i18nKey="investments.form.heldHint"
+                        i18nKey={
+                          owner
+                            ? "investments.form.heldHintChild"
+                            : "investments.form.heldHint"
+                        }
                         values={{
                           units: ctx.held.label,
                           account: ctx.held.account,
+                          name: owner?.name,
                         }}
                         components={{ units: <Sensitive /> }}
                       />
@@ -583,6 +738,45 @@ function TradeForm({
                   onBlur={blur("day")}
                 />
               </div>
+              {forChildren.length > 0 && (
+                <div className="flex flex-col gap-1.5">
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    {forChildren.map((c) => {
+                      const id = `${childrenHintId}-${c.id}`;
+                      const error = childErrors[c.id];
+                      return (
+                        <Input
+                          key={c.id}
+                          id={id}
+                          ref={(el) => {
+                            if (el) childRefs.current.set(c.id, el);
+                            else childRefs.current.delete(c.id);
+                          }}
+                          label={t("investments.form.forChild", {
+                            name: c.name,
+                          })}
+                          error={error}
+                          aria-describedby={
+                            error
+                              ? `${childrenHintId} ${id}-err`
+                              : childrenHintId
+                          }
+                          placeholder="0"
+                          inputMode="decimal"
+                          autoComplete="off"
+                          className="text-right tabular-nums"
+                          value={childText(c)}
+                          onChange={(e) => setChild(c)(e.target.value)}
+                          onBlur={blurChild(c)}
+                        />
+                      );
+                    })}
+                  </div>
+                  <p id={childrenHintId} className="text-xs text-text-muted">
+                    {t("investments.form.childrenHint")}
+                  </p>
+                </div>
+              )}
               <div className="grid gap-4 sm:grid-cols-2">
                 <Input
                   ref={priceRef}
@@ -619,6 +813,7 @@ function TradeForm({
                   others={others}
                   value={account.id}
                   onChange={setChosen}
+                  owner={owner}
                   hint={
                     !line ? (
                       <Trans
@@ -633,10 +828,8 @@ function TradeForm({
                       />
                     ) : held.length > 1 ? (
                       t(
-                        type === "sell"
-                          ? "investments.form.whereHintSold"
-                          : "investments.form.whereHint",
-                        { count: held.length },
+                        `investments.form.${type === "sell" ? "whereHintSold" : "whereHint"}${owner ? "Child" : ""}`,
+                        { count: held.length, name: owner?.name },
                       )
                     ) : undefined
                   }

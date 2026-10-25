@@ -40,7 +40,7 @@ from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import ColumnElement, and_, delete, func, or_, select
+from sqlalchemy import ColumnElement, and_, delete, func, literal, or_, select, tuple_
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -135,8 +135,17 @@ class Variation:
 
 
 def owner_of(account_owner: Owner, entry_owner: Owner) -> Owner:
-    """Whose an entry is: the child who owns its account, else the entry's own owner."""
+    """Whose an entry is: the child who owns its account, else the entry's own owner. Ask
+    `counts_in` first: another child's entry in a child's account is nobody's."""
     return account_owner if account_owner is not None else entry_owner
+
+
+def counts_in(account_owner: Owner, entry_owner: Owner) -> bool:
+    """Whether an entry counts at all in its account. In an account in a child's name, only
+    the account's entries do: those with no owner of their own, or that child's. Another
+    child's, from before the account changed hands, count for nobody (giving the account away
+    is refused while they hold units, so they net to nothing)."""
+    return account_owner is None or entry_owner is None or entry_owner == account_owner
 
 
 async def scope(session: AsyncSession, household_id: uuid.UUID, owner: Owner) -> list[HoldingScope]:
@@ -218,8 +227,10 @@ class _Units:
 
 
 def _counted(scopes: Sequence[HoldingScope], owner: Owner) -> ColumnElement[bool] | None:
-    """The ledger entries that count for `owner` in these holdings: all of a holding the owner
-    has whole, only the owner's own in the others. None when no entry can count."""
+    """The ledger entries that count for `owner` in these holdings: in a holding the owner has
+    whole (their own account), the account's entries (no owner of their own, or theirs: never
+    another child's, `counts_in`); only the owner's own in the others. None when no entry can
+    count."""
     whole = [s.holding_id for s in scopes if s.source == "manual" and s.whole]
     partial = [s.holding_id for s in scopes if s.source == "manual" and not s.whole]
     owned = (
@@ -229,7 +240,9 @@ def _counted(scopes: Sequence[HoldingScope], owner: Owner) -> ColumnElement[bool
     )
     counted: list[ColumnElement[bool]] = []
     if whole:
-        counted.append(LedgerEntry.holding_id.in_(whole))
+        # Only a child has a manual holding whole: the household's own accounts are partial.
+        mine = or_(LedgerEntry.owner_child_id.is_(None), LedgerEntry.owner_child_id == owner)
+        counted.append(and_(LedgerEntry.holding_id.in_(whole), mine))
     if partial:
         counted.append(and_(LedgerEntry.holding_id.in_(partial), owned))
     return or_(*counted) if counted else None
@@ -267,6 +280,37 @@ async def owner_entries(
         query = query.where(LedgerEntry.day <= until)
     rows = await session.execute(
         query.order_by(LedgerEntry.day.desc(), LedgerEntry.created_at.desc(), LedgerEntry.id.desc())
+    )
+    return list(rows.scalars())
+
+
+Cursor = tuple[date, datetime, uuid.UUID]
+
+
+async def recent_trades(
+    session: AsyncSession,
+    scopes: Sequence[HoldingScope],
+    owner: Owner,
+    *,
+    limit: int,
+    before: Cursor | None = None,
+) -> list[LedgerEntry]:
+    """The owner's buys and sales in these holdings, newest first (day, then when recorded,
+    then id), at most `limit`, strictly after `before` in that order: a page of activity.
+    Adjustments and openings are not activity."""
+    counted = _counted(scopes, owner)
+    if counted is None:
+        return []
+    query = select(LedgerEntry).where(counted, LedgerEntry.type.in_(("buy", "sell")))
+    if before is not None:
+        query = query.where(
+            tuple_(LedgerEntry.day, LedgerEntry.created_at, LedgerEntry.id)
+            < tuple_(*(literal(v) for v in before))
+        )
+    rows = await session.execute(
+        query.order_by(
+            LedgerEntry.day.desc(), LedgerEntry.created_at.desc(), LedgerEntry.id.desc()
+        ).limit(limit)
     )
     return list(rows.scalars())
 
@@ -660,30 +704,37 @@ async def last_snapshot_day(session: AsyncSession, household_id: uuid.UUID) -> d
     ).scalar_one()
 
 
-async def queue_recompute(session: AsyncSession, household_id: uuid.UUID, day: date) -> None:
+async def queue_recompute(
+    session: AsyncSession, household_id: uuid.UUID, day: date, *, refreeze: bool = True
+) -> None:
     """The holdings' history changed from `day` on: when a snapshot of that day (or a later
     one) is already written, or the day is before today, queue the snapshots' recompute from
     it (`queue_from`). An entry dated today and recorded after the day's 23:30 snapshot is
     recomputed into it too, or tomorrow would read it as the market's doing; before that run,
-    the run writes it."""
+    the run writes it. `refreeze=False` (an account changing hands, a child removed) never
+    freezes a closed month again (Ruling 56)."""
     if day >= today():
         last = await last_snapshot_day(session, household_id)
         if last is None or day > last:
             return
-    await queue_from(session, day)
+    await queue_from(session, day, refreeze=refreeze)
 
 
-async def queue_from(session: AsyncSession, day: date) -> None:
+async def queue_from(session: AsyncSession, day: date, *, refreeze: bool = True) -> None:
     """Queue the snapshots' recompute from `day`, for every household: after a backdated entry,
     or once exchange rates missing since `day` are caught up (`fx.catch_up`). A recompute
     already waiting from as early covers it, and is held so it can't start before this
-    transaction commits."""
+    transaction commits. A recompute that never refreezes (`refreeze=False`, Ruling 56) is
+    queued as `{"from": ..., "refreeze": false}`; a waiting one covers a new one only when it
+    refreezes at least as much."""
     start = day.isoformat()
     for run in await jobs_service.queued_runs_held(session, JOB_NAME):
         waiting = run.payload.get("from")
-        if isinstance(waiting, str) and waiting <= start:
+        refreezes = run.payload.get("refreeze", True) is not False
+        if isinstance(waiting, str) and waiting <= start and (refreezes or not refreeze):
             return
-    await jobs_service.enqueue(session, JOB_NAME, {"from": start})
+    payload: dict[str, Any] = {"from": start} if refreeze else {"from": start, "refreeze": False}
+    await jobs_service.enqueue(session, JOB_NAME, payload)
 
 
 # Variation

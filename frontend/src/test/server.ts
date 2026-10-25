@@ -61,6 +61,10 @@ export const handlers = [
       setup_progress: {},
     }),
   ),
+  // Children's savings off, with no children, unless a test says otherwise.
+  http.get("/api/v1/household/children", () =>
+    HttpResponse.json({ enabled: false, children: [] }),
+  ),
   // Ditto for the Enable Banking public key: no key stored by default.
   http.get("/api/v1/settings/enable-banking/certificate", () =>
     problem(404, "not_found"),
@@ -141,6 +145,10 @@ export const handlers = [
       folder_url: null,
       connected_at: null,
     }),
+  ),
+  // No buys or sales yet: the Children page's Recent activity reads these.
+  http.get("/api/v1/investments/entries/recent", () =>
+    HttpResponse.json({ items: [], next: null }),
   ),
   // An empty household's investments, so anything mounting /investments (or reading its
   // figures) never hits an unhandled request; tests that care override this.

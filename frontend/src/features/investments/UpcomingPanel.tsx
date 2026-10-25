@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { useLocale } from "@/features/household/useLocale";
 import { Button } from "@/shared/ui/Button";
 import { nextUtcMidnight } from "./entryForm";
-import { useUndoEntry } from "./holdingParts";
+import { useUndoSaved } from "./holdingParts";
 import { clockTime } from "./units";
 
 /**
@@ -13,17 +13,18 @@ import { clockTime } from "./units";
  */
 export function UpcomingPanel({
   message,
-  entryId,
+  entryIds,
   onClose,
 }: {
   message: string;
-  entryId: string;
+  /** Every entry the save wrote: Undo takes them all back. */
+  entryIds: string[];
   onClose: () => void;
 }) {
   const { t } = useTranslation();
   const locale = useLocale();
   const first = useRef<HTMLParagraphElement>(null);
-  const undo = useUndoEntry();
+  const undo = useUndoSaved();
   const [undoing, setUndoing] = useState(false);
   // The next UTC midnight in local time: when the entry shows.
   const [time] = useState(() => clockTime(nextUtcMidnight(new Date()), locale));
@@ -32,7 +33,7 @@ export function UpcomingPanel({
   async function undoIt() {
     setUndoing(true);
     // A failure is said in an error toast; the panel stays for another try.
-    if (await undo.run(entryId)) onClose();
+    if (await undo.run(entryIds)) onClose();
     else setUndoing(false);
   }
 

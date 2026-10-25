@@ -8,6 +8,8 @@ export type NavigateFn = (opts: {
     | ((prev: Record<string, unknown>) => Record<string, unknown>);
   /** Replace the current history entry, so Back doesn't return to it. */
   replace?: boolean;
+  /** An element id on the page to scroll to ("children" for `/admin#children`). */
+  hash?: string;
 }) => void;
 
 export const NavigateContext = createContext<NavigateFn | null>(null);

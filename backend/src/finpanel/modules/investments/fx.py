@@ -16,7 +16,7 @@ import time
 import zipfile
 from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 
 import httpx
@@ -147,7 +147,9 @@ async def _upsert(session: AsyncSession, rows: list[tuple[date, str, Decimal]]) 
         chunk = rows[i : i + BATCH]
         stmt = insert(FxRate).values([{"day": d, "currency": c, "per_eur": v} for d, c, v in chunk])
         stmt = stmt.on_conflict_do_update(
-            constraint="fx_rate_day_currency_uq", set_={"per_eur": stmt.excluded.per_eur}
+            constraint="fx_rate_day_currency_uq",
+            # A fetch that brings the same day again still says when rates were last fetched.
+            set_={"per_eur": stmt.excluded.per_eur, "updated_at": func.now()},
         )
         await session.execute(stmt)
     return len(rows)
@@ -180,6 +182,11 @@ async def refresh_rates(session: AsyncSession, *, full: bool) -> int:
 async def newest_day(session: AsyncSession) -> date | None:
     """The newest day any rate is stored for; None while `fx_rate` is empty."""
     return (await session.execute(select(func.max(FxRate.day)))).scalar_one()
+
+
+async def newest_fetch(session: AsyncSession) -> datetime | None:
+    """When rates were last stored (each write stamps `updated_at`); None while empty."""
+    return (await session.execute(select(func.max(FxRate.updated_at)))).scalar_one()
 
 
 def is_stale(newest: date | None, today: date) -> bool:

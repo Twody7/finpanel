@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { useDocumentTitle } from "@/app/useDocumentTitle";
 import { useLocale } from "@/features/household/useLocale";
@@ -28,10 +28,18 @@ import { symbolList, when } from "./units";
  * both rows, kept in view while the holdings scroll (a summary beside the list it sums up,
  * not its peer). The second row is `1fr`, so the tall split never stretches the figures.
  */
-const GRID =
+export const GRID =
   "grid grid-cols-1 gap-6 3xl:grid-cols-[minmax(0,1fr)_36rem] 3xl:grid-rows-[auto_1fr]";
-const SIDE =
+export const SIDE =
   "3xl:sticky 3xl:top-6 3xl:col-start-2 3xl:row-span-2 3xl:row-start-1 3xl:self-start";
+/**
+ * A child's row (Ruling 64): the split and what goes beside it, half and half once the row is
+ * 44rem wide, stacked below. The row decides by its own width (`ROW_CONTAINER`), as the split
+ * does inside; `minmax(0,1fr)` so a long name never widens a column.
+ */
+export const ROW_CONTAINER = "[container-type:inline-size]";
+export const ROW =
+  "grid grid-cols-1 gap-6 [@container(min-width:44rem)]:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]";
 
 /**
  * The household's investments: what its holdings are worth today and how that moved, how it
@@ -94,15 +102,45 @@ export function InvestmentsPage() {
   );
 }
 
-function Sections({
+/**
+ * The figures, the split and the holdings. A child's page passes `beside` (right of the split:
+ * recent activity) and `below` (a full-width card after the holdings: their accounts). The
+ * split and `beside` share a full-width row (`ROW`) at every width, stretched to one height;
+ * with no split, `beside` fills the row alone. In one column the order is the DOM's: split,
+ * beside, holdings, below. Without either, the household's layout: the split in the 3xl side
+ * column.
+ */
+export function Sections({
   overview,
   actions,
+  beside,
+  below,
 }: {
   overview: Overview;
   actions: HoldingActions;
+  beside?: ReactNode;
+  below?: ReactNode;
 }) {
   // With nothing to split, one column at every width.
   const split = splitShown(overview);
+  if (beside || below)
+    return (
+      <div className="grid grid-cols-1 gap-6">
+        <InvestmentsKpis overview={overview} />
+        {split ? (
+          <div className={ROW_CONTAINER}>
+            <div className={ROW}>
+              <SplitDonuts overview={overview} className="h-full" />
+              {beside}
+            </div>
+          </div>
+        ) : (
+          beside
+        )}
+        <HoldingsCard overview={overview} actions={actions} />
+        {below}
+      </div>
+    );
   return (
     <div className={split ? GRID : "grid grid-cols-1 gap-6"}>
       <InvestmentsKpis overview={overview} />
@@ -117,7 +155,7 @@ function Sections({
  * them now (Ruling 52), and an ⓘ naming the ones out of date. The time is plain text, never
  * announced: automatic refreshes would chatter.
  */
-function UpdatedLine({ overview }: { overview: Overview }) {
+export function UpdatedLine({ overview }: { overview: Overview }) {
   const { t, i18n } = useTranslation();
   const locale = useLocale();
   const now = useNow(60_000);

@@ -272,3 +272,120 @@ class AccountDeletingRegistry:
 
 
 account_deleting = AccountDeletingRegistry()
+
+
+ChildDependents = Callable[["AsyncSession", uuid.UUID, uuid.UUID], Awaitable[list[tuple[str, int]]]]
+
+
+class ChildDependentsRegistry:
+    """What a child owns, as each module counts it.
+
+    Each function gets (session, household_id, child_id) and returns (key, count) pairs:
+    banking counts the accounts in the child's name ("accounts", archived ones included), and
+    investments the holdings in the household's own accounts where the child's entries leave
+    them units ("holdings"; what sits in an account in their name counts with the account). The
+    household asks this registry for its list of children, for the refusal to switch children
+    off while one owns something, and for what moves back when a child is removed, instead of
+    importing the modules that point rows at a child.
+
+    It only COUNTS. Removing a child deletes nothing it owns: `account.owner_child_id` and
+    `ledger_entry.owner_child_id` are ON DELETE SET NULL, so their accounts become the
+    household's, and so do their entries in the household's accounts and in their own. Their
+    entries left in another child's account (from before it changed hands, netting to
+    nothing) become that account's, so its owner's History lists them from then on.
+    `valuation_snapshot.owner_child_id` is ON DELETE CASCADE, so the child's snapshots are
+    deleted with the child. A counter that raises fails the list, the switch and the removal:
+    closed. Re-registering a name replaces it, so the API and the worker can both register.
+    """
+
+    def __init__(self) -> None:
+        self._items: dict[str, ChildDependents] = {}
+
+    def register(self, name: str, counter: ChildDependents) -> None:
+        self._items[name] = counter
+
+    def names(self) -> list[str]:
+        return list(self._items)
+
+    async def counts(
+        self, session: AsyncSession, household_id: uuid.UUID, child_id: uuid.UUID
+    ) -> dict[str, int]:
+        out: dict[str, int] = {}
+        for counter in self._items.values():
+            for key, count in await counter(session, household_id, child_id):
+                out[key] = out.get(key, 0) + count
+        return out
+
+
+child_dependents = ChildDependentsRegistry()
+
+
+ChildDeleting = Callable[["AsyncSession", uuid.UUID, uuid.UUID], Awaitable[None]]
+
+
+class ChildDeletingRegistry:
+    """What a module does just before the household removes a child, while the rows pointing
+    at the child still say so (investments queues its snapshots' recompute from the child's
+    first entry: those units become the household's).
+
+    Each hook gets (session, household_id, child_id) and runs in the removal's transaction. It
+    must not delete or move anything itself: the foreign keys do (`child_dependents` says
+    how). A hook that raises fails the removal, closed. Re-registering a name replaces it.
+    """
+
+    def __init__(self) -> None:
+        self._items: dict[str, ChildDeleting] = {}
+
+    def register(self, name: str, hook: ChildDeleting) -> None:
+        self._items[name] = hook
+
+    def names(self) -> list[str]:
+        return list(self._items)
+
+    async def run(
+        self, session: AsyncSession, household_id: uuid.UUID, child_id: uuid.UUID
+    ) -> None:
+        for hook in self._items.values():
+            await hook(session, household_id, child_id)
+
+
+child_deleting = ChildDeletingRegistry()
+
+
+AccountOwnerChanging = Callable[
+    ["AsyncSession", uuid.UUID, uuid.UUID, "uuid.UUID | None"], Awaitable[None]
+]
+
+
+class AccountOwnerChangingRegistry:
+    """What a module checks or does just before banking gives an account to a child, or back to
+    the household (`owner_child_id` None).
+
+    Each hook gets (session, household_id, account_id, new_owner) and runs in the change's
+    transaction, before the account's owner is written. Raising refuses the change (investments
+    refuses an account where another child holds units: everything in a child's account is
+    theirs); otherwise it may queue work that follows from it (investments queues its
+    snapshots' recompute). Re-registering a name replaces it.
+    """
+
+    def __init__(self) -> None:
+        self._items: dict[str, AccountOwnerChanging] = {}
+
+    def register(self, name: str, hook: AccountOwnerChanging) -> None:
+        self._items[name] = hook
+
+    def names(self) -> list[str]:
+        return list(self._items)
+
+    async def run(
+        self,
+        session: AsyncSession,
+        household_id: uuid.UUID,
+        account_id: uuid.UUID,
+        new_owner: uuid.UUID | None,
+    ) -> None:
+        for hook in self._items.values():
+            await hook(session, household_id, account_id, new_owner)
+
+
+account_owner_changing = AccountOwnerChangingRegistry()

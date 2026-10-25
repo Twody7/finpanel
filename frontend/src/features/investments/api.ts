@@ -1,10 +1,11 @@
 import {
   type QueryClient,
+  useInfiniteQuery,
   useMutation,
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { PAGES } from "@/app/navigation";
+import { DEFAULT_PAGES } from "@/app/navigation";
 import { useSetting } from "@/features/settings/useSettings";
 import { api, unwrap } from "@/shared/api/client";
 import type { components } from "@/shared/api/schema";
@@ -23,8 +24,9 @@ export type EntryIn = S["EntryIn"];
 export type Entry = S["EntryOut"];
 export type Recorded = S["RecordOut"];
 export type DeletedEntry = S["DeletedEntryOut-Output"];
+export type RecentEntry = S["RecentEntryOut"];
 
-/** The household's own figures when `owner` is absent; a child's (not available yet) with their id. */
+/** The household's own figures when `owner` is absent; a child's with their id. */
 const ownerKey = (owner?: string) => owner ?? "household";
 const ownerQuery = (owner?: string) => (owner ? { owner } : undefined);
 
@@ -37,6 +39,11 @@ export const investmentsKeys = {
   entries: (instrumentId: string, owner?: string) =>
     ["investments", "entries", instrumentId, ownerKey(owner)] as const,
   search: (q: string) => ["investments", "search", q] as const,
+  /** Under "entries", so every save, delete, undo and restore refreshes them too. */
+  recent: (owner: string | undefined, limit: number) =>
+    ["investments", "entries", "recent", ownerKey(owner), limit] as const,
+  allTrades: (owner?: string) =>
+    ["investments", "entries", "recent", ownerKey(owner), "all"] as const,
 };
 
 /** How often the page reads the overview again: prices arrive on their own during the day. */
@@ -68,25 +75,28 @@ export const useOverview = (
 /** The Investments page is on: screens outside it (the Accounts tab, Home) read its figures
  *  only then. */
 export const useInvestmentsPageOn = () =>
-  useSetting<string[]>(
-    "navigation.enabled_pages",
-    PAGES.map((p) => p.key),
-  ).includes("investments");
+  useSetting<string[]>("navigation.enabled_pages", DEFAULT_PAGES).includes(
+    "investments",
+  );
 
 /**
  * What each account holds in investments, in the household's currency, while the page is on:
  * the household's own units only (children never show on household screens). Shares the
- * page's cached overview.
+ * page's cached overview. An account in a child's name (`owner`) reads that child's overview
+ * instead, where it is one of the accounts in their name: the line stays when the account is
+ * given away.
  */
-export function useAccountInvestments() {
+export function useAccountInvestments(owner?: string | null) {
   const on = useInvestmentsPageOn();
-  const overview = useOverview(undefined, { enabled: on });
+  const overview = useOverview(owner ?? undefined, { enabled: on });
   if (!on || !overview.data) return undefined;
-  const { currency, accounts } = overview.data;
+  const { currency, accounts, owned_accounts } = overview.data;
   return {
     currency,
     value: (accountId: string) =>
-      accounts.find((a) => a.account_id === accountId)?.value,
+      owner
+        ? owned_accounts.find((a) => a.account_id === accountId)?.holdings_value
+        : accounts.find((a) => a.account_id === accountId)?.value,
   };
 }
 
@@ -125,6 +135,42 @@ export const useEntries = (
       ),
   });
 
+/** How many buys and sales a page of "See all history" lists. */
+export const ALL_TRADES_PAGE = 50;
+
+const recentPage = async (
+  owner: string | undefined,
+  limit: number,
+  before?: string,
+) =>
+  unwrap(
+    await api.GET("/investments/entries/recent", {
+      params: {
+        query: { ...ownerQuery(owner), limit, ...(before ? { before } : {}) },
+      },
+    }),
+  );
+
+/**
+ * The owner's last `limit` buys and sales across instruments, newest first; `next` is set
+ * when there are more.
+ */
+export const useRecentEntries = (owner: string | undefined, limit = 4) =>
+  useQuery({
+    queryKey: investmentsKeys.recent(owner, limit),
+    queryFn: () => recentPage(owner, limit),
+  });
+
+/** Every buy and sale of the owner, newest first, 50 at a time ("Show more"). */
+export const useAllTrades = (owner: string | undefined) =>
+  useInfiniteQuery({
+    queryKey: investmentsKeys.allTrades(owner),
+    queryFn: ({ pageParam }) =>
+      recentPage(owner, ALL_TRADES_PAGE, pageParam ?? undefined),
+    initialPageParam: null as string | null,
+    getNextPageParam: (last) => last.next,
+  });
+
 /**
  * Everything an entry can change: the overview (and with it the Accounts tab's and Home's
  * figures), the entries, and the accounts' cash. Never the searches: their sources are
@@ -158,14 +204,17 @@ export function useRecordEntry() {
   });
 }
 
-/** Deletes an entry; the answer is the snapshot `useRestoreEntry` puts back on Undo. */
-export function useDeleteEntry() {
+/**
+ * Deletes an entry, from `owner`'s view (the household's when absent); the answer is the
+ * snapshot `useRestoreEntry` puts back on Undo.
+ */
+export function useDeleteEntry(owner?: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async (id: string) =>
       unwrap(
         await api.DELETE("/investments/entries/{entry_id}", {
-          params: { path: { entry_id: id } },
+          params: { path: { entry_id: id }, query: ownerQuery(owner) },
         }),
       ),
     onSuccess: () => refreshAfterEntry(qc),
@@ -173,11 +222,34 @@ export function useDeleteEntry() {
 }
 
 /** Undo of a delete: the entry comes back under its own id, its cash move included. */
-export function useRestoreEntry() {
+export function useRestoreEntry(owner?: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async (body: DeletedEntry) =>
-      unwrap(await api.POST("/investments/entries/restore", { body })),
+      unwrap(
+        await api.POST("/investments/entries/restore", {
+          params: { query: ownerQuery(owner) },
+          body,
+        }),
+      ),
+    onSuccess: () => refreshAfterEntry(qc),
+  });
+}
+
+/**
+ * Undo of a save: every entry it wrote (a buy shared with children writes one per owner) goes
+ * in one call, and the cash it moved goes back once (Ruling 54).
+ */
+export function useUndoSave(owner?: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (entryIds: string[]) =>
+      unwrap(
+        await api.POST("/investments/entries/undo", {
+          params: { query: ownerQuery(owner) },
+          body: { entry_ids: entryIds },
+        }),
+      ),
     onSuccess: () => refreshAfterEntry(qc),
   });
 }

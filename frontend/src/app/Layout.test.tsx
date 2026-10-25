@@ -14,6 +14,7 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { TestProviders } from "@/test/providers";
+import { http, HttpResponse, server } from "@/test/server";
 import { Layout } from "./Layout";
 
 test("the section link is current on one of its pages", async () => {
@@ -204,4 +205,90 @@ test("on a phone the drawer closes from its backdrop only when pressed and relea
   } finally {
     window.matchMedia = realMatchMedia;
   }
+});
+
+test("a household whose menu setting is unset gets no Children entry", async () => {
+  showAt("/expenses");
+  await screen.findByRole("link", { name: "Expenses" });
+  expect(screen.getByRole("link", { name: "Investments" })).toBeInTheDocument();
+  expect(
+    screen.queryByRole("link", { name: "Children" }),
+  ).not.toBeInTheDocument();
+});
+
+test("the Children entry appears in the menu only once switched on", async () => {
+  server.use(
+    http.get("/api/v1/settings/schema", () =>
+      HttpResponse.json([
+        {
+          key: "navigation.enabled_pages",
+          type: "json",
+          is_secret: false,
+          group: "general",
+          label_key: "settings.navigation.pages",
+          is_set: true,
+          hint: null,
+          value: ["home", "expenses", "plan", "investments", "children"],
+        },
+      ]),
+    ),
+  );
+  showAt("/expenses");
+  const link = await screen.findByRole("link", { name: "Children" });
+  expect(link).toHaveAttribute("href", "/children");
+});
+
+function childrenMenu(children: { id: string; name: string }[] | "pending") {
+  server.use(
+    http.get("/api/v1/settings/schema", () =>
+      HttpResponse.json([
+        {
+          key: "navigation.enabled_pages",
+          type: "json",
+          is_secret: false,
+          group: "general",
+          label_key: "settings.navigation.pages",
+          is_set: true,
+          hint: null,
+          value: ["home", "expenses", "plan", "investments", "children"],
+        },
+      ]),
+    ),
+    http.get("/api/v1/household/children", async () => {
+      if (children === "pending") return new Promise<never>(() => {});
+      return HttpResponse.json({
+        enabled: true,
+        children: children.map((c) => ({ ...c, holdings: 0, accounts: 0 })),
+      });
+    }),
+  );
+}
+
+test("the menu says Child when there is exactly one", async () => {
+  childrenMenu([{ id: "c1", name: "Ana" }]);
+  showAt("/expenses");
+  expect(await screen.findByRole("link", { name: "Child" })).toHaveAttribute(
+    "href",
+    "/children",
+  );
+});
+
+test("the menu says Children for two children", async () => {
+  childrenMenu([
+    { id: "c1", name: "Ana" },
+    { id: "c2", name: "Rui" },
+  ]);
+  showAt("/expenses");
+  expect(
+    await screen.findByRole("link", { name: "Children" }),
+  ).toBeInTheDocument();
+  expect(screen.queryByRole("link", { name: "Child" })).not.toBeInTheDocument();
+});
+
+test("the menu says Children while the children load", async () => {
+  childrenMenu("pending");
+  showAt("/expenses");
+  expect(
+    await screen.findByRole("link", { name: "Children" }),
+  ).toBeInTheDocument();
 });
