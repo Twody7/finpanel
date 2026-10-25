@@ -12,7 +12,7 @@ import { TradeRow } from "./TradeRow";
 /** How many buys and sales the card lists; past that, "See all history". */
 const RECENT = 4;
 
-const SECTION = `${CARD} ${CARD_PADDING} flex flex-1 flex-col gap-2 [container-type:inline-size]`;
+const SECTION = `${CARD} ${CARD_PADDING} flex flex-col gap-2 [container-type:inline-size]`;
 
 /**
  * "Recent activity" (UX review children-row §2.2): the child's last four buys and sales, as
@@ -63,7 +63,7 @@ export function RecentActivity({ overview }: { overview: Overview }) {
           ))}
         </ul>
         {data.next !== null && (
-          <div className="mt-auto pt-3">
+          <div className="pt-3">
             <Button
               ref={seeAll}
               variant="secondary"
@@ -93,11 +93,11 @@ export function RecentActivity({ overview }: { overview: Overview }) {
 
 function RecentRowsSkeleton() {
   return (
-    <div aria-busy="true" className="flex flex-1 flex-col gap-2">
+    <div aria-busy="true" className="flex flex-col gap-2">
       {[0, 1, 2, 3].map((i) => (
         <Skeleton key={i} className="h-9" />
       ))}
-      <Skeleton className="mt-auto h-5 w-28" />
+      <Skeleton className="mt-1 h-5 w-28" />
     </div>
   );
 }
@@ -107,7 +107,7 @@ export function RecentActivitySkeleton() {
   return (
     <div
       aria-hidden="true"
-      className={`${CARD} ${CARD_PADDING} flex flex-1 flex-col gap-3`}
+      className={`${CARD} ${CARD_PADDING} flex flex-col gap-3`}
     >
       <Skeleton className="h-5 w-32" />
       <RecentRowsSkeleton />

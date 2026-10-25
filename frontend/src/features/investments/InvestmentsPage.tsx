@@ -39,7 +39,7 @@ export const SIDE =
  */
 export const ROW_CONTAINER = "[container-type:inline-size]";
 export const ROW =
-  "grid grid-cols-1 gap-6 [@container(min-width:44rem)]:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]";
+  "grid grid-cols-1 items-start gap-6 [@container(min-width:44rem)]:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]";
 
 /**
  * The household's investments: what its holdings are worth today and how that moved, how it
@@ -103,28 +103,35 @@ export function InvestmentsPage() {
 }
 
 /**
- * The figures, the split and the holdings. `beside` is what a child's page puts next to the
- * split (their accounts and recent activity): then the split and it share a full-width row
- * (`ROW`) at every width. Without it, the household's layout: the split in the 3xl side column.
+ * The figures, the split and the holdings. A child's page passes `under` (what goes under the
+ * split in the left column: their accounts) and `beside` (the right column: recent activity):
+ * then the two columns share a full-width, top-aligned row (`ROW`) at every width, no card
+ * stretched to the other column. Without them, the household's layout: the split in the 3xl
+ * side column.
  */
 export function Sections({
   overview,
   actions,
+  under,
   beside,
 }: {
   overview: Overview;
   actions: HoldingActions;
+  under?: ReactNode;
   beside?: ReactNode;
 }) {
   // With nothing to split, one column at every width.
   const split = splitShown(overview);
-  if (beside)
+  if (under || beside)
     return (
       <div className="grid grid-cols-1 gap-6">
         <InvestmentsKpis overview={overview} />
         <div className={ROW_CONTAINER}>
           <div className={ROW}>
-            {split && <SplitDonuts overview={overview} className="h-full" />}
+            <div className="flex min-w-0 flex-col gap-6">
+              {split && <SplitDonuts overview={overview} />}
+              {under}
+            </div>
             {beside}
           </div>
         </div>

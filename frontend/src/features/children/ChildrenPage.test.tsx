@@ -400,33 +400,46 @@ function showTeo(opts: Partial<Parameters<typeof serve>[0]> = {}) {
 
 const region = async (name: string) => screen.findByRole("region", { name });
 
-test("the split, then accounts over recent activity, side by side from 44rem", async () => {
+test("left column: the split then accounts; right: recent activity alone; nothing stretches", async () => {
   showTeo();
   const split = await region("Split");
   const accounts = await region("Accounts in their name");
   const recent = await region("Recent activity");
-  const row = split.parentElement!;
-  expect([...row.children]).toEqual([split, accounts.parentElement]);
-  // Half and half once the row is 44rem wide, never widened by a long name.
+  const column = split.parentElement!;
+  expect([...column.children]).toEqual([split, accounts]);
+  expect(column).toHaveClass("flex", "flex-col", "min-w-0");
+  const row = column.parentElement!;
+  expect([...row.children]).toEqual([column, recent]);
+  // Top-aligned; half and half once the row is 44rem wide, never widened by a long name.
   expect(row).toHaveClass(
     "grid-cols-1",
+    "items-start",
     "[@container(min-width:44rem)]:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]",
   );
   expect(row.parentElement).toHaveClass("[container-type:inline-size]");
-  // The Split sets the height; the column's last card takes the rest.
-  expect(split).toHaveClass("h-full");
-  const column = accounts.parentElement!;
-  expect([...column.children]).toEqual([accounts, recent]);
-  expect(column).toHaveClass("flex", "flex-col");
-  expect(recent).toHaveClass("flex-1");
+  expect(split).not.toHaveClass("h-full");
+  expect(recent).not.toHaveClass("flex-1");
+  // DOM order is the narrow order and the tab order: Split, Accounts, Recent.
+  const follows = (a: Element, b: Element) =>
+    a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING;
+  expect(follows(split, accounts)).toBeTruthy();
+  expect(follows(accounts, recent)).toBeTruthy();
   // The accounts sit in the row now, above the holdings, never under them.
   const table = screen.getByRole("table", { name: "Holdings" });
-  expect(
-    accounts.compareDocumentPosition(table) & Node.DOCUMENT_POSITION_FOLLOWING,
-  ).toBeTruthy();
+  expect(follows(recent, table)).toBeTruthy();
   expect(
     screen.getAllByRole("region", { name: "Accounts in their name" }),
   ).toHaveLength(1);
+});
+
+test("with no accounts in their name, the one-line card sits under the split", async () => {
+  showTeo({ overviews: { "c-1": withSplit([]) } });
+  const split = await region("Split");
+  const accounts = await region("Accounts in their name");
+  expect([...split.parentElement!.children]).toEqual([split, accounts]);
+  expect(
+    within(accounts).getByRole("link", { name: /accounts/i }),
+  ).toHaveAttribute("href", expect.stringContaining("/admin/accounts"));
 });
 
 test("two accounts at most, then +N more expands in place and Show less folds it", async () => {
@@ -661,14 +674,17 @@ test("recent activity that fails to load says so in one line, and Try again relo
   expect(await card.findAllByRole("listitem")).toHaveLength(2);
 });
 
-test("one holding, no split: the accounts and recent activity share the row", async () => {
+test("one holding, no split: the accounts alone on the left, recent activity on the right", async () => {
   showTeo({ overviews: { "c-1": teoOverview } });
   const accounts = await region("Accounts in their name");
   const recent = await region("Recent activity");
   expect(screen.queryByRole("region", { name: "Split" })).toBeNull();
-  const row = accounts.parentElement!;
-  expect([...row.children]).toEqual([accounts, recent]);
+  const column = accounts.parentElement!;
+  expect([...column.children]).toEqual([accounts]);
+  const row = column.parentElement!;
+  expect([...row.children]).toEqual([column, recent]);
   expect(row).toHaveClass(
+    "items-start",
     "[@container(min-width:44rem)]:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]",
   );
 });

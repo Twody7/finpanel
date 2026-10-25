@@ -4,7 +4,7 @@ import { useNavigate, useParams } from "@tanstack/react-router";
 import { PiggyBank } from "lucide-react";
 import { AppLink } from "@/app/AppLink";
 import { useDocumentTitle } from "@/app/useDocumentTitle";
-import { useOverview, type Overview } from "@/features/investments/api";
+import { useOverview } from "@/features/investments/api";
 import {
   HoldingDialog,
   type HoldingActions,
@@ -22,10 +22,7 @@ import {
 } from "@/features/investments/InvestmentsPage";
 import { InvestmentsKpisSkeleton } from "@/features/investments/InvestmentsKpis";
 import { OwnerContext, type Owner } from "@/features/investments/owner";
-import {
-  splitShown,
-  SplitDonutsSkeleton,
-} from "@/features/investments/SplitDonuts";
+import { SplitDonutsSkeleton } from "@/features/investments/SplitDonuts";
 import { useSettingsSchema } from "@/features/settings/useSettings";
 import { errorMessage } from "@/shared/api/errorMessage";
 import { Alert } from "@/shared/ui/Alert";
@@ -209,32 +206,16 @@ function LoadingGrid() {
       <InvestmentsKpisSkeleton />
       <div className={ROW_CONTAINER}>
         <div className={ROW}>
-          <SplitDonutsSkeleton />
           <div className="flex min-w-0 flex-col gap-6">
+            <SplitDonutsSkeleton />
             <OwnedAccountsSkeleton />
-            <RecentActivitySkeleton />
           </div>
+          <RecentActivitySkeleton />
         </div>
       </div>
       <HoldingsCardSkeleton />
     </div>
   );
-}
-
-/**
- * What sits beside the split on a child's page (Ruling 64): the accounts in their name over
- * their recent activity, the activity taking the column's remaining height. With no split,
- * the two cards share the row themselves.
- */
-function ChildSide({ overview }: { overview: Overview }) {
-  const cards = (
-    <>
-      <OwnedAccounts overview={overview} compact />
-      <RecentActivity overview={overview} />
-    </>
-  );
-  if (!splitShown(overview)) return cards;
-  return <div className="flex min-w-0 flex-col gap-6">{cards}</div>;
 }
 
 /** One child's figures, split, holdings and accounts, and the dialogs acting for them. */
@@ -301,7 +282,8 @@ function ChildView({
       <Sections
         overview={data}
         actions={actions}
-        beside={<ChildSide overview={data} />}
+        under={<OwnedAccounts overview={data} compact />}
+        beside={<RecentActivity overview={data} />}
       />
     );
   return (
