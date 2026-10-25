@@ -213,4 +213,10 @@ test("shows the child's units only on the child's page", async ({ page }) => {
   await expect(
     page.getByRole("region", { name: "Accounts in their name" }),
   ).toContainText("None yet");
+  // The buy shared with the child shows in their recent activity, as the child's 1.
+  const recent = page.getByRole("region", { name: "Recent activity" });
+  await expect(recent.getByRole("listitem")).toHaveCount(1);
+  await expect(recent.getByRole("listitem")).toContainText(
+    new RegExp(`Buy.*${SYMBOL}`),
+  );
 });

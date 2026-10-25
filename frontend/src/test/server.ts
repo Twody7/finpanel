@@ -146,6 +146,10 @@ export const handlers = [
       connected_at: null,
     }),
   ),
+  // No buys or sales yet: the Children page's Recent activity reads these.
+  http.get("/api/v1/investments/entries/recent", () =>
+    HttpResponse.json({ items: [], next: null }),
+  ),
   // An empty household's investments, so anything mounting /investments (or reading its
   // figures) never hits an unhandled request; tests that care override this.
   http.get("/api/v1/investments/overview", () =>

@@ -1,11 +1,9 @@
-import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
-import { Trans, useTranslation } from "react-i18next";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
 import { useNavigate, useParams } from "@tanstack/react-router";
 import { PiggyBank } from "lucide-react";
 import { AppLink } from "@/app/AppLink";
 import { useDocumentTitle } from "@/app/useDocumentTitle";
-import { useAccounts } from "@/features/accounts/useAccounts";
-import { useLocale } from "@/features/household/useLocale";
 import { useOverview, type Overview } from "@/features/investments/api";
 import {
   HoldingDialog,
@@ -17,28 +15,29 @@ import {
   TradeButton,
 } from "@/features/investments/HoldingsCard";
 import {
-  GRID,
-  SIDE,
+  ROW,
+  ROW_CONTAINER,
   Sections,
   UpdatedLine,
 } from "@/features/investments/InvestmentsPage";
 import { InvestmentsKpisSkeleton } from "@/features/investments/InvestmentsKpis";
 import { OwnerContext, type Owner } from "@/features/investments/owner";
-import { SplitDonutsSkeleton } from "@/features/investments/SplitDonuts";
+import {
+  splitShown,
+  SplitDonutsSkeleton,
+} from "@/features/investments/SplitDonuts";
 import { useSettingsSchema } from "@/features/settings/useSettings";
 import { errorMessage } from "@/shared/api/errorMessage";
-import { sign } from "@/shared/decimal";
-import { formatMoney } from "@/shared/format";
 import { Alert } from "@/shared/ui/Alert";
 import { buttonClass, Button } from "@/shared/ui/Button";
-import { CARD, CARD_PADDING, SectionHeader } from "@/shared/ui/Card";
 import { EmptyState } from "@/shared/ui/EmptyState";
 import { PAGE, PageHeader } from "@/shared/ui/PageHeader";
-import { Sensitive } from "@/shared/ui/Sensitive";
 import { Skeleton } from "@/shared/ui/Skeleton";
 import { Tabs, tabId, tabPanelId } from "@/shared/ui/Tabs";
 import { useChildren, useChildrenPageOn, type Child } from "./api";
 import { ChildMark } from "./ChildMark";
+import { OwnedAccounts, OwnedAccountsSkeleton } from "./OwnedAccounts";
+import { RecentActivity, RecentActivitySkeleton } from "./RecentActivity";
 
 /**
  * Children's savings (UX review §3): the Investments page pointed at one child, with what
@@ -206,14 +205,36 @@ export function ChildrenPage() {
 
 function LoadingGrid() {
   return (
-    <div aria-busy="true" className={GRID}>
+    <div aria-busy="true" className="grid grid-cols-1 gap-6">
       <InvestmentsKpisSkeleton />
-      <div className={SIDE}>
-        <SplitDonutsSkeleton />
+      <div className={ROW_CONTAINER}>
+        <div className={ROW}>
+          <SplitDonutsSkeleton />
+          <div className="flex min-w-0 flex-col gap-6">
+            <OwnedAccountsSkeleton />
+            <RecentActivitySkeleton />
+          </div>
+        </div>
       </div>
       <HoldingsCardSkeleton />
     </div>
   );
+}
+
+/**
+ * What sits beside the split on a child's page (Ruling 64): the accounts in their name over
+ * their recent activity, the activity taking the column's remaining height. With no split,
+ * the two cards share the row themselves.
+ */
+function ChildSide({ overview }: { overview: Overview }) {
+  const cards = (
+    <>
+      <OwnedAccounts overview={overview} compact />
+      <RecentActivity overview={overview} />
+    </>
+  );
+  if (!splitShown(overview)) return cards;
+  return <div className="flex min-w-0 flex-col gap-6">{cards}</div>;
 }
 
 /** One child's figures, split, holdings and accounts, and the dialogs acting for them. */
@@ -280,7 +301,7 @@ function ChildView({
       <Sections
         overview={data}
         actions={actions}
-        extra={<OwnedAccounts overview={data} />}
+        beside={<ChildSide overview={data} />}
       />
     );
   return (
@@ -290,107 +311,5 @@ function ChildView({
         <HoldingDialog request={request} onClose={() => setRequest(null)} />
       )}
     </>
-  );
-}
-
-/**
- * "Accounts in their name" (UX review §3.4): each account given to the child, with its cash
- * and what it holds in investments; read-only, as accounts are managed on Admin → Accounts.
- * Without any, how to give them one.
- */
-function OwnedAccounts({ overview }: { overview: Overview }) {
-  const { t } = useTranslation();
-  const locale = useLocale();
-  const titleId = useId();
-  const accounts = useAccounts().data;
-  const owned = [...overview.owned_accounts].sort((a, b) =>
-    a.display_name.localeCompare(b.display_name),
-  );
-  /** What the account is, in the Accounts tab's words. */
-  const what = (accountId: string) => {
-    const a = accounts?.find((x) => x.id === accountId);
-    if (!a) return null;
-    if (a.kind === "manual" && a.manual_kind)
-      return t(`accounts.manual.kind.${a.manual_kind}`, {
-        defaultValue: a.manual_kind,
-      });
-    return a.aspsp_name;
-  };
-  return (
-    <section
-      aria-labelledby={titleId}
-      className={`${CARD} ${CARD_PADDING} flex flex-col gap-2`}
-    >
-      <SectionHeader titleId={titleId} title={t("children.accounts.title")} />
-      {owned.length === 0 ? (
-        <p className="py-1 text-sm text-text-muted">
-          <Trans
-            i18nKey="children.accounts.none"
-            components={{
-              accounts: (
-                <AppLink to="/admin/accounts" className="link">
-                  {null}
-                </AppLink>
-              ),
-            }}
-          />
-        </p>
-      ) : (
-        <ul className="flex flex-col divide-y divide-border">
-          {owned.map((a) => (
-            <li
-              key={a.account_id}
-              className="flex items-start justify-between gap-4 py-3"
-            >
-              <div className="flex min-w-0 flex-col gap-0.5">
-                <span
-                  title={a.display_name}
-                  className="truncate text-sm font-medium text-text"
-                >
-                  {a.display_name}
-                </span>
-                {what(a.account_id) && (
-                  <span className="text-xs text-text-muted">
-                    {what(a.account_id)}
-                  </span>
-                )}
-              </div>
-              <div className="flex flex-col items-end gap-0.5 text-right">
-                {a.cash ? (
-                  <span
-                    className={`whitespace-nowrap text-sm font-semibold tabular-nums ${
-                      sign(a.cash.amount) < 0 ? "text-danger" : "text-text"
-                    }`}
-                  >
-                    <Sensitive>
-                      {formatMoney(a.cash.amount, a.cash.currency, locale)}
-                    </Sensitive>
-                  </span>
-                ) : (
-                  <span className="text-sm text-text-muted">
-                    {t("children.accounts.noBalance")}
-                  </span>
-                )}
-                {sign(a.holdings_value) > 0 && (
-                  <span className="whitespace-nowrap text-xs text-text-muted">
-                    <Trans
-                      i18nKey="accounts.investments"
-                      values={{
-                        amount: formatMoney(
-                          a.holdings_value,
-                          overview.currency,
-                          locale,
-                        ),
-                      }}
-                      components={{ amount: <Sensitive>{null}</Sensitive> }}
-                    />
-                  </span>
-                )}
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
   );
 }

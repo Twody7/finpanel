@@ -1,5 +1,5 @@
 import type { Account } from "@/features/accounts/useAccounts";
-import type { Entry, Line, Listing, Overview } from "./api";
+import type { Entry, Line, Listing, Overview, RecentEntry } from "./api";
 
 // Invented instruments, accounts and figures only. Decimals stay strings, as the API sends
 // them: units and prices with ten decimals, money with two.
@@ -201,6 +201,17 @@ export function entryFixture(overrides: Partial<Entry> = {}): Entry {
     source: "manual",
     note: null,
     created_at: "2026-10-23T10:00:00Z",
+    ...overrides,
+  };
+}
+
+/** A buy or a sale as `GET /investments/entries/recent` lists it: with its instrument. */
+export function recentFixture(
+  overrides: Partial<RecentEntry> = {},
+): RecentEntry {
+  return {
+    ...entryFixture(),
+    instrument: lineFixture().instrument,
     ...overrides,
   };
 }

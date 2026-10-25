@@ -1660,6 +1660,7 @@
     "comingSoonBody": "This section is planned for a later release. Nothing here is live yet.",
     "close": "Close",
     "dismiss": "Dismiss",
+    "retry": "Try again",
     "undo": "Undo",
     "skipped": "Skipped",
     "goToStep": "Go to {{step}}",
@@ -2790,7 +2791,23 @@
     "accounts": {
       "title": "Accounts in their name",
       "none": "None yet. Give one from its Manage account on <accounts>Admin → Accounts</accounts>.",
-      "noBalance": "No balance yet"
+      "noBalance": "No balance yet",
+      "more": "+{{count}} more",
+      "less": "Show less",
+      "investedTip": "In investments",
+      "investedSr": "{{amount}} in investments"
+    },
+    "recent": {
+      "title": "Recent activity",
+      "buy": "Buy",
+      "sell": "Sell",
+      "noPrice": "No price",
+      "empty": "Nothing yet. Buys and sales you record show here.",
+      "seeAll": "See all history",
+      "error": "Couldn't load recent activity.",
+      "allTitle": "History of {{name}}",
+      "showMore": "Show more",
+      "loadError": "Couldn't load the history."
     },
     "empty": {
       "title": "Nothing for {{name}} yet",

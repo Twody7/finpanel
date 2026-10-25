@@ -4,7 +4,6 @@ import { useDocumentTitle } from "@/app/useDocumentTitle";
 import { useLocale } from "@/features/household/useLocale";
 import { errorMessage } from "@/shared/api/errorMessage";
 import { displayLocale } from "@/shared/format";
-import { useMediaQuery } from "@/shared/useMediaQuery";
 import { useNow } from "@/shared/useNow";
 import { Alert } from "@/shared/ui/Alert";
 import { InfoTip } from "@/shared/ui/InfoTip";
@@ -33,8 +32,14 @@ export const GRID =
   "grid grid-cols-1 gap-6 3xl:grid-cols-[minmax(0,1fr)_36rem] 3xl:grid-rows-[auto_1fr]";
 export const SIDE =
   "3xl:sticky 3xl:top-6 3xl:col-start-2 3xl:row-span-2 3xl:row-start-1 3xl:self-start";
-/** Tailwind's `3xl`, where the split moves to its side column. */
-const WIDE = "(min-width: 1800px)";
+/**
+ * A child's row (Ruling 64): the split and what goes beside it, half and half once the row is
+ * 44rem wide, stacked below. The row decides by its own width (`ROW_CONTAINER`), as the split
+ * does inside; `minmax(0,1fr)` so a long name never widens a column.
+ */
+export const ROW_CONTAINER = "[container-type:inline-size]";
+export const ROW =
+  "grid grid-cols-1 gap-6 [@container(min-width:44rem)]:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]";
 
 /**
  * The household's investments: what its holdings are worth today and how that moved, how it
@@ -98,35 +103,39 @@ export function InvestmentsPage() {
 }
 
 /**
- * The figures, the split and the holdings. `extra` is one more card (a child's "Accounts in
- * their name"): after the holdings, or from 3xl in the side column under the split.
+ * The figures, the split and the holdings. `beside` is what a child's page puts next to the
+ * split (their accounts and recent activity): then the split and it share a full-width row
+ * (`ROW`) at every width. Without it, the household's layout: the split in the 3xl side column.
  */
 export function Sections({
   overview,
   actions,
-  extra,
+  beside,
 }: {
   overview: Overview;
   actions: HoldingActions;
-  extra?: ReactNode;
+  beside?: ReactNode;
 }) {
   // With nothing to split, one column at every width.
   const split = splitShown(overview);
-  const wide = useMediaQuery(WIDE);
-  const aside = split && !!extra && wide;
+  if (beside)
+    return (
+      <div className="grid grid-cols-1 gap-6">
+        <InvestmentsKpis overview={overview} />
+        <div className={ROW_CONTAINER}>
+          <div className={ROW}>
+            {split && <SplitDonuts overview={overview} className="h-full" />}
+            {beside}
+          </div>
+        </div>
+        <HoldingsCard overview={overview} actions={actions} />
+      </div>
+    );
   return (
     <div className={split ? GRID : "grid grid-cols-1 gap-6"}>
       <InvestmentsKpis overview={overview} />
-      {aside ? (
-        <div className={`${SIDE} flex flex-col gap-6`}>
-          <SplitDonuts overview={overview} />
-          {extra}
-        </div>
-      ) : (
-        split && <SplitDonuts overview={overview} className={SIDE} />
-      )}
+      {split && <SplitDonuts overview={overview} className={SIDE} />}
       <HoldingsCard overview={overview} actions={actions} />
-      {!aside && extra}
     </div>
   );
 }

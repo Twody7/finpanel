@@ -1,5 +1,6 @@
 import {
   type QueryClient,
+  useInfiniteQuery,
   useMutation,
   useQuery,
   useQueryClient,
@@ -23,6 +24,7 @@ export type EntryIn = S["EntryIn"];
 export type Entry = S["EntryOut"];
 export type Recorded = S["RecordOut"];
 export type DeletedEntry = S["DeletedEntryOut-Output"];
+export type RecentEntry = S["RecentEntryOut"];
 
 /** The household's own figures when `owner` is absent; a child's with their id. */
 const ownerKey = (owner?: string) => owner ?? "household";
@@ -37,6 +39,11 @@ export const investmentsKeys = {
   entries: (instrumentId: string, owner?: string) =>
     ["investments", "entries", instrumentId, ownerKey(owner)] as const,
   search: (q: string) => ["investments", "search", q] as const,
+  /** Under "entries", so every save, delete, undo and restore refreshes them too. */
+  recent: (owner: string | undefined, limit: number) =>
+    ["investments", "entries", "recent", ownerKey(owner), limit] as const,
+  allTrades: (owner?: string) =>
+    ["investments", "entries", "recent", ownerKey(owner), "all"] as const,
 };
 
 /** How often the page reads the overview again: prices arrive on their own during the day. */
@@ -126,6 +133,42 @@ export const useEntries = (
           },
         }),
       ),
+  });
+
+/** How many buys and sales a page of "See all history" lists. */
+export const ALL_TRADES_PAGE = 50;
+
+const recentPage = async (
+  owner: string | undefined,
+  limit: number,
+  before?: string,
+) =>
+  unwrap(
+    await api.GET("/investments/entries/recent", {
+      params: {
+        query: { ...ownerQuery(owner), limit, ...(before ? { before } : {}) },
+      },
+    }),
+  );
+
+/**
+ * The owner's last `limit` buys and sales across instruments, newest first; `next` is set
+ * when there are more.
+ */
+export const useRecentEntries = (owner: string | undefined, limit = 4) =>
+  useQuery({
+    queryKey: investmentsKeys.recent(owner, limit),
+    queryFn: () => recentPage(owner, limit),
+  });
+
+/** Every buy and sale of the owner, newest first, 50 at a time ("Show more"). */
+export const useAllTrades = (owner: string | undefined) =>
+  useInfiniteQuery({
+    queryKey: investmentsKeys.allTrades(owner),
+    queryFn: ({ pageParam }) =>
+      recentPage(owner, ALL_TRADES_PAGE, pageParam ?? undefined),
+    initialPageParam: null as string | null,
+    getNextPageParam: (last) => last.next,
   });
 
 /**
