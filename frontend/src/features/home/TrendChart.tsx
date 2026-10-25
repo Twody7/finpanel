@@ -11,6 +11,7 @@ import { useLocale } from "@/features/household/useLocale";
 import { displayLocale, formatMoney } from "@/shared/format";
 import { netTone } from "@/shared/tone";
 import { CARD, CARD_PADDING, SectionHeader } from "@/shared/ui/Card";
+import { Segmented } from "@/shared/ui/Segmented";
 import { Sensitive } from "@/shared/ui/Sensitive";
 import {
   VIEW_H,
@@ -103,27 +104,15 @@ export function TrendChart({
         actions={
           <>
             {!chart.empty && (
-              <div
-                role="group"
-                aria-label={t("home.trend.view")}
-                className="flex gap-0.5 rounded-md border border-border bg-surface-subtle p-0.5"
-              >
-                {VIEWS.map((v) => (
-                  <button
-                    key={v.value}
-                    type="button"
-                    aria-pressed={v.value === view}
-                    onClick={() => setView(v.value)}
-                    className={`min-h-7 whitespace-nowrap rounded-[calc(var(--radius-md)-3px)] px-2.5 text-xs text-text transition-colors ${
-                      v.value === view
-                        ? "bg-surface font-medium shadow-sm ring-1 ring-border"
-                        : "hover:bg-surface/60"
-                    }`}
-                  >
-                    {t(v.key)}
-                  </button>
-                ))}
-              </div>
+              <Segmented
+                label={t("home.trend.view")}
+                options={VIEWS.map((v) => ({
+                  value: v.value,
+                  label: t(v.key),
+                }))}
+                value={view}
+                onChange={setView}
+              />
             )}
             {/* The Overview is one month: this one. */}
             <AppLink
