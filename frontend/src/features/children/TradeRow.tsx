@@ -12,7 +12,7 @@ import { Sensitive } from "@/shared/ui/Sensitive";
 // and amount first and the date, tag and units under the ticker. The DOM keeps the reading
 // order either way. Literal strings, so Tailwind finds every class.
 export const TRADE_ROW =
-  "grid grid-cols-[auto_auto_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 py-2.5 [@container(min-width:24rem)]:grid-cols-[3.75rem_3rem_minmax(0,1fr)_auto_minmax(5.5rem,auto)] [@container(min-width:24rem)]:gap-x-3";
+  "grid grid-cols-[auto_auto_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 py-2.5 [@container(min-width:24rem)]:grid-cols-[4.5rem_3rem_minmax(0,1fr)_auto_minmax(5.5rem,auto)] [@container(min-width:24rem)]:gap-x-3";
 const DATE =
   "col-start-1 row-start-2 whitespace-nowrap pl-7 text-xs tabular-nums text-text-muted [@container(min-width:24rem)]:row-start-1 [@container(min-width:24rem)]:pl-0";
 const TAG = "col-start-2 row-start-2 [@container(min-width:24rem)]:row-start-1";
