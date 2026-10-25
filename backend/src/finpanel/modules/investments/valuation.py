@@ -40,7 +40,7 @@ from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import ColumnElement, and_, delete, func, or_, select
+from sqlalchemy import ColumnElement, and_, delete, func, literal, or_, select, tuple_
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -280,6 +280,37 @@ async def owner_entries(
         query = query.where(LedgerEntry.day <= until)
     rows = await session.execute(
         query.order_by(LedgerEntry.day.desc(), LedgerEntry.created_at.desc(), LedgerEntry.id.desc())
+    )
+    return list(rows.scalars())
+
+
+Cursor = tuple[date, datetime, uuid.UUID]
+
+
+async def recent_trades(
+    session: AsyncSession,
+    scopes: Sequence[HoldingScope],
+    owner: Owner,
+    *,
+    limit: int,
+    before: Cursor | None = None,
+) -> list[LedgerEntry]:
+    """The owner's buys and sales in these holdings, newest first (day, then when recorded,
+    then id), at most `limit`, strictly after `before` in that order: a page of activity.
+    Adjustments and openings are not activity."""
+    counted = _counted(scopes, owner)
+    if counted is None:
+        return []
+    query = select(LedgerEntry).where(counted, LedgerEntry.type.in_(("buy", "sell")))
+    if before is not None:
+        query = query.where(
+            tuple_(LedgerEntry.day, LedgerEntry.created_at, LedgerEntry.id)
+            < tuple_(*(literal(v) for v in before))
+        )
+    rows = await session.execute(
+        query.order_by(
+            LedgerEntry.day.desc(), LedgerEntry.created_at.desc(), LedgerEntry.id.desc()
+        ).limit(limit)
     )
     return list(rows.scalars())
 

@@ -9,6 +9,7 @@ own overview, never in the household's.
 
 from __future__ import annotations
 
+import base64
 import logging
 import uuid
 from collections import defaultdict
@@ -50,6 +51,8 @@ from finpanel.modules.investments.schemas import (
     OwnedAccountOut,
     PreviewCashOut,
     PriceOut,
+    RecentEntriesOut,
+    RecentEntryOut,
     RecordOut,
     SplitOut,
     UpcomingOut,
@@ -720,6 +723,63 @@ async def list_entries(
         )
         for row in await valuation.owner_entries(session, scopes, owner)
     ]
+
+
+RECENT_CURSOR = "That page of history is out of date: reload it"
+
+
+def _cursor(row: LedgerEntry) -> str:
+    raw = f"{row.day.isoformat()}|{row.created_at.isoformat()}|{row.id}"
+    return base64.urlsafe_b64encode(raw.encode()).decode().rstrip("=")
+
+
+def _read_cursor(cursor: str) -> valuation.Cursor:
+    try:
+        raw = base64.urlsafe_b64decode(cursor + "=" * (-len(cursor) % 4)).decode()
+        day, created_at, entry_id = raw.split("|")
+        at = datetime.fromisoformat(created_at)
+        if at.tzinfo is None:
+            raise ValueError("naive")
+        return date.fromisoformat(day), at, uuid.UUID(entry_id)
+    except ValueError as exc:  # also binascii.Error and UnicodeDecodeError
+        raise BadRequest(RECENT_CURSOR) from exc
+
+
+async def recent_entries(
+    session: AsyncSession,
+    household_id: uuid.UUID,
+    owner: uuid.UUID | None,
+    *,
+    limit: int,
+    before: str | None = None,
+) -> RecentEntriesOut:
+    """The owner's buys and sales across every instrument, newest first, by pages: the same
+    entries the lines' History lists (an archived account's and a sold-out holding's
+    included), with each one's instrument."""
+    await _check_owner(session, household_id, owner)
+    after = None if before is None else _read_cursor(before)
+    scopes = await valuation.scope(session, household_id, owner)
+    rows = await valuation.recent_trades(session, scopes, owner, limit=limit + 1, before=after)
+    page, more = rows[:limit], len(rows) > limit
+    by_holding = {s.holding_id: s for s in scopes}
+    instrument_ids = sorted({by_holding[r.holding_id].instrument_id for r in page})
+    found = (
+        await session.execute(select(Instrument).where(Instrument.id.in_(instrument_ids)))
+        if instrument_ids
+        else None
+    )
+    by_id = {i.id: i for i in found.scalars()} if found is not None else {}
+    with_logo = await logos.kept(session, instrument_ids)
+    names = await banking.account_names(session, household_id)
+    items = []
+    for row in page:
+        holding = by_holding[row.holding_id]
+        out = _entry_out(row, holding.account_id, names[holding.account_id], holding.instrument_id)
+        instrument = instrument_out(
+            by_id[holding.instrument_id], has_logo=holding.instrument_id in with_logo
+        )
+        items.append(RecentEntryOut(**out.model_dump(), instrument=instrument))
+    return RecentEntriesOut(items=items, next=_cursor(page[-1]) if more else None)
 
 
 async def delete_entry(

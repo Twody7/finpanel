@@ -234,6 +234,20 @@ class EntryOut(BaseModel):
     created_at: datetime
 
 
+class RecentEntryOut(EntryOut):
+    """A buy or a sale with its instrument, for a list across instruments."""
+
+    instrument: InstrumentOut
+
+
+class RecentEntriesOut(BaseModel):
+    """A page of buys and sales, newest first. `next` is the cursor of the page after it
+    (`before=`), None on the last page."""
+
+    items: list[RecentEntryOut]
+    next: str | None
+
+
 class CashMoveOut(BaseModel):
     """The account's cash before and after the entry, in the account's currency."""
 

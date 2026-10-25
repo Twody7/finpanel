@@ -1819,6 +1819,27 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/investments/entries/recent": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Recent Entries
+     * @description The owner's buys and sales across instruments, newest first (the household's own when
+     *     `owner` is absent, as the overview). `before` is the `next` of the page before.
+     */
+    get: operations["recent_entries_api_v1_investments_entries_recent_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/investments/holdings/relist": {
     parameters: {
       query?: never;
@@ -3872,6 +3893,80 @@ export interface components {
       version: string;
       /** Boot Id */
       boot_id: string;
+    };
+    /**
+     * RecentEntriesOut
+     * @description A page of buys and sales, newest first. `next` is the cursor of the page after it
+     *     (`before=`), None on the last page.
+     */
+    RecentEntriesOut: {
+      /** Items */
+      items: components["schemas"]["RecentEntryOut"][];
+      /** Next */
+      next: string | null;
+    };
+    /**
+     * RecentEntryOut
+     * @description A buy or a sale with its instrument, for a list across instruments.
+     */
+    RecentEntryOut: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /**
+       * Holding Id
+       * Format: uuid
+       */
+      holding_id: string;
+      /**
+       * Account Id
+       * Format: uuid
+       */
+      account_id: string;
+      /** Account Name */
+      account_name: string;
+      /**
+       * Instrument Id
+       * Format: uuid
+       */
+      instrument_id: string;
+      /** Owner Child Id */
+      owner_child_id: string | null;
+      /**
+       * Day
+       * Format: date
+       */
+      day: string;
+      /**
+       * Type
+       * @enum {string}
+       */
+      type: "buy" | "sell" | "adjust" | "opening";
+      /** Units */
+      units: string;
+      /** Price */
+      price: string | null;
+      /** Fees */
+      fees: string | null;
+      /** Cash Amount */
+      cash_amount: string | null;
+      /** Cash Currency */
+      cash_currency: string | null;
+      /**
+       * Source
+       * @enum {string}
+       */
+      source: "manual" | "import_xtb" | "import_degiro";
+      /** Note */
+      note: string | null;
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      instrument: components["schemas"]["InstrumentOut"];
     };
     /** RecordOut */
     RecordOut: {
@@ -7888,6 +7983,39 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["EntryOut"][];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  recent_entries_api_v1_investments_entries_recent_get: {
+    parameters: {
+      query?: {
+        owner?: string | null;
+        limit?: number;
+        before?: string | null;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RecentEntriesOut"];
         };
       };
       /** @description Validation Error */

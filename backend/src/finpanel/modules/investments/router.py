@@ -21,6 +21,7 @@ from finpanel.modules.investments.schemas import (
     ListingIn,
     ListingOut,
     OverviewOut,
+    RecentEntriesOut,
     RecordOut,
     RelistIn,
     SaveUndoIn,
@@ -188,6 +189,20 @@ async def list_entries(
     db: AsyncSession = Depends(get_session),
 ) -> list[EntryOut]:
     return await service.list_entries(db, user.household_id, instrument_id, owner)
+
+
+# Before any /entries/{entry_id} route, so "recent" is never read as an id.
+@router.get("/entries/recent", response_model=RecentEntriesOut)
+async def recent_entries(
+    owner: uuid.UUID | None = None,
+    limit: Annotated[int, Query(ge=1, le=50)] = 4,
+    before: Annotated[str | None, Query(max_length=200)] = None,
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_session),
+) -> RecentEntriesOut:
+    """The owner's buys and sales across instruments, newest first (the household's own when
+    `owner` is absent, as the overview). `before` is the `next` of the page before."""
+    return await service.recent_entries(db, user.household_id, owner, limit=limit, before=before)
 
 
 @router.post("/holdings/relist", response_model=InstrumentOut, dependencies=[Depends(require_csrf)])
