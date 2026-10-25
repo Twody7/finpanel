@@ -1,5 +1,4 @@
 import {
-  keepPreviousData,
   type QueryClient,
   useMutation,
   useQuery,
@@ -24,8 +23,6 @@ export type EntryIn = S["EntryIn"];
 export type Entry = S["EntryOut"];
 export type Recorded = S["RecordOut"];
 export type DeletedEntry = S["DeletedEntryOut-Output"];
-export type ValueHistory = S["ValueHistoryOut"];
-export type ValueRange = ValueHistory["range"];
 
 /** The household's own figures when `owner` is absent; a child's with their id. */
 const ownerKey = (owner?: string) => owner ?? "household";
@@ -37,10 +34,6 @@ export const investmentsKeys = {
   overviews: ["investments", "overview"] as const,
   overview: (owner?: string) =>
     ["investments", "overview", ownerKey(owner)] as const,
-  /** Every owner's and range's value over time: whatever moves an overview moves them. */
-  valueHistories: ["investments", "value-history"] as const,
-  valueHistory: (owner: string | undefined, range: ValueRange) =>
-    ["investments", "value-history", ownerKey(owner), range] as const,
   entries: (instrumentId: string, owner?: string) =>
     ["investments", "entries", instrumentId, ownerKey(owner)] as const,
   search: (q: string) => ["investments", "search", q] as const,
@@ -71,32 +64,6 @@ export const useOverview = (
     refetchInterval: REFRESH_MS,
     refetchOnWindowFocus: true,
   });
-
-/**
- * The owner's value over a range, for the Value card: refreshed as the overview is, and the
- * previous range's lines stay drawn (dimmed) while another range loads.
- */
-export const useValueHistory = (owner: string | undefined, range: ValueRange) =>
-  useQuery({
-    queryKey: investmentsKeys.valueHistory(owner, range),
-    queryFn: async () =>
-      unwrap(
-        await api.GET("/investments/value-history", {
-          params: { query: { ...ownerQuery(owner), range } },
-        }),
-      ),
-    refetchInterval: REFRESH_MS,
-    refetchOnWindowFocus: true,
-    placeholderData: keepPreviousData,
-  });
-
-/** Every owner's figures: the overviews and the values over time. */
-export function refreshFigures(qc: QueryClient) {
-  return Promise.all([
-    qc.invalidateQueries({ queryKey: investmentsKeys.overviews }),
-    qc.invalidateQueries({ queryKey: investmentsKeys.valueHistories }),
-  ]);
-}
 
 /** The Investments page is on: screens outside it (the Accounts tab, Home) read its figures
  *  only then. */
@@ -163,12 +130,12 @@ export const useEntries = (
 
 /**
  * Everything an entry can change: the overview (and with it the Accounts tab's and Home's
- * figures) and the values over time, the entries, and the accounts' cash. Never the searches: their sources are
+ * figures), the entries, and the accounts' cash. Never the searches: their sources are
  * rate-limited and an entry changes none of their answers.
  */
 export function refreshAfterEntry(qc: QueryClient) {
   return Promise.all([
-    refreshFigures(qc),
+    qc.invalidateQueries({ queryKey: investmentsKeys.overviews }),
     qc.invalidateQueries({ queryKey: ["investments", "entries"] }),
     qc.invalidateQueries({ queryKey: ["accounts"] }),
   ]);

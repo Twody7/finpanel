@@ -464,10 +464,6 @@ describe("spending over the last 12 months", () => {
     });
     expect(total).toHaveAttribute("aria-pressed", "true");
     expect(byCategory).toHaveAttribute("aria-pressed", "false");
-    // The shared toggle group (Segmented), as the Value card's range uses.
-    const group = within(card).getByRole("group", { name: "Show" });
-    expect(group).toContainElement(total);
-    expect(total).toHaveClass("bg-surface", "ring-1");
 
     await user.click(byCategory);
     expect(byCategory).toHaveAttribute("aria-pressed", "true");
@@ -979,7 +975,7 @@ describe("the investments figure", () => {
     // The % at the note's size, green as it is up, with what was added in its tooltip.
     const pct = within(figure).getByRole("button", { name: "Market up 3.0%" });
     expect(pct.closest(".text-xs.text-success")).not.toBeNull();
-    expect(pct).toHaveAccessibleDescription("Nothing put in or taken out");
+    expect(pct).toHaveAccessibleDescription("Nothing added or taken out");
   });
 
   test("a fall keeps its minus sign and is red, the amount and the ▼ % alike (Ruling 44)", async () => {
@@ -1021,7 +1017,7 @@ describe("the investments figure", () => {
     const figure = await cell();
     expect(
       within(figure).getByRole("button", { name: "Market up 2.0%" }),
-    ).toHaveAccessibleDescription("€5,000.00 put in");
+    ).toHaveAccessibleDescription("€5,000.00 added");
   });
 
   test("money taken out is said as taken out", async () => {

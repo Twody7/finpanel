@@ -1,11 +1,4 @@
-import {
-  clockTime,
-  closeAge,
-  dayLabel,
-  isLast30,
-  symbolList,
-  weekDay,
-} from "./units";
+import { clockTime, closeAge, isLast30, symbolList, weekDay } from "./units";
 
 test("a time of day follows the household's convention, without a padded hour in 12-hour time", () => {
   const at = new Date(2026, 9, 26, 8, 10);
@@ -38,9 +31,4 @@ test("Last 30 days: the base is 30 days back on finpanel's UTC day, else the his
   expect(isLast30("2026-09-20", now)).toBe(true);
   expect(isLast30("2026-09-25", now)).toBe(false);
   expect(isLast30("2026-10-23", now)).toBe(false);
-});
-
-test("a day in the readout is short, with its year only when it isn't this year's", () => {
-  expect(dayLabel("2026-10-24", "en-GB", "2026-10-25")).toBe("24 Oct");
-  expect(dayLabel("2025-10-24", "en-GB", "2026-10-25")).toBe("24 Oct 2025");
 });

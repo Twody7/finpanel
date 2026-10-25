@@ -264,20 +264,16 @@ function sector(start: number, end: number) {
   ].join(" ");
 }
 
-/** How many donuts the split draws: By kind and By holding each need two slices or more. */
-export const halvesOf = (overview: Overview): 0 | 1 | 2 =>
-  ((kindSlices(overview).length >= 2 ? 1 : 0) +
-    (holdingSlices(overview).length >= 2 ? 1 : 0)) as 0 | 1 | 2;
+/** Whether the overview has a split worth showing: at least one half. */
+export const splitShown = (overview: Overview) =>
+  kindSlices(overview).length >= 2 || holdingSlices(overview).length >= 2;
 
 /**
  * How the worth splits, as two donuts: by kind, and by holding (Bitcoin, Ether, Altcoins and
  * the rest, at most seven slices). Each half shows only with two slices or more; with neither
- * there is no card. Slices of 9% or more carry their %; the legend under each donut is its
- * accessible version (name, %, and the amount for screen readers). By holding names each
- * holding by its ticker beside its logo, the full name in the row's title and for screen
- * readers, so two legends fit the card's fixed column beside the Value card (UX review
- * value-card §1.3). The centre is empty: on hover or tap, By holding shows the slice's logo
- * there (UX review feedback-2 §3–§5).
+ * there is no card. Slices of 9% or more carry their %; the legend beside each donut is its
+ * accessible version (name, %, and the amount for screen readers). The centre is empty: on
+ * hover or tap, By holding shows the slice's logo there (UX review feedback-2 §3–§5).
  */
 export function SplitDonuts({
   overview,
@@ -292,7 +288,6 @@ export function SplitDonuts({
   const holdings = holdingSlices(overview);
   const more = (list: string, count: number) =>
     t("investments.kpi.leftOut.more", { list, count });
-  const pair = kinds.length >= 2 && holdings.length >= 2;
   const halves = [
     kinds.length >= 2 && (
       <Half
@@ -301,7 +296,6 @@ export function SplitDonuts({
         slices={kinds}
         nameOf={(s) => t(`investments.kinds.${s.key}`)}
         overview={overview}
-        pair={pair}
       />
     ),
     holdings.length >= 2 && (
@@ -314,12 +308,8 @@ export function SplitDonuts({
             ? t(`investments.split.${s.group}`, { count: s.count })
             : s.name
         }
-        labelOf={(s) =>
-          s.group ? undefined : s.instrument?.symbol || undefined
-        }
         titleOf={(s) => (s.symbols ? symbolList(s.symbols, more) : undefined)}
         overview={overview}
-        pair={pair}
         logos
       />
     ),
@@ -336,27 +326,13 @@ export function SplitDonuts({
 }
 
 /**
- * Two halves side by side from 25rem of the card's width, divided by a rule, each donut above
- * its legend; stacked below (a phone). Literal strings, so Tailwind finds every class.
+ * Two halves side by side from 40rem of the card's width, divided by a rule; stacked below
+ * (a phone, and the 3xl side column). Literal strings, so Tailwind finds every class.
  */
 const HALVES =
-  "grid grid-cols-1 divide-y divide-border [@container(min-width:25rem)]:grid-cols-2 [@container(min-width:25rem)]:divide-x [@container(min-width:25rem)]:divide-y-0";
+  "grid grid-cols-1 divide-y divide-border [@container(min-width:40rem)]:grid-cols-2 [@container(min-width:40rem)]:divide-x [@container(min-width:40rem)]:divide-y-0";
 const HALF =
-  "min-w-0 py-4 first:pt-2 last:pb-0 [container-type:inline-size] [@container(min-width:25rem)]:px-5 [@container(min-width:25rem)]:py-2 [@container(min-width:25rem)]:first:pl-0 [@container(min-width:25rem)]:last:pr-0";
-/**
- * A lone donut keeps its legend beside it from 21.5rem of its half: the 24.5rem column leaves
- * the half 350px (its card's padding and border taken off), 160 for the donut, 20 between,
- * 170 for the legend.
- */
-const ALONE = {
-  body: "flex flex-col items-center gap-4 [@container(min-width:21.5rem)]:flex-row [@container(min-width:21.5rem)]:items-start [@container(min-width:21.5rem)]:gap-5",
-  legend: "flex w-full min-w-0 flex-col [@container(min-width:21.5rem)]:flex-1",
-};
-/** One of two: the donut above its legend, the legend at the half's full width. */
-const PAIRED = {
-  body: "flex flex-col items-center gap-4",
-  legend: "flex w-full min-w-0 flex-col",
-};
+  "min-w-0 py-4 first:pt-2 last:pb-0 [container-type:inline-size] [@container(min-width:40rem)]:px-4 [@container(min-width:40rem)]:py-2 [@container(min-width:40rem)]:first:pl-0 [@container(min-width:40rem)]:last:pr-0";
 
 /** The mark the centre shows for a slice: its holding's logo, or its group's. */
 function Mark({ slice }: { slice: Slice }) {
@@ -370,23 +346,16 @@ function Half({
   title,
   slices,
   nameOf,
-  labelOf = () => undefined,
   titleOf = () => undefined,
   overview,
-  pair,
   logos = false,
 }: {
   title: string;
   slices: Slice[];
   nameOf: (s: Slice) => string;
-  /** What a legend row shows when it isn't the name (a holding's ticker): the name is then
-   *  its title and is read before it. */
-  labelOf?: (s: Slice) => string | undefined;
   /** A legend row's title, when it says more than the name (a group's symbols). */
   titleOf?: (s: Slice) => string | undefined;
   overview: Overview;
-  /** One of two donuts: it stands above its legend. */
-  pair: boolean;
   /** By holding: logos in the legend, and the hovered slice's logo in the centre. */
   logos?: boolean;
 }) {
@@ -427,14 +396,13 @@ function Half({
   const dim = (i: number) =>
     active !== null && active !== i ? "opacity-35" : "";
   const mark = logos && marked !== null ? slices[marked] : undefined;
-  const layout = pair ? PAIRED : ALONE;
 
   return (
     <section ref={root} aria-labelledby={titleId} className={HALF}>
       <h3 id={titleId} className="mb-3 text-sm font-medium text-text-muted">
         {title}
       </h3>
-      <div className={layout.body}>
+      <div className="flex flex-col items-center gap-4 [@container(min-width:22rem)]:flex-row [@container(min-width:22rem)]:items-start [@container(min-width:22rem)]:gap-5">
         <div className="relative size-40 shrink-0">
           <svg aria-hidden="true" viewBox="0 0 100 100" className="size-full">
             {slices.map((s, i) => (
@@ -480,17 +448,16 @@ function Half({
             </div>
           )}
         </div>
-        <ul className={layout.legend}>
+        <ul className="flex w-full min-w-0 flex-col [@container(min-width:22rem)]:flex-1">
           {slices.map((s, i) => {
             const name = nameOf(s);
-            const label = labelOf(s);
             return (
               <li
                 key={s.key}
                 {...hover(i)}
                 className={`-mx-1.5 grid h-7 items-center gap-x-2 rounded-md px-1.5 text-sm transition-colors ${
                   logos
-                    ? "grid-cols-[auto_auto_minmax(0,1fr)_auto]"
+                    ? "grid-cols-[auto_minmax(0,1fr)_auto] [@container(min-width:14rem)]:grid-cols-[auto_auto_minmax(0,1fr)_auto]"
                     : "grid-cols-[auto_minmax(0,1fr)_auto]"
                 } ${active === i ? "bg-surface-subtle" : ""}`}
               >
@@ -499,7 +466,7 @@ function Half({
                   className={`size-2.5 rounded-full ${s.swatch}`}
                 />
                 {logos && (
-                  <span className="block">
+                  <span className="hidden [@container(min-width:14rem)]:block">
                     {s.group ? (
                       <GroupLogo group={s.group} size="xs" />
                     ) : s.instrument ? (
@@ -509,21 +476,9 @@ function Half({
                     )}
                   </span>
                 )}
-                {label ? (
-                  <span className="min-w-0 truncate">
-                    <span className="sr-only">{name}, </span>
-                    <span title={titleOf(s) ?? name} className="text-text">
-                      {label}
-                    </span>
-                  </span>
-                ) : (
-                  <span
-                    title={titleOf(s) ?? name}
-                    className="truncate text-text"
-                  >
-                    {name}
-                  </span>
-                )}
+                <span title={titleOf(s) ?? name} className="truncate text-text">
+                  {name}
+                </span>
                 <span className="text-right font-medium tabular-nums">
                   {pctOf(s)}
                   <span className="sr-only">
@@ -542,15 +497,15 @@ function Half({
   );
 }
 
-/** The card's outline while the overview loads: two donuts, each above its legend. */
+/** The card's outline while the overview loads: two donuts and their legends. */
 export function SplitDonutsSkeleton() {
   return (
-    <Card aria-hidden="true" className="h-full">
+    <Card aria-hidden="true">
       <Skeleton className="h-5 w-16" />
       <div className="mt-4 [container-type:inline-size]">
-        <div className="grid grid-cols-1 gap-6 [@container(min-width:25rem)]:grid-cols-2 [@container(min-width:25rem)]:gap-10">
+        <div className="grid grid-cols-1 gap-6 [@container(min-width:40rem)]:grid-cols-2 [@container(min-width:40rem)]:gap-4">
           {[0, 1].map((i) => (
-            <div key={i} className="flex flex-col items-center gap-4">
+            <div key={i} className="flex flex-col items-center gap-3">
               <Skeleton className="size-40 rounded-full" />
               <div className="flex w-full flex-col gap-2">
                 {[0, 1, 2, 3].map((j) => (

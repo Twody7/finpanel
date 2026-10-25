@@ -165,17 +165,6 @@ export const handlers = [
       next_refresh_allowed_at: null,
     }),
   ),
-  // No value history yet: the Value card's own tests serve one.
-  http.get("/api/v1/investments/value-history", ({ request }) =>
-    HttpResponse.json({
-      currency: "EUR",
-      range: new URL(request.url).searchParams.get("range") ?? "last_30_days",
-      nominal_start: "2026-09-24",
-      step: "day",
-      points: [],
-      change: null,
-    }),
-  ),
   // The bell reads the backup status on every page: nothing to report by default.
   http.get("/api/v1/backup/status", () => HttpResponse.json(backupStatus())),
 ];

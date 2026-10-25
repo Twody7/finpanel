@@ -216,19 +216,3 @@ export function isLast30(baseDay: string, now: Date) {
   back.setUTCDate(back.getUTCDate() - 30);
   return baseDay <= back.toISOString().slice(0, 10);
 }
-
-/**
- * A day as the Value card's readout and table say it: "24 Oct", or "24 Oct 2025" when it
- * isn't in `today`'s year. Formatted in UTC, so it never slips a day. "Today" is the
- * caller's word.
- */
-export function dayLabel(day: string, vocab: string, today: string) {
-  if (day.slice(0, 4) === today.slice(0, 4)) return shortDay(day, vocab);
-  const [y, m, d] = day.split("-").map(Number);
-  return new Intl.DateTimeFormat(vocab, {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-    timeZone: "UTC",
-  }).format(new Date(Date.UTC(y!, m! - 1, d!)));
-}
