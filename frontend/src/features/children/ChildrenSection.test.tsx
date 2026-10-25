@@ -240,3 +240,43 @@ test("removing a child says what moves back, then toasts it", async () => {
   expect(await screen.findByText("Maria removed")).toBeInTheDocument();
   expect(await screen.findByText("No children yet.")).toBeInTheDocument();
 });
+
+test("a link to /admin#children brings the card into view once its list is in", async () => {
+  const scroll = vi.fn();
+  const original = Element.prototype.scrollIntoView;
+  Element.prototype.scrollIntoView = scroll;
+  window.history.replaceState(null, "", "/admin#children");
+  try {
+    show({ enabled: true, children: [teo] });
+    await screen.findByText("Teo");
+    await waitFor(() => expect(scroll).toHaveBeenCalledTimes(1));
+    expect(scroll.mock.contexts[0]).toBe(card());
+    expect(scroll).toHaveBeenCalledWith({ block: "start" });
+  } finally {
+    Element.prototype.scrollIntoView = original;
+    window.history.replaceState(null, "", "/");
+  }
+});
+
+test("without the hash, the card leaves the page where it is", async () => {
+  const scroll = vi.fn();
+  const original = Element.prototype.scrollIntoView;
+  Element.prototype.scrollIntoView = scroll;
+  try {
+    show({ enabled: true, children: [teo] });
+    await screen.findByText("Teo");
+    expect(scroll).not.toHaveBeenCalled();
+  } finally {
+    Element.prototype.scrollIntoView = original;
+  }
+});
+
+test("Enter pressed twice while a rename saves sends it once", async () => {
+  const { calls, user } = show({ enabled: true, children: [teo] });
+  await user.click(await screen.findByRole("button", { name: "Rename Teo" }));
+  const input = screen.getByRole("textbox", { name: "New name for Teo" });
+  await user.clear(input);
+  await user.type(input, "Teito{Enter}{Enter}");
+  expect(await screen.findByText("Renamed to Teito")).toBeInTheDocument();
+  expect(calls.renamed).toEqual([{ id: "c-1", name: "Teito" }]);
+});

@@ -169,6 +169,7 @@ function serve(
       return HttpResponse.json(entry_ids.map((id) => deletedFixture(id)));
     }),
     http.post("/api/v1/investments/entries/restore", async ({ request }) => {
+      calls.owners.push(`restore:${ownerOf(request)}`);
       const body = await request.json();
       calls.restored.push(body);
       return HttpResponse.json(entryFixture());
@@ -2001,7 +2002,7 @@ describe("For <name> on a household buy", () => {
     // 12 held + the 2 left for the household; Teo's 6 said on their own.
     await waitFor(() =>
       expect(summaryOf(save)).toHaveTextContent(
-        "You'll hold 14 GIX · 6 for Teo · at Broker One",
+        /^You'll hold 14 GIX · 6 for Teo$/,
       ),
     );
     await waitFor(() =>
@@ -2043,9 +2044,7 @@ describe("For <name> on a household buy", () => {
     await user.type(await dialog.findByLabelText("For Maria"), "2");
     const save = dialog.getByRole("button", { name: "Save" });
     await waitFor(() =>
-      expect(summaryOf(save)).toHaveTextContent(
-        /^6 for Teo · 2 for Maria · at Broker One$/,
-      ),
+      expect(summaryOf(save)).toHaveTextContent(/^6 for Teo · 2 for Maria$/),
     );
   });
 
@@ -2080,6 +2079,22 @@ describe("For <name> on a household buy", () => {
     // A bigger buy: leaving Units checks the children again.
     await user.clear(units);
     await user.type(units, "10");
+    await user.tab();
+    await waitFor(() =>
+      expect(
+        dialog.queryByText("Together that's more than the 8 bought."),
+      ).not.toBeInTheDocument(),
+    );
+    // Lowering the other child's figure clears the "together" error it caused.
+    await user.clear(units);
+    await user.type(units, "8");
+    await user.tab();
+    // Units checks the children again: both now go over together.
+    expect(
+      await dialog.findAllByText("Together that's more than the 8 bought."),
+    ).toHaveLength(2);
+    await user.clear(teo);
+    await user.type(teo, "2");
     await user.tab();
     await waitFor(() =>
       expect(
@@ -2261,5 +2276,35 @@ describe("on a child's page", () => {
     );
     await waitFor(() => expect(calls.owners).toContain("delete:c-1"));
     expect(calls.owners[0]).toBe("entries:c-1");
+    // The toast's Undo puts it back from the same view.
+    await user.click(await screen.findByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(calls.owners).toContain("restore:c-1"));
+    expect(calls.owners).not.toContain("restore:household");
+  });
+
+  test('the dialogs say whose units these are: the child\'s, never "You"', async () => {
+    const sale = open({ mode: "sold", line: lineFixture() }, { owner });
+    const dialog = await dialogNamed("Sell GIX · Teo");
+    expect(dialog.getByText(/Global Index Fund · Xetra/)).toHaveTextContent(
+      "Global Index Fund · Xetra · Teo holds 12 · today €100.00",
+    );
+    expect(dialog.queryByText(/You hold/)).not.toBeInTheDocument();
+    await sale.user.click(dialog.getByRole("button", { name: "Cancel" }));
+
+    const { user } = open({ mode: "edit", line: lineFixture() }, { owner });
+    const edit = await dialogNamed("Edit units of GIX · Teo");
+    expect(edit.getByText(/Global Index Fund/)).toHaveTextContent(
+      "Global Index Fund · Teo holds 12",
+    );
+    await user.click(edit.getByRole("button", { name: "Take off" }));
+    const units = edit.getByLabelText("Units to take off");
+    await user.type(units, "13");
+    await user.tab();
+    expect(
+      await edit.findByText(
+        "Teo holds 12 at Broker One: take off at most that.",
+      ),
+    ).toBeInTheDocument();
+    expect(edit.queryByText(/You hold/)).not.toBeInTheDocument();
   });
 });

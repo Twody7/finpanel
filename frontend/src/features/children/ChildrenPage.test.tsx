@@ -197,7 +197,7 @@ test("each child has a tab with worth, since January and holdings by kind", asyn
   const panel = await screen.findByRole("tabpanel", { name: "Maria" });
   const glance = within(
     await within(panel).findByRole("region", {
-      name: "Your investments at a glance",
+      name: "Maria's investments at a glance",
     }),
   );
   expect(glance.getByText("Worth today")).toBeInTheDocument();

@@ -2421,7 +2421,8 @@
       "sinceStart": "Since {{month}}",
       "sinceDay": "Since {{date}}",
       "readyTomorrow": "Ready tomorrow",
-      "waiting": "Waiting for prices"
+      "waiting": "Waiting for prices",
+      "titleChild": "{{name}}'s investments at a glance"
     },
     "change": {
       "up": "Market up",
@@ -2537,7 +2538,8 @@
       "youHold": "You hold <units>{{units}}</units>",
       "today": "today {{price}}",
       "subtitle": "{{name}} · {{exchange}}",
-      "titleFor": "{{title}} · {{name}}"
+      "titleFor": "{{title}} · {{name}}",
+      "youHoldChild": "{{name}} holds <units>{{units}}</units>"
     },
     "kind": {
       "etf": "ETF",
@@ -2563,7 +2565,9 @@
       "change": "Change",
       "pick": "Pick what you bought from the list: search by name, ticker or ISIN.",
       "pickSold": "Pick what you sold from the list.",
-      "pickMarket": "Pick the market to follow from the list: search by name, ticker or ISIN."
+      "pickMarket": "Pick the market to follow from the list: search by name, ticker or ISIN.",
+      "youHoldChild": "{{name}} holds <units>{{units}}</units>",
+      "noneHeldChild": "{{name}} holds nothing matching \"{{query}}\"."
     },
     "form": {
       "units": "Units",
@@ -2612,12 +2616,15 @@
         "childUnitsInvalid": "Enter units like 2 or 0.5, or leave it empty.",
         "childUnitsAbove": "More than the {{units}} bought: enter {{units}} or fewer.",
         "childrenUnitsAbove": "Together that's more than the {{units}} bought.",
-        "unitsAboveHeldChild": "{{name}} holds {{units}} at {{account}}: enter {{units}} or fewer."
+        "unitsAboveHeldChild": "{{name}} holds {{units}} at {{account}}: enter {{units}} or fewer.",
+        "takeAboveHeldChild": "{{name}} holds {{units}} at {{account}}: take off at most that."
       },
       "forChild": "For {{name}}",
       "childrenHint": "Of the units above. The rest is yours.",
       "ownerGroupHousehold": "Household",
-      "heldHintChild": "{{name}} holds <units>{{units}}</units> at {{account}}."
+      "heldHintChild": "{{name}} holds <units>{{units}}</units> at {{account}}.",
+      "whereHintChild": "{{name}} holds it in {{count}} accounts: pick the one this buy went into.",
+      "whereHintSoldChild": "{{name}} holds it in {{count}} accounts: pick the one this sale came from."
     },
     "summary": {
       "hold": "You'll hold <units>{{units}}</units> {{symbol}}",

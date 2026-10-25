@@ -48,6 +48,9 @@ export function AccountOwnerSelect({ account }: { account: Account }) {
   const nameOf = (id: string | null) => children.find((c) => c.id === id)?.name;
 
   async function change(next: string | null, undo = false) {
+    // Busy, not disabled (a disabled control drops the keyboard focus out of the dialog):
+    // a change made while one saves is ignored.
+    if (save.isPending) return;
     const before = account.owner_child_id;
     setError(undefined);
     try {
@@ -84,7 +87,7 @@ export function AccountOwnerSelect({ account }: { account: Account }) {
       label={t("accounts.owner.label")}
       hint={t("accounts.owner.hint")}
       error={error}
-      disabled={save.isPending}
+      aria-busy={save.isPending}
       value={
         save.isPending ? (save.variables ?? "") : (account.owner_child_id ?? "")
       }

@@ -260,9 +260,15 @@ export function checkEditUnits(
   if (value === null || compareUnits(value, "0") === 0)
     return problem(how === "add" ? "addInvalid" : "takeInvalid");
   if (how === "take" && compareUnits(value, ctx.held.units) > 0)
-    return problem("takeAboveHeld", {
-      units: ctx.held.label,
-      account: ctx.held.account,
-    });
+    return ctx.held.owner
+      ? problem("takeAboveHeldChild", {
+          name: ctx.held.owner,
+          units: ctx.held.label,
+          account: ctx.held.account,
+        })
+      : problem("takeAboveHeld", {
+          units: ctx.held.label,
+          account: ctx.held.account,
+        });
   return undefined;
 }

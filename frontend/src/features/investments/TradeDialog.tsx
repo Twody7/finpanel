@@ -355,8 +355,21 @@ function TradeForm({
     setChildErrors((x) => ({ ...x, [c.id]: undefined }));
   };
   const blurChild = (c: Child) => () => {
-    if (!childText(c).trim()) return;
-    setChildErrors((x) => ({ ...x, [c.id]: say(childCheck(c)) }));
+    // A "together" error elsewhere follows the figures: a lower figure here can clear it.
+    const together = units
+      ? t("investments.form.errors.childrenUnitsAbove", {
+          units: plain.units(units),
+        })
+      : undefined;
+    setChildErrors((x) => ({
+      ...x,
+      ...Object.fromEntries(
+        forChildren
+          .filter((o) => o.id !== c.id && together && x[o.id] === together)
+          .map((o) => [o.id, say(childCheck(o))]),
+      ),
+      ...(childText(c).trim() ? { [c.id]: say(childCheck(c)) } : {}),
+    }));
   };
 
   const units = valueOf(parseNumber(values.units, locale));
@@ -815,10 +828,8 @@ function TradeForm({
                       />
                     ) : held.length > 1 ? (
                       t(
-                        type === "sell"
-                          ? "investments.form.whereHintSold"
-                          : "investments.form.whereHint",
-                        { count: held.length },
+                        `investments.form.${type === "sell" ? "whereHintSold" : "whereHint"}${owner ? "Child" : ""}`,
+                        { count: held.length, name: owner?.name },
                       )
                     ) : undefined
                   }

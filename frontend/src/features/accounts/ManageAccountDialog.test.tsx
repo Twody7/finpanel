@@ -1155,3 +1155,30 @@ test("a refused owner goes back to what it was, and says why under the select", 
   expect(select).toHaveValue("");
   expect(select).toHaveAttribute("aria-invalid", "true");
 });
+
+test("Belongs to keeps the keyboard focus while it saves", async () => {
+  childrenAre([{ id: "c-1", name: "Teo" }]);
+  let release!: () => void;
+  const held = new Promise<void>((r) => (release = r));
+  server.use(
+    http.get("/api/v1/accounts", () => HttpResponse.json([manual])),
+    http.patch("/api/v1/accounts/:id", async () => {
+      await held;
+      return HttpResponse.json({ ...manual, owner_child_id: "c-1" });
+    }),
+  );
+  const user = userEvent.setup();
+  render(<ManageAccountDialog account={manual} onClose={() => {}} />, {
+    wrapper: TestProviders,
+  });
+  const select = await screen.findByRole("combobox", { name: "Belongs to" });
+  await user.selectOptions(select, "c-1");
+  await waitFor(() => expect(select).toHaveAttribute("aria-busy", "true"));
+  expect(select).not.toBeDisabled();
+  expect(select).toHaveFocus();
+  release();
+  expect(
+    await screen.findByText("Cash at a broker now belongs to Teo"),
+  ).toBeInTheDocument();
+  expect(select).toHaveFocus();
+});

@@ -17,6 +17,7 @@ import { Input } from "@/shared/ui/Input";
 import { Sensitive } from "@/shared/ui/Sensitive";
 import { compare } from "@/shared/decimal";
 import { useSearch, type Line, type Listing } from "./api";
+import { useOwner } from "./owner";
 import { InstrumentLogo } from "./InstrumentLogo";
 import { formatPrice, lineUnits } from "./units";
 
@@ -81,6 +82,8 @@ export function ListingSearch({
   onEdit?: () => void;
 }) {
   const { t } = useTranslation();
+  // A child's page says whose units these are.
+  const owner = useOwner();
   const locale = useLocale();
   const listboxId = useId();
   const [query, setQuery] = useState(initialQuery);
@@ -250,8 +253,13 @@ export function ListingSearch({
                           <>
                             {" · "}
                             <Trans
-                              i18nKey="investments.search.youHold"
+                              i18nKey={
+                                owner
+                                  ? "investments.search.youHoldChild"
+                                  : "investments.search.youHold"
+                              }
                               values={{
+                                name: owner?.name,
                                 units: lineUnits(
                                   line.units,
                                   line.instrument.kind,
@@ -303,6 +311,8 @@ export function PickedListing({
   onChange: () => void;
 }) {
   const { t } = useTranslation();
+  // A child's page says whose units these are.
+  const owner = useOwner();
   const locale = useLocale();
   return (
     <div className="flex items-start justify-between gap-3 rounded-md bg-surface-subtle px-3 py-2.5">
@@ -319,8 +329,13 @@ export function PickedListing({
           {line && (
             <span className="text-xs text-text-muted">
               <Trans
-                i18nKey="investments.dialog.youHold"
+                i18nKey={
+                  owner
+                    ? "investments.dialog.youHoldChild"
+                    : "investments.dialog.youHold"
+                }
                 values={{
+                  name: owner?.name,
                   units: lineUnits(line.units, line.instrument.kind, locale),
                 }}
                 components={{ units: <Sensitive /> }}
@@ -372,6 +387,8 @@ export function HeldSearch({
   onEdit?: () => void;
 }) {
   const { t } = useTranslation();
+  // A child's page says whose units these are.
+  const owner = useOwner();
   const locale = useLocale();
   const listboxId = useId();
   const [query, setQuery] = useState("");
@@ -474,8 +491,13 @@ export function HeldSearch({
                 </span>
                 <span className="text-xs text-text-muted">
                   <Trans
-                    i18nKey="investments.search.youHold"
+                    i18nKey={
+                      owner
+                        ? "investments.search.youHoldChild"
+                        : "investments.search.youHold"
+                    }
                     values={{
+                      name: owner?.name,
                       units: lineUnits(
                         line.units,
                         line.instrument.kind,
@@ -492,7 +514,12 @@ export function HeldSearch({
       )}
       {q && results.length === 0 && (
         <p className="text-sm text-text-muted">
-          {t("investments.search.noneHeld", { query: query.trim() })}
+          {owner
+            ? t("investments.search.noneHeldChild", {
+                query: query.trim(),
+                name: owner.name,
+              })
+            : t("investments.search.noneHeld", { query: query.trim() })}
         </p>
       )}
     </div>

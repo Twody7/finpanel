@@ -135,6 +135,7 @@ function EditForm({
       units: held,
       label: exactUnits(held, locale),
       account: account?.name ?? "",
+      owner: owner?.name,
     },
   };
   const unitsProblem = checkEditUnits(how, text, heldCtx);
@@ -206,10 +207,16 @@ function EditForm({
       if (refusal.field === "units") {
         setErrors((x) => ({
           ...x,
-          units: t("investments.form.errors.takeAboveHeld", {
-            units: exactUnits(refusal.held, locale),
-            account: account.name,
-          }),
+          units: t(
+            owner
+              ? "investments.form.errors.takeAboveHeldChild"
+              : "investments.form.errors.takeAboveHeld",
+            {
+              units: exactUnits(refusal.held, locale),
+              account: account.name,
+              name: owner?.name,
+            },
+          ),
         }));
         unitsRef.current?.focus();
       } else if (refusal.field === "day") {

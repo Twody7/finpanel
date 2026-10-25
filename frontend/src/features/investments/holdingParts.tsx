@@ -48,6 +48,7 @@ export function LineSubtitle({
   const { t } = useTranslation();
   const locale = useLocale();
   const { instrument } = line;
+  const owner = useOwner();
   const crypto = instrument.kind === "crypto";
   return (
     <p className="-mt-3 flex items-start gap-2 text-sm text-text-muted">
@@ -63,8 +64,15 @@ export function LineSubtitle({
           <>
             {" · "}
             <Trans
-              i18nKey="investments.dialog.youHold"
-              values={{ units: lineUnits(line.units, instrument.kind, locale) }}
+              i18nKey={
+                owner
+                  ? "investments.dialog.youHoldChild"
+                  : "investments.dialog.youHold"
+              }
+              values={{
+                units: lineUnits(line.units, instrument.kind, locale),
+                name: owner?.name,
+              }}
               components={{ units: <Sensitive /> }}
             />
           </>

@@ -240,7 +240,9 @@ export function TradeSummary({
         values={{ account: account.name }}
       />,
     );
-  } else if (line && !none) {
+  } else if (line && !none && split.length === 0) {
+    // After the children's parts a bare "at Broker A" no longer reads: they already say it
+    // is one buy, and the account shows in the form.
     parts.push(
       <Trans
         i18nKey="investments.summary.at"

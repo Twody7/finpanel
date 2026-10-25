@@ -99,6 +99,17 @@ export function ChildrenSection() {
 
   const data = children.data;
   const list = data?.children ?? [];
+  const cardRef = useRef<HTMLElement>(null);
+  const landed = useRef(false);
+  // `/admin#children` (the Children page's links): the router's own hash scroll runs before
+  // this lazy tab and its list have drawn the card, so the card brings itself into view once,
+  // when its data first arrives. Focus is left where it is: the person only followed a link.
+  useEffect(() => {
+    if (!data || landed.current) return;
+    landed.current = true;
+    if (window.location.hash === "#children")
+      cardRef.current?.scrollIntoView({ block: "start" });
+  }, [data]);
   // A refusal no longer true (everything moved out, seen on a refetch) goes by itself.
   const owning = list.filter((c) => c.holdings || c.accounts);
   const shownRefusal = refusal && owning.length > 0 ? refusal : null;
@@ -157,7 +168,8 @@ export function ChildrenSection() {
   }
 
   async function saveRename(c: Child) {
-    if (!editing) return;
+    // A second Enter while the first is saving sends nothing more.
+    if (!editing || rename.isPending) return;
     const typed = editing.text.trim();
     if (!typed) {
       setEditing({ ...editing, error: t("children.admin.errors.nameEmpty") });
@@ -228,6 +240,7 @@ export function ChildrenSection() {
 
   return (
     <section
+      ref={cardRef}
       id="children"
       aria-labelledby={titleId}
       className={`${CARD} ${CARD_PADDING} flex scroll-mt-6 flex-col gap-4`}

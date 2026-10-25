@@ -1,3 +1,4 @@
+import { useOwner } from "./owner";
 import { useId, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { monthName } from "@/features/expenses/month";
@@ -52,6 +53,7 @@ export function InvestmentsKpis({
   className?: string;
 }) {
   const { t, i18n } = useTranslation();
+  const owner = useOwner();
   const locale = useLocale();
   const vocab = displayLocale(i18n.language, locale);
   const headingId = useId();
@@ -122,7 +124,9 @@ export function InvestmentsKpis({
   return (
     <section aria-labelledby={headingId} className={`${BAND} ${className}`}>
       <h2 id={headingId} className="sr-only">
-        {t("investments.kpi.title")}
+        {owner
+          ? t("investments.kpi.titleChild", { name: owner.name })
+          : t("investments.kpi.title")}
       </h2>
       {/* gap-px over a border-coloured ground draws the dividers at every width. */}
       <dl className={`grid grid-cols-2 gap-px bg-border ${layout.grid}`}>
