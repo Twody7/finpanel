@@ -27,7 +27,8 @@
     "notifications": "Notifications",
     "notificationsNew_one": "Notifications, {{count}} new",
     "notificationsNew_other": "Notifications, {{count}} new",
-    "children": "Children"
+    "children_one": "Child",
+    "children_other": "Children"
   },
   "errors": {
     "title": "Something went wrong",

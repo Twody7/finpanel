@@ -26,6 +26,7 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
+import { useChildren } from "@/features/children/api";
 import { DEFAULT_PAGES, PAGES, type PageKey } from "./navigation";
 import { useSession, useLogout } from "@/features/auth/useSession";
 import { useSetting } from "@/features/settings/useSettings";
@@ -96,6 +97,12 @@ export function Layout({ children }: { children: ReactNode }) {
     DEFAULT_PAGES,
   );
   const visiblePages = PAGES.filter((p) => enabledPages.includes(p.key));
+  // "Child" for exactly one child; "Children" for none, several, or while it loads.
+  const childCount = useChildren({
+    enabled: enabledPages.includes("children"),
+  }).data?.children.length;
+  const pageLabel = (key: PageKey, labelKey: string) =>
+    t(labelKey, { count: key === "children" && childCount === 1 ? 1 : 2 });
   const desktop = useMediaQuery("(min-width: 768px)");
   // Hover expansion only for a real mouse: on a touch tablet a tap goes straight to the
   // page, and labels come from pinning instead.
@@ -166,13 +173,9 @@ export function Layout({ children }: { children: ReactNode }) {
     );
   });
   useDocumentTitle(
-    t(
-      page
-        ? page.labelKey
-        : pathname.startsWith("/admin")
-          ? "nav.admin"
-          : "nav.home",
-    ),
+    page
+      ? pageLabel(page.key, page.labelKey)
+      : t(pathname.startsWith("/admin") ? "nav.admin" : "nav.home"),
   );
 
   const drawerBackdrop = useBackdropDismiss(() => setMenuOpen(false));
@@ -420,7 +423,7 @@ export function Layout({ children }: { children: ReactNode }) {
 
         <div className="flex flex-1 flex-col gap-1 overflow-y-auto overflow-x-hidden px-3 py-2">
           {visiblePages.map((p) =>
-            navLink(p.key, p.path, t(p.labelKey), ICONS[p.key]),
+            navLink(p.key, p.path, pageLabel(p.key, p.labelKey), ICONS[p.key]),
           )}
           <div className="mt-auto flex flex-col gap-1 border-t border-border pt-3">
             {desktop && (
