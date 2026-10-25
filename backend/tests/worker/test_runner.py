@@ -1,3 +1,4 @@
+import asyncio
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -258,3 +259,46 @@ async def test_a_one_off_date_that_passed_before_the_start_is_still_due(app: Fas
         )
         await s.commit()
     assert await enqueue_due(ctx, registry=reg) == []  # its run came after the date
+
+
+async def test_every_fixed_slot_runs_once_on_wake_however_late(app: FastAPI) -> None:
+    # A sleeping host misses slots: APScheduler's default grace of 1 s would skip them.
+    reg = JobRegistry()
+    reg.register(JobDescriptor("t.hourly", _noop, {"trigger": "interval", "hours": 1}))
+    reg.register(JobDescriptor("t.nightly", _noop, {"trigger": "cron", "hour": 23, "minute": 30}))
+    sched = build_scheduler(_ctx(app), registry=reg, stop=asyncio.Event())
+    jobs = {j.id: j for j in sched.get_jobs()}
+    for name in ("t.hourly", "t.nightly", "_enqueue_due"):
+        assert jobs[name].coalesce is True, name
+        assert jobs[name].misfire_grace_time is None, name
+    # The pollers just tick again a few seconds after the wake: nothing to catch up.
+    for name in ("_poll_queued", "_watch_restore"):
+        assert jobs[name].coalesce is True, name
+
+
+async def test_a_settings_driven_slot_missed_while_asleep_is_queued_once_on_wake(
+    household: Household, app: FastAPI
+) -> None:
+    woke = datetime.now(UTC)
+    missed = woke - timedelta(hours=5)  # the host slept through it
+    reg = JobRegistry()
+    reg.register(JobDescriptor("t.asleep", _noop, schedule=_daily_at(missed)))
+    ctx = _ctx(app)
+    ctx.started_at = woke - timedelta(days=2)  # the worker was up, then the host slept
+    async with ctx.session_factory() as s:  # it ran at the slot before
+        s.add(
+            JobRun(
+                job_name="t.asleep",
+                status="success",
+                created_at=missed - timedelta(days=1),
+                finished_at=missed - timedelta(days=1),
+            )
+        )
+        await s.commit()
+    assert await enqueue_due(ctx, woke, reg) == ["t.asleep"]
+    assert await enqueue_due(ctx, woke + timedelta(seconds=60), reg) == []  # the next tick
+    async with ctx.session_factory() as s:
+        queued = await jobs_service.latest_run(s, "t.asleep")
+    assert queued is not None
+    assert (await run_job(ctx, "t.asleep", queued, registry=reg)).status == "success"
+    assert await enqueue_due(ctx, woke + timedelta(minutes=2), reg) == []  # it covered the slot

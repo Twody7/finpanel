@@ -7,6 +7,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from typing import Any
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from sqlalchemy import select, update
@@ -158,7 +159,8 @@ async def enqueue_due(
     """Queues each settings-driven job whose latest slot came after its newest run.
 
     One run per slot: a run queued, running or created after the slot covers it, so a worker
-    that was down at 03:00 makes up for it once when it is back, not once per missed day.
+    that was down (or a host asleep) at 03:00 makes up for it once when it is back, not once
+    per missed day.
     The queued run then goes through `poll_queued`, exactly like Run now.
     """
     if _restore_waiting(ctx):
@@ -196,10 +198,21 @@ async def _enqueue_due(ctx: JobContext, now: datetime, registry: JobRegistry) ->
     return queued
 
 
+# A slot the host slept through (a laptop, a NAS saving power) still runs when it wakes,
+# however late, and once: `coalesce` folds every missed slot into one run. APScheduler's own
+# default grace is 1 second, so it would log "was missed by" and skip it.
+CATCH_UP: dict[str, Any] = {"coalesce": True, "misfire_grace_time": None}
+
+
 def build_scheduler(
     ctx: JobContext, registry: JobRegistry = job_registry, stop: asyncio.Event | None = None
 ) -> AsyncIOScheduler:
-    """With `stop`, also watches for a restore and sets it once the worker can park."""
+    """With `stop`, also watches for a restore and sets it once the worker can park.
+
+    Every slot job catches up on wake (`CATCH_UP`), and so does `enqueue_due`, which then
+    queues the settings-driven slots missed meanwhile, once each. The two pollers keep the
+    default grace: a missed tick of theirs is simply followed by the next, seconds later.
+    """
     sched = AsyncIOScheduler(timezone="UTC")
     for desc in registry.all():
         if desc.schedule is not None:
@@ -209,8 +222,8 @@ def build_scheduler(
             args=[ctx, desc.name, registry],
             id=desc.name,
             name=desc.description or desc.name,
-            coalesce=True,
             max_instances=1,
+            **CATCH_UP,
             **desc.trigger,
         )
     sched.add_job(
@@ -228,8 +241,8 @@ def build_scheduler(
         id="_enqueue_due",
         trigger="interval",
         seconds=60,
-        coalesce=True,
         max_instances=1,
+        **CATCH_UP,
     )
     if stop is not None:
         sched.add_job(
