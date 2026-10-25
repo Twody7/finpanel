@@ -290,7 +290,7 @@ test("Last 30 days and Since January: the amount, then the market's part with an
   // The %: the market's part, smaller, in its own sign's colour, with what was added in its
   // tooltip rather than in words beside it.
   const pct = within(year).getByRole("button", { name: "Market up 21.4%" });
-  expect(pct).toHaveAccessibleDescription("€200.00 added");
+  expect(pct).toHaveAccessibleDescription("€200.00 put in");
   expect(pct.closest(".text-success")).not.toBe(null);
   expect(pct.closest(".text-sm")).not.toBe(null);
   expect(pct.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
@@ -301,7 +301,7 @@ test("Last 30 days and Since January: the amount, then the market's part with an
   expect(within(recent).getByText("+€50.00")).toBeInTheDocument();
   expect(
     within(recent).getByRole("button", { name: "Market up 3.0%" }),
-  ).toHaveAccessibleDescription("Nothing added or taken out");
+  ).toHaveAccessibleDescription("Nothing put in or taken out");
 
   expect(band.getByText("Worth today").parentElement!).toHaveTextContent(
     "€1,700.00Across 3 accounts",
@@ -363,13 +363,13 @@ test("holdings with no price on the base day are named in the figure's tip (Ruli
     within(recent).getByRole("button", { name: "Market up 3.0%" }),
   ).toHaveAccessibleDescription(
     // The month as the locale shortens it ("Sep", or "Sept" in newer ICU data).
-    /^Nothing added or taken out · 1 left out · no price on 24 Sept?$/,
+    /^Nothing put in or taken out · 1 left out · no price on 24 Sept?$/,
   );
   const year = band.getByText("Since January").parentElement!;
   expect(
     within(year).getByRole("button", { name: "Market up 21.4%" }),
   ).toHaveAccessibleDescription(
-    "€200.00 added · 2 left out · no price on 31 Dec",
+    "€200.00 put in · 2 left out · no price on 31 Dec",
   );
 });
 
@@ -449,7 +449,7 @@ test("a shorter history keeps the labels and says the day it starts from behind 
     // The %'s tooltip is unchanged.
     expect(
       within(cell).getByRole("button", { name: "Market up 0.7%" }),
-    ).toHaveAccessibleDescription("Nothing added or taken out");
+    ).toHaveAccessibleDescription("Nothing put in or taken out");
   }
 });
 

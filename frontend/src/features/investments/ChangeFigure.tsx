@@ -18,8 +18,8 @@ export const toneOf = (direction: number) =>
 
 /**
  * A change in value as the page and Home show it: the amount, then the market's part as a
- * smaller "▲ 2.1%" (UX review feedback-1 §4.1). The amount includes money added or taken
- * out; the % does not, and its tooltip says how much was added. The % takes the colour of its
+ * smaller "▲ 2.1%" (UX review feedback-1 §4.1). The amount includes money put in or taken
+ * out; the % does not, and its tooltip says how much was put in. The % takes the colour of its
  * own sign (Ruling 38): a green ▼ would contradict itself when deposits outweigh a fall.
  * Holdings with no price on the base day are in none of it (Ruling 42): the tip names how
  * many. Under Hide amounts the amount blurs; the % stays, as it gives no amount away.
@@ -107,7 +107,7 @@ export function ChangeAmount({
 
 /**
  * The market's part, "▲ 2.1%", smaller, in the colour of its own sign; its tooltip says what
- * was added or taken out, and how many holdings had no price on the base day. A shorter
+ * was put in or taken out, and how many holdings had no price on the base day. A shorter
  * history's start follows in an ⓘ (`StartTip`). With no percentage, the start and those
  * holdings share one ⓘ (or there is nothing).
  */
@@ -153,7 +153,7 @@ export function ChangePct({
   const added = sign(change.added);
   const tip =
     added > 0
-      ? t("investments.change.added", {
+      ? t("investments.change.putIn", {
           amount: plain.money(change.added, currency),
         })
       : added < 0
