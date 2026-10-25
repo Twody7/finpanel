@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Header, Query, Request, Response, status
 from pydantic import StringConstraints
@@ -24,6 +24,7 @@ from finpanel.modules.investments.schemas import (
     RecordOut,
     RelistIn,
     SaveUndoIn,
+    ValueHistoryOut,
 )
 from finpanel.modules.jobs.schemas import JobRunOut
 from finpanel.modules.settings.service import SettingsService
@@ -53,6 +54,18 @@ async def overview(
 ) -> OverviewOut:
     """The household's holdings (or, with `owner`, a child's), grouped by kind."""
     return await service.overview(db, user.household_id, owner)
+
+
+@router.get("/value-history", response_model=ValueHistoryOut)
+async def value_history(
+    range: Annotated[Literal["last_30_days", "since_year", "all"], Query()],
+    owner: uuid.UUID | None = None,
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_session),
+) -> ValueHistoryOut:
+    """The owner's value on each day of the range (weekly for "all" past 400 days), today's
+    at the live quotes, and the money put in since its first day: the Value card."""
+    return await service.value_history(db, user.household_id, owner, range)
 
 
 @router.post(

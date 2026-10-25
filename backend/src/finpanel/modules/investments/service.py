@@ -53,6 +53,8 @@ from finpanel.modules.investments.schemas import (
     RecordOut,
     SplitOut,
     UpcomingOut,
+    ValueHistoryOut,
+    ValuePointOut,
 )
 from finpanel.modules.jobs import service as jobs_service
 from finpanel.modules.jobs.schemas import JobRunOut
@@ -191,6 +193,29 @@ def _change(change: valuation.Change | None) -> ChangeOut | None:
         pct=change.pct,
         added=_money(change.added),
         left_out=change.left_out,
+    )
+
+
+async def value_history(
+    session: AsyncSession,
+    household_id: uuid.UUID,
+    owner: uuid.UUID | None,
+    range_: valuation.Range,
+) -> ValueHistoryOut:
+    """The owner's value over the range (`owner` None: the household's), scoped as the
+    overview is: a child of another household is not found."""
+    await _check_owner(session, household_id, owner)
+    found = await valuation.value_history(session, household_id, owner, range_, valuation.today())
+    return ValueHistoryOut(
+        currency=found.currency,
+        range=found.range,
+        nominal_start=found.nominal_start,
+        step=found.step,
+        points=[
+            ValuePointOut(day=p.day, value=_money(p.value), put_in=_money(p.put_in))
+            for p in found.points
+        ],
+        change=_change(found.change),
     )
 
 

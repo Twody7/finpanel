@@ -38,7 +38,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
-from typing import Any
+from typing import Any, Literal
 
 from sqlalchemy import ColumnElement, and_, delete, func, or_, select
 from sqlalchemy.dialects.postgresql import insert
@@ -845,14 +845,23 @@ async def _flow(
     return ZERO
 
 
-async def _change(
+@dataclass(frozen=True)
+class _Compared:
+    change: Change
+    # The base day's lines (`_lines`), and what the ledger put in (or took out) on each day
+    # after it, up to today: the same flows as `change.added`, day by day.
+    then: Lines
+    flows: dict[date, Decimal]
+
+
+async def _compare(
     p: _Pass,
     scopes: Sequence[HoldingScope],
     units: _Units,
     now: Lines,
     base_day: date,
     today: date,
-) -> Change:
+) -> _Compared:
     """Today against `base_day`, like with like (Ruling 42): a holding with no price (or rate)
     on either day is left out of both ends and of what was added, so a listing priced late
     never reads as money put in or as the market's. Added is what the ledger's units moved,
@@ -863,6 +872,7 @@ async def _change(
     unpriced_then = {i for i, worth in then.items() if worth is None}
     unpriced_now = {i for i, worth in now.items() if worth is None}
     base = change = added = ZERO
+    flows: dict[date, Decimal] = defaultdict(Decimal)
     for instrument_id in every:
         if instrument_id in unpriced_then or instrument_id in unpriced_now:
             continue
@@ -871,11 +881,28 @@ async def _change(
         base += was
         change += is_ - was
         for day, moved in units.flows(instrument_id, base_day, today):
-            added += await _flow(p, every, instrument_id, day, moved, today)
+            flow = await _flow(p, every, instrument_id, day, moved, today)
+            flows[day] += flow
+            added += flow
     # Counted: the lines priced now that had no price on the base day. One with no price today
     # is left out too, but the Worth's ⓘ names it already.
     left_out = len(unpriced_then - unpriced_now)
-    return Change(base_day, change, market_pct(change, base, added), added, left_out)
+    return _Compared(
+        Change(base_day, change, market_pct(change, base, added), added, left_out),
+        then,
+        dict(flows),
+    )
+
+
+async def _change(
+    p: _Pass,
+    scopes: Sequence[HoldingScope],
+    units: _Units,
+    now: Lines,
+    base_day: date,
+    today: date,
+) -> Change:
+    return (await _compare(p, scopes, units, now, base_day, today)).change
 
 
 async def variation(
@@ -907,6 +934,119 @@ async def variation(
         if recent is None
         else await _change(p, scopes, units, now, recent, today),
         since_year=None if year is None else await _change(p, scopes, units, now, year, today),
+    )
+
+
+# Value over time
+
+
+Range = Literal["last_30_days", "since_year", "all"]
+Step = Literal["day", "week"]
+# "All" keeps one point a week once it spans more days than this.
+DAILY_DAYS = 400
+
+
+@dataclass(frozen=True)
+class HistoryPoint:
+    day: date
+    value: Decimal
+    # What the ledger put in (or took out) since the first point, at the prices of its days:
+    # nothing on the first point.
+    put_in: Decimal
+
+
+@dataclass(frozen=True)
+class History:
+    currency: str
+    range: Range
+    # Where the range would start: today less 30 days, 31 December, or (all) the first point.
+    nominal_start: date
+    step: Step
+    # Ascending; the last one is today, at the live quotes.
+    points: list[HistoryPoint]
+    # The range's change, from the first point's day: the KPI cell's own figure. None with
+    # fewer than two points.
+    change: Change | None
+
+
+def _nominal(range_: Range, today: date) -> date:
+    if range_ == "last_30_days":
+        return today - RECENT_DAYS
+    if range_ == "since_year":
+        return date(today.year - 1, 12, 31)
+    return date.min
+
+
+def _weekly(points: list[HistoryPoint]) -> list[HistoryPoint]:
+    """The first point, the last of each ISO week after it, and today (the last)."""
+    first, *middle, last = points
+    kept: dict[tuple[int, int], HistoryPoint] = {}
+    for point in middle:
+        year, week, _ = point.day.isocalendar()
+        kept[(year, week)] = point
+    return [first, *kept.values(), last]
+
+
+async def value_history(
+    session: AsyncSession, household_id: uuid.UUID, owner: Owner, range_: Range, today: date
+) -> History:
+    """`owner`'s value on each day of the range, and the money the ledger put in since its
+    first day (Ruling 61): the stored snapshots up to yesterday, and today at the live quotes.
+
+    The first day is the KPI cell's base (`variation`'s, from the same days, a waiting
+    recompute's included), or for "all" the owner's first snapshot; `change` is the cell's
+    figure from it, so the chart and the cell agree to the cent. `put_in` counts only the
+    ledger's flows, of the same lines as `change` (Ruling 42): the last point's is
+    `change.added`. A day with no snapshot is left out, never a zero. "All" past
+    `DAILY_DAYS` days keeps the last snapshot of each ISO week."""
+    currency = await _base_currency(session)
+    p = _Pass(session, currency)
+    scopes = await scope(session, household_id, owner)
+    units = await _ledger_units(session, scopes, owner, today)
+    start = await _pending_start(session, today) if scopes else None
+    days = _Days(session, household_id, owner, start, today)
+    nominal = _nominal(range_, today)
+    first = await days.base(nominal)
+    if first is None:
+        now = await _lines(p, scopes, units, today, live=True)
+        priced = [worth for worth in now.values() if worth is not None]
+        alone = [HistoryPoint(today, sum(priced, ZERO), ZERO)] if priced else []
+        return History(currency, range_, today if range_ == "all" else nominal, "day", alone, None)
+    await p.preload((s.instrument_id for s in scopes), first, today - timedelta(days=1))
+    now = await _lines(p, scopes, units, today, live=True)
+    compared = await _compare(p, scopes, units, now, first, today)
+    rows = await session.execute(
+        select(ValuationSnapshot.day, ValuationSnapshot.value)
+        .where(
+            ValuationSnapshot.household_id == household_id,
+            _owned(owner),
+            ValuationSnapshot.day.between(first, today - timedelta(days=1)),
+        )
+        .order_by(ValuationSnapshot.day)
+    )
+    values = {day: value for day, value in rows.tuples()}
+    if first not in values:
+        # A waiting recompute's day, not written yet: its figure, as the job will write it.
+        values[first] = sum((w for w in compared.then.values() if w is not None), ZERO)
+    values[today] = sum((w for w in now.values() if w is not None), ZERO)
+    flows = sorted(compared.flows.items())
+    points: list[HistoryPoint] = []
+    put_in, i = ZERO, 0
+    for day in sorted(values):
+        while i < len(flows) and flows[i][0] <= day:
+            put_in += flows[i][1]
+            i += 1
+        points.append(HistoryPoint(day, values[day], ZERO if day == first else put_in))
+    step: Step = "day"
+    if range_ == "all" and (today - first).days > DAILY_DAYS:
+        points, step = _weekly(points), "week"
+    return History(
+        currency,
+        range_,
+        first if range_ == "all" else nominal,
+        step,
+        points,
+        compared.change,
     )
 
 

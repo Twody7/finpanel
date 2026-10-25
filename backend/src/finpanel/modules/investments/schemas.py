@@ -395,3 +395,29 @@ class OverviewOut(BaseModel):
     exchanges: list[ExchangeOut]
     # Refresh prices waits until then (five minutes from the last click's run); None: now.
     next_refresh_allowed_at: datetime | None
+
+
+class ValuePointOut(BaseModel):
+    day: date
+    # In the base currency.
+    value: Decimal
+    # What the ledger's entries put in (or, negative, took out) since the first point, at the
+    # prices of their days: 0 on the first point (Ruling 61).
+    put_in: Decimal
+
+
+class ValueHistoryOut(BaseModel):
+    """The owner's value over a range, for the Value card."""
+
+    currency: str
+    range: Literal["last_30_days", "since_year", "all"]
+    # Where the range would start: today less 30 days, 31 December, or (all) the first point.
+    # A later first point means a shorter history ("From 24 Oct").
+    nominal_start: date
+    # "week" once "all" spans more than 400 days: the last snapshot of each ISO week.
+    step: Literal["day", "week"]
+    # Ascending by day; the last one is today, at the live quotes (the overview's worth).
+    points: list[ValuePointOut]
+    # The range's change from the first point's day: the overview's own figure for
+    # `last_30_days` and `since_year`. None with fewer than two points.
+    change: ChangeOut | None

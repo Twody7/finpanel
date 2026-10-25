@@ -569,6 +569,80 @@ async def test_an_empty_household_has_nothing_to_show(
     assert body["prices_as_of"] is None
 
 
+# Value over time
+
+
+async def test_value_history_has_the_cards_shape_and_the_kpi_cells_change(
+    logged_in: httpx.AsyncClient, seeded: Seeded
+) -> None:
+    overview = (await logged_in.get(f"{BASE}/overview")).json()
+    r = await logged_in.get(f"{BASE}/value-history", params={"range": "last_30_days"})
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert set(body) == {"currency", "range", "nominal_start", "step", "points", "change"}
+    assert (body["currency"], body["range"], body["step"]) == ("EUR", "last_30_days", "day")
+    assert body["nominal_start"] == "2026-09-23"
+    # The stored snapshots from the KPI's base on, then today at the live quotes: the
+    # overview's worth.
+    assert [p["day"] for p in body["points"]] == ["2026-09-30", "2026-10-10", "2026-10-23"]
+    assert body["points"][0] == {"day": "2026-09-30", "value": "1000.0000", "put_in": "0.0000"}
+    assert body["points"][-1]["value"] == overview["worth"]
+    assert body["change"] == overview["last_30_days"]
+    assert body["points"][-1]["put_in"] == body["change"]["added"]
+
+    year = (await logged_in.get(f"{BASE}/value-history", params={"range": "since_year"})).json()
+    assert year["nominal_start"] == "2025-12-31"
+    assert year["change"] == overview["since_year"]
+
+    every = (await logged_in.get(f"{BASE}/value-history", params={"range": "all"})).json()
+    assert every["nominal_start"] == every["points"][0]["day"] == "2026-09-30"
+
+
+async def test_a_childs_value_history_is_scoped_like_their_overview(
+    app: FastAPI, logged_in: httpx.AsyncClient, household: Household, seeded_with_child: WithChild
+) -> None:
+    family = seeded_with_child
+    async with _committed(app) as s:
+        await valuation.write_snapshots(s, household.id, date(2026, 9, 23), date(2026, 10, 22))
+    for owner in (None, str(family.child)):
+        params = {} if owner is None else {"owner": owner}
+        overview = (await logged_in.get(f"{BASE}/overview", params=params)).json()
+        for range_ in ("last_30_days", "since_year"):
+            r = await logged_in.get(f"{BASE}/value-history", params={**params, "range": range_})
+            assert r.status_code == 200, r.text
+            body = r.json()
+            assert body["change"] == overview[range_], (owner, range_)
+            assert body["points"][-1]["value"] == overview["worth"], (owner, range_)
+    child = (
+        await logged_in.get(
+            f"{BASE}/value-history", params={"owner": str(family.child), "range": "last_30_days"}
+        )
+    ).json()
+    # Their 6 ETF units, never the household's lines.
+    assert child["points"][-1]["value"] == "660.0000"
+
+
+async def test_value_history_refuses_an_unknown_owner_or_range(
+    logged_in: httpx.AsyncClient, seeded: Seeded
+) -> None:
+    r = await logged_in.get(
+        f"{BASE}/value-history", params={"owner": str(uuid.uuid4()), "range": "all"}
+    )
+    assert r.status_code == 404
+    r = await logged_in.get(f"{BASE}/value-history", params={"range": "year"})
+    assert r.status_code == 422
+    r = await logged_in.get(f"{BASE}/value-history")
+    assert r.status_code == 422
+
+
+async def test_an_empty_household_has_no_value_history(
+    logged_in: httpx.AsyncClient, household: Household
+) -> None:
+    r = await logged_in.get(f"{BASE}/value-history", params={"range": "all"})
+    assert r.status_code == 200, r.text
+    assert (r.json()["points"], r.json()["change"]) == ([], None)
+
+
 # Recording
 
 

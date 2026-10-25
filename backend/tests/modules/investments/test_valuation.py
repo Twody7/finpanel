@@ -18,9 +18,9 @@ from typing import Any
 
 import pytest
 from fastapi import FastAPI
-from sqlalchemy import func, select, text, update
+from sqlalchemy import event, func, select, text, update
 from sqlalchemy.exc import DBAPIError
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from finpanel.modules.banking import service as banking
 from finpanel.modules.banking.models import Account
@@ -1572,3 +1572,194 @@ async def test_a_waiting_recompute_covers_a_later_one_only_if_it_refreezes_as_mu
     assert sorted(payloads, key=str) == sorted(
         [{"from": "2026-09-01", "refreeze": False}, {"from": "2026-09-10"}], key=str
     )
+
+
+# Value over time (the Value card, Ruling 61)
+
+
+def _days_of(history: valuation.History) -> list[date]:
+    return [point.day for point in history.points]
+
+
+async def test_the_history_starts_on_the_kpi_base_and_ends_on_todays_live_value(
+    household: Household, db: AsyncSession, ledger_this_year: Instrument
+) -> None:
+    got = await valuation.variation(db, household.id, None, TODAY)
+
+    year = await valuation.value_history(db, household.id, None, "since_year", TODAY)
+    assert (year.currency, year.range, year.step) == ("EUR", "since_year", "day")
+    assert year.nominal_start == date(2025, 12, 31)
+    days = _days_of(year)
+    assert days[0] == date(2025, 12, 31) and days[-1] == TODAY
+    assert days == sorted(set(days)) and len(days) == (TODAY - date(2025, 12, 31)).days + 1
+    first, last = year.points[0], year.points[-1]
+    # 10 x 10 on the base day; 15 x 20 now, at the live quote rather than a stored close.
+    assert (first.value, first.put_in) == (_d("100.0000"), _d("0"))
+    assert last.value == _d("300.0000")
+    # The change is the KPI cell's, to the cent, and the dotted line ends on what it added.
+    assert year.change == got.since_year
+    assert last.put_in == year.change.added == _d("60.0000")
+    by_day = {p.day: p for p in year.points}
+    assert by_day[date(2026, 3, 1)].put_in == _d("0")
+    assert by_day[date(2026, 3, 2)].put_in == _d("60.0000")
+
+    recent = await valuation.value_history(db, household.id, None, "last_30_days", TODAY)
+    assert recent.nominal_start == date(2026, 9, 23)
+    assert _days_of(recent)[0] == date(2026, 9, 23) and len(recent.points) == 31
+    assert recent.change == got.last_30_days
+    assert all(p.put_in == 0 for p in recent.points)
+
+    every = await valuation.value_history(db, household.id, None, "all", TODAY)
+    # All: from the owner's first snapshot, which is also its nominal start.
+    assert every.nominal_start == _days_of(every)[0] == date(2025, 12, 31)
+    assert every.change == got.since_year
+
+
+async def test_put_in_counts_ledger_flows_only_never_a_holding_priced_late(
+    household: Household, db: AsyncSession
+) -> None:
+    """Ruling 42: a coin whose prices arrive late enters the value, never the money put in."""
+    broker = await _account(db, household, "Broker")
+    etf = await _instrument(db, household, "EXW")
+    holding = await _holding(db, broker, etf)
+    await _entry(db, holding, "10", date(2026, 8, 1), type_="opening")
+    await _entry(db, holding, "2", date(2026, 10, 10))
+    await _price(db, etf, date(2026, 8, 1), "10")
+    await _price(db, etf, date(2026, 10, 10), "11")
+    await _price(db, etf, TODAY, "12", close=False)
+    wallet = await _account(db, household, "Wallet")
+    coin = await _instrument(db, household, "EXC", kind="crypto")
+    await _entry(db, await _holding(db, wallet, coin), "1", date(2026, 9, 1), type_="opening")
+    await _price(db, coin, TODAY - timedelta(days=1), "5000")
+    await _price(db, coin, TODAY, "5100", close=False)
+    await valuation.write_snapshots(db, household.id, date(2026, 9, 1), TODAY - timedelta(1))
+
+    got = await valuation.value_history(db, household.id, None, "last_30_days", TODAY)
+    by_day = {p.day: p for p in got.points}
+    # The coin is in the value from its first price on...
+    assert by_day[TODAY - timedelta(days=2)].value == _d("132.0000")
+    assert by_day[TODAY - timedelta(days=1)].value == _d("5132.0000")
+    assert got.points[-1].value == _d("5244.0000")
+    # ...but only the 2 units bought on 10 October were put in, at that day's 11.
+    assert by_day[date(2026, 10, 9)].put_in == _d("0")
+    assert by_day[date(2026, 10, 10)].put_in == _d("22.0000")
+    assert got.points[-1].put_in == _d("22.0000")
+    assert got.change is not None and got.change.added == _d("22.0000")
+    assert got.change.left_out == 1
+
+
+async def test_a_childs_history_is_the_childs_alone(
+    household: Household, db: AsyncSession, family: Family
+) -> None:
+    await _price(db, family.etf, date(2026, 9, 1), "8")
+    await _price(db, family.etf, date(2026, 10, 10), "9")
+    await _price(db, family.etf, TODAY, "12", close=False)
+    (shared,) = (
+        await db.execute(select(Holding).where(Holding.account_id == family.broker.id))
+    ).scalars()
+    await _entry(db, shared, "4", date(2026, 10, 10), owner=family.child)
+    await valuation.write_snapshots(db, household.id, date(2026, 9, 23), TODAY - timedelta(1))
+
+    kid = await valuation.value_history(db, household.id, family.child, "last_30_days", TODAY)
+    # The kid's 2 + 3 at 8, then 9 at 12; the 4 bought at 9 put in 36.
+    assert (kid.points[0].value, kid.points[-1].value) == (_d("40.0000"), _d("108.0000"))
+    assert kid.points[-1].put_in == _d("36.0000")
+    kid_kpi = (await valuation.variation(db, household.id, family.child, TODAY)).last_30_days
+    assert kid.change == kid_kpi
+
+    own = await valuation.value_history(db, household.id, None, "last_30_days", TODAY)
+    assert (own.points[0].value, own.points[-1].value) == (_d("40.0000"), _d("60.0000"))
+    assert own.points[-1].put_in == _d("0")
+
+
+async def test_all_past_400_days_keeps_each_weeks_last_snapshot(
+    household: Household, db: AsyncSession
+) -> None:
+    broker = await _account(db, household, "Broker")
+    etf = await _instrument(db, household, "EXW")
+    holding = await _holding(db, broker, etf)
+    start = date(2025, 3, 5)  # a Wednesday
+    await _entry(db, holding, "1", start, type_="opening")
+    await _entry(db, holding, "1", date(2026, 6, 3))
+    await _price(db, etf, start, "100")
+    await _price(db, etf, TODAY, "100", close=False)
+    db.add_all(
+        ValuationSnapshot(
+            household_id=household.id,
+            day=day,
+            value=Decimal("100") if day < date(2026, 6, 3) else Decimal("200"),
+            currency="EUR",
+            added=Decimal(0),
+            by_kind={},
+            missing=0,
+        )
+        for day in valuation._days(start, TODAY - timedelta(days=1))
+    )
+    await db.flush()
+
+    got = await valuation.value_history(db, household.id, None, "all", TODAY)
+    assert (got.step, got.nominal_start) == ("week", start)
+    days = _days_of(got)
+    assert days[0] == start and days[-1] == TODAY and days == sorted(set(days))
+    # Between the first point and today: each ISO week's last day (a Sunday), and this week's
+    # last snapshot so far (yesterday).
+    middle = days[1:-1]
+    assert all(d.isoweekday() == 7 for d in middle[:-1])
+    assert middle[-1] == TODAY - timedelta(days=1)
+    weeks = {d.isocalendar()[:2] for d in middle}
+    assert len(weeks) == len(middle)
+    # Cumulative, so nothing is lost between two kept days.
+    assert got.points[-1].put_in == _d("100.0000")
+    assert {p.day: p.put_in for p in got.points}[date(2026, 6, 7)] == _d("100.0000")
+
+    # 400 days or fewer stays daily.
+    short = await valuation.value_history(
+        db, household.id, None, "all", start + timedelta(days=400)
+    )
+    assert short.step == "day" and len(short.points) == 401
+
+
+async def test_no_history_has_no_points_and_day_one_has_todays_alone(
+    household: Household, db: AsyncSession
+) -> None:
+    empty = await valuation.value_history(db, household.id, None, "since_year", TODAY)
+    assert (empty.points, empty.change) == ([], None)
+
+    broker = await _account(db, household, "Broker")
+    etf = await _instrument(db, household, "EXW")
+    await _entry(db, await _holding(db, broker, etf), "3", TODAY)
+    await _price(db, etf, TODAY, "10", close=False)
+    one = await valuation.value_history(db, household.id, None, "last_30_days", TODAY)
+    assert [(p.day, p.value, p.put_in) for p in one.points] == [(TODAY, _d("30.0000"), _d("0"))]
+    assert one.change is None and one.nominal_start == date(2026, 9, 23)
+
+
+async def test_the_history_reads_a_fixed_number_of_queries_whatever_its_length(
+    household: Household, db: AsyncSession, engine: AsyncEngine
+) -> None:
+    broker = await _account(db, household, "Broker")
+    etf = await _instrument(db, household, "EXW")
+    holding = await _holding(db, broker, etf)
+    await _entry(db, holding, "10", date(2025, 12, 1), type_="opening")
+    for month in range(1, 10):
+        await _entry(db, holding, "1", date(2026, month, 15))
+        await _price(db, etf, date(2026, month, 1), str(10 + month))
+    await _price(db, etf, TODAY, "20", close=False)
+    await valuation.write_snapshots(db, household.id, date(2025, 12, 31), TODAY - timedelta(1))
+    statements: list[str] = []
+
+    def capture(_conn: object, _cursor: object, statement: str, *_: object) -> None:
+        statements.append(statement)
+
+    counts = []
+    ranges: tuple[valuation.Range, ...] = ("last_30_days", "since_year")
+    for range_ in ranges:
+        statements.clear()
+        event.listen(engine.sync_engine, "before_cursor_execute", capture)
+        try:
+            got = await valuation.value_history(db, household.id, None, range_, TODAY)
+        finally:
+            event.remove(engine.sync_engine, "before_cursor_execute", capture)
+        counts.append(len(statements))
+    assert len(got.points) > 250
+    assert counts[0] == counts[1]
