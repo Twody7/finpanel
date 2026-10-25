@@ -1676,27 +1676,6 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  "/investments/value-history": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    /**
-     * Value History
-     * @description The owner's value on each day of the range (weekly for "all" past 400 days), today's
-     *     at the live quotes, and the money put in since its first day: the Value card.
-     */
-    get: operations["value_history_api_v1_investments_value_history_get"];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
   "/investments/prices/refresh": {
     parameters: {
       query?: never;
@@ -4467,44 +4446,6 @@ export interface components {
       input?: unknown;
       /** Context */
       ctx?: Record<string, never>;
-    };
-    /**
-     * ValueHistoryOut
-     * @description The owner's value over a range, for the Value card.
-     */
-    ValueHistoryOut: {
-      /** Currency */
-      currency: string;
-      /**
-       * Range
-       * @enum {string}
-       */
-      range: "last_30_days" | "since_year" | "all";
-      /**
-       * Nominal Start
-       * Format: date
-       */
-      nominal_start: string;
-      /**
-       * Step
-       * @enum {string}
-       */
-      step: "day" | "week";
-      /** Points */
-      points: components["schemas"]["ValuePointOut"][];
-      change: components["schemas"]["ChangeOut"] | null;
-    };
-    /** ValuePointOut */
-    ValuePointOut: {
-      /**
-       * Day
-       * Format: date
-       */
-      day: string;
-      /** Value */
-      value: string;
-      /** Put In */
-      put_in: string;
     };
     /** WebResultOut */
     WebResultOut: {
@@ -7708,38 +7649,6 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["OverviewOut"];
-        };
-      };
-      /** @description Validation Error */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["HTTPValidationError"];
-        };
-      };
-    };
-  };
-  value_history_api_v1_investments_value_history_get: {
-    parameters: {
-      query: {
-        range: "last_30_days" | "since_year" | "all";
-        owner?: string | null;
-      };
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Successful Response */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ValueHistoryOut"];
         };
       };
       /** @description Validation Error */
