@@ -972,7 +972,7 @@ describe("the investments figure", () => {
     expect(
       within(figure).getByText("+€50.00").closest(".text-success"),
     ).not.toBeNull();
-    // The % at the note's size, green as it is up, with what was added in its tooltip.
+    // The % at the note's size, green as it is up, with the money put in, in its tooltip.
     const pct = within(figure).getByRole("button", { name: "Market up 3.0%" });
     expect(pct.closest(".text-xs.text-success")).not.toBeNull();
     expect(pct).toHaveAccessibleDescription("Nothing put in or taken out");

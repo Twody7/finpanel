@@ -286,10 +286,10 @@ class RecordOut(BaseModel):
 class ChangeOut(BaseModel):
     # The day compared with: the base's last day, or the first snapshot after it.
     base_day: date
-    # Everything the worth moved by, what was added included.
+    # Everything the worth moved by, what was put in included.
     change: Decimal
     # The market's part: (change - added) in percent of (base + added). None when the base and
-    # what was added come to nothing.
+    # what was put in come to nothing.
     pct: Decimal | None
     # What the ledger's entries put in (or, negative, took out) since the base day.
     added: Decimal

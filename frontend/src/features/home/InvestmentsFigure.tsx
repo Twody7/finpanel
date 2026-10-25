@@ -18,7 +18,7 @@ const CELL = "bg-surface p-4 sm:p-5";
 /**
  * What the household's investments are worth today, in its currency, and how that moved over
  * the last 30 days: "+€1,234.56 ▲ 2.1% · last 30 days", the % being the market's part, with
- * what was added in its tooltip (or, before the first valuation, how many holdings there are).
+ * the money put in, in its tooltip (or, before the first valuation, how many holdings there are).
  * It says "last 30 days" even when the history is shorter: an ⓘ then says from when.
  * The label opens the Investments page. Broker cash is not in it: it is a balance, in Cash
  * available.

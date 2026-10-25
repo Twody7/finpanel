@@ -517,13 +517,19 @@ test("recent activity: newest first, Buy and Sell pills, signed amounts, a dash 
           cash_amount: null,
           cash_currency: null,
         }),
+        recentFixture({
+          id: "e-nocash",
+          day: "2025-12-29",
+          cash_amount: null,
+          cash_currency: null,
+        }),
       ],
     },
   });
   const card = within(await region("Recent activity"));
   const rows = await card.findAllByRole("listitem");
-  expect(rows).toHaveLength(3);
-  const [sale, buy, free] = rows.map((r) => within(r));
+  expect(rows).toHaveLength(4);
+  const [sale, buy, free, nocash] = rows.map((r) => within(r));
   // Date, tag, ticker, units, amount: the reading order.
   expect(rows[0]).toHaveTextContent(/^23 OctSellEEXC0\.25\+€320\.00$/);
   expect(sale!.getByText("Sell")).toHaveClass(
@@ -545,7 +551,9 @@ test("recent activity: newest first, Buy and Sell pills, signed amounts, a dash 
   // Nothing moved in cash: a dash, never price x units; and another year shows its year.
   expect(free!.getByTitle("No price")).toHaveTextContent("–");
   expect(free!.getByText("30 Dec 25")).toBeInTheDocument();
-  // Three entries: the card shows them all, so no link to more.
+  // A priced entry with no cash says so, in a fragment.
+  expect(nocash!.getByTitle("No cash moved")).toHaveTextContent("–");
+  // Four entries: the card shows them all, so no link to more.
   expect(
     card.queryByRole("button", { name: "See all history" }),
   ).not.toBeInTheDocument();

@@ -2802,6 +2802,7 @@
       "buy": "Buy",
       "sell": "Sell",
       "noPrice": "No price",
+      "noCash": "No cash moved",
       "empty": "Nothing yet. Buys and sales you record show here.",
       "seeAll": "See all history",
       "error": "Couldn't load recent activity.",

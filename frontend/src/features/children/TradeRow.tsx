@@ -12,7 +12,7 @@ import { Sensitive } from "@/shared/ui/Sensitive";
 // and amount first and the date, tag and units under the ticker. The DOM keeps the reading
 // order either way. Literal strings, so Tailwind finds every class.
 export const TRADE_ROW =
-  "grid grid-cols-[auto_auto_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 py-2.5 [@container(min-width:24rem)]:grid-cols-[3rem_3rem_minmax(0,1fr)_auto_minmax(5.5rem,auto)] [@container(min-width:24rem)]:gap-x-3";
+  "grid grid-cols-[auto_auto_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 py-2.5 [@container(min-width:24rem)]:grid-cols-[3.75rem_3rem_minmax(0,1fr)_auto_minmax(5.5rem,auto)] [@container(min-width:24rem)]:gap-x-3";
 const DATE =
   "col-start-1 row-start-2 whitespace-nowrap pl-7 text-xs tabular-nums text-text-muted [@container(min-width:24rem)]:row-start-1 [@container(min-width:24rem)]:pl-0";
 const TAG = "col-start-2 row-start-2 [@container(min-width:24rem)]:row-start-1";
@@ -29,9 +29,9 @@ const PILL = {
   sell: "border-danger/50 text-danger",
 } as const;
 
-/** "23 Oct", or "23 Oct 25" for another year: in UTC, so it never slips a day. */
-function dayLabel(day: string, vocab: string, now: Date) {
-  if (Number(day.slice(0, 4)) === now.getFullYear())
+/** "23 Oct", or "23 Oct 25" for another year: in UTC, the year too, so it never slips a day. */
+export function dayLabel(day: string, vocab: string, now: Date) {
+  if (Number(day.slice(0, 4)) === now.getUTCFullYear())
     return shortDay(day, vocab);
   const [y, m, d] = day.split("-").map(Number);
   return new Intl.DateTimeFormat(vocab, {
@@ -61,6 +61,9 @@ export function TradeRow({
   const { instrument } = entry;
   const kind = entry.type === "sell" ? "sell" : "buy";
   const cash = entry.cash_amount;
+  const noAmount = t(
+    entry.price ? "children.recent.noCash" : "children.recent.noPrice",
+  );
   const name = (
     <>
       <InstrumentLogo instrument={instrument} size="xs" />
@@ -111,14 +114,9 @@ export function TradeRow({
             </Sensitive>
           </span>
         ) : (
-          <span
-            title={entry.price ? undefined : t("children.recent.noPrice")}
-            className="font-normal text-text-muted"
-          >
+          <span title={noAmount} className="font-normal text-text-muted">
             <span aria-hidden="true">–</span>
-            {!entry.price && (
-              <span className="sr-only">{t("children.recent.noPrice")}</span>
-            )}
+            <span className="sr-only">{noAmount}</span>
           </span>
         )}
       </span>
