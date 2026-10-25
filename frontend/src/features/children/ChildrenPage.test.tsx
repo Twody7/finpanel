@@ -173,7 +173,7 @@ test("one child: the name is the heading, with no tabs, and the URL names them",
   ).toBeInTheDocument();
   expect(screen.queryByRole("tablist")).not.toBeInTheDocument();
   await waitFor(() => expect(history.location.pathname).toBe("/children/c-1"));
-  await waitFor(() => expect(document.title).toMatch(/^Teo · Children/));
+  await waitFor(() => expect(document.title).toMatch(/^Teo · Child — /));
   expect(asked).toContain("c-1");
   expect(asked).not.toContain("");
 });

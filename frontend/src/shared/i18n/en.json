@@ -2749,7 +2749,8 @@
   "children": {
     "title": "Children",
     "tabsLabel": "Children",
-    "docTitle": "{{name}} · Children",
+    "docTitle_one": "{{name}} · Child",
+    "docTitle_other": "{{name}} · Children",
     "admin": {
       "title": "Children's savings",
       "description": "Their own page, outside your totals.",

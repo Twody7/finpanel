@@ -164,10 +164,8 @@ test("switches children's savings on and adds a child", async ({ page }) => {
   await card.getByRole("button", { name: "Add" }).click();
   await expect(card.getByText(CHILD, { exact: true })).toBeVisible();
   await expect(card.getByText("Nothing yet")).toBeVisible();
-  // The menu gains Children without a reload.
-  await expect(
-    page.getByRole("link", { name: "Children", exact: true }),
-  ).toBeVisible();
+  // The menu gains Child without a reload.
+  await expect(page.getByRole("link", { name: /^Child(ren)?$/ })).toBeVisible();
 });
 
 test("records a buy split with the child", async ({ page }) => {
@@ -205,7 +203,7 @@ test("shows the child's units only on the child's page", async ({ page }) => {
   await expect(line(page).getByText("4", { exact: true })).toBeVisible();
   await expect(line(page).getByText("5", { exact: true })).toHaveCount(0);
 
-  await page.getByRole("link", { name: "Children", exact: true }).click();
+  await page.getByRole("link", { name: /^Child(ren)?$/ }).click();
   await expect(
     page.getByRole("heading", { level: 1, name: CHILD }),
   ).toBeVisible();

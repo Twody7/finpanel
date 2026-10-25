@@ -62,7 +62,7 @@ export function ChildrenPage() {
   const single = list.length === 1;
   useDocumentTitle(
     single && selected
-      ? t("children.docTitle", { name: selected.name })
+      ? t("children.docTitle", { name: selected.name, count: list.length })
       : t("children.title"),
   );
   useEffect(() => {
