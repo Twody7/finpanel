@@ -1,0 +1,11 @@
+# The web image (frontend/Dockerfile) builds from the repository root but needs only the
+# frontend's sources and nginx's config. Everything else, backups, .env and keys included,
+# stays out of the build context. A local node_modules must never reach the image: it would
+# overwrite the one `pnpm install` built for the image's platform and lockfile.
+*
+!frontend/
+!deploy/nginx/
+frontend/node_modules
+frontend/dist
+frontend/test-results
+frontend/playwright-report

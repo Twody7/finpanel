@@ -1,0 +1,8 @@
+# A local virtualenv or cache must never reach the image: `uv sync` builds the image's own.
+.venv
+**/__pycache__
+.pytest_cache
+.mypy_cache
+.ruff_cache
+.coverage
+htmlcov
