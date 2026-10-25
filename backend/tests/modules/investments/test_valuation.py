@@ -990,6 +990,33 @@ async def test_the_daily_run_catches_up_from_the_last_snapshot(
     assert days == [date(2026, 10, d) for d in (19, 20, 21, 22, 23)]
 
 
+async def test_a_daily_run_missed_while_the_host_slept_still_writes_that_day_after_midnight(
+    app: FastAPI,
+    household: Household,
+    fake_pricing: FakePricing,
+    fake_ecb: FakeEcb,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The 23:30 run of the 23rd was missed; the worker catches it up at 00:20 on the 24th.
+    async with app.state.session_factory() as s:
+        broker = await _account(s, household, "Broker")
+        etf = await _instrument(s, household, "EXW")
+        await _entry(s, await _holding(s, broker, etf), "1", date(2026, 10, 1))
+        await _price(s, etf, date(2026, 10, 1), "10")
+        await valuation.write_snapshots(s, household.id, date(2026, 10, 22), date(2026, 10, 22))
+        await s.commit()
+    monkeypatch.setattr(valuation, "today", lambda: date(2026, 10, 24))
+
+    assert (await jobs.snapshot(_ctx(app), {}))["status"] == "ok"
+    async with app.state.session_factory() as s:
+        days = (
+            (await s.execute(select(ValuationSnapshot.day).order_by(ValuationSnapshot.day.asc())))
+            .scalars()
+            .all()
+        )
+    assert days == [date(2026, 10, 22), date(2026, 10, 23), date(2026, 10, 24)]
+
+
 # Backfill
 
 

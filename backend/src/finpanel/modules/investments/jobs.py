@@ -6,6 +6,10 @@ enough. The ECB's rates ride along: caught up whenever their newest day is more 
 old (all of history while `fx_rate` is empty or the gap is long, else the 90-day file, and the
 gap's snapshots recomputed), then the daily file at 16:10 UTC.
 
+A slot the host slept through is made up by the first run after the wake: the stocks are
+priced whenever the household's newest quote of them was fetched before the last market slot
+(`market_behind`), and the daily rates whenever the newest was stored before the last 16:10.
+
 The run never fails because prices were unavailable: a source with no answer is a count in the
 result, and the next run asks again.
 
@@ -82,15 +86,39 @@ def refreshes(kind: str, at: datetime) -> bool:
     return at.weekday() < 5 and at.hour in MARKET_HOURS
 
 
-def next_refresh_at(kind: str, now: datetime) -> datetime:
-    """The first run after `now` that prices this kind."""
+def next_refresh_at(kind: str, now: datetime, *, behind: bool = False) -> datetime:
+    """The first run after `now` that prices this kind: the next one when its quotes are
+    `behind` (a slot was missed, `market_behind`), which makes it up."""
     at = now.astimezone(UTC).replace(minute=RUN_MINUTE, second=0, microsecond=0)
     if at <= now:
         at += timedelta(hours=1)
     # Crypto is the next run; a market kind at most a weekend away.
-    while not refreshes(kind, at):
+    while not behind and not refreshes(kind, at):
         at += timedelta(hours=1)
     return at
+
+
+def last_refresh_at(kind: str, now: datetime) -> datetime:
+    """The latest slot at or before `now` that prices this kind."""
+    at = now.astimezone(UTC).replace(minute=RUN_MINUTE, second=0, microsecond=0)
+    if at > now:
+        at -= timedelta(hours=1)
+    while not refreshes(kind, at):
+        at -= timedelta(hours=1)
+    return at
+
+
+async def market_behind(session: AsyncSession, household_id: uuid.UUID, now: datetime) -> bool:
+    """Whether the household's stocks, ETFs and funds missed their last slot (the host slept
+    through it): their newest quote was fetched before it. With none at all, nothing is
+    behind: a new listing is priced when it is added, then at the slots."""
+    newest = await prices.newest_fetch(session, household_id, exclude_kind="crypto")
+    return newest is not None and newest < last_refresh_at("stock", now)
+
+
+def _last_fx_slot(now: datetime) -> datetime:
+    at = now.astimezone(UTC).replace(hour=FX_DAILY_HOUR, minute=RUN_MINUTE, second=0, microsecond=0)
+    return at if at <= now else at - timedelta(days=1)
 
 
 @dataclass(frozen=True)
@@ -107,7 +135,10 @@ async def _refresh_fx(ctx: JobContext, now: datetime) -> _Fx:
     async with ctx.session_factory() as session:
         stale = fx.is_stale(await fx.newest_day(session), now.date())
         if not stale and now.hour != FX_DAILY_HOUR:
-            return _Fx()
+            # The 16:10 run was missed (the host slept): fetch the daily file now.
+            fetched = await fx.newest_fetch(session)
+            if fetched is None or fetched >= _last_fx_slot(now):
+                return _Fx()
         try:
             if stale:
                 caught = await fx.catch_up(session, now.date())
@@ -140,8 +171,8 @@ async def refresh_prices(ctx: JobContext, payload: dict[str, Any]) -> dict[str, 
     only = _forced_for(payload)
     force = only is not None and payload.get("force") is True
     # None: every kind. Off market hours only the kinds that trade round the clock, unless a
-    # person asked for the prices now.
-    kinds: set[str] | None = None if force or refreshes("stock", now) else {"crypto"}
+    # person asked for the prices now or the household's last market slot was missed.
+    market = force or refreshes("stock", now)
     rates = await _refresh_fx(ctx, now)
 
     refreshed = failed = unpriced = 0
@@ -150,6 +181,8 @@ async def refresh_prices(ctx: JobContext, payload: dict[str, Any]) -> dict[str, 
         if only is not None:
             households = [h for h in households if h == only]
         for household_id in households:
+            due = market or await market_behind(session, household_id, now)
+            kinds = None if due else {"crypto"}
             result = await prices.refresh(session, pricing, household_id, kinds=kinds)
             # The rows are written after the requests, in their own short commit.
             await session.commit()

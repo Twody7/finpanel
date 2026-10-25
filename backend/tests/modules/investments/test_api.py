@@ -1257,6 +1257,26 @@ async def test_a_never_priced_line_says_when_the_next_refresh_runs(
     assert _line(body, "CNX")["next_price_at"] is None
 
 
+async def test_after_a_missed_market_slot_a_never_priced_line_waits_for_the_next_hour(
+    app: FastAPI,
+    logged_in: httpx.AsyncClient,
+    seeded: Seeded,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Friday 16:30, but the 16:10 run was slept through: the household's quotes are from
+    # 12:10, so the 17:10 run makes it up, and the fund is priced then, not at 20:10.
+    from sqlalchemy import update
+
+    monkeypatch.setattr(service, "now", lambda: datetime(2026, 10, 23, 16, 30, tzinfo=UTC))
+    async with _committed(app) as s:
+        assert (await s.execute(select(func.count()).select_from(Price))).scalar_one() > 0
+        await s.execute(
+            update(Price).values(updated_at=datetime(2026, 10, 23, 12, 10, 30, tzinfo=UTC))
+        )
+    body = (await logged_in.get(f"{BASE}/overview")).json()
+    assert _line(body, "NOP")["next_price_at"] == "2026-10-23T17:10:00Z"
+
+
 def test_the_refresh_schedule_is_one_function_for_the_job_and_the_overview() -> None:
     from finpanel.modules.investments import jobs
 

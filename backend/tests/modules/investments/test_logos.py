@@ -661,3 +661,31 @@ async def test_the_overview_says_which_lines_have_a_logo(
         for line in group["lines"]
     }
     assert found == {"LOG": True, "NOL": False}
+
+
+async def test_a_logo_fetch_queued_while_the_host_slept_runs_once_the_worker_is_up(
+    app: FastAPI, household: Household, fake_logos: FakeLogos
+) -> None:
+    """It has no slot to miss: a queued run waits as queued, however long the host slept,
+    and the first poll after the wake runs it."""
+    from finpanel.core.registry import job_registry
+    from finpanel.worker.runner import build_scheduler, enqueue_due, poll_queued
+
+    held = await _add(app, household, symbol="WAK", yahoo_symbol="WAK.DE")
+    fake_logos.stocks.images = {"WAK": _png()}
+    async with app.state.session_factory() as s:
+        s.add(
+            JobRun(
+                job_name=logos.JOB_NAME,
+                payload={"instrument_id": str(held)},
+                created_at=datetime.now(UTC) - timedelta(hours=8),
+            )
+        )
+        await s.commit()
+    jobs.register()
+    ctx = _ctx(app)  # the worker, back up after the sleep
+    assert build_scheduler(ctx, job_registry).get_job(logos.JOB_NAME) is None
+    assert logos.JOB_NAME not in await enqueue_due(ctx, registry=job_registry)
+    assert await poll_queued(ctx, job_registry) >= 1
+    assert await _logo_row(app, held) is not None
+    assert await _queued(app) == []

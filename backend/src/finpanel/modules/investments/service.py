@@ -211,6 +211,8 @@ async def overview(
     await _check_owner(session, household_id, owner)
     today = valuation.today()
     at = now()
+    # A missed market slot is made up by the next hourly run (`jobs.market_behind`).
+    behind = await jobs.market_behind(session, household_id, at)
     found = await valuation.positions(session, household_id, owner, today)
     variation = await valuation.variation(session, household_id, owner, today)
     accounts = {
@@ -292,7 +294,7 @@ async def overview(
                 # A sold-out line offers History only: buying it again is Trade.
                 can_buy_more=not position.sold_out and any(a.by_hand for a in line_accounts),
                 next_price_at=(
-                    jobs.next_refresh_at(position.kind, at)
+                    jobs.next_refresh_at(position.kind, at, behind=behind)
                     if position.price is None and not position.sold_out
                     else None
                 ),
