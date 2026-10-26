@@ -1077,7 +1077,7 @@ test("a refusal over fewer units than the lots doesn't blame units held before t
       problem(
         409,
         "conflict",
-        "ALPW: the broker shows fewer units than its lots, and finpanel can't tell whose to take: check who its lots are for",
+        "ALPW: the broker shows fewer units than the account holds, and finpanel can't tell whose to take: check who its lots are for",
       ),
   });
   const { user, review } = await toReview();

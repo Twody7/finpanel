@@ -1315,6 +1315,6 @@ async def test_fewer_units_than_lots_no_one_owner_can_give_up_is_refused_saying_
     with pytest.raises(Conflict) as refused:
         await _commit(db, svc, household, body, children_on=True)
     assert refused.value.detail == (
-        "ALPW: the broker shows fewer units than its lots, and finpanel can't tell whose "
+        "ALPW: the broker shows fewer units than the account holds, and finpanel can't tell whose "
         "to take: check who its lots are for"
     )

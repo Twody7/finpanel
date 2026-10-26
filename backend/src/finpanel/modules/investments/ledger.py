@@ -628,8 +628,8 @@ NOT_BROKER = "An import goes into cash at a broker: pick a broker account, or a 
 IMPORT_BELOW_ZERO = "{symbol} would go below zero units on {day}: check its lots"
 TWO_LINES = "Two lines point at {symbol}: choose another for one"
 GAP_OWNERS = (
-    "{symbol}: the broker shows fewer units than its lots, and finpanel can't tell whose to "
-    "take: check who its lots are for"
+    "{symbol}: the broker shows fewer units than the account holds, and finpanel can't tell "
+    "whose to take: check who its lots are for"
 )
 # Rows per INSERT, well under the driver's bound on parameters.
 IMPORT_CHUNK = 500

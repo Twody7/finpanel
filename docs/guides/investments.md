@@ -56,7 +56,7 @@ Both keys are optional, in **Admin → Integrations → Price providers**, each 
 
 finpanel fetches each listing's logo once and keeps it, so your browser never contacts anyone else for it: from CoinGecko for a coin, and from Financial Modeling Prep for the rest. To stop that, turn off **Fetch logos for your holdings** in the same card. The logos already kept stay, and the others show a letter instead.
 
-What each source receives: the tickers (or a coin's CoinGecko id) of the listings you pick or hold, what you type in Trade's search, and, when you import a broker's export, what the end of [Start from a broker's export](#start-from-a-brokers-export) lists (Yahoo Finance only). Never your units, amounts or accounts. The README's [Your data stays with you](../../README.md#your-data-stays-with-you) lists every connection finpanel makes.
+What each source receives: the tickers (or a coin's CoinGecko id) of the listings you pick or hold, what you type in Trade's search, and in Change market's, which starts from the holding's ISIN or name and sends it when it opens (both go to Yahoo Finance and CoinGecko), and, when you import a broker's export, what the end of [Start from a broker's export](#start-from-a-brokers-export) lists (Yahoo Finance only). Never your units, amounts or accounts. The README's [Your data stays with you](../../README.md#your-data-stays-with-you) lists every connection finpanel makes.
 
 ## Children's savings
 
@@ -110,7 +110,7 @@ Before anything is saved, the review shows each holding with the listing finpane
 ### Afterwards
 
 - **Re-importing is safe.** Every trade keeps the broker's own ID, and the next import of the same account leaves those alone ("3 already imported"), so a newer export adds only the new trades. The broker's units are compared with what the account held on the file's last day, so an older export takes nothing away. Set cash starts off when everything in the file is already imported, so an older export doesn't roll your cash back unless you turn it on.
-- **Trades you recorded with Trade** aren't brought in twice: a trade in the file with the same date, units and owner as one you recorded is taken as that one ("already imported"), and keeps the price you entered. The review reads each new trade as the household's, so one you recorded for a child is matched when you set its **For** to that child.
+- **Trades you recorded with Trade** aren't brought in twice: a trade in the file with the same date, units and owner as one you recorded is taken as that one ("already imported"), and keeps the price you entered. Use the broker's own trade date when you record a trade with **Trade**, so the import recognises it. The review reads each new trade as the household's, so one you recorded for a child is matched when you set its **For** to that child.
 - **Sales at XTB.** XTB's report lists the buys behind your open positions only, so units you've sold there since your last import come off as a unit edit, dated the report's last day and without a price. Record the sale with **Sell** before importing to keep its price.
 - **Closed months.** finpanel works out the daily values again from the earliest imported trade, up to a year back. Months you've already closed in the Monthly plan from then on get their investments figure worked out again from those values.
 - **History** shows imported entries as "From XTB's report" or "From DEGIRO's export", and you can delete them there like any other.
