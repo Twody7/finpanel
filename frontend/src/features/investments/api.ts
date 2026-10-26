@@ -38,7 +38,8 @@ export const investmentsKeys = {
     ["investments", "overview", ownerKey(owner)] as const,
   entries: (instrumentId: string, owner?: string) =>
     ["investments", "entries", instrumentId, ownerKey(owner)] as const,
-  search: (q: string) => ["investments", "search", q] as const,
+  search: (q: string, coins: boolean) =>
+    ["investments", "search", q, coins ? "all" : "listings"] as const,
   /** Under "entries", so every save, delete, undo and restore refreshes them too. */
   recent: (owner: string | undefined, limit: number) =>
     ["investments", "entries", "recent", ownerKey(owner), limit] as const,
@@ -100,13 +101,19 @@ export function useAccountInvestments(owner?: string | null) {
   };
 }
 
-/** Listings matching a name, ticker or ISIN; the API needs at least two characters. */
-export const useSearch = (q: string) =>
+/**
+ * Listings matching a name, ticker or ISIN; the API needs at least two characters. Without
+ * `coins`, exchange listings only: Yahoo alone is asked, never CoinGecko (the import's
+ * review, Ruling 92).
+ */
+export const useSearch = (q: string, coins = true) =>
   useQuery({
-    queryKey: investmentsKeys.search(q),
+    queryKey: investmentsKeys.search(q, coins),
     queryFn: async () =>
       unwrap(
-        await api.GET("/investments/search", { params: { query: { q } } }),
+        await api.GET("/investments/search", {
+          params: { query: coins ? { q } : { q, coins: false } },
+        }),
       ),
     enabled: q.trim().length >= 2,
     // A search answer stays good for the dialog's life: the sources are rate-limited.

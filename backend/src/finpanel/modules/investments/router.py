@@ -96,12 +96,15 @@ async def refresh_prices(
 @router.get("/search", response_model=list[ListingOut])
 async def search(
     q: SearchQuery,
+    coins: Annotated[bool, Query()] = True,
     user: User = Depends(current_user),
     db: AsyncSession = Depends(get_session),
     settings: SettingsService = Depends(settings_service),
 ) -> list[ListingOut]:
+    """Listings matching `q`, from Yahoo Finance and CoinGecko. `coins=false` asks Yahoo
+    alone, for exchange listings only: the broker import's review (Ruling 92)."""
     # Rate-limited in main.py.
-    return await service.search(db, settings, q)
+    return await service.search(db, settings, q, coins=coins)
 
 
 @router.post("/instruments", response_model=InstrumentOut, dependencies=[Depends(require_csrf)])

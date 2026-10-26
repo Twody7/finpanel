@@ -125,16 +125,20 @@ class Pricing:
 
     # Search
 
-    async def search(self, query: str, *, crypto_currency: str | None = None) -> list[Listing]:
+    async def search(
+        self, query: str, *, crypto_currency: str | None = None, coins: bool = True
+    ) -> list[Listing]:
         """Yahoo's listings and CoinGecko's coins, ETFs and stocks first, each (kind, symbol,
         exchange) once (coins also by CoinGecko id). Coins are listed in `crypto_currency` when
-        given. Raises only when both sources fail."""
+        given. Without `coins`, Yahoo alone is asked (a broker's line: Ruling 92). Raises only
+        when every source asked fails."""
+        sources: tuple[PriceSource, ...] = (self.yahoo, self.coingecko) if coins else (self.yahoo,)
         outcomes = await asyncio.gather(
-            self.yahoo.search(query), self.coingecko.search(query), return_exceptions=True
+            *(source.search(query) for source in sources), return_exceptions=True
         )
         found: list[Listing] = []
         errors: list[PriceError] = []
-        for source, outcome in zip((self.yahoo, self.coingecko), outcomes, strict=True):
+        for source, outcome in zip(sources, outcomes, strict=True):
             if isinstance(outcome, PriceError):
                 _failed(source, outcome)
                 errors.append(outcome)

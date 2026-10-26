@@ -412,12 +412,15 @@ def listing_out(listing: Listing) -> ListingOut:
     )
 
 
-async def search(session: AsyncSession, settings: SettingsService, query: str) -> list[ListingOut]:
-    """Listings matching a name, ticker or ISIN; coins in the household's currency."""
+async def search(
+    session: AsyncSession, settings: SettingsService, query: str, *, coins: bool = True
+) -> list[ListingOut]:
+    """Listings matching a name, ticker or ISIN; coins in the household's currency. Without
+    `coins`, exchange listings only, and CoinGecko isn't asked (the import's review)."""
     currency = (await household_service.require_household(session)).base_currency
     async with await pricing_service.FACTORY(settings) as pricing:
         try:
-            found = await pricing.search(query, crypto_currency=currency)
+            found = await pricing.search(query, crypto_currency=currency, coins=coins)
         except PriceRateLimited:
             raise BadGateway("The price sources are busy: try again in a minute") from None
         except PriceError:

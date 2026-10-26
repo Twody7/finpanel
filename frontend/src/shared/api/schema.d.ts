@@ -1705,7 +1705,11 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** Search */
+    /**
+     * Search
+     * @description Listings matching `q`, from Yahoo Finance and CoinGecko. `coins=false` asks Yahoo
+     *     alone, for exchange listings only: the broker import's review (Ruling 92).
+     */
     get: operations["search_api_v1_investments_search_get"];
     put?: never;
     post?: never;
@@ -8088,6 +8092,7 @@ export interface operations {
     parameters: {
       query: {
         q: string;
+        coins?: boolean;
       };
       header?: never;
       path?: never;

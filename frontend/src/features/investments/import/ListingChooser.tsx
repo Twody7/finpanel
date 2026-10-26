@@ -7,7 +7,7 @@ import { ListingSearch } from "../ListingSearch";
 import type { ImportPosition } from "./api";
 import { listingKey, type LineChoice } from "./reviewState";
 
-/** "VUAA · Xetra · EUR"; a coin, its symbol and currency (its "exchange" is the source). */
+/** "ALPW · Xetra · EUR"; a coin, its symbol and currency (its "exchange" is the source). */
 export const listingWhere = (l: Listing) =>
   (l.kind === "crypto"
     ? [l.symbol, l.currency]
@@ -134,6 +134,8 @@ export function ListingChooser({
         label={t("investments.import.chooser.another")}
         initialQuery={position.isin ?? position.name}
         askOnEdit
+        // A broker's line is an exchange listing: Yahoo alone is asked (Ruling 92).
+        coins={false}
         inputRef={searchRef}
         error={unpicked ? t("investments.import.chooser.pickOne") : undefined}
         onPick={(l) => {

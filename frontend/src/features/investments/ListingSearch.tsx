@@ -70,6 +70,7 @@ export function ListingSearch({
   onPick,
   onEdit,
   askOnEdit = false,
+  coins = true,
 }: {
   label: string;
   initialQuery?: string;
@@ -79,6 +80,8 @@ export function ListingSearch({
    * name, and only what the person searches leaves finpanel).
    */
   askOnEdit?: boolean;
+  /** False: exchange listings only, and only Yahoo Finance is asked (the broker import). */
+  coins?: boolean;
   inputRef: RefObject<HTMLInputElement>;
   /** Save pressed before a pick. */
   error?: string;
@@ -99,7 +102,7 @@ export function ListingSearch({
   const [armed, setArmed] = useState(!askOnEdit || !initialQuery);
   const typed = query.trim();
   const asked = useDebounced(typed, DEBOUNCE_MS);
-  const search = useSearch(armed ? asked : "");
+  const search = useSearch(armed ? asked : "", coins);
   const ready = armed && typed.length >= MIN_QUERY && asked.length >= MIN_QUERY;
   const held = (l: Listing) => heldOf?.(l);
   const results = ready

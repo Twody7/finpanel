@@ -884,6 +884,23 @@ async def test_search_returns_listings(
     ]
 
 
+async def test_search_without_coins_asks_yahoo_only(
+    logged_in: httpx.AsyncClient, household: Household, pricing: FakePricing
+) -> None:
+    """The import's review (Ruling 92): what the person types there goes to Yahoo alone."""
+    pricing.yahoo.results = [make_listing(isin="IE00EXAMPLE1")]
+    pricing.coingecko.results = [
+        make_listing(kind="crypto", symbol="EXC", exchange="CoinGecko", coingecko_id="exc")
+    ]
+    r = await logged_in.get(f"{BASE}/search", params={"q": "example", "coins": "false"})
+    assert r.status_code == 200, r.text
+    assert [item["symbol"] for item in r.json()] == ["ABC"]
+    assert pricing.coingecko.calls == []
+    pricing.yahoo.raise_on["search"] = [PriceUnavailable("down")]
+    r = await logged_in.get(f"{BASE}/search", params={"q": "examples", "coins": "false"})
+    assert r.status_code == 502
+
+
 async def test_search_says_so_when_no_source_answers(
     logged_in: httpx.AsyncClient, household: Household, pricing: FakePricing
 ) -> None:
