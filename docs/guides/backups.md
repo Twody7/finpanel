@@ -41,7 +41,8 @@ Automatic backups are named `finpanel-auto-<timestamp>.sql.enc`, the timestamp i
 - **Back up now** in Admin → Backups makes one straight away. It counts as automatic: it is named and deleted like the scheduled ones.
 - Admin → Backups shows the last successful and the next backup, in UTC and in your device's time. Admin → Jobs lists the same job.
 - While a schedule is on, the notification bell says so if a backup fails, or if none has succeeded for twice the interval.
-- Automatic backups leave out the job history shown in Admin → Jobs.
+- A backup holds all of finpanel's data: investments, prices, exchange rates, logos and children's savings included.
+- Automatic backups leave out the job history shown in Admin → Jobs, and with it any job still waiting to run when the backup was made. After restoring one, a logo finpanel hadn't fetched yet comes with the next daily run (23:30 UTC). A recalculation of past investment values that was still waiting (after a backdated trade or an import) doesn't run: those days' stored values, and a closed month's investments figure, stay as they were until a trade dated on or before them is recorded or deleted. The Investments page's change figures are worked out from your trades, so they are right either way.
 
 Automatic backups protect you from mistakes and a broken database, not from losing this computer. Copy the `backups` folder somewhere else as well, or [send each backup to Google Drive](#copies-on-google-drive), and keep your encryption key apart from them.
 

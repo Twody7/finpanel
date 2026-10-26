@@ -26,7 +26,7 @@ finpanel follows that routine, step by step:
 2. **Subtract the bills still to come.** The Monthly plan starts from your everyday balances and takes off the recurring bills not yet paid, any one-off costs and a buffer.
 3. **Split what remains.** It shares what's available across your savings and investment accounts, by the shares you set.
 4. **Make the transfers.** You still make them in your bank's app. finpanel gives you a checklist that ticks itself off as the transfers show up in the next sync.
-5. **Buy assets and record trades.** Record each buy on the Investments page in a few seconds; prices and FX update themselves.
+5. **Buy assets and record trades.** Record each buy on the Investments page in a few seconds; prices and FX update themselves. The [investments guide](docs/guides/investments.md) shows how.
 6. **Update net worth.** Home shows your accounts' balances, manual accounts included, and closing a month keeps its spending, income, balances and category totals. A full net-worth view with investments is planned.
 
 If you run a similar routine every month and want it on your own computer, finpanel was built for you.
@@ -61,7 +61,13 @@ Once the month's incomes have landed, finpanel works out what's left after the b
 
 Record a buy, a sale or a change of units with **Trade**, or with Buy and Sell on a holding: search a name, ticker or ISIN, pick the market you bought on, and enter the units. Prices for ETFs, stocks, funds and coins arrive on their own during the day, converted to your currency. The Investments page shows your holdings by kind, each with its logo, what they're worth, and how that changed over the last 30 days and since January. finpanel fetches each listing's logo once and keeps it, so your browser never asks anyone else (Admin can turn this off). Cash left at a broker is a balance like any other, kept on the Accounts tab, and counts in Cash available. Each holding keeps its entries in **History**, where a delete can be undone.
 
+Already investing with XTB or DEGIRO? **Import** brings in your positions, their trades and the cash once, from the broker's export, after a review where you check each line; importing a newer export later adds only the new trades. The [investments guide](docs/guides/investments.md) covers trades, prices and the import.
+
 ![The Investments page: what the holdings are worth and how that changed, the split by kind, and every holding grouped by kind.](docs/images/app/investments.webp)
+
+### Children's savings
+
+Keep what you put aside for your children apart from your own. Turn it on in Admin → General, or when you set finpanel up, and each child gets a tab on the **Children** page: their holdings, what they're worth and how that changed, their recent activity and the accounts in their name. A buy can be split between you and a child, and an account can belong to a child. None of it counts in your own totals. See [Children's savings](docs/guides/investments.md#childrens-savings).
 
 ### Home
 
@@ -154,7 +160,7 @@ Follow the [Enable Banking guide](docs/guides/enable-banking.md), or the same gu
 
 ## Backups and your encryption key
 
-- finpanel backs up its database every day on its own, encrypted, and keeps the newest 14 (change it in Admin → Backups).
+- finpanel backs up its database every day on its own, encrypted, and keeps the newest 14 (change it in Admin → Backups). Each backup holds all of finpanel's data, investments and children's savings included.
 - The files go to the `backups` folder beside finpanel. Copy them somewhere else too.
 - Connect Google Drive (Admin → Integrations, [guide](docs/guides/google-drive.md)) to keep the newest backups off this machine as well; 2 by default.
 - Keep your encryption key (shown once by the setup wizard) apart from the backups: without it they can't be decrypted.
@@ -176,12 +182,11 @@ Commit what `make screenshots` and `make gen-docs` change: CI fails while a gene
 
 ## Status
 
-finpanel is in active development. Bank sync, expenses and rules, the monthly plan, investments, Home, and backups (on this computer and in your Google Drive, restorable from the browser) are in place.
-Investments' next steps and utilities come next.
+finpanel is in active development. Bank sync, expenses and rules, the monthly plan, investments (with children's savings and a one-time import from XTB or DEGIRO), Home, and backups (on this computer and in your Google Drive, restorable from the browser) are in place.
 
 ## Trademarks
 
-Enable Banking, Yahoo Finance, Alpha Vantage, CoinGecko, Financial Modeling Prep, Google Drive and Google Cloud are trademarks of their respective owners. Their names, and the Enable Banking, Alpha Vantage, CoinGecko and Google Drive logos, appear in the integrations screens only to identify the services being configured, and Yahoo Finance's name only to say where prices come from. The logos of the listings you hold are their owners', fetched from CoinGecko and Financial Modeling Prep only to show beside your holdings. This project is not affiliated with or endorsed by them. The sources of the integrations screens' logos are listed in `frontend/src/features/settings/providerLogos.ts`.
+Enable Banking, Yahoo Finance, Alpha Vantage, CoinGecko, Financial Modeling Prep, XTB, DEGIRO, Google Drive and Google Cloud are trademarks of their respective owners. Their names, and the Enable Banking, Alpha Vantage, CoinGecko and Google Drive logos, appear in the integrations screens only to identify the services being configured, Yahoo Finance's name only to say where prices come from, and XTB's and DEGIRO's names only to say whose exports finpanel reads. The logos of the listings you hold are their owners', fetched from CoinGecko and Financial Modeling Prep only to show beside your holdings. This project is not affiliated with or endorsed by them. The sources of the integrations screens' logos are listed in `frontend/src/features/settings/providerLogos.ts`.
 
 ## License
 
