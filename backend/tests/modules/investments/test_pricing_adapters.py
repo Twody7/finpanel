@@ -471,6 +471,31 @@ async def test_the_alpha_vantage_key_never_reaches_the_log(
     assert "alphavantage" not in caplog.text
 
 
+async def test_yahoo_finds_in_one_request_and_reads_a_currency_only_when_asked() -> None:
+    """An import reads only the results that can matter (Ruling 87): finding is the search
+    alone; each currency is one chart read, made when a result is completed."""
+    paths: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        paths.append(request.url.path)
+        if request.url.path == "/v1/finance/search":
+            quotes = [
+                {"symbol": f"AB{i}.DE", "quoteType": "ETF", "longname": "Ab", "exchange": "GER"}
+                for i in range(3)
+            ]
+            return httpx.Response(200, json={"quotes": quotes})
+        return httpx.Response(200, json=_chart("AB0.DE", "EUR", 1.0, 1_760_000_000))
+
+    yahoo = YahooSource(client=_client(handler))
+    hits = await yahoo.find("IE00AAAA0001")
+    assert [h.yahoo_symbol for h in hits] == ["AB0.DE", "AB1.DE", "AB2.DE"]
+    assert all(h.isin == "IE00AAAA0001" and h.currency is None for h in hits)
+    assert paths == ["/v1/finance/search"]
+    listing = await yahoo.complete(hits[0])
+    assert listing is not None and (listing.currency, listing.isin) == ("EUR", "IE00AAAA0001")
+    assert paths == ["/v1/finance/search", "/v8/finance/chart/AB0.DE"]
+
+
 async def test_what_the_household_holds_never_reaches_the_log(
     caplog: pytest.LogCaptureFixture,
 ) -> None:

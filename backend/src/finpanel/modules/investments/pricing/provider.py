@@ -137,6 +137,23 @@ class Quote:
             raise PriceUnavailable("The source sent a time without a zone")
 
 
+@dataclass(frozen=True)
+class Hit:
+    """A search result before its currency is read: enough to order and match it. Making it a
+    `Listing` may take one more request (`ListingSource.complete`)."""
+
+    yahoo_symbol: str
+    kind: str
+    # The long name, else the short one.
+    name: str
+    # The source's code; empty when the search didn't say (the chart read does).
+    exchange: str
+    # Set when the query was this ISIN.
+    isin: str | None
+    # The currency as the search gave it (pence as GBp); None: the chart read gives it.
+    currency: str | None = None
+
+
 class PriceSource(Protocol):
     # Recorded on each quote (`Quote.provider`) and in logs.
     name: str
@@ -153,3 +170,17 @@ class PriceSource(Protocol):
         ...
 
     async def aclose(self) -> None: ...
+
+
+class ListingSource(PriceSource, Protocol):
+    """A source that can search in two steps, so a caller decides which results are worth a
+    second request (a broker import's preview, Ruling 87)."""
+
+    async def find(self, query: str) -> list[Hit]:
+        """One search request: its results, without reading anything more."""
+        ...
+
+    async def complete(self, hit: Hit) -> Listing | None:
+        """The result as a listing: its currency read when the search didn't give it. None
+        when it can't be one finpanel can value or store."""
+        ...

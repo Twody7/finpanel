@@ -25,6 +25,7 @@ from finpanel.modules.investments.pricing._common import (
 )
 from finpanel.modules.investments.pricing.provider import (
     HistoryRow,
+    Hit,
     Listing,
     PriceError,
     PriceRateLimited,
@@ -119,62 +120,79 @@ class YahooSource:
 
     # Search
 
-    async def search(self, query: str) -> list[Listing]:
+    async def find(self, query: str) -> list[Hit]:
         payload = await self._get(
             "/v1/finance/search",
             {"q": query, "quotesCount": SEARCH_RESULTS, "newsCount": 0, "listsCount": 0},
         )
         items = payload.get("quotes") if isinstance(payload, dict) else None
-        found: list[dict[str, Any]] = []
+        cleaned = query.strip().upper()
+        isin = cleaned if _ISIN.match(cleaned) else None
+        hits: list[Hit] = []
         for item in items if isinstance(items, list) else []:
             if not isinstance(item, dict) or not isinstance(item.get("symbol"), str):
                 continue
+            kind = KINDS.get(str(item.get("quoteType")), "other")
             # Crypto is CoinGecko's: Yahoo's coin pairs are left out.
-            if KINDS.get(str(item.get("quoteType"))) == "crypto":
+            if kind == "crypto":
                 continue
-            found.append(item)
-        cleaned = query.strip().upper()
-        isin = cleaned if _ISIN.match(cleaned) else None
-        outcomes = await asyncio.gather(
-            *(self._meta(item["symbol"]) for item in found), return_exceptions=True
-        )
+            symbol: str = item["symbol"]
+            name = item.get("longname") or item.get("shortname") or symbol
+            currency = item.get("currency")
+            hits.append(
+                Hit(
+                    yahoo_symbol=symbol,
+                    kind=kind,
+                    name=str(name).strip(),
+                    exchange=str(item.get("exchange") or ""),
+                    isin=isin,
+                    currency=currency if isinstance(currency, str) and currency else None,
+                )
+            )
+        return hits
+
+    async def complete(self, hit: Hit) -> Listing | None:
+        if hit.currency is not None:
+            return self._listing(hit, hit.currency, hit.exchange)
+        meta = await self._meta(hit.yahoo_symbol)
+        raw_currency = meta.get("currency")
+        if not isinstance(raw_currency, str) or not raw_currency:
+            # A listing whose currency isn't known can't be valued: leave it out.
+            return None
+        return self._listing(hit, raw_currency, hit.exchange or str(meta.get("exchangeName") or ""))
+
+    async def search(self, query: str) -> list[Listing]:
+        """Every result, each one's currency read (Search results carry none)."""
+        hits = await self.find(query)
+        outcomes = await asyncio.gather(*(self.complete(h) for h in hits), return_exceptions=True)
         listings: list[Listing] = []
         limited: PriceRateLimited | None = None
-        for item, meta in zip(found, outcomes, strict=True):
-            if isinstance(meta, PriceRateLimited):
-                limited = meta
+        for outcome in outcomes:
+            if isinstance(outcome, PriceRateLimited):
+                limited = outcome
                 continue
-            if isinstance(meta, PriceError):
+            if isinstance(outcome, PriceError):
                 continue
-            if isinstance(meta, BaseException):
-                raise meta
-            listing = self._listing(item, meta, isin)
-            if listing is not None:
-                listings.append(listing)
+            if isinstance(outcome, BaseException):
+                raise outcome
+            if outcome is not None:
+                listings.append(outcome)
         if not listings and limited is not None:
             raise limited
         return listings
 
     @staticmethod
-    def _listing(item: dict[str, Any], meta: dict[str, Any], isin: str | None) -> Listing | None:
-        raw_currency = meta.get("currency")
-        if not isinstance(raw_currency, str) or not raw_currency:
-            # A listing whose currency isn't known can't be valued: leave it out.
-            return None
-        yahoo_symbol: str = item["symbol"]
-        kind = KINDS.get(str(item.get("quoteType")), "other")
-        name = item.get("longname") or item.get("shortname") or yahoo_symbol
-        exchange = item.get("exchange") or meta.get("exchangeName") or ""
+    def _listing(hit: Hit, raw_currency: str, exchange: str) -> Listing | None:
         try:
             listing = Listing(
-                kind=kind,
-                name=str(name).strip(),
-                symbol=_split(yahoo_symbol)[0],
-                exchange=str(exchange),
+                kind=hit.kind,
+                name=hit.name,
+                symbol=_split(hit.yahoo_symbol)[0],
+                exchange=exchange,
                 currency=main_unit(raw_currency),
-                isin=isin,
-                yahoo_symbol=yahoo_symbol,
-                av_symbol=av_symbol(yahoo_symbol, kind, raw_currency),
+                isin=hit.isin,
+                yahoo_symbol=hit.yahoo_symbol,
+                av_symbol=av_symbol(hit.yahoo_symbol, hit.kind, raw_currency),
                 coingecko_id=None,
             )
         except PriceUnavailable:

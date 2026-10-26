@@ -26,7 +26,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from finpanel.modules.investments.importers.statement import Lot, Position
 from finpanel.modules.investments.instruments import listing_of
 from finpanel.modules.investments.models import Holding, Instrument, LedgerEntry
-from finpanel.modules.investments.pricing.provider import Listing, PriceError
+from finpanel.modules.investments.pricing.provider import Hit, Listing, PriceError
 from finpanel.modules.investments.pricing.service import Pricing
 
 log = logging.getLogger("finpanel.investments")
@@ -66,6 +66,8 @@ DEGIRO_EXCHANGES = {
 }
 # Lines searched at once.
 CONCURRENCY = 4
+# New currency reads (one chart request each) per line, beside its one or two searches.
+READS_PER_LINE = 5
 
 
 @dataclass(frozen=True)
@@ -209,24 +211,67 @@ def _queries(position: Position, broker: Broker) -> list[str]:
     return list(dict.fromkeys(out))
 
 
-def _long_name(listing: Listing) -> str:
-    return " ".join(listing.name.split()).casefold()
+def _long_name(hit: Hit) -> str:
+    return " ".join(hit.name.split()).casefold()
 
 
-def _identity(listing: Listing) -> tuple[str, str, str]:
-    return (listing.kind, listing.symbol, listing.exchange)
-
-
-async def _ask(pricing: Pricing, query: str) -> list[Listing]:
-    """Yahoo's answer; a source that fails counts as nothing found."""
+async def _ask(pricing: Pricing, query: str) -> list[Hit]:
+    """Yahoo's results, without their currencies; a source that fails counts as nothing."""
     try:
-        return await pricing.search_listings(query)
+        return await pricing.find_listings(query)
     except PriceError:
         return []
 
 
+class Reads:
+    """The results' currency reads for one preview (Yahoo's search gives none: each costs a
+    chart request). A symbol is read once, whichever line asks, also while another line's read
+    of it is in flight. At most `READS_PER_LINE` new reads per line."""
+
+    def __init__(self, pricing: Pricing) -> None:
+        self.pricing = pricing
+        self._reads: dict[str, asyncio.Task[Listing | None]] = {}
+
+    def free(self, hit: Hit) -> bool:
+        """Whether completing the result costs no new request."""
+        return hit.currency is not None or hit.yahoo_symbol in self._reads
+
+    async def complete(self, hit: Hit) -> Listing | None:
+        if hit.currency is not None:
+            return await self.pricing.complete_listing(hit)
+        task = self._reads.get(hit.yahoo_symbol)
+        if task is None:
+            task = asyncio.create_task(self.pricing.complete_listing(hit))
+            self._reads[hit.yahoo_symbol] = task
+        # Shielded: one line giving up never cancels a read another line waits on.
+        listing = await asyncio.shield(task)
+        # The same security, whichever query found it first; this one's ISIN wins when given.
+        if listing is not None and hit.isin is not None and listing.isin != hit.isin:
+            listing = replace(listing, isin=hit.isin)
+        return listing
+
+    async def complete_some(self, hits: Sequence[Hit]) -> dict[str, Listing]:
+        """The results, most wanted first, read while the line's reads last; a result past
+        that is left out unless completing it is free."""
+        chosen: list[Hit] = []
+        left = READS_PER_LINE
+        for hit in hits:
+            if self.free(hit):
+                chosen.append(hit)
+            elif left > 0:
+                chosen.append(hit)
+                left -= 1
+        done = await asyncio.gather(*(self.complete(h) for h in chosen))
+        return {h.yahoo_symbol: listing for h, listing in zip(chosen, done, strict=True) if listing}
+
+    async def close(self) -> None:
+        for task in self._reads.values():
+            task.cancel()
+        await asyncio.gather(*self._reads.values(), return_exceptions=True)
+
+
 async def _by_isin_and_name(
-    pricing: Pricing, position: Position, broker: Broker, isin: str, market: str
+    reads: Reads, position: Position, broker: Broker, isin: str, market: str
 ) -> Match:
     """Ruling 87. Yahoo answers an ISIN with one listing of the fund, often not the broker's
     market (an ISIN traded on Xetra comes back as London's dollar line), so the line's name is
@@ -235,42 +280,71 @@ async def _by_isin_and_name(
     The candidates: the ISIN's first, then the name's, each once; those on the broker's market
     first. Pre-chosen: an ISIN result on the broker's market; else the one listing there whose
     long name is an ISIN result's (the same fund on the broker's market), which takes the
-    ISIN. Otherwise none."""
+    ISIN. Otherwise none.
+
+    Only the results that can matter have their currency read: the ISIN's, then the name's on
+    the broker's market, then the others while the line's reads last (`Reads`)."""
     queries = [isin] + ([position.name.strip()] if position.name.strip() else [])
-    by_isin, *rest = await asyncio.gather(*(_ask(pricing, q) for q in queries))
+    by_isin, *rest = await asyncio.gather(*(_ask(reads.pricing, q) for q in queries))
     by_name = rest[0] if rest else []
-    seen = {_identity(f) for f in by_isin}
-    fund = {_long_name(f) for f in by_isin}
-    merged = list(by_isin)
-    for found in by_name:
-        if _identity(found) in seen:
-            continue
-        seen.add(_identity(found))
-        same_fund = _long_name(found) in fund
-        # The same fund on another market: the same ISIN.
-        merged.append(replace(found, isin=isin) if same_fund and found.isin is None else found)
-    if not merged:
+    fund = {_long_name(h) for h in by_isin}
+    merged: dict[str, Hit] = {h.yahoo_symbol: h for h in by_isin}
+    for hit in by_name:
+        if hit.yahoo_symbol not in merged:
+            # The same fund on another market: the same ISIN.
+            same_fund = hit.isin is None and _long_name(hit) in fund
+            merged[hit.yahoo_symbol] = replace(hit, isin=isin) if same_fund else hit
+    hits = list(merged.values())
+    on_market = [h for h in hits if _yahoo_suffix(h.yahoo_symbol) == market]
+    from_isin = {h.yahoo_symbol for h in by_isin}
+    wanted = [
+        *(h for h in hits if h.yahoo_symbol in from_isin),
+        *(h for h in on_market if h.yahoo_symbol not in from_isin),
+        *(h for h in hits if h.yahoo_symbol not in from_isin and h not in on_market),
+    ]
+    listings = await reads.complete_some(wanted)
+    ordered = [
+        h for h in on_market + [h for h in hits if h not in on_market] if h.yahoo_symbol in listings
+    ]
+    if not ordered:
         return NO_MATCH
-    on_market = [f for f in merged if _yahoo_suffix(f.yahoo_symbol) == market]
-    ordered = on_market + [f for f in merged if f not in on_market]
-    wanted = yahoo_symbol(position, broker)
-    picks = [f for f in on_market if wanted and (f.yahoo_symbol or "").upper() == wanted]
+    shown = [h for h in on_market if h.yahoo_symbol in listings]
+    symbol = yahoo_symbol(position, broker)
+    picks = [h for h in shown if symbol and h.yahoo_symbol.upper() == symbol]
     if not picks:
-        picks = [f for f in on_market if f in by_isin]
+        picks = [h for h in shown if h.yahoo_symbol in from_isin]
     if not picks and fund:
-        picks = [f for f in on_market if _long_name(f) in fund]
+        picks = [h for h in shown if _long_name(h) in fund]
     selected = ordered.index(picks[0]) if len(picks) == 1 else None
-    return Match(tuple(ordered), selected)
+    return Match(tuple(listings[h.yahoo_symbol] for h in ordered), selected)
 
 
-async def search(pricing: Pricing, position: Position, broker: Broker) -> Match:
+def _first_wanted(hits: Sequence[Hit], position: Position, broker: Broker) -> list[Hit]:
+    """The broker's own symbol first, then its market's, then the rest."""
+    symbol = yahoo_symbol(position, broker)
+    market = suffix(position, broker)
+
+    def rank(hit: Hit) -> int:
+        if symbol and hit.yahoo_symbol.upper() == symbol:
+            return 0
+        return 1 if market is not None and _yahoo_suffix(hit.yahoo_symbol) == market else 2
+
+    return sorted(hits, key=rank)
+
+
+async def search(reads: Reads, position: Position, broker: Broker) -> Match:
     """Yahoo's listings for the line. With an ISIN and a known market, the ISIN and the name
-    (`_by_isin_and_name`); otherwise the first query that finds any."""
+    (`_by_isin_and_name`); otherwise the first query that finds any. Either way, at most
+    `READS_PER_LINE` new currency reads for the line."""
     market = suffix(position, broker)
     if position.isin and market is not None:
-        return await _by_isin_and_name(pricing, position, broker, position.isin, market)
+        return await _by_isin_and_name(reads, position, broker, position.isin, market)
     for query in _queries(position, broker):
-        found = await _ask(pricing, query)
+        hits = await _ask(reads.pricing, query)
+        if not hits:
+            continue
+        listings = await reads.complete_some(_first_wanted(hits, position, broker))
+        found = [listings[h.yahoo_symbol] for h in hits if h.yahoo_symbol in listings]
         if found:
             return Match(tuple(found), _exact(found, position, broker))
     return NO_MATCH
@@ -292,10 +366,11 @@ async def resolve_all(
     missing = [i for i, m in enumerate(out) if m is None]
     if missing and pricing is not None and budget_s > 0:
         gate = asyncio.Semaphore(CONCURRENCY)
+        reads = Reads(pricing)
 
         async def one(position: Position) -> Match:
             async with gate:
-                return await search(pricing, position, broker)
+                return await search(reads, position, broker)
 
         tasks = {i: asyncio.create_task(one(positions[i])) for i in missing}
         try:
@@ -306,6 +381,7 @@ async def resolve_all(
             for task in tasks.values():
                 task.cancel()
             await asyncio.gather(*tasks.values(), return_exceptions=True)
+            await reads.close()
         failed: BaseException | None = None
         for i, task in tasks.items():
             if task.cancelled():

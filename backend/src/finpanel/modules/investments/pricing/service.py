@@ -23,7 +23,9 @@ from finpanel.modules.investments.pricing.alphavantage import AlphaVantageSource
 from finpanel.modules.investments.pricing.coingecko import CoinGeckoSource
 from finpanel.modules.investments.pricing.provider import (
     HistoryRow,
+    Hit,
     Listing,
+    ListingSource,
     PriceError,
     PriceRateLimited,
     PriceSource,
@@ -88,7 +90,7 @@ class Pricing:
     def __init__(
         self,
         *,
-        yahoo: PriceSource,
+        yahoo: ListingSource,
         coingecko: PriceSource,
         alpha_vantage: PriceSource | None,
         settings: SettingsService,
@@ -152,15 +154,25 @@ class Pricing:
             unique.setdefault(key, listing)
         return sorted(unique.values(), key=lambda listing: _KIND_ORDER.get(listing.kind, 3))
 
-    async def search_listings(self, query: str) -> list[Listing]:
+    async def find_listings(self, query: str) -> list[Hit]:
         """Yahoo's exchange listings only, never CoinGecko's coins: what a broker's statement
-        line can be (Ruling 70), so its ISIN or name is sent to one source, not two. Raises
-        the source's error when it fails."""
+        line can be (Ruling 70), so its ISIN or name is sent to one source, not two. One
+        request; their currencies are read one at a time (`complete_listing`), only for the
+        results the caller wants. Raises the source's error when it fails."""
         try:
-            return await self.yahoo.search(query)
+            return await self.yahoo.find(query)
         except PriceError as exc:
             _failed(self.yahoo, exc)
             raise
+
+    async def complete_listing(self, hit: Hit) -> Listing | None:
+        """A result as a listing, reading its currency when the search didn't give it; None
+        when the source can't say or it isn't one finpanel can keep."""
+        try:
+            return await self.yahoo.complete(hit)
+        except PriceError as exc:
+            _failed(self.yahoo, exc)
+            return None
 
     # Quotes
 

@@ -374,6 +374,43 @@ async def test_an_isin_result_on_the_brokers_market_stays_the_pick(
     assert (line.selected, line.certain) == (0, True)
 
 
+async def test_a_line_costs_two_searches_and_at_most_five_currency_reads(
+    household: Household, db: AsyncSession, svc: SettingsService, fake_pricing: FakePricing
+) -> None:
+    """Yahoo's search gives no currency: each result read costs a chart request. Only those
+    that can matter are read: the ISIN's, then the name's on the broker's market, then others
+    while five last; the rest are left out."""
+    elsewhere = [
+        _fund(f"EX{i}", "PAR", f"EX{i}.PA", "EUR", name=f"Example fund {i}") for i in range(10)
+    ]
+    on_xetra = _fund("EXWE", "GER", "EXWE.DE", "EUR")
+    queries = Queries({FUND_ISIN: [LONDON_USD], FUND_LINE: [*elsewhere, on_xetra]})
+    fake_pricing.yahoo.search = queries  # type: ignore[method-assign]
+    line = await _resolve(db, svc, household, queries)
+    assert len(queries.asked) == 2
+    read = fake_pricing.yahoo.completed
+    assert len(read) == 5
+    # The ISIN's and the broker's market's first, whatever Yahoo's order.
+    assert read[:2] == ["EXWD.L", "EXWE.DE"]
+    assert [c.yahoo_symbol for c in line.candidates] == ["EXWE.DE", "EXWD.L", *read[2:]]
+    assert (line.selected, line.certain) == (0, True)
+
+
+async def test_a_listing_seen_on_several_lines_is_read_once(
+    household: Household, db: AsyncSession, svc: SettingsService, fake_pricing: FakePricing
+) -> None:
+    other_isin = "IE00AAAA0043"
+    queries = Queries({FUND_ISIN: [LONDON_USD], other_isin: [LONDON_USD], FUND_LINE: BY_NAME[:2]})
+    fake_pricing.yahoo.search = queries  # type: ignore[method-assign]
+    lines = [_fund_line(), position(other_isin, name=FUND_LINE, isin=other_isin, exchange="XET")]
+    out = await _preview(db, svc, household, statement(lines, [], broker="degiro"))
+    read = fake_pricing.yahoo.completed
+    assert sorted(read) == ["EXWD.AS", "EXWD.L", "EXWE.DE"]
+    assert all(len(p.candidates) == 3 for p in out.positions)
+    # Each line's own ISIN on the listing its own search found.
+    assert [p.candidates[1].isin for p in out.positions] == [FUND_ISIN, other_isin]
+
+
 async def test_the_search_goes_symbol_then_name_until_one_answers(
     household: Household, db: AsyncSession, svc: SettingsService, fake_pricing: FakePricing
 ) -> None:

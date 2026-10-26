@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from collections.abc import Iterator
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
@@ -12,7 +13,7 @@ from finpanel.modules.banking.models import Account
 from finpanel.modules.household.models import Household
 from finpanel.modules.investments.models import Holding, Instrument
 from finpanel.modules.investments.pricing import service as pricing_service
-from finpanel.modules.investments.pricing.provider import Listing, PriceUnavailable, Quote
+from finpanel.modules.investments.pricing.provider import Hit, Listing, PriceUnavailable, Quote
 from finpanel.modules.investments.pricing.service import Pricing
 from finpanel.modules.settings.service import SettingsService
 
@@ -69,6 +70,9 @@ class FakePriceSource:
         self.as_of = datetime(2026, 10, 23, 15, 30, tzinfo=UTC)
         self.raise_on: dict[str, list[Exception | None]] = {}
         self.asked: list[Listing] = []
+        # Results' currencies read (`complete`), by Yahoo symbol, in order.
+        self.completed: list[str] = []
+        self._found: dict[str, Listing] = {}
         self.calls: list[str] = []
         self.closed = False
 
@@ -88,6 +92,24 @@ class FakePriceSource:
     async def search(self, query: str) -> list[Listing]:
         self._check("search")
         return list(self.results)
+
+    async def find(self, query: str) -> list[Hit]:
+        """`search`'s listings as results without a currency (Yahoo's search gives none), so
+        each one `complete` makes a listing counts as a read (`completed`). A test that
+        replaces `search` replaces what this finds."""
+        # As Yahoo: a result carries the ISIN only when the query was one.
+        isin = query if re.fullmatch(r"[A-Z]{2}[A-Z0-9]{9}[0-9]", query) else None
+        hits = []
+        for found in await self.search(query):
+            symbol = found.yahoo_symbol or found.symbol
+            self._found[symbol] = found
+            hits.append(Hit(symbol, found.kind, found.name, found.exchange, isin, None))
+        return hits
+
+    async def complete(self, hit: Hit) -> Listing | None:
+        self._check("complete")
+        self.completed.append(hit.yahoo_symbol)
+        return self._found.get(hit.yahoo_symbol)
 
     async def latest(self, listings: list[Listing]) -> dict[Listing, Quote]:
         self._check("latest")
