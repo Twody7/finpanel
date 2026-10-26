@@ -31,9 +31,9 @@ const children = (names: string[], enabled = true) =>
   );
 
 test("the Household row names the children", async () => {
-  children(["Ana", "Teo"]);
+  children(["Leo", "Mira"]);
   renderReview();
-  expect(await screen.findByText("Children · Ana, Teo")).toBeInTheDocument();
+  expect(await screen.findByText("Children · Leo, Mira")).toBeInTheDocument();
 });
 
 test("children on with no names says so", async () => {

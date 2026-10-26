@@ -1036,7 +1036,7 @@ function childrenAre(children: { id: string; name: string }[], enabled = true) {
 }
 
 test("Belongs to appears in Manage account only while children are on", async () => {
-  childrenAre([{ id: "c-1", name: "Teo" }], false);
+  childrenAre([{ id: "c-1", name: "Mira" }], false);
   const first = render(
     <ManageAccountDialog account={manual} onClose={() => {}} />,
     { wrapper: TestProviders },
@@ -1062,7 +1062,7 @@ test("Belongs to appears in Manage account only while children are on", async ()
   second.unmount();
 
   childrenAre([
-    { id: "c-1", name: "Teo" },
+    { id: "c-1", name: "Mira" },
     { id: "c-2", name: "Maria" },
   ]);
   render(<ManageAccountDialog account={manual} onClose={() => {}} />, {
@@ -1073,7 +1073,7 @@ test("Belongs to appears in Manage account only while children are on", async ()
   })) as HTMLSelectElement;
   expect([...owner.options].map((o) => o.textContent)).toEqual([
     "Household",
-    "Teo",
+    "Mira",
     "Maria",
   ]);
   expect(owner).toHaveValue("");
@@ -1083,7 +1083,7 @@ test("Belongs to appears in Manage account only while children are on", async ()
 });
 
 test("giving an account to a child saves at once, with an Undo that gives it back", async () => {
-  childrenAre([{ id: "c-1", name: "Teo" }]);
+  childrenAre([{ id: "c-1", name: "Mira" }]);
   let owner: string | null = null;
   const patches: unknown[] = [];
   server.use(
@@ -1105,7 +1105,7 @@ test("giving an account to a child saves at once, with an Undo that gives it bac
   await user.selectOptions(select, "c-1");
   await waitFor(() => expect(patches).toEqual([{ owner_child_id: "c-1" }]));
   expect(
-    await screen.findByText("Cash at a broker now belongs to Teo"),
+    await screen.findByText("Cash at a broker now belongs to Mira"),
   ).toBeInTheDocument();
   await waitFor(() => expect(select).toHaveValue("c-1"));
   await user.click(screen.getByRole("button", { name: "Undo" }));
@@ -1123,7 +1123,7 @@ test("giving an account to a child saves at once, with an Undo that gives it bac
 
 test("a refused owner goes back to what it was, and says why under the select", async () => {
   childrenAre([
-    { id: "c-1", name: "Teo" },
+    { id: "c-1", name: "Mira" },
     { id: "c-2", name: "Maria" },
   ]);
   server.use(
@@ -1157,7 +1157,7 @@ test("a refused owner goes back to what it was, and says why under the select", 
 });
 
 test("Belongs to keeps the keyboard focus while it saves", async () => {
-  childrenAre([{ id: "c-1", name: "Teo" }]);
+  childrenAre([{ id: "c-1", name: "Mira" }]);
   let release!: () => void;
   const held = new Promise<void>((r) => (release = r));
   server.use(
@@ -1178,7 +1178,7 @@ test("Belongs to keeps the keyboard focus while it saves", async () => {
   expect(select).toHaveFocus();
   release();
   expect(
-    await screen.findByText("Cash at a broker now belongs to Teo"),
+    await screen.findByText("Cash at a broker now belongs to Mira"),
   ).toBeInTheDocument();
   expect(select).toHaveFocus();
 });

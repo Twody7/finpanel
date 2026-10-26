@@ -924,9 +924,9 @@ async def test_a_childs_lot_needs_children_on_and_never_lands_in_another_childs_
     household: Household, db: AsyncSession, svc: SettingsService, broker: Account
 ) -> None:
     await _local(db, household)
-    ana = HouseholdChild(household_id=household.id, name="Ana")
-    tom = HouseholdChild(household_id=household.id, name="Tom")
-    db.add_all([ana, tom])
+    leo = HouseholdChild(household_id=household.id, name="Leo")
+    max = HouseholdChild(household_id=household.id, name="Max")
+    db.add_all([leo, max])
     await db.flush()
     st = statement(
         [xtb_position("ALPW.DE", units="1")],
@@ -935,21 +935,21 @@ async def test_a_childs_lot_needs_children_on_and_never_lands_in_another_childs_
     out = await _preview(db, svc, household, st, broker)
     key = out.lots[0].key
     with pytest.raises(Conflict, match="Turn children's savings on"):
-        await _commit(db, svc, household, body_from(out, account=broker, owners={key: ana.id}))
-    anas = await banking.create_manual_account(
+        await _commit(db, svc, household, body_from(out, account=broker, owners={key: leo.id}))
+    leos = await banking.create_manual_account(
         db,
         household_id=household.id,
         actor_id=ACTOR,
-        display_name="Ana's broker",
+        display_name="Leo's broker",
         manual_kind="broker_cash",
         currency="EUR",
         amount=Decimal(0),
     )
-    anas.owner_child_id = ana.id
+    leos.owner_child_id = leo.id
     await db.flush()
-    with pytest.raises(Conflict, match="Ana's name"):
+    with pytest.raises(Conflict, match="Leo's name"):
         await _commit(
-            db, svc, household, body_from(out, account=anas, owners={key: tom.id}),
+            db, svc, household, body_from(out, account=leos, owners={key: max.id}),
             children_on=True,
         )  # fmt: skip
     stranger = uuid.uuid4()
@@ -1298,9 +1298,9 @@ async def test_fewer_units_than_lots_no_one_owner_can_give_up_is_refused_saying_
     household: Household, db: AsyncSession, svc: SettingsService, broker: Account
 ) -> None:
     await _local(db, household)
-    ana = HouseholdChild(household_id=household.id, name="Ana")
-    tom = HouseholdChild(household_id=household.id, name="Tom")
-    db.add_all([ana, tom])
+    leo = HouseholdChild(household_id=household.id, name="Leo")
+    max = HouseholdChild(household_id=household.id, name="Max")
+    db.add_all([leo, max])
     await db.flush()
     st = statement(
         [xtb_position("ALPW.DE", units="1")],
@@ -1311,7 +1311,7 @@ async def test_fewer_units_than_lots_no_one_owner_can_give_up_is_refused_saying_
     )
     out = await _preview(db, svc, household, st, broker)
     first, second = (item.key for item in out.lots)
-    body = body_from(out, account=broker, owners={first: ana.id, second: tom.id})
+    body = body_from(out, account=broker, owners={first: leo.id, second: max.id})
     with pytest.raises(Conflict) as refused:
         await _commit(db, svc, household, body, children_on=True)
     assert refused.value.detail == (

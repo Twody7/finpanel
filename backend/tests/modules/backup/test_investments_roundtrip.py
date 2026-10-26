@@ -70,7 +70,7 @@ async def _seed_investments(url: str) -> None:
         async with make_session_factory(engine)() as s:
             household = (await s.execute(select(Household))).scalar_one()
             hid = household.id
-            child = HouseholdChild(household_id=hid, name="Ana")
+            child = HouseholdChild(household_id=hid, name="Leo")
             s.add(child)
             await s.flush()
             broker = Account(
@@ -84,7 +84,7 @@ async def _seed_investments(url: str) -> None:
                 household_id=hid,
                 kind="manual",
                 manual_kind="broker_cash",
-                display_name="Ana's savings",
+                display_name="Leo's savings",
                 currency="EUR",
                 owner_child_id=child.id,
             )
@@ -349,7 +349,7 @@ async def test_investments_and_children_come_back_whole_from_a_daily_backup(
                 )
             ).scalar_one()
             child = (await s.execute(select(HouseholdChild.id, HouseholdChild.name))).one()
-            assert (in_name, child.name) == (child.id, "Ana")
+            assert (in_name, child.name) == (child.id, "Leo")
             assert isinstance(in_name, uuid.UUID)
             imported = (
                 await s.execute(

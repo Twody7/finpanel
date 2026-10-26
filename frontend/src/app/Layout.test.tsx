@@ -265,7 +265,7 @@ function childrenMenu(children: { id: string; name: string }[] | "pending") {
 }
 
 test("the menu says Child when there is exactly one", async () => {
-  childrenMenu([{ id: "c1", name: "Ana" }]);
+  childrenMenu([{ id: "c1", name: "Leo" }]);
   showAt("/expenses");
   expect(await screen.findByRole("link", { name: "Child" })).toHaveAttribute(
     "href",
@@ -275,7 +275,7 @@ test("the menu says Child when there is exactly one", async () => {
 
 test("the menu says Children for two children", async () => {
   childrenMenu([
-    { id: "c1", name: "Ana" },
+    { id: "c1", name: "Leo" },
     { id: "c2", name: "Rui" },
   ]);
   showAt("/expenses");

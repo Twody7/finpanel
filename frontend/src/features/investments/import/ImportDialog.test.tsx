@@ -179,10 +179,10 @@ function resultFixture(over: Partial<ImportResult> = {}): ImportResult {
   };
 }
 
-const TEO = { id: "c-1", name: "Teo", holdings: 0, accounts: 0 };
+const MIRA = { id: "c-1", name: "Mira", holdings: 0, accounts: 0 };
 
 /** Children's savings on, with these children. */
-function childrenOn(children = [TEO]) {
+function childrenOn(children = [MIRA]) {
   server.use(
     http.get("/api/v1/settings/schema", () =>
       HttpResponse.json([
@@ -452,12 +452,12 @@ test("with children on, each new lot has its For and All lots for sets the line"
     within(pickers[0]!)
       .getAllByRole("option")
       .map((o) => o.textContent),
-  ).toEqual(["Household", "Teo"]);
+  ).toEqual(["Household", "Mira"]);
   expect(review.getByText("Already imported")).toBeVisible();
 
-  await user.selectOptions(pickers[1]!, "Teo");
+  await user.selectOptions(pickers[1]!, "Mira");
   expect(review.getByLabelText("All lots for")).toHaveDisplayValue("Mixed");
-  await user.selectOptions(review.getByLabelText("All lots for"), "Teo");
+  await user.selectOptions(review.getByLabelText("All lots for"), "Mira");
   expect(pickers.map((p) => (p as HTMLSelectElement).value)).toEqual([
     "c-1",
     "c-1",
@@ -490,7 +490,7 @@ test("into an account in a child's name, no For: the account decides", async () 
   const { user, review } = await toReview(
     "Junior broker · EUR" as "Broker One · EUR",
   );
-  expect(review.getByText(/In Teo's name/)).toBeVisible();
+  expect(review.getByText(/In Mira's name/)).toBeVisible();
   await user.click(
     review.getByRole("button", { name: "Show 2 lots of ALPW.DE" }),
   );
@@ -682,7 +682,7 @@ test("a refused commit names its line, keeps the choices, and says a child's ear
   await user.click(
     review.getByRole("button", { name: "Show 2 lots of ALPW.DE" }),
   );
-  await user.selectOptions(review.getByLabelText("All lots for"), "Teo");
+  await user.selectOptions(review.getByLabelText("All lots for"), "Mira");
   await user.click(review.getByRole("button", { name: "Save" }));
   const alert = await review.findByRole("alert");
   expect(alert).toHaveTextContent(
@@ -1048,7 +1048,7 @@ test("on another listing, a line's already imported and starting units are left 
     review.getByRole("button", { name: "Show 2 lots of ALPW.DE" }),
   );
   expect(review.getAllByRole("combobox", { name: /^For: / })).toHaveLength(2);
-  await user.selectOptions(review.getByLabelText("All lots for"), "Teo");
+  await user.selectOptions(review.getByLabelText("All lots for"), "Mira");
   await user.click(review.getByRole("button", { name: "Skip SIGM.US" }));
   await user.click(review.getByRole("button", { name: "Skip GAMC.US" }));
   await user.click(review.getByRole("button", { name: "Save" }));
@@ -1086,7 +1086,7 @@ test("a refusal over fewer units than the lots doesn't blame units held before t
   await user.click(
     review.getByRole("button", { name: "Show 2 lots of ALPW.DE" }),
   );
-  await user.selectOptions(review.getByLabelText("All lots for"), "Teo");
+  await user.selectOptions(review.getByLabelText("All lots for"), "Mira");
   await user.click(review.getByRole("button", { name: "Save" }));
   const alert = await review.findByRole("alert");
   expect(alert).toHaveTextContent("check who its lots are for");
