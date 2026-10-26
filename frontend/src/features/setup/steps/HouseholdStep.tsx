@@ -145,6 +145,8 @@ export function HouseholdStep({
       await switching.mutateAsync(true);
       serverOn.current = true;
     }
+    // Deletes first: a saved name taken off and typed again is a new one, not a clash.
+    await deleteRemoved();
     let refused = false;
     for (const row of [...rowsRef.current]) {
       if (row.id) continue;
@@ -168,7 +170,6 @@ export function HouseholdStep({
         );
       }
     }
-    await deleteRemoved();
     return !refused;
   }
 

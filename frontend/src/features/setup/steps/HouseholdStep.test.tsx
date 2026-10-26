@@ -74,7 +74,12 @@ function childrenApi(
     http.post("/api/v1/household/children", async ({ request }) => {
       const { name } = (await request.json()) as { name: string };
       calls.push(`POST ${name}`);
-      if (opts.taken?.includes(name)) return problem(409, "conflict", "taken");
+      // As the server: a name already there, in any case, is refused.
+      if (
+        opts.taken?.includes(name) ||
+        list.some((c) => c.name.toLowerCase() === name.toLowerCase())
+      )
+        return problem(409, "conflict", "taken");
       const c = { id: `n-${name}`, name, holdings: 0, accounts: 0 };
       list.push(c);
       return HttpResponse.json(c, { status: 201 });
@@ -215,6 +220,17 @@ test("coming back from Review fills the names and deletes a removed one", async 
   await user.click(screen.getByRole("button", { name: /continue/i }));
   await waitFor(() => expect(onDone).toHaveBeenCalled());
   expect(calls).toEqual(["PATCH household", "DELETE c0"]);
+});
+
+test("a saved name removed and typed again is deleted before it is added", async () => {
+  const calls = childrenApi({ enabled: true, names: ["Ana", "Teo"] });
+  const { user, onDone } = setup();
+  expect(await screen.findByText("Ana")).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: /remove ana/i }));
+  await user.type(screen.getByLabelText(/add a child/i), "ana{Enter}");
+  await user.click(screen.getByRole("button", { name: /continue/i }));
+  await waitFor(() => expect(onDone).toHaveBeenCalled());
+  expect(calls).toEqual(["PATCH household", "DELETE c0", "POST ana"]);
 });
 
 test("a load that fails, then succeeds after typing, keeps what was typed", async () => {
