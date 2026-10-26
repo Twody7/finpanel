@@ -111,6 +111,12 @@ def _cash(sheets: dict[str, list[Row]]) -> Decimal | None:
     return None
 
 
+def _cash_range(sheets: dict[str, list[Row]]) -> tuple[date | None, date | None]:
+    rows = _find_sheet(sheets, "cash operations")
+    head = _header_index(rows, "type", "amount") if rows else None
+    return _range(rows, head) if rows and head else (None, None)
+
+
 def parse(data: bytes, file_name: str | None = None) -> Statement:
     xlsx, member = xlsx_bytes(data, LABEL_XTB)
     sheets = read_sheets(xlsx, LABEL_XTB)
@@ -126,7 +132,7 @@ def parse(data: bytes, file_name: str | None = None) -> Statement:
     for needed in ("category", "type", "open price", "open time"):
         if needed not in cols:
             raise StatementError(f"XTB's Open Positions sheet has no '{needed.title()}' column.")
-    c_instr = cols.get("instrument", 0)
+    c_instr = cols.get("instrument/position", cols.get("instrument", 0))
 
     positions: list[Position] = []
     lots: list[Lot] = []
@@ -154,14 +160,16 @@ def parse(data: bytes, file_name: str | None = None) -> Statement:
                     exchange_hint=suffix,
                     kind_hint=kind,
                     units=units,
-                    currency=(_text(_cell(row, cols.get("currency"))) or "").upper(),
+                    currency=(
+                        _text(_cell(row, cols.get("currency"))) or ""
+                    ).upper(),  # else the account's
                 )
             )
             key = ticker
             continue
         if key is None or instrument is None:
             continue
-        if _norm(_cell(row, cols["type"])) != "buy":
+        if _norm(_cell(row, cols["type"])) != "buy" or not _position_id(instrument).isdigit():
             continue
         units = parse_decimal(_cell(row, cols["volume"]))
         if units is None or units <= 0:
@@ -192,14 +200,9 @@ def parse(data: bytes, file_name: str | None = None) -> Statement:
     positions = [
         p if p.currency else Position(**{**p.__dict__, "currency": currency}) for p in positions
     ]
-    start, end = _range(rows, head)
+    start, end = _cash_range(sheets)
     if start is None:
-        for other in sheets.values():
-            h = _header_index(other, "type", "amount")
-            if h:
-                start, end = _range(other, h)
-                if start:
-                    break
+        start, end = _range(rows, head)
     return Statement(
         broker="xtb",
         account_currency=currency.upper(),

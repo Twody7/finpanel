@@ -163,6 +163,8 @@ def read_sheets(xlsx: bytes, label: str) -> dict[str, list[Row]]:
             raise StatementError(f"{label} has more than {MAX_SHEETS} sheets.")
         out: dict[str, list[Row]] = {}
         for ws in sheets:
+            # Some writers store no usable dimension, and read-only mode then yields one row.
+            ws.reset_dimensions()
             rows: list[Row] = []
             for scanned, row in enumerate(ws.iter_rows(values_only=True), start=1):
                 if scanned > _MAX_SCANNED_ROWS:
