@@ -8,9 +8,10 @@ the instruments, the lots, the gap against the broker's units (`ledger.record_im
 cash. Then it queues what a first entry would (Ruling 76), the listings' logos and one price
 refresh (Ruling 75): no source is asked while the request waits.
 
-Prices: an XTB lot is in its chosen listing's own currency, a London (.UK) one in pence
-(Ruling 78); a DEGIRO lot in its line's currency. A lot in another currency than its listing's
-is converted at its day's ECB rate, or kept without its price when there is none: never refused.
+Prices: an XTB lot is in its chosen listing's own currency, and a London (.UK) one in pence
+when that listing is quoted in pounds (Ruling 86, decided at commit, where the listing is
+known); a DEGIRO lot in its line's currency. A lot in another currency than its listing's is
+converted at its day's ECB rate, or kept without its price when there is none: never refused.
 """
 
 from __future__ import annotations
@@ -41,8 +42,7 @@ from finpanel.modules.investments.importers.statement import (
 from finpanel.modules.investments.logos import service as logos
 from finpanel.modules.investments.models import Holding, Instrument, LedgerEntry
 from finpanel.modules.investments.pricing import service as pricing_service
-from finpanel.modules.investments.pricing._common import in_main_unit
-from finpanel.modules.investments.pricing.provider import Listing
+from finpanel.modules.investments.pricing.provider import Listing, in_main_unit
 from finpanel.modules.investments.schemas import (
     MAX_IMPORT_LOTS,
     MAX_IMPORT_POSITIONS,
@@ -81,8 +81,8 @@ TOO_MANY_LOTS = (
     f"finpanel imports up to {MAX_IMPORT_LOTS:,} at once"
 )
 CASH_CURRENCY = "{label} is in {statement} and {account} in {currency}: pick a {statement} account"
-# London's lines on XTB: prices in pence (Ruling 78).
-PENCE_MARKET = "UK"
+# London's lines on XTB: prices in pence when the listing is quoted in pounds (Ruling 86).
+PENCE_SUFFIX = ".UK"
 
 
 # Reading the files
@@ -122,13 +122,10 @@ def _plain(value: Decimal) -> Decimal:
 
 
 def _lot_price(position: Position, lot: Lot, broker: Broker) -> tuple[Decimal | None, str | None]:
-    """The lot's price and its currency (None: the chosen listing's own)."""
+    """The lot's price and its currency (None: the chosen listing's own). XTB's are always the
+    listing's, as the broker wrote them: a London line's pence are decided at commit."""
     price = lot.price
-    if broker == "xtb":
-        if (position.exchange_hint or "").upper() == PENCE_MARKET:
-            return (None if price is None else price / 100), "GBP"
-        return price, None
-    if position.currency is None:
+    if broker == "xtb" or position.currency is None:
         return price, None
     if price is None:
         return None, in_main_unit(ZERO, position.currency)[1]
@@ -140,21 +137,15 @@ def _key(listing: Listing) -> tuple[str, str, str, str | None]:
 
 
 async def _held(
-    session: AsyncSession, account_id: uuid.UUID, instrument_ids: list[uuid.UUID]
+    session: AsyncSession, account_id: uuid.UUID
 ) -> tuple[dict[uuid.UUID, Decimal], dict[uuid.UUID, set[str]]]:
     """What the account holds of each instrument (every owner), and the external ids there."""
     units: dict[uuid.UUID, Decimal] = defaultdict(Decimal)
     ids: dict[uuid.UUID, set[str]] = defaultdict(set)
-    if not instrument_ids:
-        return units, ids
     rows = await session.execute(
         select(Holding.instrument_id, LedgerEntry.units, LedgerEntry.external_id)
         .join(LedgerEntry, LedgerEntry.holding_id == Holding.id)
-        .where(
-            Holding.account_id == account_id,
-            Holding.instrument_id.in_(instrument_ids),
-            Holding.exchange_asset.is_(None),
-        )
+        .where(Holding.account_id == account_id, Holding.exchange_asset.is_(None))
     )
     for instrument_id, amount, external_id in rows.tuples():
         units[instrument_id] += amount
@@ -170,9 +161,12 @@ async def preview(
     statement: Statement,
     *,
     account_id: uuid.UUID | None = None,
+    started: float | None = None,
 ) -> BrokerImportPreviewOut:
-    """What the commit would write for this statement, line by line. Writes nothing."""
-    started = time.monotonic()
+    """What the commit would write for this statement, line by line. Writes nothing. `started`
+    (`time.monotonic()`) is when the request began, so reading the files counts against the
+    budget too."""
+    started = time.monotonic() if started is None else started
     if len(statement.positions) > MAX_IMPORT_POSITIONS:
         raise Unprocessable(TOO_MANY_LINES)
     if len(statement.lots) > MAX_IMPORT_LOTS:
@@ -186,17 +180,23 @@ async def preview(
     lot_ids: dict[str, set[str]] = defaultdict(set)
     for lot in statement.lots:
         lot_ids[lot.position_key].add(lot.external_id)
+    held: dict[uuid.UUID, Decimal] = {}
+    imported: dict[uuid.UUID, set[str]] = {}
+    if account_id is not None:
+        held, imported = await _held(session, account_id)
     unknown = any(local.match(p, broker, lot_ids[p.key]) is None for p in statement.positions)
+    pricing = await pricing_service.FACTORY(settings) if unknown else None
+    # Everything is read: end the (read-only) transaction, so no connection sits idle in one
+    # while the sources answer.
+    await session.commit()
     budget = PREVIEW_BUDGET_S - (time.monotonic() - started)
-    if unknown:
-        async with await pricing_service.FACTORY(settings) as pricing:
-            matches = await resolve.resolve_all(
-                local, pricing, statement.positions, statement.lots, broker, budget_s=budget
-            )
-    else:
+    try:
         matches = await resolve.resolve_all(
-            local, None, statement.positions, statement.lots, broker, budget_s=budget
+            local, pricing, statement.positions, statement.lots, broker, budget_s=budget
         )
+    finally:
+        if pricing is not None:
+            await pricing.aclose()
 
     owned = {_key(instruments.listing_of(i)): i.id for i in local.owned}
     chosen: dict[str, uuid.UUID] = {}
@@ -205,10 +205,6 @@ async def preview(
             found = owned.get(_key(match.candidates[match.selected]))
             if found is not None:
                 chosen[position.key] = found
-    held: dict[uuid.UUID, Decimal] = {}
-    imported: dict[uuid.UUID, set[str]] = {}
-    if account_id is not None:
-        held, imported = await _held(session, account_id, sorted(set(chosen.values())))
 
     by_key = {p.key: p for p in statement.positions}
     lots: list[BrokerImportLotOut] = []
@@ -289,13 +285,23 @@ async def preview(
 
 
 def _stored_price(value: Decimal) -> Decimal | None:
-    price = max(value.quantize(UNITS), UNITS)
-    return price if price < MAX_PRICE else None
+    """None for a price too large to store: compared first, as quantizing it would overflow."""
+    if value >= MAX_PRICE:
+        return None
+    return max(value.quantize(UNITS), UNITS)
 
 
 def _stored_fees(value: Decimal) -> Decimal | None:
-    fees = value.quantize(MONEY)
-    return fees if fees < MAX_FEES else None
+    if value >= MAX_FEES:
+        return None
+    return value.quantize(MONEY)
+
+
+def _in_pence(broker: Broker, key: str, listing_currency: str) -> bool:
+    """An XTB London line (its key is XTB's ticker, "VOD.UK") on a listing quoted in pounds:
+    XTB writes its prices in pence (Ruling 86). On a listing in another currency (a London
+    ETF quoted in dollars) they are that currency's, as on every other market."""
+    return broker == "xtb" and key.upper().endswith(PENCE_SUFFIX) and listing_currency == "GBP"
 
 
 async def _rows(
@@ -304,6 +310,7 @@ async def _rows(
     """Each line's lots in its listing's currency: another currency at the lot's day's rate,
     or with no price (and so no fees) when there is none (Ruling 78)."""
     currency_of = {p.key: p.listing.currency for p in body.positions}
+    pence = {p.key for p in body.positions if _in_pence(body.broker, p.key, p.listing.currency)}
 
     def source(lot: BrokerImportLotIn, given: str | None) -> str:
         return given or currency_of[lot.position_key]
@@ -339,6 +346,9 @@ async def _rows(
     for lot in body.lots:
         price = converted(lot.price, lot, lot.currency)
         fees = converted(lot.fees, lot, lot.fees_currency)
+        if lot.position_key in pence:
+            price = None if price is None else price / 100
+            fees = None if fees is None else fees / 100
         price = None if price is None else _stored_price(price)
         # Fees go with a price, as for an entry recorded by hand.
         fees = None if fees is None or price is None else _stored_fees(fees)
@@ -412,7 +422,9 @@ async def commit(
     today = valuation.today()
     holdings: list[ledger.ImportHolding] = []
     added: list[Instrument] = []
-    for position in body.positions:
+    # One order for every import, so two at once never wait on each other's new instruments
+    # the other way round.
+    for position in sorted(body.positions, key=lambda p: _key(p.listing.to_listing())):
         instrument = await instruments.get_or_create_instrument(
             session, household_id, position.listing.to_listing()
         )
@@ -462,7 +474,7 @@ async def commit(
         account_id=account_id,
         holdings=outcome.holdings,
         entries=outcome.entries,
-        skipped=outcome.skipped,
+        already=outcome.already,
         starting=outcome.openings,
         edited=outcome.edits,
         cash=cash,

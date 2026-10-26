@@ -67,12 +67,12 @@ def _limits() -> tuple[int, int]:
 def test_every_other_route_keeps_the_1m_body_limit() -> None:
     server, _ = _limits()
     assert server == 1024 * 1024
-    # Exactly six limits: the server's, the spreadsheet preview's, the two broker import
-    # previews', and one each for the two restore routes. A raise anywhere else (say in
-    # location /api/) would lift every route nested under it.
+    # Exactly seven limits: the server's, the spreadsheet preview's, the two broker import
+    # previews' and its commit's, and one each for the two restore routes. A raise anywhere
+    # else (say in location /api/) would lift every route nested under it.
     conf = TEMPLATE.read_text()
     assert re.findall(r"client_max_body_size (\S+);", conf) == [
-        "1m", "6m", "6m", "11m", "210m", "210m",
+        "1m", "6m", "6m", "11m", "2m", "210m", "210m",
     ]  # fmt: skip
 
 
@@ -90,16 +90,87 @@ def test_a_broker_import_preview_takes_its_files_and_no_more(broker: str, files:
     reaches the API (which refuses a larger one in plain words), and the raise stays bounded.
     Exact matches, and the read timeout is the /api/ one."""
     conf = TEMPLATE.read_text()
-    head = f"location = /api/v1/investments/imports/{broker}/preview"
-    found = re.search(rf"\n        {re.escape(head)} \{{(.*?)\n        \}}", conf, flags=re.S)
-    assert found, f"{head} missing"
-    body = found.group(1)
+    body = _nested(conf, f"location = /api/v1/investments/imports/{broker}/preview")
     limit = re.search(r"client_max_body_size (\S+);", body)
     assert limit is not None
     assert files * statement.MAX_FILE_BYTES + HEADROOM <= _bytes(limit.group(1))
     assert _bytes(limit.group(1)) <= files * statement.MAX_FILE_BYTES + 1024 * 1024
     assert "proxy_read_timeout" not in body and "proxy_request_buffering" not in body
     assert "proxy_pass http://api:8000;" in body
+
+
+def _nested(conf: str, head: str) -> str:
+    """A location inside `location /api/`."""
+    found = re.search(rf"\n        {re.escape(head)} \{{(.*?)\n        \}}", conf, flags=re.S)
+    assert found, f"{head} missing"
+    return found.group(1)
+
+
+def _largest_commit() -> tuple[int, int]:
+    """The longest commit the API accepts, as a browser sends it (compact JSON): every field
+    at its longest, 200 lines and 2,000 lots. Also with each lot's preview-only `key` and
+    `already` echoed back, which the API ignores."""
+    import json
+
+    from finpanel.modules.investments.schemas import (
+        MAX_IMPORT_LOTS,
+        MAX_IMPORT_POSITIONS,
+        BrokerImportCommitIn,
+    )
+
+    units = "9" * 18 + "." + "9" * 10
+    listing = {
+        "kind": "other", "name": "N" * 140, "symbol": "S" * 32, "exchange": "E" * 32,
+        "currency": "EUR", "isin": "I" * 12, "yahoo_symbol": "Y" * 40, "av_symbol": "A" * 40,
+        "coingecko_id": "C" * 80,
+    }  # fmt: skip
+    one_id = "0" * 8 + "-0000-7000-8000-" + "0" * 12
+    body = {
+        "broker": "degiro",
+        "account_id": one_id,
+        "new_account": None,
+        "cash": {"amount": "-" + "9" * 13 + ".9999", "currency": "EUR"},
+        "start_day": "2025-01-01",
+        "end_day": "2025-12-31",
+        "positions": [
+            {"key": f"{i:080d}", "listing": {**listing, "symbol": f"{i:032d}"}, "units": units}
+            for i in range(MAX_IMPORT_POSITIONS)
+        ],
+        "lots": [
+            {
+                "position_key": f"{i % MAX_IMPORT_POSITIONS:080d}",
+                "external_id": f"{i:080d}",
+                "day": "2025-12-31",
+                "type": "sell",
+                "units": "-" + units,
+                "price": units,
+                "currency": "EUR",
+                "fees": "9" * 13 + ".9999",
+                "fees_currency": "EUR",
+                "owner_child_id": one_id,
+            }  # fmt: skip
+            for i in range(MAX_IMPORT_LOTS)
+        ],
+    }
+    BrokerImportCommitIn.model_validate(body)
+    compact = len(json.dumps(body, separators=(",", ":")))
+    for lot in body["lots"]:
+        assert isinstance(lot, dict)
+        lot["key"] = f"{lot['position_key']}|{lot['external_id']}"
+        lot["already"] = False
+    return compact, len(json.dumps(body, separators=(",", ":")))
+
+
+def test_the_import_commit_takes_the_longest_body_the_api_accepts() -> None:
+    """Measured: 997,818 bytes compact (1m would leave 5%), 1,369,818 with the preview's
+    `key` and `already` echoed. The commit's own limit holds both, and stays bounded."""
+    compact, echoed = _largest_commit()
+    assert compact < 1024 * 1024 < echoed
+    body = _nested(TEMPLATE.read_text(), "location = /api/v1/investments/imports/commit")
+    limit = re.search(r"client_max_body_size (\S+);", body)
+    assert limit is not None
+    assert echoed + HEADROOM <= _bytes(limit.group(1)) <= 2 * 1024 * 1024
+    assert "proxy_read_timeout" not in body and "proxy_request_buffering" not in body
 
 
 def _location(conf: str, head: str) -> str:

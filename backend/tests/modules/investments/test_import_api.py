@@ -11,19 +11,20 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import date
 from decimal import Decimal
-from typing import Any
+from typing import Any, cast
 
 import httpx
 import pytest
 from fastapi import FastAPI
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finpanel.modules.banking import service as banking
+from finpanel.modules.banking.models import Account
 from finpanel.modules.household.models import Household
 from finpanel.modules.investments import instruments, valuation
 from finpanel.modules.investments.importers import degiro, xtb
-from finpanel.modules.investments.models import Holding, LedgerEntry
+from finpanel.modules.investments.models import Holding, Instrument, LedgerEntry
 from tests.modules.investments.conftest import FakePricing
 from tests.modules.investments.conftest import listing as make_listing
 from tests.modules.investments.test_import_degiro import PORTFOLIO_EN, T_HEAD_EN
@@ -93,7 +94,7 @@ async def alpha(app: FastAPI, household: Household) -> uuid.UUID:
 
 
 def _xtb_file() -> tuple[str, bytes, str]:
-    return (XTB_NAME, zipped(workbook(open_rows=OPEN)), "application/zip")
+    return (XTB_NAME, zipped(workbook(open_rows=cast(list[list[object]], OPEN))), "application/zip")
 
 
 def _commit_body(preview: dict[str, Any], **extra: Any) -> dict[str, Any]:
@@ -162,10 +163,10 @@ async def test_an_xtb_report_is_previewed_then_committed(
     r = await logged_in.post(f"{BASE}/commit", headers=h, json=body)
     assert r.status_code == 200, r.text
     out = r.json()
-    assert {k: out[k] for k in ("holdings", "entries", "skipped", "starting", "edited")} == {
+    assert {k: out[k] for k in ("holdings", "entries", "already", "starting", "edited")} == {
         "holdings": 2,
         "entries": 3,
-        "skipped": 0,
+        "already": 0,
         "starting": 0,
         "edited": 0,
     }
@@ -183,7 +184,7 @@ async def test_an_xtb_report_is_previewed_then_committed(
         assert list(rows) == ["9001", "9002"]
     # The same file again: everything already there.
     again = await logged_in.post(f"{BASE}/commit", headers=h, json=body)
-    assert again.json()["entries"] == 0 and again.json()["skipped"] == 3
+    assert again.json()["entries"] == 0 and again.json()["already"] == 3
 
 
 async def test_a_degiro_export_is_previewed_from_both_files(
@@ -210,6 +211,42 @@ async def test_a_degiro_export_is_previewed_from_both_files(
     assert preview["cash"] == "845.10"
     (rec,) = [r for r in preview["reconciliation"] if r["key"] == "IE00AAAA0001"]
     assert (rec["lots_units"], rec["statement_units"], rec["gap"]) == ("10", "12.5", "2.5")
+
+
+async def test_a_refused_commit_leaves_nothing_behind(
+    app: FastAPI, logged_in: httpx.AsyncClient, household: Household
+) -> None:
+    """All or nothing (Ruling 82): a line whose sale comes before any buy refuses the commit,
+    and the account it was creating, the other line, its listing and its lots are all gone."""
+    listing = {
+        "kind": "etf", "name": "Fresh ETF", "symbol": "FRSH", "exchange": "GER",
+        "currency": "EUR", "yahoo_symbol": "FRSH.DE",
+    }  # fmt: skip
+    other = {**listing, "name": "Other ETF", "symbol": "OTHR", "yahoo_symbol": "OTHR.DE"}
+    body = {
+        "broker": "degiro",
+        "new_account": {"display_name": "Refused broker", "currency": "EUR"},
+        "cash": {"amount": "10", "currency": "EUR"},
+        "positions": [
+            {"key": "A", "listing": other, "units": "1"},
+            {"key": "B", "listing": listing, "units": "1"},
+        ],
+        "lots": [
+            {"position_key": "A", "external_id": "a:1", "day": "2025-02-01", "type": "buy",
+             "units": "1", "price": "5"},
+            {"position_key": "B", "external_id": "b:1", "day": "2025-02-03", "type": "sell",
+             "units": "-2", "price": "10"},
+            {"position_key": "B", "external_id": "b:2", "day": "2025-02-05", "type": "buy",
+             "units": "3", "price": "10"},
+        ],
+    }  # fmt: skip
+    h = await _csrf(logged_in)
+    r = await logged_in.post(f"{BASE}/commit", headers=h, json=body)
+    assert r.status_code == 409, r.text
+    assert r.json()["detail"].startswith("FRSH would go below zero units")
+    async with app.state.session_factory() as s:
+        for model in (Account, Instrument, Holding, LedgerEntry):
+            assert (await s.execute(select(func.count()).select_from(model))).scalar_one() == 0
 
 
 async def test_a_file_over_5_mb_is_refused_before_parsing(

@@ -664,11 +664,16 @@ class ImportOutcome:
     holdings: int
     entries: int
     # Lots whose external id the holding already had: left as they were.
-    skipped: int
+    already: int
     openings: int
     edits: int
     # The earliest day written; None when nothing was.
     first_day: date | None
+
+
+def _day(day: date) -> str:
+    """A day as people read it in a message: "3 Feb 2025"."""
+    return f"{day.day} {day:%b %Y}"
 
 
 def broker_account(account: _Account) -> None:
@@ -722,7 +727,9 @@ async def _first_day_below_zero(
     *,
     in_name_of: uuid.UUID | None,
 ) -> date | None:
-    """The first day the owner's units run below zero in the holding, if any."""
+    """The first day the owner's units run below zero in the holding, if any. Not `_running`,
+    which reads the units around one day before a change is written: an import checks after
+    its rows are in, over every day, and its refusal names the day."""
     rows = await session.execute(
         select(LedgerEntry.day, func.sum(LedgerEntry.units))
         .where(LedgerEntry.holding_id == holding_id, _owner_filter(owner_child_id, in_name_of))
@@ -748,13 +755,13 @@ async def record_import(
     children_on: bool = False,
 ) -> ImportOutcome:
     """Write a statement's lots into the account, one holding at a time under its lock. A lot
-    whose external id the holding already has is skipped and counted, so importing the same
-    file again writes nothing. Then the gap between the broker's units and what the account
-    now holds is worked out under the same lock: above zero it is an `opening` (starting
-    units), below a unit edit, both the household's (or the account's child's). Entries move
-    no cash: the statement's is set once by the caller. Any owner's units running below zero
-    on any day refuses the whole import, naming the line: the caller's transaction is rolled
-    back. One audit row for the import."""
+    whose external id the holding already has is left as it is and counted (`already`), so
+    importing the same file again writes nothing. Then the gap between the broker's units and
+    what the account now holds is worked out under the same lock: above zero it is an
+    `opening` (starting units), below a unit edit, both the household's (or the account's
+    child's). Entries move no cash: the statement's is set once by the caller. Any owner's
+    units running below zero on any day refuses the whole import, naming the line: the
+    caller's transaction is rolled back. One audit row for the import."""
     seen: set[uuid.UUID] = set()
     for held in holdings:
         if held.instrument_id in seen:
@@ -769,7 +776,7 @@ async def record_import(
             _refuse_future(row.day)
         _refuse_future(held.opening_day)
         _refuse_future(held.edit_day)
-    entries = skipped = openings = edits = 0
+    entries = already = openings = edits = 0
     days: list[date] = []
     # One order for every import, so two at once lock their holdings without a deadlock.
     for held in sorted(holdings, key=lambda h: h.instrument_id):
@@ -800,7 +807,7 @@ async def record_import(
             )
             written.extend(result.tuples())
         entries += len(written)
-        skipped += len(values) - len(written)
+        already += len(values) - len(written)
         touched = {owner for _, owner in written}
         days.extend(day for day, _ in written)
         gap = held.statement_units - await _holding_units(session, holding.id)
@@ -827,7 +834,7 @@ async def record_import(
                 session, holding.id, owner, in_name_of=account.owner
             )
             if below is not None:
-                raise Conflict(IMPORT_BELOW_ZERO.format(symbol=held.symbol, day=below.isoformat()))
+                raise Conflict(IMPORT_BELOW_ZERO.format(symbol=held.symbol, day=_day(below)))
     await audit(
         session,
         "investments.import_committed",
@@ -838,7 +845,7 @@ async def record_import(
             "source": source,
             "holdings": len(holdings),
             "entries": entries,
-            "skipped": skipped,
+            "already": already,
             "openings": openings,
             "edits": edits,
         },
@@ -846,7 +853,7 @@ async def record_import(
     first = min(days) if days else None
     if first is not None:
         await _history_changed(session, household_id, first)
-    return ImportOutcome(len(holdings), entries, skipped, openings, edits, first)
+    return ImportOutcome(len(holdings), entries, already, openings, edits, first)
 
 
 async def _deletable(

@@ -419,12 +419,27 @@ async def test_preview_refuses_more_lines_than_one_import_takes(
 # Pence and currencies
 
 
-async def test_a_london_lines_prices_are_pence(
-    household: Household, db: AsyncSession, svc: SettingsService, broker: Account
+@pytest.mark.parametrize(
+    ("currency", "stored"),
+    [
+        # Quoted in pounds on Yahoo (pence there, stored as GBP): XTB's 1234 is pence.
+        ("GBP", Decimal("12.34")),
+        # A London ETF quoted in dollars: XTB's price is dollars, as on any other market.
+        ("USD", Decimal("1234")),
+    ],
+)
+async def test_a_london_lines_price_is_read_by_the_chosen_listing(
+    household: Household,
+    db: AsyncSession,
+    svc: SettingsService,
+    broker: Account,
+    currency: str,
+    stored: Decimal,
 ) -> None:
-    """Ruling 78 (to verify against a real XTB report): a .UK lot's price is in pence."""
+    """Ruling 86 (to verify against a real XTB report): decided at commit, where the listing
+    is known. The preview shows the price as XTB wrote it, in the listing's own currency."""
     london = make_listing(
-        kind="stock", symbol="LDN", exchange="LSE", currency="GBP", yahoo_symbol="LDN.L"
+        kind="stock", symbol="LDN", exchange="LSE", currency=currency, yahoo_symbol="LDN.L"
     )
     instrument = await _local(db, household, london)
     st = statement(
@@ -432,10 +447,32 @@ async def test_a_london_lines_prices_are_pence(
     )
     out = await _preview(db, svc, household, st, broker)
     (item,) = out.lots
-    assert (item.price, item.currency) == (Decimal("12.34"), "GBP")
+    assert (item.price, item.currency) == (Decimal("1234"), None)
     await _commit(db, svc, household, body_from(out, account=broker, cash=False))
     (entry,) = await _entries(db, instrument.id)
-    assert entry.price == Decimal("12.34")
+    assert entry.price == stored
+
+
+async def test_a_converted_price_too_large_to_store_is_left_out(
+    household: Household, db: AsyncSession, svc: SettingsService, broker: Account
+) -> None:
+    """Never a 500: a price the column can't hold once converted is kept as none."""
+    isin = "JP0000000001"
+    instrument = await _local(
+        db, household, make_listing(kind="stock", symbol="BIG", currency="JPY", isin=isin)
+    )
+    db.add(FxRate(day=date(2025, 2, 3), currency="JPY", per_eur=Decimal("160")))
+    db.add(FxRate(day=date(2025, 2, 3), currency="USD", per_eur=Decimal("1")))
+    await db.flush()
+    st = statement(
+        [position(isin, isin=isin, exchange="XET", currency="USD", units="1")],
+        [lot(isin, "a:1", date(2025, 2, 3), "1", "900000000000000000.5", fees="1")],
+        broker="degiro",
+    )
+    out = await _preview(db, svc, household, st, broker)
+    await _commit(db, svc, household, body_from(out, account=broker, cash=False))
+    (entry,) = await _entries(db, instrument.id)
+    assert (entry.units, entry.price, entry.fees) == (Decimal("1"), None, None)
 
 
 async def test_a_lot_in_another_currency_is_converted_at_its_days_rate_or_left_out(
@@ -486,7 +523,7 @@ async def test_commit_creates_lots_with_owners_and_sets_cash(
         db, svc, household, body_from(out, account=broker, owners={first: child.id}),
         children_on=True,
     )  # fmt: skip
-    assert (result.account_id, result.holdings, result.entries, result.skipped) == (
+    assert (result.account_id, result.holdings, result.entries, result.already) == (
         broker.id,
         1,
         2,
@@ -599,7 +636,7 @@ async def test_committing_twice_adds_nothing(
     assert [item.already for item in again.lots] == [True, True]
     assert again.reconciliation[0].gap == 0 and again.cash_before == Decimal("500.0000")
     result = await _commit(db, svc, household, body_from(again, account=broker))
-    assert (result.entries, result.skipped, result.starting, result.edited) == (0, 2, 0, 0)
+    assert (result.entries, result.already, result.starting, result.edited) == (0, 2, 0, 0)
     assert len(await _entries(db, instrument.id)) == 3
 
 
@@ -623,8 +660,8 @@ async def test_record_import_skips_an_already_imported_external_id_and_counts_it
     two = await ledger.record_import(
         db, ACTOR, household.id, broker.id, [holding("a", "b")], source="import_xtb"
     )
-    assert (one.entries, one.skipped) == (1, 0)
-    assert (two.entries, two.skipped, two.openings, two.edits) == (1, 1, 0, 0)
+    assert (one.entries, one.already) == (1, 0)
+    assert (two.entries, two.already, two.openings, two.edits) == (1, 1, 0, 0)
 
 
 async def test_two_fills_of_one_order_both_land(
@@ -670,7 +707,7 @@ async def test_a_lot_taking_units_below_zero_refuses_the_whole_import_naming_the
     out = await _preview(db, svc, household, st, broker)
     with pytest.raises(Conflict) as refused:
         await _commit(db, svc, household, body_from(out, account=broker))
-    assert refused.value.detail.startswith("SELL ")
+    assert refused.value.detail == "SELL would go below zero units on 3 Feb 2025: check its lots"
     # Refused after the inserts: the caller rolls the whole transaction back, the other
     # line's lot with it.
     del other

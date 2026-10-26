@@ -21,8 +21,6 @@ from finpanel.modules.investments.pricing._common import (
     TIMEOUT_S,
     body,
     decimal,
-    in_main_unit,
-    main_unit,
     retry_after,
 )
 from finpanel.modules.investments.pricing.provider import (
@@ -32,10 +30,16 @@ from finpanel.modules.investments.pricing.provider import (
     PriceRateLimited,
     PriceUnavailable,
     Quote,
+    in_main_unit,
+    main_unit,
     storable,
 )
+from finpanel.modules.investments.quiet import quiet
 
-BASE = "https://query2.finance.yahoo.com"
+HOST = "query2.finance.yahoo.com"
+BASE = f"https://{HOST}"
+# A search carries an ISIN, a ticker or a name; a chart call the ticker: never logged.
+quiet(HOST)
 # Yahoo turns away clients that don't look like a browser.
 HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; finpanel)", "Accept": "application/json"}
 SEARCH_RESULTS = 10

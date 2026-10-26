@@ -14,6 +14,7 @@ import httpx
 import pytest
 
 from finpanel.modules.investments.pricing.alphavantage import AlphaVantageSource
+from finpanel.modules.investments.pricing.coingecko import BASE as COINGECKO_BASE
 from finpanel.modules.investments.pricing.coingecko import CoinGeckoSource
 from finpanel.modules.investments.pricing.provider import (
     Listing,
@@ -461,12 +462,60 @@ async def test_the_alpha_vantage_key_never_reaches_the_log(
     with pytest.raises(PriceUnavailable) as caught:
         await av.history(_yahoo_listing(), date(2025, 10, 1), date(2025, 10, 10))
     assert AV_KEY not in str(caught.value)
-    # The capture works: another host's request line is there.
-    await YahooSource(client=_client(handler)).latest([_yahoo_listing()])
-    assert "query2.finance.yahoo.com" in caplog.text
+    # The capture works: a host that carries nothing of the household's still logs.
+    async with _client(lambda request: httpx.Response(200)) as other:
+        await other.get("https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml")
+    assert "www.ecb.europa.eu" in caplog.text
 
     assert AV_KEY not in caplog.text
     assert "alphavantage" not in caplog.text
+
+
+async def test_what_the_household_holds_never_reaches_the_log(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """httpx logs each request line, URL and query included: a search for an ISIN (a broker
+    import sends one per line), a chart call's ticker, a coin's id, a logo URL's symbol. None
+    of them reaches the log (`investments.quiet`)."""
+    from finpanel.modules.investments.logos import coingecko as coin_logos
+    from finpanel.modules.investments.logos import fmp
+
+    caplog.set_level(logging.DEBUG)
+    isin = "IE00SECRET01"
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/v1/finance/search":
+            quote = {"symbol": "SCRT.DE", "quoteType": "ETF", "longname": "Secret World ETF"}
+            return httpx.Response(200, json={"quotes": [{**quote, "exchange": "GER"}]})
+        if request.url.path.startswith("/v8/finance/chart/"):
+            return httpx.Response(200, json=_chart("SCRT.DE", "EUR", 1.0, 1_760_000_000))
+        return httpx.Response(200)
+
+    (found,) = await YahooSource(client=_client(handler)).search(isin)
+    assert found.yahoo_symbol == "SCRT.DE"
+    async with _client(handler) as client:
+        for url in (
+            f"{COINGECKO_BASE}/simple/price?ids=secret-coin&vs_currencies=eur",
+            f"{fmp.BASE}SCRT.png",
+            *(
+                f"https://{host}/coins/images/1/large/secret-coin.png"
+                for host in coin_logos.IMAGE_HOSTS
+            ),
+            "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml",
+        ):
+            await client.get(url)
+    # The capture works: the ECB's line is there.
+    assert "www.ecb.europa.eu" in caplog.text
+    for held in (
+        isin,
+        "SCRT",
+        "Secret",
+        "secret-coin",
+        "yahoo",
+        "coingecko",
+        "financialmodelingprep",
+    ):
+        assert held not in caplog.text
 
 
 async def test_alpha_vantage_transport_errors_carry_no_url() -> None:

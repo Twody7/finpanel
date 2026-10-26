@@ -220,22 +220,6 @@ async def search(pricing: Pricing, position: Position, broker: Broker) -> Match:
     return NO_MATCH
 
 
-async def candidates(
-    session: AsyncSession,
-    household_id: uuid.UUID,
-    pricing: Pricing,
-    position: Position,
-    broker: Broker,
-    *,
-    lots: Iterable[Lot] = (),
-    account_id: uuid.UUID | None = None,
-) -> Match:
-    """One line's listings: the household's own instrument, else Yahoo's."""
-    local = await Local.load(session, household_id, account_id)
-    mine = local.match(position, broker, _lot_ids(lots).get(position.key, set()))
-    return mine if mine is not None else await search(pricing, position, broker)
-
-
 async def resolve_all(
     local: Local,
     pricing: Pricing | None,
@@ -258,18 +242,22 @@ async def resolve_all(
                 return await search(pricing, position, broker)
 
         tasks = {i: asyncio.create_task(one(positions[i])) for i in missing}
-        await asyncio.wait(tasks.values(), timeout=budget_s)
-        late = 0
+        try:
+            await asyncio.wait(tasks.values(), timeout=budget_s)
+        finally:
+            # Also when the request itself is cancelled: no search outlives the sources.
+            late = sum(not task.done() for task in tasks.values())
+            for task in tasks.values():
+                task.cancel()
+            await asyncio.gather(*tasks.values(), return_exceptions=True)
         failed: BaseException | None = None
         for i, task in tasks.items():
-            if not task.done():
-                task.cancel()
-                late += 1
-            elif (exc := task.exception()) is not None:
+            if task.cancelled():
+                continue
+            if (exc := task.exception()) is not None:
                 failed = failed or exc
             else:
                 out[i] = task.result()
-        await asyncio.gather(*tasks.values(), return_exceptions=True)
         if failed is not None:
             # Not a source's failure (`search` takes those): a fault, never hidden.
             raise failed

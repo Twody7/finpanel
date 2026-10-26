@@ -454,7 +454,7 @@ class BrokerImportLotOut(BaseModel):
     # Stable within the statement: the review keys its rows by it.
     key: str
     position_key: str
-    # The broker's id: a lot already imported into the account (`already`) is skipped.
+    # The broker's id: a lot already imported into the account (`already`) is left as it is.
     external_id: str
     day: date
     type: LotType
@@ -603,7 +603,7 @@ class BrokerImportCommitOut(BaseModel):
     # The lots written.
     entries: int
     # The lots already imported into the account, left as they were.
-    skipped: int
+    already: int
     # Starting units added for a gap (Ruling 72), and unit edits taking one.
     starting: int
     edited: int

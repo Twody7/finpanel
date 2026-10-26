@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import time
 import uuid
 from typing import Annotated
 
@@ -325,9 +326,12 @@ async def preview_xtb_import(
 ) -> BrokerImportPreviewOut:
     """XTB's account history report (the .xlsx, or the zip holding it): its lines, the listing
     each may be, its lots and what `account_id` already holds. Writes nothing."""
+    started = time.monotonic()
     data = await _upload(file, "The file")
     statement = await imports.read_xtb(data, file.filename)
-    return await imports.preview(db, settings, user.household_id, statement, account_id=account_id)
+    return await imports.preview(
+        db, settings, user.household_id, statement, account_id=account_id, started=started
+    )
 
 
 @router.post(
@@ -344,10 +348,13 @@ async def preview_degiro_import(
     settings: SettingsService = Depends(settings_service),
 ) -> BrokerImportPreviewOut:
     """DEGIRO's Portfolio.csv and Transactions.csv, as for XTB. Writes nothing."""
+    started = time.monotonic()
     held = await _upload(portfolio, degiro.PORTFOLIO)
     trades = await _upload(transactions, degiro.TRANSACTIONS)
     statement = await imports.read_degiro(held, trades)
-    return await imports.preview(db, settings, user.household_id, statement, account_id=account_id)
+    return await imports.preview(
+        db, settings, user.household_id, statement, account_id=account_id, started=started
+    )
 
 
 @router.post(

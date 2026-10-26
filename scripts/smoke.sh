@@ -109,14 +109,16 @@ curl -fsS "http://localhost:${FINPANEL_HTTP_PORT:-8080}/" \
   || { echo "smoke failed: unexpected index.html body" >&2; exit 1; }
 
 # Request body limits (deploy/nginx/default.conf.template): 1m on every route but the import
-# previews: the spreadsheet's and XTB's take up to 6m, DEGIRO's two files 11m. Sent
-# unauthenticated on purpose: nginx decides before the API, so a 401 means "nginx let it
-# through" and a 413 means nginx refused it. The 5.5 MB file is over the importers' 5 MiB limit
-# but under nginx's 6m, so the API still answers it in plain words.
+# previews and the broker import's commit: the spreadsheet's and XTB's previews take up to 6m,
+# DEGIRO's two files 11m, the commit 2m. Sent unauthenticated on purpose: nginx decides before
+# the API, so a 401 means "nginx let it through" and a 413 means nginx refused it. The 5.5 MB
+# file is over the importers' 5 MiB limit but under nginx's 6m, so the API still answers it in
+# plain words.
 body_dir="$(mktemp -d)"
 head -c 5500000 /dev/zero > "$body_dir/5m5.xlsx"
 head -c 7000000 /dev/zero > "$body_dir/7m.xlsx"
 head -c 2000000 /dev/zero > "$body_dir/2m.xlsx"
+head -c 3000000 /dev/zero > "$body_dir/3m.xlsx"
 api="http://localhost:${FINPANEL_HTTP_PORT:-8080}/api/v1"
 # A curl error (nginx closing on an oversized body) still prints the smoke message, with 000.
 status() { curl -sS -o /dev/null -w '%{http_code}' "$@" || true; }
@@ -139,8 +141,11 @@ expect_status 401 "two 5.5 MB DEGIRO files" -F "portfolio=@$body_dir/5m5.xlsx" \
   -F "transactions=@$body_dir/5m5.xlsx" "$api/investments/imports/degiro/preview"
 expect_status 413 "two 7 MB DEGIRO files" -F "portfolio=@$body_dir/7m.xlsx" \
   -F "transactions=@$body_dir/7m.xlsx" "$api/investments/imports/degiro/preview"
-expect_status 413 "a 2 MB import commit" \
+# Its commit is JSON up to about 1.4 MB (backend/tests/core/test_nginx.py): 2m.
+expect_status 401 "a 2 MB import commit" \
   -H 'Content-Type: application/json' --data-binary "@$body_dir/2m.xlsx" "$api/investments/imports/commit"
+expect_status 413 "a 3 MB import commit" \
+  -H 'Content-Type: application/json' --data-binary "@$body_dir/3m.xlsx" "$api/investments/imports/commit"
 # The restore routes take up to 210m, but their senders are checked before a byte of the body
 # is read (backend/src/finpanel/modules/backup/guard.py): a 20 MB backup with no session, or no
 # setup token, is the api's 401 or 403 (not nginx's 413), with every security header. Over 210m

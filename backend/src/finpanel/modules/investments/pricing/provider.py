@@ -36,6 +36,22 @@ class PriceRateLimited(PriceError):  # noqa: N818
         self.retry_after = retry_after
 
 
+# Markets that quote in a currency's hundredth: London's pence (GBp, GBX), Johannesburg's
+# cents (ZAc) and Tel Aviv's agorot (ILA). finpanel keeps prices in the main unit.
+MINOR_UNITS = {"GBp": "GBP", "GBX": "GBP", "GBx": "GBP", "ZAc": "ZAR", "ZAC": "ZAR", "ILA": "ILS"}
+
+
+def main_unit(currency: str) -> str:
+    return MINOR_UNITS.get(currency, currency.upper())
+
+
+def in_main_unit(price: Decimal, currency: str) -> tuple[Decimal, str]:
+    """A price in pence (GBp, GBX) is divided by 100 and said in GBP; likewise ZAc, ILA."""
+    if currency in MINOR_UNITS:
+        return price / 100, MINOR_UNITS[currency]
+    return price, currency.upper()
+
+
 KINDS = frozenset({"etf", "stock", "fund", "crypto", "other"})
 _CURRENCY = re.compile(r"^[A-Z]{3}$")
 # What finpanel stores of a listing (`schemas.ListingIn`, the `instrument` columns).

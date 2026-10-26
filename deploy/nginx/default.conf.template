@@ -68,14 +68,20 @@ server {
         # (investments/importers/statement.py MAX_FILE_BYTES): XTB's report is one file, DEGIRO's
         # export two (Portfolio.csv and Transactions.csv). Room for the multipart framing, so a
         # file the API would refuse still reaches it and gets its plain message. The read stays
-        # at 60 s (the preview's own budget is 30 s). Its commit is JSON under the 1m default.
-        # Exact matches: no other path gains.
+        # at 60 s (the preview's own budget is 30 s). Its commit is JSON, held by the API to 200
+        # lines and 2,000 lots: about 1 MB at the longest fields (backend/tests/core/
+        # test_nginx.py measures it), too close to the 1m default, so 2m. Exact matches: no
+        # other path gains.
         location = /api/v1/investments/imports/xtb/preview {
             client_max_body_size 6m;
             proxy_pass http://api:8000;
         }
         location = /api/v1/investments/imports/degiro/preview {
             client_max_body_size 11m;
+            proxy_pass http://api:8000;
+        }
+        location = /api/v1/investments/imports/commit {
+            client_max_body_size 2m;
             proxy_pass http://api:8000;
         }
 

@@ -22,9 +22,12 @@ from finpanel.modules.investments.logos.provider import (
     transient,
 )
 from finpanel.modules.investments.pricing.coingecko import BASE, KEY_HEADER
+from finpanel.modules.investments.quiet import quiet
 
 # Where CoinGecko keeps coin images; an image named anywhere else is never fetched.
 IMAGE_HOSTS = frozenset({"coin-images.coingecko.com", "assets.coingecko.com"})
+# An image URL names the coin: never logged.
+quiet(*IMAGE_HOSTS)
 # A coin's details carry more than its image: these leave the rest out.
 _ONLY_IMAGE = {
     "localization": "false",
