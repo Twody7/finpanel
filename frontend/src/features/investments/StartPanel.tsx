@@ -1,15 +1,20 @@
 import { useTranslation } from "react-i18next";
 import { TrendingUp } from "lucide-react";
 import { EmptyState } from "@/shared/ui/EmptyState";
-import { TradeButton } from "./HoldingsCard";
+import { ImportButton, TradeButton } from "./HoldingsCard";
 
 /**
- * A household with no holdings yet: what the page will show and the one way to start that
- * works for every broker, Trade (which opens on Buy: nothing is held to sell). Only what
- * works: no disabled buttons for ways to start that a later version adds (imports, a synced
- * exchange); they join this panel then, under the primary action.
+ * A household with no holdings yet: what the page will show and the ways to start. Trade
+ * (which opens on Buy: nothing is held to sell), the primary action, and under it Import, a
+ * broker's export as a one-time start (Ruling 81).
  */
-export function StartPanel({ onTrade }: { onTrade: () => void }) {
+export function StartPanel({
+  onTrade,
+  onImport,
+}: {
+  onTrade: () => void;
+  onImport?: () => void;
+}) {
   const { t } = useTranslation();
   return (
     <EmptyState
@@ -17,7 +22,12 @@ export function StartPanel({ onTrade }: { onTrade: () => void }) {
       titleAs="h2"
       title={t("investments.empty.title")}
       body={t("investments.empty.body")}
-      action={<TradeButton onClick={onTrade} />}
+      action={
+        <div className="flex flex-col items-center gap-2">
+          <TradeButton onClick={onTrade} />
+          {onImport && <ImportButton onClick={onImport} />}
+        </div>
+      }
     />
   );
 }

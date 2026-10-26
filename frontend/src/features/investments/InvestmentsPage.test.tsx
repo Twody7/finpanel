@@ -555,6 +555,31 @@ test("an empty household sees the ways to start", async () => {
   ).not.toBeInTheDocument();
 });
 
+test("Import starts from a broker's export: under Trade when empty, left of Trade beside the holdings", async () => {
+  const { user } = renderPage(
+    overviewFixture({ groups: [], split: [], accounts: [] }),
+  );
+  await screen.findByRole("heading", { name: "No investments yet" });
+  // Under Trade, secondary: one primary.
+  const start = screen.getAllByRole("button", { name: /^(Trade|Import)$/ });
+  expect(start.map((b) => b.textContent)).toEqual(["Trade", "Import"]);
+  expect(start[1]).toHaveClass("border-border-strong");
+  await user.click(start[1]!);
+  expect(
+    await screen.findByRole("dialog", { name: "Import from a broker" }),
+  ).toBeInTheDocument();
+});
+
+test("the Holdings header puts Import left of Trade", async () => {
+  renderPage();
+  const table = await holdings();
+  const card = table.closest("section")!;
+  const header = within(card).getAllByRole("button", {
+    name: /^(Trade|Import)$/,
+  });
+  expect(header.map((b) => b.textContent)).toEqual(["Import", "Trade"]);
+});
+
 test("the header says when the prices were updated", async () => {
   renderPage(overviewFixture({ prices_as_of: at(24, 9, 10) }));
   const line = await screen.findByText(/^Updated/);

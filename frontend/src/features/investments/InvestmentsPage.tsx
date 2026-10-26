@@ -55,6 +55,7 @@ export function InvestmentsPage() {
   const actions: HoldingActions = useMemo(
     () => ({
       trade: () => setRequest({ mode: "trade" }),
+      importFrom: () => setRequest({ mode: "import" }),
       buy: (line) => setRequest({ mode: "more", line }),
       sell: (line) => setRequest({ mode: "sold", line }),
       menu: (line, action) => setRequest({ mode: action, line }),
@@ -91,7 +92,7 @@ export function InvestmentsPage() {
           <HoldingsCardSkeleton />
         </div>
       ) : data.groups.length === 0 ? (
-        <StartPanel onTrade={actions.trade} />
+        <StartPanel onTrade={actions.trade} onImport={actions.importFrom} />
       ) : (
         <Sections overview={data} actions={actions} />
       )}

@@ -346,6 +346,20 @@ test("Trade from a child's page opens for that child", async () => {
   ).toBeInTheDocument();
 });
 
+test("a child's page has no Import: a broker's export goes in from the household's page", async () => {
+  showAt("/children/c-1", {
+    children: [teo],
+    overviews: { "c-1": overviewFixture() },
+  });
+  await screen.findByRole("table", { name: "Holdings" });
+  expect(
+    screen.getAllByRole("button", { name: "Trade" }).length,
+  ).toBeGreaterThan(0);
+  expect(
+    screen.queryByRole("button", { name: "Import" }),
+  ).not.toBeInTheDocument();
+});
+
 // The row beside the split (Ruling 64, UX review children-row)
 
 const junior = {

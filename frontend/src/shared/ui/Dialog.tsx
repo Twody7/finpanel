@@ -23,9 +23,11 @@ type Props = {
    * and closes (details, a log) and must not make the dialog change width; "image" is up to
    * 72rem wide, for an enlarged screenshot. An "md" dialog is also held at the top of the
    * window rather than centred: as a form grows (an error, a summary, a list of results) it
-   * grows downward, and nothing moves under the pointer.
+   * grows downward, and nothing moves under the pointer. "lg" is the same at 64rem, for a
+   * review that needs a table's width (the broker import), with a narrower padding on a phone
+   * (`DialogActions inset="lg"` matches it).
    */
-  size?: "auto" | "md" | "image";
+  size?: "auto" | "md" | "lg" | "image";
   /** Opt-in: while something is being saved, the close button is disabled and Escape and the backdrop do nothing. */
   closeDisabled?: boolean;
   /**
@@ -34,6 +36,23 @@ type Props = {
    * approval in another tab.
    */
   dismissOnBackdrop?: boolean;
+  /**
+   * True: Escape doesn't close the dialog by itself; it calls `onClose`, like the close
+   * button, so the caller can ask first ("Leave the import?") and close by `open` or by
+   * unmounting.
+   */
+  guardClose?: boolean;
+  /** The heading, focusable (tabIndex -1), for a caller that moves focus to it as its
+   *  content changes (a dialog of several screens). */
+  titleRef?: RefObject<HTMLHeadingElement>;
+};
+
+// Written out whole: Tailwind only generates classes it finds as literal text.
+const SIZES: Record<NonNullable<Props["size"]>, string> = {
+  auto: "max-h-[85vh] max-w-[min(40rem,92vw)]",
+  md: "max-h-[85vh] max-w-[min(40rem,92vw)] mb-auto mt-[8vh] w-[min(40rem,92vw)]",
+  lg: "max-h-[88vh] max-w-[min(64rem,96vw)] mb-auto mt-[6vh] w-[min(64rem,96vw)]",
+  image: "max-h-[85vh] w-[min(72rem,96vw)] max-w-[min(72rem,96vw)]",
 };
 
 export function Dialog({
@@ -45,6 +64,8 @@ export function Dialog({
   size = "auto",
   closeDisabled = false,
   dismissOnBackdrop = true,
+  guardClose = false,
+  titleRef,
 }: Props) {
   const { t } = useTranslation();
   const ref = useRef<HTMLDialogElement>(null);
@@ -86,17 +107,24 @@ export function Dialog({
         onClose();
       }}
       onCancel={(e) => {
-        if (closeDisabled) e.preventDefault();
-        else onClose();
+        if (closeDisabled || guardClose) e.preventDefault();
+        if (!closeDisabled) onClose();
       }}
       {...backdrop}
       // Named by its own heading, and bounded so a long run history cannot outgrow a phone.
       aria-labelledby={titleId}
-      className={`max-h-[85vh] ${size === "image" ? "w-[min(72rem,96vw)] max-w-[min(72rem,96vw)]" : "max-w-[min(40rem,92vw)]"} ${size === "md" ? "mb-auto mt-[8vh] w-[min(40rem,92vw)]" : ""} overflow-y-auto rounded-xl border border-border bg-surface p-0 text-text shadow-lg backdrop:bg-brand-navy/50 open:animate-dialog-in`}
+      className={`${SIZES[size]} overflow-y-auto rounded-xl border border-border bg-surface p-0 text-text shadow-lg backdrop:bg-brand-navy/50 open:animate-dialog-in`}
     >
-      <div className="flex min-w-[min(20rem,88vw)] flex-col gap-5 p-6">
+      <div
+        className={`flex min-w-[min(20rem,88vw)] flex-col gap-5 ${size === "lg" ? "p-4 sm:p-6" : "p-6"}`}
+      >
         <div className="flex items-start justify-between gap-4">
-          <h2 id={titleId} className="pt-1.5 text-lg font-semibold">
+          <h2
+            id={titleId}
+            ref={titleRef}
+            tabIndex={titleRef ? -1 : undefined}
+            className="pt-1.5 text-lg font-semibold"
+          >
             {title}
           </h2>
           <IconButton

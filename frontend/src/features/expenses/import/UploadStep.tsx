@@ -6,7 +6,7 @@ import type { Choices } from "./wizardState";
 
 // The browser's own "Choose file" button, drawn as a secondary Button so it reads as the
 // action it is; the file name beside it stays quiet.
-const FILE_INPUT =
+export const FILE_INPUT =
   "w-full max-w-md cursor-pointer text-sm text-text-muted disabled:cursor-not-allowed disabled:opacity-55 file:mr-3 file:min-h-10 file:cursor-pointer file:rounded-md file:border file:border-solid file:border-border-strong file:bg-surface file:px-4 file:text-sm file:font-medium file:text-text file:transition-colors hover:file:border-input hover:file:bg-surface-subtle";
 
 /** One option in a list of checkboxes or radios: a comfortable row, 44px under a finger. */

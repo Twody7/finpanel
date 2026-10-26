@@ -2695,6 +2695,143 @@
       "body": "finpanel will follow the market you pick for everything you hold of {{symbol}}, history included.",
       "follow": "Follow this market",
       "done": "{{old}} now follows {{symbol}} on {{exchange}}."
+    },
+    "import": {
+      "button": "Import",
+      "title": "Import from a broker",
+      "broker": "Broker",
+      "xtb": "XTB",
+      "degiro": "DEGIRO",
+      "xtbHint": "Statement",
+      "degiroHint": "Portfolio + Transactions",
+      "account": "Into account",
+      "choose": "Choose",
+      "householdGroup": "Household",
+      "newGroup": "New",
+      "newAccount": "New account",
+      "newName": "Account name",
+      "newCurrency": "Currency",
+      "newHint": "Cash at a broker",
+      "file": {
+        "xtb": "XTB statement (.xlsx or .zip)",
+        "portfolio": "Portfolio.csv",
+        "transactions": "Transactions.csv"
+      },
+      "review": "Review",
+      "reading": "Reading the statement · finding listings",
+      "range": "{{broker}} · {{account}} · statement {{dates}}",
+      "rangeNoDates": "{{broker}} · {{account}}",
+      "inName": "In {{name}}'s name",
+      "columns": {
+        "holding": "Holding",
+        "lots": "Lots",
+        "units": "Units"
+      },
+      "lots_one": "{{count}} lot",
+      "lots_other": "{{count}} lots",
+      "showLots_one": "Show 1 lot of {{symbol}}",
+      "showLots_other": "Show {{count}} lots of {{symbol}}",
+      "hideLots": "Hide lots of {{symbol}}",
+      "showAll": "Show all {{count}}",
+      "chooseListing": "Choose",
+      "change": "Change",
+      "skip": "Skip",
+      "include": "Include",
+      "chooseFor": "Choose a listing for {{symbol}}",
+      "changeFor": "Change the listing for {{symbol}}",
+      "skipFor": "Skip {{symbol}}",
+      "includeFor": "Include {{symbol}}",
+      "skipped": "Skipped",
+      "noMatch": "No match: choose",
+      "matches_one": "1 match: choose",
+      "matches_other": "{{count}} matches: choose",
+      "sameListing": "Same listing as {{symbol}}: choose another or Skip",
+      "starting": "Starting units {{units}}",
+      "edited": "Units edited {{units}}",
+      "gapLabel": "Where it comes from",
+      "gapTip": "Statement {{statement}} · lots {{lots}}",
+      "gapTipHeld": "Statement {{statement}} · held here {{held}} · lots {{lots}}",
+      "heldHere": "Held here {{units}}",
+      "already_one": "{{count}} already imported",
+      "already_other": "{{count}} already imported",
+      "alreadyBadge": "Already imported",
+      "chooser": {
+        "legend": "Listing for {{name}}",
+        "another": "Another listing",
+        "use": "Use",
+        "searchHint": "Enter to search"
+      },
+      "lot": {
+        "columns": {
+          "date": "Date",
+          "type": "Type",
+          "units": "Units",
+          "price": "Price",
+          "fees": "Fees",
+          "for": "For"
+        },
+        "type": {
+          "buy": "Buy",
+          "sell": "Sell",
+          "adjust": "Units edited",
+          "opening": "Starting units"
+        },
+        "at": "at {{price}}",
+        "fees": "fees {{fees}}",
+        "forLabel": "For: {{date}} {{type}} of {{units}}",
+        "forAll": "All lots for",
+        "mixed": "Mixed",
+        "household": "Household"
+      },
+      "notImported": "Not imported · {{count}}",
+      "cash": {
+        "label": "Cash",
+        "set": "Set cash",
+        "stays": "{{before}} stays",
+        "mismatchNew": "Statement in {{statement}} · new account in {{account}}",
+        "mismatch": "Statement in {{statement}} · {{name}} in {{account}}",
+        "use": "Use {{currency}}"
+      },
+      "lead": {
+        "holdings_one": "{{count}} holding",
+        "holdings_other": "{{count}} holdings",
+        "skipped": "{{count}} skipped",
+        "toChoose": "{{count}} to choose",
+        "nothingNew": "Nothing new · {{count}} already imported"
+      },
+      "save": "Save",
+      "leave": {
+        "title": "Leave the import?",
+        "body": "Nothing is saved.",
+        "confirm": "Leave",
+        "cancel": "Stay"
+      },
+      "result": {
+        "title": "Imported",
+        "holdings": "Holdings",
+        "lots": "Lots",
+        "starting": "Starting units",
+        "edited": "Units edited",
+        "skipped": "Skipped",
+        "cash": "Cash",
+        "prices": "Prices",
+        "gettingPrices": "Getting prices",
+        "pricesIn": "Prices in",
+        "noPrices": "No prices yet"
+      },
+      "done": "Done",
+      "errors": {
+        "broker": "Choose XTB or DEGIRO.",
+        "account": "Choose the account, or New account.",
+        "name": "Enter a name for the account.",
+        "file": "Choose the file.",
+        "fileType": "Choose a {{ext}} file.",
+        "tooLarge": "The file is {{size}}: the import takes up to 5 MB.",
+        "serverTooLarge": "The file didn't get past an upload limit set in front of finpanel, although the import takes up to 5 MB. Whoever set up finpanel can raise that limit.",
+        "unresolved_one": "Choose a listing for 1 holding, or Skip it.",
+        "unresolved_other": "Choose a listing for {{count}} holdings, or Skip them.",
+        "beforeRange": "Units held before the statement stay the household's"
+      }
     }
   },
   "restarting": {

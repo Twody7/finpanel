@@ -140,3 +140,33 @@ test("dismissOnBackdrop={false} ignores a backdrop press and release; Escape and
   await userEvent.setup().click(screen.getByRole("button", { name: "Close" }));
   expect(onClose).toHaveBeenCalledTimes(2);
 });
+
+test("guardClose leaves Escape to the caller: onClose is asked, the dialog stays open", () => {
+  const onClose = vi.fn();
+  render(
+    <TestProviders>
+      <Dialog open onClose={onClose} title="Review" guardClose>
+        <button type="button">inside</button>
+      </Dialog>
+    </TestProviders>,
+  );
+  const dialog = screen.getByRole("dialog");
+  const cancel = new Event("cancel", { cancelable: true });
+  fireEvent(dialog, cancel);
+  expect(cancel.defaultPrevented).toBe(true);
+  expect(onClose).toHaveBeenCalledTimes(1);
+  expect(dialog).toHaveAttribute("open");
+});
+
+test("titleRef makes the heading focusable, for a dialog that moves focus to it", () => {
+  const ref = createRef<HTMLHeadingElement>();
+  render(
+    <TestProviders>
+      <Dialog open onClose={() => {}} title="Imported" titleRef={ref}>
+        <button type="button">inside</button>
+      </Dialog>
+    </TestProviders>,
+  );
+  ref.current!.focus();
+  expect(screen.getByRole("heading", { name: "Imported" })).toHaveFocus();
+});
