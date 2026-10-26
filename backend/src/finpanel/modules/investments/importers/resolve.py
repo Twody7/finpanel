@@ -3,10 +3,12 @@
 The household's own instruments come first (Ruling 70): a line whose lots are already in the
 chosen account, or whose ISIN or Yahoo symbol (after the market maps below) is an instrument's,
 is that instrument, and nothing about it leaves finpanel. Otherwise Yahoo alone is asked, never
-CoinGecko: the line's ISIN, then its ticker on Yahoo's market, then its name, until one answers.
+CoinGecko. A line with an ISIN on a known market: its ISIN and its name, once each (Ruling 87).
+Any other: its ISIN, then its ticker on Yahoo's market, then its name, until one answers.
 
-Only an exact match is pre-chosen: the household's instrument, or the broker's own symbol on the
-broker's own market. Anything else is offered for the person to choose.
+Only an exact match is pre-chosen: the household's instrument, the broker's own symbol on the
+broker's own market, or the ISIN's fund on that market. Anything else is offered for the person
+to choose, the broker's market first.
 """
 
 from __future__ import annotations
@@ -15,7 +17,7 @@ import asyncio
 import logging
 import uuid
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal
 
 from sqlalchemy import select
@@ -207,14 +209,68 @@ def _queries(position: Position, broker: Broker) -> list[str]:
     return list(dict.fromkeys(out))
 
 
-async def search(pricing: Pricing, position: Position, broker: Broker) -> Match:
-    """Yahoo's listings for the line: the first query that finds any. A source that fails
-    counts as nothing found."""
-    for query in _queries(position, broker):
-        try:
-            found = await pricing.search_listings(query)
-        except PriceError:
+def _long_name(listing: Listing) -> str:
+    return " ".join(listing.name.split()).casefold()
+
+
+def _identity(listing: Listing) -> tuple[str, str, str]:
+    return (listing.kind, listing.symbol, listing.exchange)
+
+
+async def _ask(pricing: Pricing, query: str) -> list[Listing]:
+    """Yahoo's answer; a source that fails counts as nothing found."""
+    try:
+        return await pricing.search_listings(query)
+    except PriceError:
+        return []
+
+
+async def _by_isin_and_name(
+    pricing: Pricing, position: Position, broker: Broker, isin: str, market: str
+) -> Match:
+    """Ruling 87. Yahoo answers an ISIN with one listing of the fund, often not the broker's
+    market (an ISIN traded on Xetra comes back as London's dollar line), so the line's name is
+    asked too: the fund's other markets, the broker's among them. One search of each.
+
+    The candidates: the ISIN's first, then the name's, each once; those on the broker's market
+    first. Pre-chosen: an ISIN result on the broker's market; else the one listing there whose
+    long name is an ISIN result's (the same fund on the broker's market), which takes the
+    ISIN. Otherwise none."""
+    queries = [isin] + ([position.name.strip()] if position.name.strip() else [])
+    by_isin, *rest = await asyncio.gather(*(_ask(pricing, q) for q in queries))
+    by_name = rest[0] if rest else []
+    seen = {_identity(f) for f in by_isin}
+    fund = {_long_name(f) for f in by_isin}
+    merged = list(by_isin)
+    for found in by_name:
+        if _identity(found) in seen:
             continue
+        seen.add(_identity(found))
+        same_fund = _long_name(found) in fund
+        # The same fund on another market: the same ISIN.
+        merged.append(replace(found, isin=isin) if same_fund and found.isin is None else found)
+    if not merged:
+        return NO_MATCH
+    on_market = [f for f in merged if _yahoo_suffix(f.yahoo_symbol) == market]
+    ordered = on_market + [f for f in merged if f not in on_market]
+    wanted = yahoo_symbol(position, broker)
+    picks = [f for f in on_market if wanted and (f.yahoo_symbol or "").upper() == wanted]
+    if not picks:
+        picks = [f for f in on_market if f in by_isin]
+    if not picks and fund:
+        picks = [f for f in on_market if _long_name(f) in fund]
+    selected = ordered.index(picks[0]) if len(picks) == 1 else None
+    return Match(tuple(ordered), selected)
+
+
+async def search(pricing: Pricing, position: Position, broker: Broker) -> Match:
+    """Yahoo's listings for the line. With an ISIN and a known market, the ISIN and the name
+    (`_by_isin_and_name`); otherwise the first query that finds any."""
+    market = suffix(position, broker)
+    if position.isin and market is not None:
+        return await _by_isin_and_name(pricing, position, broker, position.isin, market)
+    for query in _queries(position, broker):
+        found = await _ask(pricing, query)
         if found:
             return Match(tuple(found), _exact(found, position, broker))
     return NO_MATCH

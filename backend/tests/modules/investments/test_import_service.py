@@ -298,39 +298,105 @@ async def test_preview_preselects_only_an_exact_listing(
     assert fake_pricing.coingecko.calls == []
 
 
-async def test_a_degiro_line_is_matched_by_its_isin_on_its_exchange(
-    household: Household, db: AsyncSession, svc: SettingsService, fake_pricing: FakePricing
-) -> None:
-    isin = "IE00AAAA0001"
-    on_xetra = make_listing(symbol="ALPW", yahoo_symbol="ALPW.DE", isin=isin)
-    on_ams = make_listing(symbol="ALPW", exchange="AMS", yahoo_symbol="ALPW.AS", isin=isin)
-    queries = Queries({isin: [on_ams, on_xetra]})
-    fake_pricing.yahoo.search = queries  # type: ignore[method-assign]
-    st = statement([position(isin, isin=isin, exchange="XET", currency="EUR")], [], broker="degiro")
+# Ruling 87: Yahoo answers an ISIN with one listing of the fund, often not the broker's market
+# (invented fund; the shape is Yahoo's for a real one traded on Xetra).
+FUND_ISIN = "IE00AAAA0042"
+FUND = "Example Core World UCITS ETF USD (Acc)"
+FUND_LINE = "EXAMPLE CORE WORLD UCITS ETF"
+
+
+def _fund(symbol: str, exchange: str, yahoo: str, currency: str, **kw: Any) -> Listing:
+    return make_listing(
+        name=kw.pop("name", FUND), symbol=symbol, exchange=exchange, yahoo_symbol=yahoo,
+        currency=currency, av_symbol=None, **kw,
+    )  # fmt: skip
+
+
+LONDON_USD = _fund("EXWD", "LSE", "EXWD.L", "USD", isin=FUND_ISIN)
+BY_NAME = [
+    _fund("EXWD", "AMS", "EXWD.AS", "EUR"),
+    _fund("EXWE", "GER", "EXWE.DE", "EUR"),
+    _fund("EXWD", "LSE", "EXWD.L", "USD"),
+    _fund("EXWS", "MIL", "EXWS.MI", "EUR"),
+    _fund("EXWS", "LSE", "EXWS.L", "GBP"),
+]
+
+
+def _fund_line(exchange: str = "XET") -> Position:
+    return position(FUND_ISIN, name=FUND_LINE, isin=FUND_ISIN, exchange=exchange, currency="EUR")
+
+
+async def _resolve(
+    db: AsyncSession, svc: SettingsService, household: Household, queries: Queries
+) -> Any:
+    st = statement([_fund_line()], [], broker="degiro")
     (line,) = (await _preview(db, svc, household, st)).positions
-    assert queries.asked == [isin]
-    assert line.candidates[line.selected or 0].yahoo_symbol == "ALPW.DE" and line.certain
+    assert queries.asked == [FUND_ISIN, FUND_LINE]
+    return line
 
 
-async def test_the_search_goes_isin_then_symbol_then_name_until_one_answers(
+async def test_an_isin_finds_the_same_fund_on_the_brokers_market_by_its_name(
     household: Household, db: AsyncSession, svc: SettingsService, fake_pricing: FakePricing
 ) -> None:
+    """The ISIN gives London's dollar line only; the name gives Xetra's, with the same long
+    name: that one is pre-chosen, listed first, and keeps the ISIN."""
+    queries = Queries({FUND_ISIN: [LONDON_USD], FUND_LINE: BY_NAME})
+    fake_pricing.yahoo.search = queries  # type: ignore[method-assign]
+    line = await _resolve(db, svc, household, queries)
+    symbols = [c.yahoo_symbol for c in line.candidates]
+    # Xetra first; then the ISIN's own; then the name's others, each once.
+    assert symbols == ["EXWE.DE", "EXWD.L", "EXWD.AS", "EXWS.MI", "EXWS.L"]
+    assert (line.selected, line.certain) == (0, True)
+    assert line.candidates[0].isin == FUND_ISIN and line.candidates[0].currency == "EUR"
+    assert fake_pricing.coingecko.calls == []
+
+
+async def test_another_fund_on_the_brokers_market_is_listed_first_but_not_chosen(
+    household: Household, db: AsyncSession, svc: SettingsService, fake_pricing: FakePricing
+) -> None:
+    other = _fund("OTHW", "GER", "OTHW.DE", "EUR", name="Other World ETF")
+    queries = Queries({FUND_ISIN: [LONDON_USD], FUND_LINE: [other, *BY_NAME[2:]]})
+    fake_pricing.yahoo.search = queries  # type: ignore[method-assign]
+    line = await _resolve(db, svc, household, queries)
+    assert line.candidates[0].yahoo_symbol == "OTHW.DE"
+    assert line.candidates[0].isin is None
+    assert (line.selected, line.certain) == (None, False)
+
+
+async def test_an_isin_result_on_the_brokers_market_stays_the_pick(
+    household: Household, db: AsyncSession, svc: SettingsService, fake_pricing: FakePricing
+) -> None:
+    on_xetra = _fund("EXWD", "GER", "EXWD.DE", "EUR", isin=FUND_ISIN)
+    queries = Queries({FUND_ISIN: [LONDON_USD, on_xetra], FUND_LINE: BY_NAME})
+    fake_pricing.yahoo.search = queries  # type: ignore[method-assign]
+    line = await _resolve(db, svc, household, queries)
+    assert [c.yahoo_symbol for c in line.candidates][:2] == ["EXWD.DE", "EXWE.DE"]
+    assert (line.selected, line.certain) == (0, True)
+
+
+async def test_the_search_goes_symbol_then_name_until_one_answers(
+    household: Household, db: AsyncSession, svc: SettingsService, fake_pricing: FakePricing
+) -> None:
+    """An XTB line (no ISIN): its ticker on Yahoo's market, then its name."""
     queries = Queries({"Example Beta": [make_listing(symbol="BETA", yahoo_symbol="BETA")]})
     fake_pricing.yahoo.search = queries  # type: ignore[method-assign]
-    st = statement(
-        [
-            position(
-                "BETA.US", name="Example Beta", symbol="BETA.US", isin="US0000000001",
-                exchange="US",
-            )
-        ],
-        [],
-    )  # fmt: skip
+    st = statement([position("BETA.US", name="Example Beta", symbol="BETA.US", exchange="US")], [])
     (line,) = (await _preview(db, svc, household, st)).positions
     # .US is Yahoo's bare symbol.
-    assert queries.asked == ["US0000000001", "BETA", "Example Beta"]
+    assert queries.asked == ["BETA", "Example Beta"]
     # Found by name, still on the broker's own symbol: the exact one.
     assert line.selected == 0 and line.certain
+
+
+async def test_an_isin_on_an_unknown_market_is_searched_then_named(
+    household: Household, db: AsyncSession, svc: SettingsService, fake_pricing: FakePricing
+) -> None:
+    queries = Queries({FUND_LINE: BY_NAME})
+    fake_pricing.yahoo.search = queries  # type: ignore[method-assign]
+    st = statement([_fund_line(exchange="ZZZ")], [], broker="degiro")
+    (line,) = (await _preview(db, svc, household, st)).positions
+    assert queries.asked == [FUND_ISIN, FUND_LINE]
+    assert len(line.candidates) == 5 and line.selected is None
 
 
 async def test_a_household_instrument_is_matched_with_no_source_asked(
