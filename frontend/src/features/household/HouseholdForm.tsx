@@ -52,7 +52,7 @@ type Props = {
   submitLabel: string;
   onSaved?: () => void;
   /** Lets a host lay out the whole action row around the submit button (the wizard does). */
-  renderActions?: (submit: ReactNode) => ReactNode;
+  renderActions?: (submit: ReactNode, busy: boolean) => ReactNode;
   /**
    * How many columns the host gives this form. `1` (the default) keeps the setup wizard
    * exactly as it was: one flowing row that wraps. `2` pairs currency and locale into a
@@ -63,7 +63,7 @@ type Props = {
   /** More fields under the household's own, saved with them (the setup's children). */
   extra?: ReactNode;
   /** Runs first; false stops the save (the host has shown why). */
-  beforeSave?: () => boolean;
+  beforeSave?: () => boolean | Promise<boolean>;
   /** Runs after the household is saved; false keeps the form open (the host has shown why),
    *  a throw shows as the form's error. */
   afterSave?: () => Promise<boolean>;
@@ -108,9 +108,9 @@ export function HouseholdForm({
   async function submit(e: FormEvent) {
     e.preventDefault();
     setError(null);
-    if (beforeSave && !beforeSave()) return;
     setFollowing(true);
     try {
+      if (beforeSave && !(await beforeSave())) return;
       await update.mutateAsync({
         name,
         base_currency: currency,
@@ -210,6 +210,7 @@ export function HouseholdForm({
         <Button type="submit" loading={update.isPending || following}>
           {submitLabel}
         </Button>,
+        update.isPending || following,
       )}
     </form>
   );

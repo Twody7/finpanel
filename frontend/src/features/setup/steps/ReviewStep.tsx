@@ -63,12 +63,12 @@ export function ReviewStep({
             const done = outcome[s] === "done";
             return (
               <tr key={s} className="border-t border-border">
-                <td className="py-2.5 pr-3 font-medium text-text">
+                <td className="w-full max-w-0 py-2.5 pr-3 font-medium text-text">
                   {t(`setup.steps.${s}`)}
                   {s === "household" && done && childrenLine && (
                     <div
                       title={childrenLine}
-                      className="max-w-xs truncate text-xs font-normal text-text-muted"
+                      className="truncate text-xs font-normal text-text-muted"
                     >
                       {childrenLine}
                     </div>
@@ -105,9 +105,14 @@ export function ReviewStep({
                       }
                       onClick={() => onEdit(s)}
                     >
-                      {t("setup.edit")}
-                      {/* "Edit" five times over says nothing to a screen reader on its own. */}
-                      <span className="sr-only"> {t(`setup.steps.${s}`)}</span>
+                      {/* A phone's width has no room for the word: the pencil stays, and the
+                          name says which step ("Edit" five times says nothing on its own). */}
+                      <span aria-hidden="true" className="hidden sm:inline">
+                        {t("setup.edit")}
+                      </span>
+                      <span className="sr-only">
+                        {t("setup.edit")} {t(`setup.steps.${s}`)}
+                      </span>
                     </Button>
                   )}
                 </td>

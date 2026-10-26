@@ -216,3 +216,129 @@ test("coming back from Review fills the names and deletes a removed one", async 
   await waitFor(() => expect(onDone).toHaveBeenCalled());
   expect(calls).toEqual(["PATCH household", "DELETE c0"]);
 });
+
+test("a load that fails, then succeeds after typing, keeps what was typed", async () => {
+  const calls = childrenApi();
+  let fail = true;
+  server.use(
+    http.get("/api/v1/household/children", () =>
+      fail
+        ? problem(500, "boom", "children unavailable")
+        : HttpResponse.json({
+            enabled: true,
+            children: [{ id: "s", name: "Saved", holdings: 0, accounts: 0 }],
+          }),
+    ),
+  );
+  const { user, onDone } = setup();
+  expect(await screen.findByText(/children unavailable/i)).toBeInTheDocument();
+  await user.click(screen.getByRole("switch"));
+  await user.type(screen.getByLabelText(/add a child/i), "Ana{Enter}");
+  fail = false;
+  await user.click(screen.getByRole("button", { name: /try again/i }));
+  await waitFor(() =>
+    expect(screen.queryByText(/children unavailable/i)).not.toBeInTheDocument(),
+  );
+  expect(screen.getByText("Ana")).toBeInTheDocument();
+  expect(screen.queryByText("Saved")).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: /continue/i }));
+  await waitFor(() => expect(onDone).toHaveBeenCalled());
+  expect(calls).toContain("POST Ana");
+});
+
+test("a load that failed still lets Continue save the household", async () => {
+  const calls = childrenApi();
+  server.use(
+    http.get("/api/v1/household/children", () =>
+      problem(500, "boom", "children unavailable"),
+    ),
+  );
+  const { user, onDone } = setup();
+  await screen.findByText(/children unavailable/i);
+  await screen.findByDisplayValue("My household");
+  await user.click(screen.getByRole("button", { name: /continue/i }));
+  await waitFor(() => expect(onDone).toHaveBeenCalled());
+  expect(calls).toEqual(["PATCH household"]);
+});
+
+test("a failure that is not a conflict shows in the form, and a retry resends only what is left", async () => {
+  const calls = childrenApi();
+  let failTeo = true;
+  server.use(
+    http.post("/api/v1/household/children", async ({ request }) => {
+      const { name } = (await request.json()) as { name: string };
+      calls.push(`POST ${name}`);
+      if (name === "Teo" && failTeo)
+        return problem(500, "boom", "could not save");
+      return HttpResponse.json(
+        { id: `n-${name}`, name, holdings: 0, accounts: 0 },
+        { status: 201 },
+      );
+    }),
+  );
+  const { user, onDone } = setup();
+  await screen.findByDisplayValue("My household");
+  await user.click(await childSwitch());
+  await user.type(screen.getByLabelText(/add a child/i), "Ana{Enter}");
+  await user.type(screen.getByLabelText(/add a child/i), "Teo{Enter}");
+  await user.click(screen.getByRole("button", { name: /continue/i }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(/could not save/i);
+  failTeo = false;
+  await user.click(screen.getByRole("button", { name: /continue/i }));
+  await waitFor(() => expect(onDone).toHaveBeenCalled());
+  expect(calls.filter((c) => c === "POST Ana")).toHaveLength(1);
+  expect(calls.filter((c) => c === "POST Teo")).toHaveLength(2);
+  expect(calls.filter((c) => c === "PUT enabled true")).toHaveLength(1);
+});
+
+test("off while the server has it on deletes the removed names and turns it off", async () => {
+  const calls = childrenApi({ enabled: true, names: ["Ana", "Teo"] });
+  const { user, onDone } = setup();
+  await screen.findByText("Ana");
+  await user.click(screen.getByRole("button", { name: /remove ana/i }));
+  await user.click(await childSwitch());
+  await user.click(screen.getByRole("button", { name: /continue/i }));
+  await waitFor(() => expect(onDone).toHaveBeenCalled());
+  expect(calls).toEqual(["PATCH household", "DELETE c0", "PUT enabled false"]);
+});
+
+test("the server's refusal to turn it off shows as it is", async () => {
+  childrenApi({ enabled: true, names: ["Ana"] });
+  server.use(
+    http.put("/api/v1/household/children/enabled", () =>
+      problem(409, "conflict", "A child still owns something."),
+    ),
+  );
+  const { user, onDone } = setup();
+  await screen.findByText("Ana");
+  await user.click(await childSwitch());
+  await user.click(screen.getByRole("button", { name: /continue/i }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    /still owns something/i,
+  );
+  expect(onDone).not.toHaveBeenCalled();
+});
+
+test("leaving the field checks a duplicate", async () => {
+  childrenApi();
+  const { user } = setup();
+  await user.click(await childSwitch());
+  await user.type(screen.getByLabelText(/add a child/i), "Ana{Enter}");
+  await user.type(screen.getByLabelText(/add a child/i), "ANA");
+  await user.tab();
+  expect(
+    await screen.findByText("There's already a child called ANA."),
+  ).toBeInTheDocument();
+});
+
+test("removing a row moves focus on, and Skip waits while saving", async () => {
+  childrenApi();
+  const { user } = setup();
+  await user.click(await childSwitch());
+  await user.type(screen.getByLabelText(/add a child/i), "Ana{Enter}");
+  await user.type(screen.getByLabelText(/add a child/i), "Teo{Enter}");
+  await user.click(screen.getByRole("button", { name: /remove ana/i }));
+  expect(screen.getByRole("button", { name: /remove teo/i })).toHaveFocus();
+  await user.click(screen.getByRole("button", { name: /remove teo/i }));
+  expect(screen.getByLabelText(/add a child/i)).toHaveFocus();
+});

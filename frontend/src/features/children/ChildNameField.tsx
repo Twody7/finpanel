@@ -24,8 +24,8 @@ export const nameError = (err: unknown, name: string, t: T) =>
 
 /** What a host can ask of the field: add whatever is typed, or take focus. */
 export type ChildNameFieldHandle = {
-  /** Adds a typed name (validated like Add). False when it was refused: the error shows. */
-  commit: () => boolean;
+  /** Adds a typed name (validated like Add, and awaited). False when it was refused: the error shows. */
+  commit: () => Promise<boolean>;
   focus: () => void;
 };
 
@@ -97,8 +97,7 @@ export function ChildNameField({
   useImperativeHandle(
     handleRef as Ref<ChildNameFieldHandle> | undefined,
     () => ({
-      // Only for a host whose `onAdd` is synchronous (the wizard's list in state).
-      commit: () => {
+      commit: async () => {
         const typed = name.trim();
         if (!typed) return true;
         const bad = problem(typed);
@@ -107,7 +106,13 @@ export function ChildNameField({
           own.current?.focus();
           return false;
         }
-        void onAdd(typed);
+        try {
+          await onAdd(typed);
+        } catch (err) {
+          setError(nameError(err, typed, t));
+          own.current?.focus();
+          return false;
+        }
         setName("");
         setError(undefined);
         return true;
