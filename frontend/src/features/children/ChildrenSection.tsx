@@ -1,16 +1,8 @@
-import {
-  useEffect,
-  useId,
-  useRef,
-  useState,
-  type FormEvent,
-  type KeyboardEvent,
-} from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { Pencil, Trash2, UserRoundPlus } from "lucide-react";
+import { Pencil, Trash2 } from "lucide-react";
 import { AppLink } from "@/app/AppLink";
 import { errorMessage } from "@/shared/api/errorMessage";
-import { isApiError } from "@/shared/api/errors";
 import { Alert } from "@/shared/ui/Alert";
 import { Button } from "@/shared/ui/Button";
 import { CARD, CARD_PADDING, SectionHeader } from "@/shared/ui/Card";
@@ -30,6 +22,7 @@ import {
   type Moved,
 } from "./api";
 import { ChildMark } from "./ChildMark";
+import { ChildNameField, nameError } from "./ChildNameField";
 
 type T = ReturnType<typeof useTranslation>["t"];
 
@@ -56,12 +49,6 @@ function removeBody(c: Child, t: T) {
   return t("children.admin.removeBody.none", { name: c.name });
 }
 
-/** A taken name is the server's 409; anything else is said as it comes. */
-const nameError = (err: unknown, name: string, t: T) =>
-  isApiError(err) && err.status === 409
-    ? t("children.admin.errors.nameTaken", { name })
-    : errorMessage(err, t);
-
 /**
  * Admin → General's Children's savings (UX review §1): the switch that adds the Children page
  * and keeps children out of the household's totals, then, while on, each child with what they
@@ -81,8 +68,6 @@ export function ChildrenSection() {
   const toast = useToast();
 
   const [refusal, setRefusal] = useState<string | null>(null);
-  const [name, setName] = useState("");
-  const [addError, setAddError] = useState<string>();
   const [announced, setAnnounced] = useState("");
   const addRef = useRef<HTMLInputElement>(null);
   const [editing, setEditing] = useState<{
@@ -135,26 +120,6 @@ export function ChildrenSection() {
       await switching.mutateAsync(next);
     } catch (err) {
       setRefusal(errorMessage(err, t));
-    }
-  }
-
-  async function submitAdd(e: FormEvent) {
-    e.preventDefault();
-    const typed = name.trim();
-    if (!typed) {
-      setAddError(t("children.admin.errors.nameEmpty"));
-      addRef.current?.focus();
-      return;
-    }
-    setAddError(undefined);
-    try {
-      const child = await add.mutateAsync(typed);
-      setName("");
-      setAnnounced(t("children.admin.added", { name: child.name }));
-      addRef.current?.focus();
-    } catch (err) {
-      setAddError(nameError(err, typed, t));
-      addRef.current?.focus();
     }
   }
 
@@ -382,40 +347,13 @@ export function ChildrenSection() {
                 )}
               </ul>
             )}
-            <form
-              noValidate
-              onSubmit={(e) => void submitAdd(e)}
-              className="flex items-end gap-2 border-t border-border pt-4"
-            >
-              <div className="min-w-0 flex-1">
-                <Input
-                  ref={addRef}
-                  label={t("children.admin.addLabel")}
-                  placeholder={t("children.admin.addPlaceholder")}
-                  maxLength={60}
-                  autoComplete="off"
-                  value={name}
-                  error={addError}
-                  onChange={(e) => {
-                    setName(e.target.value);
-                    setAddError(undefined);
-                  }}
-                />
-              </div>
-              {/* Bottom-aligned with the field, not with its error under it. */}
-              <div className={addError ? "mb-[1.375rem]" : undefined}>
-                <Button
-                  type="submit"
-                  variant="secondary"
-                  loading={add.isPending}
-                  icon={
-                    <UserRoundPlus aria-hidden="true" className="h-4 w-4" />
-                  }
-                >
-                  {t("children.admin.add")}
-                </Button>
-              </div>
-            </form>
+            <ChildNameField
+              inputRef={addRef}
+              onAdd={async (typed) => {
+                const child = await add.mutateAsync(typed);
+                setAnnounced(t("children.admin.added", { name: child.name }));
+              }}
+            />
           </>
         )
       )}

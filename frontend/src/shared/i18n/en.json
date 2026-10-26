@@ -242,7 +242,10 @@
         "auto": "Match the region",
         "pt-PT": "1.234,56",
         "en-US": "1,234.56"
-      }
+      },
+      "children": "Track children's savings separately",
+      "childrenHint": "Their own page, outside your totals.",
+      "removeChild": "Remove {{name}}"
     },
     "integrations": {
       "title": "Integrations"
@@ -253,7 +256,9 @@
     },
     "review": {
       "title": "Review",
-      "caption": "What each setup step ended up as"
+      "caption": "What each setup step ended up as",
+      "children": "Children · {{names}}",
+      "childrenOn": "Children's savings on"
     },
     "finish": "Finish setup",
     "encryption": {
