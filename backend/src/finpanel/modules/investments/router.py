@@ -3,7 +3,18 @@ from __future__ import annotations
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Header, Query, Request, Response, status
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    Form,
+    Header,
+    Query,
+    Request,
+    Response,
+    UploadFile,
+    status,
+)
 from pydantic import StringConstraints
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -12,7 +23,13 @@ from finpanel.core.deps import current_user, require_csrf, settings_service
 from finpanel.modules.auth.models import User
 from finpanel.modules.household import service as household_service
 from finpanel.modules.investments import service
+from finpanel.modules.investments.importers import degiro
+from finpanel.modules.investments.importers import service as imports
+from finpanel.modules.investments.importers.statement import MAX_FILE_BYTES
 from finpanel.modules.investments.schemas import (
+    BrokerImportCommitIn,
+    BrokerImportCommitOut,
+    BrokerImportPreviewOut,
     DeletedEntryOut,
     EntryIn,
     EntryOut,
@@ -277,6 +294,89 @@ async def restore_entry(
     )
     out = await service.restore_entry(
         db, user.id, user.household_id, body, owner, children_on=children_on
+    )
+    await db.commit()
+    return out
+
+
+# Imports: a one-time start from a broker's export. Rate-limited in main.py (20 an hour per
+# client). nginx takes 6m on the XTB preview and 11m on DEGIRO's (two files), a little above
+# 5 MB a file, so a file over it still gets the plain message below; each part is read at most
+# one byte past the limit, and parsed in memory only (`importers.service`).
+
+
+async def _upload(file: UploadFile, name: str) -> bytes:
+    data = await file.read(MAX_FILE_BYTES + 1)
+    imports.check_size(data, name)
+    return data
+
+
+@router.post(
+    "/imports/xtb/preview",
+    response_model=BrokerImportPreviewOut,
+    dependencies=[Depends(require_csrf)],
+)
+async def preview_xtb_import(
+    file: UploadFile = File(...),
+    account_id: uuid.UUID | None = Form(None),
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_session),
+    settings: SettingsService = Depends(settings_service),
+) -> BrokerImportPreviewOut:
+    """XTB's account history report (the .xlsx, or the zip holding it): its lines, the listing
+    each may be, its lots and what `account_id` already holds. Writes nothing."""
+    data = await _upload(file, "The file")
+    statement = await imports.read_xtb(data, file.filename)
+    return await imports.preview(db, settings, user.household_id, statement, account_id=account_id)
+
+
+@router.post(
+    "/imports/degiro/preview",
+    response_model=BrokerImportPreviewOut,
+    dependencies=[Depends(require_csrf)],
+)
+async def preview_degiro_import(
+    portfolio: UploadFile = File(...),
+    transactions: UploadFile = File(...),
+    account_id: uuid.UUID | None = Form(None),
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_session),
+    settings: SettingsService = Depends(settings_service),
+) -> BrokerImportPreviewOut:
+    """DEGIRO's Portfolio.csv and Transactions.csv, as for XTB. Writes nothing."""
+    held = await _upload(portfolio, degiro.PORTFOLIO)
+    trades = await _upload(transactions, degiro.TRANSACTIONS)
+    statement = await imports.read_degiro(held, trades)
+    return await imports.preview(db, settings, user.household_id, statement, account_id=account_id)
+
+
+@router.post(
+    "/imports/commit", response_model=BrokerImportCommitOut, dependencies=[Depends(require_csrf)]
+)
+async def commit_import(
+    body: BrokerImportCommitIn,
+    request: Request,
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_session),
+    settings: SettingsService = Depends(settings_service),
+) -> BrokerImportCommitOut:
+    """Save the reviewed import in one transaction, the new account included. Lots already
+    imported into the account are skipped (and counted), so saving the same file again adds
+    nothing. Queues one price refresh for the page to follow (`prices_run`)."""
+    children_on = await household_service.children_on(
+        db,
+        settings,
+        user.household_id,
+        locking=any(lot.owner_child_id is not None for lot in body.lots),
+    )
+    out = await imports.commit(
+        db,
+        settings,
+        user.id,
+        user.household_id,
+        body,
+        rates=request.app.state.session_factory,
+        children_on=children_on,
     )
     await db.commit()
     return out

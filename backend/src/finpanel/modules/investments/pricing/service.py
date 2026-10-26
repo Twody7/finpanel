@@ -152,6 +152,16 @@ class Pricing:
             unique.setdefault(key, listing)
         return sorted(unique.values(), key=lambda listing: _KIND_ORDER.get(listing.kind, 3))
 
+    async def search_listings(self, query: str) -> list[Listing]:
+        """Yahoo's exchange listings only, never CoinGecko's coins: what a broker's statement
+        line can be (Ruling 70), so its ISIN or name is sent to one source, not two. Raises
+        the source's error when it fails."""
+        try:
+            return await self.yahoo.search(query)
+        except PriceError as exc:
+            _failed(self.yahoo, exc)
+            raise
+
     # Quotes
 
     async def _ask(self, source: PriceSource, listings: list[Listing]) -> dict[Listing, Quote]:

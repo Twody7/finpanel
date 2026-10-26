@@ -1924,6 +1924,69 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/investments/imports/xtb/preview": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Preview Xtb Import
+     * @description XTB's account history report (the .xlsx, or the zip holding it): its lines, the listing
+     *     each may be, its lots and what `account_id` already holds. Writes nothing.
+     */
+    post: operations["preview_xtb_import_api_v1_investments_imports_xtb_preview_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/investments/imports/degiro/preview": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Preview Degiro Import
+     * @description DEGIRO's Portfolio.csv and Transactions.csv, as for XTB. Writes nothing.
+     */
+    post: operations["preview_degiro_import_api_v1_investments_imports_degiro_preview_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/investments/imports/commit": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Commit Import
+     * @description Save the reviewed import in one transaction, the new account included. Lots already
+     *     imported into the account are skipped (and counted), so saving the same file again adds
+     *     nothing. Queues one price refresh for the page to follow (`prices_run`).
+     */
+    post: operations["commit_import_api_v1_investments_imports_commit_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2249,6 +2312,22 @@ export interface components {
       /** Orientations */
       orientations?: string | null;
     };
+    /** Body_preview_degiro_import_api_v1_investments_imports_degiro_preview_post */
+    Body_preview_degiro_import_api_v1_investments_imports_degiro_preview_post: {
+      /** Portfolio */
+      portfolio: string;
+      /** Transactions */
+      transactions: string;
+      /** Account Id */
+      account_id?: string | null;
+    };
+    /** Body_preview_xtb_import_api_v1_investments_imports_xtb_preview_post */
+    Body_preview_xtb_import_api_v1_investments_imports_xtb_preview_post: {
+      /** File */
+      file: string;
+      /** Account Id */
+      account_id?: string | null;
+    };
     /** Body_setup_restore_api_v1_setup_restore_post */
     Body_setup_restore_api_v1_setup_restore_post: {
       /** Backup */
@@ -2285,6 +2364,227 @@ export interface components {
       short: string;
       /** Remainder */
       remainder: string;
+    };
+    /**
+     * BrokerImportCashIn
+     * @description The statement's cash, to set as the account's balance. Its currency must be the
+     *     account's.
+     */
+    BrokerImportCashIn: {
+      /** Amount */
+      amount: number | string;
+      /** Currency */
+      currency: string;
+    };
+    /**
+     * BrokerImportCommitIn
+     * @description Save an import: into an existing account (`account_id`) or one the commit creates
+     *     (`new_account`), exactly one. `cash` None leaves the balance as it is.
+     */
+    BrokerImportCommitIn: {
+      /**
+       * Broker
+       * @enum {string}
+       */
+      broker: "xtb" | "degiro";
+      /** Account Id */
+      account_id?: string | null;
+      new_account?: components["schemas"]["BrokerImportNewAccountIn"] | null;
+      cash?: components["schemas"]["BrokerImportCashIn"] | null;
+      /** Start Day */
+      start_day?: string | null;
+      /** End Day */
+      end_day?: string | null;
+      /** Positions */
+      positions: components["schemas"]["BrokerImportPositionIn"][];
+      /** Lots */
+      lots: components["schemas"]["BrokerImportLotIn"][];
+    };
+    /** BrokerImportCommitOut */
+    BrokerImportCommitOut: {
+      /**
+       * Account Id
+       * Format: uuid
+       */
+      account_id: string;
+      /** Holdings */
+      holdings: number;
+      /** Entries */
+      entries: number;
+      /** Skipped */
+      skipped: number;
+      /** Starting */
+      starting: number;
+      /** Edited */
+      edited: number;
+      cash: components["schemas"]["CashOut"] | null;
+      prices_run: components["schemas"]["JobRunOut"] | null;
+    };
+    /** BrokerImportLotIn */
+    BrokerImportLotIn: {
+      /** Position Key */
+      position_key: string;
+      /** External Id */
+      external_id: string;
+      /**
+       * Day
+       * Format: date
+       */
+      day: string;
+      /**
+       * Type
+       * @enum {string}
+       */
+      type: "buy" | "sell" | "adjust";
+      /** Units */
+      units: number | string;
+      /** Price */
+      price?: number | string | null;
+      /** Currency */
+      currency?: string | null;
+      /** Fees */
+      fees?: number | string | null;
+      /** Fees Currency */
+      fees_currency?: string | null;
+      /** Owner Child Id */
+      owner_child_id?: string | null;
+    };
+    /**
+     * BrokerImportLotOut
+     * @description A buy, a sale or a unit edit as the broker recorded it.
+     */
+    BrokerImportLotOut: {
+      /** Key */
+      key: string;
+      /** Position Key */
+      position_key: string;
+      /** External Id */
+      external_id: string;
+      /**
+       * Day
+       * Format: date
+       */
+      day: string;
+      /**
+       * Type
+       * @enum {string}
+       */
+      type: "buy" | "sell" | "adjust";
+      /** Units */
+      units: string;
+      /** Price */
+      price: string | null;
+      /** Currency */
+      currency: string | null;
+      /** Fees */
+      fees: string | null;
+      /** Fees Currency */
+      fees_currency: string | null;
+      /** Already */
+      already: boolean;
+    };
+    /**
+     * BrokerImportNewAccountIn
+     * @description Cash at a broker, created by the commit itself: nothing is saved before Save.
+     */
+    BrokerImportNewAccountIn: {
+      /** Display Name */
+      display_name: string;
+      /** Currency */
+      currency: string;
+    };
+    /**
+     * BrokerImportPositionIn
+     * @description A line to import, on the listing chosen for it. A line left out is skipped: no holding
+     *     and none of its lots.
+     */
+    BrokerImportPositionIn: {
+      /** Key */
+      key: string;
+      listing: components["schemas"]["ListingIn"];
+      /** Units */
+      units: number | string;
+    };
+    /**
+     * BrokerImportPositionOut
+     * @description A line of the broker's statement and the listings it may be.
+     */
+    BrokerImportPositionOut: {
+      /** Key */
+      key: string;
+      /** Name */
+      name: string;
+      /** Symbol */
+      symbol: string | null;
+      /** Isin */
+      isin: string | null;
+      /** Kind */
+      kind: ("etf" | "stock" | "fund" | "crypto" | "other") | null;
+      /** Units */
+      units: string;
+      /** Currency */
+      currency: string | null;
+      /** Candidates */
+      candidates: components["schemas"]["ListingOut"][];
+      /** Selected */
+      selected: number | null;
+      /** Certain */
+      certain: boolean;
+      /** Already Units */
+      already_units: string;
+    };
+    /** BrokerImportPreviewOut */
+    BrokerImportPreviewOut: {
+      /**
+       * Broker
+       * @enum {string}
+       */
+      broker: "xtb" | "degiro";
+      /** Account Currency */
+      account_currency: string;
+      /** Cash */
+      cash: string | null;
+      /** Cash Before */
+      cash_before: string | null;
+      /** Start Day */
+      start_day: string | null;
+      /** End Day */
+      end_day: string | null;
+      /** Positions */
+      positions: components["schemas"]["BrokerImportPositionOut"][];
+      /** Lots */
+      lots: components["schemas"]["BrokerImportLotOut"][];
+      /** Reconciliation */
+      reconciliation: components["schemas"]["BrokerImportReconciliationOut"][];
+      /** Skipped */
+      skipped: components["schemas"]["BrokerImportSkippedOut"][];
+    };
+    /**
+     * BrokerImportReconciliationOut
+     * @description The broker's units against what the lots and the account add up to. The commit works
+     *     the gap out again under the holding's lock: this figure is only shown.
+     */
+    BrokerImportReconciliationOut: {
+      /** Key */
+      key: string;
+      /** Lots Units */
+      lots_units: string;
+      /** Held Units */
+      held_units: string;
+      /** Statement Units */
+      statement_units: string;
+      /** Gap */
+      gap: string;
+    };
+    /**
+     * BrokerImportSkippedOut
+     * @description A line of the export that isn't imported, and why (a CFD, no ISIN...).
+     */
+    BrokerImportSkippedOut: {
+      /** Name */
+      name: string;
+      /** Reason */
+      reason: string;
     };
     /** BulkTriageIn */
     BulkTriageIn: {
@@ -8152,6 +8452,105 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["EntryOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  preview_xtb_import_api_v1_investments_imports_xtb_preview_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "multipart/form-data": components["schemas"]["Body_preview_xtb_import_api_v1_investments_imports_xtb_preview_post"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrokerImportPreviewOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  preview_degiro_import_api_v1_investments_imports_degiro_preview_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "multipart/form-data": components["schemas"]["Body_preview_degiro_import_api_v1_investments_imports_degiro_preview_post"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrokerImportPreviewOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  commit_import_api_v1_investments_imports_commit_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["BrokerImportCommitIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BrokerImportCommitOut"];
         };
       };
       /** @description Validation Error */

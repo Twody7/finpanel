@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from finpanel.modules.expenses import importer
+from finpanel.modules.investments.importers import statement
 
 TEMPLATE = Path(__file__).resolve().parents[3] / "deploy/nginx/default.conf.template"
 LOGGED_VARIABLES = {
@@ -66,11 +67,13 @@ def _limits() -> tuple[int, int]:
 def test_every_other_route_keeps_the_1m_body_limit() -> None:
     server, _ = _limits()
     assert server == 1024 * 1024
-    # Exactly four limits: the server's, the preview route's, and one each for the two restore
-    # routes. A raise anywhere else (say in location /api/) would lift every route nested
-    # under it.
+    # Exactly six limits: the server's, the spreadsheet preview's, the two broker import
+    # previews', and one each for the two restore routes. A raise anywhere else (say in
+    # location /api/) would lift every route nested under it.
     conf = TEMPLATE.read_text()
-    assert re.findall(r"client_max_body_size (\S+);", conf) == ["1m", "6m", "210m", "210m"]
+    assert re.findall(r"client_max_body_size (\S+);", conf) == [
+        "1m", "6m", "6m", "11m", "210m", "210m",
+    ]  # fmt: skip
 
 
 def test_the_preview_route_takes_any_file_the_importer_accepts_and_no_more_than_8m() -> None:
@@ -79,6 +82,24 @@ def test_the_preview_route_takes_any_file_the_importer_accepts_and_no_more_than_
     # plain message; the ceiling keeps the raise bounded.
     _, preview = _limits()
     assert importer.MAX_FILE_BYTES + HEADROOM <= preview <= CEILING
+
+
+@pytest.mark.parametrize(("broker", "files"), [("xtb", 1), ("degiro", 2)])
+def test_a_broker_import_preview_takes_its_files_and_no_more(broker: str, files: int) -> None:
+    """XTB's report is one file, DEGIRO's export two: each up to the importer's 5 MiB
+    reaches the API (which refuses a larger one in plain words), and the raise stays bounded.
+    Exact matches, and the read timeout is the /api/ one."""
+    conf = TEMPLATE.read_text()
+    head = f"location = /api/v1/investments/imports/{broker}/preview"
+    found = re.search(rf"\n        {re.escape(head)} \{{(.*?)\n        \}}", conf, flags=re.S)
+    assert found, f"{head} missing"
+    body = found.group(1)
+    limit = re.search(r"client_max_body_size (\S+);", body)
+    assert limit is not None
+    assert files * statement.MAX_FILE_BYTES + HEADROOM <= _bytes(limit.group(1))
+    assert _bytes(limit.group(1)) <= files * statement.MAX_FILE_BYTES + 1024 * 1024
+    assert "proxy_read_timeout" not in body and "proxy_request_buffering" not in body
+    assert "proxy_pass http://api:8000;" in body
 
 
 def _location(conf: str, head: str) -> str:
