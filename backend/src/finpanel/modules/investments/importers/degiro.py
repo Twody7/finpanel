@@ -189,7 +189,7 @@ def _day(text: str) -> date:
 
 def _portfolio(
     rows: list[list[str]],
-) -> tuple[list[tuple[str, str, Decimal, str]], Decimal | None, str]:
+) -> tuple[list[tuple[str, str, Decimal, str]], Decimal | None, str, list[tuple[str, str]]]:
     cols = _columns(
         rows[0], _PORTFOLIO_ALIASES, _PORTFOLIO_POSITIONS, _PORTFOLIO_COLUMNS,
         ("product", "isin", "quantity"), PORTFOLIO,
@@ -198,6 +198,7 @@ def _portfolio(
     held: list[tuple[str, str, Decimal, str]] = []
     cash: Decimal | None = None
     cash_currency = "EUR"
+    skipped: list[tuple[str, str]] = []
     for row in rows[1:]:
         product = _get(row, cols["product"])
         isin = _get(row, cols["isin"]).upper()
@@ -212,11 +213,28 @@ def _portfolio(
             if cash is None:
                 cash = parse_decimal(_get(row, 6))
             cash_currency = _get(row, 4).upper() or "EUR"
-    return held, cash, cash_currency
+        else:
+            units = parse_decimal(_get(row, cols["quantity"]))
+            if units is not None and units > 0:
+                skipped.append((product, "no ISIN"))
+    return held, cash, cash_currency, skipped
+
+
+def _number(row: list[str], column: int | None, what: str) -> Decimal | None:
+    text = _get(row, column)
+    number = parse_decimal(text)
+    if text and number is None:
+        raise StatementError(f"{TRANSACTIONS} has a {what} that isn't a usable number: '{text}'.")
+    return number
+
+
+def _unique(seen: Counter[str], base: str) -> str:
+    seen[base] += 1
+    return base if seen[base] == 1 else f"{base}:{seen[base]}"
 
 
 def parse(portfolio: bytes, transactions: bytes) -> Statement:
-    held, cash, currency = _portfolio(_read(portfolio, PORTFOLIO))
+    held, cash, currency, skipped = _portfolio(_read(portfolio, PORTFOLIO))
     rows = _read(transactions, TRANSACTIONS)
     cols = _columns(
         rows[0], _TRANSACTION_ALIASES, _TRANSACTION_POSITIONS, _TRANSACTION_COLUMNS,
@@ -239,38 +257,41 @@ def parse(portfolio: bytes, transactions: bytes) -> Statement:
         units = parse_decimal(_get(row, cols["quantity"]))
         if units is None or units == 0:
             raise StatementError(f"{TRANSACTIONS} has a row of {isin} without a quantity.")
-        ref = _get(row, cols.get("reference")) or _get(row, cols.get("venue"))
+        venue = _get(row, cols.get("venue")).upper()
+        ref = _get(row, cols.get("reference")) or venue
         if ref:
             exchange.setdefault(isin, ref.upper())
         order = _get(row, cols["order"])
         if not order:
+            base = f"noid-{day.isoformat()}-{isin}-{plain(units)}"
+            if len(base) > _ID_ROOM:
+                digest = hashlib.sha256(base.encode()).hexdigest()[:16]
+                base = f"noid-{day.isoformat()}-{isin}-{digest}"
             lots.append(
-                Lot(isin, f"noid-{day.isoformat()}-{isin}-{plain(units)}", day, units,
-                    None, None, None, "adjust")
+                Lot(isin, _unique(seen, base), day, units, None, None, None, "adjust")
             )  # fmt: skip
             continue
-        price = parse_decimal(_get(row, cols["price"]))
-        fees = parse_decimal(_get(row, cols.get("fees")))
+        price = _number(row, cols["price"], "price")
+        fees = _number(row, cols.get("fees"), "transaction cost")
+        # The key is built from the values, not their text, so another language or precision
+        # of the same export gives the same id.
         digest = hashlib.sha256(
             "|".join(
-                [_get(row, cols["date"]), _get(row, cols.get("time")), _get(row, cols["quantity"]),
-                 _get(row, cols["price"]), _get(row, cols.get("venue"))]
+                [day.isoformat(), _get(row, cols.get("time")), plain(units),
+                 plain(price) if price else "", venue]
             ).encode()
         ).hexdigest()[:8]  # fmt: skip
-        base = f"{order[:_ID_ROOM]}:{digest}"
-        seen[base] += 1
-        external_id = base if seen[base] == 1 else f"{base}:{seen[base]}"
         lots.append(
             Lot(
                 position_key=isin,
-                external_id=external_id,
+                external_id=_unique(seen, f"{order[:_ID_ROOM]}:{digest}"),
                 day=day,
                 units=units,
                 price=price if price else None,
                 fees=abs(fees) if fees is not None else None,
                 cash_amount=None,
                 type="buy" if units > 0 else "sell",
-                fees_currency="EUR" if fees is not None else None,
+                fees_currency=currency if fees is not None else None,
             )
         )
     positions = tuple(
@@ -285,4 +306,5 @@ def parse(portfolio: bytes, transactions: bytes) -> Statement:
         cash=cash,
         start_day=min(days) if days else date.today(),
         end_day=max(days) if days else date.today(),
+        skipped=tuple(skipped),
     )

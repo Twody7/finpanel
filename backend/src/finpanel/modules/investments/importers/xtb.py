@@ -26,7 +26,8 @@ from finpanel.modules.investments.importers.statement import (
     xlsx_bytes,
 )
 
-_CURRENCY_PREFIX = re.compile(r"^([A-Za-z]{3})_")
+_CURRENCY_PREFIX = re.compile(r"^([A-Z]{3})_")
+_NOT_CURRENCIES = {"XTB"}
 _KINDS: dict[str, Literal["etf", "stock"]] = {"ETF": "etf", "STOCK": "stock"}
 _MISSING_OPEN = (
     "This doesn't look like XTB's account history report: the Open Positions sheet is missing."
@@ -146,9 +147,13 @@ def parse(data: bytes, file_name: str | None = None) -> Statement:
             kind = _KINDS.get(category.upper())
             ticker = _text(_cell(row, cols["ticker"]))
             units = parse_decimal(_cell(row, cols["volume"]))
-            if kind is None or not ticker or units is None:
+            if kind is None:
                 key = None
                 skipped.append((name, f"{category} isn't an ETF or a stock"))
+                continue
+            if not ticker or units is None:
+                key = None
+                skipped.append((name, "no ticker or volume"))
                 continue
             suffix = ticker.rsplit(".", 1)[1] if "." in ticker else None
             positions.append(
@@ -160,21 +165,25 @@ def parse(data: bytes, file_name: str | None = None) -> Statement:
                     exchange_hint=suffix,
                     kind_hint=kind,
                     units=units,
-                    currency=(
-                        _text(_cell(row, cols.get("currency"))) or ""
-                    ).upper(),  # else the account's
+                    currency=(_text(_cell(row, cols.get("currency"))) or "").upper() or None,
                 )
             )
             key = ticker
             continue
         if key is None or instrument is None:
             continue
-        if _norm(_cell(row, cols["type"])) != "buy" or not _position_id(instrument).isdigit():
+        if (
+            _norm(_cell(row, cols["type"])) != "buy"
+            or not _position_id(_cell(row, c_instr)).isdigit()
+        ):
             continue
         units = parse_decimal(_cell(row, cols["volume"]))
         if units is None or units <= 0:
-            raise StatementError(f"XTB's report has a lot of {key} without a volume.")
-        price = parse_decimal(_cell(row, cols["open price"]))
+            raise StatementError(f"XTB's report has a lot of {key} without a usable volume.")
+        raw_price = _cell(row, cols["open price"])
+        price = parse_decimal(raw_price)
+        if _text(raw_price) and price is None:
+            raise StatementError(f"XTB's report has a lot of {key} with an unusable open price.")
         pid = _position_id(_cell(row, c_instr))
         lots.append(
             Lot(
@@ -197,9 +206,6 @@ def parse(data: bytes, file_name: str | None = None) -> Statement:
             "Can't tell the currency of XTB's account: keep the file's name (it starts with "
             "the currency, like EUR_) or the Currency column of Open Positions."
         )
-    positions = [
-        p if p.currency else Position(**{**p.__dict__, "currency": currency}) for p in positions
-    ]
     start, end = _cash_range(sheets)
     if start is None:
         start, end = _range(rows, head)
@@ -217,4 +223,4 @@ def parse(data: bytes, file_name: str | None = None) -> Statement:
 
 def file_name_currency(name: str | None) -> str | None:
     m = _CURRENCY_PREFIX.match(name or "")
-    return m.group(1).upper() if m else None
+    return m.group(1) if m and m.group(1) not in _NOT_CURRENCIES else None

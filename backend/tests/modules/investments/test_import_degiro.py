@@ -219,3 +219,65 @@ def test_degiro_rejects_a_file_of_the_wrong_shape() -> None:
         degiro.parse(PORTFOLIO_PT.encode(), bad_date.encode())
     with pytest.raises(StatementError, match="5 MB"):
         degiro.parse(PORTFOLIO_PT.encode(), b"0" * (statement.MAX_FILE_BYTES + 1))
+
+
+def _trades(decimal_mark: str, precision: str = "") -> str:
+    def num(text: str) -> str:
+        return text.replace(".", decimal_mark)
+
+    head = T_HEAD_EN if decimal_mark == "." else T_HEAD_PT
+    out = head
+    for day, time, qty, price, fees, order in [
+        ("03-02-2025", "09:15", "10", "120.00" + precision, "-1.00", "ord-1"),
+        ("04-03-2025", "10:00", "2.5", "1250.50", "-2.00", "ord-2"),
+        ("04-03-2025", "10:00", "2.5", "1250.50", "-2.00", "ord-2"),
+    ]:
+        out += (
+            f'{day},{time},Alpha World ETF,IE00AAAA0001,XET,XET,"{num(qty)}","{num(price)}",EUR,'
+            f'"0{decimal_mark}00",EUR,"0{decimal_mark}00",,,"{num(fees)}","0{decimal_mark}00",{order}\n'
+        )
+    return out
+
+
+def test_degiro_ids_do_not_depend_on_the_decimal_mark_or_precision() -> None:
+    pt = degiro.parse(PORTFOLIO_PT.encode(), _trades(",").encode())
+    en = degiro.parse(PORTFOLIO_EN.encode(), _trades(".").encode())
+    longer = degiro.parse(PORTFOLIO_EN.encode(), _trades(".", "00").encode())
+    assert [lot.units for lot in en.lots] == [Decimal("10"), Decimal("2.5"), Decimal("2.5")]
+    assert [lot.price for lot in en.lots][1] == Decimal("1250.50")
+    assert [lot.external_id for lot in pt.lots] == [lot.external_id for lot in en.lots]
+    assert [lot.external_id for lot in longer.lots] == [lot.external_id for lot in en.lots]
+    assert en.lots[2].external_id == en.lots[1].external_id + ":2"
+
+
+def test_degiro_lists_held_rows_without_an_isin_as_skipped() -> None:
+    portfolio = PORTFOLIO_EN + 'Odd Product,ODDX,"2","1.00",EUR,"2.00","2.00"\n'
+    st = degiro.parse(portfolio.encode(), TRANSACTIONS_PT.replace(T_HEAD_PT, T_HEAD_EN).encode())
+    assert st.skipped == (("Odd Product", "no ISIN"),)
+
+
+def test_degiro_identical_rows_without_an_order_id_keep_distinct_bounded_ids() -> None:
+    same = row("08-06-2025", "13:00", "Beta Corp", "US0000000001", "-1", "0,00", "USD", "", "")
+    st = degiro.parse(PORTFOLIO_PT.encode(), (T_HEAD_PT + same + same).encode())
+    ids = [lot.external_id for lot in st.lots]
+    assert ids == ["noid-2025-06-08-US0000000001--1", "noid-2025-06-08-US0000000001--1:2"]
+    long_units = "1," + "1" * 90
+    big = row("08-06-2025", "13:00", "Beta Corp", "US0000000001", long_units, "0,00", "USD", "", "")
+    st = degiro.parse(PORTFOLIO_PT.encode(), (T_HEAD_PT + big).encode())
+    assert len(st.lots[0].external_id) <= 80
+
+
+def test_degiro_refuses_numbers_that_are_not_finite_or_absurdly_large() -> None:
+    for bad in ("nan", "Infinity", "1e999"):
+        broken = TRANSACTIONS_PT.replace('"10"', f'"{bad}"', 1)
+        with pytest.raises(StatementError, match="quantity"):
+            degiro.parse(PORTFOLIO_PT.encode(), broken.encode())
+    broken = TRANSACTIONS_PT.replace('"120,00"', '"1e999"', 1)
+    with pytest.raises(StatementError, match="price"):
+        degiro.parse(PORTFOLIO_PT.encode(), broken.encode())
+
+
+def test_degiro_refuses_a_file_with_too_many_rows() -> None:
+    many = T_HEAD_EN + "x\n" * (statement.MAX_ROWS + 1)
+    with pytest.raises(StatementError, match="20,000"):
+        degiro.parse(PORTFOLIO_EN.encode(), many.encode())

@@ -131,7 +131,7 @@ def test_xtb_reads_each_open_lot_with_its_date_price_and_position_id() -> None:
         "DE",
         "etf",
     )
-    assert alpha.isin is None and alpha.units == Decimal("3") and alpha.currency == "EUR"
+    assert alpha.isin is None and alpha.units == Decimal("3") and alpha.currency is None
     assert st.positions[1].kind_hint == "stock"
     assert st.positions[1].units == Decimal("4.5")
     assert [
@@ -159,7 +159,7 @@ def test_xtb_accepts_a_bare_xlsx_and_takes_the_currency_from_the_file_name() -> 
         xtb.parse(workbook(open_rows=OPEN))
     named = xtb.parse(workbook(open_rows=OPEN), file_name="USD_1_2025.xlsx")
     assert named.account_currency == "USD"
-    assert named.positions[0].currency == "USD"
+    assert all(p.currency is None for p in named.positions)
 
 
 def test_xtb_reads_a_sheet_that_stores_no_dimension() -> None:
@@ -207,3 +207,68 @@ def test_xtb_refuses_what_is_not_an_xlsx_or_is_too_big() -> None:
 def test_xtb_a_price_of_zero_is_no_price() -> None:
     rows = [OPEN[0], lot("9001", "ALPW.DE", 1, 0, datetime(2025, 2, 3))]
     assert xtb.parse(zipped(workbook(open_rows=rows))).lots[0].price is None
+
+
+def test_xtb_ignores_cells_far_to_the_right() -> None:
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.append(["a"])  # type: ignore[union-attr]
+    ws["XFD1"] = "far"  # type: ignore[index]
+    ws["XFD2"] = "far"  # type: ignore[index]
+    out = io.BytesIO()
+    wb.save(out)
+    rows = statement.read_sheets(out.getvalue(), "x")["Sheet"]
+    assert all(len(r) <= statement.MAX_COLUMNS for r in rows)
+
+
+def test_xtb_currency_prefix_must_look_like_a_currency() -> None:
+    xlsx = workbook(open_rows=OPEN)
+    with pytest.raises(StatementError, match="currency"):
+        xtb.parse(xlsx, file_name="XTB_2025.xlsx")
+    with pytest.raises(StatementError, match="currency"):
+        xtb.parse(xlsx, file_name="eur_2025.xlsx")
+
+
+def test_xtb_reads_a_float_position_id() -> None:
+    rows = [OPEN[0], lot("0", "ALPW.DE", 1, 10.0, datetime(2025, 2, 3))]
+    rows[1][1] = 123.0
+    st = xtb.parse(zipped(workbook(open_rows=rows)))
+    assert [lot_.external_id for lot_ in st.lots] == ["123"]
+
+
+def test_xtb_refuses_a_volume_that_is_not_finite() -> None:
+    rows = [OPEN[0], lot("9001", "ALPW.DE", float("nan"), 10.0, datetime(2025, 2, 3))]
+    with pytest.raises(StatementError, match="volume"):
+        xtb.parse(zipped(workbook(open_rows=rows)))
+
+
+def test_xtb_refuses_a_summary_without_a_ticker_with_its_own_reason() -> None:
+    row = summary("Delta ETF", "", "ETF", 1, 5)
+    st = xtb.parse(zipped(workbook(open_rows=[row])))
+    assert st.skipped == (("Delta ETF", "no ticker or volume"),)
+
+
+def test_xtb_limits_unpacked_size_sheets_and_rows() -> None:
+    bomb = io.BytesIO()
+    with zipfile.ZipFile(bomb, "w", zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("big.xlsx", b"0" * (statement.MAX_UNCOMPRESSED + 1))
+    assert len(bomb.getvalue()) < statement.MAX_FILE_BYTES
+    with pytest.raises(StatementError, match="20 MB"):
+        xtb.parse(bomb.getvalue())
+
+    wb = openpyxl.Workbook()
+    for i in range(statement.MAX_SHEETS):
+        wb.create_sheet(f"extra{i}")
+    out = io.BytesIO()
+    wb.save(out)
+    with pytest.raises(StatementError, match="more than 10 sheets"):
+        xtb.parse(out.getvalue())
+
+    wb = openpyxl.Workbook()
+    wb.active.title = "Open Positions"  # type: ignore[union-attr]
+    for i in range(statement.MAX_ROWS + 1):
+        wb.active.append([i])  # type: ignore[union-attr]
+    out = io.BytesIO()
+    wb.save(out)
+    with pytest.raises(StatementError, match="20,000 rows"):
+        xtb.parse(out.getvalue())

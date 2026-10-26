@@ -22,6 +22,8 @@ MAX_FILE_BYTES = 5 * 1_048_576
 MAX_UNCOMPRESSED = 20 * 1_048_576
 MAX_SHEETS = 10
 MAX_ROWS = 20_000
+MAX_COLUMNS = 64
+_MAX_MAGNITUDE = Decimal(10) ** 14
 # Styled but empty rows are not data; this bounds how many a sheet may make us walk past.
 _MAX_SCANNED_ROWS = 10 * MAX_ROWS
 
@@ -39,7 +41,7 @@ class Position:
     exchange_hint: str | None
     kind_hint: Literal["etf", "stock"] | None
     units: Decimal
-    currency: str
+    currency: str | None
 
 
 @dataclass(frozen=True)
@@ -75,7 +77,7 @@ def parse_decimal(value: object) -> Decimal | None:
     if value is None or isinstance(value, bool):
         return None
     if isinstance(value, int | float | Decimal):
-        return Decimal(str(value))
+        return _bounded(Decimal(str(value)))
     text = str(value).strip().replace(" ", "").replace("\u00a0", "").replace("'", "")
     if not text:
         return None
@@ -88,10 +90,14 @@ def parse_decimal(value: object) -> Decimal | None:
     elif text.count(".") > 1:
         text = text.replace(".", "")
     try:
-        number = Decimal(text)
+        return _bounded(Decimal(text))
     except InvalidOperation:
         return None
-    return number if number.is_finite() else None
+
+
+def _bounded(number: Decimal) -> Decimal | None:
+    """The number, unless it is NaN, infinite or too large for any amount the app stores."""
+    return number if number.is_finite() and abs(number) < _MAX_MAGNITUDE else None
 
 
 def plain(value: Decimal) -> str:
@@ -166,7 +172,9 @@ def read_sheets(xlsx: bytes, label: str) -> dict[str, list[Row]]:
             # Some writers store no usable dimension, and read-only mode then yields one row.
             ws.reset_dimensions()
             rows: list[Row] = []
-            for scanned, row in enumerate(ws.iter_rows(values_only=True), start=1):
+            for scanned, row in enumerate(
+                ws.iter_rows(values_only=True, max_col=MAX_COLUMNS), start=1
+            ):
                 if scanned > _MAX_SCANNED_ROWS:
                     raise StatementError(f"Sheet '{ws.title}' in {label} is too long to read.")
                 if any(c is not None and str(c).strip() != "" for c in row):
