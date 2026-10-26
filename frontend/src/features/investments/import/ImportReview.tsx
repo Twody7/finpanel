@@ -167,7 +167,7 @@ export function ImportReview({
       onDone(out, skippedNames);
     } catch (e) {
       const message = errorMessage(e, t);
-      // A refusal naming a holding ("VUAA would go below zero…") points at its line too.
+      // A refusal naming a holding ("ALPW would go below zero…") points at its line too.
       const key =
         order.find((p) => {
           const l = choices[p.key]?.listing;

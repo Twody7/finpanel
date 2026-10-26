@@ -71,7 +71,7 @@ export function reviewOrder(
 
 /**
  * Lines that share a listing with another included line (Ruling 79), each with the other's
- * label: "Same listing as GOOGC".
+ * label: "Same listing as GAMC.US".
  */
 export function duplicates(
   positions: ImportPosition[],

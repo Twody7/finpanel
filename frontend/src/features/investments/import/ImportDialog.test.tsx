@@ -30,32 +30,32 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const VUAA = listingFixture({
+const ALPW = listingFixture({
   kind: "etf",
-  name: "Vanguard S&P 500",
-  symbol: "VUAA",
+  name: "Alpha World ETF",
+  symbol: "ALPW",
   exchange: "GER",
   exchange_name: "Xetra",
   currency: "EUR",
-  yahoo_symbol: "VUAA.DE",
+  yahoo_symbol: "ALPW.DE",
 });
-const GOOG_A = listingFixture({
+const GAMMA_A = listingFixture({
   kind: "stock",
-  name: "Alphabet C",
-  symbol: "GOOG",
+  name: "Gamma Corp C",
+  symbol: "GAMA",
   exchange: "NMS",
   exchange_name: "Nasdaq",
   currency: "USD",
-  yahoo_symbol: "GOOG",
+  yahoo_symbol: "GAMA",
 });
-const GOOG_B = listingFixture({
+const GAMMA_B = listingFixture({
   kind: "stock",
-  name: "Alphabet C",
-  symbol: "ABEC",
+  name: "Gamma Corp C",
+  symbol: "GAMX",
   exchange: "GER",
   exchange_name: "Xetra",
   currency: "EUR",
-  yahoo_symbol: "ABEC.DE",
+  yahoo_symbol: "GAMX.DE",
 });
 
 const lot = (
@@ -69,7 +69,7 @@ const lot = (
   day: "2025-03-12",
   type: "buy",
   units: "3",
-  price: "127.29",
+  price: "42.50",
   currency: null,
   fees: null,
   fees_currency: null,
@@ -86,28 +86,28 @@ function previewFixture(over: Partial<ImportPreview> = {}): ImportPreview {
   return {
     broker: "xtb",
     account_currency: "EUR",
-    cash: "980.10",
+    cash: "640.20",
     cash_before: null,
     start_day: "2026-01-01",
     end_day: "2026-10-24",
     positions: [
       {
-        key: "VUAA.DE",
-        name: "Vanguard S&P 500",
-        symbol: "VUAA.DE",
+        key: "ALPW.DE",
+        name: "Alpha World ETF",
+        symbol: "ALPW.DE",
         isin: null,
         kind: "etf",
         units: "10",
         currency: null,
-        candidates: [VUAA],
+        candidates: [ALPW],
         selected: 0,
         certain: true,
         already_units: "0",
       },
       {
-        key: "META.US",
-        name: "Meta Platforms",
-        symbol: "META.US",
+        key: "SIGM.US",
+        name: "Sigma Systems",
+        symbol: "SIGM.US",
         isin: null,
         kind: "stock",
         units: "5",
@@ -118,42 +118,42 @@ function previewFixture(over: Partial<ImportPreview> = {}): ImportPreview {
         already_units: "0",
       },
       {
-        key: "GOOGC.US",
-        name: "Alphabet C",
-        symbol: "GOOGC.US",
+        key: "GAMC.US",
+        name: "Gamma Corp C",
+        symbol: "GAMC.US",
         isin: null,
         kind: "stock",
         units: "8",
         currency: null,
-        candidates: [GOOG_A, GOOG_B],
+        candidates: [GAMMA_A, GAMMA_B],
         selected: null,
         certain: false,
         already_units: "0",
       },
     ],
     lots: [
-      lot("VUAA.DE", "1001"),
-      lot("VUAA.DE", "1002", { day: "2025-04-02", units: "3" }),
-      lot("META.US", "2001", { units: "5", price: "500" }),
-      lot("GOOGC.US", "3001", { units: "8", price: "150" }),
+      lot("ALPW.DE", "1001"),
+      lot("ALPW.DE", "1002", { day: "2025-04-02", units: "3" }),
+      lot("SIGM.US", "2001", { units: "5", price: "500" }),
+      lot("GAMC.US", "3001", { units: "8", price: "150" }),
     ],
     reconciliation: [
       {
-        key: "VUAA.DE",
+        key: "ALPW.DE",
         lots_units: "6",
         held_units: "0",
         statement_units: "10",
         gap: "4",
       },
       {
-        key: "META.US",
+        key: "SIGM.US",
         lots_units: "5",
         held_units: "0",
         statement_units: "5",
         gap: "0",
       },
       {
-        key: "GOOGC.US",
+        key: "GAMC.US",
         lots_units: "8",
         held_units: "0",
         statement_units: "8",
@@ -173,7 +173,7 @@ function resultFixture(over: Partial<ImportResult> = {}): ImportResult {
     already: 0,
     starting: 1,
     edited: 0,
-    cash: { amount: "980.1000", currency: "EUR" },
+    cash: { amount: "640.2000", currency: "EUR" },
     prices_run: null,
     ...over,
   };
@@ -300,16 +300,14 @@ const rowOf = (review: ReturnType<typeof within>, symbol: string) =>
 test("a listing that isn't certain must be chosen before Save", async () => {
   const sent = serve();
   const { user, review } = await toReview();
-  // The lines needing a choice come first, then A–Z: GOOGC, META, then VUAA.
+  // The lines needing a choice come first, then A–Z: GAMC, SIGM, then ALPW.
   expect(
     linesOf(review).map(
       (li) => li.querySelector("span.font-medium")?.textContent,
     ),
-  ).toEqual(["GOOGC.US", "META.US", "VUAA"]);
-  expect(rowOf(review, "META.US").getByText("No match: choose")).toBeVisible();
-  expect(
-    rowOf(review, "GOOGC.US").getByText("2 matches: choose"),
-  ).toBeVisible();
+  ).toEqual(["GAMC.US", "SIGM.US", "ALPW"]);
+  expect(rowOf(review, "SIGM.US").getByText("No match: choose")).toBeVisible();
+  expect(rowOf(review, "GAMC.US").getByText("2 matches: choose")).toBeVisible();
   expect(review.getByText(/2 to choose/)).toHaveClass("text-warning");
 
   await user.click(review.getByRole("button", { name: "Save" }));
@@ -318,51 +316,51 @@ test("a listing that isn't certain must be chosen before Save", async () => {
   ).toBeVisible();
   expect(sent.commits).toBe(0);
   expect(
-    review.getByRole("button", { name: "Choose a listing for GOOGC.US" }),
+    review.getByRole("button", { name: "Choose a listing for GAMC.US" }),
   ).toHaveFocus();
 
-  // GOOGC: one of its two matches, from the chooser under its row.
+  // GAMC: one of its two matches, from the chooser under its row.
   await user.click(
-    review.getByRole("button", { name: "Choose a listing for GOOGC.US" }),
+    review.getByRole("button", { name: "Choose a listing for GAMC.US" }),
   );
-  const chooser = chooserOf(review, "Alphabet C");
+  const chooser = chooserOf(review, "Gamma Corp C");
   expect(
-    chooser.getByRole("radio", { name: /GOOG · Nasdaq · USD/ }),
+    chooser.getByRole("radio", { name: /GAMA · Nasdaq · USD/ }),
   ).toHaveFocus();
-  await user.click(chooser.getByRole("radio", { name: /GOOG · Nasdaq · USD/ }));
+  await user.click(chooser.getByRole("radio", { name: /GAMA · Nasdaq · USD/ }));
   await user.click(chooser.getByRole("button", { name: "Use" }));
   expect(
-    review.queryByRole("group", { name: "Listing for Alphabet C" }),
+    review.queryByRole("group", { name: "Listing for Gamma Corp C" }),
   ).not.toBeInTheDocument();
   expect(
-    review.getByRole("button", { name: "Change the listing for GOOGC.US" }),
+    review.getByRole("button", { name: "Change the listing for GAMC.US" }),
   ).toHaveFocus();
-  // META: skipped. Its row stays, muted, with Include.
-  await user.click(review.getByRole("button", { name: "Skip META.US" }));
-  expect(rowOf(review, "META.US").getByText("Skipped")).toBeVisible();
+  // SIGM: skipped. Its row stays, muted, with Include.
+  await user.click(review.getByRole("button", { name: "Skip SIGM.US" }));
+  expect(rowOf(review, "SIGM.US").getByText("Skipped")).toBeVisible();
   expect(
     review.getByText("2 holdings · 3 lots · 1 skipped"),
   ).toBeInTheDocument();
 
   await user.click(review.getByRole("button", { name: "Save" }));
   await waitFor(() => expect(sent.commits).toBe(1));
-  // The statement's lines in its own order, META.US left out with its lots.
+  // The statement's lines in its own order, SIGM.US left out with its lots.
   expect(sent.commit!.positions).toEqual([
     {
-      key: "VUAA.DE",
-      listing: expect.objectContaining({ symbol: "VUAA", exchange: "GER" }),
+      key: "ALPW.DE",
+      listing: expect.objectContaining({ symbol: "ALPW", exchange: "GER" }),
       units: "10",
     },
     {
-      key: "GOOGC.US",
-      listing: expect.objectContaining({ symbol: "GOOG", exchange: "NMS" }),
+      key: "GAMC.US",
+      listing: expect.objectContaining({ symbol: "GAMA", exchange: "NMS" }),
       units: "8",
     },
   ]);
   expect(sent.commit!.lots.map((l) => l.position_key)).toEqual([
-    "VUAA.DE",
-    "VUAA.DE",
-    "GOOGC.US",
+    "ALPW.DE",
+    "ALPW.DE",
+    "GAMC.US",
   ]);
   expect(sent.commit).toMatchObject({
     broker: "xtb",
@@ -377,27 +375,27 @@ test("two lines on one listing are both flagged until one changes", async () => 
   const sent = serve({
     preview: previewFixture({
       positions: previewFixture().positions.map((p) =>
-        p.key === "GOOGC.US"
-          ? { ...p, candidates: [VUAA, GOOG_A], selected: null }
+        p.key === "GAMC.US"
+          ? { ...p, candidates: [ALPW, GAMMA_A], selected: null }
           : p,
       ),
     }),
   });
   const { user, review } = await toReview();
   await user.click(
-    review.getByRole("button", { name: "Choose a listing for GOOGC.US" }),
+    review.getByRole("button", { name: "Choose a listing for GAMC.US" }),
   );
-  const chooser = chooserOf(review, "Alphabet C");
-  await user.click(chooser.getByRole("radio", { name: /VUAA · Xetra/ }));
+  const chooser = chooserOf(review, "Gamma Corp C");
+  await user.click(chooser.getByRole("radio", { name: /ALPW · Xetra/ }));
   await user.click(chooser.getByRole("button", { name: "Use" }));
-  await user.click(review.getByRole("button", { name: "Skip META.US" }));
+  await user.click(review.getByRole("button", { name: "Skip SIGM.US" }));
 
   const both = review
     .getAllByText(/^Same listing as /)
     .map((el) => el.textContent);
   expect(both.sort()).toEqual([
-    "Same listing as GOOGC.US: choose another or Skip",
-    "Same listing as VUAA.DE: choose another or Skip",
+    "Same listing as ALPW.DE: choose another or Skip",
+    "Same listing as GAMC.US: choose another or Skip",
   ]);
   await user.click(review.getByRole("button", { name: "Save" }));
   expect(
@@ -406,7 +404,7 @@ test("two lines on one listing are both flagged until one changes", async () => 
   expect(sent.commits).toBe(0);
 
   // Skipping one clears both.
-  await user.click(review.getByRole("button", { name: "Skip VUAA.DE" }));
+  await user.click(review.getByRole("button", { name: "Skip ALPW.DE" }));
   expect(review.queryByText(/^Same listing as /)).not.toBeInTheDocument();
 });
 
@@ -415,14 +413,14 @@ test("marking lots as a child's is one picker per row, shown only with children 
     preview: previewFixture({
       lots: [
         ...previewFixture().lots,
-        lot("VUAA.DE", "0999", { day: "2025-01-02", already: true }),
+        lot("ALPW.DE", "0999", { day: "2025-01-02", already: true }),
       ],
     }),
   });
   // Off: no For anywhere.
   const first = await toReview();
   await first.user.click(
-    first.review.getByRole("button", { name: "Show 3 lots of VUAA.DE" }),
+    first.review.getByRole("button", { name: "Show 3 lots of ALPW.DE" }),
   );
   expect(
     first.review.queryByRole("combobox", { name: /^For: / }),
@@ -436,13 +434,13 @@ test("with children on, each new lot has its For and All lots for sets the line"
     preview: previewFixture({
       lots: [
         ...previewFixture().lots,
-        lot("VUAA.DE", "0999", { day: "2025-01-02", already: true }),
+        lot("ALPW.DE", "0999", { day: "2025-01-02", already: true }),
       ],
     }),
   });
   const { user, review } = await toReview();
   await user.click(
-    review.getByRole("button", { name: "Show 3 lots of VUAA.DE" }),
+    review.getByRole("button", { name: "Show 3 lots of ALPW.DE" }),
   );
   const pickers = review.getAllByRole("combobox", { name: /^For: / });
   // One per new lot: not the one already imported, nor the starting units.
@@ -465,8 +463,8 @@ test("with children on, each new lot has its For and All lots for sets the line"
     "c-1",
   ]);
 
-  await user.click(review.getByRole("button", { name: "Skip META.US" }));
-  await user.click(review.getByRole("button", { name: "Skip GOOGC.US" }));
+  await user.click(review.getByRole("button", { name: "Skip SIGM.US" }));
+  await user.click(review.getByRole("button", { name: "Skip GAMC.US" }));
   await user.click(review.getByRole("button", { name: "Save" }));
   await waitFor(() => expect(sent.commits).toBe(1));
   expect(
@@ -494,7 +492,7 @@ test("into an account in a child's name, no For: the account decides", async () 
   );
   expect(review.getByText(/In Teo's name/)).toBeVisible();
   await user.click(
-    review.getByRole("button", { name: "Show 2 lots of VUAA.DE" }),
+    review.getByRole("button", { name: "Show 2 lots of ALPW.DE" }),
   );
   expect(
     review.queryByRole("combobox", { name: /^For: / }),
@@ -504,19 +502,19 @@ test("into an account in a child's name, no For: the account decides", async () 
 test("an opening entry is explained, not an error", async () => {
   serve();
   const { user, review } = await toReview();
-  const vuaa = rowOf(review, "VUAA");
-  expect(vuaa.getByText("Starting units 4")).toBeVisible();
-  expect(vuaa.getByText("Starting units 4")).not.toHaveClass("text-danger");
+  const alpw = rowOf(review, "ALPW");
+  expect(alpw.getByText("Starting units 4")).toBeVisible();
+  expect(alpw.getByText("Starting units 4")).not.toHaveClass("text-danger");
   expect(review.queryByRole("alert")).not.toBeInTheDocument();
   // Its tip says where it comes from, in fragments.
   expect(
-    vuaa.getByRole("button", { name: "Where it comes from" }),
+    alpw.getByRole("button", { name: "Where it comes from" }),
   ).toHaveAccessibleDescription("Statement 10 · lots 6");
   // In the lots, the starting units close the list, muted, as the household's.
   await user.click(
-    review.getByRole("button", { name: "Show 2 lots of VUAA.DE" }),
+    review.getByRole("button", { name: "Show 2 lots of ALPW.DE" }),
   );
-  const rows = vuaa.getAllByRole("listitem");
+  const rows = alpw.getAllByRole("listitem");
   const last = rows[rows.length - 1]!;
   expect(last).toHaveTextContent(/12 Mar 2025.*Starting units.*4/);
   expect(last).toHaveClass("text-text-muted");
@@ -587,11 +585,11 @@ test("Set cash is on by default and sends the statement's cash; off leaves the b
   const { user, review } = await toReview("Broker One · EUR");
   const cash = review.getByRole("switch", { name: "Set cash" });
   expect(cash).toHaveAttribute("aria-checked", "true");
-  expect(review.getByText("€0.00 → €980.10")).toBeVisible();
+  expect(review.getByText("€0.00 → €640.20")).toBeVisible();
   await user.click(cash);
   expect(review.getByText("€0.00 stays")).toBeVisible();
-  await user.click(review.getByRole("button", { name: "Skip META.US" }));
-  await user.click(review.getByRole("button", { name: "Skip GOOGC.US" }));
+  await user.click(review.getByRole("button", { name: "Skip SIGM.US" }));
+  await user.click(review.getByRole("button", { name: "Skip GAMC.US" }));
   await user.click(review.getByRole("button", { name: "Save" }));
   await waitFor(() => expect(sent.commits).toBe(1));
   expect(sent.commit).toMatchObject({ account_id: "a-broker", cash: null });
@@ -623,20 +621,20 @@ test("cash in another currency: an existing account keeps its balance, a new one
     "aria-checked",
     "true",
   );
-  await first.user.click(review.getByRole("button", { name: "Skip META.US" }));
-  await first.user.click(review.getByRole("button", { name: "Skip GOOGC.US" }));
+  await first.user.click(review.getByRole("button", { name: "Skip SIGM.US" }));
+  await first.user.click(review.getByRole("button", { name: "Skip GAMC.US" }));
   await first.user.click(review.getByRole("button", { name: "Save" }));
   await waitFor(() => expect(sent.commits).toBe(1));
   expect(sent.commit).toMatchObject({
     new_account: { display_name: "XTB", currency: "USD" },
-    cash: { amount: "980.10", currency: "USD" },
+    cash: { amount: "640.20", currency: "USD" },
   });
 });
 
 test("Leave the import? on close after a change; an untouched review closes at once", async () => {
   serve();
   const { user, review, onClose } = await toReview();
-  await user.click(review.getByRole("button", { name: "Skip META.US" }));
+  await user.click(review.getByRole("button", { name: "Skip SIGM.US" }));
   await user.click(review.getAllByRole("button", { name: "Close" })[0]!);
   const leave = within(
     await screen.findByRole("dialog", { name: "Leave the import?" }),
@@ -674,31 +672,31 @@ test("a refused commit names its line, keeps the choices, and says a child's ear
         ? problem(
             409,
             "conflict",
-            "VUAA would go below zero units on 2 Apr 2025: check its lots",
+            "ALPW would go below zero units on 2 Apr 2025: check its lots",
           )
         : HttpResponse.json(resultFixture()),
   });
   const { user, review } = await toReview();
-  await user.click(review.getByRole("button", { name: "Skip META.US" }));
-  await user.click(review.getByRole("button", { name: "Skip GOOGC.US" }));
+  await user.click(review.getByRole("button", { name: "Skip SIGM.US" }));
+  await user.click(review.getByRole("button", { name: "Skip GAMC.US" }));
   await user.click(
-    review.getByRole("button", { name: "Show 2 lots of VUAA.DE" }),
+    review.getByRole("button", { name: "Show 2 lots of ALPW.DE" }),
   );
   await user.selectOptions(review.getByLabelText("All lots for"), "Teo");
   await user.click(review.getByRole("button", { name: "Save" }));
   const alert = await review.findByRole("alert");
   expect(alert).toHaveTextContent(
-    "VUAA would go below zero units on 2 Apr 2025: check its lots",
+    "ALPW would go below zero units on 2 Apr 2025: check its lots",
   );
   expect(alert).toHaveTextContent(
     "Units held before the statement stay the household's",
   );
   expect(
-    rowOf(review, "VUAA").getAllByText(/would go below zero/).length,
+    rowOf(review, "ALPW").getAllByText(/would go below zero/).length,
   ).toBeGreaterThan(0);
   // The choices are kept: Save again.
   refuse = false;
-  expect(rowOf(review, "META.US").getByText("Skipped")).toBeVisible();
+  expect(rowOf(review, "SIGM.US").getByText("Skipped")).toBeVisible();
   await user.click(review.getByRole("button", { name: "Save" }));
   expect(
     await screen.findByRole("dialog", { name: "Imported" }),
@@ -744,8 +742,8 @@ test("the result counts what was saved and what was already there, and follows t
     }),
   });
   const { user, review, onClose } = await toReview();
-  await user.click(review.getByRole("button", { name: "Skip META.US" }));
-  await user.click(review.getByRole("button", { name: "Skip GOOGC.US" }));
+  await user.click(review.getByRole("button", { name: "Skip SIGM.US" }));
+  await user.click(review.getByRole("button", { name: "Skip GAMC.US" }));
   await user.click(review.getByRole("button", { name: "Save" }));
   const done = within(await screen.findByRole("dialog", { name: "Imported" }));
   const figures = (label: string) =>
@@ -755,8 +753,8 @@ test("the result counts what was saved and what was already there, and follows t
   expect(done.getByText("3 already imported")).toBeVisible();
   expect(figures("Starting units")).toHaveTextContent("1");
   expect(figures("Skipped")).toHaveTextContent("3");
-  expect(done.getByText("GOOGC.US, META.US, US500")).toBeVisible();
-  expect(figures("Cash")).toHaveTextContent("€980.10");
+  expect(done.getByText("GAMC.US, SIGM.US, US500")).toBeVisible();
+  expect(figures("Cash")).toHaveTextContent("€640.20");
   expect(done.queryByText("Units edited")).not.toBeInTheDocument();
   expect(done.getByText("Getting prices")).toBeVisible();
 
@@ -808,33 +806,35 @@ test("prices a London line's pence as pounds once its listing is in GBP", async 
   );
 });
 
-test("a line with no match opens on the search, prefilled but asked only once edited", async () => {
+test("a line with no match opens on the search, prefilled but asked only once edited, of Yahoo only", async () => {
   const asked: string[] = [];
   server.use(
     http.get("/api/v1/investments/search", ({ request }) => {
-      asked.push(new URL(request.url).searchParams.get("q") ?? "");
+      const params = new URL(request.url).searchParams;
+      // Ruling 92: a broker's line is an exchange listing; CoinGecko is never asked.
+      asked.push(`${params.get("q")} coins=${params.get("coins")}`);
       return HttpResponse.json([]);
     }),
   );
   serve();
   const { user, review } = await toReview();
   await user.click(
-    review.getByRole("button", { name: "Choose a listing for META.US" }),
+    review.getByRole("button", { name: "Choose a listing for SIGM.US" }),
   );
-  const search = chooserOf(review, "Meta Platforms").getByRole("combobox", {
+  const search = chooserOf(review, "Sigma Systems").getByRole("combobox", {
     name: "Another listing",
   });
   expect(search).toHaveFocus();
-  expect(search).toHaveValue("Meta Platforms");
+  expect(search).toHaveValue("Sigma Systems");
   expect(review.getByText("Enter to search")).toBeVisible();
   await new Promise((r) => setTimeout(r, 400));
   expect(asked).toEqual([]);
   await user.keyboard("{Enter}");
-  await waitFor(() => expect(asked).toEqual(["Meta Platforms"]));
+  await waitFor(() => expect(asked).toEqual(["Sigma Systems coins=false"]));
   // Escape closes the panel only, back to the row's button.
   await user.keyboard("{Escape}");
   expect(
-    review.getByRole("button", { name: "Choose a listing for META.US" }),
+    review.getByRole("button", { name: "Choose a listing for SIGM.US" }),
   ).toHaveFocus();
   expect(screen.getByRole("dialog", { name: "Review" })).toBeInTheDocument();
 });
@@ -933,7 +933,7 @@ test("a new account named after its broker reads once in the review's header", a
 test("Escape on a changed review asks first", async () => {
   serve();
   const { user, review, onClose } = await toReview();
-  await user.click(review.getByRole("button", { name: "Skip META.US" }));
+  await user.click(review.getByRole("button", { name: "Skip SIGM.US" }));
   const dialog = screen.getByRole("dialog", { name: "Review" });
   const cancel = new Event("cancel", { cancelable: true });
   dialog.dispatchEvent(cancel);
@@ -947,19 +947,19 @@ test("Escape on a changed review asks first", async () => {
 test("a skipped line can still be given a listing, which includes it again", async () => {
   serve();
   const { user, review } = await toReview();
-  await user.click(review.getByRole("button", { name: "Skip GOOGC.US" }));
+  await user.click(review.getByRole("button", { name: "Skip GAMC.US" }));
   await user.click(
-    review.getByRole("button", { name: "Choose a listing for GOOGC.US" }),
+    review.getByRole("button", { name: "Choose a listing for GAMC.US" }),
   );
-  const chooser = chooserOf(review, "Alphabet C");
+  const chooser = chooserOf(review, "Gamma Corp C");
   // Use with nothing picked says so.
   await user.click(chooser.getByRole("button", { name: "Use" }));
   expect(chooser.getByText("Pick a listing, or search for one.")).toBeVisible();
-  await user.click(chooser.getByRole("radio", { name: /GOOG · Nasdaq/ }));
+  await user.click(chooser.getByRole("radio", { name: /GAMA · Nasdaq/ }));
   await user.click(chooser.getByRole("button", { name: "Use" }));
-  expect(rowOf(review, "GOOG").queryByText("Skipped")).not.toBeInTheDocument();
+  expect(rowOf(review, "GAMA").queryByText("Skipped")).not.toBeInTheDocument();
   expect(
-    review.getByRole("button", { name: "Skip GOOGC.US" }),
+    review.getByRole("button", { name: "Skip GAMC.US" }),
   ).toBeInTheDocument();
 });
 
@@ -967,13 +967,13 @@ test("Show all lists every lot and moves focus to the first one it revealed", as
   serve({
     preview: previewFixture({
       lots: Array.from({ length: 25 }, (_, i) =>
-        lot("VUAA.DE", String(5000 + i), {
+        lot("ALPW.DE", String(5000 + i), {
           day: `2025-04-${String(i + 1).padStart(2, "0")}`,
           units: "1",
         }),
       ),
       reconciliation: previewFixture().reconciliation.map((r) =>
-        r.key === "VUAA.DE"
+        r.key === "ALPW.DE"
           ? { ...r, lots_units: "25", statement_units: "25", gap: "0" }
           : r,
       ),
@@ -981,10 +981,10 @@ test("Show all lists every lot and moves focus to the first one it revealed", as
   });
   const { user, review } = await toReview();
   await user.click(
-    review.getByRole("button", { name: "Show 25 lots of VUAA.DE" }),
+    review.getByRole("button", { name: "Show 25 lots of ALPW.DE" }),
   );
   const lots = () =>
-    rowOf(review, "VUAA")
+    rowOf(review, "ALPW")
       .getAllByRole("listitem")
       .filter((li) => /Apr 2025/.test(li.textContent ?? ""));
   expect(lots()).toHaveLength(20);
