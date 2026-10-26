@@ -13,7 +13,9 @@ import { test, expect, type Page } from "@playwright/test";
 // invented broker account: each step builds on the one before. Last, a one-time start from an
 // invented DEGIRO export (built here, no file in the repo), into an account the import
 // creates, then the same export again: nothing new. The export's line is resolved locally:
-// the household already has an instrument with its ISIN, so no source is asked.
+// the household already has an instrument with its ISIN, so no source is asked. The commit
+// still queues a price refresh, whose worker run catches the ECB's rates up (the stack's own
+// network use, as its hourly run would); nothing here depends on its answer.
 test.describe.configure({ mode: "serial" });
 // finpanel's days run on UTC: the form's default day is the browser's, so the browser keeps
 // UTC too and the buy never lands on a day the server hasn't reached yet.

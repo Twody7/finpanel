@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { Child } from "@/features/children/api";
 import { useLocale } from "@/features/household/useLocale";
@@ -76,6 +76,14 @@ export function LotsList({
   const locale = useLocale();
   const vocab = displayLocale(i18n.language, locale);
   const [all, setAll] = useState(false);
+  // "Show all" goes away as it is pressed: focus moves to the first lot it revealed.
+  const [focusMore, setFocusMore] = useState(false);
+  const firstMore = useRef<HTMLLIElement>(null);
+  useEffect(() => {
+    if (!focusMore) return;
+    setFocusMore(false);
+    firstMore.current?.focus();
+  }, [focusMore]);
   const kind: Kind = listing?.kind ?? position.kind ?? "other";
   const broker: Broker = preview.broker;
 
@@ -104,6 +112,7 @@ export function LotsList({
   const lastColumn = pickers || lots.some((l) => l.already) || !!accountChild;
 
   const fresh = lots.filter((l) => !l.already);
+  const forAll = pickers && fresh.length > 0;
   const ownerOf = (l: ImportLot) => owners[l.key] ?? HOUSEHOLD;
   const allValue =
     fresh.length && fresh.every((l) => ownerOf(l) === ownerOf(fresh[0]!))
@@ -134,55 +143,77 @@ export function LotsList({
       id={id}
       className="flex flex-col gap-2 border-t border-border px-3 py-3 [container-type:inline-size] sm:px-4"
     >
-      {pickers && fresh.length > 0 && (
-        <div className="flex justify-end">
-          <Select
-            label={t("investments.import.lot.forAll")}
-            className="w-48"
-            value={allValue}
-            onChange={(e) =>
-              onOwnerAll(e.target.value === HOUSEHOLD ? null : e.target.value)
-            }
-            options={[
-              ...ownerOptions,
-              ...(allValue === MIXED
-                ? [
-                    {
-                      value: MIXED,
-                      label: t("investments.import.lot.mixed"),
-                      disabled: true,
-                    },
-                  ]
-                : []),
-            ]}
-          />
-        </div>
-      )}
       <ul className={LIST}>
+        {/* The column labels from 40rem, and "All lots for" above the For column (on a line
+            of its own below 40rem). */}
         <li
-          aria-hidden="true"
-          className="hidden pb-1 text-xs font-medium text-text-muted [@container(min-width:40rem)]:col-span-full [@container(min-width:40rem)]:grid [@container(min-width:40rem)]:grid-cols-subgrid"
+          className={`${forAll ? "flex" : "hidden"} items-center justify-end gap-x-4 pb-1 text-xs font-medium text-text-muted [@container(min-width:40rem)]:col-span-full [@container(min-width:40rem)]:grid [@container(min-width:40rem)]:grid-cols-subgrid`}
         >
-          <span>{t("investments.import.lot.columns.date")}</span>
-          <span>{t("investments.import.lot.columns.type")}</span>
-          <span className="text-right">
+          <span aria-hidden="true" className={WIDE_ONLY}>
+            {t("investments.import.lot.columns.date")}
+          </span>
+          <span aria-hidden="true" className={WIDE_ONLY}>
+            {t("investments.import.lot.columns.type")}
+          </span>
+          <span aria-hidden="true" className={`${WIDE_ONLY} text-right`}>
             {t("investments.import.lot.columns.units")}
           </span>
-          <span className="text-right">
+          <span aria-hidden="true" className={`${WIDE_ONLY} text-right`}>
             {t("investments.import.lot.columns.price")}
           </span>
-          <span className="text-right">
+          <span aria-hidden="true" className={`${WIDE_ONLY} text-right`}>
             {t("investments.import.lot.columns.fees")}
           </span>
-          <span className="justify-self-end [@container(min-width:40rem)]:w-40">
-            {pickers && t("investments.import.lot.columns.for")}
+          <span className="flex items-center justify-end gap-2 justify-self-end">
+            {/* "All lots for" names its select at every width; without it, "For" heads
+                the column. */}
+            {forAll ? (
+              <span aria-hidden="true">
+                {t("investments.import.lot.forAll")}
+              </span>
+            ) : (
+              pickers && (
+                <span aria-hidden="true" className={WIDE_ONLY}>
+                  {t("investments.import.lot.columns.for")}
+                </span>
+              )
+            )}
+            {forAll && (
+              <Select
+                hideLabel
+                label={t("investments.import.lot.forAll")}
+                className="w-40 text-text"
+                value={allValue}
+                onChange={(e) =>
+                  onOwnerAll(
+                    e.target.value === HOUSEHOLD ? null : e.target.value,
+                  )
+                }
+                options={[
+                  ...ownerOptions,
+                  ...(allValue === MIXED
+                    ? [
+                        {
+                          value: MIXED,
+                          label: t("investments.import.lot.mixed"),
+                          disabled: true,
+                        },
+                      ]
+                    : []),
+                ]}
+              />
+            )}
           </span>
         </li>
-        {shown.map((row) => {
+        {shown.map((row, index) => {
+          const more =
+            index === LOTS_SHOWN
+              ? { ref: firstMore, tabIndex: -1 as const }
+              : {};
           if (row.kind === "gap") {
             const type = t(`investments.import.lot.type.${row.type}`);
             return (
-              <li key="gap" className={`${ROW} text-text-muted`}>
+              <li key="gap" {...more} className={`${ROW} text-text-muted`}>
                 <span className={CONTENTS}>
                   <span>{day(row.day)}</span>
                   <span className={NARROW_ONLY}> · </span>
@@ -213,6 +244,7 @@ export function LotsList({
           return (
             <li
               key={lot.key}
+              {...more}
               className={`${ROW} ${lot.already ? "text-text-muted" : "text-text"}`}
             >
               <span className={CONTENTS}>
@@ -271,7 +303,14 @@ export function LotsList({
       </ul>
       {!all && rows.length > LOTS_SHOWN && (
         <div>
-          <Button variant="secondary" size="sm" onClick={() => setAll(true)}>
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => {
+              setAll(true);
+              setFocusMore(true);
+            }}
+          >
             {t("investments.import.showAll", { count: rows.length })}
           </Button>
         </div>

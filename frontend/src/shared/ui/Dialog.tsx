@@ -102,8 +102,18 @@ export function Dialog({
     <dialog
       ref={ref}
       onClose={(e) => {
+        const own = e.target === e.currentTarget;
+        // The browser closed it on its own while the caller still holds it open: a repeated
+        // Escape can make `cancel` uncancelable (Chrome's close-watcher rule), so a guarded
+        // or saving dialog would vanish while mounted. It comes back; a guarded one still
+        // tells the caller, which may ask first.
+        if (own && open && (guardClose || closeDisabled)) {
+          if (!ref.current?.open) ref.current?.showModal();
+          if (!closeDisabled) onClose();
+          return;
+        }
         // React passes a nested dialog's close up to this one too: only our own frees the slot.
-        if (e.target === e.currentTarget) releaseSlot();
+        if (own) releaseSlot();
         onClose();
       }}
       onCancel={(e) => {

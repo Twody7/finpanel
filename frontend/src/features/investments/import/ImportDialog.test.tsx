@@ -1,5 +1,6 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { delay } from "msw";
 import { TestProviders } from "@/test/providers";
 import { http, HttpResponse, problem, server } from "@/test/server";
 import type { Listing } from "../api";
@@ -706,21 +707,22 @@ test("a refused commit names its line, keeps the choices, and says a child's ear
 });
 
 test("the result counts what was saved and what was already there, and follows the prices", async () => {
-  let status = "queued";
+  // The run is asked about at once: it answers after a moment, finished.
   server.use(
-    http.get("/api/v1/jobs/runs/:id", () =>
-      HttpResponse.json({
+    http.get("/api/v1/jobs/runs/:id", async () => {
+      await delay(300);
+      return HttpResponse.json({
         id: "r-1",
         job_name: "investments.refresh_prices",
-        status,
+        status: "success",
         created_at: "2026-10-26T10:00:00Z",
         started_at: null,
         finished_at: null,
         error: null,
-        metadata: status === "success" ? { refreshed: 2, failed: 0 } : {},
+        metadata: { refreshed: 2, failed: 0 },
         payload: {},
-      }),
-    ),
+      });
+    }),
   );
   serve({
     result: resultFixture({
@@ -758,10 +760,7 @@ test("the result counts what was saved and what was already there, and follows t
   expect(done.queryByText("Units edited")).not.toBeInTheDocument();
   expect(done.getByText("Getting prices")).toBeVisible();
 
-  status = "success";
-  expect(
-    await done.findByText("Prices in", undefined, { timeout: 4000 }),
-  ).toBeVisible();
+  expect(await done.findByText("Prices in")).toBeVisible();
   await user.click(done.getByRole("button", { name: "Done" }));
   expect(onClose).toHaveBeenCalled();
 });
@@ -838,4 +837,159 @@ test("a line with no match opens on the search, prefilled but asked only once ed
     review.getByRole("button", { name: "Choose a listing for META.US" }),
   ).toHaveFocus();
   expect(screen.getByRole("dialog", { name: "Review" })).toBeInTheDocument();
+});
+
+test("Cancel stops a statement being read and leaves the first screen as it was", async () => {
+  serve({
+    preview: () => {
+      throw new Error("never answered");
+    },
+  });
+  server.use(
+    http.post("/api/v1/investments/imports/xtb/preview", async () => {
+      await delay("infinite");
+      return HttpResponse.json(previewFixture());
+    }),
+  );
+  const { user, dialog, NodeFile, onClose } = await open();
+  await user.click(dialog.getByRole("radio", { name: /XTB/ }));
+  await user.selectOptions(
+    dialog.getByLabelText("Into account"),
+    "Broker One · EUR",
+  );
+  await user.upload(
+    dialog.getByLabelText("XTB statement (.xlsx or .zip)"),
+    statement(NodeFile),
+  );
+  await user.click(dialog.getByRole("button", { name: "Review" }));
+  const reading = await dialog.findByText(
+    "Reading the statement · finding listings",
+  );
+  expect(reading.closest('[role="status"]')).not.toBeNull();
+  expect(dialog.getByRole("radio", { name: /XTB/ })).toBeDisabled();
+  await user.click(dialog.getByRole("button", { name: "Cancel" }));
+  await waitFor(() =>
+    expect(dialog.getByRole("radio", { name: /XTB/ })).toBeEnabled(),
+  );
+  expect(
+    dialog.queryByText("Reading the statement · finding listings"),
+  ).not.toBeInTheDocument();
+  expect(dialog.queryByRole("alert")).not.toBeInTheDocument();
+  expect(onClose).not.toHaveBeenCalled();
+  expect(
+    (dialog.getByLabelText("XTB statement (.xlsx or .zip)") as HTMLInputElement)
+      .files,
+  ).toHaveLength(1);
+});
+
+test("an upload limit in front of finpanel is said as such", async () => {
+  serve({ preview: () => new Response("<html>413</html>", { status: 413 }) });
+  const { user, dialog, NodeFile } = await open();
+  await user.click(dialog.getByRole("radio", { name: /XTB/ }));
+  await user.selectOptions(
+    dialog.getByLabelText("Into account"),
+    "Broker One · EUR",
+  );
+  await user.upload(
+    dialog.getByLabelText("XTB statement (.xlsx or .zip)"),
+    statement(NodeFile),
+  );
+  await user.click(dialog.getByRole("button", { name: "Review" }));
+  expect(await dialog.findByRole("alert")).toHaveTextContent(
+    "Over an upload limit set in front of finpanel · the import takes up to 5 MB",
+  );
+});
+
+test("a new account is named after the broker until someone types a name; one owner, no groups", async () => {
+  serve();
+  const { user, dialog } = await open();
+  await user.click(dialog.getByRole("radio", { name: /XTB/ }));
+  const account = dialog.getByLabelText("Into account");
+  // No child owns an account: no Household heading, New account last.
+  expect(account.querySelectorAll("optgroup")).toHaveLength(1);
+  expect(
+    within(account)
+      .getAllByRole("option")
+      .map((o) => o.textContent),
+  ).toEqual(["Choose", "Broker One · EUR", "New account"]);
+  await user.selectOptions(account, "New account");
+  expect(dialog.getByLabelText("Account name")).toHaveValue("XTB");
+  await user.click(dialog.getByRole("radio", { name: /DEGIRO/ }));
+  expect(dialog.getByLabelText("Account name")).toHaveValue("DEGIRO");
+  await user.clear(dialog.getByLabelText("Account name"));
+  await user.type(dialog.getByLabelText("Account name"), "My broker");
+  await user.click(dialog.getByRole("radio", { name: /XTB/ }));
+  expect(dialog.getByLabelText("Account name")).toHaveValue("My broker");
+});
+
+test("a new account named after its broker reads once in the review's header", async () => {
+  serve();
+  const { review } = await toReview();
+  expect(
+    review.getByText("XTB · new account · statement 1 Jan – 24 Oct 2026"),
+  ).toBeVisible();
+});
+
+test("Escape on a changed review asks first", async () => {
+  serve();
+  const { user, review, onClose } = await toReview();
+  await user.click(review.getByRole("button", { name: "Skip META.US" }));
+  const dialog = screen.getByRole("dialog", { name: "Review" });
+  const cancel = new Event("cancel", { cancelable: true });
+  dialog.dispatchEvent(cancel);
+  expect(cancel.defaultPrevented).toBe(true);
+  expect(
+    await screen.findByRole("dialog", { name: "Leave the import?" }),
+  ).toBeInTheDocument();
+  expect(onClose).not.toHaveBeenCalled();
+});
+
+test("a skipped line can still be given a listing, which includes it again", async () => {
+  serve();
+  const { user, review } = await toReview();
+  await user.click(review.getByRole("button", { name: "Skip GOOGC.US" }));
+  await user.click(
+    review.getByRole("button", { name: "Choose a listing for GOOGC.US" }),
+  );
+  const chooser = chooserOf(review, "Alphabet C");
+  // Use with nothing picked says so.
+  await user.click(chooser.getByRole("button", { name: "Use" }));
+  expect(chooser.getByText("Pick a listing, or search for one.")).toBeVisible();
+  await user.click(chooser.getByRole("radio", { name: /GOOG · Nasdaq/ }));
+  await user.click(chooser.getByRole("button", { name: "Use" }));
+  expect(rowOf(review, "GOOG").queryByText("Skipped")).not.toBeInTheDocument();
+  expect(
+    review.getByRole("button", { name: "Skip GOOGC.US" }),
+  ).toBeInTheDocument();
+});
+
+test("Show all lists every lot and moves focus to the first one it revealed", async () => {
+  serve({
+    preview: previewFixture({
+      lots: Array.from({ length: 25 }, (_, i) =>
+        lot("VUAA.DE", String(5000 + i), {
+          day: `2025-04-${String(i + 1).padStart(2, "0")}`,
+          units: "1",
+        }),
+      ),
+      reconciliation: previewFixture().reconciliation.map((r) =>
+        r.key === "VUAA.DE"
+          ? { ...r, lots_units: "25", statement_units: "25", gap: "0" }
+          : r,
+      ),
+    }),
+  });
+  const { user, review } = await toReview();
+  await user.click(
+    review.getByRole("button", { name: "Show 25 lots of VUAA.DE" }),
+  );
+  const lots = () =>
+    rowOf(review, "VUAA")
+      .getAllByRole("listitem")
+      .filter((li) => /Apr 2025/.test(li.textContent ?? ""));
+  expect(lots()).toHaveLength(20);
+  await user.click(review.getByRole("button", { name: "Show all 25" }));
+  expect(lots()).toHaveLength(25);
+  expect(lots()[20]).toHaveFocus();
+  expect(lots()[20]).toHaveTextContent("21 Apr 2025");
 });

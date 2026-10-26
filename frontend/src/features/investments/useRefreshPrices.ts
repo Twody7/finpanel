@@ -1,5 +1,10 @@
 import { useEffect, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  type QueryClient,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { useLocale } from "@/features/household/useLocale";
 import { api, unwrap } from "@/shared/api/client";
@@ -37,6 +42,19 @@ export const useJobRun = (runId: string | null, enabled: boolean) =>
     retry: false,
   });
 
+/**
+ * A price refresh queued elsewhere for the ↻ to follow: the broker import's commit queues one
+ * (`prices_run`), and the ↻ spins until it ends, then reads the overview again, wherever the
+ * person is by then (the import's dialog may be long closed). Kept in the query cache, so a ↻
+ * that mounts later (a first import, from the empty page) still finds it.
+ */
+export const PRICES_RUN_KEY = ["investments", "prices-run"] as const;
+
+export function followPricesRun(qc: QueryClient, run: JobRun) {
+  qc.setQueryData(["job-run", run.id], run);
+  qc.setQueryData(PRICES_RUN_KEY, run.id);
+}
+
 /** A price refresh that ended: whether any price came, or there was none to get. */
 export function pricesCame(done: JobRun) {
   if (done.status !== "success") return false;
@@ -69,6 +87,21 @@ export function useRefreshPrices(nextAllowedAt: string | null) {
   });
 
   const run = useJobRun(runId, phase === "following");
+
+  // A run queued elsewhere (the import's): followed as if this ↻ had asked for it.
+  const adopted = useQuery({
+    queryKey: PRICES_RUN_KEY,
+    queryFn: () => null as string | null,
+    initialData: null,
+    staleTime: Infinity,
+    gcTime: Infinity,
+  }).data;
+  useEffect(() => {
+    if (!adopted || phase !== "idle") return;
+    qc.setQueryData(PRICES_RUN_KEY, null);
+    setRunId(adopted);
+    setPhase("following");
+  }, [adopted, phase, qc]);
 
   const timeAt = (iso: string) => clockTime(new Date(iso), locale);
 

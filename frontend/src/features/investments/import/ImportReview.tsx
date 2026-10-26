@@ -212,19 +212,20 @@ export function ImportReview({
     <>
       <p className="-mt-3 flex min-w-0 items-center gap-2 text-sm text-text-muted">
         {destination.child && <ChildMark name={destination.child.name} />}
-        <span className="min-w-0 truncate">
-          {dates
-            ? t("investments.import.range", {
-                broker: brokerName,
-                account: destination.name,
-                dates,
-              })
-            : t("investments.import.rangeNoDates", {
-                broker: brokerName,
-                account: destination.name,
-              })}
-          {destination.child &&
-            ` · ${t("investments.import.inName", { name: destination.child.name })}`}
+        <span className="min-w-0">
+          {[
+            brokerName,
+            // A new account named after its broker reads "DEGIRO · new account", never
+            // "DEGIRO · DEGIRO".
+            isNew && destination.name === brokerName
+              ? t("investments.import.newAccountShort")
+              : destination.name,
+            dates && t("investments.import.range", { dates }),
+            destination.child &&
+              t("investments.import.inName", { name: destination.child.name }),
+          ]
+            .filter(Boolean)
+            .join(" · ")}
         </span>
       </p>
       <fieldset disabled={saving} className="flex min-w-0 flex-col gap-4">
@@ -314,19 +315,22 @@ export function ImportReview({
                       setChooser((c) => (c === p.key ? null : p.key))
                     }
                     onSkip={() => {
-                      if (chooser === p.key) setChooser(null);
+                      // Skipping closes the line's chooser.
+                      if (chooser === p.key && !choice.skipped)
+                        setChooser(null);
                       choose(p.key, { skipped: !choice.skipped });
                     }}
                     label={label}
                   />
-                  {chooser === p.key && !choice.skipped && (
+                  {chooser === p.key && (
                     <div className={PANEL}>
                       <ListingChooser
                         position={p}
                         choice={choice}
                         onCancel={() => closeChooser(p.key)}
                         onUse={(listing: Listing, found: Listing[]) => {
-                          choose(p.key, { listing, found });
+                          // A skipped line given a listing is included again.
+                          choose(p.key, { listing, found, skipped: false });
                           closeChooser(p.key);
                         }}
                       />
@@ -346,6 +350,7 @@ export function ImportReview({
                         owners={owners}
                         onOwner={(key, child) => {
                           setOwners((o) => ({ ...o, [key]: child }));
+                          setRefused(null);
                           touch();
                         }}
                         onOwnerAll={(child) => {
@@ -357,6 +362,7 @@ export function ImportReview({
                                 .map((l) => [l.key, child]),
                             ),
                           }));
+                          setRefused(null);
                           touch();
                         }}
                       />
@@ -639,16 +645,11 @@ function PositionLine({
         )}
       </div>
       <div className="col-start-2 row-start-1 flex">
-        {listing ? (
-          <InstrumentLogo instrument={listing} size="sm" />
-        ) : (
-          <span
-            aria-hidden="true"
-            className="inline-flex size-6 items-center justify-center rounded-full bg-surface-subtle text-[11px] font-semibold text-text-muted ring-1 ring-inset ring-border"
-          >
-            ?
-          </span>
-        )}
+        {/* Before a choice: a "?" in the letter badge's place. */}
+        <InstrumentLogo
+          instrument={listing ?? { symbol: "?", name: "?" }}
+          size="sm"
+        />
       </div>
       <div
         className={`col-start-3 row-start-1 min-w-0 truncate text-sm ${muted}`}
@@ -683,23 +684,21 @@ function PositionLine({
         </span>
       </div>
       <div className="col-span-4 col-start-1 row-start-3 flex justify-end gap-2 [@container(min-width:24rem)]:col-span-1 [@container(min-width:24rem)]:col-start-4 [@container(min-width:24rem)]:row-start-2 [@container(min-width:52rem)]:col-start-6 [@container(min-width:52rem)]:row-span-2 [@container(min-width:52rem)]:row-start-1">
-        {!skipped && (
-          <Button
-            ref={chooseRef}
-            variant="secondary"
-            size="sm"
-            aria-label={
-              listing
-                ? t("investments.import.changeFor", { symbol: label })
-                : t("investments.import.chooseFor", { symbol: label })
-            }
-            onClick={onChoose}
-          >
-            {listing
-              ? t("investments.import.change")
-              : t("investments.import.chooseListing")}
-          </Button>
-        )}
+        <Button
+          ref={chooseRef}
+          variant="secondary"
+          size="sm"
+          aria-label={
+            listing
+              ? t("investments.import.changeFor", { symbol: label })
+              : t("investments.import.chooseFor", { symbol: label })
+          }
+          onClick={onChoose}
+        >
+          {listing
+            ? t("investments.import.change")
+            : t("investments.import.chooseListing")}
+        </Button>
         <Button
           variant="secondary"
           size="sm"

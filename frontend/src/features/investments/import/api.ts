@@ -12,6 +12,7 @@ import { errorMessage } from "@/shared/api/errorMessage";
 import { isApiError } from "@/shared/api/errors";
 import type { components } from "@/shared/api/schema";
 import { refreshAfterEntry } from "../api";
+import { followPricesRun } from "../useRefreshPrices";
 
 type S = components["schemas"];
 export type Broker = S["BrokerImportPreviewOut"]["broker"];
@@ -81,17 +82,20 @@ export const tooLargeMessage = (t: TFunction, locale: string, size: number) =>
 /**
  * Saves the reviewed import in one go, the new account included. Afterwards every figure an
  * entry can move is read again (the overviews, every owner's, the entries and the accounts'
- * cash), and the children's counts.
+ * cash), and the children's counts; the page's ↻ follows the prices the commit queued.
  */
 export function useCommitImport() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async (body: ImportCommit) =>
       unwrap(await api.POST("/investments/imports/commit", { body })),
-    onSuccess: () =>
-      Promise.all([
+    onSuccess: (out) => {
+      // The ↻ in the page's header follows the price refresh the commit queued.
+      if (out.prices_run) followPricesRun(qc, out.prices_run);
+      return Promise.all([
         refreshAfterEntry(qc),
         qc.invalidateQueries({ queryKey: childrenKeys.all }),
-      ]),
+      ]);
+    },
   });
 }

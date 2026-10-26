@@ -158,15 +158,17 @@ export function SourceStep({
                 value={source.account}
                 error={errors.account}
                 onChange={(e) => onChange({ account: e.target.value })}
+                // Grouped by owner only when children own some (A2); New account last.
                 options={[
                   {
                     value: "",
                     label: t("investments.import.choose"),
                     disabled: true,
                   },
+                  ...(childGroups.length ? [] : household.map(option)),
                 ]}
                 groups={[
-                  ...(household.length
+                  ...(childGroups.length && household.length
                     ? [
                         {
                           label: t("investments.import.householdGroup"),
@@ -221,15 +223,18 @@ export function SourceStep({
                   onFile={(f) => onFile(field, f)}
                 />
               ))}
-              {reading && (
-                <p
-                  role="status"
-                  className="flex items-center gap-2 text-sm text-text-muted"
-                >
-                  <Spinner />
-                  {t("investments.import.reading")}
-                </p>
-              )}
+              {/* Always there, so the line is announced as it appears. */}
+              <p
+                role="status"
+                className="flex items-center gap-2 text-sm text-text-muted empty:hidden"
+              >
+                {reading && (
+                  <>
+                    <Spinner />
+                    {t("investments.import.reading")}
+                  </>
+                )}
+              </p>
               {failure && !reading && (
                 // Keyed, so the same refusal twice is a new live region, announced again.
                 <Alert

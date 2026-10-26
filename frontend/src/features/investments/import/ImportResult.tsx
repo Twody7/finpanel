@@ -7,6 +7,7 @@ import { useLocale } from "@/features/household/useLocale";
 import { formatMoney } from "@/shared/format";
 import { Button, Spinner } from "@/shared/ui/Button";
 import { Sensitive } from "@/shared/ui/Sensitive";
+import { Stat } from "@/shared/ui/Stat";
 import { investmentsKeys } from "../api";
 import { symbolList } from "../units";
 import { pricesCame, TIMEOUT_MS, useJobRun } from "../useRefreshPrices";
@@ -101,7 +102,7 @@ export function ImportResult({
             label: t("investments.import.result.skipped"),
             value: skipped.length,
             note: symbolList(skipped, (list, count) =>
-              t("investments.kpi.leftOut.more", { list, count }),
+              t("investments.import.result.more", { list, count }),
             ),
           },
         ]
@@ -122,33 +123,23 @@ export function ImportResult({
 
   return (
     <>
-      <dl className="grid grid-cols-[auto_auto_minmax(0,1fr)] items-baseline gap-x-6 gap-y-2 text-sm">
+      {/* Figures in a band that fills the dialog at any width: two, then three across. */}
+      <dl className="grid grid-cols-2 gap-x-6 gap-y-5 sm:grid-cols-3">
         {rows.map((r) => (
-          <div key={r.label} className="contents">
-            <dt className="text-text-muted">{r.label}</dt>
-            <dd className="text-right font-medium tabular-nums text-text">
-              {r.value}
-            </dd>
-            <dd
-              className="min-w-0 truncate text-xs text-text-muted"
-              title={r.note}
-            >
-              {r.note}
-            </dd>
-          </div>
+          <Stat key={r.label} label={r.label} value={r.value} note={r.note} />
         ))}
         {prices && (
-          <div className="contents">
-            <dt className="text-text-muted">
-              {t("investments.import.result.prices")}
-            </dt>
-            <dd role="status" className="col-span-2 text-text">
-              {prices}
-            </dd>
-          </div>
+          <Stat
+            label={t("investments.import.result.prices")}
+            value={
+              <span role="status" className="text-sm font-medium">
+                {prices}
+              </span>
+            }
+          />
         )}
       </dl>
-      <DialogActions inset="lg">
+      <DialogActions>
         <Button onClick={onDone}>{t("investments.import.done")}</Button>
       </DialogActions>
     </>

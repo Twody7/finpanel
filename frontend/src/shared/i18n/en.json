@@ -2712,6 +2712,7 @@
       "newName": "Account name",
       "newCurrency": "Currency",
       "newHint": "Cash at a broker",
+      "newAccountShort": "new account",
       "file": {
         "xtb": "XTB statement (.xlsx or .zip)",
         "portfolio": "Portfolio.csv",
@@ -2719,8 +2720,7 @@
       },
       "review": "Review",
       "reading": "Reading the statement · finding listings",
-      "range": "{{broker}} · {{account}} · statement {{dates}}",
-      "rangeNoDates": "{{broker}} · {{account}}",
+      "range": "statement {{dates}}",
       "inName": "In {{name}}'s name",
       "columns": {
         "holding": "Holding",
@@ -2759,7 +2759,8 @@
         "legend": "Listing for {{name}}",
         "another": "Another listing",
         "use": "Use",
-        "searchHint": "Enter to search"
+        "searchHint": "Enter to search",
+        "pickOne": "Pick a listing, or search for one."
       },
       "lot": {
         "columns": {
@@ -2817,7 +2818,8 @@
         "prices": "Prices",
         "gettingPrices": "Getting prices",
         "pricesIn": "Prices in",
-        "noPrices": "No prices yet"
+        "noPrices": "No prices yet",
+        "more": "{{list}} and {{count}} more"
       },
       "done": "Done",
       "errors": {
@@ -2827,7 +2829,7 @@
         "file": "Choose the file.",
         "fileType": "Choose a {{ext}} file.",
         "tooLarge": "The file is {{size}}: the import takes up to 5 MB.",
-        "serverTooLarge": "The file didn't get past an upload limit set in front of finpanel, although the import takes up to 5 MB. Whoever set up finpanel can raise that limit.",
+        "serverTooLarge": "Over an upload limit set in front of finpanel · the import takes up to 5 MB",
         "unresolved_one": "Choose a listing for 1 holding, or Skip it.",
         "unresolved_other": "Choose a listing for {{count}} holdings, or Skip them.",
         "beforeRange": "Units held before the statement stay the household's"

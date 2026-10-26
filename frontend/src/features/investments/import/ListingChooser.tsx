@@ -65,9 +65,11 @@ export function ListingChooser({
     (checked ?? radios?.[0] ?? searchRef.current)?.focus();
   }, []);
 
+  const [unpicked, setUnpicked] = useState(false);
   function use() {
     const listing = options.find((l) => listingKey(l) === picked);
     if (!listing) {
+      setUnpicked(true);
       searchRef.current?.focus();
       return;
     }
@@ -104,7 +106,10 @@ export function ListingChooser({
                 type="radio"
                 name={`${id}-listing`}
                 checked={picked === k}
-                onChange={() => setPicked(k)}
+                onChange={() => {
+                  setPicked(k);
+                  setUnpicked(false);
+                }}
                 onKeyDown={(e) => {
                   if (e.key === "Enter") {
                     e.preventDefault();
@@ -130,7 +135,9 @@ export function ListingChooser({
         initialQuery={position.isin ?? position.name}
         askOnEdit
         inputRef={searchRef}
+        error={unpicked ? t("investments.import.chooser.pickOne") : undefined}
         onPick={(l) => {
+          setUnpicked(false);
           setFound((f) => dedupe([...f, l]));
           setPicked(listingKey(l));
           setSearchKey((n) => n + 1);

@@ -141,9 +141,14 @@ function ImportFlow({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusField, inputKeys]);
 
-  // Each screen opens on its title: the review and the result are read from the top.
+  // Each screen after the first opens on its title (Back too: the button pressed is gone).
+  const firstScreen = useRef(true);
   useEffect(() => {
-    if (screen.name !== "source") titleRef.current?.focus();
+    if (firstScreen.current) {
+      firstScreen.current = false;
+      return;
+    }
+    titleRef.current?.focus();
   }, [screen.name]);
 
   // Leaving while a statement is being read stops the request.
@@ -156,6 +161,12 @@ function ImportFlow({
       // follows the broker until someone types one.
       if (patch.broker && patch.broker !== s.broker) {
         next.files = {};
+        setErrors((e) => ({
+          ...e,
+          xtb: undefined,
+          portfolio: undefined,
+          transactions: undefined,
+        }));
         if (!s.newName || s.newName === brokerName(s.broker))
           next.newName = brokerName(patch.broker);
       }
@@ -320,7 +331,8 @@ function ImportFlow({
     <>
       <Dialog
         open
-        size="lg"
+        // The result is a few figures: at 64rem most of the dialog would be empty.
+        size={screen.name === "result" ? "md" : "lg"}
         title={title}
         titleRef={titleRef}
         initialFocus={brokerRef}
@@ -369,9 +381,10 @@ function ImportFlow({
             preview={screen.preview}
             destination={destination}
             activeChildren={children}
-            onUseCurrency={(currency) =>
-              setSource((s) => ({ ...s, newCurrency: currency }))
-            }
+            onUseCurrency={(currency) => {
+              currencyPicked.current = true;
+              setSource((s) => ({ ...s, newCurrency: currency }));
+            }}
             onBack={() => {
               setTouched(false);
               setScreen({ name: "source" });

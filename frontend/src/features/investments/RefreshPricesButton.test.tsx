@@ -1,4 +1,5 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
+import { QueryClient } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
 import { TestProviders } from "@/test/providers";
 import { http, HttpResponse, problem, server } from "@/test/server";
@@ -6,6 +7,7 @@ import type { components } from "@/shared/api/schema";
 import type { Overview } from "./api";
 import { overviewFixture } from "./fixtures";
 import { InvestmentsPage } from "./InvestmentsPage";
+import { followPricesRun } from "./useRefreshPrices";
 
 type JobRun = components["schemas"]["JobRunOut"];
 
@@ -249,4 +251,48 @@ test("a run that can't be followed settles the spinner with an error toast", asy
     }),
   ).toBeInTheDocument();
   await waitFor(() => expect(refresh).not.toHaveAttribute("aria-busy"));
+});
+
+test("follows a refresh queued elsewhere (the import's), spinning until it ends and the figures are read again", async () => {
+  const calls = { overview: 0, refresh: 0, run: 0 };
+  let done = false;
+  server.use(
+    http.get("/api/v1/investments/overview", () => {
+      calls.overview += 1;
+      return HttpResponse.json(
+        overviewFixture({
+          prices_as_of: done ? at(24, 10, 0) : at(24, 9, 10),
+        }),
+      );
+    }),
+    http.post(REFRESH, () => {
+      calls.refresh += 1;
+      return HttpResponse.json(run("queued"), { status: 202 });
+    }),
+    http.get("/api/v1/jobs/runs/:id", () => {
+      calls.run += 1;
+      if (calls.run < 2) return HttpResponse.json(run("running"));
+      done = true;
+      return HttpResponse.json(run("success", { refreshed: 2, failed: 0 }));
+    }),
+  );
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
+  render(<InvestmentsPage />, {
+    wrapper: ({ children }) => (
+      <TestProviders queryClient={queryClient}>{children}</TestProviders>
+    ),
+  });
+  const refresh = await button();
+  expect(refresh).not.toHaveAttribute("aria-busy");
+  // The import's commit queued a refresh, after its dialog had closed.
+  act(() => followPricesRun(queryClient, run("queued")));
+  await waitFor(() => expect(refresh).toHaveAttribute("aria-busy", "true"));
+  await waitFor(() => expect(refresh).not.toHaveAttribute("aria-busy"), {
+    timeout: 5000,
+  });
+  expect(screen.getByText(/Updated at/).textContent).toBe("Updated at 10:00");
+  // Followed, never asked for again.
+  expect(calls.refresh).toBe(0);
 });
