@@ -48,6 +48,42 @@ export function initialChoices(preview: ImportPreview): Choices {
   );
 }
 
+/**
+ * The preview as the review shows it. What it says about the account (lots already there,
+ * units held, the gap) was worked out for each line's pre-chosen listing: on another one it
+ * no longer holds, so that line's lots read as new (each with its For) and its held units and
+ * gap are left to Save, which works them out again. A new account holds nothing, whatever
+ * the listing.
+ */
+export function settled(
+  preview: ImportPreview,
+  choices: Choices,
+  newAccount: boolean,
+): ImportPreview {
+  if (newAccount) return preview;
+  const moved = new Set(
+    preview.positions
+      .filter((p) => {
+        const listing = choices[p.key]?.listing;
+        if (!listing) return false;
+        const pre = p.selected !== null ? p.candidates[p.selected] : undefined;
+        return !pre || listingKey(pre) !== listingKey(listing);
+      })
+      .map((p) => p.key),
+  );
+  if (moved.size === 0) return preview;
+  return {
+    ...preview,
+    positions: preview.positions.map((p) =>
+      moved.has(p.key) ? { ...p, already_units: "0" } : p,
+    ),
+    lots: preview.lots.map((l) =>
+      moved.has(l.position_key) && l.already ? { ...l, already: false } : l,
+    ),
+    reconciliation: preview.reconciliation.filter((r) => !moved.has(r.key)),
+  };
+}
+
 /** How a line reads before a listing is chosen: the statement's own ticker, else its name. */
 export const statementLabel = (p: ImportPosition) => p.symbol ?? p.name;
 

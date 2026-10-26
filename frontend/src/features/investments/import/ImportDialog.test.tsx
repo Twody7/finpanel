@@ -993,3 +993,104 @@ test("Show all lists every lot and moves focus to the first one it revealed", as
   expect(lots()[20]).toHaveFocus();
   expect(lots()[20]).toHaveTextContent("21 Apr 2025");
 });
+
+test("on another listing, a line's already imported and starting units are left to Save", async () => {
+  childrenOn();
+  const amsterdam = listingFixture({
+    ...ALPW,
+    exchange: "AMS",
+    exchange_name: "Amsterdam",
+    yahoo_symbol: "ALPW.AS",
+  });
+  const base = previewFixture();
+  const sent = serve({
+    preview: previewFixture({
+      positions: base.positions.map((p) =>
+        p.key === "ALPW.DE"
+          ? { ...p, candidates: [ALPW, amsterdam], already_units: "3" }
+          : p,
+      ),
+      lots: [
+        lot("ALPW.DE", "1001", { already: true }),
+        lot("ALPW.DE", "1002", { day: "2025-04-02" }),
+        ...base.lots.slice(2),
+      ],
+      reconciliation: base.reconciliation.map((r) =>
+        r.key === "ALPW.DE"
+          ? { ...r, lots_units: "3", held_units: "3", gap: "4" }
+          : r,
+      ),
+    }),
+  });
+  const { user, review } = await toReview("Broker One · EUR");
+  const row = () => rowOf(review, "ALPW");
+  // The preview's claims, for the listing it chose.
+  expect(row().getByText("1 already imported")).toBeVisible();
+  expect(row().getByText("Starting units 4")).toBeVisible();
+  expect(row().getByText("Held here 3")).toBeVisible();
+
+  await user.click(
+    review.getByRole("button", { name: "Change the listing for ALPW.DE" }),
+  );
+  await user.click(
+    chooserOf(review, "Alpha World ETF").getByRole("radio", {
+      name: /ALPW · Amsterdam/,
+    }),
+  );
+  await user.click(review.getByRole("button", { name: "Use" }));
+  // Another listing: what's already there is worked out on Save, not claimed here.
+  expect(row().queryByText(/already imported/)).not.toBeInTheDocument();
+  expect(row().queryByText(/Starting units/)).not.toBeInTheDocument();
+  expect(row().queryByText(/Held here/)).not.toBeInTheDocument();
+
+  // Both lots are new again: each has its For, and a child's stays the child's.
+  await user.click(
+    review.getByRole("button", { name: "Show 2 lots of ALPW.DE" }),
+  );
+  expect(review.getAllByRole("combobox", { name: /^For: / })).toHaveLength(2);
+  await user.selectOptions(review.getByLabelText("All lots for"), "Teo");
+  await user.click(review.getByRole("button", { name: "Skip SIGM.US" }));
+  await user.click(review.getByRole("button", { name: "Skip GAMC.US" }));
+  await user.click(review.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(sent.commits).toBe(1));
+  expect(
+    sent.commit!.lots.map((l) => [l.external_id, l.owner_child_id]),
+  ).toEqual([
+    ["1001", "c-1"],
+    ["1002", "c-1"],
+  ]);
+});
+
+test("a refusal over fewer units than the lots doesn't blame units held before the statement", async () => {
+  childrenOn();
+  const base = previewFixture();
+  serve({
+    preview: previewFixture({
+      positions: base.positions.map((p) =>
+        p.key === "ALPW.DE" ? { ...p, units: "5" } : p,
+      ),
+      reconciliation: base.reconciliation.map((r) =>
+        r.key === "ALPW.DE" ? { ...r, statement_units: "5", gap: "-1" } : r,
+      ),
+    }),
+    result: () =>
+      problem(
+        409,
+        "conflict",
+        "ALPW: the broker shows fewer units than its lots, and finpanel can't tell whose to take: check who its lots are for",
+      ),
+  });
+  const { user, review } = await toReview();
+  await user.click(review.getByRole("button", { name: "Skip SIGM.US" }));
+  await user.click(review.getByRole("button", { name: "Skip GAMC.US" }));
+  await user.click(
+    review.getByRole("button", { name: "Show 2 lots of ALPW.DE" }),
+  );
+  await user.selectOptions(review.getByLabelText("All lots for"), "Teo");
+  await user.click(review.getByRole("button", { name: "Save" }));
+  const alert = await review.findByRole("alert");
+  expect(alert).toHaveTextContent("check who its lots are for");
+  expect(alert).not.toHaveTextContent(
+    "Units held before the statement stay the household's",
+  );
+});

@@ -34,6 +34,7 @@ import {
   initialChoices,
   lotsOf,
   reviewOrder,
+  settled,
   statementLabel,
   unresolved,
   type Choices,
@@ -116,10 +117,12 @@ export function ImportReview({
   const pickers = !destination.child && activeChildren.length > 0;
   const same = duplicates(order, choices);
   const open = unresolved(order, choices);
-  const tally = counts(preview, choices);
+  const isNew = "newAccount" in destination.target;
+  // What the preview says about the account, only for the listings it was worked out for.
+  const shown = settled(preview, choices, isNew);
+  const tally = counts(shown, choices);
   const statementCurrency = preview.account_currency;
   const cashMatches = statementCurrency === destination.currency;
-  const isNew = "newAccount" in destination.target;
 
   const touch = () => onTouched();
   const choose = (key: string, patch: Partial<Choices[string]>) => {
@@ -151,7 +154,7 @@ export function ImportReview({
     try {
       const out = await commit.mutateAsync(
         commitBody(
-          preview,
+          shown,
           choices,
           pickers ? owners : {},
           destination.target,
@@ -204,9 +207,15 @@ export function ImportReview({
   const refusedRow = refused?.key
     ? order.find((p) => p.key === refused.key)
     : undefined;
+  // Only starting units (the household's) can leave a child's sale short: a line short of
+  // units the other way has a refusal of its own.
   const refusedChild =
     !!refusedRow &&
-    lotsOf(preview, refusedRow.key).some((l) => !!owners[l.key]);
+    lotsOf(shown, refusedRow.key).some((l) => !!owners[l.key]) &&
+    compareUnits(
+      shown.reconciliation.find((r) => r.key === refusedRow.key)?.gap ?? "0",
+      "0",
+    ) > 0;
 
   return (
     <>
@@ -245,10 +254,11 @@ export function ImportReview({
                 {t("investments.import.columns.units")}
               </span>
             </li>
-            {order.map((p) => {
+            {order.map((line) => {
+              const p = shown.positions.find((q) => q.key === line.key) ?? line;
               const choice = choices[p.key]!;
-              const lots = lotsOf(preview, p.key);
-              const recon = preview.reconciliation.find((r) => r.key === p.key);
+              const lots = lotsOf(shown, p.key);
+              const recon = shown.reconciliation.find((r) => r.key === p.key);
               const isOpen = expanded.has(p.key);
               const lotsId = `${ids}-lots-${p.key}`;
               // The statement's own ticker names the line's buttons: two lines may share a
@@ -340,7 +350,7 @@ export function ImportReview({
                     <div className={PANEL}>
                       <LotsList
                         id={lotsId}
-                        preview={preview}
+                        preview={shown}
                         position={p}
                         lots={lots}
                         listing={choice.listing}
