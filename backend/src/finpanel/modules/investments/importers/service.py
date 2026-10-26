@@ -5,8 +5,10 @@ spill to a temporary file for the request), works out which listing each line is
 (`resolve`), and what is already in the chosen account. It writes nothing. The commit writes
 everything in the caller's one transaction: the new account when one is asked for (Ruling 82),
 the instruments, the lots, the gap against the broker's units (`ledger.record_import`) and the
-cash. Then it queues what a first entry would (Ruling 76), the listings' logos and one price
-refresh (Ruling 75): no source is asked while the request waits.
+cash. Then it queues what a first entry would (Ruling 76), the listings' logos and, when it
+wrote any entry, one price refresh (Ruling 75): no price or logo source is asked while the
+request waits. Only the ECB's rates may be caught up then, as for a priced Trade, when a lot
+in another currency is dated after the newest rates kept (`ledger.load_rates`).
 
 Prices: an XTB lot is in its chosen listing's own currency, and a London (.UK) one in pence
 when that listing is quoted in pounds (Ruling 86, decided at commit, where the listing is
@@ -20,6 +22,7 @@ import asyncio
 import time
 import uuid
 from collections import defaultdict
+from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
 
@@ -136,22 +139,48 @@ def _key(listing: Listing) -> tuple[str, str, str, str | None]:
     return (listing.kind, listing.symbol, listing.exchange, listing.coingecko_id)
 
 
+@dataclass
+class _Held:
+    """What the account has of one instrument: its entries' days and units (every owner), the
+    broker ids among them, and the entries recorded by hand a new lot can adopt (Ruling 91)."""
+
+    entries: list[tuple[date, Decimal]] = field(default_factory=list)
+    ids: set[str] = field(default_factory=set)
+    by_hand: dict[tuple[date, str, Decimal], int] = field(default_factory=lambda: defaultdict(int))
+
+    def units(self, up_to: date) -> Decimal:
+        """At the end of the statement's last day (Ruling 90), as the commit counts them."""
+        return sum((units for day, units in self.entries if day <= up_to), ZERO)
+
+
 async def _held(
-    session: AsyncSession, account_id: uuid.UUID
-) -> tuple[dict[uuid.UUID, Decimal], dict[uuid.UUID, set[str]]]:
-    """What the account holds of each instrument (every owner), and the external ids there."""
-    units: dict[uuid.UUID, Decimal] = defaultdict(Decimal)
-    ids: dict[uuid.UUID, set[str]] = defaultdict(set)
+    session: AsyncSession, account_id: uuid.UUID, in_name: bool
+) -> dict[uuid.UUID, _Held]:
+    """What the account holds of each instrument. A new lot is the household's until the
+    review says otherwise, so only the household's entries by hand are offered for it to adopt
+    (in an account in a child's name, everything is the account's)."""
+    out: dict[uuid.UUID, _Held] = defaultdict(_Held)
     rows = await session.execute(
-        select(Holding.instrument_id, LedgerEntry.units, LedgerEntry.external_id)
+        select(
+            Holding.instrument_id,
+            LedgerEntry.day,
+            LedgerEntry.type,
+            LedgerEntry.units,
+            LedgerEntry.source,
+            LedgerEntry.external_id,
+            LedgerEntry.owner_child_id,
+        )
         .join(LedgerEntry, LedgerEntry.holding_id == Holding.id)
         .where(Holding.account_id == account_id, Holding.exchange_asset.is_(None))
     )
-    for instrument_id, amount, external_id in rows.tuples():
-        units[instrument_id] += amount
+    for instrument_id, day, type_, units, source, external_id, owner in rows.tuples():
+        held = out[instrument_id]
+        held.entries.append((day, units))
         if external_id is not None:
-            ids[instrument_id].add(external_id)
-    return units, ids
+            held.ids.add(external_id)
+        elif source == "manual" and (in_name or owner is None):
+            held.by_hand[(day, type_, units.quantize(UNITS))] += 1
+    return out
 
 
 async def preview(
@@ -172,18 +201,19 @@ async def preview(
     if len(statement.lots) > MAX_IMPORT_LOTS:
         raise Unprocessable(TOO_MANY_LOTS)
     cash_before = None
+    in_name = False
     if account_id is not None:
-        await ledger.import_account(session, household_id, account_id)
+        account = await ledger.import_account(session, household_id, account_id)
+        in_name = account.owner is not None
         cash_before = await banking.manual_balance(session, account_id)
     broker: Broker = statement.broker
     local = await resolve.Local.load(session, household_id, account_id)
     lot_ids: dict[str, set[str]] = defaultdict(set)
     for lot in statement.lots:
         lot_ids[lot.position_key].add(lot.external_id)
-    held: dict[uuid.UUID, Decimal] = {}
-    imported: dict[uuid.UUID, set[str]] = {}
+    held: dict[uuid.UUID, _Held] = {}
     if account_id is not None:
-        held, imported = await _held(session, account_id)
+        held = await _held(session, account_id, in_name)
     unknown = any(local.match(p, broker, lot_ids[p.key]) is None for p in statement.positions)
     pricing = await pricing_service.FACTORY(settings) if unknown else None
     # Everything is read: end the (read-only) transaction, so no connection sits idle in one
@@ -209,6 +239,8 @@ async def preview(
     by_key = {p.key: p for p in statement.positions}
     lots: list[BrokerImportLotOut] = []
     new_units: dict[str, Decimal] = defaultdict(Decimal)
+    # Each entry by hand is adopted by one lot at most, as at commit.
+    by_hand = {i: dict(h.by_hand) for i, h in held.items()}
     for lot in statement.lots:
         line = by_key.get(lot.position_key)
         if line is None:
@@ -217,7 +249,14 @@ async def preview(
         if price is not None and _plain(price) <= 0:
             price = None
         instrument = chosen.get(line.key)
-        already = instrument is not None and lot.external_id in imported.get(instrument, set())
+        has = held.get(instrument) if instrument is not None else None
+        already = has is not None and lot.external_id in has.ids
+        if instrument is not None and has is not None and not already:
+            pool = by_hand[instrument]
+            hand = (lot.day, lot.type, lot.units.quantize(UNITS))
+            if pool.get(hand, 0) > 0:
+                pool[hand] -= 1
+                already = True
         if not already:
             new_units[line.key] += lot.units
         lots.append(
@@ -235,11 +274,17 @@ async def preview(
                 already=already,
             )
         )
+    lot_days: dict[str, list[date]] = defaultdict(list)
+    for lot in statement.lots:
+        lot_days[lot.position_key].append(lot.day)
     positions: list[BrokerImportPositionOut] = []
     reconciliation: list[BrokerImportReconciliationOut] = []
     for position, match in zip(statement.positions, matches, strict=True):
         instrument = chosen.get(position.key)
-        holds = held.get(instrument, ZERO) if instrument is not None else ZERO
+        has = held.get(instrument) if instrument is not None else None
+        # As of the day the commit dates a unit edit (`edit_day`): the statement's last.
+        as_of = max([statement.end_day or valuation.today(), *lot_days[position.key]])
+        holds = has.units(as_of) if has is not None else ZERO
         positions.append(
             BrokerImportPositionOut(
                 key=position.key,
@@ -469,7 +514,10 @@ async def commit(
         await jobs_service.enqueue(session, valuation.JOB_NAME, {"backfill": True})
     for instrument in added:
         await logos.queue_fetch(session, settings, household_id, instrument.id)
-    prices_run = await investments.queue_price_refresh(session, household_id) if added else None
+    # Prices only for what was written: an export already imported starts no wait and no
+    # cooldown on Refresh prices.
+    wrote = outcome.entries or outcome.openings or outcome.edits
+    prices_run = await investments.queue_price_refresh(session, household_id) if wrote else None
     return BrokerImportCommitOut(
         account_id=account_id,
         holdings=outcome.holdings,

@@ -16,6 +16,7 @@ from decimal import Decimal
 from typing import Any
 
 import pytest
+from sqlalchemy import delete as sa_delete
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -997,12 +998,42 @@ async def test_the_commit_queues_one_price_refresh_and_answers_with_it(
         [xtb_position("ALPW.DE", units="1")],
         [lot("ALPW.DE", "9001", date(2025, 2, 3), "1", "10")],
     )
-    out = await _preview(db, svc, household, st, broker)
-    first = await _commit(db, svc, household, body_from(out, account=broker))
-    again = await _commit(db, svc, household, body_from(out, account=broker))
+    newer = statement(
+        [xtb_position("ALPW.DE", units="2")],
+        [*st.lots, lot("ALPW.DE", "9002", date(2025, 3, 4), "1", "11")],
+    )
+    first = await _commit(
+        db,
+        svc,
+        household,
+        body_from(await _preview(db, svc, household, st, broker), account=broker),
+    )
+    again = await _commit(
+        db,
+        svc,
+        household,
+        body_from(await _preview(db, svc, household, newer, broker), account=broker),
+    )
     assert first.prices_run is not None and again.prices_run is not None
     assert first.prices_run.id == again.prices_run.id
     assert await _queued(db, jobs.JOB_NAME) == [{"household_id": str(household.id), "force": True}]
+
+
+async def test_a_commit_that_writes_nothing_queues_no_refresh(
+    household: Household, db: AsyncSession, svc: SettingsService, broker: Account
+) -> None:
+    """Every lot already in: no prices to get, and Refresh prices' cooldown isn't started."""
+    await _local(db, household)
+    st = statement(
+        [xtb_position("ALPW.DE", units="1")],
+        [lot("ALPW.DE", "9001", date(2025, 2, 3), "1", "10")],
+    )
+    out = await _preview(db, svc, household, st, broker)
+    await _commit(db, svc, household, body_from(out, account=broker))
+    await db.execute(sa_delete(JobRun))
+    again = await _commit(db, svc, household, body_from(out, account=broker))
+    assert (again.entries, again.already, again.prices_run) == (0, 1, None)
+    assert await _queued(db, jobs.JOB_NAME) == []
 
 
 async def test_an_import_of_nothing_queues_no_refresh(
@@ -1030,3 +1061,260 @@ async def test_the_commit_queues_the_logos_of_its_listings(
         await db.execute(select(Instrument).where(Instrument.symbol == "ALPW"))
     ).scalar_one()
     assert await _queued(db, logos.JOB_NAME) == [{"instrument_id": str(instrument.id)}]
+
+
+# Re-importing (Rulings 90 and 91)
+
+OCT = date(2025, 10, 31)
+NOV = date(2025, 11, 30)
+
+
+def _oct_and_nov() -> tuple[Statement, Statement]:
+    """October's report (10 units: 3 in its lots, 7 held from before) and November's, which
+    has the same lots and one more buy of 2 units."""
+    lots = [
+        lot("ALPW.DE", "9001", date(2025, 2, 3), "1", "10"),
+        lot("ALPW.DE", "9002", date(2025, 3, 4), "2", "12"),
+    ]
+    october = statement([xtb_position("ALPW.DE", units="10")], lots, cash="500", end=OCT)
+    november = statement(
+        [xtb_position("ALPW.DE", units="12")],
+        [*lots, lot("ALPW.DE", "9003", date(2025, 11, 10), "2", "14")],
+        cash="472",
+        end=NOV,
+    )
+    return october, november
+
+
+async def _record_by_hand(
+    db: AsyncSession,
+    household: Household,
+    account: Account,
+    instrument: Instrument,
+    day: date,
+    units: str,
+    *,
+    owner: uuid.UUID | None = None,
+) -> None:
+    from finpanel.modules.investments.schemas import EntryIn
+
+    await ledger.record(
+        db,
+        ACTOR,
+        household.id,
+        EntryIn(
+            type="buy", instrument_id=instrument.id, account_id=account.id, day=day,
+            units=Decimal(units), owner_child_id=owner,
+        ),
+        children_on=owner is not None,
+    )  # fmt: skip
+
+
+async def test_a_newer_statement_adds_only_its_new_lot(
+    household: Household, db: AsyncSession, svc: SettingsService, broker: Account
+) -> None:
+    instrument = await _local(db, household)
+    october, november = _oct_and_nov()
+    await _commit(
+        db,
+        svc,
+        household,
+        body_from(await _preview(db, svc, household, october, broker), account=broker),
+    )
+    out = await _preview(db, svc, household, november, broker)
+    assert [item.already for item in out.lots] == [True, True, False]
+    (rec,) = out.reconciliation
+    assert (rec.lots_units, rec.held_units, rec.gap) == (Decimal("2"), Decimal("10"), 0)
+    result = await _commit(db, svc, household, body_from(out, account=broker))
+    assert (result.entries, result.already, result.starting, result.edited) == (1, 2, 0, 0)
+    assert await ledger.units_held(
+        db, (await _entries(db, instrument.id))[0].holding_id, None
+    ) == Decimal("12")
+
+
+async def test_a_newer_statement_showing_more_units_adds_the_right_gap(
+    household: Household, db: AsyncSession, svc: SettingsService, broker: Account
+) -> None:
+    """November shows 15: 10 from October, 2 in its new lot, and 3 more brought in."""
+    instrument = await _local(db, household)
+    october, november = _oct_and_nov()
+    await _commit(
+        db,
+        svc,
+        household,
+        body_from(await _preview(db, svc, household, october, broker), account=broker),
+    )
+    more = statement(
+        [xtb_position("ALPW.DE", units="15")], list(november.lots), cash="472", end=NOV
+    )
+    out = await _preview(db, svc, household, more, broker)
+    assert out.reconciliation[0].gap == Decimal("3")
+    result = await _commit(db, svc, household, body_from(out, account=broker))
+    assert (result.entries, result.starting, result.edited) == (1, 1, 0)
+    openings = [e.units for e in await _entries(db, instrument.id) if e.type == "opening"]
+    assert sorted(openings) == [Decimal("3"), Decimal("7")]
+
+
+async def test_reimporting_an_older_statement_takes_nothing_away(
+    household: Household, db: AsyncSession, svc: SettingsService, broker: Account
+) -> None:
+    """Ruling 90: October's report again after November's is reconciled as of 31 October,
+    when the account held its 10 units: nothing is written, no unit edit."""
+    instrument = await _local(db, household)
+    october, november = _oct_and_nov()
+    for st in (october, november):
+        out = await _preview(db, svc, household, st, broker)
+        await _commit(db, svc, household, body_from(out, account=broker))
+    before = len(await _entries(db, instrument.id))
+    again = await _preview(db, svc, household, october, broker)
+    assert [item.already for item in again.lots] == [True, True]
+    (rec,) = again.reconciliation
+    assert (rec.held_units, rec.gap) == (Decimal("10"), 0)
+    assert again.positions[0].already_units == Decimal("10")
+    result = await _commit(db, svc, household, body_from(again, account=broker, cash=False))
+    assert (result.entries, result.already, result.starting, result.edited) == (0, 2, 0, 0)
+    assert len(await _entries(db, instrument.id)) == before
+
+
+async def test_a_trade_recorded_by_hand_is_adopted_by_its_imported_lot(
+    household: Household, db: AsyncSession, svc: SettingsService, broker: Account
+) -> None:
+    """Ruling 91: November's buy was recorded with Trade; the import stamps that entry with
+    the broker's id instead of bringing the buy in twice, and the next import skips it."""
+    instrument = await _local(db, household)
+    october, november = _oct_and_nov()
+    await _commit(
+        db,
+        svc,
+        household,
+        body_from(await _preview(db, svc, household, october, broker), account=broker),
+    )
+    await _record_by_hand(db, household, broker, instrument, date(2025, 11, 10), "2")
+    out = await _preview(db, svc, household, november, broker)
+    assert [item.already for item in out.lots] == [True, True, True]
+    assert out.reconciliation[0].gap == 0
+    result = await _commit(db, svc, household, body_from(out, account=broker))
+    assert (result.entries, result.already, result.starting, result.edited) == (0, 3, 0, 0)
+    entries = await _entries(db, instrument.id)
+    by_hand = next(e for e in entries if e.day == date(2025, 11, 10))
+    assert (by_hand.external_id, by_hand.source, by_hand.units) == ("9003", "manual", Decimal("2"))
+    assert len(entries) == 4  # two lots, October's starting units, the buy by hand
+    again = await _commit(db, svc, household, body_from(out, account=broker))
+    assert (again.entries, again.already) == (0, 3)
+
+
+async def test_each_trade_by_hand_is_adopted_by_one_lot_only(
+    household: Household, db: AsyncSession, svc: SettingsService, broker: Account
+) -> None:
+    """Two identical buys by hand and three identical lots: two are adopted, one is new."""
+    instrument = await _local(db, household)
+    day = date(2025, 11, 10)
+    for _ in range(2):
+        await _record_by_hand(db, household, broker, instrument, day, "1")
+    st = statement(
+        [xtb_position("ALPW.DE", units="3")],
+        [lot("ALPW.DE", i, day, "1", "14") for i in ("9101", "9102", "9103")],
+        end=NOV,
+    )
+    out = await _preview(db, svc, household, st, broker)
+    assert sorted(item.already for item in out.lots) == [False, True, True]
+    assert out.reconciliation[0].gap == 0
+    result = await _commit(db, svc, household, body_from(out, account=broker))
+    assert (result.entries, result.already, result.starting, result.edited) == (1, 2, 0, 0)
+    entries = await _entries(db, instrument.id)
+    assert sorted(e.external_id or "" for e in entries) == ["9101", "9102", "9103"]
+    assert sorted(e.source for e in entries) == ["import_xtb", "manual", "manual"]
+
+
+async def test_a_childs_trade_by_hand_is_adopted_only_by_a_lot_for_that_child(
+    household: Household, db: AsyncSession, svc: SettingsService, broker: Account
+) -> None:
+    """The preview reads each new lot as the household's, so a child's buy by hand isn't
+    claimed there; marked For that child, the lot adopts it on save."""
+    instrument = await _local(db, household)
+    child = HouseholdChild(household_id=household.id, name="Kiddo")
+    db.add(child)
+    await db.flush()
+    day = date(2025, 11, 10)
+    await _record_by_hand(db, household, broker, instrument, day, "2", owner=child.id)
+    st = statement(
+        [xtb_position("ALPW.DE", units="2")], [lot("ALPW.DE", "9003", day, "2", "14")], end=NOV
+    )
+    out = await _preview(db, svc, household, st, broker)
+    assert [item.already for item in out.lots] == [False]
+    result = await _commit(
+        db, svc, household, body_from(out, account=broker, owners={out.lots[0].key: child.id}),
+        children_on=True,
+    )  # fmt: skip
+    assert (result.entries, result.already, result.edited) == (0, 1, 0)
+    (entry,) = await _entries(db, instrument.id)
+    assert (entry.external_id, entry.owner_child_id) == ("9003", child.id)
+
+
+async def test_a_household_lot_never_adopts_a_childs_trade(
+    household: Household, db: AsyncSession, broker: Account
+) -> None:
+    instrument = await _local(db, household)
+    child = HouseholdChild(household_id=household.id, name="Kiddo")
+    db.add(child)
+    await db.flush()
+    day = date(2025, 11, 10)
+    await _record_by_hand(db, household, broker, instrument, day, "2", owner=child.id)
+    row = ledger.ImportRow("9003", day, "buy", Decimal("2"), Decimal("14"), None, None)
+    held = ledger.ImportHolding(instrument.id, "ALPW", Decimal("4"), (row,), day, NOV)
+    out = await ledger.record_import(
+        db, ACTOR, household.id, broker.id, [held], source="import_xtb", children_on=True
+    )
+    assert (out.entries, out.already, out.openings, out.edits) == (1, 0, 0, 0)
+
+
+async def test_fewer_units_than_a_childs_lots_is_taken_from_that_child(
+    household: Household, db: AsyncSession, svc: SettingsService, broker: Account
+) -> None:
+    """Every lot is a child's and the broker shows fewer units: the unit edit is that child's,
+    not the household's (which holds none), so the import goes through."""
+    instrument = await _local(db, household)
+    child = HouseholdChild(household_id=household.id, name="Kiddo")
+    db.add(child)
+    await db.flush()
+    st = statement(
+        [xtb_position("ALPW.DE", units="2")],
+        [
+            lot("ALPW.DE", "9001", date(2025, 2, 3), "1", "10"),
+            lot("ALPW.DE", "9002", date(2025, 3, 4), "2", "12"),
+        ],
+    )
+    out = await _preview(db, svc, household, st, broker)
+    owners = {item.key: child.id for item in out.lots}
+    result = await _commit(
+        db, svc, household, body_from(out, account=broker, owners=owners), children_on=True
+    )
+    assert (result.entries, result.edited) == (2, 1)
+    edit = next(e for e in await _entries(db, instrument.id) if e.type == "adjust")
+    assert (edit.units, edit.owner_child_id) == (Decimal("-1"), child.id)
+
+
+async def test_fewer_units_than_lots_no_one_owner_can_give_up_is_refused_saying_so(
+    household: Household, db: AsyncSession, svc: SettingsService, broker: Account
+) -> None:
+    await _local(db, household)
+    ana = HouseholdChild(household_id=household.id, name="Ana")
+    tom = HouseholdChild(household_id=household.id, name="Tom")
+    db.add_all([ana, tom])
+    await db.flush()
+    st = statement(
+        [xtb_position("ALPW.DE", units="1")],
+        [
+            lot("ALPW.DE", "9001", date(2025, 2, 3), "1", "10"),
+            lot("ALPW.DE", "9002", date(2025, 3, 4), "1", "12"),
+        ],
+    )
+    out = await _preview(db, svc, household, st, broker)
+    first, second = (item.key for item in out.lots)
+    body = body_from(out, account=broker, owners={first: ana.id, second: tom.id})
+    with pytest.raises(Conflict) as refused:
+        await _commit(db, svc, household, body, children_on=True)
+    assert refused.value.detail == (
+        "ALPW: the broker shows fewer units than its lots, and finpanel can't tell whose "
+        "to take: check who its lots are for"
+    )

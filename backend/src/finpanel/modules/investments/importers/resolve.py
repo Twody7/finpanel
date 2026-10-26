@@ -93,7 +93,7 @@ def suffix(position: Position, broker: Broker) -> str | None:
 
 
 def yahoo_symbol(position: Position, broker: Broker) -> str | None:
-    """The broker's ticker as Yahoo writes it (XTB's "VUAA.DE" stays, "AAPL.US" is "AAPL",
+    """The broker's ticker as Yahoo writes it (XTB's "ABCD.DE" stays, "AAPL.US" is "AAPL",
     "VOD.UK" is "VOD.L"); None without a ticker or a known market."""
     if broker != "xtb" or not position.symbol_hint:
         return None

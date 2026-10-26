@@ -18,13 +18,14 @@ from __future__ import annotations
 
 import logging
 import uuid
+from collections import defaultdict
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import ROUND_DOWN, Decimal
 from typing import Any, Literal
 
 from pydantic import ValidationError
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from uuid6 import uuid7
@@ -65,6 +66,8 @@ CHILDREN_OFF = "Turn children's savings on first, in Admin"
 IN_NAME = "This account is in {name}'s name: everything in it is theirs"
 NOT_ONE_SAVE = "These entries weren't recorded together"
 MONEY = Decimal("0.0001")
+# Units as stored (`Quantity`: 10 places).
+UNITS = Decimal("1e-10")
 # Where an on-demand ECB download gets a session of its own; None: no download.
 Rates = async_sessionmaker[AsyncSession] | None
 # finpanel keeps no household time zone, and days are UTC days: a person ahead of UTC is
@@ -624,6 +627,10 @@ async def record(
 NOT_BROKER = "An import goes into cash at a broker: pick a broker account, or a new one"
 IMPORT_BELOW_ZERO = "{symbol} would go below zero units on {day}: check its lots"
 TWO_LINES = "Two lines point at {symbol}: choose another for one"
+GAP_OWNERS = (
+    "{symbol}: the broker shows fewer units than its lots, and finpanel can't tell whose to "
+    "take: check who its lots are for"
+)
 # Rows per INSERT, well under the driver's bound on parameters.
 IMPORT_CHUNK = 500
 ImportSource = Literal["import_xtb", "import_degiro"]
@@ -708,16 +715,64 @@ async def _check_import_owners(
         await household_service.get_child(session, household_id, owner)
 
 
-async def _holding_units(session: AsyncSession, holding_id: uuid.UUID) -> Decimal:
-    """Every owner's units in a holding: what the broker's figure is for."""
-    total = (
-        await session.execute(
-            select(func.coalesce(func.sum(LedgerEntry.units), ZERO)).where(
-                LedgerEntry.holding_id == holding_id
-            )
+async def _units_by_owner(
+    session: AsyncSession, holding_id: uuid.UUID, up_to: date
+) -> dict[uuid.UUID | None, Decimal]:
+    """Each owner's units in a holding at the end of `up_to`, the statement's last day: what
+    the broker's figure is for (Ruling 90). Entries after it are a newer statement's, or
+    trades recorded since, so an older export re-imported takes nothing away."""
+    rows = await session.execute(
+        select(LedgerEntry.owner_child_id, func.sum(LedgerEntry.units))
+        .where(LedgerEntry.holding_id == holding_id, LedgerEntry.day <= up_to)
+        .group_by(LedgerEntry.owner_child_id)
+    )
+    return {owner: Decimal(units) for owner, units in rows.tuples()}
+
+
+def _edit_owner(
+    held: dict[uuid.UUID | None, Decimal], taken: Decimal, symbol: str
+) -> uuid.UUID | None:
+    """Whose units a negative gap takes, in a household account: the household's when it holds
+    them, else the one child whose lots hold them all. Anyone else's is a guess: refused."""
+    if held.get(None, ZERO) >= taken:
+        return None
+    able = [owner for owner, units in held.items() if owner is not None and units >= taken]
+    if len(able) == 1:
+        return able[0]
+    raise Conflict(GAP_OWNERS.format(symbol=symbol))
+
+
+def _hand_key(
+    day: date, type: str, units: Decimal, owner: uuid.UUID | None
+) -> tuple[date, str, Decimal, uuid.UUID | None]:
+    return (day, type, units.quantize(UNITS), owner)
+
+
+async def _by_hand(
+    session: AsyncSession, holding_id: uuid.UUID, *, in_name: bool
+) -> dict[tuple[date, str, Decimal, uuid.UUID | None], list[uuid.UUID]]:
+    """The holding's entries recorded by hand with no broker id, by what an imported lot would
+    have to match (Ruling 91): day, type, units and owner (in an account in a child's name,
+    everything is the account's). Oldest first."""
+    rows = await session.execute(
+        select(
+            LedgerEntry.id,
+            LedgerEntry.day,
+            LedgerEntry.type,
+            LedgerEntry.units,
+            LedgerEntry.owner_child_id,
         )
-    ).scalar_one()
-    return Decimal(total)
+        .where(
+            LedgerEntry.holding_id == holding_id,
+            LedgerEntry.source == "manual",
+            LedgerEntry.external_id.is_(None),
+        )
+        .order_by(LedgerEntry.created_at, LedgerEntry.id)
+    )
+    out: dict[tuple[date, str, Decimal, uuid.UUID | None], list[uuid.UUID]] = defaultdict(list)
+    for entry_id, day, type_, units, owner in rows.tuples():
+        out[_hand_key(day, type_, units, None if in_name else owner)].append(entry_id)
+    return out
 
 
 async def _first_day_below_zero(
@@ -756,12 +811,17 @@ async def record_import(
 ) -> ImportOutcome:
     """Write a statement's lots into the account, one holding at a time under its lock. A lot
     whose external id the holding already has is left as it is and counted (`already`), so
-    importing the same file again writes nothing. Then the gap between the broker's units and
-    what the account now holds is worked out under the same lock: above zero it is an
-    `opening` (starting units), below a unit edit, both the household's (or the account's
-    child's). Entries move no cash: the statement's is set once by the caller. Any owner's
-    units running below zero on any day refuses the whole import, naming the line: the
-    caller's transaction is rolled back. One audit row for the import."""
+    importing the same file again writes nothing. A new lot matching an entry recorded by hand
+    with no broker id (same day, type, units and owner) adopts it: that entry takes the lot's
+    external id, keeps its source, and nothing new is written (Ruling 91; each entry adopted
+    once, counted as `already`). Then the gap between the broker's units and what the account
+    held at the end of the statement's last day (`edit_day`, Ruling 90) is worked out under
+    the same lock: above zero it is an `opening` (starting units), the household's (or the
+    account's child's); below, a unit edit, the household's when it holds those units, else
+    the one child's who does (`_edit_owner`). Entries move no cash: the statement's is set
+    once by the caller. Any owner's units running below zero on any day refuses the whole
+    import, naming the line: the caller's transaction is rolled back. One audit row for the
+    import."""
     seen: set[uuid.UUID] = set()
     for held in holdings:
         if held.instrument_id in seen:
@@ -781,22 +841,45 @@ async def record_import(
     # One order for every import, so two at once lock their holdings without a deadlock.
     for held in sorted(holdings, key=lambda h: h.instrument_id):
         holding = await _holding(session, account.id, held.instrument_id)
-        values = [
-            {
-                "id": uuid7(),
-                "holding_id": holding.id,
-                # The account decides whose its entries are (`_shares`).
-                "owner_child_id": None if account.owner is not None else row.owner_child_id,
-                "day": row.day,
-                "type": row.type,
-                "units": row.units,
-                "price": row.price,
-                "fees": row.fees,
-                "source": source,
-                "external_id": row.external_id,
-            }
-            for row in held.rows
-        ]
+        known = set(
+            (
+                await session.execute(
+                    select(LedgerEntry.external_id).where(
+                        LedgerEntry.holding_id == holding.id,
+                        LedgerEntry.external_id.is_not(None),
+                    )
+                )
+            ).scalars()
+        )
+        by_hand = await _by_hand(session, holding.id, in_name=account.owner is not None)
+        values = []
+        for row in held.rows:
+            # The account decides whose its entries are (`_shares`).
+            owner = None if account.owner is not None else row.owner_child_id
+            hand = by_hand.get(_hand_key(row.day, row.type, row.units, owner))
+            if row.external_id not in known and hand:
+                await session.execute(
+                    update(LedgerEntry)
+                    .where(LedgerEntry.id == hand.pop(0))
+                    .values(external_id=row.external_id)
+                )
+                known.add(row.external_id)
+                already += 1
+                continue
+            values.append(
+                {
+                    "id": uuid7(),
+                    "holding_id": holding.id,
+                    "owner_child_id": owner,
+                    "day": row.day,
+                    "type": row.type,
+                    "units": row.units,
+                    "price": row.price,
+                    "fees": row.fees,
+                    "source": source,
+                    "external_id": row.external_id,
+                }
+            )
         written: list[tuple[date, uuid.UUID | None]] = []
         for start in range(0, len(values), IMPORT_CHUNK):
             result = await session.execute(
@@ -810,14 +893,20 @@ async def record_import(
         already += len(values) - len(written)
         touched = {owner for _, owner in written}
         days.extend(day for day, _ in written)
-        gap = held.statement_units - await _holding_units(session, holding.id)
+        by_owner = await _units_by_owner(session, holding.id, held.edit_day)
+        gap = held.statement_units - sum(by_owner.values(), ZERO)
         if gap != 0:
             opening = gap > 0
             day = held.opening_day if opening else held.edit_day
+            gap_owner = (
+                None
+                if opening or account.owner is not None
+                else _edit_owner(by_owner, -gap, held.symbol)
+            )
             session.add(
                 LedgerEntry(
                     holding_id=holding.id,
-                    owner_child_id=None,
+                    owner_child_id=gap_owner,
                     day=day,
                     type="opening" if opening else "adjust",
                     units=gap,
@@ -827,7 +916,7 @@ async def record_import(
             await session.flush()
             openings += opening
             edits += not opening
-            touched.add(None)
+            touched.add(gap_owner)
             days.append(day)
         for owner in sorted(touched, key=lambda o: str(o or "")):
             below = await _first_day_below_zero(

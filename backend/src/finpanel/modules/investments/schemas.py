@@ -428,7 +428,7 @@ class BrokerImportPositionOut(BaseModel):
     # The statement's own key for the line: XTB's ticker, DEGIRO's ISIN.
     key: str
     name: str
-    # The broker's ticker as written ("VUAA.DE"); None when the export has none (DEGIRO).
+    # The broker's ticker as written ("ABCD.DE"); None when the export has none (DEGIRO).
     symbol: str | None
     isin: str | None
     kind: Kind | None
@@ -444,7 +444,8 @@ class BrokerImportPositionOut(BaseModel):
     selected: int | None
     # True when `selected` is such an exact match.
     certain: bool
-    # What the chosen account already holds of the selected listing (every owner's units).
+    # What the chosen account held of the selected listing at the end of the statement's last
+    # day (every owner's units; Ruling 90).
     already_units: Plain
 
 
@@ -466,7 +467,9 @@ class BrokerImportLotOut(BaseModel):
     currency: str | None
     fees: Decimal | None
     fees_currency: str | None
-    # Its external id is already in the account's holding of the selected listing.
+    # Its external id is already in the account's holding of the selected listing, or it
+    # matches an entry the household recorded by hand there, which the commit adopts (same
+    # day, type and units; Ruling 91).
     already: bool
 
 
@@ -477,7 +480,7 @@ class BrokerImportReconciliationOut(BaseModel):
     key: str
     # The lots not imported yet.
     lots_units: Plain
-    # What the account holds of the selected listing now.
+    # What the account held of the selected listing at the end of the statement's last day.
     held_units: Plain
     statement_units: Plain
     # statement - (held + lots): above zero, the commit adds starting units for it; below,
@@ -602,7 +605,8 @@ class BrokerImportCommitOut(BaseModel):
     holdings: int
     # The lots written.
     entries: int
-    # The lots already imported into the account, left as they were.
+    # The lots already in the account, left as they were: imported before, or recorded by hand
+    # and given the broker's id (Ruling 91).
     already: int
     # Starting units added for a gap (Ruling 72), and unit edits taking one.
     starting: int
@@ -610,5 +614,5 @@ class BrokerImportCommitOut(BaseModel):
     # The balance set from the statement; None when it was left alone.
     cash: CashOut | None
     # The household's price refresh the import queued (or one already queued or running),
-    # for the page to follow (Ruling 75); None when nothing was imported.
+    # for the page to follow (Ruling 75); None when no entry was written.
     prices_run: JobRunOut | None
