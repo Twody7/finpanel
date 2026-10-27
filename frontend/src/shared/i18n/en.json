@@ -36,9 +36,11 @@
     "backHome": "Back to home",
     "notFoundTitle": "Page not found",
     "notFoundBody": "There is no page at this address.",
-    "offlineTitle": "Can't reach finpanel",
-    "offlineBody": "finpanel could not load your session. Check that the computer finpanel runs on is switched on and finpanel is running, then try again.",
-    "retry": "Retry"
+    "offlineTitle": "Couldn't reach finpanel",
+    "tooManyTitle": "Too many requests",
+    "tooManyRetryIn": "Trying again in {{count}} s",
+    "tooManyLater": "Try again in a minute",
+    "retry": "Try again"
   },
   "login": {
     "title": "Sign in",

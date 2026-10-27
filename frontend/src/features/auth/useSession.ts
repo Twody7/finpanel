@@ -38,6 +38,14 @@ export function useSession() {
   });
 }
 
+/**
+ * The query failed with nothing to show: the first read of the page, not a background refetch
+ * of a session already loaded (that one keeps the page as it is and is tried again later).
+ */
+export function failedToLoad(q: { isError: boolean; data: unknown }): boolean {
+  return q.isError && q.data === undefined;
+}
+
 export function useSetupStatus() {
   return useQuery({
     queryKey: ["setup-status"],

@@ -9,11 +9,13 @@ import { PageHeader } from "@/shared/ui/PageHeader";
 import { Stepper } from "@/shared/ui/Stepper";
 import { ThemeToggle } from "@/shared/ui/ThemeToggle";
 import {
+  failedToLoad,
   useSetupStatus,
   useSession,
   useLogout,
 } from "@/features/auth/useSession";
 import { GuidePanelHost } from "@/app/guide";
+import { SessionUnavailable } from "@/app/SessionUnavailable";
 import { useNavigateFn } from "@/app/navigate";
 import { useDocumentTitle } from "@/app/useDocumentTitle";
 import {
@@ -153,6 +155,24 @@ export function SetupWizard() {
     }
   }, [mode, session.isPending, session.data, navigate]);
 
+  // What the wizard needs before its first step couldn't be read: say why, never a blank page.
+  const blocker = failedToLoad(status)
+    ? status
+    : mode !== "normal"
+      ? null
+      : failedToLoad(session)
+        ? session
+        : failedToLoad(household)
+          ? household
+          : null;
+  if (blocker)
+    return (
+      <SessionUnavailable
+        error={blocker.error}
+        retrying={blocker.isFetching}
+        onRetry={() => void blocker.refetch()}
+      />
+    );
   if (mode === null || (mode === "normal" && session.isPending)) return null;
   if (mode === "normal" && (session.data === null || !restored)) return null;
 

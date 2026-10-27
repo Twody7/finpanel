@@ -72,10 +72,14 @@ test("shows a retry state, not children, when the session query fails", async ()
       </AuthGuard>
     </TestProviders>,
   );
-  expect(await screen.findByText(/can't reach finpanel/i)).toBeInTheDocument();
+  expect(
+    await screen.findByText(/couldn't reach finpanel/i),
+  ).toBeInTheDocument();
   expect(screen.queryByText("secret")).not.toBeInTheDocument();
   expect(navigate).not.toHaveBeenCalled();
-  await userEvent.setup().click(screen.getByRole("button", { name: /retry/i }));
+  await userEvent
+    .setup()
+    .click(screen.getByRole("button", { name: "Try again" }));
   expect(await screen.findByText("secret")).toBeInTheDocument();
 });
 

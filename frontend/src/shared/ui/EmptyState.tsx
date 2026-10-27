@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 
 type Props = {
   icon?: ReactNode;
@@ -9,6 +9,8 @@ type Props = {
   titleAs?: "h1" | "h2" | "h3";
   /** "card" stands alone on a page; "inline" sits inside a card that already has a border. */
   variant?: "card" | "inline";
+  /** Makes the title focusable from script, for a page that moves focus to what happened. */
+  titleRef?: Ref<HTMLHeadingElement>;
 };
 
 /** Nothing to show yet, or something stopped: say so plainly and offer one next step. */
@@ -19,6 +21,7 @@ export function EmptyState({
   action,
   titleAs: Title = "h2",
   variant = "card",
+  titleRef,
 }: Props) {
   return (
     <div
@@ -36,7 +39,13 @@ export function EmptyState({
           {icon}
         </div>
       )}
-      <Title className="text-base font-semibold text-text">{title}</Title>
+      <Title
+        ref={titleRef}
+        tabIndex={titleRef ? -1 : undefined}
+        className="text-base font-semibold text-text"
+      >
+        {title}
+      </Title>
       {body && <p className="max-w-md text-sm text-text-muted">{body}</p>}
       {action && <div className="mt-3">{action}</div>}
     </div>
