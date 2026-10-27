@@ -9,7 +9,6 @@ import {
   useSetupStatus,
 } from "@/features/auth/useSession";
 import { useNavigateFn } from "./navigate";
-import { SessionUnavailable } from "./SessionUnavailable";
 
 export function AuthGuard({
   pathname,
@@ -42,18 +41,10 @@ export function AuthGuard({
     else if (needsSetup) navigate({ to: "/setup" });
   }, [data, settling, failed, needsBootstrap, needsSetup, navigate]);
   // A session query that failed for any reason other than "not signed in" (a 401 resolves to
-  // null): too many requests, or finpanel didn't answer. Say so instead of falling through to
-  // children that would then render against no session at all. In the app SessionGate, above
-  // the shell, shows this first; a failed refetch of a loaded session keeps the page.
-  if (failed) {
-    return (
-      <SessionUnavailable
-        error={session.error}
-        retrying={session.isFetching}
-        onRetry={() => void session.refetch()}
-      />
-    );
-  }
+  // null) never falls through to children that would render against no session. SessionGate,
+  // above the shell (router.tsx), shows why on a page of its own; rendering it here too would
+  // nest a second <main> inside Layout's. A failed refetch of a loaded session keeps the page.
+  if (failed) return null;
   // A slow session check shows the page's outline rather than an empty pane; a fast one
   // shows nothing at all, so there is no flash.
   if (settling)

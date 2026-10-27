@@ -206,8 +206,7 @@ async def test_reading_the_session_neither_trips_nor_spends_the_sign_in_limit(
     async with application.router.lifespan_context(application):
         transport = httpx.ASGITransport(app=application)
         async with httpx.AsyncClient(transport=transport, base_url="https://testserver") as c:
-            reads = [await c.get("/api/v1/auth/session") for _ in range(25)]
-            reads += [await c.get("/api/v1/auth/sessions") for _ in range(5)]
+            reads = [await c.get("/api/v1/auth/session") for _ in range(30)]
             logins = [
                 await c.post("/api/v1/auth/login", json={"username": "someone", "password": "x"})
                 for _ in range(11)
@@ -224,6 +223,9 @@ async def test_reading_the_session_neither_trips_nor_spends_the_sign_in_limit(
         ("POST", "/api/v1/auth/logout"),
         ("POST", "/api/v1/auth/session"),
         ("GET", "/api/v1/auth/session/"),
+        ("HEAD", "/api/v1/auth/session"),
+        ("GET", "/api/v1/auth/sessions"),
+        ("GET", "/api/v1/auth/sessions/"),
         ("GET", "/api/v1/auth/anything"),
     ],
 )
@@ -236,7 +238,7 @@ async def test_everything_else_under_auth_keeps_the_strict_limit(
         async with httpx.AsyncClient(transport=transport, base_url="https://testserver") as c:
             last = None
             for _ in range(11):
-                last = await c.request(method, path, json={})
+                last = await c.request(method, path, json=None if method == "HEAD" else {})
     assert last is not None and last.status_code == 429 and "retry-after" in last.headers
 
 

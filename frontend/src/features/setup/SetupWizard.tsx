@@ -113,13 +113,6 @@ export function SetupWizard() {
   };
   // Neither the choice nor the restore is one of the wizard's steps: no stepper, no step count.
   const choosing = mode === "bootstrap" && index === 0 && start !== "new";
-  useDocumentTitle(
-    t(
-      choosing && start === "restore"
-        ? "setup.restore.title"
-        : "setup.documentTitle",
-    ),
-  );
 
   // On an instance that already has its account, pick up where the user left off: the
   // per-step outcome is stored on the household, and the wizard opens on the first step
@@ -165,6 +158,16 @@ export function SetupWizard() {
         : failedToLoad(household)
           ? household
           : null;
+  // While the page saying why is up it owns the tab's title; the wizard takes it back after.
+  useDocumentTitle(
+    blocker
+      ? undefined
+      : t(
+          choosing && start === "restore"
+            ? "setup.restore.title"
+            : "setup.documentTitle",
+        ),
+  );
   if (blocker)
     return (
       <SessionUnavailable

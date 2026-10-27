@@ -11,6 +11,8 @@ type Props = {
   variant?: "card" | "inline";
   /** Makes the title focusable from script, for a page that moves focus to what happened. */
   titleRef?: Ref<HTMLHeadingElement>;
+  /** Extra classes for the body line, e.g. `tabular-nums` for a countdown. */
+  bodyClassName?: string;
 };
 
 /** Nothing to show yet, or something stopped: say so plainly and offer one next step. */
@@ -22,6 +24,7 @@ export function EmptyState({
   titleAs: Title = "h2",
   variant = "card",
   titleRef,
+  bodyClassName = "",
 }: Props) {
   return (
     <div
@@ -46,7 +49,11 @@ export function EmptyState({
       >
         {title}
       </Title>
-      {body && <p className="max-w-md text-sm text-text-muted">{body}</p>}
+      {body && (
+        <p className={`max-w-md text-sm text-text-muted ${bodyClassName}`}>
+          {body}
+        </p>
+      )}
       {action && <div className="mt-3">{action}</div>}
     </div>
   );

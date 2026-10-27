@@ -41,9 +41,19 @@ export function useSession() {
 /**
  * The query failed with nothing to show: the first read of the page, not a background refetch
  * of a session already loaded (that one keeps the page as it is and is tried again later).
+ * Still true while it is tried again: TanStack puts a query with no data back to "pending"
+ * for the retry, which would otherwise flash the page behind for the length of the request.
  */
-export function failedToLoad(q: { isError: boolean; data: unknown }): boolean {
-  return q.isError && q.data === undefined;
+export function failedToLoad(q: {
+  isError: boolean;
+  isFetching: boolean;
+  errorUpdateCount: number;
+  data: unknown;
+}): boolean {
+  return (
+    q.data === undefined &&
+    (q.isError || (q.isFetching && q.errorUpdateCount > 0))
+  );
 }
 
 export function useSetupStatus() {

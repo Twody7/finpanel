@@ -36,10 +36,14 @@
     "backHome": "Back to home",
     "notFoundTitle": "Page not found",
     "notFoundBody": "There is no page at this address.",
-    "offlineTitle": "Couldn't reach finpanel",
+    "offlineTitle": "Can't connect",
+    "offlineBody": "Check finpanel is running",
+    "failedBody": "Check finpanel's logs",
     "tooManyTitle": "Too many requests",
     "tooManyRetryIn": "Trying again in {{count}} s",
+    "tooManyRetryInMin": "Trying again in {{count}} min",
     "tooManyLater": "Try again in a minute",
+    "retrying": "Trying again",
     "retry": "Try again"
   },
   "login": {
