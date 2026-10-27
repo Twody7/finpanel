@@ -72,11 +72,27 @@ finpanel can keep what you put aside for your children apart from your own: on a
 
 If you already invest with XTB or DEGIRO, you can bring in your positions and their trades once, instead of typing them. Choose **Import** on the Investments page (under **Trade** while the page is empty, beside it in the Holdings card afterwards), then the broker, the account and the files.
 
-The menus below are named in your language and change from time to time, so look for the closest match.
+The brokers' menus follow the language you've set there and change from time to time, so look for the closest match. The names below are in English, with the Portuguese ones in parentheses where the screenshots show them.
 
 ### From XTB
 
-In XTB, export your **account history** report to Excel, for the whole period since you opened the account. XTB gives you an `.xlsx` file, sometimes inside a `.zip`; finpanel takes either, as it is.
+You export XTB's account history report from xStation 5, the web platform.
+
+1. At the bottom of xStation, open the **Account history** tab (Histórico da conta). Its toolbar has Closed positions, Cash operations and Orders, the date filters, and an **Export** button (Exportar) on the right.
+
+   ![xStation's Account history tab, with the Export button at the right end of the toolbar.](../images/guides/brokers/xtb-01-account-history.webp)
+
+2. Export opens **History reports** (Relatórios de histórico): the reports already generated, each with its account, From and To dates and a download icon, and a **New report** button (Novo relatório).
+
+   ![XTB's History reports list, with the New report button.](../images/guides/brokers/xtb-02-history-reports.webp)
+
+3. Choose **New report**. Set **From** (De) to a date before your first purchase that you still hold, such as the day you opened the account, and **To** (Para) to today. Keep your account ticked and press **Generate** (Gerar).
+
+   ![XTB's New report form, with the From and To dates, the account ticked and the Generate button.](../images/guides/brokers/xtb-03-new-report.webp)
+
+4. The report appears in the list. Download it with its download icon. It arrives as a `.zip` holding one Excel file: give finpanel the `.zip` as it is, or the `.xlsx` inside.
+
+Only open positions are imported, so the From date must reach back to the oldest lot you still hold.
 
 - finpanel reads the report's open positions, with each one's buys, and the cash.
 - A position you've already sold entirely isn't among the open positions, so it isn't imported.
@@ -85,10 +101,21 @@ In XTB, export your **account history** report to Excel, for the whole period si
 
 ### From DEGIRO
 
-On DEGIRO's website, export two files as CSV:
+On DEGIRO's website (web trader), export two files as CSV, both on the same day so the units match.
 
-- **Portfolio.csv**, from your portfolio page;
-- **Transactions.csv**, from your transactions, with the start date set to when you opened the account.
+1. Open **Portfolio** (Carteira) in the left menu. The download icon at the top right of the positions table opens **Export** (Exportar), with a date (today) and the choices Print, XLS, CSV and PDF. Choose **CSV**. This is **Portfolio.csv**.
+
+   ![DEGIRO's Portfolio page, with the download icon at the top right of the positions table.](../images/guides/brokers/degiro-01-portfolio-export.webp)
+
+   ![DEGIRO's Export dialog, with today's date and the Print, XLS, CSV and PDF choices.](../images/guides/brokers/degiro-02-export-dialog.webp)
+
+2. Open **Inbox**, then **Transactions** (Inbox, Transações): the history of your products' transactions.
+
+   ![DEGIRO's Inbox with the Transactions page open.](../images/guides/brokers/degiro-03-inbox-transactions.webp)
+
+3. Set **Start date** (Data de início) to before your first trade and **End date** (Data final) to today. Leave **Aggregate orders** (Agregar ordens) off. Then choose the download icon at the right and **CSV**; the export dialog looks like the portfolio one, with the date range instead of a date. This is **Transactions.csv**.
+
+   ![DEGIRO's Transactions page, with the start and end dates set and Aggregate orders off.](../images/guides/brokers/degiro-04-transactions-dates.webp)
 
 Only the products in Portfolio.csv become holdings, each with all its trades from Transactions.csv. The cash comes from Portfolio.csv.
 
