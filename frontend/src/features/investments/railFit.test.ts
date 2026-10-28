@@ -1,4 +1,4 @@
-import { rowsThatFit } from "./railFit";
+import { railSpace, rowsThatFit } from "./railFit";
 
 // A card's own header, padding and See all history: what it takes besides its rows.
 const chrome = 126;
@@ -44,4 +44,36 @@ test("nothing measured yet (no rail beside, or no layout): the minimum", () => {
   expect(rowsThatFit({ space: 800, chrome: 0, row: 0, min: 4, max: 20 })).toBe(
     4,
   );
+});
+
+describe("the space Recent activity may take", () => {
+  test("beside the left column (from 1800px): the left's height less the split and the gap", () => {
+    expect(
+      railSpace({ layout: "beside", left: 1065, split: 535, gap: 24 }),
+    ).toBe(506);
+    // No split: the whole left column.
+    expect(railSpace({ layout: "beside", left: 1065, split: 0, gap: 24 })).toBe(
+      1065,
+    );
+  });
+
+  test("beside the split (half and half below 1800px): the split's own height", () => {
+    expect(
+      railSpace({ layout: "halves", left: 1600, split: 535.6, gap: 24 }),
+    ).toBe(535);
+    // Nine rows of 44.5 and 126 of chrome fit beside a 535px split: no blank card.
+    const space = railSpace({ layout: "halves", left: 0, split: 535, gap: 24 });
+    expect(
+      rowsThatFit({ space, chrome: 126, row: 44.5, min: 4, max: 20 }),
+    ).toBe(9);
+  });
+
+  test("stacked (a phone), or nothing to sit beside: the minimum", () => {
+    expect(
+      railSpace({ layout: "stacked", left: 1600, split: 535, gap: 24 }),
+    ).toBeUndefined();
+    expect(
+      railSpace({ layout: "halves", left: 1600, split: 0, gap: 24 }),
+    ).toBeUndefined();
+  });
 });

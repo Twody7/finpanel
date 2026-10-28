@@ -29,15 +29,40 @@ export function rowsThatFit({
   return Math.min(max, Math.max(min, fit));
 }
 
+/** Where Recent activity sits: beside the left column (3xl), beside the split, or stacked. */
+export type RailLayout = "beside" | "halves" | "stacked";
+
 /**
- * The px the rail's last card may take so the rail ends level with the left column: the left
- * column's height (its first item's top to its last item's bottom) less what sits above that
- * card in the rail (the split, when `split`, and the gap after it). Undefined below 3xl, where
- * nothing sits beside.
+ * The px Recent activity may take. Beside the left column (3xl): the left column's height less
+ * the split and the gap under it, so the rail ends level with the holdings. Beside the split
+ * (the half-and-half row below 3xl): the split's own height, so neither card is left with
+ * blank space. Stacked (a phone), or no split to sit beside: undefined (the card's minimum).
+ */
+export function railSpace({
+  layout,
+  left,
+  split,
+  gap,
+}: {
+  layout: RailLayout;
+  left: number;
+  split: number;
+  gap: number;
+}) {
+  if (layout === "beside") return Math.floor(left - (split ? split + gap : 0));
+  if (layout === "halves" && split > 0) return Math.floor(split);
+  return undefined;
+}
+
+/**
+ * `railSpace`, measured. `first` and `last` are the left column's first and last items (from
+ * the top of the one to the bottom of the other: a difference within one column, never a
+ * position alone, as the rail is sticky); `rail` the row holding the split (its first child,
+ * when `split`) and Recent activity. Kept current by a ResizeObserver and the 3xl media query.
  *
- * No layout loop: the left items are `self-start` (never stretched by a taller rail) and the
- * split's height is its own, so neither depends on the card this sizes. Differences of two
- * tops or bottoms in one column, never positions alone: the rail is sticky.
+ * No layout loop: the left items are `self-start`, never stretched by a taller rail, and the
+ * split is measured by its content (`contentHeight`), never by the height the row may stretch
+ * it to, so nothing measured depends on the card this sizes.
  */
 export function useRailSpace(split: boolean) {
   const [first, setFirst] = useState<HTMLElement | null>(null);
@@ -59,11 +84,25 @@ export function useRailSpace(split: boolean) {
     } catch {
       beside = undefined;
     }
+    const card = split ? rail.firstElementChild : null;
     const measure = () => {
-      if (!beside?.matches) return update(undefined);
-      const left =
-        last.getBoundingClientRect().bottom - first.getBoundingClientRect().top;
-      update(Math.floor(left - aboveCard(rail, split)));
+      const style = getComputedStyle(rail);
+      // Below 3xl the row is a grid of two tracks once it is 44rem wide, of one below.
+      const layout: RailLayout = beside?.matches
+        ? "beside"
+        : style.gridTemplateColumns.trim().split(/\s+/).length === 2
+          ? "halves"
+          : "stacked";
+      update(
+        railSpace({
+          layout,
+          left:
+            last.getBoundingClientRect().bottom -
+            first.getBoundingClientRect().top,
+          split: card ? contentHeight(card) : 0,
+          gap: parseFloat(style.rowGap) || 0,
+        }),
+      );
     };
     measure();
     beside?.addEventListener("change", measure);
@@ -71,7 +110,8 @@ export function useRailSpace(split: boolean) {
       typeof ResizeObserver === "undefined"
         ? undefined
         : new ResizeObserver(measure);
-    for (const el of [first, last, rail]) observer?.observe(el);
+    for (const el of [first, last, rail, card?.lastElementChild])
+      if (el) observer?.observe(el);
     return () => {
       beside?.removeEventListener("change", measure);
       observer?.disconnect();
@@ -82,13 +122,19 @@ export function useRailSpace(split: boolean) {
 }
 
 /**
- * What sits above the rail's last card: its first card (the split, when shown) and the gap
- * after it. The first child, never "all but the last": a dialog the card opens renders after
- * it.
+ * A card's height by its content: its top to its last child's bottom, plus its bottom padding
+ * and border. The same as its height where nothing stretches it (the 3xl rail); its natural
+ * height where the row stretches it to a taller neighbour.
  */
-function aboveCard(rail: HTMLElement, split: boolean) {
-  const above = split ? rail.firstElementChild : null;
-  if (!above) return 0;
-  const gap = parseFloat(getComputedStyle(rail).rowGap) || 0;
-  return above.getBoundingClientRect().height + gap;
+function contentHeight(card: Element) {
+  const end = card.lastElementChild;
+  const box = card.getBoundingClientRect();
+  if (!end) return box.height;
+  const style = getComputedStyle(card);
+  return (
+    end.getBoundingClientRect().bottom -
+    box.top +
+    (parseFloat(style.paddingBottom) || 0) +
+    (parseFloat(style.borderBottomWidth) || 0)
+  );
 }

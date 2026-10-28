@@ -132,7 +132,8 @@ export function InvestmentsPage() {
  * with no split, `beside` fills the row alone. In one column the order is the DOM's: split,
  * beside, holdings, below. Without either, the household's layout (`GRID`): the split and
  * the household's Recent activity share a row, and from 3xl the side column, where Recent
- * lists as many whole rows as end it level with the holdings (`useRailSpace`).
+ * lists as many whole rows as end it level with the holdings; below 3xl, beside the split, as
+ * many as fill the split's height (`useRailSpace`).
  */
 export function Sections({
   overview,

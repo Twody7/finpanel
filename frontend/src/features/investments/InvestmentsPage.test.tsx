@@ -1682,7 +1682,13 @@ describe("Recent activity: the household's own buys and sales beside the split",
           return box(index * 44.5, 44.5);
         }
         if (this.tagName === "UL") return box(0, this.children.length * 44.5);
-        if (this.tagName === "SECTION" && heading === "Split")
+        // The split is measured by its content: its last child's bottom.
+        const card = this.parentElement;
+        if (
+          card?.tagName === "SECTION" &&
+          card.querySelector(":scope h2")?.textContent === "Split" &&
+          this === card.lastElementChild
+        )
           return box(0, 535 + 24);
         if (this.tagName === "SECTION" && heading === "Recent activity")
           return box(0, 126 + this.querySelector("ul")!.children.length * 44.5);
