@@ -1,8 +1,8 @@
 import { useTranslation } from "react-i18next";
 import { useLocale } from "@/features/household/useLocale";
-import type { RecentEntry } from "@/features/investments/api";
-import { InstrumentLogo } from "@/features/investments/InstrumentLogo";
-import { shortDay } from "@/features/investments/units";
+import type { RecentEntry } from "./api";
+import { InstrumentLogo } from "./InstrumentLogo";
+import { shortDay } from "./units";
 import { sign } from "@/shared/decimal";
 import { displayLocale, formatMoney, formatUnits } from "@/shared/format";
 import { Sensitive } from "@/shared/ui/Sensitive";
@@ -22,6 +22,11 @@ const UNITS =
   "col-start-3 row-start-2 whitespace-nowrap text-xs tabular-nums text-text-muted [@container(min-width:24rem)]:col-start-4 [@container(min-width:24rem)]:row-start-1 [@container(min-width:24rem)]:text-right [@container(min-width:24rem)]:text-sm";
 const AMOUNT =
   "col-start-4 row-start-1 whitespace-nowrap text-right text-sm font-semibold tabular-nums [@container(min-width:24rem)]:col-start-5";
+
+/** Beside the holding's name, the ticker keeps its width: the name gives way first. */
+const SYMBOL_NAMED = "[@container(min-width:40rem)]:shrink-0";
+const HOLDING_NAME =
+  "hidden min-w-0 truncate text-sm text-text-muted [@container(min-width:40rem)]:block";
 
 /** The Buy and Sell buttons' outline, on the surface (the owner's override, Ruling 44). */
 const PILL = {
@@ -46,14 +51,18 @@ export function dayLabel(day: string, vocab: string, now: Date) {
  * A buy or a sale as a log line: when, Buy or Sell, the ticker by its logo, the units moved
  * (unsigned: the tag says which way) and the cash that moved, signed, green only for money
  * in. With no cash recorded, a dash: an amount is never made up from price x units. Not
- * clickable; with `onOpen`, the ticker opens that holding's own History.
+ * clickable; with `onOpen`, the ticker opens that holding's own History. With `named`, the
+ * holding's name follows the ticker, muted and truncated, once the list is 40rem wide (the
+ * household's rail: same row, more information).
  */
 export function TradeRow({
   entry,
   onOpen,
+  named = false,
 }: {
   entry: RecentEntry;
   onOpen?: (opener: HTMLButtonElement) => void;
+  named?: boolean;
 }) {
   const { t, i18n } = useTranslation();
   const locale = useLocale();
@@ -62,18 +71,23 @@ export function TradeRow({
   const kind = entry.type === "sell" ? "sell" : "buy";
   const cash = entry.cash_amount;
   const noAmount = t(
-    entry.price ? "children.recent.noCash" : "children.recent.noPrice",
+    entry.price ? "investments.recent.noCash" : "investments.recent.noPrice",
   );
   const name = (
     <>
       <InstrumentLogo instrument={instrument} size="xs" />
       <span
         title={instrument.name}
-        className="min-w-0 truncate text-sm font-medium text-text"
+        className={`min-w-0 truncate text-sm font-medium text-text ${named ? SYMBOL_NAMED : ""}`}
       >
         {instrument.symbol}
       </span>
     </>
+  );
+  const holdingName = named && (
+    <span title={instrument.name} className={HOLDING_NAME}>
+      {instrument.name}
+    </span>
   );
   return (
     <li className={TRADE_ROW}>
@@ -82,7 +96,7 @@ export function TradeRow({
         <span
           className={`inline-flex rounded-full border bg-surface px-1.5 text-xs font-medium [@container(min-width:24rem)]:px-2 [@container(min-width:24rem)]:py-0.5 ${PILL[kind]}`}
         >
-          {t(`children.recent.${kind}`)}
+          {t(`investments.recent.${kind}`)}
         </span>
       </span>
       {onOpen ? (
@@ -95,9 +109,13 @@ export function TradeRow({
           >
             {name}
           </button>
+          {holdingName}
         </span>
       ) : (
-        <span className={NAME}>{name}</span>
+        <span className={NAME}>
+          {name}
+          {holdingName}
+        </span>
       )}
       <span className={UNITS}>
         <Sensitive>

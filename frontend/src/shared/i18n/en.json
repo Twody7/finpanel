@@ -2869,6 +2869,21 @@
         "unresolved_other": "Choose a listing for {{count}} holdings, or Skip them.",
         "beforeRange": "Units held before the statement stay the household's"
       }
+    },
+    "recent": {
+      "title": "Recent activity",
+      "buy": "Buy",
+      "sell": "Sell",
+      "noPrice": "No price",
+      "noCash": "No cash moved",
+      "empty": "Nothing yet. Buys and sales you record show here.",
+      "emptyHousehold": "No buys or sales yet",
+      "seeAll": "See all history",
+      "error": "Couldn't load recent activity.",
+      "allTitle": "History of {{name}}",
+      "allTitleHousehold": "All history",
+      "showMore": "Show more",
+      "loadError": "Couldn't load the history."
     }
   },
   "restarting": {
@@ -2966,19 +2981,6 @@
       "title": "Accounts in their name",
       "none": "None yet. Give one from its Manage account on <accounts>Admin → Accounts</accounts>.",
       "noBalance": "No balance yet"
-    },
-    "recent": {
-      "title": "Recent activity",
-      "buy": "Buy",
-      "sell": "Sell",
-      "noPrice": "No price",
-      "noCash": "No cash moved",
-      "empty": "Nothing yet. Buys and sales you record show here.",
-      "seeAll": "See all history",
-      "error": "Couldn't load recent activity.",
-      "allTitle": "History of {{name}}",
-      "showMore": "Show more",
-      "loadError": "Couldn't load the history."
     },
     "empty": {
       "title": "Nothing for {{name}} yet",

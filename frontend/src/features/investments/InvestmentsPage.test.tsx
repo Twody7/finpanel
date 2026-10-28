@@ -4,11 +4,13 @@ import { QueryClient } from "@tanstack/react-query";
 import { TestProviders } from "@/test/providers";
 import { http, HttpResponse, problem, server } from "@/test/server";
 import type { Overview } from "./api";
+import type { RecentEntry } from "./api";
 import {
   coinLine,
   entryFixture,
   lineFixture,
   overviewFixture,
+  recentFixture,
 } from "./fixtures";
 import { InvestmentsPage } from "./InvestmentsPage";
 
@@ -1569,5 +1571,137 @@ describe("the split (UX review feedback-2 §3–§5)", () => {
         .getByTestId("donut-centre")
         .querySelector("[data-group='altcoins']"),
     ).not.toBe(null);
+  });
+});
+
+describe("Recent activity: the household's own buys and sales beside the split", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  const buys = (count: number): RecentEntry[] =>
+    Array.from({ length: count }, (_, i) =>
+      recentFixture({
+        id: `e-${i}`,
+        day: `2026-10-${String(23 - (i % 20)).padStart(2, "0")}`,
+      }),
+    );
+
+  /** The API's recent entries, paged as it pages them; the URLs asked. */
+  function serveRecent(all: RecentEntry[]) {
+    const urls: URL[] = [];
+    server.use(
+      http.get("/api/v1/investments/entries/recent", ({ request }) => {
+        const url = new URL(request.url);
+        urls.push(url);
+        const limit = Number(url.searchParams.get("limit") ?? "4");
+        const from = Number(url.searchParams.get("before") ?? "0");
+        const more = from + limit < all.length;
+        return HttpResponse.json({
+          items: all.slice(from, from + limit),
+          next: more ? String(from + limit) : null,
+        });
+      }),
+    );
+    return urls;
+  }
+
+  const recent = async () =>
+    within(await screen.findByRole("region", { name: "Recent activity" }));
+
+  test("in reading order: figures, the split, Recent activity, holdings; the household's own entries", async () => {
+    const urls = serveRecent(buys(2));
+    renderPage();
+    const card = await recent();
+    const rows = await card.findAllByRole("listitem");
+    expect(rows).toHaveLength(2);
+    // The household's own (no owner), more fetched than shown, to list what fits.
+    expect(urls[0]!.searchParams.has("owner")).toBe(false);
+    expect(urls[0]!.searchParams.get("limit")).toBe("20");
+    // The ticker, then the holding's name (shown once the card is 40rem wide).
+    expect(rows[0]).toHaveTextContent(/Buy.*GIX.*Global Index Fund/);
+    const kpis = screen.getByRole("region", {
+      name: "Your investments at a glance",
+    });
+    const split = screen.getByRole("region", { name: "Split" });
+    const log = screen.getByRole("region", { name: "Recent activity" });
+    const table = await holdings();
+    const follows = (a: Element, b: Element) =>
+      a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING;
+    expect(follows(kpis, split)).toBeTruthy();
+    expect(follows(split, log)).toBeTruthy();
+    expect(follows(log, table)).toBeTruthy();
+    // The split and Recent share a row, stretched to one height (below 1800px).
+    expect([...split.parentElement!.children]).toEqual([split, log]);
+    expect(split).toHaveClass("h-full");
+    expect(log).toHaveClass("h-full", "flex", "flex-col");
+    expect(
+      card.queryByRole("button", { name: "See all history" }),
+    ).not.toBeInTheDocument();
+  });
+
+  test("four entries: all four, no See all history", async () => {
+    serveRecent(buys(4));
+    renderPage();
+    const card = await recent();
+    expect(await card.findAllByRole("listitem")).toHaveLength(4);
+    expect(
+      card.queryByRole("button", { name: "See all history" }),
+    ).not.toBeInTheDocument();
+  });
+
+  test("rows held back for want of room: See all history, and All history lists every one", async () => {
+    serveRecent(buys(5));
+    const { user } = renderPage();
+    const card = await recent();
+    // Nothing measured (no layout here): four rows, the fifth behind See all history.
+    expect(await card.findAllByRole("listitem")).toHaveLength(4);
+    await user.click(card.getByRole("button", { name: "See all history" }));
+    const dialog = within(
+      await screen.findByRole("dialog", { name: "All history" }),
+    );
+    expect(await dialog.findAllByRole("listitem")).toHaveLength(5);
+  });
+
+  test("as many whole rows as end the rail level with the holdings (from 1800px)", async () => {
+    serveRecent(buys(20));
+    // The page as laid out at 1800px: figures 0–121, holdings 145–1065, the split 535 tall
+    // and the 24px gap under it (jsdom computes no gap: it is in the split's height here);
+    // Recent's own header, padding and footer 126, a row 44.5.
+    const box = (top: number, height: number) =>
+      ({ top, height, bottom: top + height }) as DOMRect;
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(
+      function (this: Element) {
+        const heading = this.querySelector(":scope h2")?.textContent;
+        const grid = this.parentElement;
+        if (grid?.className.includes("3xl:grid-rows-[auto_1fr]")) {
+          const index = [...grid.children].indexOf(this);
+          if (index === 0) return box(0, 121);
+          if (index === 2) return box(145, 920);
+        }
+        if (this.tagName === "LI" && this.closest("section ul")) {
+          const index = [...this.parentElement!.children].indexOf(this);
+          return box(index * 44.5, 44.5);
+        }
+        if (this.tagName === "UL") return box(0, this.children.length * 44.5);
+        if (this.tagName === "SECTION" && heading === "Split")
+          return box(0, 535 + 24);
+        if (this.tagName === "SECTION" && heading === "Recent activity")
+          return box(0, 126 + this.querySelector("ul")!.children.length * 44.5);
+        return box(0, 0);
+      },
+    );
+    renderPage();
+    const card = await recent();
+    // (1065 − 535 − 24 − 126) / 44.5 = 8.5: eight whole rows.
+    await waitFor(() => expect(card.getAllByRole("listitem")).toHaveLength(8));
+    expect(
+      card.getByRole("button", { name: "See all history" }),
+    ).toBeInTheDocument();
+  });
+
+  test("no buys or sales yet says so in a fragment", async () => {
+    serveRecent([]);
+    renderPage();
+    const card = await recent();
+    expect(await card.findByText("No buys or sales yet")).toBeInTheDocument();
   });
 });

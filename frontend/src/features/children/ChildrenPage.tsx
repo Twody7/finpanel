@@ -22,6 +22,10 @@ import {
 } from "@/features/investments/InvestmentsPage";
 import { InvestmentsKpisSkeleton } from "@/features/investments/InvestmentsKpis";
 import { OwnerContext, type Owner } from "@/features/investments/owner";
+import {
+  RecentActivity,
+  RecentActivitySkeleton,
+} from "@/features/investments/RecentActivity";
 import { SplitDonutsSkeleton } from "@/features/investments/SplitDonuts";
 import { useSettingsSchema } from "@/features/settings/useSettings";
 import { errorMessage } from "@/shared/api/errorMessage";
@@ -34,7 +38,6 @@ import { Tabs, tabId, tabPanelId } from "@/shared/ui/Tabs";
 import { useChildren, useChildrenPageOn, type Child } from "./api";
 import { ChildMark } from "./ChildMark";
 import { OwnedAccounts, OwnedAccountsSkeleton } from "./OwnedAccounts";
-import { RecentActivity, RecentActivitySkeleton } from "./RecentActivity";
 
 /**
  * Children's savings (UX review §3): the Investments page pointed at one child, with what
