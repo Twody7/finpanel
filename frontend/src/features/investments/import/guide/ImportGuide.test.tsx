@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { TestProviders } from "@/test/providers";
 import { Dialog } from "@/shared/ui/Dialog";
@@ -66,6 +72,8 @@ test("a thumbnail opens the full image in a dialog, which closes on its own", as
   ).toHaveAttribute("src", "/guide/brokers/degiro-03-inbox-transactions.webp");
   await user.click(within(dialog).getByRole("button", { name: "Close" }));
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  // Focus goes back to the thumbnail it came from.
+  await waitFor(() => expect(thumb).toHaveFocus());
 });
 
 test("Escape on the image closes only it, not the guarded dialog around it", async () => {

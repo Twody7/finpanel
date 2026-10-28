@@ -1,4 +1,9 @@
-import { useState, type HTMLAttributes, type SyntheticEvent } from "react";
+import {
+  useRef,
+  useState,
+  type HTMLAttributes,
+  type SyntheticEvent,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { ImageOff } from "lucide-react";
 import { Dialog } from "@/shared/ui/Dialog";
@@ -28,6 +33,12 @@ export function ShotThumb({ shot }: { shot: BrokerShot }) {
   const { t } = useTranslation();
   const [missing, setMissing] = useState(false);
   const [enlarged, setEnlarged] = useState(false);
+  const thumb = useRef<HTMLButtonElement>(null);
+  // Focus goes back to the thumbnail once the image's dialog is gone.
+  const shrink = () => {
+    setEnlarged(false);
+    requestAnimationFrame(() => thumb.current?.focus());
+  };
   const alt = t(brokerAltKey(shot));
   const src = `${SHOTS_BASE}${shot.file}`;
 
@@ -44,6 +55,7 @@ export function ShotThumb({ shot }: { shot: BrokerShot }) {
   return (
     <>
       <button
+        ref={thumb}
         type="button"
         onClick={() => setEnlarged(true)}
         aria-label={t("investments.import.guide.enlarge", { alt })}
@@ -63,12 +75,7 @@ export function ShotThumb({ shot }: { shot: BrokerShot }) {
         // The import dialog is guarded and listens for these events through the React tree:
         // Escape on this one must close only this one.
         <div {...CONTAIN}>
-          <Dialog
-            open
-            onClose={() => setEnlarged(false)}
-            title={alt}
-            size="image"
-          >
+          <Dialog open onClose={shrink} title={alt} size="image">
             {/* The dialog's title is the alt text: the image doesn't say it again. */}
             <img
               src={src}
