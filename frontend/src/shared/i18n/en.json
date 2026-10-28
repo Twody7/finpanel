@@ -2723,6 +2723,36 @@
         "portfolio": "Portfolio.csv",
         "transactions": "Transactions.csv"
       },
+      "guide": {
+        "toggle": "How to export",
+        "languages": "Names vary by language",
+        "full": "Full guide",
+        "enlarge": "Enlarge: {{alt}}",
+        "missing": "Screenshot not available",
+        "then": ", then",
+        "download": "download icon",
+        "xtb": {
+          "1": "<b>Account history</b><sep/><b>Export</b>",
+          "2": "<b>New report</b>",
+          "3": "<b>From</b>: before your oldest lot · <b>To</b>: today · <b>Generate</b>",
+          "4": "Download · the .zip as is"
+        },
+        "degiro": {
+          "lead": "Both on the same day",
+          "1": "<b>Portfolio</b><sep/><download/><sep/><b>CSV</b> · <file>Portfolio.csv</file>",
+          "2": "<b>Inbox</b><sep/><b>Transactions</b>",
+          "3": "<b>Start date</b>: before your first trade · <b>End date</b>: today · <b>Aggregate orders</b> off<sep/><download/><sep/><b>CSV</b> · <file>Transactions.csv</file>"
+        },
+        "alt": {
+          "xtb-01-account-history": "XTB: Export, right of the Account history toolbar",
+          "xtb-02-history-reports": "XTB: History reports, New report",
+          "xtb-03-new-report": "XTB: New report, From, To, Generate",
+          "degiro-01-portfolio-export": "DEGIRO: Portfolio, download icon",
+          "degiro-02-export-dialog": "DEGIRO: Export, CSV",
+          "degiro-03-inbox-transactions": "DEGIRO: Inbox, Transactions",
+          "degiro-04-transactions-dates": "DEGIRO: Transactions, dates, Aggregate orders off"
+        }
+      },
       "review": "Review",
       "reading": "Reading the statement · finding listings",
       "range": "statement {{dates}}",

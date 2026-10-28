@@ -10,6 +10,7 @@ import { FieldError } from "@/shared/ui/field";
 import { Input } from "@/shared/ui/Input";
 import { Select } from "@/shared/ui/Select";
 import type { Broker } from "./api";
+import { ImportGuide } from "./guide/ImportGuide";
 
 /** The account select's value for "New account". */
 export const NEW_ACCOUNT = "new";
@@ -246,6 +247,7 @@ export function SourceStep({
                   {failure}
                 </Alert>
               )}
+              <ImportGuide broker={source.broker} />
             </div>
           </div>
         </div>
