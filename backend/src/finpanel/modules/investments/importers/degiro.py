@@ -27,6 +27,7 @@ from finpanel.modules.investments.importers.statement import (
     check_size,
     parse_decimal,
     plain,
+    scaled,
 )
 
 PORTFOLIO = "Portfolio.csv"
@@ -298,13 +299,15 @@ def parse(portfolio: bytes, transactions: bytes) -> Statement:
         Position(isin, name, None, isin, exchange.get(isin), None, units, cur)
         for isin, name, units, cur in held
     )
-    return Statement(
-        broker="degiro",
-        account_currency=currency,
-        positions=positions,
-        lots=tuple(lots),
-        cash=cash,
-        start_day=min(days) if days else date.today(),
-        end_day=max(days) if days else date.today(),
-        skipped=tuple(skipped),
+    return scaled(
+        Statement(
+            broker="degiro",
+            account_currency=currency,
+            positions=positions,
+            lots=tuple(lots),
+            cash=cash,
+            start_day=min(days) if days else date.today(),
+            end_day=max(days) if days else date.today(),
+            skipped=tuple(skipped),
+        )
     )

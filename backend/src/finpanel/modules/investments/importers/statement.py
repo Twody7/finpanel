@@ -10,7 +10,7 @@ from __future__ import annotations
 import io
 import re
 import zipfile
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from typing import Literal
@@ -67,6 +67,36 @@ class Statement:
     start_day: date | None = None
     end_day: date | None = None
     skipped: tuple[tuple[str, str], ...] = ()
+
+
+# The places finpanel stores: money (cash, fees) Numeric(18, 4), units and prices
+# Numeric(28, 10). A spreadsheet's floats carry more (990.5000000000001).
+_MONEY = Decimal("0.0001")
+_MEASURE = Decimal("1E-10")
+
+
+def _to(places: Decimal, number: Decimal | None) -> Decimal | None:
+    return None if number is None else number.quantize(places)
+
+
+def scaled(statement: Statement) -> Statement:
+    """The statement with every figure kept to the places finpanel stores, so the preview
+    hands back what the commit accepts. A price that rounds to nothing is no price."""
+    return replace(
+        statement,
+        cash=_to(_MONEY, statement.cash),
+        positions=tuple(replace(p, units=p.units.quantize(_MEASURE)) for p in statement.positions),
+        lots=tuple(
+            replace(
+                lot,
+                units=lot.units.quantize(_MEASURE),
+                price=_to(_MEASURE, lot.price) or None,
+                fees=_to(_MONEY, lot.fees),
+                cash_amount=_to(_MONEY, lot.cash_amount),
+            )
+            for lot in statement.lots
+        ),
+    )
 
 
 def parse_decimal(value: object) -> Decimal | None:

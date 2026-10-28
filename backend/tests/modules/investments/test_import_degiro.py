@@ -124,6 +124,35 @@ def test_degiro_parses_decimal_commas_and_signed_quantities() -> None:
     assert alpha[0].external_id.startswith("ord-1:") and len(alpha[0].external_id) <= 80
 
 
+def test_degiro_figures_are_kept_to_the_places_finpanel_stores() -> None:
+    # Cash and fees are money (4 places); units and prices 10, as the commit accepts them.
+    portfolio = (
+        "Product,Symbol/ISIN,Quantity,Closing,,Local value,Value in EUR\n"
+        'Alpha World ETF,IE00AAAA0001,"0.12345678901234","120.50",EUR,"14.88","14.88"\n'
+        'CASH & CASH FUND (EUR),,,,EUR,"845.123456","845.123456"\n'
+    )
+    transactions = T_HEAD_PT + row(
+        "03-02-2025",
+        "09:15",
+        "Alpha World ETF",
+        "IE00AAAA0001",
+        "0,12345678901234",
+        "120,123456789012",
+        "EUR",
+        "-1,123456",
+        "ord-1",
+    )
+    st = degiro.parse(portfolio.encode(), transactions.encode())
+    assert st.cash == Decimal("845.1235")
+    assert st.positions[0].units == Decimal("0.1234567890")
+    [lot] = st.lots
+    assert (lot.units, lot.price, lot.fees) == (
+        Decimal("0.1234567890"),
+        Decimal("120.1234567890"),
+        Decimal("1.1235"),
+    )
+
+
 def test_degiro_row_without_order_id_is_an_adjustment_without_price() -> None:
     st = degiro.parse(PORTFOLIO_PT.encode(), TRANSACTIONS_PT.encode())
     adjust = [lot for lot in st.lots if lot.type == "adjust"]

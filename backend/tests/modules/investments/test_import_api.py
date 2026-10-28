@@ -9,7 +9,7 @@ from __future__ import annotations
 import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Any, cast
 
@@ -28,7 +28,7 @@ from finpanel.modules.investments.models import Holding, Instrument, LedgerEntry
 from tests.modules.investments.conftest import FakePricing
 from tests.modules.investments.conftest import listing as make_listing
 from tests.modules.investments.test_import_degiro import PORTFOLIO_EN, T_HEAD_EN
-from tests.modules.investments.test_import_xtb import OPEN, workbook, zipped
+from tests.modules.investments.test_import_xtb import OPEN, lot, summary, workbook, zipped
 
 BASE = "/api/v1/investments/imports"
 ACTOR = uuid.uuid4()
@@ -187,6 +187,34 @@ async def test_an_xtb_report_is_previewed_then_committed(
     assert again.json()["entries"] == 0 and again.json()["already"] == 3
 
 
+async def test_a_statement_with_more_places_than_finpanel_stores_is_saved_as_previewed(
+    logged_in: httpx.AsyncClient, household: Household, broker_id: uuid.UUID, alpha: uuid.UUID
+) -> None:
+    # Excel's floats: the cash total and the figures come back as finpanel stores them, so
+    # the review sends them back as they are.
+    open_rows = [
+        summary("Alpha World ETF", "ALPW.DE", "ETF", 1.12345678901234, 10.123456789012345),
+        lot("9001", "ALPW.DE", 1.12345678901234, 10.123456789012345, datetime(2025, 2, 3)),
+    ]
+    cash = [["Total", None, None, None, None, 990.123456]]
+    file = (XTB_NAME, zipped(workbook(open_rows=open_rows, cash_rows=cash)), "application/zip")
+    h = await _csrf(logged_in)
+    r = await logged_in.post(
+        f"{BASE}/xtb/preview", headers=h, files={"file": file}, data={"account_id": str(broker_id)}
+    )
+    assert r.status_code == 200, r.text
+    preview = r.json()
+    assert preview["cash"] == "990.1235"
+    body = _commit_body(
+        preview,
+        account_id=str(broker_id),
+        cash={"amount": preview["cash"], "currency": preview["account_currency"]},
+    )
+    r = await logged_in.post(f"{BASE}/commit", headers=h, json=body)
+    assert r.status_code == 200, r.text
+    assert r.json()["cash"] == {"amount": "990.1235", "currency": "EUR"}
+
+
 async def test_a_degiro_export_is_previewed_from_both_files(
     logged_in: httpx.AsyncClient, household: Household, alpha: uuid.UUID
 ) -> None:
@@ -208,7 +236,7 @@ async def test_a_degiro_export_is_previewed_from_both_files(
     preview = r.json()
     alpha_line = next(p for p in preview["positions"] if p["isin"] == "IE00AAAA0001")
     assert alpha_line["candidates"][alpha_line["selected"]]["yahoo_symbol"] == "ALPWD.DE"
-    assert preview["cash"] == "845.10"
+    assert preview["cash"] == "845.1000"
     (rec,) = [r for r in preview["reconciliation"] if r["key"] == "IE00AAAA0001"]
     assert (rec["lots_units"], rec["statement_units"], rec["gap"]) == ("10", "12.5", "2.5")
 

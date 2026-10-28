@@ -23,6 +23,7 @@ from finpanel.modules.investments.importers.statement import (
     days_in,
     parse_decimal,
     read_sheets,
+    scaled,
     xlsx_bytes,
 )
 
@@ -209,15 +210,17 @@ def parse(data: bytes, file_name: str | None = None) -> Statement:
     start, end = _cash_range(sheets)
     if start is None:
         start, end = _range(rows, head)
-    return Statement(
-        broker="xtb",
-        account_currency=currency.upper(),
-        positions=tuple(positions),
-        lots=tuple(lots),
-        cash=_cash(sheets),
-        start_day=start,
-        end_day=end,
-        skipped=tuple(skipped),
+    return scaled(
+        Statement(
+            broker="xtb",
+            account_currency=currency.upper(),
+            positions=tuple(positions),
+            lots=tuple(lots),
+            cash=_cash(sheets),
+            start_day=start,
+            end_day=end,
+            skipped=tuple(skipped),
+        )
     )
 
 

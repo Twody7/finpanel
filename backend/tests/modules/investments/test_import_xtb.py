@@ -177,6 +177,21 @@ def test_xtb_cash_is_the_cash_operations_total() -> None:
     assert xtb.parse(zipped(workbook(open_rows=OPEN))).cash is None
 
 
+def test_xtb_figures_are_kept_to_the_places_finpanel_stores() -> None:
+    # Excel keeps sums as floats, with more places than finpanel stores. Cash is money
+    # (4 places), units and prices 10, as the commit accepts them.
+    cash = [["Total", None, None, None, None, 990.123456]]
+    rows = [
+        summary("Alpha World", "ALPW.DE", "ETF", 0.12345678901234, 10.123456789012345),
+        lot("9001", "ALPW.DE", 0.12345678901234, 10.123456789012345, datetime(2025, 2, 3)),
+    ]
+    st = xtb.parse(zipped(workbook(open_rows=rows, cash_rows=cash)))
+    assert st.cash == Decimal("990.1235")
+    assert st.positions[0].units == Decimal("0.1234567890")
+    assert st.lots[0].units == Decimal("0.1234567890")
+    assert st.lots[0].price == Decimal("10.1234567890")
+
+
 def test_xtb_without_open_positions_says_what_is_missing() -> None:
     with pytest.raises(StatementError) as exc:
         xtb.parse(zipped(workbook(open_name=None)))
