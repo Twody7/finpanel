@@ -291,8 +291,9 @@ async def test_preview_preselects_only_an_exact_listing(
     st = statement([xtb_position("ALPW.DE"), xtb_position("ALPW.PL")], [])
     out = await _preview(db, svc, household, st)
     exact, elsewhere = out.positions
-    assert [c.yahoo_symbol for c in exact.candidates] == ["ALPW.AS", "ALPW.DE"]
-    assert (exact.selected, exact.certain) == (1, True)
+    # The broker's market first, whatever Yahoo's order.
+    assert [c.yahoo_symbol for c in exact.candidates] == ["ALPW.DE", "ALPW.AS"]
+    assert (exact.selected, exact.certain) == (0, True)
     # Warsaw (.PL is .WA) isn't among them: both offered, neither chosen.
     assert len(elsewhere.candidates) == 2
     assert (elsewhere.selected, elsewhere.certain) == (None, False)
@@ -424,6 +425,26 @@ async def test_the_search_goes_symbol_then_name_until_one_answers(
     assert queries.asked == ["BETA", "Example Beta"]
     # Found by name, still on the broker's own symbol: the exact one.
     assert line.selected == 0 and line.certain
+
+
+async def test_a_ticker_found_only_on_another_market_is_named_too(
+    household: Household, db: AsyncSession, svc: SettingsService, fake_pricing: FakePricing
+) -> None:
+    """A broker's ticker Yahoo writes differently (a share class) finds only a listing on
+    another market: the name is asked too, and the broker's market's listings come first.
+    None is pre-chosen: the person picks."""
+    abroad = make_listing(symbol="EXMCCL", exchange="SGO", yahoo_symbol="EXMCCL.SN")
+    us = [
+        make_listing(symbol="EXMC", exchange="NMS", yahoo_symbol="EXMC"),
+        make_listing(symbol="EXMCL", exchange="NMS", yahoo_symbol="EXMCL"),
+    ]
+    queries = Queries({"EXMCC": [abroad], "Example Media Class C": [abroad, *us]})
+    fake_pricing.yahoo.search = queries  # type: ignore[method-assign]
+    line = position("EXMCC.US", name="Example Media Class C", symbol="EXMCC.US", exchange="US")
+    (out,) = (await _preview(db, svc, household, statement([line], []))).positions
+    assert queries.asked == ["EXMCC", "Example Media Class C"]
+    assert [c.yahoo_symbol for c in out.candidates] == ["EXMC", "EXMCL", "EXMCCL.SN"]
+    assert (out.selected, out.certain) == (None, False)
 
 
 async def test_an_isin_on_an_unknown_market_is_searched_then_named(

@@ -4,7 +4,8 @@ The household's own instruments come first (Ruling 70): a line whose lots are al
 chosen account, or whose ISIN or Yahoo symbol (after the market maps below) is an instrument's,
 is that instrument, and nothing about it leaves finpanel. Otherwise Yahoo alone is asked, never
 CoinGecko. A line with an ISIN on a known market: its ISIN and its name, once each (Ruling 87).
-Any other: its ISIN, then its ticker on Yahoo's market, then its name, until one answers.
+Any other: its ISIN, then its ticker on Yahoo's market, then its name, until one answers on the
+broker's market (at most two searches; the answers offered together, that market first).
 
 Only an exact match is pre-chosen: the household's instrument, the broker's own symbol on the
 broker's own market, or the ISIN's fund on that market. Anything else is offered for the person
@@ -334,20 +335,25 @@ def _first_wanted(hits: Sequence[Hit], position: Position, broker: Broker) -> li
 
 async def search(reads: Reads, position: Position, broker: Broker) -> Match:
     """Yahoo's listings for the line. With an ISIN and a known market, the ISIN and the name
-    (`_by_isin_and_name`); otherwise the first query that finds any. Either way, at most
-    `READS_PER_LINE` new currency reads for the line."""
+    (`_by_isin_and_name`); otherwise the first query that finds any on the broker's market,
+    or the first two that find any. Either way, at most `READS_PER_LINE` new currency reads
+    for the line."""
     market = suffix(position, broker)
     if position.isin and market is not None:
         return await _by_isin_and_name(reads, position, broker, position.isin, market)
-    for query in _queries(position, broker):
-        hits = await _ask(reads.pricing, query)
-        if not hits:
-            continue
-        listings = await reads.complete_some(_first_wanted(hits, position, broker))
-        found = [listings[h.yahoo_symbol] for h in hits if h.yahoo_symbol in listings]
-        if found:
-            return Match(tuple(found), _exact(found, position, broker))
-    return NO_MATCH
+    # A ticker Yahoo writes differently (a share class) may find only another market's
+    # listing: then the next query is asked too, and the answers are offered together, the
+    # broker's market first. At most two searches.
+    hits: list[Hit] = []
+    for query in _queries(position, broker)[:2]:
+        seen = {h.yahoo_symbol for h in hits}
+        hits += [h for h in await _ask(reads.pricing, query) if h.yahoo_symbol not in seen]
+        if hits and (market is None or any(_yahoo_suffix(h.yahoo_symbol) == market for h in hits)):
+            break
+    ranked = _first_wanted(hits, position, broker)
+    listings = await reads.complete_some(ranked)
+    found = [listings[h.yahoo_symbol] for h in ranked if h.yahoo_symbol in listings]
+    return Match(tuple(found), _exact(found, position, broker)) if found else NO_MATCH
 
 
 async def resolve_all(
