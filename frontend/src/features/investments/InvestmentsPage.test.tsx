@@ -1664,9 +1664,16 @@ describe("Recent activity: the household's own buys and sales beside the split",
     expect(await dialog.findAllByRole("listitem")).toHaveLength(5);
   });
 
-  test("as many whole rows as end the rail level with the holdings (from 1800px), again on a resize", async () => {
-    serveRecent(buys(20));
-    // Every ResizeObserver the page makes, to say "resized" as a browser would.
+  /**
+   * The page as a browser lays it out, faked: figures 0–121, holdings 145–1065, the split 535
+   * tall and the 24px gap under it (jsdom computes no gap: it is in the split's height here),
+   * Recent's own header, padding and footer 126, a row `row` tall. From 1800px (`wide`) the
+   * rail sits beside the left column; below, the split and Recent are half and half (the row
+   * a grid of two tracks). `resize()` says "resized" as a browser would: every
+   * ResizeObserver's callback and every media query's change listener.
+   */
+  function fakeLayout() {
+    const layout = { row: 44.5, wide: true };
     const resized: (() => void)[] = [];
     vi.stubGlobal(
       "ResizeObserver",
@@ -1678,14 +1685,35 @@ describe("Recent activity: the household's own buys and sales beside the split",
         disconnect() {}
       },
     );
-    // The page as laid out at 1800px: figures 0–121, holdings 145–1065, the split 535 tall
-    // and the 24px gap under it (jsdom computes no gap: it is in the split's height here);
-    // Recent's own header, padding and footer 126, a row 44.5 (one line).
-    let row = 44.5;
+    const changed: (() => void)[] = [];
+    vi.spyOn(window, "matchMedia").mockImplementation(
+      (query: string) =>
+        ({
+          media: query,
+          get matches() {
+            return query.includes("1800px") ? layout.wide : true;
+          },
+          addEventListener: (_: string, fn: () => void) => changed.push(fn),
+          removeEventListener: () => {},
+        }) as unknown as MediaQueryList,
+    );
+    const real = window.getComputedStyle.bind(window);
+    vi.spyOn(window, "getComputedStyle").mockImplementation((el, pseudo) => {
+      if (!el.className.toString().includes("3xl:flex-col"))
+        return real(el, pseudo);
+      // The rail's row: a grid of two tracks below 1800px, a flex column from it.
+      return {
+        gridTemplateColumns: layout.wide
+          ? "repeat(1, minmax(0px, 1fr))"
+          : "500px 500px",
+        rowGap: "0px",
+      } as CSSStyleDeclaration;
+    });
     const box = (top: number, height: number) =>
       ({ top, height, bottom: top + height }) as DOMRect;
     vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(
       function (this: Element) {
+        const { row } = layout;
         const heading = this.querySelector(":scope h2")?.textContent;
         const grid = this.parentElement;
         if (grid?.className.includes("3xl:grid-rows-[auto_1fr]")) {
@@ -1712,22 +1740,56 @@ describe("Recent activity: the household's own buys and sales beside the split",
         return box(0, 0);
       },
     );
+    return {
+      layout,
+      resize: () =>
+        act(() => {
+          changed.forEach((fire) => fire());
+          resized.forEach((fire) => fire());
+        }),
+    };
+  }
+
+  const rowsIn = (card: ReturnType<typeof within>) =>
+    card.getAllByRole("listitem").length;
+
+  test("as many whole rows as end the rail level with the holdings (from 1800px), again on a resize", async () => {
+    serveRecent(buys(20));
+    const { layout, resize } = fakeLayout();
     renderPage();
     const card = await recent();
     // (1065 − 535 − 24 − 126) / 44.5 = 8.5: eight whole rows.
-    await waitFor(() => expect(card.getAllByRole("listitem")).toHaveLength(8));
+    await waitFor(() => expect(rowsIn(card)).toBe(8));
     expect(
       card.getByRole("button", { name: "See all history" }),
     ).toBeInTheDocument();
     // The card narrows under 24rem, the split's height unchanged: each row now takes two
     // lines (63), so (506 − 126) / 63 = 6.03: six.
-    row = 63;
-    act(() => resized.forEach((fire) => fire()));
-    await waitFor(() => expect(card.getAllByRole("listitem")).toHaveLength(6));
+    layout.row = 63;
+    resize();
+    await waitFor(() => expect(rowsIn(card)).toBe(6));
     // And back to one line: eight again.
-    row = 44.5;
-    act(() => resized.forEach((fire) => fire()));
-    await waitFor(() => expect(card.getAllByRole("listitem")).toHaveLength(8));
+    layout.row = 44.5;
+    resize();
+    await waitFor(() => expect(rowsIn(card)).toBe(8));
+  });
+
+  test("resized across 1800px on the same page: the count follows the row, then the rail, then the row", async () => {
+    serveRecent(buys(20));
+    const { layout, resize } = fakeLayout();
+    layout.wide = false;
+    renderPage();
+    const card = await recent();
+    // Half and half: the split's height, (559 − 126) / 44.5 = 9.7: nine.
+    await waitFor(() => expect(rowsIn(card)).toBe(9));
+    // Into the rail: level with the holdings, eight.
+    layout.wide = true;
+    resize();
+    await waitFor(() => expect(rowsIn(card)).toBe(8));
+    // And back below 1800px: nine again.
+    layout.wide = false;
+    resize();
+    await waitFor(() => expect(rowsIn(card)).toBe(9));
   });
 
   test("no buys or sales yet says so in a fragment", async () => {
