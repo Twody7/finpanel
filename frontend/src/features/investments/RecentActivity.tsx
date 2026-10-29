@@ -1,4 +1,11 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { ChevronRight } from "lucide-react";
 import { Button } from "@/shared/ui/Button";
@@ -52,11 +59,14 @@ export function RecentActivity({
   // How many rows fit in `space`: the card's height less its list's is its own header,
   // padding and footer; a row is the list's rows' height over their count. Neither depends
   // on how many rows show, so this settles in one pass (no layout loop). Measured again
-  // whenever the space, the entries (and with them See all history) or the rows shown change.
+  // whenever the space, the entries (and with them See all history) or the rows shown change,
+  // and whenever the card resizes: a row is two lines under 24rem of its width, one above, so
+  // a width change alone can change how many fit.
   const [shown, setShown] = useState(RECENT);
   const card = useRef<HTMLElement>(null);
   const list = useRef<HTMLUListElement>(null);
-  useLayoutEffect(() => {
+  const count = items.length;
+  const measure = useCallback(() => {
     const rows = list.current?.children;
     if (!card.current || !list.current || !rows?.length) return;
     const top = rows[0]!.getBoundingClientRect().top;
@@ -68,10 +78,18 @@ export function RecentActivity({
         list.current.getBoundingClientRect().height,
       row: (bottom - top) / rows.length,
       min: RECENT,
-      max: items.length,
+      max: count,
     });
-    if (next !== shown) setShown(next);
-  }, [space, data, items.length, shown]);
+    setShown((was) => (was === next ? was : next));
+  }, [space, count]);
+  useLayoutEffect(measure, [measure, data, shown]);
+  useEffect(() => {
+    const el = card.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => measure());
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [measure]);
   const hidden = shown < items.length;
   const more = !!data && (data.next !== null || hidden);
 

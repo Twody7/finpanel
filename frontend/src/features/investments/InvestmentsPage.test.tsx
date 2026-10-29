@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient } from "@tanstack/react-query";
 import { TestProviders } from "@/test/providers";
@@ -1575,7 +1575,10 @@ describe("the split (UX review feedback-2 §3–§5)", () => {
 });
 
 describe("Recent activity: the household's own buys and sales beside the split", () => {
-  afterEach(() => vi.restoreAllMocks());
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
 
   const buys = (count: number): RecentEntry[] =>
     Array.from({ length: count }, (_, i) =>
@@ -1661,11 +1664,24 @@ describe("Recent activity: the household's own buys and sales beside the split",
     expect(await dialog.findAllByRole("listitem")).toHaveLength(5);
   });
 
-  test("as many whole rows as end the rail level with the holdings (from 1800px)", async () => {
+  test("as many whole rows as end the rail level with the holdings (from 1800px), again on a resize", async () => {
     serveRecent(buys(20));
+    // Every ResizeObserver the page makes, to say "resized" as a browser would.
+    const resized: (() => void)[] = [];
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(callback: () => void) {
+          resized.push(callback);
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
     // The page as laid out at 1800px: figures 0–121, holdings 145–1065, the split 535 tall
     // and the 24px gap under it (jsdom computes no gap: it is in the split's height here);
-    // Recent's own header, padding and footer 126, a row 44.5.
+    // Recent's own header, padding and footer 126, a row 44.5 (one line).
+    let row = 44.5;
     const box = (top: number, height: number) =>
       ({ top, height, bottom: top + height }) as DOMRect;
     vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(
@@ -1679,9 +1695,9 @@ describe("Recent activity: the household's own buys and sales beside the split",
         }
         if (this.tagName === "LI" && this.closest("section ul")) {
           const index = [...this.parentElement!.children].indexOf(this);
-          return box(index * 44.5, 44.5);
+          return box(index * row, row);
         }
-        if (this.tagName === "UL") return box(0, this.children.length * 44.5);
+        if (this.tagName === "UL") return box(0, this.children.length * row);
         // The split is measured by its content: its last child's bottom.
         const card = this.parentElement;
         if (
@@ -1689,9 +1705,10 @@ describe("Recent activity: the household's own buys and sales beside the split",
           card.querySelector(":scope h2")?.textContent === "Split" &&
           this === card.lastElementChild
         )
-          return box(0, 535 + 24);
+          // jsdom computes a 16px bottom border for the card, which the measure adds.
+          return box(0, 535 + 24 - 16);
         if (this.tagName === "SECTION" && heading === "Recent activity")
-          return box(0, 126 + this.querySelector("ul")!.children.length * 44.5);
+          return box(0, 126 + this.querySelector("ul")!.children.length * row);
         return box(0, 0);
       },
     );
@@ -1702,6 +1719,15 @@ describe("Recent activity: the household's own buys and sales beside the split",
     expect(
       card.getByRole("button", { name: "See all history" }),
     ).toBeInTheDocument();
+    // The card narrows under 24rem, the split's height unchanged: each row now takes two
+    // lines (63), so (506 − 126) / 63 = 6.03: six.
+    row = 63;
+    act(() => resized.forEach((fire) => fire()));
+    await waitFor(() => expect(card.getAllByRole("listitem")).toHaveLength(6));
+    // And back to one line: eight again.
+    row = 44.5;
+    act(() => resized.forEach((fire) => fire()));
+    await waitFor(() => expect(card.getAllByRole("listitem")).toHaveLength(8));
   });
 
   test("no buys or sales yet says so in a fragment", async () => {
