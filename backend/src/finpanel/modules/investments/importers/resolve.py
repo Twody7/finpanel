@@ -251,11 +251,12 @@ class Reads:
             listing = replace(listing, isin=hit.isin)
         return listing
 
-    async def complete_some(self, hits: Sequence[Hit]) -> dict[str, Listing]:
-        """The results, most wanted first, read while the line's reads last; a result past
-        that is left out unless completing it is free."""
+    async def complete_some(
+        self, hits: Sequence[Hit], left: int = READS_PER_LINE
+    ) -> dict[str, Listing]:
+        """The results, most wanted first, read while the line's `left` reads last; a result
+        past that is left out unless completing it is free."""
         chosen: list[Hit] = []
-        left = READS_PER_LINE
         for hit in hits:
             if self.free(hit):
                 chosen.append(hit)
@@ -335,24 +336,31 @@ def _first_wanted(hits: Sequence[Hit], position: Position, broker: Broker) -> li
 
 async def search(reads: Reads, position: Position, broker: Broker) -> Match:
     """Yahoo's listings for the line. With an ISIN and a known market, the ISIN and the name
-    (`_by_isin_and_name`); otherwise the first query that finds any on the broker's market,
-    or the first two that find any. Either way, at most `READS_PER_LINE` new currency reads
+    (`_by_isin_and_name`); otherwise the first query whose listings include one on the
+    broker's market, or the first two. Either way, at most `READS_PER_LINE` new currency reads
     for the line."""
     market = suffix(position, broker)
     if position.isin and market is not None:
         return await _by_isin_and_name(reads, position, broker, position.isin, market)
     # A ticker Yahoo writes differently (a share class) may find only another market's
-    # listing: then the next query is asked too, and the answers are offered together, the
-    # broker's market first. At most two searches.
+    # listing, or one Yahoo can't read (delisted): then the next query is asked too, and the
+    # answers are offered together, the broker's market first. At most two searches, and the
+    # line's reads shared between them.
     hits: list[Hit] = []
+    found: list[Listing] = []
+    left = READS_PER_LINE
     for query in _queries(position, broker)[:2]:
         seen = {h.yahoo_symbol for h in hits}
         hits += [h for h in await _ask(reads.pricing, query) if h.yahoo_symbol not in seen]
-        if hits and (market is None or any(_yahoo_suffix(h.yahoo_symbol) == market for h in hits)):
+        ranked = _first_wanted(hits, position, broker)
+        costly = sum(1 for h in ranked if not reads.free(h))
+        listings = await reads.complete_some(ranked, left)
+        left -= min(costly, left)
+        found = [listings[h.yahoo_symbol] for h in ranked if h.yahoo_symbol in listings]
+        if found and (
+            market is None or any(_yahoo_suffix(f.yahoo_symbol) == market for f in found)
+        ):
             break
-    ranked = _first_wanted(hits, position, broker)
-    listings = await reads.complete_some(ranked)
-    found = [listings[h.yahoo_symbol] for h in ranked if h.yahoo_symbol in listings]
     return Match(tuple(found), _exact(found, position, broker)) if found else NO_MATCH
 
 

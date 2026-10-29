@@ -31,7 +31,7 @@ from finpanel.modules.investments.importers import resolve
 from finpanel.modules.investments.importers import service as imports
 from finpanel.modules.investments.importers.statement import Lot, Position, Statement
 from finpanel.modules.investments.models import FxRate, Holding, Instrument, LedgerEntry
-from finpanel.modules.investments.pricing.provider import Listing
+from finpanel.modules.investments.pricing.provider import Hit, Listing
 from finpanel.modules.investments.schemas import (
     BrokerImportCommitIn,
     BrokerImportCommitOut,
@@ -445,6 +445,27 @@ async def test_a_ticker_found_only_on_another_market_is_named_too(
     assert queries.asked == ["EXMCC", "Example Media Class C"]
     assert [c.yahoo_symbol for c in out.candidates] == ["EXMC", "EXMCL", "EXMCCL.SN"]
     assert (out.selected, out.certain) == (None, False)
+
+
+async def test_a_ticker_whose_listing_cant_be_read_is_named_too(
+    household: Household, db: AsyncSession, svc: SettingsService, fake_pricing: FakePricing
+) -> None:
+    """The ticker finds a listing on the broker's market that Yahoo can't read (delisted):
+    the name is asked too, and finds the live one."""
+    dead = make_listing(symbol="EXOLD", exchange="NMS", yahoo_symbol="EXOLD")
+    live = make_listing(symbol="EXNEW", exchange="NMS", yahoo_symbol="EXNEW")
+    queries = Queries({"EXOLD": [dead], "Example Renamed": [live]})
+    fake_pricing.yahoo.search = queries  # type: ignore[method-assign]
+    complete = fake_pricing.yahoo.complete
+
+    async def unreadable(hit: Hit) -> Listing | None:
+        return None if hit.yahoo_symbol == "EXOLD" else await complete(hit)
+
+    fake_pricing.yahoo.complete = unreadable  # type: ignore[method-assign]
+    line = position("EXOLD.US", name="Example Renamed", symbol="EXOLD.US", exchange="US")
+    (out,) = (await _preview(db, svc, household, statement([line], []))).positions
+    assert queries.asked == ["EXOLD", "Example Renamed"]
+    assert [c.yahoo_symbol for c in out.candidates] == ["EXNEW"]
 
 
 async def test_an_isin_on_an_unknown_market_is_searched_then_named(
