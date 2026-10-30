@@ -10,7 +10,10 @@ import {
 import type { Account } from "./useAccounts";
 import { useSyncAll } from "./useSyncAll";
 
-const BLOCK_KEYS: Record<Exclude<SyncAllBlock, null>, string> = {
+const BLOCK_KEYS: Record<
+  Exclude<NonNullable<SyncAllBlock>["bank"], null>,
+  string
+> = {
   reconnect: "accounts.syncAll.blockedReconnect",
   rateLimited: "accounts.syncAll.blockedRateLimited",
   mixed: "accounts.syncAll.blockedMixed",
@@ -21,19 +24,27 @@ export function useSyncAllBlockedReason(accounts: Account[]): string | null {
   const { t } = useTranslation();
   const block = syncAllBlock(accounts);
   if (!block) return null;
-  // Said of one bank or of several, as there are; the mixed case is worded for either.
   const waiting = waitingAccounts(accounts);
+  // Only Kraken keys wait: say that alone, of one key or several.
+  if (!block.bank)
+    return t("accounts.syncAll.blockedReplaceKey", {
+      count: waiting.replaceKey.length,
+    });
+  // Said of one bank or of several, as there are; the mixed case is worded for either.
   const count =
-    block === "reconnect"
+    block.bank === "reconnect"
       ? bankCount(waiting.reconnect)
-      : block === "rateLimited"
+      : block.bank === "rateLimited"
         ? bankCount(waiting.rateLimited)
         : undefined;
-  return t(BLOCK_KEYS[block], count === undefined ? {} : { count });
+  const banks = t(BLOCK_KEYS[block.bank], count === undefined ? {} : { count });
+  return block.replaceKey
+    ? `${banks} ${t("accounts.syncAll.blockedAlsoReplaceKey")}`
+    : banks;
 }
 
 /**
- * The page's one Sync all: every bank account that can sync now, through one request that
+ * The page's one Sync all: every bank and Kraken account that can sync now, through one request that
  * queues a run per account. Busy (spinner, label unchanged) until the last of those runs has
  * finished; each row says its own state meanwhile, and one toast sums the batch up. Disabled,
  * pointing at the reason (`reasonId`), while nothing can sync.

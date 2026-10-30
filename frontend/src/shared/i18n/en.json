@@ -392,7 +392,8 @@
       "waitingStatus": "No sync yet",
       "manual": "Manual · updated <time>{{relative}}</time>",
       "manualNoBalance": "Manual",
-      "lastSynced": "Last synced <time>{{relative}}</time>"
+      "lastSynced": "Last synced <time>{{relative}}</time>",
+      "doneExchange": "✓ Synced just now"
     },
     "syncAll": {
       "button": "Sync all",
@@ -420,7 +421,14 @@
       "blockedReconnect_other": "Nothing can sync until you reconnect: use Reconnect on each bank's card.",
       "blockedRateLimited_one": "Nothing can sync right now: the bank is limiting requests. The next automatic sync tries again.",
       "blockedRateLimited_other": "Nothing can sync right now: the banks are limiting requests. The next automatic sync tries again.",
-      "blockedMixed": "Nothing can sync right now: where a bank's access has ended, reconnect it on its card. Accounts a bank is limiting retry at the next automatic sync."
+      "blockedMixed": "Nothing can sync right now: where a bank's access has ended, reconnect it on its card. Accounts a bank is limiting retry at the next automatic sync.",
+      "krakenKey_one": "{{names}}: Kraken refused the key. Use Replace key on its card, then Sync all again.",
+      "krakenKey_other": "{{names}}: Kraken refused the keys. Use Replace key on their cards, then Sync all again.",
+      "krakenLimited": "{{names}}: Kraken is limiting requests. The next automatic sync tries again.",
+      "krakenFailed": "{{names}} couldn't fully sync: Error details on its row.",
+      "blockedReplaceKey_one": "Nothing can sync until Kraken has a new key: use Replace key on its card.",
+      "blockedReplaceKey_other": "Nothing can sync until Kraken has new keys: use Replace key on each Kraken card.",
+      "blockedAlsoReplaceKey": "For Kraken, use Replace key on its card."
     },
     "connectDialog": {
       "country": "Country",
@@ -535,7 +543,7 @@
       "redirectRefusedBody": "Add this address to your application's \"{{field}}\" in Enable Banking (⋮ menu, then \"{{edit}}\"), then try again.",
       "providerConfigTitle": "Enable Banking refused the request"
     },
-    "description": "Bank connections and the accounts you update by hand.",
+    "description": "Banks, Kraken and the accounts you update by hand.",
     "balanceType": {
       "booked": "Booked balance",
       "available": "Available balance",
@@ -622,7 +630,8 @@
       }
     },
     "plan": {
-      "title": "Monthly plan and Expenses"
+      "title": "Monthly plan and Expenses",
+      "titlePlanOnly": "Monthly plan"
     },
     "inExpenses": {
       "label": "Show in Expenses",
@@ -644,6 +653,68 @@
       "srPrefix": "Belongs to ",
       "saved": "{{account}} now belongs to {{name}}",
       "savedHousehold": "{{account}} is back with the household"
+    },
+    "kraken": {
+      "connect": "Connect Kraken",
+      "dialog": {
+        "title": "Connect Kraken",
+        "replaceTitle": "Replace key for {{name}}",
+        "readOnly": "Read-only: can't trade or withdraw",
+        "key": "API key",
+        "secret": "Private key",
+        "showKey": "Show API key",
+        "hideKey": "Hide API key",
+        "showSecret": "Show private key",
+        "hideSecret": "Hide private key",
+        "keyEmpty": "Paste the API key from Kraken.",
+        "secretEmpty": "Paste the private key from Kraken.",
+        "secretInvalid": "Not a private key: copy Kraken's Private Key, not the API key.",
+        "submit": "Connect",
+        "submitBusy": "Connecting",
+        "replace": "Replace key",
+        "replaceBusy": "Checking key",
+        "rateLimitedAt": "Kraken is limiting requests. Try again at {{time}}.",
+        "tooManyAt": "Too many tries: try again at {{time}}.",
+        "tooMany": "Too many tries: try again in an hour."
+      },
+      "guide": {
+        "toggle": "How to create a key",
+        "1": "Kraken<sep/><b>Settings</b><sep/><b>API</b><sep/><b>Create API key</b>",
+        "2": "Tick only <b>Query Funds</b>",
+        "3": "<b>Generate key</b>",
+        "4": "Copy <b>API Key</b> and <b>Private Key</b> here · the private key shows once",
+        "full": "Full guide"
+      },
+      "connected": "Kraken connected",
+      "replaced": "Key replaced",
+      "title": "Kraken",
+      "readOnlyKey": "Read-only key",
+      "badge": {
+        "refused": "Key refused"
+      },
+      "replaceKey": "Replace key",
+      "replaceKeyNamed": "Replace key for {{name}}",
+      "disconnectNamed": "Disconnect {{name}} from Kraken",
+      "connectAgain": "Connect again",
+      "connectAgainNamed": "Connect {{name}} to Kraken again",
+      "deleteAccount": "Delete account",
+      "deleteAccountNamed": "Delete {{name}}",
+      "disconnectedHint": "No longer syncs. Coins stay at their last units.",
+      "disconnect": {
+        "title": "Disconnect {{name}} from Kraken?",
+        "deleteTitle": "Delete {{name}}?",
+        "body": "finpanel forgets the key. Delete it on Kraken too: Settings › API.",
+        "legend": "What happens to the account?",
+        "keep": "Keep the account and its coins",
+        "keepHint": "Stops updating. Coins stay counted at their last units.",
+        "delete": "Delete the account and its coins",
+        "deleteHint": "Its coins, their history and its cash go too.",
+        "confirmDeleteOnly": "Delete account",
+        "doneKeep": "Disconnected from Kraken. {{name}} keeps its coins.",
+        "doneDelete": "Disconnected and deleted {{name}}.",
+        "doneDeleteOnly": "Deleted {{name}}."
+      },
+      "refusedFallback": "Kraken refused the key. Create a key with only Query Funds ticked and paste both parts again."
     }
   },
   "settings": {
@@ -2405,7 +2476,20 @@
       "today": "Updated at <time>{{time}}</time>",
       "yesterday": "Updated yesterday at <time>{{time}}</time>",
       "date": "Updated {{date}} at <time>{{time}}</time>",
-      "waiting": "Waiting for prices"
+      "waiting": "Waiting for prices",
+      "kraken": {
+        "today": "Kraken <time>{{time}}</time>",
+        "yesterday": "Kraken yesterday <time>{{time}}</time>",
+        "date": "Kraken {{date}} <time>{{time}}</time>",
+        "waiting": "Kraken syncing",
+        "refused": "Kraken key refused",
+        "replace": "Replace key",
+        "disconnected": "Kraken disconnected",
+        "disconnectedTip": "Coins stay at their last synced units.",
+        "limitedTip": "Kraken is limiting requests. The next sync retries.",
+        "errorTip": "Last Kraken sync incomplete. Details on Accounts.",
+        "tipLabel": "Kraken sync"
+      }
     },
     "refresh": {
       "label": "Refresh prices",
@@ -2417,7 +2501,11 @@
       "crashed": "Couldn’t refresh prices: try again in a few minutes.",
       "noneCame_one": "No price came back: the source didn’t answer. finpanel asks again at its next refresh.",
       "noneCame_other": "No price came back: the sources didn’t answer. finpanel asks again at its next refresh.",
-      "slow": "The price refresh is still running. The prices update when it finishes; Admin → Jobs shows the run."
+      "slow": "The price refresh is still running. The prices update when it finishes; Admin → Jobs shows the run.",
+      "labelKraken": "Refresh prices and Kraken",
+      "busyKraken": "Refreshing prices and Kraken",
+      "krakenRefused": "Kraken refused the key: replace it on Accounts.",
+      "krakenFailed": "Kraken didn't sync: details on Accounts."
     },
     "stale": {
       "label_one": "{{count}} price is out of date",
@@ -2536,7 +2624,9 @@
       "sellNamed": "Sell {{name}} · {{symbol}}",
       "more": "More for {{name}} · {{symbol}}",
       "editUnits": "Edit units",
-      "history": "History"
+      "history": "History",
+      "syncedFrom": "Synced from Kraken",
+      "noPriceSource": "No price source for {{symbol}} · not counted"
     },
     "empty": {
       "title": "No investments yet",
@@ -2694,7 +2784,8 @@
       "fees": "fees <m>{{fees}}</m>",
       "source": {
         "import_xtb": "From XTB's report",
-        "import_degiro": "From DEGIRO's export"
+        "import_degiro": "From DEGIRO's export",
+        "kraken": "From Kraken"
       },
       "noCash": "No cash moved",
       "archived": "Archived account",
@@ -2708,7 +2799,8 @@
       "emptyTitle": "No entries left",
       "emptyBody": "This holding is no longer on the page.",
       "deleted": "Deleted: {{what}} {{symbol}} on {{date}}.",
-      "cashBack": "Cash at {{account}} is back to {{amount}}."
+      "cashBack": "Cash at {{account}} is back to {{amount}}.",
+      "krakenOnly": "Changes only at Kraken"
     },
     "relist": {
       "body": "finpanel will follow the market you pick for everything you hold of {{symbol}}, history included.",

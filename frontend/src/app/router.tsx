@@ -189,6 +189,9 @@ const adminRoute = protectedRoute("/admin/{-$tab}", AdminPage, {
         : undefined,
     // An account whose settings the Accounts tab opens (Admin → Monthly plan links to it).
     account: typeof search.account === "string" ? search.account : undefined,
+    // A Kraken account whose key the Accounts tab asks for (a notification, Investments).
+    replaceKey:
+      typeof search.replaceKey === "string" ? search.replaceKey : undefined,
   }),
 });
 

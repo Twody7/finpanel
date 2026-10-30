@@ -5,19 +5,29 @@ import { IconButton } from "@/shared/ui/IconButton";
 import { useRefreshPrices } from "./useRefreshPrices";
 
 /**
- * The ↻ after "Updated at" (Ruling 52): asks for the household's prices now. It spins until
- * the refresh has finished and the figures are read again, and waits, dimmed, for five minutes
+ * The ↻ after "Updated at" (Ruling 52): asks for the household's prices now, and Kraken's
+ * units and cash with them (Ruling 96). It spins until the refresh and every Kraken sync it
+ * queued have finished and the figures are read again, and waits, dimmed, for five minutes
  * after a refresh, saying until when. `aria-disabled` rather than `disabled`, so the tooltip
  * and the reason still reach a pointer and the keyboard.
  */
 export function RefreshPricesButton({
   nextAllowedAt,
+  kraken = false,
 }: {
   nextAllowedAt: string | null;
+  /** A Kraken account is connected: the ↻ syncs it too, and says so. */
+  kraken?: boolean;
 }) {
   const { t } = useTranslation();
   const reasonId = useId();
   const { refresh, busy, waitingUntil } = useRefreshPrices(nextAllowedAt);
+  const label = t(
+    kraken ? "investments.refresh.labelKraken" : "investments.refresh.label",
+  );
+  const busyLabel = t(
+    kraken ? "investments.refresh.busyKraken" : "investments.refresh.busy",
+  );
   const reason =
     !busy && waitingUntil
       ? t("investments.refresh.waiting", { time: waitingUntil })
@@ -28,12 +38,8 @@ export function RefreshPricesButton({
         size="sm"
         // The line keeps its text height: the 32px target overlaps the gap around it.
         className={`-my-1.5 ${reason ? "cursor-not-allowed opacity-55" : ""}`}
-        label={t("investments.refresh.label")}
-        title={
-          busy
-            ? t("investments.refresh.busy")
-            : (reason ?? t("investments.refresh.label"))
-        }
+        label={label}
+        title={busy ? busyLabel : (reason ?? label)}
         aria-disabled={busy || waitingUntil !== null || undefined}
         aria-busy={busy || undefined}
         aria-describedby={reason ? reasonId : undefined}
@@ -51,7 +57,7 @@ export function RefreshPricesButton({
         </span>
       )}
       <span role="status" className="sr-only">
-        {busy ? t("investments.refresh.busy") : ""}
+        {busy ? busyLabel : ""}
       </span>
     </>
   );

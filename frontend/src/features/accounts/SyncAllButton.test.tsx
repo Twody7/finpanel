@@ -44,3 +44,19 @@ test("the blocked reason speaks of one bank as one bank, and of several as sever
   ]);
   expect(mixed).not.toMatch(/the banks/);
 });
+
+test("a refused Kraken key blocks Sync all only when nothing else can sync, and says Replace key", () => {
+  const refused = bank({
+    id: "k",
+    kind: "exchange",
+    connection_id: null,
+    connection_status: "failed",
+  });
+  expect(reason([refused])).toBe(
+    "Nothing can sync until Kraken has a new key: use Replace key on its card.",
+  );
+  expect(reason([refused, bank({})])).toBeNull();
+  expect(reason([refused, bank({ connection_status: "expired" })])).toBe(
+    "Nothing can sync until you reconnect: use Reconnect on the bank's card. For Kraken, use Replace key on its card.",
+  );
+});

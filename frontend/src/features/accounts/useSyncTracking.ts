@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { api, unwrap } from "@/shared/api/client";
 import { useToast } from "@/shared/ui/Toast";
 import type { components } from "@/shared/api/schema";
+import { investmentsKeys } from "@/features/investments/api";
 import { summarise, type SkippedAccount, type SyncResult } from "./syncSummary";
 
 type JobRun = components["schemas"]["JobRunOut"];
@@ -39,12 +40,19 @@ type Outcome =
 type TrackedRun = {
   runId: string;
   name: string;
+  /** A Kraken account's run: no transactions, and its end moves Investments' figures. */
+  exchange: boolean;
   startedAt: number;
   outcome: Outcome;
 };
 
-/** One Sync all: the accounts it started, and the ones it left waiting. */
-type Batch = { accountIds: string[]; skipped: SkippedAccount[] };
+/** One Sync all (or a Kraken key's first sync): the accounts it started, the ones it left
+ * waiting, and whether a clean end goes unsaid (`quiet`: its dialog already said "connected"). */
+type Batch = {
+  accountIds: string[];
+  skipped: SkippedAccount[];
+  quiet: boolean;
+};
 
 export type SyncRowState =
   | { phase: "polling" }
@@ -53,14 +61,21 @@ export type SyncRowState =
   | { phase: "problem"; detail: string; resolvedAt: number }
   | { phase: "timeout" };
 
-export type StartedRun = { accountId: string; runId: string; name: string };
+export type StartedRun = {
+  accountId: string;
+  runId: string;
+  name: string;
+  /** A Kraken account's run. */
+  exchange?: boolean;
+};
 
-function result(name: string, outcome: Outcome): SyncResult {
+function result(record: TrackedRun): SyncResult {
+  const { name, outcome, exchange } = record;
   switch (outcome.kind) {
     case "done":
-      return { kind: "done", name, created: outcome.created };
+      return { kind: "done", name, created: outcome.created, exchange };
     case "failed":
-      return { kind: "failed", name, status: outcome.status };
+      return { kind: "failed", name, status: outcome.status, exchange };
     case "crashed":
       return { kind: "crashed", name, error: outcome.error };
     case "problem":
@@ -139,6 +154,7 @@ export function useSyncTracking() {
     // The toast fires after that, outside anything React might call more than once.
     let changed = false;
     let finished = false;
+    let exchangeFinished = false;
     const next = { ...records };
     const now = Date.now();
     active.forEach(([accountId, record], i) => {
@@ -150,6 +166,7 @@ export function useSyncTracking() {
         };
         changed = true;
         finished = true;
+        if (record.exchange) exchangeFinished = true;
       } else if (
         record.outcome.kind === "pending" &&
         now - record.startedAt > TIMEOUT_MS
@@ -165,21 +182,22 @@ export function useSyncTracking() {
     // poll. Home follows that list for its own figures (`useFollowSyncs`). A run that only
     // turned slow changed nothing on the server.
     if (finished) void qc.invalidateQueries({ queryKey: ["accounts"] });
+    // A Kraken sync moved coins: the investments figures (the page, Home's tile, the
+    // accounts' "Holds" lines) are read again too.
+    if (exchangeFinished)
+      void qc.invalidateQueries({ queryKey: investmentsKeys.overviews });
     if (
       batch &&
       batch.accountIds.every((id) => next[id]?.outcome.kind !== "pending")
     ) {
       setBatch(null);
-      toast.push(
-        summarise(
-          batch.accountIds.map((id) =>
-            result(next[id]!.name, next[id]!.outcome),
-          ),
-          batch.skipped,
-          t,
-          i18n.language,
-        ),
+      const summary = summarise(
+        batch.accountIds.map((id) => result(next[id]!)),
+        batch.skipped,
+        t,
+        i18n.language,
       );
+      if (!(batch.quiet && summary.kind === "success")) toast.push(summary);
     }
     // `results` (recreated by useQueries on every poll tick) is what should retrigger this;
     // `active`/`records`/`batch` are derived from state in the same render and would be
@@ -214,9 +232,15 @@ export function useSyncTracking() {
     return () => timers.forEach(clearTimeout);
   }, [records]);
 
-  /** Follows the runs a Sync all started; `skipped` are the accounts it left waiting. */
+  /** Follows the runs a Sync all started; `skipped` are the accounts it left waiting. `quiet`
+   * leaves a clean end unsaid (a Kraken key's first sync: its dialog said so already); a
+   * problem is said all the same. Runs started while a batch is followed join it. */
   const start = useCallback(
-    (runs: StartedRun[], skipped: SkippedAccount[]) => {
+    (
+      runs: StartedRun[],
+      skipped: SkippedAccount[],
+      { quiet = false }: { quiet?: boolean } = {},
+    ) => {
       if (runs.length === 0) {
         // Nothing to wait for: say at once what was left waiting, and why.
         toast.push(summarise([], skipped, t, i18n.language));
@@ -231,13 +255,26 @@ export function useSyncTracking() {
             {
               runId: r.runId,
               name: r.name,
+              exchange: !!r.exchange,
               startedAt,
               outcome: { kind: "pending" } as Outcome,
             },
           ]),
         ),
       }));
-      setBatch({ accountIds: runs.map((r) => r.accountId), skipped });
+      const ids = runs.map((r) => r.accountId);
+      setBatch((prev) =>
+        prev
+          ? {
+              accountIds: [
+                ...prev.accountIds,
+                ...ids.filter((id) => !prev.accountIds.includes(id)),
+              ],
+              skipped: [...prev.skipped, ...skipped],
+              quiet: prev.quiet && quiet,
+            }
+          : { accountIds: ids, skipped, quiet },
+      );
       setBoostUntil(startedAt + SYNC_BOOST_MS);
     },
     [toast, t, i18n.language],

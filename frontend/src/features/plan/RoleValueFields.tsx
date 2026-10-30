@@ -6,6 +6,7 @@ import {
   type Draft,
   type FieldErrors,
   type RoledAccount,
+  takesMatchText,
 } from "./roleDraft";
 import { ShareField } from "./ShareField";
 
@@ -63,7 +64,7 @@ export function RoleValueFields({
           onChange={(share) => onChange({ ...draft, share })}
         />
       )}
-      {isDestination(account.role) && account.kind === "manual" && (
+      {isDestination(account.role) && takesMatchText(account.kind) && (
         <Input
           label={t("admin.plan.accounts.matchText")}
           hint={t("admin.plan.accounts.matchHint")}

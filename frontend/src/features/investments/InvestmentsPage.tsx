@@ -19,6 +19,7 @@ import { HoldingsCard, HoldingsCardSkeleton } from "./HoldingsCard";
 import { InvestmentsKpis, InvestmentsKpisSkeleton } from "./InvestmentsKpis";
 import { useRailSpace } from "./railFit";
 import { RecentActivity, RecentActivitySkeleton } from "./RecentActivity";
+import { KrakenSync, krakenState } from "./KrakenSync";
 import { RefreshPricesButton } from "./RefreshPricesButton";
 import { SplitDonuts, SplitDonutsSkeleton, splitShown } from "./SplitDonuts";
 import { StartPanel } from "./StartPanel";
@@ -62,6 +63,11 @@ const RAIL_ALONE = "grid grid-cols-1 gap-6 3xl:flex 3xl:flex-col";
  * held in. The cash at brokers and exchanges is edited on Admin → Accounts. Children's
  * holdings never appear here.
  */
+/** The page's heading: where focus goes once Kraken is connected from the empty page. */
+const TITLE_ID = "investments-title";
+const focusTitle = () =>
+  setTimeout(() => document.getElementById(TITLE_ID)?.focus(), 0);
+
 export function InvestmentsPage() {
   const { t } = useTranslation();
   useDocumentTitle(t("investments.title"));
@@ -84,6 +90,7 @@ export function InvestmentsPage() {
     <section className={PAGE}>
       <PageHeader
         title={t("investments.title")}
+        titleId={TITLE_ID}
         description={
           data ? (
             <UpdatedLine overview={data} />
@@ -114,7 +121,11 @@ export function InvestmentsPage() {
           </div>
         </div>
       ) : data.groups.length === 0 ? (
-        <StartPanel onTrade={actions.trade} onImport={actions.importFrom} />
+        <StartPanel
+          onTrade={actions.trade}
+          onImport={actions.importFrom}
+          onKrakenConnected={focusTitle}
+        />
       ) : (
         <Sections overview={data} actions={actions} />
       )}
@@ -202,8 +213,9 @@ function HouseholdSections({
 }
 
 /**
- * When the prices were last updated, under the title ("Updated at 19:23"), the ↻ that asks for
- * them now (Ruling 52), and an ⓘ naming the ones out of date. The time is plain text, never
+ * When the prices were last updated, under the title ("Updated at 19:23"), then when Kraken
+ * last synced ("· Kraken 19:20", or what is wrong with it), the ↻ that asks for both now
+ * (Rulings 52, 96), and an ⓘ naming the prices out of date. The times are plain text, never
  * announced: automatic refreshes would chatter.
  */
 export function UpdatedLine({ overview }: { overview: Overview }) {
@@ -211,13 +223,24 @@ export function UpdatedLine({ overview }: { overview: Overview }) {
   const locale = useLocale();
   const now = useNow(60_000);
   if (overview.groups.length === 0) return null;
+  const kraken = krakenState(overview.exchanges);
+  const krakenPart = kraken && (
+    <>
+      <span aria-hidden="true">·</span>
+      <KrakenSync state={kraken} />
+    </>
+  );
   const refresh = (
-    <RefreshPricesButton nextAllowedAt={overview.next_refresh_allowed_at} />
+    <RefreshPricesButton
+      nextAllowedAt={overview.next_refresh_allowed_at}
+      kraken={overview.exchanges.some((e) => e.connected)}
+    />
   );
   if (!overview.prices_as_of)
     return (
       <span className="flex flex-wrap items-center gap-x-1.5">
         <span>{t("investments.updated.waiting")}</span>
+        {krakenPart}
         {refresh}
       </span>
     );
@@ -240,6 +263,7 @@ export function UpdatedLine({ overview }: { overview: Overview }) {
           components={{ time: <time dateTime={overview.prices_as_of} /> }}
         />
       </span>
+      {krakenPart}
       {refresh}
       {overview.stale > 0 && (
         <InfoTip

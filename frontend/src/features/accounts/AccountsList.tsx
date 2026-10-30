@@ -3,6 +3,8 @@ import { useTranslation } from "react-i18next";
 import { Wallet } from "lucide-react";
 import { CARD } from "@/shared/ui/Card";
 import { ConnectionGroup } from "./ConnectionGroup";
+import { KrakenGroup } from "./KrakenGroup";
+import { isExchange } from "./kraken";
 import { AccountRows, type AccountRowHandlers } from "./AccountRow";
 import { visibleConnections } from "./status";
 import { useSyncTracking, type SyncTracking } from "./useSyncTracking";
@@ -12,14 +14,18 @@ type Props = {
   onManage: (account: Account) => void;
   /** Set by the return-from-redirect panel once a connection was just authorized. */
   highlightConnectionId: string | null;
+  /** A Kraken account just connected: its card is picked out and scrolled to. */
+  highlightAccountId?: string | null;
+  /** Opens the Kraken key dialog for that account (Replace key, Connect again). */
+  onReplaceKey?: (account: Account) => void;
   /** The host's tracking, shared with its Sync all button; without one the list tracks its
    *  own. */
   tracking?: SyncTracking;
 };
 
 /**
- * The grouped accounts list: one card per bank connection with its accounts beneath, then
- * a trailing manual card. Replaces two stacked sections with one list, so a connection's
+ * The grouped accounts list: one card per bank connection with its accounts beneath, then one
+ * card per Kraken account (each holds its own key), then a trailing manual card. Replaces two stacked sections with one list, so a connection's
  * consent state sits directly above the accounts it will stop.
  *
  * The archived-accounts disclosure is rendered by `AccountsTab`, not here: it must stay
@@ -29,6 +35,8 @@ type Props = {
 export function AccountsList({
   onManage,
   highlightConnectionId,
+  highlightAccountId = null,
+  onReplaceKey = () => {},
   tracking: hosted,
 }: Props) {
   // Shared by every group below (bank connections and the manual group) so a sync tracked
@@ -39,6 +47,7 @@ export function AccountsList({
   const accounts = useAccounts(tracking.boostUntil);
   const connections = useConnections();
   const highlightRef = useRef<HTMLDivElement | null>(null);
+  const highlightKrakenRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (highlightConnectionId) {
@@ -51,9 +60,19 @@ export function AccountsList({
     // have loaded; re-scrolling on every poll would fight anyone reading the page.
   }, [highlightConnectionId, connections.data]);
 
+  const krakenShown = !!accounts.data?.some((a) => a.id === highlightAccountId);
+  useEffect(() => {
+    if (highlightAccountId && krakenShown)
+      highlightKrakenRef.current?.scrollIntoView?.({
+        behavior: "smooth",
+        block: "center",
+      });
+  }, [highlightAccountId, krakenShown]);
+
   const allAccounts = accounts.data ?? [];
   const allConnections = connections.data ?? [];
   const manualAccounts = allAccounts.filter((a) => a.kind === "manual");
+  const krakenAccounts = allAccounts.filter(isExchange);
 
   return (
     <div className="flex flex-col gap-4">
@@ -71,6 +90,24 @@ export function AccountsList({
               connection={connection}
               accounts={own}
               onManage={onManage}
+              highlighted={isHighlighted}
+              tracking={tracking}
+            />
+          </div>
+        );
+      })}
+
+      {krakenAccounts.map((account) => {
+        const isHighlighted = account.id === highlightAccountId;
+        return (
+          <div
+            key={account.id}
+            ref={isHighlighted ? highlightKrakenRef : undefined}
+          >
+            <KrakenGroup
+              account={account}
+              onManage={onManage}
+              onReplaceKey={onReplaceKey}
               highlighted={isHighlighted}
               tracking={tracking}
             />

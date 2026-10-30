@@ -3,7 +3,8 @@ import { useAccountMutations, type Account } from "./useAccounts";
 
 /**
  * Sync all, wherever its button sits (Accounts, Home): one request that queues a run per bank
- * account that can sync now, then the app's tracker follows those runs. Busy from the click
+ * and Kraken account that can sync now, then the app's tracker follows those runs (a Kraken
+ * run's end refreshes Investments too). Busy from the click
  * until the last run has finished, whichever page started it.
  */
 export function useSyncAll(accounts: Account[]) {
@@ -16,6 +17,9 @@ export function useSyncAll(accounts: Account[]) {
     if (busy) return;
     const names = new Map(accounts.map((a) => [a.id, a.display_name]));
     const name = (id: string) => names.get(id) ?? id;
+    const exchange = new Set(
+      accounts.filter((a) => a.kind === "exchange").map((a) => a.id),
+    );
     syncAll
       .mutateAsync()
       .then((out) =>
@@ -24,6 +28,7 @@ export function useSyncAll(accounts: Account[]) {
             accountId: r.account_id,
             runId: r.run.id,
             name: name(r.account_id),
+            exchange: exchange.has(r.account_id),
           })),
           out.skipped.map((s) => ({
             name: name(s.account_id),

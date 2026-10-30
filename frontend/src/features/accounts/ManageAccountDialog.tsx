@@ -34,8 +34,9 @@ export const SYNC_INTERVAL_OPTIONS = [6, 12, 24] as const;
 
 /**
  * Everything the accounts table doesn't carry for one account: its name, then sync settings
- * and history depth for a bank account, the manual balance for a manual one, then (for both)
- * the account's monthly-plan role and whether it shows in Expenses, and Archive and Delete.
+ * and history depth for a bank account, the manual balance for a manual one, then (for all)
+ * the account's monthly-plan role and, but for Kraken's, whether it shows in Expenses, and
+ * Archive and Delete.
  */
 export function ManageAccountDialog({ account: opened, onClose }: Props) {
   const { t } = useTranslation();
@@ -54,6 +55,10 @@ export function ManageAccountDialog({ account: opened, onClose }: Props) {
   const planTitleId = useId();
 
   const isManual = account.kind === "manual";
+  // A bank's own settings (interval, history, its transactions): neither a manual account
+  // nor Kraken's has them. Kraken syncs every 6 hours, keeps no transactions, and its cash
+  // comes from Kraken.
+  const isBank = account.kind === "bank";
   // Nothing syncs on a disconnected connection, so its sync controls would only mislead.
   const disconnected = account.connection_status === "revoked";
   const identity = [
@@ -109,7 +114,7 @@ export function ManageAccountDialog({ account: opened, onClose }: Props) {
               are on and one exists. */}
           <AccountOwnerSelect account={account} />
 
-          {!isManual && disconnected && (
+          {isBank && disconnected && (
             <div className="flex flex-col gap-2">
               <p className="text-sm text-text-muted">
                 {t("accounts.manage.transactionCount", {
@@ -124,7 +129,7 @@ export function ManageAccountDialog({ account: opened, onClose }: Props) {
             </div>
           )}
 
-          {!isManual && !disconnected && (
+          {isBank && !disconnected && (
             <div className="flex flex-col gap-4">
               <Select
                 className="w-full"
@@ -187,7 +192,11 @@ export function ManageAccountDialog({ account: opened, onClose }: Props) {
             <SectionHeader
               as="h3"
               titleId={planTitleId}
-              title={t("accounts.plan.title")}
+              title={t(
+                account.kind === "exchange"
+                  ? "accounts.plan.titlePlanOnly"
+                  : "accounts.plan.title",
+              )}
             />
             <AccountPlanSection account={account} />
           </section>

@@ -130,7 +130,7 @@ export function useEnableBankingConfigured() {
  * an account that no longer exists would 404 and flash "Couldn't check" just before the
  * dialog closes.
  */
-function invalidateEverything(qc: QueryClient) {
+export function invalidateEverything(qc: QueryClient) {
   return qc.invalidateQueries({
     predicate: (q) => !q.queryKey.includes("deletion"),
   });

@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { Trans, useTranslation } from "react-i18next";
-import { AlertCircle } from "lucide-react";
+import { AlertCircle, Link2 } from "lucide-react";
 import { RowMenu } from "@/features/expenses/transactions/RowMenu";
 import { useLocale } from "@/features/household/useLocale";
 import { abs, compare, sign } from "@/shared/decimal";
@@ -68,6 +68,8 @@ export type LineHandlers = {
   onRelist: (line: Line) => void;
   /** Whether an account the line is held in is archived (known once accounts load). */
   isArchived: (accountId: string) => boolean;
+  /** Whether it is synced from Kraken: its units change only there. */
+  isExchange: (accountId: string) => boolean;
 };
 
 /** One kind's lines: a row group headed by the kind (an h3) and its total, under Value. */
@@ -126,6 +128,7 @@ function HoldingLine({
   onMenu,
   onRelist,
   isArchived,
+  isExchange,
 }: { line: Line; currency: string } & LineHandlers) {
   const { t, i18n } = useTranslation();
   const locale = useLocale();
@@ -250,6 +253,13 @@ function HoldingLine({
   const noRate = line.value === null && price !== null && !soldOut;
 
   const actions = line.can_buy_more || canSell || menu.length > 0;
+  // Kraken's coins are found by Kraken's code and never moved to another listing (Ruling 97):
+  // another market is only offered where some units were entered by hand.
+  const fromKraken =
+    line.accounts.length > 0 &&
+    line.accounts.every((a) => isExchange(a.account_id));
+  // A code Kraken reports that no price source knows: a line named after it, never priced.
+  const unknownAsset = fromKraken && instrument.kind === "other";
 
   return (
     <>
@@ -314,7 +324,11 @@ function HoldingLine({
               </span>
               {staleBadge}
             </div>
-            <Accounts line={line} isArchived={isArchived} />
+            <Accounts
+              line={line}
+              isArchived={isArchived}
+              isExchange={isExchange}
+            />
           </div>
         </div>
 
@@ -455,15 +469,25 @@ function HoldingLine({
                 aria-hidden="true"
                 className="mt-0.5 h-4 w-4 shrink-0 text-warning"
               />
-              <NextTry line={line} now={now} vocab={vocab} locale={locale} />
+              {unknownAsset ? (
+                <span>
+                  {t("investments.line.noPriceSource", {
+                    symbol: instrument.symbol,
+                  })}
+                </span>
+              ) : (
+                <NextTry line={line} now={now} vocab={vocab} locale={locale} />
+              )}
             </span>
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => onRelist(line)}
-            >
-              {t("investments.line.relist")}
-            </Button>
+            {byHand && (
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => onRelist(line)}
+              >
+                {t("investments.line.relist")}
+              </Button>
+            )}
           </div>
         </div>
       )}
@@ -507,26 +531,44 @@ function NextTry({
   );
 }
 
-/** The accounts a line is held in: one by name; several, each with its units. */
+/** The accounts a line is held in: one by name; several, each with its units. Kraken's are
+ *  marked as synced from it, which is why such a line offers no Buy or Sell. */
 function Accounts({
   line,
   isArchived,
+  isExchange,
 }: {
   line: Line;
   isArchived: (accountId: string) => boolean;
+  isExchange: (accountId: string) => boolean;
 }) {
   const { t } = useTranslation();
   const locale = useLocale();
-  const label = (a: Line["accounts"][number]) =>
-    !a.by_hand && isArchived(a.account_id)
-      ? t("investments.line.archived", { name: a.display_name })
-      : a.display_name;
+  const label = (a: Line["accounts"][number]) => {
+    const name =
+      !a.by_hand && isArchived(a.account_id)
+        ? t("investments.line.archived", { name: a.display_name })
+        : a.display_name;
+    if (!isExchange(a.account_id)) return name;
+    const synced = t("investments.line.syncedFrom");
+    return (
+      <span key={`k-${a.account_id}`} className="whitespace-nowrap">
+        <Link2
+          aria-hidden="true"
+          className="mr-0.5 inline h-3 w-3 align-[-0.125em]"
+        />
+        <span title={synced}>{name}</span>
+        <span className="sr-only"> ({synced})</span>
+      </span>
+    );
+  };
   const parts: ReactNode[] =
     line.accounts.length === 1
       ? [label(line.accounts[0]!)]
       : line.accounts.flatMap((a, i) => [
           i > 0 ? " · " : "",
-          `${label(a)} `,
+          label(a),
+          " ",
           <Sensitive key={a.account_id}>
             {lineUnits(a.units, line.instrument.kind, locale)}
           </Sensitive>,

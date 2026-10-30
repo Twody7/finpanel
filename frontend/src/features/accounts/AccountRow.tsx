@@ -183,7 +183,10 @@ function AccountRow({
               {t(`admin.plan.accounts.roles.${role}`)}
             </Badge>
           )}
-          {!a.in_expenses && <Badge>{t("accounts.notInExpenses")}</Badge>}
+          {/* An exchange account has no entries: Expenses never concerns it. */}
+          {!a.in_expenses && a.kind !== "exchange" && (
+            <Badge>{t("accounts.notInExpenses")}</Badge>
+          )}
         </div>
       </div>
 
@@ -260,10 +263,11 @@ function BalanceCell({
       </div>
     );
   }
-  // A manual balance's type is always the literal "manual", which the status already says.
-  // No time here either: the status says when the balance was last confirmed, once.
+  // A manual balance's type is always the literal "manual", which the status already says;
+  // an exchange's cash is what it reported, with no bank code to explain. No time here
+  // either: the status says when the balance was last confirmed, once.
   const type =
-    a.balance.balance_type === "manual"
+    a.balance.balance_type === "manual" || a.kind === "exchange"
       ? null
       : balanceType(a.balance.balance_type, t);
   return (
@@ -457,6 +461,13 @@ function StatusCell({
           </span>
         );
       case "done":
+        // An exchange has no transactions: "nothing new" would say something it never has.
+        if (account.kind === "exchange")
+          return (
+            <span className="text-xs font-medium text-text">
+              {t("accounts.sync.doneExchange")}
+            </span>
+          );
         return (
           <span className="text-xs font-medium text-text">
             {syncRow.created > 0

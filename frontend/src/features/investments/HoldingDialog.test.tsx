@@ -2308,3 +2308,42 @@ describe("on a child's page", () => {
     expect(edit.queryByText(/You hold/)).not.toBeInTheDocument();
   });
 });
+
+test("History marks Kraken's entries as from Kraken, with a lock where Delete would be", async () => {
+  const kraken = accountFixture({
+    id: "a-kraken",
+    kind: "exchange",
+    display_name: "Kraken",
+    manual_kind: null,
+  });
+  open(
+    { mode: "history", line: lineFixture() },
+    {
+      accounts: [accountFixture(), kraken],
+      entries: [
+        entryFixture(),
+        entryFixture({
+          id: "e-k",
+          account_id: "a-kraken",
+          account_name: "Kraken",
+          type: "opening",
+          units: "3.0000000000",
+          price: null,
+          fees: null,
+          cash_amount: null,
+          cash_currency: null,
+          source: "kraken",
+        }),
+      ],
+    },
+  );
+  const dialog = await dialogNamed("History of GIX");
+  const items = await dialog.findAllByRole("listitem");
+  expect(items[1]).toHaveTextContent("Kraken · From Kraken");
+  expect(
+    within(items[1]!).getByRole("img", { name: "Changes only at Kraken" }),
+  ).toBeInTheDocument();
+  expect(within(items[1]!).queryByRole("button")).not.toBeInTheDocument();
+  // The entry made by hand keeps its Delete.
+  expect(within(items[0]!).getByRole("button")).toBeInTheDocument();
+});

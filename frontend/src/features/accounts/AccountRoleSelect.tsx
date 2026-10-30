@@ -13,6 +13,7 @@ import {
 import {
   ROLES,
   isDestination,
+  takesMatchText,
   type RoleChoice,
 } from "@/features/plan/roleDraft";
 import { api, unwrap } from "@/shared/api/client";
@@ -34,7 +35,8 @@ import { useAccounts, type Account } from "./useAccounts";
 type Before = { plan: PlanAccount; inExpenses: boolean | undefined };
 
 /** The body that restores a stored role with every value it held, or null for "Not in the
- *  routine" (a DELETE). Match text only exists for an account tracked by hand. */
+ *  routine" (a DELETE). Match text only exists for an account tracked by hand or at an
+ *  exchange. */
 function restoreBody(p: PlanAccount): PlanAccountIn | null {
   if (p.role === null) return null;
   if (p.role === "everyday")
@@ -42,7 +44,7 @@ function restoreBody(p: PlanAccount): PlanAccountIn | null {
   return {
     role: p.role,
     share: p.share ?? "0",
-    ...(p.kind === "manual" ? { match_text: p.match_text } : {}),
+    ...(takesMatchText(p.kind) ? { match_text: p.match_text } : {}),
   };
 }
 

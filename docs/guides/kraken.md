@@ -1,0 +1,60 @@
+# Kraken
+
+finpanel can keep the coins and the cash you hold at Kraken up to date on its own. It connects with a **read-only key**: one that can only read your balances, so it can't trade, withdraw or change anything on your Kraken account. It takes about five minutes, once.
+
+> Screenshots of each step are to come. Kraken sometimes moves its settings: if a menu below isn't where this guide says, look for **API** in your account's settings.
+
+## Create a read-only key
+
+On Kraken's website, signed in to your account:
+
+1. Open **Settings**, then **API**, then **Create API key**.
+2. Tick **Query Funds**, and nothing else. Leave every other permission (trading, deposits, withdrawals) unticked: finpanel only reads your balances, and a key that can do more would be a risk with no use.
+3. Choose **Generate key**.
+4. Kraken shows the key in two parts: the **API Key** and the **Private Key**. Copy both into finpanel straight away (next section). Kraken shows the private key **once**: if you close the page before copying it, delete that key and create a new one.
+
+finpanel shows the same steps in its **Connect Kraken** dialog, under **How to create a key**.
+
+## Connect it in finpanel
+
+1. Go to **Admin → Accounts** and choose **Connect Kraken**. (On a new Investments page with nothing held yet, **Connect Kraken** is there too.)
+2. Paste the **API key** and the **Private key**, then choose **Connect**.
+
+finpanel asks Kraken for your balances once to check the key, then stores it encrypted. It's never shown again, not even to you. The new account is called **Kraken** (rename it with ⚙ on its row), and finpanel offers it a role in the Monthly plan, as for any new account. Its coins and cash arrive with its first sync, a few seconds later.
+
+If Kraken refuses the key, the dialog says why and what to do:
+
+- **Kraken refused the key**: the key is wrong or was deleted. Create a new one with only Query Funds ticked and paste both parts again.
+- **This key can't query funds**: tick Query Funds for that key on Kraken (and nothing else), then choose Connect again. The parts you pasted are kept, since Kraken won't show the private key again.
+- **Kraken isn't answering** or **is limiting requests**: try again in a few minutes.
+
+## What finpanel does with it
+
+- **Coins** become holdings on the Investments page, priced by CoinGecko like any coin. Kraken's staked and earning balances of a coin count as that coin. A coin no price source knows is listed by its code, says "No price source", and isn't counted in your worth.
+- **Cash** (euros, dollars and the like) is the Kraken account's balance on the Accounts tab, converted to the account's currency. It counts in Cash available on Home, never in what your investments are worth.
+- Kraken is asked again **every six hours**, with **Sync all** on the Accounts tab, and with **↻** on the Investments page, which refreshes prices and Kraken together.
+- Kraken's units come **only from Kraken**. A holding held only at Kraken has no Buy or Sell; trade on Kraken and finpanel follows. Its **History** marks Kraken's entries "From Kraken", and they change only at Kraken. Trade never offers the Kraken account.
+- In the Monthly plan, a Kraken account with the Investing or Savings role can say what transfers to it look like (Admin → Monthly plan), so the checklist ticks the transfer when the money leaves your bank.
+
+## When something goes wrong
+
+- **Key refused**: Kraken stopped accepting the key (deleted, or its permissions changed). The Kraken card on the Accounts tab says so, with **Replace key**; the notification bell and the Investments page point there too. Replace key keeps the account, its coins and their history. Until then, finpanel stops asking Kraken with that key, and your coins stay at their last synced units.
+- **Rate-limited** or **Failed**: the row says so, and the next sync tries again. ⓘ on a failed row says what was left out.
+
+## Disconnect
+
+**Disconnect** on the Kraken card asks what to do with the account:
+
+- **Keep the account and its coins**: finpanel forgets the key. The account stops updating and its coins stay counted at their last units. **Connect again** on the card puts a new key on the same account.
+- **Delete the account and its coins**: the account, its coins, their history and its cash go too.
+
+Either way, delete the key on Kraken as well: **Settings → API**.
+
+## What's sent
+
+- **To Kraken**: one signed request for your balances, at each sync. Nothing else; the key can't do more.
+- **To CoinGecko**: the code of a coin finpanel doesn't know yet, to find which coin it is. Never your units or amounts.
+
+finpanel takes 10 tries an hour at connecting or replacing a key.
+
+See also the [investments guide](investments.md).

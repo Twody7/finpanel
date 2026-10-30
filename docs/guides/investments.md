@@ -2,7 +2,7 @@
 
 The Investments page keeps what you hold (ETFs, stocks, funds and coins), prices it on its own and values it in your household's currency every day. "Investments" here means the holdings only. Cash waiting at a broker or on a crypto exchange is the balance of a manual account: it counts in Cash available on Home, never in what your investments are worth.
 
-You can start in two ways: record each holding with **Trade**, or bring in your positions and their history once from an XTB or DEGIRO export (see [Start from a broker's export](#start-from-a-brokers-export)).
+You can start in three ways: record each holding with **Trade**, bring in your positions and their history once from an XTB or DEGIRO export (see [Start from a broker's export](#start-from-a-brokers-export)), or connect Kraken, whose coins then stay up to date on their own (see [Kraken](#kraken)).
 
 ## What the page shows
 
@@ -10,7 +10,7 @@ You can start in two ways: record each holding with **Trade**, or bring in your 
 - **Last 30 days** and **Since January**: how that worth changed. The amount includes what you put in or took out; the ▲/▼ % beside it is the market's part alone, and hovering it shows what you put in. A holding with no price on the first day of the period is left out of the change, and the ⓘ says how many. finpanel writes each day's value at 23:30 UTC, so a new page says "Ready tomorrow" until it has a first one, and "From 24 Oct" (say) when its history starts later than the period does.
 - **Split**: two donuts, by kind and by holding.
 - **Holdings**, grouped by kind: each with its logo, units, price and value. The % beside a price is that day's move. Click a column header to order them by name, units, price or value. A holding you sold entirely stays listed as **Sold out** for 30 days after its last entry, so you can still correct a mistaken sale.
-- **Updated at** shows when the newest price arrived. **↻ Refresh prices** asks the sources again straight away; after a refresh, it waits five minutes before the next.
+- **Updated at** shows when the newest price arrived, then, with Kraken connected, when Kraken last synced. **↻ Refresh prices** asks the sources (and Kraken) again straight away; after a refresh, it waits five minutes before the next.
 
 Home's **Investments** tile shows the same worth and its last 30 days.
 
@@ -57,6 +57,10 @@ Both keys are optional, in **Admin → Integrations → Price providers**, each 
 finpanel fetches each listing's logo once and keeps it, so your browser never contacts anyone else for it: from CoinGecko for a coin, and from Financial Modeling Prep for the rest. To stop that, turn off **Fetch logos for your holdings** in the same card. The logos already kept stay, and the others show a letter instead.
 
 What each source receives: the tickers (or a coin's CoinGecko id) of the listings you pick or hold, what you type in Trade's search, and in Change market's, which starts from the holding's ISIN or name and sends it when it opens (both go to Yahoo Finance and CoinGecko), and, when you import a broker's export, what the end of [Start from a broker's export](#start-from-a-brokers-export) lists (Yahoo Finance only). Never your units, amounts or accounts. The README's [Your data stays with you](../../README.md#your-data-stays-with-you) lists every connection finpanel makes.
+
+## Kraken
+
+Coins at Kraken don't need Trade: connect Kraken with a read-only key on the Accounts tab, and its coins and cash sync on their own. A holding held only at Kraken has no Buy or Sell, since its units come from Kraken; a coin you also hold elsewhere keeps them, for the units you entered. The [Kraken guide](kraken.md) shows how to make the key and what finpanel does with it.
 
 ## Children's savings
 
@@ -140,7 +144,7 @@ Before anything is saved, the review shows each holding with the listing finpane
 - **Trades you recorded with Trade** aren't brought in twice: a trade in the file with the same date, units and owner as one you recorded is taken as that one ("already imported"), and keeps the price you entered. Use the broker's own trade date when you record a trade with **Trade**, so the import recognises it. The review reads each new trade as the household's, so one you recorded for a child is matched when you set its **For** to that child.
 - **Sales at XTB.** XTB's report lists the buys behind your open positions only, so units you've sold there since your last import come off as a unit edit, dated the report's last day and without a price. Record the sale with **Sell** before importing to keep its price.
 - **Closed months.** finpanel works out the daily values again from the earliest imported trade, up to a year back. Months you've already closed in the Monthly plan from then on get their investments figure worked out again from those values.
-- **History** shows imported entries as "From XTB's report" or "From DEGIRO's export", and you can delete them there like any other.
+- **History** shows imported entries as "From XTB's report" or "From DEGIRO's export", and you can delete them there like any other. (Kraken's entries say "From Kraken", and change only at Kraken.)
 
 What's sent: the files are read in memory and never kept. To find each holding's listing, finpanel may send Yahoo Finance that line's ISIN, ticker and name, then each result's ticker to look up its currency, unless you already have that listing. A search you type under **Another listing** in the review goes to Yahoo Finance only, the same way. Nothing from an import goes to CoinGecko. Units, amounts and cash stay with you. Each file can be up to 5 MB, with up to 200 holdings and 2,000 lots, and finpanel takes 20 uploads and saves an hour.
 

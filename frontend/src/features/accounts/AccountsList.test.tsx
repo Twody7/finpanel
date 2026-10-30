@@ -1146,3 +1146,157 @@ test("an account in a child's name says whose it is, and keeps what it holds", a
     await within(row).findByText("Holds €750.00 in investments"),
   ).toBeInTheDocument();
 });
+
+const krakenAccount = {
+  ...bankAccount,
+  id: "k1",
+  kind: "exchange",
+  connection_id: null,
+  aspsp_name: null,
+  connection_status: "active",
+  display_name: "Kraken",
+  provider_name: "Kraken",
+  product: null,
+  iban_tail: null,
+  transaction_count: 0,
+  balance: {
+    amount: "120.4000",
+    currency: "EUR",
+    balance_type: "provider",
+    reference_date: "2026-10-30",
+    source: "provider",
+    captured_at: new Date(Date.now() - 5 * 60 * 1000).toISOString(),
+  },
+};
+
+test("a Kraken account shows when it last synced and can be disconnected", async () => {
+  let deleted: string | null = null;
+  server.use(
+    http.delete("/api/v1/investments/kraken/:id", ({ params }) => {
+      deleted = params.id as string;
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
+  show([bankAccount, krakenAccount], [connection]);
+  // Its own card, after the bank's: the key's state and its two actions.
+  await screen.findByRole("heading", { name: "Kraken", level: 3 });
+  const headings = screen.getAllByRole("heading", { level: 3 });
+  expect(headings.map((h) => h.textContent)).toEqual(["Mock ASPSP", "Kraken"]);
+  // The bank's card says Active too.
+  expect(screen.getAllByText("Active")).toHaveLength(2);
+  expect(screen.getByText("Read-only key")).toBeInTheDocument();
+
+  // One row, named as the account only: the card already says Kraken.
+  const rows = within(
+    screen.getByRole("table", { name: "Kraken" }),
+  ).getAllByRole("row");
+  expect(rows).toHaveLength(2);
+  const row = rows[1]!;
+  expect(within(row).getByText(/Synced/)).toHaveTextContent(
+    "Synced 5 minutes ago",
+  );
+  // Kraken's cash, with no bank balance code under it.
+  expect(within(row).getByText("€120.40")).toBeInTheDocument();
+  expect(within(row).queryByText("provider")).not.toBeInTheDocument();
+  expect(within(row).queryByText("Not in Expenses")).not.toBeInTheDocument();
+
+  const user = userEvent.setup();
+  await user.click(
+    screen.getByRole("button", { name: "Disconnect Kraken from Kraken" }),
+  );
+  const dialog = await screen.findByRole("dialog", {
+    name: "Disconnect Kraken from Kraken?",
+  });
+  // Keep is the default, and focused.
+  const keep = within(dialog).getByRole("radio", {
+    name: /^Keep the account and its coins/,
+  });
+  expect(keep).toBeChecked();
+  await waitFor(() => expect(keep).toHaveFocus());
+  await user.click(within(dialog).getByRole("button", { name: "Disconnect" }));
+  await waitFor(() => expect(deleted).toBe("k1"));
+  expect(
+    await screen.findByText(
+      "Disconnected from Kraken. Kraken keeps its coins.",
+    ),
+  ).toBeInTheDocument();
+});
+
+test("deleting a Kraken account goes through the account's own delete, with its name", async () => {
+  let removed: string | null = null;
+  let forgotten = false;
+  server.use(
+    http.get("/api/v1/accounts/:id/deletion", () =>
+      HttpResponse.json({
+        account_id: "k1",
+        display_name: "Kraken",
+        items: [
+          { key: "holdings", count: 2 },
+          { key: "investment_entries", count: 5 },
+        ],
+      }),
+    ),
+    http.delete("/api/v1/accounts/:id", ({ request, params }) => {
+      removed = `${params.id as string}?${new URL(request.url).search}`;
+      return new HttpResponse(null, { status: 204 });
+    }),
+    http.delete("/api/v1/investments/kraken/:id", () => {
+      forgotten = true;
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
+  show([krakenAccount], []);
+  const user = userEvent.setup();
+  await user.click(
+    await screen.findByRole("button", {
+      name: "Disconnect Kraken from Kraken",
+    }),
+  );
+  const dialog = await screen.findByRole("dialog");
+  await user.click(
+    within(dialog).getByRole("radio", {
+      name: /^Delete the account and its coins/,
+    }),
+  );
+  const confirm = within(dialog).getByRole("button", {
+    name: "Disconnect and delete",
+  });
+  expect(confirm).toBeDisabled();
+  await within(dialog).findByText(/Deleting it also removes/);
+  await user.type(within(dialog).getByRole("textbox"), "kraken");
+  await user.click(confirm);
+  await waitFor(() => expect(removed).toBe("k1??confirm_name=kraken"));
+  expect(forgotten).toBe(false);
+  expect(
+    await screen.findByText("Disconnected and deleted Kraken."),
+  ).toBeInTheDocument();
+});
+
+test("a disconnected Kraken account says so, and offers Connect again and Delete", async () => {
+  show(
+    [
+      {
+        ...krakenAccount,
+        connection_status: "revoked",
+        last_sync_status: "credentials",
+      },
+    ],
+    [],
+  );
+  // On the card, and on the row with when it last synced.
+  expect(await screen.findAllByText("Disconnected")).toHaveLength(2);
+  expect(
+    screen.getByText("No longer syncs. Coins stay at their last units."),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByRole("button", { name: "Connect Kraken to Kraken again" }),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByRole("button", { name: "Delete Kraken" }),
+  ).toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: /^Disconnect/ }),
+  ).not.toBeInTheDocument();
+  // No refused-key alert on an account that no longer has a key.
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+});

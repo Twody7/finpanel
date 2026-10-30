@@ -241,7 +241,7 @@ export function DisconnectDialog({
  * One radio option as a whole click target. The checked one carries an inset bar as well as
  * the border colour, so the choice is not colour alone.
  */
-const Choice = forwardRef<
+export const Choice = forwardRef<
   HTMLInputElement,
   {
     name: string;

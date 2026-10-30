@@ -102,3 +102,21 @@ test("the shares total counts only destinations in the plan's currency", () => {
     }),
   ).toBe("85.0000");
 });
+
+test("a Kraken destination says what transfers to it look like, as one tracked by hand does", () => {
+  // Kraken has no incoming entries to match: its line is ticked by the money leaving (Ruling 106).
+  const kraken = { ...roled("a-crypto"), kind: "exchange" as const };
+  expect(
+    toRoleBody(kraken, { ...savedDraft(kraken), match: " KRAKEN " }),
+  ).toEqual({
+    role: "investing",
+    share: "25.00",
+    match_text: "KRAKEN",
+  });
+  expect(isDirty(kraken, { ...savedDraft(kraken), match: "KRAKEN" })).toBe(
+    true,
+  );
+  // A bank takes none: its own incoming entry is matched.
+  const bank = { ...roled("a-crypto"), kind: "bank" as const };
+  expect(toRoleBody(bank, savedDraft(bank))).not.toHaveProperty("match_text");
+});

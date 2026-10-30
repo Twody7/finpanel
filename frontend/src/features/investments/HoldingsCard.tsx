@@ -57,6 +57,9 @@ export function HoldingsCard({
   // Open accounts only: a line's account missing from them is archived.
   const open = useAccounts().data;
   const isArchived = (id: string) => !!open && !open.some((a) => a.id === id);
+  // Kraken's accounts: their units come from Kraken (Ruling 94), and the line says so.
+  const isExchange = (id: string) =>
+    !!open?.some((a) => a.id === id && a.kind === "exchange");
   const [order, setOrder] = useHoldingOrder();
   // The import is the household's (Ruling 73): never on a child's page.
   const owner = useOwner();
@@ -135,6 +138,7 @@ export function HoldingsCard({
                 onMenu={actions.menu}
                 onRelist={actions.relist}
                 isArchived={isArchived}
+                isExchange={isExchange}
               />
             ))}
           </div>

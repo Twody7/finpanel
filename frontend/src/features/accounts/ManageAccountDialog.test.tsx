@@ -1182,3 +1182,46 @@ test("Belongs to keeps the keyboard focus while it saves", async () => {
   ).toBeInTheDocument();
   expect(select).toHaveFocus();
 });
+
+test("a Kraken account's settings hold its name, role, Archive and Delete, and nothing Kraken decides", async () => {
+  planLists([
+    planAccountFixture({
+      account_id: "k1",
+      display_name: "Kraken",
+      kind: "exchange",
+      role: "investing",
+    }),
+  ]);
+  const kraken = {
+    ...bank,
+    id: "k1",
+    kind: "exchange",
+    connection_id: null,
+    aspsp_name: null,
+    display_name: "Kraken",
+    iban_tail: null,
+    transaction_count: 0,
+    balance: { ...bank.balance, balance_type: "provider" },
+  };
+  render(<ManageAccountDialog account={kraken} onClose={() => {}} />, {
+    wrapper: TestProviders,
+  });
+  expect(screen.getByLabelText("Name")).toHaveValue("Kraken");
+  // The role is there, under a title that no longer says Expenses.
+  expect(
+    await screen.findByRole("heading", { name: "Monthly plan" }),
+  ).toBeInTheDocument();
+  expect(await screen.findByRole("combobox")).toBeInTheDocument();
+  // Kraken syncs every 6 hours, keeps no transactions, and its cash comes from Kraken.
+  expect(screen.queryByLabelText(/how often/i)).not.toBeInTheDocument();
+  expect(screen.queryByLabelText(/how far back/i)).not.toBeInTheDocument();
+  expect(screen.queryByText(/transactions/i)).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: "Save" }),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("switch", { name: /Show in Expenses/ }),
+  ).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Archive" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Delete" })).toBeInTheDocument();
+});

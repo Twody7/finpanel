@@ -1,4 +1,4 @@
-import { syncableAccounts } from "@/features/accounts/syncSummary";
+import { syncableBanks } from "@/features/accounts/syncSummary";
 import type { Account } from "@/features/accounts/useAccounts";
 import type { SyncTracking } from "@/features/accounts/useSyncTracking";
 
@@ -53,7 +53,7 @@ export function homeSyncStatus(
   tracking: SyncSource,
   now: number,
 ): HomeSyncStatus | null {
-  const bank = syncableAccounts(accounts);
+  const bank = syncableBanks(accounts);
   if (bank.length === 0) return null;
 
   const states = new Map(bank.map((a) => [a.id, tracking.state(a.id)]));

@@ -1,11 +1,12 @@
 import type { TFunction } from "i18next";
 import type { Account } from "./useAccounts";
 
-/** How one account's run ended, as far as the toast is concerned. */
+/** How one account's run ended, as far as the toast is concerned. `exchange` marks a Kraken
+ * account's: it has no transactions, and its problems are Kraken's, never the bank's. */
 export type SyncResult =
-  | { kind: "done"; name: string; created: number }
-  // The bank's answer for this account (`metadata.failures[].status`).
-  | { kind: "failed"; name: string; status: string }
+  | { kind: "done"; name: string; created: number; exchange?: boolean }
+  // The bank's (or Kraken's) answer for this account (`metadata.failures[].status`).
+  | { kind: "failed"; name: string; status: string; exchange?: boolean }
   // The run itself failed (the job raised, or a restart cut it off).
   | { kind: "crashed"; name: string; error: string }
   // The sync could not run at all (Enable Banking not set up).
@@ -16,18 +17,35 @@ export type SyncResult =
 
 export type SkippedAccount = { name: string; reason: string };
 
-/** Why Sync all can't run at all, or null when it can. Only asked when there is at least one
- * bank account that could ever sync (`syncableAccounts`). */
-export type SyncAllBlock = "reconnect" | "rateLimited" | "mixed" | null;
+/** Why Sync all can't run at all, or null when it can: what the banks wait for (`bank`), and
+ * whether a Kraken key waits to be replaced (`replaceKey`). Only asked when there is at least
+ * one account that could ever sync (`syncableAccounts`). */
+export type SyncAllBlock = {
+  bank: "reconnect" | "rateLimited" | "mixed" | null;
+  replaceKey: boolean;
+} | null;
 
-/** The bank accounts Sync all is about: not manual, not archived, not disconnected. */
+const isBank = (a: Account) =>
+  a.kind === "bank" &&
+  !a.archived_at &&
+  a.connection_status != null &&
+  a.connection_status !== "revoked";
+
+/** The bank accounts a sync is about: not manual, not archived, not disconnected. Home's
+ * freshness line reads these. */
+export function syncableBanks(accounts: Account[]): Account[] {
+  return accounts.filter(isBank);
+}
+
+/** The accounts Sync all is about: the banks' (`syncableBanks`), and the Kraken accounts
+ * holding a key, refused or not (a refused one waits for Replace key, and says so). */
 export function syncableAccounts(accounts: Account[]): Account[] {
   return accounts.filter(
     (a) =>
-      a.kind === "bank" &&
-      !a.archived_at &&
-      a.connection_status != null &&
-      a.connection_status !== "revoked",
+      isBank(a) ||
+      (a.kind === "exchange" &&
+        !a.archived_at &&
+        (a.connection_status === "active" || a.connection_status === "failed")),
   );
 }
 
@@ -36,28 +54,53 @@ export function bankCount(accounts: Account[]): number {
   return new Set(accounts.map((a) => a.connection_id)).size;
 }
 
-const waitsForReconnect = (a: Account) => a.connection_status !== "active";
+export const waitsForReconnect = (a: Account) =>
+  a.kind === "bank" && a.connection_status !== "active";
+/** A Kraken key Kraken refused: the server skips it until it is replaced (Ruling 105). */
+export const waitsForKey = (a: Account) =>
+  a.kind === "exchange" && a.connection_status === "failed";
 const rateLimited = (a: Account) =>
-  !waitsForReconnect(a) && a.last_sync_status === "rate_limited";
+  a.kind === "bank" &&
+  !waitsForReconnect(a) &&
+  a.last_sync_status === "rate_limited";
 
-/** The bank accounts waiting for a reconnect, and the ones a bank is limiting. */
+/** The bank accounts waiting for a reconnect, the ones a bank is limiting, and the Kraken
+ * accounts waiting for a new key. */
 export function waitingAccounts(accounts: Account[]) {
-  const bank = syncableAccounts(accounts);
+  const all = syncableAccounts(accounts);
   return {
-    reconnect: bank.filter(waitsForReconnect),
-    rateLimited: bank.filter(rateLimited),
+    reconnect: all.filter(waitsForReconnect),
+    rateLimited: all.filter(rateLimited),
+    replaceKey: all.filter(waitsForKey),
   };
 }
 
-/** The same test the server makes (`sync_all_targets`): an active consent and no rate limit
- * the bank last reported. */
+/** The same test the server makes (`sync_all_targets`, `external_sync`): a bank with an
+ * active consent and no rate limit it last reported, or a Kraken key it hasn't refused (a
+ * rate limit there is retried). */
 export function syncAllBlock(accounts: Account[]): SyncAllBlock {
-  const bank = syncableAccounts(accounts);
-  if (bank.some((a) => !waitsForReconnect(a) && !rateLimited(a))) return null;
-  const reconnect = bank.some(waitsForReconnect);
-  const limited = bank.some(rateLimited);
-  if (reconnect && limited) return "mixed";
-  return reconnect ? "reconnect" : "rateLimited";
+  const all = syncableAccounts(accounts);
+  if (
+    all.some(
+      (a) =>
+        (a.kind === "exchange" && !waitsForKey(a)) ||
+        (a.kind === "bank" && !waitsForReconnect(a) && !rateLimited(a)),
+    )
+  )
+    return null;
+  const reconnect = all.some(waitsForReconnect);
+  const limited = all.some(rateLimited);
+  return {
+    bank:
+      reconnect && limited
+        ? "mixed"
+        : reconnect
+          ? "reconnect"
+          : limited
+            ? "rateLimited"
+            : null,
+    replaceKey: all.some(waitsForKey),
+  };
 }
 
 function names(list: { name: string }[], language: string): string {
@@ -99,29 +142,55 @@ export function summarise(
   );
   if (done.length > 0) {
     const created = done.reduce((n, r) => n + r.created, 0);
+    const synced = t("accounts.syncAll.synced", { count: done.length });
+    // Transactions are a bank's: with only Kraken synced, "nothing new" would say nothing.
     parts.push(
-      `${t("accounts.syncAll.synced", { count: done.length })} · ${
-        created > 0
-          ? t("accounts.syncAll.new", { count: created })
-          : t("accounts.syncAll.noneNew")
-      }.`,
+      done.some((r) => !r.exchange)
+        ? `${synced} · ${
+            created > 0
+              ? t("accounts.syncAll.new", { count: created })
+              : t("accounts.syncAll.noneNew")
+          }.`
+        : `${synced}.`,
     );
   }
 
   const failed = results.filter(
     (r): r is Extract<SyncResult, { kind: "failed" }> => r.kind === "failed",
   );
-  const byStatus = (statuses: string[]) =>
-    failed.filter((r) => statuses.includes(r.status));
+  const bankFailed = failed.filter((r) => !r.exchange);
+  const krakenFailed = failed.filter((r) => r.exchange);
+  const byStatus = (
+    list: Extract<SyncResult, { kind: "failed" }>[],
+    statuses: string[],
+  ) => list.filter((r) => statuses.includes(r.status));
   const known = ["rate_limited", "consent_expired", "credentials"];
-  const groups: [string, Extract<SyncResult, { kind: "failed" }>[]][] = [
+  const krakenKnown = ["rate_limited", "credentials"];
+  // A key Kraken refused, whether a run just found it or Sync all left it waiting: one fix.
+  const krakenKey = [
+    ...byStatus(krakenFailed, ["credentials"]),
+    ...skipped.filter((s) => s.reason === "replace_key"),
+  ];
+  const groups: [string, { name: string }[]][] = [
     [
       "accounts.syncAll.failed",
-      failed.filter((r) => !known.includes(r.status)),
+      bankFailed.filter((r) => !known.includes(r.status)),
     ],
-    ["accounts.syncAll.rateLimited", byStatus(["rate_limited"])],
-    ["accounts.syncAll.consentExpired", byStatus(["consent_expired"])],
-    ["accounts.syncAll.credentials", byStatus(["credentials"])],
+    ["accounts.syncAll.rateLimited", byStatus(bankFailed, ["rate_limited"])],
+    [
+      "accounts.syncAll.consentExpired",
+      byStatus(bankFailed, ["consent_expired"]),
+    ],
+    ["accounts.syncAll.credentials", byStatus(bankFailed, ["credentials"])],
+    [
+      "accounts.syncAll.krakenFailed",
+      krakenFailed.filter((r) => !krakenKnown.includes(r.status)),
+    ],
+    [
+      "accounts.syncAll.krakenLimited",
+      byStatus(krakenFailed, ["rate_limited"]),
+    ],
+    ["accounts.syncAll.krakenKey", krakenKey],
   ];
   for (const [key, group] of groups) {
     if (group.length > 0)
