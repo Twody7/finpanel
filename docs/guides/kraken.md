@@ -20,7 +20,14 @@ finpanel shows the same steps in its **Connect Kraken** dialog, under **How to c
 1. Go to **Admin → Accounts** and choose **Connect Kraken**. (On a new Investments page with nothing held yet, **Connect Kraken** is there too.)
 2. Paste the **API key** and the **Private key**, then choose **Connect**.
 
-finpanel asks Kraken for your balances once to check the key, then stores it encrypted. It's never shown again, not even to you. The new account is called **Kraken** (rename it with ⚙ on its row), and finpanel offers it a role in the Monthly plan, as for any new account. Its coins and cash arrive with its first sync, a few seconds later.
+finpanel asks Kraken for your balances once to check the key, then stores it encrypted. It's never shown again, not even to you. The new account is called **Kraken** (rename it with ⚙ on its row), and finpanel offers it a role in the Monthly plan, as for any new account. Its coins and cash arrive with its first sync, a few seconds later. Its currency is your household's when your Kraken account holds that currency, even at zero; otherwise the one you hold most of.
+
+If you already have a Kraken account in finpanel (connected, disconnected or archived), finpanel can't always tell whether a new key is for that same Kraken account: its coins may have moved since its last sync. Then the dialog asks, keeping what you pasted:
+
+- **Replace key on {name}** or **Connect {name} again**: the key is for that account. It goes on it, with its coins and their history kept.
+- **It's another Kraken account**: a second Kraken login of yours. finpanel connects it as a new account.
+
+A key that is exactly one of your accounts' (the same key, or the very same coins) is refused instead: its coins would count twice.
 
 If Kraken refuses the key, the dialog says why and what to do:
 
@@ -31,7 +38,8 @@ If Kraken refuses the key, the dialog says why and what to do:
 ## What finpanel does with it
 
 - **Coins** become holdings on the Investments page, priced by CoinGecko like any coin. Kraken's staked and earning balances of a coin count as that coin. A coin no price source knows is listed by its code, says "No price source", and isn't counted in your worth.
-- **Cash** (euros, dollars and the like) is the Kraken account's balance on the Accounts tab, converted to the account's currency. It counts in Cash available on Home, never in what your investments are worth.
+- **Cash** (euros, dollars and the like) is the Kraken account's balance on the Accounts tab, converted to the account's currency at the day's European Central Bank rate. It counts in Cash available on Home, never in what your investments are worth. A currency with no rate yet is left out, and the balance keeps its last full figure until it has one; ⓘ on the row says so.
+- The Kraken account never shows in **Expenses**, and takes no entries added by hand: everything in it comes from Kraken.
 - Kraken is asked again **every six hours**, with **Sync all** on the Accounts tab, and with **↻** on the Investments page, which refreshes prices and Kraken together.
 - Kraken's units come **only from Kraken**. A holding held only at Kraken has no Buy or Sell; trade on Kraken and finpanel follows. Its **History** marks Kraken's entries "From Kraken", and they change only at Kraken. Trade never offers the Kraken account.
 - In the Monthly plan, a Kraken account with the Investing or Savings role can say what transfers to it look like (Admin → Monthly plan), so the checklist ticks the transfer when the money leaves your bank.
@@ -52,7 +60,7 @@ Either way, delete the key on Kraken as well: **Settings → API**.
 
 ## What's sent
 
-- **To Kraken**: one signed request for your balances, at each sync. Nothing else; the key can't do more.
+- **To Kraken**: one request for your balances at each sync, signed with your key. finpanel stores the balances Kraken sends back. Nothing else; the key can't do more.
 - **To CoinGecko**: the code of a coin finpanel doesn't know yet, to find which coin it is. Never your units or amounts.
 
 finpanel takes 10 tries an hour at connecting or replacing a key.

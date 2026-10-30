@@ -1,6 +1,6 @@
 # Investments
 
-The Investments page keeps what you hold (ETFs, stocks, funds and coins), prices it on its own and values it in your household's currency every day. "Investments" here means the holdings only. Cash waiting at a broker or on a crypto exchange is the balance of a manual account: it counts in Cash available on Home, never in what your investments are worth.
+The Investments page keeps what you hold (ETFs, stocks, funds and coins), prices it on its own and values it in your household's currency every day. "Investments" here means the holdings only. Cash waiting at a broker or on a crypto exchange is the balance of a manual account (or, at Kraken, of its account, synced from Kraken): it counts in Cash available on Home, never in what your investments are worth.
 
 You can start in three ways: record each holding with **Trade**, bring in your positions and their history once from an XTB or DEGIRO export (see [Start from a broker's export](#start-from-a-brokers-export)), or connect Kraken, whose coins then stay up to date on their own (see [Kraken](#kraken)).
 
@@ -56,7 +56,7 @@ Both keys are optional, in **Admin → Integrations → Price providers**, each 
 
 finpanel fetches each listing's logo once and keeps it, so your browser never contacts anyone else for it: from CoinGecko for a coin, and from Financial Modeling Prep for the rest. To stop that, turn off **Fetch logos for your holdings** in the same card. The logos already kept stay, and the others show a letter instead.
 
-What each source receives: the tickers (or a coin's CoinGecko id) of the listings you pick or hold, what you type in Trade's search, and in Change market's, which starts from the holding's ISIN or name and sends it when it opens (both go to Yahoo Finance and CoinGecko), and, when you import a broker's export, what the end of [Start from a broker's export](#start-from-a-brokers-export) lists (Yahoo Finance only). Never your units, amounts or accounts. The README's [Your data stays with you](../../README.md#your-data-stays-with-you) lists every connection finpanel makes.
+What each source receives: the tickers (or a coin's CoinGecko id) of the listings you pick or hold, what you type in Trade's search, and in Change market's, which starts from the holding's ISIN or name and sends it when it opens (both go to Yahoo Finance and CoinGecko), and, when you import a broker's export, what the end of [Start from a broker's export](#start-from-a-brokers-export) lists (Yahoo Finance only); and, if you connect Kraken, the code of each coin held there that finpanel doesn't know yet (CoinGecko), while Kraken receives one signed request for your balances at each sync (see the [Kraken guide](kraken.md#whats-sent)). Never your units, amounts or accounts. The README's [Your data stays with you](../../README.md#your-data-stays-with-you) lists every connection finpanel makes.
 
 ## Kraken
 
