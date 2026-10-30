@@ -201,6 +201,7 @@ function HouseholdSections({
             overview={overview}
             limit={RECENT_FETCHED}
             space={rail.space}
+            give={rail.give}
             named
           />
         </div>
@@ -233,7 +234,10 @@ export function UpdatedLine({ overview }: { overview: Overview }) {
   const refresh = (
     <RefreshPricesButton
       nextAllowedAt={overview.next_refresh_allowed_at}
-      kraken={overview.exchanges.some((e) => e.connected)}
+      // A refused key is skipped until it is replaced (Ruling 105): the ↻ doesn't sync it.
+      kraken={overview.exchanges.some(
+        (e) => e.connected && e.last_sync_status !== "credentials",
+      )}
     />
   );
   if (!overview.prices_as_of)

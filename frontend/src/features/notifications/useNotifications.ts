@@ -20,6 +20,9 @@ export type Notification = {
   body: string;
   /** Where the fix happens. */
   to: string;
+  /** The page's search params there (`?replaceKey=<id>`), set through the router, never by
+   *  hand in `to`. */
+  search?: Record<string, string>;
   /** Critical ones clear only when fixed: the household's figures are wrong until then. */
   dismissable: boolean;
 };
@@ -142,7 +145,8 @@ export function useNotifications() {
               account: a.display_name,
             }),
             body: t("notifications.krakenKey.body"),
-            to: `${ACCOUNTS}?replaceKey=${a.id}`,
+            to: ACCOUNTS,
+            search: { replaceKey: a.id },
             dismissable: false,
           });
         } else if (tone === "negative") {

@@ -59,7 +59,11 @@ export function useKrakenMutations() {
       qc.invalidateQueries({ queryKey: ["plan"] }),
     ]);
   return {
+    // `gcTime: 0` on both: a mutation keeps what it sent (the key and the private key) in the
+    // app's cache, by default for five minutes after its dialog has gone. Never longer than
+    // the dialog here.
     connect: useMutation({
+      gcTime: 0,
       mutationFn: async (body: KrakenKey & { display_name: string }) =>
         unwrap(await api.POST("/investments/kraken", { body })),
       onSuccess: () => {
@@ -71,6 +75,7 @@ export function useKrakenMutations() {
       },
     }),
     replace: useMutation({
+      gcTime: 0,
       mutationFn: async ({ id, ...body }: KrakenKey & { id: string }) =>
         unwrap(
           await api.PUT("/investments/kraken/{account_id}", {

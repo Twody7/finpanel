@@ -122,3 +122,71 @@ test("an unknown restarting state reads as check", async () => {
     }),
   ).toBeInTheDocument();
 });
+
+test("a refused Kraken key's notice lands on the Accounts tab with its Replace key dialog open", async () => {
+  server.use(
+    http.get("/api/v1/auth/session", () =>
+      HttpResponse.json({
+        user: {
+          id: "1",
+          username: "dave",
+          totp_enabled: false,
+          setup_completed: true,
+        },
+        csrf_token: "t",
+      }),
+    ),
+    http.get("/api/v1/banking/connections", () => HttpResponse.json([])),
+    http.get("/api/v1/banking/banks", () => HttpResponse.json([])),
+    http.get("/api/v1/accounts", () =>
+      HttpResponse.json([
+        {
+          id: "k1",
+          kind: "exchange",
+          connection_id: null,
+          aspsp_name: null,
+          connection_status: "failed",
+          display_name: "Kraken",
+          provider_name: "Kraken",
+          product: null,
+          iban_tail: null,
+          currency: "EUR",
+          manual_kind: null,
+          in_expenses: true,
+          owner_child_id: null,
+          sync_interval_hours: 6,
+          history_days: 90,
+          last_synced_at: "2026-10-28T10:00:00Z",
+          last_sync_status: "credentials",
+          last_sync_error: "Kraken refused the key.",
+          archived_at: null,
+          transaction_count: 0,
+          balance: null,
+        },
+      ]),
+    ),
+  );
+  const router = createRouter({
+    routeTree,
+    history: createMemoryHistory({ initialEntries: ["/plan"] }),
+  });
+  render(
+    // The app's links navigate through the router itself, search params included.
+    <TestProviders navigate={(opts) => void router.navigate(opts as never)}>
+      <RouterProvider router={router} />
+    </TestProviders>,
+  );
+  const user = userEvent.setup();
+  await user.click(
+    await screen.findByRole("button", { name: /^Notifications, 1 new/ }),
+  );
+  await user.click(
+    await screen.findByRole("link", {
+      name: "Kraken refused the key for Kraken",
+    }),
+  );
+  expect(
+    await screen.findByRole("dialog", { name: "Replace key for Kraken" }),
+  ).toBeInTheDocument();
+  expect(router.state.location.pathname).toBe("/admin/accounts");
+});

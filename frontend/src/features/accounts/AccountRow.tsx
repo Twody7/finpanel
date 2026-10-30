@@ -253,11 +253,15 @@ function BalanceCell({
       </span>
     ) : null;
   if (!a.balance) {
-    // Never "0.00" (a lie) and never a dash (reads as broken).
+    // Never "0.00" (a lie) and never a dash (reads as broken). Kraken, once it has synced or
+    // while its key waits to be replaced, isn't waiting for a first sync: it has no cash.
+    const noCash =
+      a.kind === "exchange" &&
+      (a.last_synced_at !== null || a.connection_status === "failed");
     return (
       <div className="flex flex-col items-end gap-0.5 text-right">
         <span className="text-sm text-text-muted">
-          {t("accounts.sync.waiting")}
+          {t(noCash ? "accounts.kraken.noCash" : "accounts.sync.waiting")}
         </span>
         {holds}
       </div>
@@ -418,6 +422,27 @@ function StatusCell({
           locale={locale}
           uiLanguage={uiLanguage}
         />
+      </span>
+    );
+  }
+
+  // A Kraken key Kraken refused: its card's alert says so, with the fix. The row says only
+  // when it last synced, which stays true until a new key syncs it (Ruling 105: nothing runs
+  // meanwhile).
+  if (
+    account.kind === "exchange" &&
+    account.connection_status === "failed" &&
+    !syncRow
+  ) {
+    return account.last_synced_at ? (
+      <LastSynced
+        at={account.last_synced_at}
+        locale={locale}
+        uiLanguage={uiLanguage}
+      />
+    ) : (
+      <span className="text-xs text-text-muted">
+        {t("accounts.sync.waitingStatus")}
       </span>
     );
   }

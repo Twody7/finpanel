@@ -3,11 +3,23 @@ import { useCallback, useLayoutEffect, useRef, useState } from "react";
 /** Tailwind's `3xl`: from here the split and Recent activity sit in a rail beside the left. */
 export const RAIL_BESIDE = "(min-width: 1800px)";
 
+/** What a list may run past its space by and still fit: a rounding hair. */
+export const HAIR = 0.5;
+
+/**
+ * Beside the split (the half-and-half row below 3xl), what the last row may run past the
+ * split's height by: the See all history line's top padding (12px), which the row then takes.
+ * The row's two cards grow by those few px together, so the split keeps no visible blank, and
+ * a row isn't held back for 3px (as at 1500–1799px, where the split's halves side by side left
+ * 42.5px for a 45.5px row, and See all history sat a row's height below the list).
+ */
+export const HALVES_GIVE = 12;
+
 /**
  * How many rows of a list fit in `space` px once its card's own header, padding and footer
  * (`chrome`) are taken: whole rows only, at least `min` (the rail may then be the taller
- * column) and at most `max` (what was fetched). With nothing measured yet, `min`. A rounding
- * hair (half a pixel) short still counts as fitting.
+ * column) and at most `max` (what was fetched). With nothing measured yet, `min`. A row short
+ * of the space by no more than `give` still counts as fitting (a rounding hair by default).
  */
 export function rowsThatFit({
   space,
@@ -15,17 +27,19 @@ export function rowsThatFit({
   row,
   min,
   max,
+  give = HAIR,
 }: {
   space: number | undefined;
   chrome: number;
   row: number;
   min: number;
   max: number;
+  give?: number;
 }) {
   const fit =
     space === undefined || !(row > 0)
       ? min
-      : Math.floor((space - chrome + 0.5) / row);
+      : Math.floor((space - chrome + give) / row);
   return Math.min(max, Math.max(min, fit));
 }
 
@@ -69,6 +83,7 @@ export function useRailSpace(split: boolean) {
   const [last, setLast] = useState<HTMLElement | null>(null);
   const [rail, setRail] = useState<HTMLElement | null>(null);
   const [space, setSpace] = useState<number>();
+  const [give, setGive] = useState(HAIR);
   const current = useRef<number>();
   const update = useCallback((next: number | undefined) => {
     if (next === current.current) return;
@@ -93,6 +108,7 @@ export function useRailSpace(split: boolean) {
         : style.gridTemplateColumns.trim().split(/\s+/).length === 2
           ? "halves"
           : "stacked";
+      setGive(layout === "halves" ? HALVES_GIVE : HAIR);
       update(
         railSpace({
           layout,
@@ -118,7 +134,7 @@ export function useRailSpace(split: boolean) {
     };
   }, [first, last, rail, split, update]);
 
-  return { first: setFirst, last: setLast, rail: setRail, space };
+  return { first: setFirst, last: setLast, rail: setRail, space, give };
 }
 
 /**

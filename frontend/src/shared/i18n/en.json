@@ -675,7 +675,8 @@
         "replaceBusy": "Checking key",
         "rateLimitedAt": "Kraken is limiting requests. Try again at {{time}}.",
         "tooManyAt": "Too many tries: try again at {{time}}.",
-        "tooMany": "Too many tries: try again in an hour."
+        "tooMany": "Too many tries: try again in an hour.",
+        "connectTwin": "Connect {{name}} again"
       },
       "guide": {
         "toggle": "How to create a key",
@@ -714,7 +715,8 @@
         "doneDelete": "Disconnected and deleted {{name}}.",
         "doneDeleteOnly": "Deleted {{name}}."
       },
-      "refusedFallback": "Kraken refused the key. Create a key with only Query Funds ticked and paste both parts again."
+      "refusedFallback": "Kraken refused the key. Create a key with only Query Funds ticked and paste both parts again.",
+      "noCash": "No cash synced"
     }
   },
   "settings": {

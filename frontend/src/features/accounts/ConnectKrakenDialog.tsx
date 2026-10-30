@@ -28,15 +28,25 @@ import {
 } from "./kraken";
 import { useAccounts, type Account } from "./useAccounts";
 
-type Props = { onClose: () => void } & (
+/** The Kraken account a key was put on, and its sync, queued. */
+type Rekeyed = Pick<Account, "id" | "display_name">;
+
+type Props = {
+  onClose: () => void;
+  /** A key went onto an account already there: the one being replaced, or (Ruling 110) the
+   *  disconnected account a pasted key turned out to belong to. */
+  onReplaced: (account: Rekeyed, run: JobRun) => void;
+} & (
   | { mode: "connect"; onConnected: (out: KrakenConnected) => void }
-  | { mode: "replace"; account: Account; onReplaced: (run: JobRun) => void }
+  | { mode: "replace"; account: Account }
 );
 
 type Refusal = {
   message: string;
   /** The key is of no use any more (Kraken refused it, another account has it): drop it. */
   clear: boolean;
+  /** The key is a disconnected account's own (Ruling 110): offer to connect that one again. */
+  twin?: { id: string; name: string };
 };
 
 /** What a failed connect says, and whether the key it sent is still worth keeping: a private
@@ -62,6 +72,17 @@ function refusalOf(
     };
   }
   const reason = err.extensions.reason;
+  const { account_id: twinId, account_name: twinName } = err.extensions;
+  if (
+    reason === "disconnected_twin" &&
+    typeof twinId === "string" &&
+    typeof twinName === "string"
+  )
+    return {
+      message: errorMessage(err, t),
+      clear: false,
+      twin: { id: twinId, name: twinName },
+    };
   if (reason === "rate_limited" && typeof err.extensions.retry_at === "string")
     return {
       message: t("accounts.kraken.dialog.rateLimitedAt", {
@@ -80,15 +101,22 @@ function refusalOf(
  * Two secret fields and the short guide to making the key; no name to choose (the account is
  * "Kraken", renamed in its settings like any other). Errors wait for blur or submit. A refusal
  * stays in the dialog with the next step: a key Kraken refused (or another account has) is
- * cleared, any other keeps what was pasted, since Kraken shows the private key once. Mount it
- * only while open: closing drops both values with it.
+ * cleared, any other keeps what was pasted, since Kraken shows the private key once; a key
+ * that is a disconnected account's own offers to connect that account again with it. Mount it
+ * only while open: closing drops both values with it, and the mutations keep none
+ * (`gcTime: 0`, reset when a key is dropped).
  */
 export function ConnectKrakenDialog(props: Props) {
   const { onClose } = props;
   const replacing = props.mode === "replace";
   const { t } = useTranslation();
   const locale = useLocale();
-  const accounts = useAccounts().data ?? [];
+  const accountsQuery = useAccounts();
+  const accounts = accountsQuery.data ?? [];
+  // The new account's name is worked out from the list: wait for it ("Kraken 2" if a
+  // "Kraken" is there). A list that can't load doesn't block connecting.
+  const namesReady =
+    replacing || accountsQuery.isSuccess || accountsQuery.isError;
   const { connect, replace } = useKrakenMutations();
   const [key, setKey] = useState("");
   const [secret, setSecret] = useState("");
@@ -97,7 +125,7 @@ export function ConnectKrakenDialog(props: Props) {
   // nothing yet.
   const [shown, setShown] = useState({ key: false, secret: false });
   const edited = useRef({ key: false, secret: false });
-  const [refusal, setRefusal] = useState<string | null>(null);
+  const [refusal, setRefusal] = useState<Refusal | null>(null);
   const keyRef = useRef<HTMLInputElement>(null);
   const secretRef = useRef<HTMLInputElement>(null);
   const submitRef = useRef<HTMLButtonElement>(null);
@@ -110,7 +138,7 @@ export function ConnectKrakenDialog(props: Props) {
     : !looksLikeSecret(secret)
       ? t("accounts.kraken.dialog.secretInvalid")
       : undefined;
-  const canSubmit = !!key && !!secret && !busy;
+  const canSubmit = !!key && !!secret && !busy && namesReady;
 
   // After a refusal the controls are enabled again on the next render: focus then.
   const focusLater = (el: { current: HTMLElement | null }) =>
@@ -132,7 +160,7 @@ export function ConnectKrakenDialog(props: Props) {
           key,
           secret,
         });
-        props.onReplaced(run);
+        props.onReplaced(props.account, run);
       } else {
         const out = await connect.mutateAsync({
           display_name: krakenName(accounts),
@@ -142,15 +170,34 @@ export function ConnectKrakenDialog(props: Props) {
         props.onConnected(out);
       }
     } catch (err) {
-      const r = refusalOf(err, t, (at) => clockTime(at, locale));
-      setRefusal(r.message);
-      if (r.clear) {
-        setKey("");
-        setSecret("");
-        setShown({ key: false, secret: false });
-        edited.current = { key: false, secret: false };
-        focusLater(keyRef);
-      } else focusLater(submitRef);
+      refused(err);
+    }
+  }
+
+  function refused(err: unknown) {
+    const r = refusalOf(err, t, (at) => clockTime(at, locale));
+    setRefusal(r);
+    if (r.clear) {
+      setKey("");
+      setSecret("");
+      setShown({ key: false, secret: false });
+      edited.current = { key: false, secret: false };
+      // The requests sent hold the key too: drop them with it.
+      connect.reset();
+      replace.reset();
+      focusLater(keyRef);
+    } else focusLater(submitRef);
+  }
+
+  /** The pasted key is a disconnected account's own (Ruling 110): put it back on that account,
+   *  history kept, with no second paste. */
+  async function connectTwin(twin: { id: string; name: string }) {
+    setRefusal(null);
+    try {
+      const run = await replace.mutateAsync({ id: twin.id, key, secret });
+      props.onReplaced({ id: twin.id, display_name: twin.name }, run);
+    } catch (err) {
+      refused(err);
     }
   }
 
@@ -237,15 +284,36 @@ export function ConnectKrakenDialog(props: Props) {
         </div>
 
         {refusal && (
-          <Alert tone="danger" role="alert">
-            {refusal}
+          <Alert
+            tone="danger"
+            role="alert"
+            action={
+              refusal.twin && (
+                // Secondary: the dialog's one primary stays Connect.
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  disabled={busy}
+                  onClick={() => void connectTwin(refusal.twin!)}
+                >
+                  {t("accounts.kraken.dialog.connectTwin", {
+                    name: refusal.twin.name,
+                  })}
+                </Button>
+              )
+            }
+          >
+            {refusal.message}
           </Alert>
         )}
 
         <DialogActions>
+          {/* Cancel on the left, the primary on the right (the owner's rule). */}
           <Button
             type="button"
             variant="secondary"
+            className="mr-auto"
             disabled={busy}
             onClick={onClose}
           >

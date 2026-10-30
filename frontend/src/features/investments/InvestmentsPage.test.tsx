@@ -1780,16 +1780,17 @@ describe("Recent activity: the household's own buys and sales beside the split",
     layout.wide = false;
     renderPage();
     const card = await recent();
-    // Half and half: the split's height, (559 − 126) / 44.5 = 9.7: nine.
-    await waitFor(() => expect(rowsIn(card)).toBe(9));
-    // Into the rail: level with the holdings, eight.
+    // Half and half: the split's height, and a last row may take See all history's 12px
+    // padding (HALVES_GIVE): (559 − 126 + 12) / 44.5 = 10: ten.
+    await waitFor(() => expect(rowsIn(card)).toBe(10));
+    // Into the rail: level with the holdings, no give, eight.
     layout.wide = true;
     resize();
     await waitFor(() => expect(rowsIn(card)).toBe(8));
-    // And back below 1800px: nine again.
+    // And back below 1800px: ten again.
     layout.wide = false;
     resize();
-    await waitFor(() => expect(rowsIn(card)).toBe(9));
+    await waitFor(() => expect(rowsIn(card)).toBe(10));
   });
 
   test("no buys or sales yet says so in a fragment", async () => {

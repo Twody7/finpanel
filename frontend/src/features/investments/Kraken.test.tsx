@@ -393,3 +393,46 @@ test("the empty page offers Connect Kraken under Import, in place, and focus goe
     ).toHaveAttribute("aria-busy", "true"),
   );
 });
+
+test("a refused key isn't synced by the ↻, so its label doesn't name Kraken", async () => {
+  renderPage(
+    overviewFixture({
+      exchanges: [exchange({ last_sync_status: "credentials" })],
+    }),
+  );
+  expect(
+    await screen.findByRole("button", { name: "Refresh prices" }),
+  ).toBeInTheDocument();
+});
+
+test("a line in an archived Kraken account is still marked as Kraken's", async () => {
+  const archived = { ...krakenAccount, archived_at: "2026-10-20T10:00:00Z" };
+  server.use(
+    http.get("/api/v1/investments/overview", () =>
+      HttpResponse.json(
+        overviewFixture({
+          groups: [
+            {
+              kind: "crypto",
+              value: "500.00",
+              lines: [krakenOnly({ accounts: [atKraken("1.2040000000")] })],
+            },
+          ],
+        }),
+      ),
+    ),
+    // The open accounts leave it out; the full list has it.
+    http.get("/api/v1/accounts", ({ request }) =>
+      HttpResponse.json(
+        new URL(request.url).searchParams.get("include_archived")
+          ? [archived, wallet]
+          : [wallet],
+      ),
+    ),
+  );
+  render(<InvestmentsPage />, { wrapper: TestProviders });
+  const row = await rowOf("Example Coin");
+  await waitFor(() =>
+    expect(within(row).getByText("(Synced from Kraken)")).toBeInTheDocument(),
+  );
+});

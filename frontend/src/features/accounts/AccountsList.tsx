@@ -25,8 +25,9 @@ type Props = {
 
 /**
  * The grouped accounts list: one card per bank connection with its accounts beneath, then one
- * card per Kraken account (each holds its own key), then a trailing manual card. Replaces two stacked sections with one list, so a connection's
- * consent state sits directly above the accounts it will stop.
+ * card per Kraken account (each holds its own key), then a trailing manual card. Replaces two
+ * stacked sections with one list, so a connection's consent state sits directly above the
+ * accounts it will stop.
  *
  * The archived-accounts disclosure is rendered by `AccountsTab`, not here: it must stay
  * reachable even when this list never mounts (no active account, no connection), so it

@@ -1300,3 +1300,29 @@ test("a disconnected Kraken account says so, and offers Connect again and Delete
   // No refused-key alert on an account that no longer has a key.
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 });
+
+test("a Kraken row whose key was refused says only when it last synced: its card says the rest", async () => {
+  show(
+    [
+      {
+        ...krakenAccount,
+        connection_status: "failed",
+        last_synced_at: new Date(
+          Date.now() - 2 * 24 * 3600 * 1000,
+        ).toISOString(),
+        last_sync_status: "credentials",
+        balance: null,
+      },
+    ],
+    [],
+  );
+  const table = await screen.findByRole("table", { name: "Kraken" });
+  const row = within(table).getAllByRole("row")[1]!;
+  expect(row).toHaveTextContent("No cash synced");
+  expect(row).toHaveTextContent("Last synced 2 days ago");
+  expect(within(row).queryByText("Paused")).not.toBeInTheDocument();
+  expect(
+    within(row).queryByText(/Waiting for first sync/),
+  ).not.toBeInTheDocument();
+  expect(screen.getByText("Key refused")).toBeInTheDocument();
+});

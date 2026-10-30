@@ -161,7 +161,7 @@ export function AccountsTab() {
 
   // The first sync is queued, not done: the row says Syncing until it ends, and Sync all
   // follows it too. Its end goes unsaid when clean ("Kraken connected" was said).
-  function follow(account: Account, run: JobRun) {
+  function follow(account: Pick<Account, "id" | "display_name">, run: JobRun) {
     tracking.start(
       [
         {
@@ -185,8 +185,12 @@ export function AccountsTab() {
     setOfferFocus((n) => n + 1);
   }
 
-  function replaced(account: Account, run: JobRun) {
+  function replaced(
+    account: Pick<Account, "id" | "display_name">,
+    run: JobRun,
+  ) {
     setRekeying(null);
+    setKrakenOpen(false);
     follow(account, run);
     // The button that opened it may be gone (the refused key's alert): the card's heading.
     focusKrakenHeading(account.id);
@@ -338,6 +342,7 @@ export function AccountsTab() {
           mode="connect"
           onClose={() => setKrakenOpen(false)}
           onConnected={connected}
+          onReplaced={replaced}
         />
       )}
       {rekeying && (
@@ -346,7 +351,7 @@ export function AccountsTab() {
           mode="replace"
           account={rekeying}
           onClose={() => setRekeying(null)}
-          onReplaced={(run) => replaced(rekeying, run)}
+          onReplaced={replaced}
         />
       )}
       <ManualAccountDialog

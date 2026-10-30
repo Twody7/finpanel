@@ -29,6 +29,27 @@ export function StartPanel({
   const [connecting, setConnecting] = useState(false);
   const [syncing, setSyncing] = useState<string | null>(null);
   const firstSync = syncing ? tracking.state(syncing) : undefined;
+
+  function followed(
+    account: { id: string; display_name: string },
+    run: { id: string },
+  ) {
+    setConnecting(false);
+    setSyncing(account.id);
+    tracking.start(
+      [
+        {
+          accountId: account.id,
+          runId: run.id,
+          name: account.display_name,
+          exchange: true,
+        },
+      ],
+      [],
+      { quiet: true },
+    );
+    onKrakenConnected?.();
+  }
   return (
     <>
       <EmptyState
@@ -57,23 +78,9 @@ export function StartPanel({
         <ConnectKrakenDialog
           mode="connect"
           onClose={() => setConnecting(false)}
-          onConnected={(out) => {
-            setConnecting(false);
-            setSyncing(out.account.id);
-            tracking.start(
-              [
-                {
-                  accountId: out.account.id,
-                  runId: out.sync_run.id,
-                  name: out.account.display_name,
-                  exchange: true,
-                },
-              ],
-              [],
-              { quiet: true },
-            );
-            onKrakenConnected?.();
-          }}
+          onConnected={(out) => followed(out.account, out.sync_run)}
+          // The key turned out to be a disconnected Kraken account's, connected again.
+          onReplaced={followed}
         />
       )}
     </>
