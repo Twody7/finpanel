@@ -769,7 +769,7 @@ async def test_a_key_without_query_funds_is_refused_with_the_next_step(
     fake_exchange.error = ExchangePermissionError("The key may not query funds")
     r = await _post_connect(logged_in)
     assert r.status_code == 409
-    assert "Query Funds" in r.json()["detail"] and "tick" in r.json()["detail"]
+    assert "Funds › Query" in r.json()["detail"] and "tick" in r.json()["detail"]
     # Each refusal says whether the key is worth keeping (the page clears a useless one).
     assert r.json()["reason"] == "no_query_funds"
 
@@ -777,7 +777,7 @@ async def test_a_key_without_query_funds_is_refused_with_the_next_step(
     r = await _post_connect(logged_in)
     assert r.status_code == 409
     assert r.json()["detail"] == (
-        "Kraken refused the key. Create a key with only Query Funds ticked and paste both "
+        "Kraken refused the key. Create a key with only Funds › Query ticked and paste both "
         "parts again."
     )
     assert r.json()["reason"] == "key_refused"
@@ -1005,7 +1005,7 @@ async def test_the_sync_job_records_how_it_went_on_the_account(
         connection = (await s.execute(select(ExchangeConnection))).scalar_one()
     assert account is not None
     assert (account.last_sync_status, account.last_synced_at) == ("credentials", synced_at)
-    assert account.last_sync_error is not None and "Query Funds" in account.last_sync_error
+    assert account.last_sync_error is not None and "Funds › Query" in account.last_sync_error
     assert (connection.status, connection.last_error) == ("failed", account.last_sync_error)
 
     (listed,) = (await logged_in.get("/api/v1/accounts")).json()
@@ -1220,7 +1220,7 @@ async def test_a_refused_replacement_leaves_the_old_key_and_status(
     assert r.status_code == 409
     # Ruling 104 B4: a permission edit keeps the same key, so the next step is Connect again.
     assert r.json()["detail"] == (
-        "This key can't query funds: tick Query Funds for it on Kraken (and nothing else), "
+        "This key can't query funds: tick Funds › Query for it on Kraken (and nothing else), "
         "then Connect again."
     )
     fake_exchange.error = ExchangeAuthError("Kraken refused the key")

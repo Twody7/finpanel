@@ -75,9 +75,9 @@ const conflict = (detail: string, extra: Record<string, unknown> = {}) =>
   );
 
 const AUTH =
-  "Kraken refused the key. Create a key with only Query Funds ticked and paste both parts again.";
+  "Kraken refused the key. Create a key with only Funds › Query ticked and paste both parts again.";
 const NO_QUERY_FUNDS =
-  "This key can't query funds: tick Query Funds for it on Kraken (and nothing else), then Connect again.";
+  "This key can't query funds: tick Funds › Query for it on Kraken (and nothing else), then Connect again.";
 
 /** The Accounts tab over `accounts`, Enable Banking not set up (Kraken doesn't need it). */
 function show(accounts: unknown[], path = "/") {

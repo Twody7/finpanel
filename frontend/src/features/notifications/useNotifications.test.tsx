@@ -444,7 +444,7 @@ test("a refused Kraken key points to Replace key on its card, not to a bank conn
       connection_status: "failed",
       last_sync_status: "credentials",
       last_sync_error:
-        "Kraken refused the key. Create a key with only Query Funds ticked and paste both parts again.",
+        "Kraken refused the key. Create a key with only Funds › Query ticked and paste both parts again.",
     },
   ]);
   await waitFor(() => expect(result.current.critical).toHaveLength(1));

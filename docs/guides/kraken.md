@@ -2,15 +2,24 @@
 
 finpanel can keep the coins and the cash you hold at Kraken up to date on its own. It connects with a **read-only key**: one that can only read your balances, so it can't trade, withdraw or change anything on your Kraken account. It takes about five minutes, once.
 
-> Screenshots of each step are to come. Kraken sometimes moves its settings: if a menu below isn't where this guide says, look for **API** in your account's settings.
+> Kraken sometimes moves its settings: if a menu below isn't where this guide says, look for **API** in your account's settings.
 
 ## Create a read-only key
 
-On Kraken's website, signed in to your account:
+On Kraken's website ([pro.kraken.com](https://pro.kraken.com)), signed in to your account:
 
-1. Open **Settings**, then **API**, then **Create API key**.
-2. Tick **Query Funds**, and nothing else. Leave every other permission (trading, deposits, withdrawals) unticked: finpanel only reads your balances, and a key that can do more would be a risk with no use.
-3. Choose **Generate key**.
+1. Open your profile menu (top right), then **Settings**, then the **Connections & API** tab. Under **Spot trading API**, choose **Create API key**.
+
+   ![Kraken's Settings on the Connections & API tab, with the Create API key button under Spot trading API.](../../frontend/public/guide/kraken/kraken-01-connections-api.webp)
+
+2. Give the key a name (finpanel, say). Under **Funds permissions**, tick **Query**, and nothing else. Leave every other permission (deposits, withdrawals, earn, orders and trades, data) and every option below them off: finpanel only reads your balances, and a key that can do more would be a risk with no use.
+
+   ![Kraken's Add API key form: the Name field and the permissions, with Query first under Funds permissions.](../../frontend/public/guide/kraken/kraken-02-add-api-key.webp)
+
+3. Choose **Generate key**, at the bottom of the form.
+
+   ![The bottom of Kraken's Add API key form, with its options off and the Generate key button.](../../frontend/public/guide/kraken/kraken-03-generate-key.webp)
+
 4. Kraken shows the key in two parts: the **API Key** and the **Private Key**. Copy both into finpanel straight away (next section). Kraken shows the private key **once**: if you close the page before copying it, delete that key and create a new one.
 
 finpanel shows the same steps in its **Connect Kraken** dialog, under **How to create a key**.
@@ -31,8 +40,8 @@ A key that is exactly one of your accounts' (the same key, or the very same coin
 
 If Kraken refuses the key, the dialog says why and what to do:
 
-- **Kraken refused the key**: the key is wrong or was deleted. Create a new one with only Query Funds ticked and paste both parts again.
-- **This key can't query funds**: tick Query Funds for that key on Kraken (and nothing else), then choose Connect again. The parts you pasted are kept, since Kraken won't show the private key again.
+- **Kraken refused the key**: the key is wrong or was deleted. Create a new one with only Funds › Query ticked and paste both parts again.
+- **This key can't query funds**: tick Funds › Query for that key on Kraken (and nothing else), then choose Connect again. The parts you pasted are kept, since Kraken won't show the private key again.
 - **Kraken isn't answering** or **is limiting requests**: try again in a few minutes.
 
 ## What finpanel does with it
@@ -56,7 +65,7 @@ If Kraken refuses the key, the dialog says why and what to do:
 - **Keep the account and its coins**: finpanel forgets the key. The account stops updating and its coins stay counted at their last units. **Connect again** on the card puts a new key on the same account.
 - **Delete the account and its coins**: the account, its coins, their history and its cash go too.
 
-Either way, delete the key on Kraken as well: **Settings → API**.
+Either way, delete the key on Kraken as well: **Settings → Connections & API**.
 
 ## What's sent
 

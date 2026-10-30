@@ -83,10 +83,11 @@ ZERO = Decimal(0)
 
 # The spec's copy (§7): the problem, then the next step.
 AUTH_REFUSED = (
-    "Kraken refused the key. Create a key with only Query Funds ticked and paste both parts again."
+    "Kraken refused the key. Create a key with only Funds › Query ticked and paste both parts "
+    "again."
 )
 NO_QUERY_FUNDS = (
-    "This key can't query funds: tick Query Funds for it on Kraken (and nothing else), then "
+    "This key can't query funds: tick Funds › Query for it on Kraken (and nothing else), then "
     "Connect again."
 )
 NONCE = "Kraken refused the request's timing: try again in a minute."

@@ -1,17 +1,31 @@
-import type { GuideShot, GuideStep } from "@/shared/guide/types";
+import {
+  guideShot,
+  type GuideShot,
+  type GuideStep,
+} from "@/shared/guide/types";
 
 /**
  * The Connect Kraken dialog's "How to create a key": its steps and the screenshots they carry.
- * No screenshot yet: the words guide on their own, and an empty box would be blank space.
- * One goes in as `public/guide/kraken/kraken-NN-<what>.webp`, with an entry on its step here
- * (`guideShot(...)`) and its alt text at `accounts.kraken.guide.alt.<file without .webp>`; the
- * dialog shows it with no other change, and the manifest test checks the file. Check the
- * steps' menu names against Kraken's site when taking them: Kraken has moved its API settings
- * before. `docs/guides/kraken.md` says the same at length.
+ * Files live under `public/guide/kraken/`, named `kraken-NN-<what>.webp`, with their alt text
+ * at `accounts.kraken.guide.alt.<file without .webp>`; the manifest test checks both. Check the
+ * steps' menu names against Kraken's site when retaking them: Kraken has moved its API settings
+ * before. `docs/guides/kraken.md` says the same at length and shows the same files.
  */
+const shot = (
+  file: string,
+  width: number,
+  height: number,
+  focus: GuideShot["focus"],
+): GuideShot => guideShot(file, width, height, focus, "2026-10");
+
 export const KRAKEN_GUIDE: { anchor: string; steps: GuideStep[] } = {
   anchor: "create-a-read-only-key",
-  steps: [{ shots: [] }, { shots: [] }, { shots: [] }, { shots: [] }],
+  steps: [
+    { shots: [shot("kraken-01-connections-api", 1260, 539, "right")] },
+    { shots: [shot("kraken-02-add-api-key", 800, 367, "left")] },
+    { shots: [shot("kraken-03-generate-key", 800, 287, "center")] },
+    { shots: [] },
+  ],
 };
 
 export const KRAKEN_SHOTS_BASE = "/guide/kraken/";
