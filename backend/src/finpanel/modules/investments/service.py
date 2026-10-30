@@ -27,7 +27,12 @@ from finpanel.modules.household import service as household_service
 from finpanel.modules.investments import fx, instruments, jobs, ledger, prices, valuation
 from finpanel.modules.investments.errors import RefreshTooSoon
 from finpanel.modules.investments.logos import service as logos
-from finpanel.modules.investments.models import Holding, Instrument, LedgerEntry
+from finpanel.modules.investments.models import (
+    ExchangeConnection,
+    Holding,
+    Instrument,
+    LedgerEntry,
+)
 from finpanel.modules.investments.pricing import service as pricing_service
 from finpanel.modules.investments.pricing.exchanges import exchange_name
 from finpanel.modules.investments.pricing.provider import Listing, PriceError, PriceRateLimited
@@ -364,12 +369,24 @@ async def overview(
         for row in open_accounts
         if owner is not None
     ]
+    connected = set(
+        (
+            await session.execute(
+                select(ExchangeConnection.account_id).where(
+                    ExchangeConnection.account_id.in_(
+                        [r.account.id for r in open_accounts if r.account.kind == "exchange"]
+                    )
+                )
+            )
+        ).scalars()
+    )
     exchanges = [
         ExchangeOut(
             account_id=row.account.id,
             display_name=row.account.display_name,
             last_synced_at=row.account.last_synced_at,
             last_sync_status=row.account.last_sync_status,
+            connected=row.account.id in connected,
         )
         for row in open_accounts
         if row.account.kind == "exchange"

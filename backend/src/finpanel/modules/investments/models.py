@@ -15,6 +15,7 @@ from sqlalchemy import (
     LargeBinary,
     Numeric,
     String,
+    Text,
     UniqueConstraint,
 )
 from sqlalchemy.dialects.postgresql import JSONB
@@ -98,7 +99,8 @@ class LedgerEntry(UUIDPrimaryKeyMixin, TimestampMixin, Base):
             "type IN ('buy', 'sell', 'adjust', 'opening')", name="ledger_entry_type_ck"
         ),
         CheckConstraint(
-            "source IN ('manual', 'import_xtb', 'import_degiro')", name="ledger_entry_source_ck"
+            "source IN ('manual', 'import_xtb', 'import_degiro', 'kraken')",
+            name="ledger_entry_source_ck",
         ),
         # The ledger's rules (`ledger`, `schemas.EntryIn`), kept by the database too: a sale
         # takes units, a buy or an opening adds them, an adjust moves some either way and
@@ -242,3 +244,25 @@ class InstrumentLogo(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     # When a source with no logo is asked again; None once one is kept.
     retry_after: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class ExchangeConnection(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """A read-only key to an exchange account (Kraken's "Query Funds"), one per account. The
+    key and its secret are encrypted with the data key (`exchange.service`) and never leave
+    finpanel except signed, to the exchange. Disconnecting deletes this row only."""
+
+    __tablename__ = "exchange_connection"
+    __table_args__ = (
+        UniqueConstraint("account_id", name="exchange_connection_account_uq"),
+        CheckConstraint("provider IN ('kraken')", name="exchange_connection_provider_ck"),
+        CheckConstraint("status IN ('active', 'failed')", name="exchange_connection_status_ck"),
+    )
+    account_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("account.id", ondelete="CASCADE"), nullable=False
+    )
+    provider: Mapped[str] = mapped_column(String(20), nullable=False)
+    key_encrypted: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    secret_encrypted: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    # active, or failed: the exchange refused the key (`last_error` says why, never a body).
+    status: Mapped[str] = mapped_column(String(10), nullable=False)
+    last_error: Mapped[str | None] = mapped_column(Text)

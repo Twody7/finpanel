@@ -56,6 +56,13 @@ def _close_day(moment: datetime) -> date | None:
     return moment.date() - timedelta(days=1)
 
 
+def _by_market_cap(coin: Any) -> int:
+    """The highest market cap first (rank 1); a coin without a rank last. Stable: CoinGecko's
+    own order otherwise."""
+    rank = coin.get("market_cap_rank") if isinstance(coin, dict) else None
+    return rank if isinstance(rank, int) and not isinstance(rank, bool) and rank > 0 else 1 << 62
+
+
 class CoinGeckoSource:
     name = "coingecko"
 
@@ -103,7 +110,7 @@ class CoinGeckoSource:
         payload = await self._get("/search", {"query": query})
         coins = payload.get("coins") if isinstance(payload, dict) else None
         listings: list[Listing] = []
-        for coin in coins if isinstance(coins, list) else []:
+        for coin in sorted(coins if isinstance(coins, list) else [], key=_by_market_cap):
             if not isinstance(coin, dict):
                 continue
             cid, name, symbol = coin.get("id"), coin.get("name"), coin.get("symbol")

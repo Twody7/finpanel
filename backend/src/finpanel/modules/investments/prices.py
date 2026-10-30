@@ -219,8 +219,8 @@ async def refresh(
     """Ask for the latest price of the household's instruments (of `kinds`, or all) and store
     what came back as intraday rows. Only instruments something holds units of are asked for:
     one added and never held (a buy that was cancelled), or sold out everywhere, would spend
-    Alpha Vantage's 25 a day for nothing. A Kraken holding counts as held (its units come from
-    Kraken, not the ledger); units dated tomorrow count too.
+    Alpha Vantage's 25 a day for nothing. A Kraken holding's units are in the ledger too (its
+    sync writes them); units dated tomorrow count too.
     `instrument_ids` asks for exactly those instead, held or not (a listing just added is
     priced at once). An instrument the sources couldn't price keeps its old row and counts as
     failed, or as unpriced when it never had one; the rest is kept either way. Flushes; the
@@ -235,12 +235,7 @@ async def refresh(
             select(Holding.instrument_id)
             .outerjoin(LedgerEntry, LedgerEntry.holding_id == Holding.id)
             .group_by(Holding.id)
-            .having(
-                or_(
-                    func.bool_or(Holding.source == "exchange"),
-                    func.coalesce(func.sum(LedgerEntry.units), 0) != 0,
-                )
-            )
+            .having(func.coalesce(func.sum(LedgerEntry.units), 0) != 0)
         )
         query = query.where(Instrument.id.in_(held))
     # In the order they were added: which ones a provider's daily limit leaves out is stable.

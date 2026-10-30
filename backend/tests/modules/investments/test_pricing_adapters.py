@@ -911,3 +911,23 @@ def test_a_quote_that_is_no_price_is_refused(price: Any) -> None:
 def test_a_quote_without_a_time_zone_is_refused() -> None:
     with pytest.raises(PriceUnavailable):
         Quote(Decimal("1"), "EUR", datetime(2026, 10, 23, 12), "yahoo")
+
+
+async def test_coingecko_search_lists_the_highest_market_cap_first() -> None:
+    """A ticker two coins share (an exchange's asset code names only the ticker): the one with
+    the higher market cap (rank 1 is the highest) comes first, coins without a rank last."""
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "coins": [
+                    _coin("unranked-exc", "Unranked", "EXC", None),
+                    _coin("small-exc", "Small Example", "EXC", 900),
+                    _coin("big-exc", "Big Example", "EXC", 3),
+                ]
+            },
+        )
+
+    listings = await CoinGeckoSource(None, client=_client(handler)).search("EXC")
+    assert [x.coingecko_id for x in listings] == ["big-exc", "small-exc", "unranked-exc"]

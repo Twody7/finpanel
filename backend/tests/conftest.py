@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import base64
 from collections.abc import AsyncIterator, Iterator
+from typing import Any
 
 import httpx
 import pytest
@@ -58,6 +59,47 @@ def _restore_slot_free() -> Iterator[None]:
     from finpanel.modules.backup.slot import SLOT
 
     SLOT._held = None
+
+
+class FakeExchangeClient:
+    def __init__(self, fake: FakeExchange) -> None:
+        self.fake = fake
+
+    async def balances(self) -> list[Any]:
+        self.fake.calls += 1
+        if self.fake.error is not None:
+            raise self.fake.error
+        return list(self.fake.balances)
+
+    async def aclose(self) -> None:
+        self.fake.closed += 1
+
+
+class FakeExchange:
+    """What `exchange.service.FACTORY` builds in every test: an in-memory Kraken. `balances`
+    is what it reports (`ExchangeBalance`s), `error` what it raises instead; `keys` records
+    each (key, secret) a client was built with."""
+
+    def __init__(self) -> None:
+        self.balances: list[Any] = []
+        self.error: Exception | None = None
+        self.keys: list[tuple[str, str]] = []
+        self.calls = 0
+        self.closed = 0
+
+    def build(self, key: str, secret: str) -> FakeExchangeClient:
+        self.keys.append((key, secret))
+        return FakeExchangeClient(self)
+
+
+@pytest.fixture(autouse=True)
+def fake_exchange(monkeypatch: pytest.MonkeyPatch) -> FakeExchange:
+    """Nothing in the suite reaches Kraken: every client is this fake's."""
+    from finpanel.modules.investments.exchange import service as exchange_service
+
+    fake = FakeExchange()
+    monkeypatch.setattr(exchange_service, "FACTORY", fake.build)
+    return fake
 
 
 @pytest.fixture
@@ -122,7 +164,8 @@ async def household(app: FastAPI) -> AsyncIterator[Household]:
     async with factory() as s:
         await s.execute(
             text(
-                "truncate instrument_logo, investment_month_close, valuation_snapshot, fx_rate, "
+                "truncate exchange_connection, instrument_logo, investment_month_close, "
+                "valuation_snapshot, fx_rate, "
                 "price, ledger_entry, holding, instrument, household_child, "
                 "month_close_category, month_close_balance, month_close, plan_transfer, "
                 "plan_line, monthly_plan, plan_account, imported_month_total, expense_import, "

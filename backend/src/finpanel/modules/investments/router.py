@@ -20,13 +20,17 @@ from pydantic import StringConstraints
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finpanel.core.db import get_session
-from finpanel.core.deps import current_user, require_csrf, settings_service
+from finpanel.core.deps import current_user, data_keys, require_csrf, settings_service
 from finpanel.modules.auth.models import User
+from finpanel.modules.banking.accounts_router import account_out
+from finpanel.modules.banking.schemas import AccountOut
 from finpanel.modules.household import service as household_service
 from finpanel.modules.investments import service
+from finpanel.modules.investments.exchange import service as exchange
 from finpanel.modules.investments.importers import degiro
 from finpanel.modules.investments.importers import service as imports
 from finpanel.modules.investments.importers.statement import MAX_FILE_BYTES
+from finpanel.modules.investments.pricing import service as pricing_service
 from finpanel.modules.investments.schemas import (
     BrokerImportCommitIn,
     BrokerImportCommitOut,
@@ -35,17 +39,19 @@ from finpanel.modules.investments.schemas import (
     EntryIn,
     EntryOut,
     EntryPreviewOut,
+    ExchangeRunOut,
     InstrumentOut,
+    KrakenConnectIn,
     ListingIn,
     ListingOut,
     OverviewOut,
     RecentEntriesOut,
     RecordOut,
+    RefreshOut,
     RelistIn,
     SaveUndoIn,
 )
-from finpanel.modules.jobs.schemas import JobRunOut
-from finpanel.modules.settings.service import SettingsService
+from finpanel.modules.settings.service import DataKeyProvider, SettingsService
 
 router = APIRouter(prefix="/investments", tags=["investments"])
 
@@ -76,7 +82,7 @@ async def overview(
 
 @router.post(
     "/prices/refresh",
-    response_model=JobRunOut,
+    response_model=RefreshOut,
     status_code=status.HTTP_202_ACCEPTED,
     dependencies=[Depends(require_csrf)],
     responses={429: {"description": "Refreshed less than five minutes ago; see Retry-After"}},
@@ -84,13 +90,74 @@ async def overview(
 async def refresh_prices(
     user: User = Depends(current_user),
     db: AsyncSession = Depends(get_session),
-) -> JobRunOut:
+) -> RefreshOut:
     """Queue a refresh of the household's prices now, whatever the hour (Ruling 52), or hand
-    back the one already queued or running. The page follows the run to its end. At most one
-    every five minutes: inside that, 429 with `Retry-After` and `retry_at`."""
+    back the one already queued or running, and with it each connected Kraken account's sync
+    (`exchange_runs`, Ruling 96), within the same five minutes. The page follows the runs to
+    their end. At most one every five minutes: inside that, 429 with `Retry-After` and
+    `retry_at`, and no Kraken sync is queued either."""
     run = await service.refresh_prices_now(db, user.household_id)
+    synced = await exchange.queue_syncs(db, user.household_id)
     await db.commit()
-    return run
+    return RefreshOut(
+        **run.model_dump(),
+        exchange_runs=[ExchangeRunOut(account_id=a, run=r) for a, r in synced],
+    )
+
+
+# Kraken, read-only. Connecting is rate-limited in main.py: it hands a credential to Kraken.
+
+
+@router.post(
+    "/kraken",
+    response_model=AccountOut,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_csrf)],
+    responses={409: {"description": "Kraken refused the key, or didn't answer; see detail"}},
+)
+async def connect_kraken(
+    body: KrakenConnectIn,
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_session),
+    keys: DataKeyProvider = Depends(data_keys),
+    settings: SettingsService = Depends(settings_service),
+) -> AccountOut:
+    """Connect a Kraken account with a read-only key (only "Query Funds" ticked): one call
+    to Kraken proves it, then the key is stored encrypted and never sent back, and the
+    account's coins and cash are read at once. A refused key, a key without Query Funds, or
+    Kraken not answering is a 409 saying what to do."""
+    async with await pricing_service.FACTORY(settings) as pricing:
+        connected = await exchange.connect(
+            db,
+            keys,
+            settings,
+            pricing,
+            user.id,
+            user.household_id,
+            display_name=body.display_name,
+            key=body.key,
+            secret=body.secret,
+        )
+        await db.commit()
+        await exchange.price_new(db, pricing, user.household_id, connected.result.new_instruments)
+    return await account_out(db, user.household_id, connected.account_id)
+
+
+@router.delete(
+    "/kraken/{account_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(require_csrf)],
+)
+async def disconnect_kraken(
+    account_id: uuid.UUID,
+    user: User = Depends(current_user),
+    db: AsyncSession = Depends(get_session),
+) -> Response:
+    """Forget the account's Kraken key. The account, its cash and its holdings stay; it is no
+    longer synced."""
+    await exchange.disconnect(db, user.id, user.household_id, account_id)
+    await db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.get("/search", response_model=list[ListingOut])

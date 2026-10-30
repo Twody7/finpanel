@@ -337,6 +337,8 @@ async def record_balance(
     plan = await _open_plan(session, household_id, month)
     line = await _line(session, plan, transfer_id)
     account = await banking.get_account(session, line.account_id, household_id)
+    if account.kind == "exchange":
+        raise Conflict(banking.exchange_cash_refusal(account))
     if account.kind != "manual":
         raise Conflict("A bank account's balance comes from the bank")
     if account.archived_at is not None:

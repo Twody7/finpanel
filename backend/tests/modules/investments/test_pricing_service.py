@@ -383,3 +383,26 @@ async def test_a_demo_key_answer_does_not_spend_the_days_alpha_vantage_budget(
     assert {q.provider for q in quotes.values()} == {"yahoo"}
     # Two asked, two counted: never the whole day's 25 for a key problem.
     assert await svc.get(USAGE_KEY) == {"day": "2026-10-23", "count": 2}
+
+
+async def test_find_coin_takes_the_first_coin_with_the_ticker_from_coingecko_alone(
+    svc: SettingsService,
+) -> None:
+    """An exchange's asset: only CoinGecko is asked, with the ticker; the first coin with that
+    exact ticker (its search lists the highest market cap first), in the currency asked."""
+    fake = FakePricing()
+    fake.coingecko.results = [
+        listing(kind="crypto", symbol="EXCX", exchange="CoinGecko", coingecko_id="excx"),
+        listing(kind="crypto", symbol="EXC", exchange="CoinGecko", coingecko_id="big-exc"),
+        listing(kind="crypto", symbol="EXC", exchange="CoinGecko", coingecko_id="small-exc"),
+    ]
+    pricing = fake.build(svc)
+
+    found = await pricing.find_coin("exc", currency="eur")
+    assert found is not None and (found.coingecko_id, found.currency) == ("big-exc", "EUR")
+    assert fake.yahoo.calls == []
+    assert await pricing.find_coin("NONE", currency="EUR") is None
+
+    fake.coingecko.raise_on["search"] = [PriceUnavailable("CoinGecko did not answer")]
+    with pytest.raises(PriceUnavailable):
+        await pricing.find_coin("EXC", currency="EUR")

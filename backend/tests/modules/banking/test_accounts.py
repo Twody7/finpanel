@@ -383,3 +383,84 @@ async def test_adjust_manual_balance_refuses_an_archived_account(
             db, uuid.uuid4(), account.id, household.id, Decimal("1"), reason="test"
         )
     assert refused.value.detail == "The account is archived: restore it to update its balance"
+
+
+@pytest.fixture
+async def kraken_account(app: FastAPI, household: Household) -> Account:
+    """A Kraken account with a stored key (investments' connection row; the key is a stand-in:
+    queueing a sync never reads it)."""
+    from finpanel.modules.investments.models import ExchangeConnection
+
+    async with app.state.session_factory() as s:
+        account = await service.create_exchange_account(
+            s, household_id=household.id, actor_id=None, display_name="Kraken", currency="EUR"
+        )
+        s.add(
+            ExchangeConnection(
+                account_id=account.id,
+                provider="kraken",
+                key_encrypted=b"k" * 40,
+                secret_encrypted=b"s" * 40,
+                status="active",
+            )
+        )
+        await s.commit()
+        await s.refresh(account)
+        return account
+
+
+async def test_sync_all_queues_kraken_accounts_too(
+    app: FastAPI,
+    banking_client: httpx.AsyncClient,
+    csrf_token: str,
+    kraken_account: Account,
+) -> None:
+    """Sync all queues each connected Kraken account's own sync (`external_sync`) beside the
+    banks', and hands back one already on its way rather than queueing a second."""
+    from finpanel.modules.jobs.models import JobRun
+
+    r = await banking_client.post("/api/v1/accounts/sync", headers={"X-CSRF-Token": csrf_token})
+    assert r.status_code == 202, r.text
+    (run,) = r.json()["runs"]
+    assert run["account_id"] == str(kraken_account.id)
+    assert run["run"]["job_name"] == "investments.kraken_sync"
+    assert run["run"]["payload"] == {"account_id": str(kraken_account.id)}
+    assert r.json()["skipped"] == []
+
+    again = await banking_client.post("/api/v1/accounts/sync", headers={"X-CSRF-Token": csrf_token})
+    assert again.json()["runs"] == r.json()["runs"]
+    async with app.state.session_factory() as s:
+        assert (await s.execute(select(func.count()).select_from(JobRun))).scalar_one() == 1
+
+    # Archived: synced by nobody, and not mentioned.
+    async with app.state.session_factory() as s:
+        row = await s.get(Account, kraken_account.id)
+        assert row is not None
+        row.archived_at = datetime.now(UTC)
+        run_row = (await s.execute(select(JobRun))).scalar_one()
+        run_row.status = "succeeded"
+        await s.commit()
+    later = await banking_client.post("/api/v1/accounts/sync", headers={"X-CSRF-Token": csrf_token})
+    assert later.json() == {"runs": [], "skipped": []}
+
+
+async def test_a_kraken_account_is_listed_with_its_cash_like_any_other(
+    app: FastAPI,
+    banking_client: httpx.AsyncClient,
+    kraken_account: Account,
+) -> None:
+    """The Accounts tab and Home's Cash available read this list: a Kraken account is in it,
+    with the cash its sync records as its balance."""
+    async with app.state.session_factory() as s:
+        await service.record_provider_balance(
+            s, kraken_account.id, kraken_account.household_id, Decimal("12.5")
+        )
+        await s.commit()
+    (listed,) = (await banking_client.get("/api/v1/accounts")).json()
+    assert (listed["kind"], listed["provider_name"], listed["manual_kind"]) == (
+        "exchange",
+        "Kraken",
+        None,
+    )
+    assert listed["balance"]["amount"] == "12.5000"
+    assert listed["balance"]["source"] == "provider"

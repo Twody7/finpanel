@@ -39,6 +39,12 @@ from finpanel.modules.expenses import descriptors as expenses_descriptors
 from finpanel.modules.expenses.websearch import RATE_PER_MINUTE as WEB_SEARCH_RATE_PER_MINUTE
 from finpanel.modules.gdrive import descriptors as gdrive_descriptors
 from finpanel.modules.investments import descriptors as investments_descriptors
+from finpanel.modules.investments.exchange.service import (
+    CONNECT_PATH as KRAKEN_CONNECT_PATH,
+)
+from finpanel.modules.investments.exchange.service import (
+    CONNECT_RATE_PER_HOUR as KRAKEN_CONNECT_RATE_PER_HOUR,
+)
 from finpanel.modules.investments.importers.service import (
     RATE_PER_HOUR as INVESTMENTS_IMPORT_RATE_PER_HOUR,
 )
@@ -213,6 +219,12 @@ def create_app() -> FastAPI:
                 lambda r: r.url.path.startswith("/api/v1/investments/imports/"),
                 by_client_ip,
                 RateLimiter(INVESTMENTS_IMPORT_RATE_PER_HOUR, 3600),
+            ),
+            # Connecting Kraken hands a credential to Kraken: a few tries an hour per client.
+            (
+                lambda r: r.method == "POST" and r.url.path == KRAKEN_CONNECT_PATH,
+                by_client_ip,
+                RateLimiter(KRAKEN_CONNECT_RATE_PER_HOUR, 3600),
             ),
             (
                 lambda r: r.url.path.startswith("/api/v1/"),

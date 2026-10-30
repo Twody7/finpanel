@@ -824,6 +824,87 @@ async def create_manual_account(
     return account
 
 
+async def create_exchange_account(
+    session: AsyncSession,
+    *,
+    household_id: uuid.UUID,
+    actor_id: uuid.UUID | None,
+    display_name: str,
+    currency: str,
+) -> Account:
+    """An account at Kraken: its cash is the provider balance its sync records
+    (`record_provider_balance`), never set by hand, and its holdings are investments'. It has
+    no bank connection, no manual kind and no transactions."""
+    account = Account(
+        household_id=household_id,
+        kind="exchange",
+        display_name=display_name.strip(),
+        provider_name="Kraken",
+        currency=currency.upper(),
+    )
+    session.add(account)
+    await session.flush()
+    await audit(
+        session,
+        "account.created",
+        actor_user_id=actor_id,
+        target_type="account",
+        target_id=str(account.id),
+        metadata={"kind": "exchange", "provider": "Kraken"},
+    )
+    await session.flush()
+    return account
+
+
+async def find_account(session: AsyncSession, account_id: uuid.UUID) -> Account | None:
+    """An account by id alone, for a job that was queued with nothing else (Kraken's sync);
+    None when it is gone. A route uses `get_account`, which checks the household."""
+    return await session.get(Account, account_id, populate_existing=True)
+
+
+async def record_sync_result(
+    session: AsyncSession,
+    account_id: uuid.UUID,
+    *,
+    status: str,
+    error: str | None,
+    synced_at: datetime | None,
+) -> None:
+    """Record how an account synced from somewhere other than a bank went, as bank sync records
+    its own (`last_sync_status`: ok | rate_limited | credentials | error): `synced_at` None
+    leaves `last_synced_at` where it was, so a failure never claims the figures are current.
+    An account deleted meanwhile records nothing."""
+    values: dict[str, Any] = {"last_sync_status": status, "last_sync_error": error}
+    if synced_at is not None:
+        values["last_synced_at"] = synced_at
+    await session.execute(
+        update(Account)
+        .where(Account.id == account_id)
+        .values(**values)
+        .execution_options(synchronize_session="fetch")
+    )
+
+
+async def record_provider_balance(
+    session: AsyncSession, account_id: uuid.UUID, household_id: uuid.UUID, amount: Decimal
+) -> AccountBalance | None:
+    """The balance an exchange account's provider reports, in the account's currency: a
+    snapshot when it changed (`record_balance`). Only an exchange account's: a bank's comes
+    from its own sync, and a manual one's is set by hand."""
+    account = await get_account(session, account_id, household_id)
+    if account.kind != "exchange":
+        raise Conflict("Only an exchange account's balance comes from its exchange")
+    return await record_balance(
+        session,
+        account,
+        amount=amount,
+        currency=account.currency,
+        balance_type="provider",
+        reference_date=None,
+        source="provider",
+    )
+
+
 async def update_account(
     session: AsyncSession,
     actor_id: uuid.UUID,
@@ -921,6 +1002,8 @@ async def set_manual_balance(
     reason: str | None = None,
 ) -> AccountBalance:
     account = await get_account(session, account_id, household_id)
+    if account.kind == "exchange":
+        raise Conflict(exchange_cash_refusal(account))
     if account.kind != "manual":
         raise Conflict("Only a manual account's balance can be set by hand")
     row = await record_balance(
@@ -962,6 +1045,12 @@ async def set_manual_balance(
     )
     await session.flush()
     return row
+
+
+def exchange_cash_refusal(account: Account) -> str:
+    """Why an exchange account's cash is never set by hand: its exchange reports it."""
+    name = account.provider_name or "The exchange"
+    return f"{name}'s cash comes from {name}"
 
 
 # A balance is stored as Numeric(18, 4): under 1e14 either way.

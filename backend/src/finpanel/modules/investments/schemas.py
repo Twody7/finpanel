@@ -5,7 +5,15 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, PlainSerializer, StringConstraints, model_validator
+from pydantic import (
+    BaseModel,
+    Field,
+    PlainSerializer,
+    SecretStr,
+    StringConstraints,
+    field_validator,
+    model_validator,
+)
 
 from finpanel.modules.investments.pricing.provider import Listing
 from finpanel.modules.jobs.schemas import JobRunOut
@@ -25,6 +33,8 @@ Currency = Annotated[str, Field(pattern=r"^[A-Z]{3}$")]
 # "0E-10", and a tiny holding "1E-7", which no decimal parser on the other end takes.
 Plain = Annotated[Decimal, PlainSerializer(lambda v: format(v, "f"), return_type=str)]
 Kind = Literal["etf", "stock", "fund", "crypto", "other"]
+# Kraken's keys are 56 characters and its private keys 88: room to spare, no more.
+MAX_KRAKEN_KEY = 200
 
 
 class ChildUnitsIn(BaseModel):
@@ -100,7 +110,7 @@ class DeletedEntry(BaseModel):
     fees: Fees | None
     cash_amount: Cash | None
     cash_currency: Currency | None
-    source: Literal["manual", "import_xtb", "import_degiro"]
+    source: Literal["manual", "import_xtb", "import_degiro", "kraken"]
     external_id: Annotated[str, Field(max_length=80)] | None
     note: Annotated[str, Field(max_length=200)] | None
 
@@ -230,7 +240,7 @@ class EntryOut(BaseModel):
     # What moved in the account's cash, signed, in `cash_currency`.
     cash_amount: Decimal | None
     cash_currency: str | None
-    source: Literal["manual", "import_xtb", "import_degiro"]
+    source: Literal["manual", "import_xtb", "import_degiro", "kraken"]
     note: str | None
     created_at: datetime
 
@@ -387,6 +397,8 @@ class ExchangeOut(BaseModel):
     display_name: str
     last_synced_at: datetime | None
     last_sync_status: str | None
+    # Whether its key is stored: false once disconnected (the account and its history stay).
+    connected: bool
 
 
 class OverviewOut(BaseModel):
@@ -616,3 +628,40 @@ class BrokerImportCommitOut(BaseModel):
     # The household's price refresh the import queued (or one already queued or running),
     # for the page to follow (Ruling 75); None when no entry was written.
     prices_run: JobRunOut | None
+
+
+# Kraken
+
+
+class KrakenConnectIn(BaseModel):
+    """A Kraken API key with only "Query Funds" ticked, and its private key. Both are kept
+    encrypted and never sent back; they are secrets in every schema (`SecretStr`), so no
+    validation error, repr or log line shows them."""
+
+    display_name: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)
+    ]
+    key: SecretStr
+    secret: SecretStr
+
+    @field_validator("key", "secret")
+    @classmethod
+    def _sized(cls, value: SecretStr) -> SecretStr:
+        plain = value.get_secret_value().strip()
+        if not 1 <= len(plain) <= MAX_KRAKEN_KEY:
+            raise ValueError(f"Paste the whole value: 1 to {MAX_KRAKEN_KEY} characters")
+        return SecretStr(plain)
+
+
+class ExchangeRunOut(BaseModel):
+    """A Kraken account's sync, queued or already on its way."""
+
+    account_id: uuid.UUID
+    run: JobRunOut
+
+
+class RefreshOut(JobRunOut):
+    """The household's price refresh, and each Kraken account's sync queued with it
+    (Ruling 96), for the page to follow."""
+
+    exchange_runs: list[ExchangeRunOut] = []

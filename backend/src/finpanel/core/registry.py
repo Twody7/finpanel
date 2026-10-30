@@ -389,3 +389,41 @@ class AccountOwnerChangingRegistry:
 
 
 account_owner_changing = AccountOwnerChangingRegistry()
+
+
+# (job name, account id): one targeted run of that job, queued with {"account_id": ...}.
+ExternalSyncTarget = tuple[str, uuid.UUID]
+ExternalSyncTargets = Callable[["AsyncSession", uuid.UUID], Awaitable[list[ExternalSyncTarget]]]
+
+
+class ExternalSyncRegistry:
+    """Accounts that sync from somewhere other than a bank, as each module finds them, so that
+    Sync all (`POST /accounts/sync`) queues them beside the bank accounts without banking
+    importing the module (investments registers its Kraken accounts).
+
+    Each function gets (session, household_id) and returns `(job_name, account_id)` pairs:
+    the accounts that can sync now, each with the job that syncs one when queued with
+    `{"account_id": "<id>"}`. Banking hands back a run of that job already queued or running
+    for the account rather than queueing a second one. A function that raises fails Sync all,
+    closed. Re-registering a name replaces it, so the API and the worker can both register.
+    """
+
+    def __init__(self) -> None:
+        self._items: dict[str, ExternalSyncTargets] = {}
+
+    def register(self, name: str, targets: ExternalSyncTargets) -> None:
+        self._items[name] = targets
+
+    def names(self) -> list[str]:
+        return list(self._items)
+
+    async def targets(
+        self, session: AsyncSession, household_id: uuid.UUID
+    ) -> list[ExternalSyncTarget]:
+        out: list[ExternalSyncTarget] = []
+        for targets in self._items.values():
+            out.extend(await targets(session, household_id))
+        return out
+
+
+external_sync = ExternalSyncRegistry()

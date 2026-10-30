@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from finpanel.core.db import get_session
 from finpanel.core.deps import current_user, require_csrf, settings_service
 from finpanel.core.errors import NotFound
+from finpanel.core.registry import external_sync
 from finpanel.modules.auth.models import User
 from finpanel.modules.banking import service
 from finpanel.modules.banking.jobs import JOB_NAME
@@ -26,6 +27,7 @@ from finpanel.modules.banking.schemas import (
 )
 from finpanel.modules.household import service as household_service
 from finpanel.modules.jobs import service as jobs_service
+from finpanel.modules.jobs.schemas import JobRunOut
 from finpanel.modules.settings.service import SettingsService
 
 router = APIRouter(prefix="/accounts", tags=["accounts"])
@@ -72,7 +74,9 @@ def _account_out(row: service.AccountRow) -> AccountOut:
     )
 
 
-async def _one(db: AsyncSession, household_id: uuid.UUID, account_id: uuid.UUID) -> AccountOut:
+async def account_out(
+    db: AsyncSession, household_id: uuid.UUID, account_id: uuid.UUID
+) -> AccountOut:
     """Re-read through the list projection so a mutation answers with the same shape a GET does."""
     for row in await service.list_accounts(db, household_id, include_archived=True):
         if row.account.id == account_id:
@@ -111,7 +115,7 @@ async def create(
         amount=body.amount,
     )
     await db.commit()
-    return await _one(db, user.household_id, account.id)
+    return await account_out(db, user.household_id, account.id)
 
 
 @router.patch("/{account_id}", response_model=AccountOut, dependencies=[Depends(require_csrf)])
@@ -139,7 +143,7 @@ async def patch(
             ),
         )
     await db.commit()
-    return await _one(db, user.household_id, account_id)
+    return await account_out(db, user.household_id, account_id)
 
 
 @router.put(
@@ -219,7 +223,7 @@ async def restore(
 ) -> AccountOut:
     await service.restore_account(db, user.id, account_id, user.household_id)
     await db.commit()
-    return await _one(db, user.household_id, account_id)
+    return await account_out(db, user.household_id, account_id)
 
 
 @router.post(
@@ -232,7 +236,8 @@ async def sync_all(
     user: User = Depends(current_user),
     db: AsyncSession = Depends(get_session),
 ) -> SyncAllOut:
-    """Queue a sync for every bank account that can sync now: one targeted run each.
+    """Queue a sync for every bank account that can sync now, and every account another
+    module syncs (`external_sync`: Kraken's): one targeted run each.
 
     An account whose sync is already queued or running gets that run back rather than a
     second one, so a second click (another tab, a reload) follows it instead of asking the
@@ -250,6 +255,17 @@ async def sync_all(
         if run is None:
             run = await jobs_service.enqueue(db, JOB_NAME, {"account_id": str(account.id)})
         runs.append(AccountSyncRunOut(account_id=account.id, run=jobs_service.run_out(run)))
+    # Accounts another module syncs (Kraken's), each through its own job, the same way.
+    others: dict[str, dict[str, JobRunOut]] = {}
+    for job_name, account_id in await external_sync.targets(db, user.household_id):
+        if job_name not in others:
+            waiting = await jobs_service.active_runs_by(db, job_name, "account_id")
+            others[job_name] = {k: jobs_service.run_out(r) for k, r in waiting.items()}
+        out = others[job_name].get(str(account_id))
+        if out is None:
+            queued = await jobs_service.enqueue(db, job_name, {"account_id": str(account_id)})
+            out = others[job_name][str(account_id)] = jobs_service.run_out(queued)
+        runs.append(AccountSyncRunOut(account_id=account_id, run=out))
     await db.commit()
     return SyncAllOut(
         runs=runs,
