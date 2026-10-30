@@ -59,6 +59,10 @@ async def kraken_sync(ctx: JobContext, payload: dict[str, Any]) -> dict[str, Any
                             "kraken sync failed",
                             extra={"account_id": str(account_id), "error": type(exc).__name__},
                         )
+                        if await service.is_gone(session, account_id):
+                            # Deleted while Kraken was asked (Ruling 116 M3): nothing to
+                            # record it on, and no failure to report for it.
+                            continue
                         await service.record_crash(session, account_id)
                         statuses["error"] = statuses.get("error", 0) + 1
                         failures.append({"account_id": str(account_id), "status": "error"})

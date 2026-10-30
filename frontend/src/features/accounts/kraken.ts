@@ -64,8 +64,9 @@ export function useKrakenMutations() {
     // the dialog here.
     connect: useMutation({
       gcTime: 0,
-      mutationFn: async (body: KrakenKey & { display_name: string }) =>
-        unwrap(await api.POST("/investments/kraken", { body })),
+      mutationFn: async (
+        body: KrakenKey & { display_name: string; another: boolean },
+      ) => unwrap(await api.POST("/investments/kraken", { body })),
       onSuccess: () => {
         toast.push({
           kind: "success",

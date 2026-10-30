@@ -2,7 +2,7 @@ import { useRef } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { useNavigateFn } from "@/app/navigate";
-import { useAccounts } from "@/features/accounts/useAccounts";
+import { useAccounts, type Account } from "@/features/accounts/useAccounts";
 import { useLocale } from "@/features/household/useLocale";
 import { api, unwrap } from "@/shared/api/client";
 import { errorMessage } from "@/shared/api/errorMessage";
@@ -22,12 +22,20 @@ import { monthName } from "../month";
 let saves = 0;
 
 /**
- * The accounts an entry can be added to: open and shown in Expenses. An entry on any other
- * would leave the list the moment it was added. Undefined until the accounts have loaded.
+ * Whether Expenses shows the account: open, shown in Expenses, and never one synced from an
+ * exchange (Kraken's cash and coins come from Kraken; it has no entries, Ruling 112).
+ */
+export const shownInExpenses = (
+  a: Pick<Account, "archived_at" | "in_expenses" | "kind">,
+) => !a.archived_at && a.in_expenses && a.kind !== "exchange";
+
+/**
+ * The accounts an entry can be added to: those Expenses shows. An entry on any other would
+ * leave the list the moment it was added. Undefined until the accounts have loaded.
  */
 export function useShownAccounts() {
   const data = useAccounts().data;
-  return data?.filter((a) => !a.archived_at && a.in_expenses);
+  return data?.filter(shownInExpenses);
 }
 
 /**

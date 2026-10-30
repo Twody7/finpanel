@@ -645,6 +645,9 @@ class KrakenConnectIn(BaseModel):
     ]
     key: SecretStr
     secret: SecretStr
+    # The person said the key is for another Kraken account than the household's (Ruling 114):
+    # no `maybe_same` question. A key provably one of theirs is refused all the same.
+    another: bool = False
 
     @field_validator("key", "secret")
     @classmethod

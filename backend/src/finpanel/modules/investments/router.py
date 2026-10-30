@@ -126,7 +126,8 @@ async def connect_kraken(
     to Kraken proves it, then the key is stored encrypted and never sent back, and the
     account's first sync is queued (`sync_run`, for the page to follow). A refused key, a key
     without Query Funds, one connected already, or Kraken not answering is a 409 saying what
-    to do."""
+    to do. While the household has a Kraken account, a key that isn't provably that account's
+    is a 409 `maybe_same` naming them (`accounts`), until sent again with `another`."""
     connected = await exchange.connect(
         db,
         keys,
@@ -135,6 +136,7 @@ async def connect_kraken(
         display_name=body.display_name,
         key=body.key,
         secret=body.secret,
+        another=body.another,
     )
     await db.commit()
     return KrakenConnectOut(

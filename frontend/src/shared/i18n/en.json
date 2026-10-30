@@ -676,7 +676,9 @@
         "rateLimitedAt": "Kraken is limiting requests. Try again at {{time}}.",
         "tooManyAt": "Too many tries: try again at {{time}}.",
         "tooMany": "Too many tries: try again in an hour.",
-        "connectTwin": "Connect {{name}} again"
+        "connectTwin": "Connect {{name}} again",
+        "replaceOn": "Replace key on {{name}}",
+        "another": "It's another Kraken account"
       },
       "guide": {
         "toggle": "How to create a key",

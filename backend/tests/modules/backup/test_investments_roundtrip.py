@@ -22,7 +22,7 @@ from finpanel.core.master_key import MasterKey
 from finpanel.modules.backup import restore
 from finpanel.modules.banking.models import Account
 from finpanel.modules.household.models import Household, HouseholdChild
-from finpanel.modules.investments.exchange.service import AAD as KRAKEN_AAD
+from finpanel.modules.investments.exchange.service import aad as kraken_aad
 from finpanel.modules.investments.models import (
     ExchangeConnection,
     FxRate,
@@ -145,8 +145,12 @@ async def _seed_investments(url: str) -> None:
                 ExchangeConnection(
                     account_id=kraken.id,
                     provider="kraken",
-                    key_encrypted=crypto.encrypt(data_key, KRAKEN_KEY.encode(), KRAKEN_AAD),
-                    secret_encrypted=crypto.encrypt(data_key, KRAKEN_SECRET.encode(), KRAKEN_AAD),
+                    key_encrypted=crypto.encrypt(
+                        data_key, KRAKEN_KEY.encode(), kraken_aad(kraken.id, "key")
+                    ),
+                    secret_encrypted=crypto.encrypt(
+                        data_key, KRAKEN_SECRET.encode(), kraken_aad(kraken.id, "secret")
+                    ),
                     status="active",
                 )
             )
@@ -406,9 +410,11 @@ async def test_investments_and_children_come_back_whole_from_a_daily_backup(
             # Kraken's key still opens with the restored data key, and only as Kraken's.
             stored = (await s.execute(select(ExchangeConnection))).scalar_one()
             data_key = await keys.get(s)
-            assert crypto.decrypt(data_key, stored.key_encrypted, KRAKEN_AAD) == KRAKEN_KEY.encode()
+            key_aad = kraken_aad(stored.account_id, "key")
+            secret_aad = kraken_aad(stored.account_id, "secret")
+            assert crypto.decrypt(data_key, stored.key_encrypted, key_aad) == KRAKEN_KEY.encode()
             assert (
-                crypto.decrypt(data_key, stored.secret_encrypted, KRAKEN_AAD)
+                crypto.decrypt(data_key, stored.secret_encrypted, secret_aad)
                 == KRAKEN_SECRET.encode()
             )
             kraken_units = (

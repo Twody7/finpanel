@@ -28,6 +28,7 @@ import { AddEntryButton } from "./AddEntryButton";
 import { BackToMonth } from "./RuleMode";
 import { SummaryCard } from "./SummaryCard";
 import { TriageTable } from "./TriageTable";
+import { shownInExpenses } from "./useManualEntries";
 
 const secondaryLink = "text-sm link";
 
@@ -116,9 +117,7 @@ function RuleEntries({
         </Card>
       </Delayed>
     );
-  const shown = (accountsQuery.data ?? []).filter(
-    (a) => !a.archived_at && a.in_expenses,
-  );
+  const shown = (accountsQuery.data ?? []).filter(shownInExpenses);
   return (
     <TriageTable
       // Another rule or year is another list: its filters and page start afresh.
@@ -148,7 +147,7 @@ function MonthEntries({ month }: { month: string }) {
   // Expenses shows only accounts shown in it (savings and investing usually aren't). The
   // server leaves the others' entries out of every list and total; this keeps them out of
   // the account filter and the first-sync check too.
-  const shown = accounts.filter((a) => a.in_expenses);
+  const shown = accounts.filter(shownInExpenses);
   // An entry added from an empty state: the button that opened the dialog leaves with that
   // state, so the table (or list) that replaces it puts the keyboard on the new entry. One
   // that counts in another month stays out of this one; its toast says where it went.

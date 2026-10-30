@@ -978,7 +978,7 @@ async def _exchange_holding(
     session: AsyncSession, account_id: uuid.UUID, instrument_id: uuid.UUID, asset: str
 ) -> tuple[Holding, bool]:
     """The account's holding of the instrument at the exchange, created on first use, and
-    locked; whether it was created now. One per instrument (Ruling 97): its staked and earn
+    locked; whether it was created now. One per instrument (Ruling 98): its staked and earn
     variants add to it."""
     found = (
         await session.execute(

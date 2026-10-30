@@ -173,7 +173,12 @@ test("the private key field is a password field and is cleared after Connect", a
   await waitFor(() =>
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
   );
-  expect(sent).toEqual({ display_name: "Kraken", key: KEY, secret: SECRET });
+  expect(sent).toEqual({
+    display_name: "Kraken",
+    key: KEY,
+    secret: SECRET,
+    another: false,
+  });
   expect(await screen.findByText("Kraken connected")).toBeInTheDocument();
   // The new card, its first sync followed, and a role offered at once.
   expect(
@@ -514,6 +519,137 @@ test("a key that is a disconnected account's own is kept, and connects that acco
   );
   expect(put).toEqual({ path: "k-old", body: { key: KEY, secret: SECRET } });
   expect(await screen.findByText("Key replaced")).toBeInTheDocument();
+});
+
+const MAYBE =
+  "Is this key for Kraken or Old Kraken? If so, connect it there: a second account would count its coins twice.";
+
+/** Ruling 114: a key that may be one of the household's Kraken accounts'. */
+function maybeSame() {
+  const old = {
+    ...kraken,
+    id: "k-old",
+    display_name: "Old Kraken",
+    connection_status: "revoked",
+  };
+  const posts: unknown[] = [];
+  let put: { path?: string; body?: unknown } = {};
+  const shown = show([kraken, old]);
+  server.use(
+    http.post("/api/v1/investments/kraken", async ({ request }) => {
+      const body = (await request.json()) as { another?: boolean };
+      posts.push(body);
+      if (!body.another)
+        return conflict(MAYBE, {
+          reason: "maybe_same",
+          accounts: [
+            { account_id: "k1", account_name: "Kraken", connected: true },
+            {
+              account_id: "k-old",
+              account_name: "Old Kraken",
+              connected: false,
+            },
+          ],
+        });
+      return HttpResponse.json(
+        {
+          account: { ...kraken, id: "k2", display_name: "Kraken 2" },
+          sync_run: queuedRun("k2"),
+        },
+        { status: 201 },
+      );
+    }),
+    http.put("/api/v1/investments/kraken/:id", async ({ request, params }) => {
+      put = { path: params.id as string, body: await request.json() };
+      return HttpResponse.json(queuedRun(params.id as string), {
+        status: 202,
+      });
+    }),
+  );
+  return { ...shown, posts, put: () => put };
+}
+
+async function askedMaybeSame(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(
+    await screen.findByRole("button", { name: "Connect Kraken" }),
+  );
+  const d = await dialog();
+  await fill(user);
+  await user.click(within(d).getByRole("button", { name: "Connect" }));
+  const alert = await within(d).findByRole("alert");
+  return { d, alert };
+}
+
+test("a key that may be an account already there asks, keeps the key, and offers each answer", async () => {
+  const { user, posts } = maybeSame();
+  const { alert } = await askedMaybeSame(user);
+  expect(alert).toHaveTextContent(MAYBE);
+  // Kraken shows the private key once: nothing to paste again, whatever the answer.
+  expect(keyField()).toHaveValue(KEY);
+  expect(secretField()).toHaveValue(SECRET);
+  const answers = within(alert)
+    .getAllByRole("button")
+    .map((b) => b.textContent);
+  expect(answers).toEqual([
+    "Replace key on Kraken",
+    "Connect Old Kraken again",
+    "It's another Kraken account",
+  ]);
+  // The first answer takes focus: Connect would only ask again.
+  await waitFor(() =>
+    expect(
+      within(alert).getByRole("button", { name: "Replace key on Kraken" }),
+    ).toHaveFocus(),
+  );
+  // Nothing was created by asking.
+  expect(posts).toEqual([
+    { display_name: "Kraken 2", key: KEY, secret: SECRET, another: false },
+  ]);
+});
+
+test("It's another Kraken account connects it as a new account", async () => {
+  const { user, posts } = maybeSame();
+  const { alert } = await askedMaybeSame(user);
+  await user.click(
+    within(alert).getByRole("button", { name: "It's another Kraken account" }),
+  );
+  await waitFor(() =>
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+  );
+  expect(posts[1]).toEqual({
+    display_name: "Kraken 2",
+    key: KEY,
+    secret: SECRET,
+    another: true,
+  });
+  expect(await screen.findByText("Kraken connected")).toBeInTheDocument();
+});
+
+test("Replace key on a connected account puts the pasted key on it", async () => {
+  const { user, put } = maybeSame();
+  const { alert } = await askedMaybeSame(user);
+  await user.click(
+    within(alert).getByRole("button", { name: "Replace key on Kraken" }),
+  );
+  await waitFor(() =>
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+  );
+  expect(put()).toEqual({ path: "k1", body: { key: KEY, secret: SECRET } });
+  expect(await screen.findByText("Key replaced")).toBeInTheDocument();
+});
+
+test("Connect again on a disconnected account named by the question puts the key back on it", async () => {
+  const { user, put } = maybeSame();
+  const { alert } = await askedMaybeSame(user);
+  await user.click(
+    within(alert).getByRole("button", { name: "Connect Old Kraken again" }),
+  );
+  await waitFor(() =>
+    expect(put()).toEqual({
+      path: "k-old",
+      body: { key: KEY, secret: SECRET },
+    }),
+  );
 });
 
 test("Connect again on a disconnected card puts the new key on that same account", async () => {

@@ -127,6 +127,7 @@ async def _connect(
     *,
     name: str = "Kraken",
     key: str = KEY,
+    another: bool = False,
 ) -> Account:
     """Connect (which only queues the first sync, Ruling 103 M8), then run that sync here."""
     connected = await exchange.connect(
@@ -137,6 +138,7 @@ async def _connect(
         display_name=name,
         key=SecretStr(key),
         secret=SecretStr(SECRET),
+        another=another,
     )
     assert connected.sync_run.payload == {"account_id": str(connected.account_id)}
     await exchange.sync_account(db, keys, svc, pricing, connected.account_id)
@@ -235,8 +237,10 @@ async def test_fiat_becomes_the_accounts_cash(
     pricing: Pricing,
     fake_exchange: FakeExchange,
 ) -> None:
-    """Fiat is the account's provider balance, in the first fiat Kraken returns, every fiat
-    summed at the day's ECB rate; a fiat with no rate is left out and named (Ruling 95)."""
+    """Fiat is the account's provider balance, in the household's currency when Kraken lists
+    it (Ruling 113), every fiat summed at the day's ECB rate; a fiat with no rate is left out
+    and named (Ruling 95), and once the account has a balance, the sync keeps it rather than
+    record a smaller one (Ruling 116 M1)."""
     db.add(FxRate(day=TODAY, currency="USD", per_eur=Decimal("1.25")))
     await db.flush()
     fake_exchange.balances = balances(
@@ -284,6 +288,20 @@ async def test_fiat_becomes_the_accounts_cash(
     ]
     assert amounts == [Decimal("152.5000"), Decimal("158.5000")]
 
+    # Francs with no rate: the cash it can't count isn't recorded as a drop; the status says
+    # why the figure is the last full one.
+    result = await _apply(db, svc, pricing, account, ZEUR="90", ZCHF="5")
+    assert result.unrated == ["CHF"]
+    latest = (
+        await db.execute(
+            select(AccountBalance.amount)
+            .where(AccountBalance.account_id == account.id)
+            .order_by(AccountBalance.captured_at.desc(), AccountBalance.id.desc())
+            .limit(1)
+        )
+    ).scalar_one()
+    assert latest == Decimal("158.5000")
+
 
 async def test_with_no_fiat_the_account_is_in_the_base_currency(
     household: Household,
@@ -298,9 +316,52 @@ async def test_with_no_fiat_the_account_is_in_the_base_currency(
     assert account.currency == household.base_currency == "EUR"
     assert account.last_sync_status == "ok" and account.last_sync_error is None
 
-    fake_exchange.balances = balances(ZUSD="5", ZEUR="1", XXBT="0.3")
-    other = await _connect(db, keys, svc, pricing, household, name="Kraken 2", key=KEY + "2")
-    assert other.currency == "USD"
+
+async def test_the_accounts_currency_is_the_households_when_kraken_lists_it(
+    household: Household,
+    db: AsyncSession,
+    keys: DataKeyProvider,
+    svc: SettingsService,
+    pricing: Pricing,
+    fake_exchange: FakeExchange,
+) -> None:
+    """Ruling 113: the base currency when Kraken lists it at all (a leftover zero first in
+    Kraken's list never decides), else the fiat worth most today, else the base currency."""
+    db.add_all(
+        [
+            FxRate(day=TODAY, currency="USD", per_eur=Decimal("1.25")),
+            FxRate(day=TODAY, currency="GBP", per_eur=Decimal("0.875")),
+        ]
+    )
+    await db.flush()
+    cases = [
+        # Euros listed, even at zero and after dollars: euros.
+        (balances(ZUSD="500", ZEUR="0.0000", XXBT="0.1"), "EUR"),
+        (balances(ZUSD="0", EUR_HOLD="1"), "EUR"),
+        # No euros: the fiat worth most in euros (40 € of dollars against 80 € of pounds).
+        (balances(ZUSD="50", ZGBP="70"), "GBP"),
+        (balances(ZGBP="0", ZUSD="50"), "USD"),
+        # One with no rate is never ranked above one with a rate.
+        (balances(ZCHF="900", ZUSD="1"), "USD"),
+        # Only one held: that one, rate or not.
+        (balances(ZCHF="9", ZUSD="0"), "CHF"),
+        # Only zeros: the base currency.
+        (balances(ZUSD="0", ZGBP="0", XXBT="0.1"), "EUR"),
+    ]
+    for n, (held, expected) in enumerate(cases):
+        fake_exchange.balances = held
+        connected = await exchange.connect(
+            db,
+            keys,
+            ACTOR,
+            household.id,
+            display_name=f"Kraken {n}",
+            key=SecretStr(f"{KEY}{n}"),
+            secret=SecretStr(SECRET),
+            another=True,
+        )
+        account = await banking.get_account(db, connected.account_id, household.id)
+        assert account.currency == expected, (held, account.currency)
 
 
 async def test_an_unknown_code_is_a_visible_unpriced_line_not_dropped(
@@ -681,13 +742,12 @@ async def _csrf(client: httpx.AsyncClient) -> dict[str, str]:
 
 
 async def _post_connect(
-    client: httpx.AsyncClient, *, key: str = KEY, name: str = "Kraken"
+    client: httpx.AsyncClient, *, key: str = KEY, name: str = "Kraken", another: bool = False
 ) -> httpx.Response:
-    return await client.post(
-        f"{BASE}/kraken",
-        headers=await _csrf(client),
-        json={"display_name": name, "key": key, "secret": SECRET},
-    )
+    body: dict[str, object] = {"display_name": name, "key": key, "secret": SECRET}
+    if another:
+        body["another"] = True
+    return await client.post(f"{BASE}/kraken", headers=await _csrf(client), json=body)
 
 
 async def test_a_key_without_query_funds_is_refused_with_the_next_step(
@@ -758,11 +818,25 @@ async def test_the_key_and_secret_are_stored_encrypted_and_never_returned_or_log
         connection = (await s.execute(select(ExchangeConnection))).scalar_one()
         audits = list((await s.execute(select(AuditLog))).scalars())
         data_key = await app.state.data_keys.get(s)
-    for blob, plain in ((connection.key_encrypted, KEY), (connection.secret_encrypted, SECRET)):
+    for blob, plain, part in (
+        (connection.key_encrypted, KEY, "key"),
+        (connection.secret_encrypted, SECRET, "secret"),
+    ):
         assert plain.encode() not in blob
-        assert crypto.decrypt(data_key, blob, b"exchange.kraken").decode() == plain
-        with pytest.raises(crypto.DecryptionError):
-            crypto.decrypt(data_key, blob, b"bank_connection:session_id")
+        aad = b"exchange.kraken:" + account_id.bytes + b":" + part.encode()
+        assert exchange.aad(account_id, part) == aad
+        assert crypto.decrypt(data_key, blob, aad).decode() == plain
+        # Bound to its row and column (Ruling 116 M4): not the bare label, not the other
+        # column's, not another account's.
+        other_part = "secret" if part == "key" else "key"
+        for wrong in (
+            b"exchange.kraken",
+            exchange.aad(account_id, other_part),
+            exchange.aad(uuid.uuid4(), part),
+            b"bank_connection:session_id",
+        ):
+            with pytest.raises(crypto.DecryptionError):
+                crypto.decrypt(data_key, blob, wrong)
 
     # Never sent back: not by the connect, the accounts list, the overview or the jobs list.
     seen = [r.text, refused.text]
@@ -1005,10 +1079,15 @@ async def _put_key(
 
 
 async def _connected(
-    app: FastAPI, client: httpx.AsyncClient, *, key: str = KEY, name: str = "Kraken"
+    app: FastAPI,
+    client: httpx.AsyncClient,
+    *,
+    key: str = KEY,
+    name: str = "Kraken",
+    another: bool = False,
 ) -> str:
     """Connect, and run the first sync the connect queued."""
-    r = await _post_connect(client, key=key, name=name)
+    r = await _post_connect(client, key=key, name=name, another=another)
     assert r.status_code == 201, r.text
     ctx = JobContext(app.state.session_factory, app.state.settings, app.state.data_keys)
     await exchange_jobs.kraken_sync(ctx, r.json()["sync_run"]["payload"])
@@ -1097,8 +1176,9 @@ async def test_replacing_a_refused_key_keeps_the_account_and_syncs_it_again(
         account = await s.get(Account, uuid.UUID(account_id))
         assert account is not None
         assert (account.last_sync_status, account.last_sync_error) == (None, None)
-    assert crypto.decrypt(data_key, key_blob, b"exchange.kraken").decode() == new_key
-    assert crypto.decrypt(data_key, secret_blob, b"exchange.kraken").decode() == new_secret
+    uid = uuid.UUID(account_id)
+    assert crypto.decrypt(data_key, key_blob, exchange.aad(uid, "key")).decode() == new_key
+    assert crypto.decrypt(data_key, secret_blob, exchange.aad(uid, "secret")).decode() == new_secret
     # The same account, holdings and history: the queued sync adds to its ledger.
     fake_exchange.balances = balances(ZEUR="10", XXBT="0.5")
     await exchange_jobs.kraken_sync(ctx, r.json()["payload"])
@@ -1164,7 +1244,7 @@ async def test_a_key_another_kraken_account_has_is_refused_with_the_next_step(
     fake_exchange.balances = balances(XXBT="0.25")
     first = await _connected(app, logged_in, key=KEY, name="Main Kraken")
     fake_exchange.balances = balances(XETH="2")
-    second = await _connected(app, logged_in, key=KEY + "2", name="Second Kraken")
+    second = await _connected(app, logged_in, key=KEY + "2", name="Second Kraken", another=True)
     calls = fake_exchange.calls
     expected = (
         "This key belongs to Main Kraken, connected already. Use a key from this Kraken account."
@@ -1179,8 +1259,8 @@ async def test_a_key_another_kraken_account_has_is_refused_with_the_next_step(
     fake_exchange.balances = balances(XXBT="0.25", ZEUR="5")
     r = await _put_key(logged_in, second, key=KEY + "3")
     assert (r.status_code, r.json()["detail"]) == (409, expected)
-    # On connect too.
-    r = await _post_connect(logged_in, key=KEY + "4", name="Third")
+    # On connect too, even said to be another Kraken account: an exact match stays refused.
+    r = await _post_connect(logged_in, key=KEY + "4", name="Third", another=True)
     assert r.status_code == 409 and "Main Kraken" in r.json()["detail"]
     # Its own key again is fine: re-proved, and its sync queued.
     fake_exchange.balances = balances(XXBT="0.25")
@@ -1258,7 +1338,7 @@ async def test_a_sync_that_fails_midway_writes_nothing_and_the_others_still_sync
     fake_exchange.balances = balances(ZEUR="1", XXBT="0.25")
     broken = await _connected(app, logged_in, key=KEY, name="Broken")
     fake_exchange.balances = balances(ZEUR="2", XETH="2")
-    fine = await _connected(app, logged_in, key=KEY + "2", name="Fine")
+    fine = await _connected(app, logged_in, key=KEY + "2", name="Fine", another=True)
     real = ledger.record_exchange
 
     async def crash(
@@ -1389,3 +1469,191 @@ async def test_sync_all_names_a_kraken_account_waiting_for_a_new_key(
         "runs": [],
         "skipped": [{"account_id": account_id, "reason": "replace_key"}],
     }
+
+
+# The phase's final review (Rulings 112–116)
+
+
+async def test_a_kraken_account_never_shows_in_expenses_or_takes_entries_by_hand(
+    household: Household, db: AsyncSession, kraken: Account
+) -> None:
+    """Ruling 112: created out of Expenses, no entry added to it by hand, and neither a plan
+    role nor the Accounts tab puts it in."""
+    from finpanel.modules.banking import transaction_service
+    from finpanel.modules.plan import accounts as plan_accounts
+    from finpanel.modules.plan.schemas import PlanAccountIn
+
+    assert kraken.in_expenses is False
+    with pytest.raises(Conflict) as caught:
+        await transaction_service.create_manual(
+            db,
+            household.id,
+            kraken.id,
+            transaction_service.ManualFields(
+                effective_date=TODAY, amount=Decimal("-12.50"), description="Groceries"
+            ),
+        )
+    assert caught.value.detail == "Kraken's entries come from Kraken"
+
+    # An everyday role turns Expenses on for any other account, never for Kraken's.
+    await plan_accounts.set_role(
+        db, ACTOR, household.id, kraken.id, PlanAccountIn(role="everyday"), currency="EUR"
+    )
+    await db.refresh(kraken)
+    assert kraken.in_expenses is False
+    # Nor does the Accounts tab's switch (which it never shows).
+    with pytest.raises(Conflict):
+        await banking.update_account(db, ACTOR, kraken.id, household.id, in_expenses=True)
+    await db.refresh(kraken)
+    assert kraken.in_expenses is False
+    # Its name still changes.
+    await banking.update_account(db, ACTOR, kraken.id, household.id, display_name="Coins")
+    assert kraken.display_name == "Coins"
+
+
+async def test_a_key_that_may_be_another_accounts_asks_before_making_a_second(
+    app: FastAPI, logged_in: httpx.AsyncClient, fake_exchange: FakeExchange
+) -> None:
+    """Ruling 114: with a Kraken account already there (disconnected here) and coins that
+    moved since its last sync, the key isn't provably that account's: Connect asks, names it,
+    and creates nothing until told it is another Kraken account."""
+    fake_exchange.balances = balances(XXBT="0.25", XETH="1")
+    old = await _connected(app, logged_in, name="Old Kraken")
+    await logged_in.delete(f"{BASE}/kraken/{old}", headers=await _csrf(logged_in))
+
+    # A staking reward since: not exactly its coins any more.
+    fake_exchange.balances = balances(XXBT="0.25", XETH="1.002", ZEUR="4")
+    for key in (KEY, KEY + "new"):
+        r = await _post_connect(logged_in, key=key, name="Kraken")
+        assert r.status_code == 409, r.text
+        assert r.json()["reason"] == "maybe_same"
+        assert r.json()["detail"] == (
+            "Is this key for Old Kraken? If so, connect it there: a second account would "
+            "count its coins twice."
+        )
+        assert r.json()["accounts"] == [
+            {"account_id": old, "account_name": "Old Kraken", "connected": False}
+        ]
+    async with _committed(app) as s:
+        assert (await s.execute(select(func.count()).select_from(Account))).scalar_one() == 1
+
+    # It is another Kraken account: created.
+    r = await _post_connect(logged_in, key=KEY + "new", name="Kraken", another=True)
+    assert r.status_code == 201, r.text
+    assert r.json()["account"]["id"] != old
+
+
+async def test_a_coinless_kraken_account_is_asked_about_too(
+    app: FastAPI, logged_in: httpx.AsyncClient, fake_exchange: FakeExchange
+) -> None:
+    """Its cash would count twice in Cash available (Ruling 114, review I3)."""
+    fake_exchange.balances = balances(ZEUR="3")
+    first = await _connected(app, logged_in, name="Cash Kraken")
+    fake_exchange.balances = balances(ZEUR="3")
+    r = await _post_connect(logged_in, key=KEY + "2", name="Kraken 2")
+    assert (r.status_code, r.json()["reason"]) == (409, "maybe_same")
+    assert r.json()["accounts"] == [
+        {"account_id": first, "account_name": "Cash Kraken", "connected": True}
+    ]
+
+
+async def test_the_closest_kraken_account_is_named_first(
+    app: FastAPI, logged_in: httpx.AsyncClient, fake_exchange: FakeExchange
+) -> None:
+    """The accounts the key may be, closest first: the most coins in common."""
+    fake_exchange.balances = balances(XXBT="0.25")
+    btc = await _connected(app, logged_in, name="Bitcoin Kraken")
+    fake_exchange.balances = balances(XETH="2", DOT="10")
+    alts = await _connected(app, logged_in, key=KEY + "2", name="Alt Kraken", another=True)
+
+    fake_exchange.balances = balances(XETH="2.1", DOT="10")
+    r = await _post_connect(logged_in, key=KEY + "3", name="Kraken 3")
+    assert r.json()["reason"] == "maybe_same"
+    assert [a["account_id"] for a in r.json()["accounts"]] == [alts, btc]
+    assert r.json()["detail"].startswith("Is this key for Alt Kraken or Bitcoin Kraken?")
+
+
+async def test_two_connects_of_one_key_at_once_make_one_account(
+    app: FastAPI,
+    household: Household,
+    logged_in: httpx.AsyncClient,
+    fake_exchange: FakeExchange,
+) -> None:
+    """Ruling 116 M2: connect takes the household's Kraken lock before it looks for the key,
+    so the second waits for the first's commit, then finds the key connected."""
+    fake_exchange.balances = balances(XXBT="0.25")
+    async with app.state.session_factory() as holder:
+        await exchange.connect(
+            holder,
+            app.state.data_keys,
+            ACTOR,
+            household.id,
+            display_name="Kraken",
+            key=SecretStr(KEY),
+            secret=SecretStr(SECRET),
+        )
+        calls = fake_exchange.calls
+        second = asyncio.create_task(_post_connect(logged_in, name="Kraken 2"))
+        await asyncio.sleep(0.5)
+        assert not second.done() and fake_exchange.calls == calls
+        await holder.commit()
+    r = await asyncio.wait_for(second, 10)
+    assert (r.status_code, r.json()["reason"]) == (409, "taken")
+    assert "connected already, to Kraken" in r.json()["detail"]
+    async with _committed(app) as s:
+        assert (await s.execute(select(func.count()).select_from(Account))).scalar_one() == 1
+
+
+async def test_a_replacement_waits_for_a_connect_in_flight(
+    app: FastAPI,
+    household: Household,
+    logged_in: httpx.AsyncClient,
+    fake_exchange: FakeExchange,
+) -> None:
+    """Ruling 116 M2: Replace key takes the same lock, so it sees the key a connect stored."""
+    fake_exchange.balances = balances(XXBT="0.25")
+    first = await _connected(app, logged_in, name="Main")
+    fake_exchange.balances = balances(XETH="2")
+    async with app.state.session_factory() as holder:
+        await exchange.connect(
+            holder,
+            app.state.data_keys,
+            ACTOR,
+            household.id,
+            display_name="Second",
+            key=SecretStr(KEY + "2"),
+            secret=SecretStr(SECRET),
+            another=True,
+        )
+        put = asyncio.create_task(_put_key(logged_in, first, key=KEY + "2"))
+        await asyncio.sleep(0.5)
+        assert not put.done()
+        await holder.commit()
+    r = await asyncio.wait_for(put, 10)
+    assert (r.status_code, r.json()["reason"]) == (409, "taken")
+
+
+async def test_a_sync_whose_account_was_deleted_meanwhile_reports_no_failure(
+    app: FastAPI,
+    logged_in: httpx.AsyncClient,
+    fake_exchange: FakeExchange,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Ruling 116 M3: the account deleted while its sync asked Kraken: nothing to record and
+    no failure for an account that is gone."""
+    fake_exchange.balances = balances(XXBT="0.25")
+    account_id = await _connected(app, logged_in)
+
+    async def deleted_meanwhile(*_a: Any, **_k: Any) -> Any:
+        async with _committed(app) as s:
+            row = await s.get(Account, uuid.UUID(account_id))
+            assert row is not None
+            await banking.delete_account(
+                s, ACTOR, row.id, row.household_id, confirm_name=row.display_name
+            )
+        raise RuntimeError("insert or update violates foreign key constraint")
+
+    monkeypatch.setattr(exchange, "sync_account", deleted_meanwhile)
+    ctx = JobContext(app.state.session_factory, app.state.settings, app.state.data_keys)
+    out = await exchange_jobs.kraken_sync(ctx, {"account_id": account_id})
+    assert out["failures"] == [] and out["by_status"] == {} and out["synced"] == 0

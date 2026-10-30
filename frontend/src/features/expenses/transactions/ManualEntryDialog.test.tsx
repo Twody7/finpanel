@@ -81,6 +81,22 @@ test("offers only the accounts shown in Expenses, the one kept by hand first", a
   ).not.toBeInTheDocument();
 });
 
+test("never offers a Kraken account, even one still marked shown in Expenses", async () => {
+  // Kraken's cash and coins come from Kraken: an entry there would be lost with its key
+  // (Ruling 112). Listed first, it would otherwise be the default (not a bank).
+  const kraken = account({
+    id: "a-kraken",
+    kind: "exchange",
+    display_name: "Kraken",
+  });
+  renderDialog({ accounts: [kraken, EVERYDAY, WALLET] });
+  const select = await screen.findByLabelText("Account");
+  expect(select).toHaveValue("a-wallet");
+  expect(
+    screen.queryByRole("option", { name: /Kraken/ }),
+  ).not.toBeInTheDocument();
+});
+
 test("with one shown account, it is named, not chosen, and Description takes focus", async () => {
   renderDialog({ accounts: [EVERYDAY, SAVINGS] });
   const description = await screen.findByLabelText("Description");

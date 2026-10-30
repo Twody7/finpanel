@@ -930,6 +930,10 @@ async def create_manual(
         raise NotFound("Account not found")
     if account.archived_at is not None:
         raise Conflict("This account is archived; restore it to add entries to it")
+    if account.kind == "exchange":
+        # Its cash and coins come from the exchange; it has no entries (Ruling 112).
+        name = account.provider_name or "The exchange"
+        raise Conflict(f"{name}'s entries come from {name}")
     if entry_id is not None and await session.get(T, entry_id) is not None:
         raise Conflict("This entry is already back")
     extra: dict[str, Any] = {"id": entry_id} if entry_id is not None else {}

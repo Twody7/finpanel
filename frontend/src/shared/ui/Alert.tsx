@@ -43,7 +43,7 @@ export function Alert({
   tone?: AlertTone;
   title?: string;
   children?: ReactNode;
-  /** At most one follow-up: a link or a small button. */
+  /** At most one follow-up: a link or a small button (or, for a question, its answers). */
   action?: ReactNode;
   /** "alert" for an error that just happened; "status" for one that appeared on its own. */
   role?: "alert" | "status";

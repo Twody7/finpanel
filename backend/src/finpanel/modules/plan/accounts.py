@@ -161,6 +161,8 @@ async def set_role(
     # investing out. Saving the same role with another buffer or share leaves the person's own
     # choice from the Accounts tab alone.
     shown = body.role == "everyday" if existing is None or existing.role != body.role else None
+    if account.kind == "exchange":
+        shown = None  # never in Expenses, whatever its role (Ruling 112)
     # A field left out keeps what is stored where the new role can still hold it (the database
     # ties a buffer to everyday and a share to the others); otherwise it starts empty.
     buffer, share, match_text = body.buffer, body.share, body.match_text

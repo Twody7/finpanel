@@ -900,13 +900,15 @@ async def create_exchange_account(
 ) -> Account:
     """An account at Kraken: its cash is the provider balance its sync records
     (`record_provider_balance`), never set by hand, and its holdings are investments'. It has
-    no bank connection, no manual kind and no transactions."""
+    no bank connection, no manual kind and no transactions, so it never shows in Expenses
+    (Ruling 112)."""
     account = Account(
         household_id=household_id,
         kind="exchange",
         display_name=display_name.strip(),
         provider_name="Kraken",
         currency=currency.upper(),
+        in_expenses=False,
     )
     session.add(account)
     await session.flush()
@@ -952,14 +954,23 @@ async def record_sync_result(
 
 
 async def record_provider_balance(
-    session: AsyncSession, account_id: uuid.UUID, household_id: uuid.UUID, amount: Decimal
+    session: AsyncSession,
+    account_id: uuid.UUID,
+    household_id: uuid.UUID,
+    amount: Decimal,
+    *,
+    partial: bool = False,
 ) -> AccountBalance | None:
     """The balance an exchange account's provider reports, in the account's currency: a
     snapshot when it changed (`record_balance`). Only an exchange account's: a bank's comes
-    from its own sync, and a manual one's is set by hand."""
+    from its own sync, and a manual one's is set by hand. A `partial` figure (some of the cash
+    couldn't be counted) never replaces one already there: it would read as money gone, on Home
+    and in a month close's snapshot (Ruling 116 M1). None when nothing was written."""
     account = await get_account(session, account_id, household_id)
     if account.kind != "exchange":
         raise Conflict("Only an exchange account's balance comes from its exchange")
+    if partial and await _latest_balances(session, [account.id]):
+        return None
     return await record_balance(
         session,
         account,
@@ -984,6 +995,8 @@ async def update_account(
             continue
         if key not in _PATCHABLE:
             raise BadRequest(f"Cannot patch field: {key}")
+        if key == "in_expenses" and value and account.kind == "exchange":
+            raise Conflict(exchange_expenses_refusal(account))
         setattr(account, key, value.strip() if isinstance(value, str) else value)
     await audit(
         session,
@@ -1052,9 +1065,10 @@ async def set_in_expenses(session: AsyncSession, account: Account, shown: bool) 
     """Show the account's entries in Expenses, or leave them out.
 
     The monthly plan calls this when an account's role changes. Balances, sync, dedupe,
-    transfer pairing, rules and the plan's matching never look at the flag.
+    transfer pairing, rules and the plan's matching never look at the flag. An exchange
+    account stays out: it has no entries (Ruling 112).
     """
-    account.in_expenses = shown
+    account.in_expenses = shown and account.kind != "exchange"
     await session.flush()
 
 
@@ -1117,6 +1131,18 @@ def exchange_cash_refusal(account: Account) -> str:
     """Why an exchange account's cash is never set by hand: its exchange reports it."""
     name = account.provider_name or "The exchange"
     return f"{name}'s cash comes from {name}"
+
+
+def exchange_entries_refusal(account: Account) -> str:
+    """Why no entry is added by hand to an exchange account (Ruling 112)."""
+    name = account.provider_name or "The exchange"
+    return f"{name}'s entries come from {name}"
+
+
+def exchange_expenses_refusal(account: Account) -> str:
+    """Why an exchange account never shows in Expenses (Ruling 112): it has no entries."""
+    name = account.provider_name or "The exchange"
+    return f"{name}'s account has no entries for Expenses"
 
 
 # A balance is stored as Numeric(18, 4): under 1e14 either way.

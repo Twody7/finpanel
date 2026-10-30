@@ -1,17 +1,20 @@
 """Kraken, read-only: connecting an account with a "Query Funds" key, and syncing it.
 
 - **Connect.** One `BalanceEx` call proves the key before anything is stored; a refusal is
-  said plainly with the next step. The key and the secret are encrypted with the data key
-  (AAD `b"exchange.kraken"`), never returned and never logged. The account is banking's
-  (`kind = "exchange"`, provider Kraken), in the first fiat Kraken returns, else the
-  household's base currency. The same key connected twice is refused: its coins would count
-  twice.
+  said plainly with the next step. The key and the secret are encrypted with the data key,
+  each bound to its account and column (`aad`), never returned and never logged. The account
+  is banking's (`kind = "exchange"`, provider Kraken, never in Expenses), in the household's
+  base currency when Kraken lists it, else the fiat worth most today, else the base currency
+  (Ruling 113). The same key connected twice is refused: its coins would count twice. With
+  another Kraken account already there, a key that isn't provably that account's is asked
+  about (`maybe_same`, Ruling 114) until the person says it is another Kraken account.
 - **Units** live in the ledger (Ruling 94): each sync writes, per coin, the difference between
   Kraken's balance and the ledger as one entry dated that day (`ledger.record_exchange`).
-  Staked and earn variants add to their coin's one holding (Ruling 97). A code with no coin
+  Staked and earn variants add to their coin's one holding (Ruling 98). A code with no coin
   behind it is an unpriced `other` instrument named after it: a visible line, never dropped.
 - **Cash** is the fiat, summed into the account's currency at the day's ECB rate and recorded
-  as the account's provider balance (Ruling 95). A fiat with no rate is left out and named.
+  as the account's provider balance (Ruling 95). A fiat with no rate is left out and named,
+  and the balance already there is kept rather than replaced by the smaller sum (M1).
 - **Which coin** (Ruling 97): the coin the account's holding already is; else the household's
   own coin with that ticker (no source asked); else CoinGecko's coin with that ticker and the
   highest market cap; else an unpriced `other`. When CoinGecko can't be asked, the code waits
@@ -28,6 +31,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from decimal import Decimal
+from typing import Literal
 
 from pydantic import SecretStr
 from sqlalchemy import delete, func, select, update
@@ -70,7 +74,7 @@ JOB_NAME = "investments.kraken_sync"
 CONNECT_PATH = "/api/v1/investments/kraken"
 CONNECT_RATE_PER_HOUR = 10
 PROVIDER = "kraken"
-# Binds the ciphertexts to what they are: a Kraken key or secret, nothing else's.
+# Binds the ciphertexts to what they are: a Kraken key or secret, nothing else's (`aad`).
 AAD = b"exchange.kraken"
 # What an unknown asset's `other` instrument is listed on.
 EXCHANGE_NAME = "Kraken"
@@ -94,6 +98,12 @@ ALREADY = "This Kraken key is connected already, to {name}: its coins would coun
 TWIN = "A key to this Kraken account is connected already, to {name}: its coins would count twice."
 # A key to a disconnected Kraken account of the household's: its holdings still count.
 DISCONNECTED_TWIN = "This key belongs to {name}. Use Replace key on it to connect it again."
+# A key that may be one of the household's Kraken accounts' (Ruling 114): the page offers to
+# put it on that account, or to connect it as another Kraken account (`another`).
+MAYBE_SAME = (
+    "Is this key for {names}? If so, connect it there: a second account would count its "
+    "coins twice."
+)
 # Replacing a key with one another Kraken account of the household already has (Ruling 100).
 BELONGS = "This key belongs to {name}, connected already. Use a key from this Kraken account."
 NOT_KRAKEN = "Account not found"
@@ -182,6 +192,17 @@ async def _lock_account(session: AsyncSession, account_id: uuid.UUID) -> None:
     """One sync of an account at a time: a scheduled run and Sync all's never interleave."""
     await session.execute(
         select(func.pg_advisory_xact_lock(func.hashtext(f"{JOB_NAME}:{account_id}")))
+    )
+
+
+async def _lock_household(session: AsyncSession, household_id: uuid.UUID) -> None:
+    """One connect or key replacement of a household's at a time (Ruling 116 M2), taken before
+    any key is looked for: two tabs sending one key can't both find it new. Always before an
+    account's sync lock (`_lock_account`), never after."""
+    await session.execute(
+        select(
+            func.pg_advisory_xact_lock(func.hashtext(f"investments.kraken_connect:{household_id}"))
+        )
     )
 
 
@@ -308,8 +329,10 @@ async def apply_balances(
             continue
         reported[instrument_id] = ledger.ExchangeUnits(instrument_id, symbol, coins[symbol])
     await _lock_account(session, account.id)
+    cash = await _cash(session, account.currency, fiat, result)
+    # A fiat left out (no rate yet) keeps the balance already there, named in the status.
     await banking.record_provider_balance(
-        session, account.id, household_id, await _cash(session, account.currency, fiat, result)
+        session, account.id, household_id, cash, partial=bool(result.unrated)
     )
     first = not await _has_entries(session, household_id)
     # A coin waiting on CoinGecko has no holding yet, so nothing is taken from it meanwhile.
@@ -379,12 +402,21 @@ async def price_new(
 # Connecting
 
 
-def _encrypt(data_key: bytes, value: str) -> bytes:
-    return crypto.encrypt(data_key, value.encode(), AAD)
+Part = Literal["key", "secret"]
 
 
-def _decrypt(data_key: bytes, blob: bytes) -> str:
-    return crypto.decrypt(data_key, blob, AAD).decode()
+def aad(account_id: uuid.UUID, part: Part) -> bytes:
+    """What a stored key or secret is bound to (Ruling 116 M4): Kraken's, this account's, and
+    this column's. A blob copied to another row or column no longer decrypts."""
+    return AAD + b":" + account_id.bytes + b":" + part.encode()
+
+
+def _encrypt(data_key: bytes, value: str, account_id: uuid.UUID, part: Part) -> bytes:
+    return crypto.encrypt(data_key, value.encode(), aad(account_id, part))
+
+
+def _decrypt(data_key: bytes, blob: bytes, account_id: uuid.UUID, part: Part) -> str:
+    return crypto.decrypt(data_key, blob, aad(account_id, part)).decode()
 
 
 async def _kraken_account(
@@ -419,7 +451,7 @@ async def _key_holder(
     data_key = await keys.get(session)
     for account_id, blob in rows:
         try:
-            stored = _decrypt(data_key, blob)
+            stored = _decrypt(data_key, blob, account_id, "key")
         except crypto.DecryptionError:
             continue
         if hmac.compare_digest(stored.encode(), key.encode()):
@@ -445,27 +477,26 @@ class _Twin:
     connected: bool
 
 
-async def _same_coins_as(
-    session: AsyncSession,
-    household_id: uuid.UUID,
-    balances: list[ExchangeBalance],
-    *,
-    besides: uuid.UUID | None = None,
-) -> _Twin | None:
-    """Another of the household's Kraken accounts (connected or not, archived too: its
-    holdings still count) holding exactly these coins now: the same Kraken account, whose
-    coins would count twice. None when the key holds no coins (nothing to tell them apart
-    by)."""
-    coins = _coins(balances)
-    if not coins:
-        return None
+@dataclass(frozen=True)
+class _Held:
+    """One of the household's Kraken accounts and the coins its ledger holds now."""
+
+    twin: _Twin
+    coins: dict[str, Decimal]
+
+
+async def _kraken_accounts(
+    session: AsyncSession, household_id: uuid.UUID, *, besides: uuid.UUID | None = None
+) -> list[_Held]:
+    """The household's Kraken accounts (connected or not, archived too: their holdings still
+    count) other than `besides`, each with its coins, oldest first."""
     exchanges = {
         row.account.id: row.account.display_name
         for row in await banking.list_accounts(session, household_id, include_archived=True)
         if row.account.kind == "exchange" and row.account.id != besides
     }
     if not exchanges:
-        return None
+        return []
     connected = set(
         (
             await session.execute(
@@ -475,6 +506,7 @@ async def _same_coins_as(
             )
         ).scalars()
     )
+    out = []
     for account_id, name in exchanges.items():
         rows = (
             await session.execute(
@@ -485,9 +517,65 @@ async def _same_coins_as(
             )
         ).tuples()
         held = {asset or "": Decimal(units) for asset, units in rows if units != 0}
-        if held == coins:
-            return _Twin(account_id, name, account_id in connected)
-    return None
+        out.append(_Held(_Twin(account_id, name, account_id in connected), held))
+    return out
+
+
+def _same_coins_as(accounts: list[_Held], balances: list[ExchangeBalance]) -> _Twin | None:
+    """The account holding exactly these coins now: the same Kraken account, whose coins
+    would count twice. None when the key holds no coins (nothing to tell them apart by)."""
+    coins = _coins(balances)
+    if not coins:
+        return None
+    return next((a.twin for a in accounts if a.coins == coins), None)
+
+
+def _maybe_same(accounts: list[_Held], balances: list[ExchangeBalance]) -> Conflict:
+    """Ruling 114: the household has Kraken accounts and the key isn't provably one of them.
+    Names them, the most coins in common first, for the page to offer putting the key on one
+    (`replace_key`) or connecting it as another Kraken account (`another`)."""
+    coins = set(_coins(balances))
+    ranked = sorted(accounts, key=lambda a: (-len(coins & set(a.coins)), a.twin.name.casefold()))
+    return Conflict(
+        MAYBE_SAME.format(names=" or ".join(a.twin.name for a in ranked)),
+        extra={
+            "reason": "maybe_same",
+            "accounts": [
+                {
+                    "account_id": str(a.twin.account_id),
+                    "account_name": a.twin.name,
+                    "connected": a.twin.connected,
+                }
+                for a in ranked
+            ],
+        },
+    )
+
+
+async def _currency(session: AsyncSession, balances: list[ExchangeBalance]) -> str:
+    """A new Kraken account's currency (Ruling 113): the household's base currency when Kraken
+    lists it at all (a zero too); else the fiat held that is worth most in it at today's rate
+    (one with no rate ranks below any with one); else the base currency. Never the order of
+    Kraken's list, where an old zero balance can come first."""
+    base = (await household_service.require_household(session)).base_currency
+    fiat: dict[str, Decimal] = defaultdict(Decimal)
+    for item in balances:
+        symbol, is_fiat = base_asset(item.asset)
+        if is_fiat:
+            fiat[symbol] += item.units
+    if base in fiat:
+        return base
+    day = valuation.today()
+    ranked: list[tuple[bool, Decimal, str]] = []
+    for symbol, units in fiat.items():
+        if units <= 0:
+            continue
+        worth = await fx.convert(session, day, units, symbol, base)
+        ranked.append((worth is not None, worth or ZERO, symbol))
+    if not ranked:
+        return base
+    # The most worth first; between equals (or none rated), the code, so the choice is stable.
+    return min(ranked, key=lambda r: (not r[0], -r[1], r[2]))[2]
 
 
 def _twin_refusal(twin: _Twin, connected_copy: str) -> Conflict:
@@ -544,38 +632,43 @@ async def connect(
     display_name: str,
     key: SecretStr,
     secret: SecretStr,
+    another: bool = False,
 ) -> Connected:
     """Prove the key with one `BalanceEx` call, then store it encrypted and create the Kraken
     account, and queue its first sync (`investments.kraken_sync`): coins are resolved in the
     worker, never while the request waits. Any refusal comes before anything is written. The
     key and secret stay `SecretStr` until here, unwrapped only to sign and to encrypt.
-    Flushes; the caller commits."""
+
+    A key one of the household's Kraken accounts has, or one holding exactly its coins, is
+    refused. Any other key, while the household has a Kraken account, is asked about
+    (`maybe_same`, Ruling 114) unless the person said it is another Kraken account
+    (`another`). Serialised per household (`_lock_household`). Flushes; the caller commits."""
+    await _lock_household(session, household_id)
     plain_key, plain_secret = key.get_secret_value(), secret.get_secret_value()
     already = await _key_holder(session, keys, household_id, plain_key)
     if already is not None:
         raise Conflict(ALREADY.format(name=already), extra=TAKEN)
     balances = await _prove(plain_key, plain_secret)
-    twin = await _same_coins_as(session, household_id, balances)
+    accounts = await _kraken_accounts(session, household_id)
+    twin = _same_coins_as(accounts, balances)
     if twin is not None:
         raise _twin_refusal(twin, TWIN)
-    fiats = [symbol for symbol, is_fiat in (base_asset(b.asset) for b in balances) if is_fiat]
-    currency = (
-        fiats[0] if fiats else (await household_service.require_household(session)).base_currency
-    )
+    if accounts and not another:
+        raise _maybe_same(accounts, balances)
     account = await banking.create_exchange_account(
         session,
         household_id=household_id,
         actor_id=actor_id,
         display_name=display_name,
-        currency=currency,
+        currency=await _currency(session, balances),
     )
     data_key = await keys.get(session)
     session.add(
         ExchangeConnection(
             account_id=account.id,
             provider=PROVIDER,
-            key_encrypted=_encrypt(data_key, plain_key),
-            secret_encrypted=_encrypt(data_key, plain_secret),
+            key_encrypted=_encrypt(data_key, plain_key, account.id, "key"),
+            secret_encrypted=_encrypt(data_key, plain_secret, account.id, "secret"),
             status="active",
         )
     )
@@ -606,15 +699,18 @@ async def replace_key(
     kept; on a disconnected one, connect it again. One `BalanceEx` call proves the key first:
     any refusal leaves the old key and the account's status as they were. A key another of the
     household's Kraken accounts has (the same key, or one holding exactly its coins) is
-    refused. The account's `credentials` is cleared and its sync queued. Flushes; the caller
-    commits."""
+    refused. The account's `credentials` is cleared and its sync queued. Serialised with
+    connects per household (`_lock_household`). Flushes; the caller commits."""
     await _kraken_account(session, household_id, account_id)
+    await _lock_household(session, household_id)
     plain_key, plain_secret = key.get_secret_value(), secret.get_secret_value()
     holder = await _key_holder(session, keys, household_id, plain_key, besides=account_id)
     if holder is not None:
         raise Conflict(BELONGS.format(name=holder), extra=TAKEN)
     balances = await _prove(plain_key, plain_secret)
-    twin = await _same_coins_as(session, household_id, balances, besides=account_id)
+    twin = _same_coins_as(
+        await _kraken_accounts(session, household_id, besides=account_id), balances
+    )
     if twin is not None:
         raise _twin_refusal(twin, BELONGS)
     # The account's sync lock before any write, as the sync takes it first: a sync running
@@ -622,8 +718,8 @@ async def replace_key(
     await _lock_account(session, account_id)
     data_key = await keys.get(session)
     blobs = {
-        "key_encrypted": _encrypt(data_key, plain_key),
-        "secret_encrypted": _encrypt(data_key, plain_secret),
+        "key_encrypted": _encrypt(data_key, plain_key, account_id, "key"),
+        "secret_encrypted": _encrypt(data_key, plain_secret, account_id, "secret"),
         "status": "active",
         "last_error": None,
     }
@@ -773,6 +869,11 @@ async def _connection_state(
 CRASHED = "finpanel couldn't finish syncing Kraken: it will try again at the next sync."
 
 
+async def is_gone(session: AsyncSession, account_id: uuid.UUID) -> bool:
+    """The account was deleted (a sync that failed into the deletion has nothing to say)."""
+    return await banking.find_account(session, account_id) is None
+
+
 async def record_crash(session: AsyncSession, account_id: uuid.UUID) -> None:
     """A sync that failed on finpanel's side: said on the account, as bank sync says it.
     Commits."""
@@ -815,8 +916,8 @@ async def sync_account(
     household_id = account.household_id
     data_key = await keys.get(session)
     try:
-        key = _decrypt(data_key, connection.key_encrypted)
-        secret = _decrypt(data_key, connection.secret_encrypted)
+        key = _decrypt(data_key, connection.key_encrypted, account_id, "key")
+        secret = _decrypt(data_key, connection.secret_encrypted, account_id, "secret")
     except crypto.DecryptionError:
         # Stored under another data key: only a new key helps.
         log.warning("kraken key unreadable", extra={"account_id": str(account_id)})
